@@ -1045,6 +1045,8 @@ describe("LT-EXT-07 public Parks acceptance", () => {
       JSON.stringify({ ...staged, ingest: { ...staged.ingest, rawRows: 4 } }),
       JSON.stringify({ ...staged, concierge: { ...staged.concierge, nycTeenOfficialLinks: 0 } }),
       JSON.stringify({ ...staged, concierge: { ...staged.concierge, miamiCuratedFallback: false } }),
+      JSON.stringify({ ...staged, backendRevision: "0".repeat(40) }),
+      JSON.stringify({ ...staged, privateReceiptSha256: "0".repeat(64) }),
     ]) expect(() => markManualCase(state, def, "pass", invalid)).toThrow("case-specific redacted staged public Parks");
     saveState(statePath, state);
     expect(await runCli({ argv: ["mark-manual", def.id, "--pass", "--notes", JSON.stringify(staged), "--state", statePath], env: {}, stdout: () => {} })).toBe(0);
