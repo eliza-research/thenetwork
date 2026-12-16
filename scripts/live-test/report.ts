@@ -39,14 +39,14 @@ export function buildReportSummary(
   const bySuite = Object.fromEntries(
     SUITE_NAMES.map(s => [
       s,
-      { total: 0, passed: 0, failed: 0, blocked: 0, manualPending: 0, pending: 0 },
+      { total: 0, passed: 0, failed: 0, blocked: 0, manualPending: 0, pending: 0, running: 0, skipped: 0 },
     ]),
   ) as ReportSummary["bySuite"];
 
   const byPhase = Object.fromEntries(
     PHASE_NUMBERS.map(p => [
       p,
-      { total: 0, passed: 0, failed: 0, blocked: 0, manualPending: 0, pending: 0 },
+      { total: 0, passed: 0, failed: 0, blocked: 0, manualPending: 0, pending: 0, running: 0, skipped: 0 },
     ]),
   ) as ReportSummary["byPhase"];
 
@@ -89,7 +89,13 @@ export function buildReportSummary(
     } else if (effectiveStatus === "manual_pending") {
       bySuite[def.suite].manualPending += 1;
       byPhase[def.phase].manualPending += 1;
-    } else {
+  } else if (effectiveStatus === "running") {
+    bySuite[def.suite].running += 1;
+    byPhase[def.phase].running += 1;
+  } else if (effectiveStatus === "skipped") {
+    bySuite[def.suite].skipped += 1;
+    byPhase[def.phase].skipped += 1;
+  } else {
       bySuite[def.suite].pending += 1;
       byPhase[def.phase].pending += 1;
     }
@@ -100,7 +106,7 @@ export function buildReportSummary(
       totalTokens += cp.tokens;
     }
 
-    const missingKeys = cp?.missingEnv ?? pf?.missingEnv ?? [];
+    const missingKeys = pf ? pf.missingEnv : cp?.missingEnv ?? [];
     for (const k of missingKeys) {
       missingEnvCounts.set(k, (missingEnvCounts.get(k) ?? 0) + 1);
     }
@@ -185,30 +191,31 @@ export function renderMarkdownReport(summary: ReportSummary): string {
   lines.push(`| Ready / Pending | ${summary.totals.ready + summary.totals.pending} |`);
   lines.push(`| Blocked (missing env/infra) | ${summary.totals.blocked} |`);
   lines.push(`| Manual Pending | ${summary.totals.manual_pending} |`);
+  lines.push(`| Running | ${summary.totals.running} |`);
   lines.push(`| Skipped | ${summary.totals.skipped} |`);
   lines.push(`| **Total** | **${summary.totals.total}** |`);
   lines.push("");
 
   lines.push("## Breakdown by Suite");
   lines.push("");
-  lines.push("| Suite | Total | Passed | Failed | Blocked | Manual Pending | Pending/Ready |");
-  lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+  lines.push("| Suite | Total | Passed | Failed | Blocked | Manual Pending | Pending/Ready | Running | Skipped |");
+  lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const suite of SUITE_NAMES) {
     const s = summary.bySuite[suite];
     lines.push(
-      `| \`${suite}\` | ${s.total} | ${s.passed} | ${s.failed} | ${s.blocked} | ${s.manualPending} | ${s.pending} |`,
+      `| \`${suite}\` | ${s.total} | ${s.passed} | ${s.failed} | ${s.blocked} | ${s.manualPending} | ${s.pending} | ${s.running} | ${s.skipped} |`,
     );
   }
   lines.push("");
 
   lines.push("## Breakdown by Phase");
   lines.push("");
-  lines.push("| Phase | Total | Passed | Failed | Blocked | Manual Pending | Pending/Ready |");
-  lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+  lines.push("| Phase | Total | Passed | Failed | Blocked | Manual Pending | Pending/Ready | Running | Skipped |");
+  lines.push("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const phase of PHASE_NUMBERS) {
     const p = summary.byPhase[phase];
     lines.push(
-      `| Phase ${phase} | ${p.total} | ${p.passed} | ${p.failed} | ${p.blocked} | ${p.manualPending} | ${p.pending} |`,
+      `| Phase ${phase} | ${p.total} | ${p.passed} | ${p.failed} | ${p.blocked} | ${p.manualPending} | ${p.pending} | ${p.running} | ${p.skipped} |`,
     );
   }
   lines.push("");
