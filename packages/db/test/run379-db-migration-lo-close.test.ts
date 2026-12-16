@@ -25,5 +25,14 @@ describe("db-migration-lo-close", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ($doc$select lo_close()$doc$)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform lo_close(0); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls lo_close/);
     expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM lo_close(0); END $body$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'lo_close'); END $$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(%L)', 'lo_close', 'x'); END $$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %2$s(%1$L)', 'x', 'lo_close'); END $$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select lo_close(0)'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := format('select %s()', 'lo_close'); BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select 1; select ' || chr(108) || 'o_close(0)'; END $$", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'lo_close'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE '%', format('select %s()', 'lo_close'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'lo_close()'); END $$", "0007_sample")).not.toThrow();
   });
 });
