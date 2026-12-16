@@ -17,7 +17,12 @@ export type FieldProps = Omit<ComponentProps<"div">, "children"> & {
 };
 
 /** A control with its label, hint and error, wired together by ids so that a screen reader reads them as one. */
+export function fieldLabelOf(label: ReactNode): ReactNode {
+  return typeof label === "string" ? label.trim() : label;
+}
+
 export function Field({ label, description, error, controlId, className, children, ...props }: FieldProps) {
+  const shownLabel = fieldLabelOf(label);
   const generatedId = useId();
   const id = controlId ?? generatedId;
   const labelId = `${id}-label`;
@@ -28,7 +33,7 @@ export function Field({ label, description, error, controlId, className, childre
   return (
     <div className={cn("flex flex-col gap-2", className)} {...props}>
       <Label id={labelId} htmlFor={id}>
-        {label}
+        {shownLabel}
       </Label>
       <Slot {...control}>{children}</Slot>
       {description ? (
