@@ -334,7 +334,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const r = raw as Record<string, unknown>;
   const allowed = new Set([
     "consent", "times", "wants", "notWanted", "interests", "skills", "area", "targetCity", "selfAge",
-    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk",
+    "redLines", "spendTier", "transitions", "guilds", "work", "exchange", "datingGoal", "eventAsk", "event_ask",
   ]);
   for (const k of Object.keys(r)) if (!allowed.has(k)) throw new Error(`unknown_key:${k}`);
   const list = (k: string, vocab: Set<string>): string[] => {
@@ -384,7 +384,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
-  const eventAsk = r.eventAsk;
+  const eventAsk = r.eventAsk ?? r.event_ask;
   if (eventAsk !== null && eventAsk !== undefined && typeof eventAsk !== "boolean") {
     throw new Error("bad_event_ask");
   }
