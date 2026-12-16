@@ -58,6 +58,14 @@ function signInErrorText(error: SignInError, retryMinutes: number | undefined): 
  * The sign-in step of a one-step page: the current number and the security check, the Cloud button, or the code from the text.
  * @model spec/phonePage.md
  */
+export function signInTextOf(text: string): string {
+  return text.trim();
+}
+
+export function signInNoteOf(note: ReactNode): ReactNode {
+  return typeof note === "string" ? note.trim() || undefined : note;
+}
+
 export function StepSignInView({
   signIn,
   siteKey,
@@ -117,8 +125,8 @@ export function StepSignInView({
   }
   return (
     <div data-sign-in={signIn.stage} {...props}>
-      <StepFrame title={title} loading={loading}>
-        <p className="text-foreground">{lead}</p>
+      <StepFrame title={signInTextOf(title)} loading={loading}>
+        <p className="text-foreground">{signInTextOf(lead)}</p>
         <form noValidate onSubmit={submit} aria-busy={loading || undefined} className="flex flex-col gap-4">
           {signInShowsNumberForm(signIn) ? (
             <Field label="Mobile number">
@@ -133,7 +141,7 @@ export function StepSignInView({
             {cloudButton ? (loading ? "Opening…" : "Continue with your phone") : loading ? "Sending…" : "Text me a code"}
           </Button>
         </form>
-        {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
+        {signInNoteOf(note) ? <p className="text-sm text-muted-foreground">{signInNoteOf(note)}</p> : null}
       </StepFrame>
     </div>
   );
