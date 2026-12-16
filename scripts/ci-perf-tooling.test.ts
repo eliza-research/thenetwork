@@ -51,6 +51,10 @@ describe("CI performance tooling", () => {
     expect(needsIsolation("test/twins/contract.test.ts")).toBe(true);
     expect(needsIsolation("scripts/live-test/live-test.test.ts")).toBe(true);
     expect(needsIsolation("deploy/smoke.test.ts")).toBe(true);
+    expect(needsIsolation("packages/mcp/test/oauth.test.ts")).toBe(true);
+    expect(needsIsolation("packages/network/test/photo-relay.integration.test.ts")).toBe(true);
+    expect(needsIsolation("packages/network/test/redos-complexity.test.ts")).toBe(true);
+    expect(needsIsolation("apps/observatory/test/server-hardening.integration.test.ts")).toBe(true);
   });
 
   test("ci-plan runs everything off develop, the changed tests on develop, and the packs only off develop", () => {
