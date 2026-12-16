@@ -49,6 +49,9 @@ function normalizeLateArrivalWords(body: string): string {
     .replace(/\b(?:a\s+)?quarter\s+of\s+an?\s+hour\b/gi, "15 minutes")
     .replace(/\bhalf\s+of\s+an?\s+hour\b/gi, "30 minutes")
     .replace(/\ba couple(?:\s+of)?(?=\s+(?:min|mins|minutes?|hours?|hrs?)\b)/gi, "2")
+    // "several minutes late" states the same vague delay as "a few minutes
+    // late", which the report grammar already reads.
+    .replace(/\bseveral(?=\s+(?:min|mins|minutes?)\b)/gi, "a few")
     .replace(LATE_WORD_NUMBER_RX, word => String(LATE_WORD_NUMBERS[word.toLowerCase()] ?? word))
     .replace(LATE_QUARTER_HOURS_RX, (_, hours: string) => String(Number(hours) + 0.25))
     // "I'll arrive 20 minutes late" / "arriving half an hour late" state the same
