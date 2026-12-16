@@ -29,9 +29,11 @@ const textAgain = "Text me which photo again.";
  * @model spec/photosCheckPage.md
  */
 export function checkPhotoLine(photo: Pick<CheckPhotoShown, "n" | "label" | "addedOn" | "shared">, toFirstName: string): string {
-  const name = photo.label ? ` "${photo.label}"` : "";
+  const label = photo.label?.trim();
+  const sender = toFirstName.trim();
+  const name = label ? ` "${label}"` : "";
   const day = photo.addedOn ? ` (${holdingDayShown(photo.addedOn)})` : "";
-  const has = photo.shared && toFirstName ? `, ${toFirstName} has it` : "";
+  const has = photo.shared && sender ? `, ${sender} has it` : "";
   return `${photo.n}${name}${day}${has}`;
 }
 
@@ -93,7 +95,7 @@ export function PhotosCheckPageView({
 }: PhotosCheckPageViewProps) {
   const errorId = useId();
   const error = errorTexts[page.error];
-  const name = toFirstName || "your match";
+  const name = toFirstName.trim() || "your match";
 
   const stepFor = (screen: PhotoCheck["screen"]): ReactNode => {
     switch (screen) {
