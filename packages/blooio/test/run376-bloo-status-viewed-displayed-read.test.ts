@@ -14,5 +14,10 @@ describe("bloo-status-viewed-displayed-read", () => {
     const v2 = parseBlooioWebhook(JSON.stringify({ event: "message.displayed", message_id: "m2" }), 1760000000000);
     expect(v2.kind).toBe("status");
     if (v2.kind === "status") expect(v2.status).toBe("read");
+    expect(isKnownStatus("constructor")).toBe(false);
+    expect(isKnownStatus("toString")).toBe(false);
+    expect(isKnownStatus("__proto__")).toBe(false);
+    expect(toStatus("constructor", "queued")).toBe("queued");
+    expect(toStatus("toString", "queued")).toBe("queued");
   });
 });
