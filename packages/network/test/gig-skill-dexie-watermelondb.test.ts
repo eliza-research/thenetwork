@@ -16,4 +16,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("dexie databases not required").skills).toBeUndefined();
   expect(gig("declined watermelondb schemas").category).toBeUndefined();
   expect(gig("declined watermelondb schemas").skills).toBeUndefined();
+  expect(gig("dexie databases are not required").category).toBeUndefined();
+  expect(gig("dexie databases are not required").skills).toBeUndefined();
+  expect(gig("watermelondb schemas are not required").category).toBeUndefined();
+  expect(gig("watermelondb schemas are not required").skills).toBeUndefined();
+  expect(gig("declined the watermelondb schemas").category).toBeUndefined();
+  expect(gig("declined the watermelondb schemas").skills).toBeUndefined();
 });
