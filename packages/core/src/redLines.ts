@@ -124,6 +124,8 @@ export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
 export const ALL_AGES_TOKENS: ReadonlySet<string> = new Set([
   "all_ages",
   "all_ages_only",
+  "child_friendly",
+  "family_welcome",
 ]);
 
 export interface MemberRedLines {
