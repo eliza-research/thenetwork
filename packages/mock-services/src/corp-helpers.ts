@@ -78,6 +78,7 @@ export function beginCorpIdempotency(
 
   return {
     save: (status: number, responseBody: Record<string, unknown>) => {
+      if (ctx.state.corp.idempotency.has(compositeKey)) return;
       const entry: CorpIdempotencyEntry = {
         bodyHash,
         status,
@@ -113,14 +114,14 @@ export function paginateCorpList<T>(items: readonly T[], url: URL): PaginatedSli
     };
   }
 
-  const parsedLimit = rawLimit !== null ? Number.parseInt(rawLimit, 10) : 50;
-  const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(200, parsedLimit)) : 50;
+  const wholeNumber = (raw: string): number | null => (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
+  const parsedLimit = rawLimit !== null ? wholeNumber(rawLimit) : null;
+  const limit = parsedLimit !== null ? Math.max(1, Math.min(200, parsedLimit)) : 50;
 
   let offset = 0;
   if (rawCursor !== null && rawCursor.trim() !== "") {
-    const cleaned = rawCursor.trim().replace(/^c_/, "");
-    const parsed = Number.parseInt(cleaned, 10);
-    if (Number.isFinite(parsed) && parsed >= 0) {
+    const parsed = wholeNumber(rawCursor.trim().replace(/^c_/, ""));
+    if (parsed !== null) {
       offset = Math.min(parsed, total);
     }
   }

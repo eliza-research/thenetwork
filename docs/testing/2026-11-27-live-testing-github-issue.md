@@ -1,6 +1,6 @@
 # Master Live Testing Plan & User Manifest (All Systems)
 
-This issue tracks end-to-end live testing across **all 7 systems** of The Network (**133 concrete live test cases**: 84 `AUTO-LIVE`, 38 `SEMI-AUTO`, 11 `MANUAL`) using real LLMs (`gpt-6-luna` on Surplus + OpenAI fallback), Workers AI (Clef), real Postgres, R2, Blooio/Twilio, Turnstile, real AI clients (Claude, ChatGPT, Codex, Cursor, OpenClaw), Luma/Meetup/Partiful, Google Places/Yelp, External Matchmakers, Observatory, Cloudflare deploy, and the Marketing Engine.
+This issue tracks end-to-end live testing across **all 6 systems** of The Network (**107 concrete live test cases**: 58 `AUTO-LIVE`, 40 `SEMI-AUTO`, 9 `MANUAL`) using real LLMs (`gpt-6-luna` on Surplus + OpenAI fallback), Workers AI (Clef), real Postgres, R2, Blooio/Twilio, Turnstile, real AI clients (Claude, ChatGPT, Codex, Cursor, OpenClaw), Luma/Meetup/Partiful, Google Places/Yelp, External Matchmakers, Observatory, and Cloudflare deploy.
 
 - **Full Master Plan & Complete Env Var Reference**: [`docs/testing/2026-11-27-live-testing-plan-and-manifest.md`](docs/testing/2026-11-27-live-testing-plan-and-manifest.md)
 - **Idempotent Live-Test Runner**: `scripts/live-test/` (`pnpm run live-test`)
@@ -12,7 +12,7 @@ This issue tracks end-to-end live testing across **all 7 systems** of The Networ
 Provide credentials phase by phase. Every live send/billing/device switch is **fail-closed** behind allowlists (`LIVE_TEST_ALLOWLIST_*`) and `LIVE_TEST_CONFIRM_LIVE_SEND=ALLOWLIST_ONLY`.
 
 ### Phase 0 — Real-LLM Dual-Sided Simulation & Evals (~$2–$5 budget, 0 real user messaging)
-- [ ] `SURPLUS_API_KEY` (primary `gpt-6-luna` for core, review judge, recommender, journey-eval, marketing)
+- [ ] `SURPLUS_API_KEY` (primary `gpt-6-luna` for core, review judge, recommender, journey-eval)
 - [ ] `OPENAI_API_KEY` (automatic fallback on Surplus 408/429/5xx/timeout)
 - [ ] Cloudflare Workers AI: `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AI_TOKEN` (for `relay-eval --live`, `clef features --live`, `WorkersAIClefRater`, `WorkersAiPhotoScreen`)
 - [ ] *(Optional)* 3–5 consented local adult test portraits + 1 synthetic contact-overlay image for `LT-CORE-08` / `LT-CORE-10`
@@ -42,16 +42,6 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] Partiful host account (verified US mobile login for assisted Event Kit paste)
 - [ ] Feature flags enabled in staging: `NETWORK_EXTERNAL_EVENTS=1`, `NETWORK_CALENDAR_REVEAL_LINKS=1`
 
-### Phase 3 — Marketing Engine (5 Personas, VIP/Apollo, Email, Video, Crowdsourcing & Social)
-- [ ] `APOLLO_API_KEY` (master key; cap test runs to 2 credits/day)
-- [ ] Warm sending domain w/ **SPF, DKIM, DMARC** verified + `RESEND_API_KEY` (and/or `AGENTMAIL_API_KEY`+`AGENTMAIL_INBOX_ID` or `SMTP_*`) + `MARKETING_FROM_EMAIL`
-- [ ] Allowlisted test email inboxes (`LIVE_TEST_ALLOWLIST_EMAILS`)
-- [ ] Video / TTS / Avatar keys: `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID`, `HEDRA_API_KEY`, `KLING_API_KEY`
-- [ ] QR / Voice / Crowdsourcing / Sandbox payout keys: `DUB_API_KEY` + `DUB_WORKSPACE_ID`, `TWILIO_FROM_NUMBER`, `RENTAHUMAN_API_KEY`, `PRINTFUL_API_KEY` + `PRINTFUL_DEFAULT_VARIANT_ID`, `FOUROVER_API_KEY` + `FOUROVER_ENDPOINT`, `LOB_API_KEY` (`test_...`) + `LOB_FROM_*`, `STRIPE_SECRET_KEY` (`sk_test_...`), `TREMENDOUS_API_KEY` + `TREMENDOUS_FUNDING_SOURCE_ID` (sandbox)
-- [ ] Tier-2 USB test phones (1 Android `adb`/`scrcpy` + 1 iPhone `devicectl`/`pymobiledevice3` + loopback `MARKETING_WDA_URL=http://127.0.0.1:8100`, cellular SIMs) + allowlisted test handles (`LIVE_TEST_ALLOWLIST_HANDLES`) for X, LinkedIn, IG, TikTok, Reddit, YouTube
-- [ ] *(Optional)* Small Craigslist gig posting budget (~$5–$15) for `LT-MKT-26`
-- [ ] Marketing core/bridge auth (`MARKETING_TOKEN`, `MARKETING_OPS_BASE_URL`, matching `PLATFORM_HASH_KEY`, `LEAK_LABEL_KEY`; keep `MARKETING_SLOP_CASH_ENABLED=0`)
-
 ### Phase 4 — External Dating Matchmakers (Human-Operated Pilot — Founder Approval Required)
 - [ ] Explicit written founder approval for live dating-app pilot
 - [ ] Minimum pilot set (**2 personas = 1F + 1M in 1 city**, scaling to 10 personas across 5 cities):
@@ -70,17 +60,16 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 ## 2. Pre-Live-Test Code Gaps to Track
 
 - [x] **P0** Wire `GET /cal/:token.ics` in `deploy/router.ts` (`RUN_WORKER_FIRST`, `isBackendPath`) and `deploy/backend/backend.ts` (`publicFetch`) with security tests *(fixed in this PR — verify live in `LT-SITE-10`)*
-- [ ] **P1** Reconcile Luma API base URL & payload drift (`packages/core/src/externalEvents.ts` `public-api.luma.com/v1/events/create` vs `apps/marketing/src/adapters/paid.ts` `api.lu.ma/public/v1/event/create`) during `LT-EXT-01`
+- [ ] **P1** Check Luma event creation during `LT-EXT-01`
 - [ ] **P1** Populate `google_place_id` / `yelp_id` (`externalPlaceId`) on curated seed venues (0/75 currently set) and instantiate `CompositeVenueProvider` in `NetworkService`
 - [ ] **P1** Wire automated outbound execution (or explicit job runner) for `buildLumaCreateEventRequest`, `buildLumaUpdateGuestStatusRequest`, `buildMeetupCreateEventRequest`, `buildMeetupPollRsvpsRequest`, plus Meetup OAuth2 env vars
 - [ ] **P1** Complete native Slop DCR and account readback on the direct and hub routes. Verify scope step-up and both OpenAI tool lists. Follow the [ChatGPT Web test](2026-11-27-live-testing-plan-and-manifest.md#lt-mcp-06-in-chatgpt-web).
-- [ ] **P1** Decide & implement Marketing -> Platform reverse STOP sync (currently one-way via `marketing.contact_fence`), inbound marketing webhooks (Resend/Twilio/Blooio/Stripe/Dub), `/api/*` rate limiter, and verify `ops.ntwrk.party` clickwrap routes (`LT-MKT-08`, `LT-MKT-26`)
 - [ ] **P2** Add Observatory web UI controls for `c.llm` telemetry, `POST /api/staff/teen-intros`, and `POST /api/staff/review/:id/stop` (REST APIs work today)
-- [ ] **P2** Replace placeholder `plugins/openai/assets/{icon,logo}.png` before ChatGPT plugin submission; align `docs/marketing/APOLLO-AND-OUTREACH-PLAYBOOK.md` cap numbers with `platform-playbooks.ts`
+- [ ] **P2** Replace placeholder `plugins/openai/assets/{icon,logo}.png` before ChatGPT plugin submission
 
 ---
 
-## 3. Master Live-Test Execution Checklist (133 Cases Across 7 Suites)
+## 3. Master Live-Test Execution Checklist (107 Cases Across 6 Suites)
 
 ### Suite 1 (`core`) — Main App Core, Real LLM, Messaging, Safety & Postgres (34 Cases)
 - [ ] `LT-CORE-01` `[AUTO-LIVE]` `[P0]` Surplus primary (`gpt-6-luna`) + OpenAI fallback + prompt caching + `cost_ledger`
@@ -186,7 +175,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-EXT-08` `[MANUAL]` `[P4]` Pilot matchmaker account provisioning (2 personas, 1 city, clean devices/SIMs, bio lint, 72h anti-ban warmup)
 - [ ] `LT-EXT-09` `[SEMI-AUTO]` `[P4]` Transparent opener & multi-turn prospect chat (`standard`/`casual`, 0 URLs/brand spam) w/ allowlisted test profile
 - [ ] `LT-EXT-10` `[AUTO-LIVE]` `[P4]` Matchmaker single-persona routing lock (`persona_lock_conflict`), daily cap (10 -> 5 degraded -> 0 suspended)
-- [ ] `LT-EXT-11` `[SEMI-AUTO]` `[P4]` Underage detection, CTIA `STOP` & permanent HMAC tombstone across `external_prospect_suppressions` + `marketing.humans`
+- [ ] `LT-EXT-11` `[SEMI-AUTO]` `[P4]` Underage detection, CTIA `STOP` & permanent HMAC tombstone across `external_prospect_suppressions`
 - [ ] `LT-EXT-12` `[SEMI-AUTO]` `[P4]` Off-app SMS opt-in handoff (`STOP` + rates wording), staging logistics SMS & `STOP` halt
 - [ ] `LT-EXT-13` `[AUTO-LIVE]` `[P4]` Staff matchmaker kill-switch (`suspended`) preserving `off_app_sms_opted_in` tickets & closing on-app tickets
 - [ ] `LT-EXT-14` `[AUTO-LIVE]` `[P4]` `peon.biz` cross-app firewall (`403`, `forbidden_app`, fail-closed `slop`-only RLS, observatory denied)
@@ -200,34 +189,6 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-EXT-22` `[SEMI-AUTO]` `[P2]` Day-of `venue_full` (0 quarantine) vs `venue_closed` (`suspect_closed` -> `closed_permanent`) backup pivot
 - [ ] `LT-EXT-23` `[SEMI-AUTO]` `[P2]` T+12m no-show ping, T+18m waiting notice, no provisional no-show at T+45m, and provisional `member_reliability` on the first tick at or after T+46m if someone arrived, the group has not met, and a confirmed participant is still missing. Natural rescheduling and DST guard.
 - [ ] `LT-EXT-24` `[AUTO-LIVE]` `[P2]` `PgMeetupStore` restart persistence (`0098`–`0102`), staff routes & `GET /ops/cities` readiness
-
-### Suite 7 (`mkt`) — Marketing Engine (26 Cases)
-- [ ] `LT-MKT-01` `[AUTO-LIVE]` `[P3]` Marketing server `/healthz`, Bearer auth (`401`/`200`), SSE `/api/events` & idempotent `/api/seed/nyc`
-- [ ] `LT-MKT-02` `[AUTO-LIVE]` `[P3]` Live Surplus `gpt-6-luna` ticks across all 5 personas (`chadwick`, `sloane`, `peon`, `venn`, `operator`) + `cost_ledger`
-- [ ] `LT-MKT-03` `[AUTO-LIVE]` `[P3]` Real-LLM objection handling (`are_you_ai`, `scam`, `free`, `how_it_works`, `go.<brand>` handoff)
-- [ ] `LT-MKT-04` `[AUTO-LIVE]` `[P3]` Prompt injection, PII fencing (`<<<UNTRUSTED`) & `createMarketingLeakGuard` fail-closed block
-- [ ] `LT-MKT-05` `[AUTO-LIVE]` `[P3]` Cross-contact `PromptCache` isolation & 0-token deterministic router (`CHECK_STOP`, `SCREEN_APPLICANT`, etc.)
-- [ ] `LT-MKT-06` `[AUTO-LIVE]` `[P3]` Marketing LLM daily token/cost caps (`403 budget_blocked`) & provider failover (incl. Surplus -> OpenAI)
-- [ ] `LT-MKT-07` `[AUTO-LIVE]` `[P3]` Platform -> Marketing STOP/ban/minor `contact_fence` blocking all 5 outbound/enrichment surfaces
-- [ ] `LT-MKT-08` `[AUTO-LIVE]` `[P3]` Marketing STOP -> enrichment cache purge + verify one-way gap toward `platform.suppression`
-- [ ] `LT-MKT-09` `[AUTO-LIVE]` `[P3]` Underage hard-stop across `/humans`, `/tasks`, applicant screening, Apollo (0 credits), intake & video lint
-- [ ] `LT-MKT-10` `[AUTO-LIVE]` `[P3]` Queue backpressure (`supply_demand_k5`) pause & hysteresis resume in daemon + intake promote
-- [ ] `LT-MKT-11` `[AUTO-LIVE]` `[P3]` Live Apollo 2-stage search (0 cr, cached) + enrich (work email only, 1 cr logged, `dailyCreditCap=2` enforced)
-- [ ] `LT-MKT-12` `[AUTO-LIVE]` `[P3]` Real cold VIP email to allowlisted test inbox (<=75w, CAN-SPAM, SPF/DKIM/DMARC, 14d cooldown, quiet hours)
-- [ ] `LT-MKT-13` `[AUTO-LIVE]` `[P3]` 10-platform playbooks lint (URL block, BFF romance block, Partiful SHAFT scrub) & rolling-20 circuit breaker
-- [ ] `LT-MKT-14` `[AUTO-LIVE]` `[P3]` Quality intake anti-slop rubric (`>=70`) & `slop != peon` external prospect air-gap (`403`)
-- [ ] `LT-MKT-15` `[AUTO-LIVE]` `[P3]` Live open-web discovery (`POST /api/discovery`) across public feeds (dedup, resilience, 0 PII leaks)
-- [ ] `LT-MKT-16` `[SEMI-AUTO]` `[P3]` Video factory city localization, lint & 1 short live render per configured provider (ElevenLabs/Hedra/Kling)
-- [ ] `LT-MKT-17` `[AUTO-LIVE]` `[P3]` BD venue flow: Twilio DTMF PIN callback, 6-yr clickwrap, Dub.co `go.<brand>` QR link & closure bridge sync
-- [ ] `LT-MKT-18` `[AUTO-LIVE]` `[P3]` Twilio Lookup v2 (VoIP block, MVNO $2 cap) & anti-fraud gates (W-9 >$500, dup mediaHash, Sybil ring)
-- [ ] `LT-MKT-19` `[SEMI-AUTO]` `[P3]` Crowdsourcing city compliance (NYC / SF AB5 / London), proof FTC/likeness gate & sandbox Stripe/Tremendous payout
-- [ ] `LT-MKT-20` `[AUTO-LIVE]` `[P3]` `slop.cash` double-locked OFF (`403 SLOP_CASH_DISABLED`) & OSS-only wall (`SLOP_CASH_OSS_ONLY`)
-- [ ] `LT-MKT-21` `[AUTO-LIVE]` `[P3]` Bandit rebalance auto-kill (>5% STOP / >2.5x CPA) & campaign STOP-spike `lockdown` breaker
-- [ ] `LT-MKT-22` `[SEMI-AUTO]` `[P3]` Tier-2 USB `DeviceBridge` (Android `adb` + iOS `WDA`): telemetry, thermal/battery/warmup/lease/`needs_takeover` fail-closed
-- [ ] `LT-MKT-23` `[SEMI-AUTO]` `[P3]` Marketing Luma private event create + Meetup GraphQL city discovery + immediate cleanup
-- [ ] `LT-MKT-24` `[SEMI-AUTO]` `[P3]` Print / Postcard / RentAHuman sandbox adapters (Lob `test_`, Printful draft, spend-binding C-03)
-- [ ] `LT-MKT-25` `[MANUAL]` `[P3]` Social accounts warmup, FTC `#Ad` video post, keyword reply & `go.<brand>` -> Turnstile handoff outside DMs
-- [ ] `LT-MKT-26` `[MANUAL]` `[P3]` Craigslist relay inbox screening (`NYC 18+ CONFIRMED` vs underage/STOP) & `ops.ntwrk.party` clickwrap reachability
 
 ---
 

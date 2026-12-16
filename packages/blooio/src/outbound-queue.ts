@@ -283,7 +283,11 @@ const ACCEPTED_STATUS = {
 /** Statuses that did not go out: their person-cap slot goes back. failed_unknown may have gone out: it keeps its slot. */
 export const NOT_SENT = /^(refused|suppressed|blocked|parked|failed(?!_unknown)|expired|dropped)/;
 
-const fingerprint = (to: string, text: string, media: string[], kind: string) =>
+const fingerprint = (to: string, text: string, media: string[], kind: string,
+  app: string, memberId: string | null, oppId: string | null, timeZone: string) =>
+  createHash("sha256").update(JSON.stringify([to, text, media, kind, app, memberId, oppId, timeZone])).digest("hex");
+/** Pre-scope fingerprint, still accepted when matching rows written before app/member/opp/tz were included. */
+const legacyFingerprint = (to: string, text: string, media: string[], kind: string) =>
   createHash("sha256").update(JSON.stringify([to, text, media, kind])).digest("hex");
 const ms = (v: unknown) => (v == null ? undefined : new Date(v as string).getTime());
 
@@ -317,7 +321,7 @@ export class OutboundQueue {
       const agent = isAgentInitiated(i.kind);
       const timed = agent && i.kind !== "safety";
       const zone = resolveTimeZone(i.timeZone, i.city);
-      const fp = fingerprint(to, i.text, media, i.kind);
+      const fp = fingerprint(to, i.text, media, i.kind, this.app, i.memberId ?? null, i.oppId ?? null, zone ?? "UTC");
       // An agent-initiated message whose local time cannot be computed is parked, never sent at night. A text
       // the leak guard already failed is parked for staff at once: no send-time gate may end it before they see it.
       const status = timed && !zone ? "parked_invalid_timezone" : i.leakReasons?.length ? "parked_leak_review" : "pending";
@@ -333,8 +337,11 @@ export class OutboundQueue {
         if (status !== "pending") this.o.onAlert?.(i.id, status === "parked_leak_review" ? "leak_blocked" : "invalid_timezone");
         continue;
       }
-      const [old] = await tx`select fingerprint from platform.outbound where id = ${i.id}`;
-      if (old?.fingerprint !== fp) throw new IdempotencyConflictError(i.id);
+      const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id = ${i.id}`;
+      const legacyReplay = old?.fingerprint === legacyFingerprint(to, i.text, media, i.kind)
+        && old.app_id === this.app && (old.member_id ?? null) === (i.memberId ?? null)
+        && (old.opportunity_id ?? null) === (i.oppId ?? null) && old.time_zone === (zone ?? "UTC");
+      if (old?.fingerprint !== fp && !legacyReplay) throw new IdempotencyConflictError(i.id);
     }
   }
 
@@ -715,7 +722,7 @@ export class OutboundQueue {
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null
-        and to_address=${row.to} and body=${row.text} and fingerprint=${fingerprint(row.to,row.text,row.mediaUrls,row.kind)}`;
+        and to_address=${row.to} and body=${row.text} and fingerprint in (${fingerprint(row.to,row.text,row.mediaUrls,row.kind,row.app,row.memberId ?? null,row.oppId ?? null,row.timeZone)}, ${legacyFingerprint(row.to,row.text,row.mediaUrls,row.kind)})`;
       if (decision?.ok === false) {
         if (!("retryAt" in decision)) return { kind: "ended", ended: "suppressed_ineligible", note: decision.reason } as const;
         const deferred = await tx`update platform.outbound set status='retry_scheduled',next_attempt_at=${new Date(decision.retryAt)},
@@ -865,7 +872,7 @@ export class OutboundQueue {
         to_address=case when ${terminal} and member_id is null then null else to_address end,
         body=case when ${terminal} and member_id is null then null else body end
         where id=${row.id} and app_id=${row.app} and line=${this.line} and status in ('sending','unknown_acceptance')
-        and to_address=${row.to} and body=${row.text} and fingerprint=${fingerprint(row.to,row.text,row.mediaUrls,row.kind)} returning member_id,sent_at`;
+        and to_address=${row.to} and body=${row.text} and fingerprint in (${fingerprint(row.to,row.text,row.mediaUrls,row.kind,row.app,row.memberId ?? null,row.oppId ?? null,row.timeZone)}, ${legacyFingerprint(row.to,row.text,row.mediaUrls,row.kind)}) returning member_id,sent_at`;
       if (!wrote) return false;
       await this.preserveRecipientWindow(tx, row.id, accepted.phase,
         { line: row.line, address: row.to, memberId: wrote.member_id, sentAt: wrote.sent_at });
@@ -1048,7 +1055,7 @@ export class OutboundQueue {
       const to = normalizeAddress(i.to);
       await tx`insert into platform.outbound ${tx({
         id: i.id, app_id: this.app, ...(this.o.network ? { network_id: this.o.network } : {}), member_id: i.memberId, line: this.line, to_address: to, kind: i.kind, body: i.text, media_urls: tx.array([], "TEXT"),
-        fingerprint: fingerprint(to, i.text, [], i.kind), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
+        fingerprint: fingerprint(to, i.text, [], i.kind, this.app, i.memberId, null, "UTC"), opportunity_id: null, time_zone: "UTC", status: "collected", next_attempt_at: now, created_at: now, updated_at: now, ended_at: null,
       })} on conflict (id) do nothing`;
     }
   }
