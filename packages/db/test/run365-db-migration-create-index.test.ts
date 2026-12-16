@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { migrationCreatesIndex } from "../migrate.ts";
 
 describe("db-migration-create-index", () => {
   test("db-migration-create-index", () => {
-    const source = readFileSync(new URL("../migrate.ts", import.meta.url), "utf8"); expect(source).toContain("creates an index");
-    expect(source).toContain("migrate");
+    expect(migrationCreatesIndex("create index i on t (id)")).toBe(true);
+    expect(migrationCreatesIndex("create unique index concurrently i on t (id)")).toBe(true);
+    expect(migrationCreatesIndex("-- create index i\ncreate table t (id int)")).toBe(false);
+    expect(migrationCreatesIndex("insert into t values ('create index i')")).toBe(false);
+    expect(migrationCreatesIndex("create table t (id int)")).toBe(false);
   });
 });
