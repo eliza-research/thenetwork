@@ -672,3 +672,52 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads importance as depth in every phrasing", () => {
+  const important = [
+    "she means the world to me", "she means everything to me",
+    "she means so much to me", "she means a lot to me",
+    "she is the world to me", "she's everything to me",
+    "she is my everything", "she's my favorite person",
+    "she is my favourite person", "she's my favorite person in the world",
+    "she's one of my favorite people", "she's my favorite human",
+    "she's my person", "she's the most important person in my life",
+    "she's one of the most important people in my life", "she is very important to me",
+    "she's really important to me", "she's so important to me",
+    "she is very special to me", "she's really special to me",
+    "she's so special to me", "she holds a special place in my heart",
+    "she has a special place in my heart", "she will always have a special place in my heart",
+    "she's a big part of my life", "she's a huge part of my life",
+    "she's such a big part of my life", "she is an integral part of my life",
+    "she's an important part of my life", "she's a massive part of my life",
+    "I wouldn't trade her for the world", "I wouldn't trade her for anything",
+    "she's irreplaceable to me", "she's the best person I know",
+    "she's one of the best people I know",
+  ];
+  const negated = [
+    "she doesn't mean the world to me", "she does not mean that much to me",
+    "she's not that important to me", "she is not very important to me",
+    "she's not that special to me", "she's not a big part of my life",
+    "she's not my favorite person", "I wouldn't say she's my favorite person",
+    "she isn't everything to me", "she's not my person",
+    "she's not irreplaceable",
+  ];
+  const noDepth = [
+    "she is important to me", "she is special to me",
+    "she is part of my life", "she's a big part of my job",
+    "she's a big part of my day", "my favorite restaurant is nearby",
+    "my favorite color is blue", "she's my favorite person at work",
+    "there is a special place in my garden", "the most important meeting in my life is today",
+    "she is a special person", "she is an important person in my company",
+    "we are friends",
+  ];
+  for (const phrase of important) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

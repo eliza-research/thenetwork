@@ -101,13 +101,53 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Importance stated as depth is the same statement in every phrasing, in
+// one table instead of one pattern per phrasing: meaning the world,
+// everything, so much or a lot to me, being the world or everything to me
+// or my everything, my favourite person or human, one of my favourite
+// people, my person, the most important person or one of the most
+// important people in my life, very, really or so important or special to
+// me, holding or having a special place in my heart, a big, huge,
+// massive, integral or important part of my life, not trading her for the
+// world or anything, being irreplaceable to me, and the best person or
+// one of the best people I know all read as well depth. Negating one
+// reads as somewhat. Bare important or special to me, a bare part of my
+// life, a big part of my job or day, a favourite restaurant or colour, a
+// favourite person at work, a special place in a garden, the most
+// important meeting in my life, a special person and an important person
+// in a company state no depth.
+const importancePhrase =
+  String.raw`means\s+(?:the\s+world|everything|so\s+much|a\s+lot)\s+to\s+me` +
+  String.raw`|(?:the\s+world|everything)\s+to\s+me|my\s+everything` +
+  String.raw`|my\s+favo[u]?rite\s+(?:person|human)(?!\s+at\s+work\b)` +
+  String.raw`|one\s+of\s+my\s+favo[u]?rite\s+people` +
+  String.raw`|my\s+person(?!\s+(?:at\s+work|of)\b)` +
+  String.raw`|most\s+important\s+(?:person|people)\s+in\s+my\s+life` +
+  String.raw`|(?:very|really|so)\s+(?:important|special)\s+to\s+me` +
+  String.raw`|special\s+place\s+in\s+my\s+heart` +
+  String.raw`|(?:big|huge|massive|enormous|integral|important)\s+part\s+of\s+my\s+life` +
+  String.raw`|wouldn['’]t\s+trade\s+(?:her|him|them)\s+for\s+(?:the\s+world|anything)` +
+  String.raw`|irreplaceable\s+to\s+me|(?:she|he)(?:['’]s|\s+is)\s+irreplaceable` +
+  String.raw`|best\s+person\s+i\s+know|one\s+of\s+the\s+best\s+people\s+i\s+know`;
+const importanceDepth = new RegExp(String.raw`\b(?:${importancePhrase})\b`, "i");
+const negatedImportancePhrase =
+  String.raw`(?:doesn['’]t|does\s+not|didn['’]t)\s+mean\s+(?:the\s+world|everything|that\s+much|so\s+much|a\s+lot)\s+to\s+me` +
+  String.raw`|not\s+(?:that|very|really|so)\s+(?:important|special)\s+to\s+me` +
+  String.raw`|not\s+a\s+(?:big|huge|massive|enormous)\s+part\s+of\s+my\s+life` +
+  String.raw`|not\s+my\s+favo[u]?rite\s+person` +
+  String.raw`|wouldn['’]t\s+say\s+(?:she|he)(?:['’]s|\s+is)\s+my\s+favo[u]?rite\s+person` +
+  String.raw`|(?:isn['’]t|is\s+not)\s+everything\s+to\s+me` +
+  String.raw`|not\s+my\s+person|not\s+irreplaceable`;
+const negatedImportanceDepth = new RegExp(String.raw`\b(?:${negatedImportancePhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedImportanceDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [importanceDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
