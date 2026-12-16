@@ -20,7 +20,9 @@ export type LinkProps = ComponentProps<"a"> &
   };
 
 /** A way to another page or place. `inline` sits in running text; `quiet` sits in navigation. For a link that looks like a button, use `Button` with `asChild`. */
-export function Link({ variant, asChild = false, className, ...props }: LinkProps) {
+export function Link({ variant, asChild = false, className, href, target, rel, ...props }: LinkProps) {
   const Comp = asChild ? Slot : "a";
-  return <Comp className={cn(linkVariants({ variant }), className)} {...props} />;
+  const shownHref = href?.trim() || undefined;
+  const shownRel = target === "_blank" ? rel?.trim() || "noopener noreferrer" : rel;
+  return <Comp className={cn(linkVariants({ variant }), className)} href={shownHref} target={target} rel={shownRel} {...props} />;
 }
