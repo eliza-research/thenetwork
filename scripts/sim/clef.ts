@@ -214,6 +214,8 @@ export async function clefBlock(b: Block): Promise<void> {
     expect(csp).toMatch(/img-src blob:;/);
     for (const bad of [/\bfetch\s*\(/, /XMLHttpRequest/, /sendBeacon/, /WebSocket/, /EventSource/, /https?:\/\//, /<link\b/i, /<form\b/i, /\bimport\s*\(/]) expect(bad.test(html)).toBe(false);
     expect(html).toMatch(/Adults only/);
+    expect(html).toContain("p.a !== p.b");
+    expect(html).toContain('["overall", "face", "body"].includes(p.dim)');
     expect(html).toMatch(/Consented photos only/);
   });
 
