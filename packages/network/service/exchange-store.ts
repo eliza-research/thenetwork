@@ -1009,7 +1009,9 @@ export async function handleExchangeStaff(
         || !exchangeCategoryMatchesSubCategory(category, subCategory)))
       || (body.priceCents !== undefined && body.priceCents !== null
         && (typeof body.priceCents !== "number" || !Number.isSafeInteger(body.priceCents) || body.priceCents < 0))
-      || (body.tags !== undefined && (!Array.isArray(body.tags) || body.tags.some(t => typeof t !== "string")))
+      || (body.tags !== undefined && (!Array.isArray(body.tags)
+        || body.tags.some(t => typeof t !== "string" || t.trim().length === 0)
+        || new Set([OFFICIAL_NETWORK_TASK_TAG, ...rawTags]).size > 10))
       || (body.summary !== undefined && typeof body.summary !== "string")
       || (body.neighborhood !== undefined && typeof body.neighborhood !== "string");
     if (invalidField) return jsonResponse(400, { ok: false, error: "invalid_exchange_item" });

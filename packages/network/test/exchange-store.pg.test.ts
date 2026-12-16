@@ -444,6 +444,9 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       await dropDb(url);
     }
   });
+});
+
+describe("exchange-store staff create validation (no Postgres needed)", () => {
   test("handleExchangeStaff create rejects a present but invalid field instead of silently defaulting it", async () => {
     let txCalls = 0;
     const deps: ExchangeStaffDeps = {
@@ -472,6 +475,9 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
       { ...base, tags: [123] },
       { ...base, summary: 123 },
       { ...base, neighborhood: 123 },
+      { ...base, tags: ["urgent", "  "] },
+      { ...base, tags: Array.from({ length: 11 }, (_, i) => `tag${i}`) },
+      { ...base, tags: Array.from({ length: 10 }, (_, i) => `tag${i}`) },
     ]) {
       const res = await handleExchangeStaff(
         deps,
