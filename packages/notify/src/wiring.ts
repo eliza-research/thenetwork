@@ -80,13 +80,15 @@ export interface QueueSinkOptions<T> {
 export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}) {
   return {
     enqueue: (x: { idempotencyKey: string; channel: Channel; to: string; text: string; kind: "proactive" | "transactional"; timeZone: string; briefId: string }) => {
-      const unavailable = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
-      const available = typeof opts.availableChannels === "function" ? opts.availableChannels() : opts.availableChannels;
-      const resolvedChannel = selectFallbackChannel(x.channel, {
-        unavailable,
-        available,
-        fallbackOrder: opts.fallbackOrder,
-      }) ?? x.channel;
+      const plainChannel = (ch: Channel): Channel => (typeof ch === "string" ? ch.trim().toLowerCase() : ch) as Channel;
+      const wantedChannel = plainChannel(x.channel);
+      const unavailableRaw = typeof opts.unavailableChannels === "function" ? opts.unavailableChannels() : opts.unavailableChannels;
+      const availableRaw = typeof opts.availableChannels === "function" ? opts.availableChannels() : opts.availableChannels;
+      const resolvedChannel = selectFallbackChannel(wantedChannel, {
+        unavailable: unavailableRaw ? [...unavailableRaw].map(plainChannel) : unavailableRaw,
+        available: availableRaw ? [...availableRaw].map(plainChannel) : availableRaw,
+        fallbackOrder: opts.fallbackOrder?.map(plainChannel),
+      }) ?? wantedChannel;
       const targetQueue = opts.channelQueues?.[resolvedChannel] ?? queue;
       return targetQueue.enqueue(targetQueue.sql, [
         {
@@ -95,7 +97,7 @@ export function queueSink<T>(queue: QueueLike<T>, opts: QueueSinkOptions<T> = {}
           kind: x.kind,
           text: x.text,
           timeZone: x.timeZone,
-          channel: typeof resolvedChannel === "string" ? resolvedChannel.trim().toLowerCase() as typeof resolvedChannel : resolvedChannel,
+          channel: resolvedChannel,
         },
       ]);
     },
