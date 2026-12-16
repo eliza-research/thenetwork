@@ -70,7 +70,8 @@ export function parseDeepVerdict(raw: unknown, attending: string[]): DeepVerdict
   f.done("schema: ", ", ");
   const thank: Record<string, "yes" | "no" | "unsure"> = {};
   for (const r of attending) {
-    const t = String(o.would_thank_us?.[r] ?? "unsure").toLowerCase();
+    const rawThank = o.would_thank_us?.[r];
+    const t = typeof rawThank === "boolean" ? (rawThank ? "yes" : "no") : String(rawThank ?? "unsure").toLowerCase();
     thank[r] = t === "yes" || t === "no" ? t : "unsure";
   }
   const q = o.question_to_ask && typeof o.question_to_ask === "object" ? { ref: str(o.question_to_ask.ref, 12), question: str(o.question_to_ask.question, 400) } : undefined;
