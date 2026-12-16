@@ -20,7 +20,7 @@ const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
 
 const str = (x: unknown) => typeof x === "string" && x.length > 0 && x.trim() === x;
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
-const bool = (x: unknown) => typeof x === "boolean";
+const bool = (x: unknown) => typeof x === "boolean" || (typeof x === "string" && ["yes", "true"].includes(x.trim().toLowerCase()));
 const ids = (x: unknown) => Array.isArray(x) && x.every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
 const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
