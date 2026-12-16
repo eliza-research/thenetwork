@@ -191,7 +191,7 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
       kind: "safety", channel: "blooio", eventId, type,
       action: str(d.action), previousAction: str(d.previous_action),
       reasons: isPlainObject(d.reasons) ? d.reasons : undefined,
-      line: str(d.phone_number) ?? str(d.channel_address), at,
+      line: str(d.phone_number) ?? str(d.phoneNumber) ?? str(d.channel_address), at,
     };
   }
 
