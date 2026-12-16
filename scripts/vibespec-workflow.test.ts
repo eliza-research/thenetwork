@@ -234,6 +234,15 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
   }
 });
 
+test("vibespec push paths cover the conformance inputs the full check runs", () => {
+  const pathsNode = workflow.getIn(["on", "push", "paths"], true) ?? workflow.getIn([true, "push", "paths"], true);
+  if (!isSeq(pathsNode)) throw new Error("Missing vibespec push paths");
+  const paths = pathsNode.items.map(item => String((item as { value?: unknown }).value ?? item));
+  for (const dep of ["test/drivers/**", "test/traces/**", "test/counterexamples/**"]) {
+    expect(paths, `vibespec.yml push paths missing conformance input: ${dep}`).toContain(dep);
+  }
+});
+
 test("every external GitHub Action in workflows and composite actions is pinned by 40-char commit SHA", () => {
   const root = new URL("../.github/", import.meta.url);
   const files: string[] = [];
