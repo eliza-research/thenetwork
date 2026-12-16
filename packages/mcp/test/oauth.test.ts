@@ -1389,3 +1389,26 @@ describe("QSM regression fixes", () => {
     }
   });
 });
+
+describe("blank-rendering client names", () => {
+  test("a registered name with no visible text is stored as no name", async () => {
+    const env = setup();
+    for (const client_name of ["\u200b\u2800", "\u034f"]) {
+      const reg = await register(env, NTWRK, { client_name });
+      expect(reg.res.status).toBe(201);
+      expect(reg.body.client_name).toBeUndefined();
+      expect((await env.store.getClient(reg.body.client_id))?.name).toBeNull();
+    }
+    const named = await register(env, NTWRK, { client_name: "Visible Helper" });
+    expect(named.body.client_name).toBe("Visible Helper");
+  });
+
+  test("a metadata document name with no visible text falls back to the host name", async () => {
+    const CID = "https://client.example/oauth/client.json";
+    const doc = { client_id: CID, client_name: "\u200b\u2800", redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" };
+    const env = setup({ cimdFetch: (async () => new Response(JSON.stringify(doc))) as unknown as typeof fetch });
+    const flow = await browserFlow(env, PEON, CID, PHONE_A);
+    expect(flow.status).toBe(303);
+    expect((await env.store.getClient(CID))?.name).toBe("client.example");
+  });
+});
