@@ -17,6 +17,11 @@ export function agentLogoHiddenOf(hidden: boolean | "true" | "false" | undefined
   return hidden === true || (typeof hidden === "string" && hidden.trim() === "true");
 }
 
+export function agentLogoAriaHiddenOf(hidden: boolean | "true" | "false" | undefined): boolean | undefined {
+  if (agentLogoHiddenOf(hidden)) return true;
+  return hidden === false || (typeof hidden === "string" && hidden.trim() === "false") ? false : undefined;
+}
+
 export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
   const drawing = agentLogoDrawings[agent];
   const hidden = agentLogoHiddenOf(props["aria-hidden"] as boolean | "true" | "false" | undefined);
@@ -29,6 +34,7 @@ export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
       aria-label={hidden ? undefined : agentName(agent)}
       className={cn("size-5 shrink-0", className)}
       {...props}
+      aria-hidden={agentLogoAriaHiddenOf(props["aria-hidden"] as boolean | "true" | "false" | undefined)}
     >
       {drawing.paths.map((d) => (
         <path key={d} d={d} />
