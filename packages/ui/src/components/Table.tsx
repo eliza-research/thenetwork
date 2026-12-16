@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn, focusRing } from "../lib/cn.ts";
 
 export type TableProps = ComponentProps<"table">;
@@ -18,8 +18,12 @@ export function Table({ className, ...props }: TableProps) {
 }
 
 /** The name of a `Table`. */
-export function TableCaption({ className, ...props }: TableCaptionProps) {
-  return <caption className={cn("pb-2 text-left font-medium text-foreground", className)} {...props} />;
+export function tableCaptionOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function TableCaption({ className, children, ...props }: TableCaptionProps) {
+  return <caption className={cn("pb-2 text-left font-medium text-foreground", className)} {...props}>{tableCaptionOf(children)}</caption>;
 }
 
 /** The row of column names of a `Table`. */
