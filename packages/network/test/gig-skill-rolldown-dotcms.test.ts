@@ -28,4 +28,13 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("dotcms contentlets rejected").category).toBeUndefined();
   expect(gig("dotcms contentlets rejected").skills).toBeUndefined();
   expect(gig("need react but python is not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("rolldown and dotcms are not required").category).toBeUndefined();
+  expect(gig("rolldown and dotcms are not required").skills).toBeUndefined();
+  expect(gig("dotcms and rolldown are not needed").category).toBeUndefined();
+  expect(gig("dotcms and rolldown are not needed").skills).toBeUndefined();
+  expect(gig("rolldown bundles and dotcms contentlets are not required").category).toBeUndefined();
+  expect(gig("rolldown bundles and dotcms contentlets are not required").skills).toBeUndefined();
+  expect(gig("rolldown and dotcms")).toMatchObject({ category: "dev_design", skills: ["rolldown", "dotcms"] });
+  expect(gig("rolldown bundles and dotcms contentlets are required")).toMatchObject({ category: "dev_design", skills: ["rolldown", "dotcms"] });
+  expect(gig("need rolldown but dotcms is not required")).toMatchObject({ category: "dev_design", skills: ["rolldown"] });
 });
