@@ -36,7 +36,7 @@ export function whatYouBuilt(entries: readonly LedgerEntry[], opts: ViewOptions 
   const organized = [...byLabel.values()].map(({ label, k }) => plural(label, k));
   if (organized.length) parts.push(`you organized ${joinList(organized)}`);
 
-  const attended = new Set(kept.filter(e => e.category === "attendance" && e.provenance.eventType === "plan_attended").map(e => e.provenance.planId)).size;
+  const attended = new Set(kept.filter(e => e.category === "attendance" && e.provenance.eventType === "plan_attended").map(e => e.provenance.planId?.trim()).filter(Boolean)).size;
   if (attended) parts.push(`you showed up to ${n(attended, "a plan", "plans")}`);
 
   if (kept.some(e => e.category === "review")) parts.push("you helped review things for the Network");
