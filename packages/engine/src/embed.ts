@@ -21,7 +21,9 @@ function foldText(text: string): string {
   return text.replace(/[‘’ʼ`´]/g, "'").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]+/g, "").normalize("NFC");
 }
 
+const LATIN_SINGULARS: Record<string, string> = { cacti: "cactus", fungi: "fungus", syllabi: "syllabus" };
 function stemWord(w: string): string {
+  if (LATIN_SINGULARS[w]) return LATIN_SINGULARS[w]!;
   return w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
 
