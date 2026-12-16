@@ -5,6 +5,8 @@ import type { MockServiceName, RentAHumanBountyRecord } from "../state.ts";
 import {
   dispatchRentAHumanWebhook,
   ensureSeededRentAHumanBounties,
+  explicitBountyAmounts,
+  firstInvalidExplicitBountyAmount,
   RENTAHUMAN_BUYER_FEE_RATE,
   syncRentAHumanBountyState,
 } from "./rentahuman.ts";
@@ -939,6 +941,23 @@ export async function handleOpsRequest(
           mcpHeaders,
         ),
         responseSummary: { dryRun: true, totalAmount },
+      };
+    }
+
+    const badAmount = firstInvalidExplicitBountyAmount(explicitBountyAmounts(args, payObj));
+    if (badAmount) {
+      return {
+        service: "rentahuman",
+        response: jsonResponse(
+          {
+            jsonrpc: "2.0",
+            id: rpcId,
+            error: { code: -32602, message: `Invalid params: ${badAmount} must be a positive amount` },
+          },
+          200,
+          mcpHeaders,
+        ),
+        responseSummary: { invalidBountyAmount: badAmount },
       };
     }
 
