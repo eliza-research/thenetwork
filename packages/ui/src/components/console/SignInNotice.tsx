@@ -44,7 +44,7 @@ export function SignInNotice({ signIn, token, onTokenChange, onSubmitToken, onSi
   const heading = (text: string) => <h2 className="text-base font-semibold">{text}</h2>;
   return (
     <section className={cn("mx-auto flex w-full max-w-sm flex-col gap-4 rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm", className)} {...props}>
-      {brand ? <div className="flex items-center gap-2 text-sm font-semibold">{brand}</div> : null}
+      {typeof brand === "string" ? (brand.trim() ? <div className="flex items-center gap-2 text-sm font-semibold">{brand.trim()}</div> : null) : brand ? <div className="flex items-center gap-2 text-sm font-semibold">{brand}</div> : null}
       <div aria-live="polite" className="flex flex-col gap-4 empty:hidden">
         {view === "ShowLoading" ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
