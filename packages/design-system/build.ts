@@ -138,7 +138,9 @@ const contrastTenths = (one: string, other: string): number => {
 }
 const sameHue = (one: string, other: string): boolean => {
   const [, c1, h1] = oklch(one), [, c2, h2] = oklch(other)
-  return c1 === 0 || c2 === 0 ? c1 === c2 : h1 === h2
+  // A hue is an angle: 360 (and 720) is the same hue as 0, and the token parser admits hues past 360.
+  const turn = (hue: number) => ((hue % 360) + 360) % 360
+  return c1 === 0 || c2 === 0 ? c1 === c2 : turn(h1) === turn(h2)
 }
 
 function colorRuleIssues(): string[] {
