@@ -28,4 +28,16 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("fusionauth logins rejected").category).toBeUndefined();
   expect(gig("fusionauth logins rejected").skills).toBeUndefined();
   expect(gig("need react but python is not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("zitadel logins not necessary").category).toBeUndefined();
+  expect(gig("zitadel logins not necessary").skills).toBeUndefined();
+  expect(gig("zitadel logins are unnecessary").category).toBeUndefined();
+  expect(gig("zitadel logins are unnecessary").skills).toBeUndefined();
+  expect(gig("zitadel logins will not be needed").category).toBeUndefined();
+  expect(gig("zitadel logins will not be needed").skills).toBeUndefined();
+  expect(gig("zitadel logins won't be needed").category).toBeUndefined();
+  expect(gig("zitadel logins won't be needed").skills).toBeUndefined();
+  expect(gig("fusionauth logins not necessary").category).toBeUndefined();
+  expect(gig("fusionauth logins not necessary").skills).toBeUndefined();
+  expect(gig("need zitadel logins but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["zitadel"] });
+  expect(gig("zitadel logins are necessary")).toMatchObject({ category: "dev_design", skills: ["zitadel"] });
 });
