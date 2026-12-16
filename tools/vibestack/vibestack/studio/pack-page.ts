@@ -7,7 +7,11 @@ const manifest = (page: string) => page + ".files.json";
 function publicFiles(root: string): string[] {
   return fs.readdirSync(root).flatMap((name) => {
     const file = path.join(root, name);
-    return fs.statSync(file).isDirectory() ? publicFiles(file).map((child) => name + "/" + child) : [name];
+    // A symlink is not a page file: following one can loop back into the tree
+    // (ELOOP) or record a file outside it, which verifyPageFiles then refuses.
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink()) return [];
+    return stat.isDirectory() ? publicFiles(file).map((child) => name + "/" + child) : [name];
   });
 }
 
