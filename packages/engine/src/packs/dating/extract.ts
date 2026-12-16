@@ -83,6 +83,22 @@ function negated(s: string, at: number, words = 4): boolean {
   return NEG.test(before.trim().split(/\s+/).slice(-words).join(" "));
 }
 
+// A proximity or be-form cap phrase ("almost 30", "yet to be in their 30s")
+// states no wanted cap when its segment is self-referential ("i'm almost
+// 30"), names a third party ("my brother is almost 30"), is future ("will
+// be almost 30"), or excludes the ages it names ("don't want anyone almost
+// 30"); a stated bound ending the segment ("over 25, almost 30") keeps the
+// cap, since the bound is the wanted side of the phrase.
+function proxCapExcluded(s: string, at: number): boolean {
+  const seg = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  return negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg);
+}
+
 interface Cand<T> { value: T; start: number; end: number; conf: number }
 const cand = <T>(value: T, s: Sentence, m: { index: number; 0: string }, conf: number, sub?: { at: number; len: number }): Cand<T> => {
   const at = sub ? sub.at : m.index;
@@ -511,6 +527,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let proxDecadeRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -532,10 +549,17 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       // unread.
       const proxPair = /\b(?:(?:almost|nearly)\s+in|(?:(?:has|have)\s+)?yet to be\s+in|still\s+(?:not|isn'?t|aren'?t|wasn'?t|weren'?t)\s+in|(?:is|are|was|were)\s+still\s+not\s+in)\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, m.index));
       if (proxPair) {
-        const seg = s.text.slice(0, proxPair.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
-        const excluded = /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg) || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg) || /\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg) || /\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg) || (!/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg) && (negated(s.text, proxPair.index, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)));
         skipDecadeUntil = m.index + m[0].length;
-        if (!excluded && a[0] > 18) range = { value: [18, a[0] - 1] as [number, number], start: s.start + proxPair.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+        if (!proxCapExcluded(s.text, proxPair.index) && a[0] > 18) {
+          // Merge with any range already read in this sentence the way the
+          // bound loop merges caps: keep the higher floor and the lower
+          // cap, so a stated floor survives ("over 25, almost in their
+          // early to mid 30s" is [26,29], not [18,29]).
+          const lo = range && range.start >= s.start ? range.value[0] : 18;
+          const hi = range && range.start >= s.start ? Math.min(range.value[1], a[0] - 1) : a[0] - 1;
+          if (hi >= lo) range = { value: [lo, hi] as [number, number], start: range && range.start >= s.start ? Math.min(range.start, s.start + proxPair.index) : s.start + proxPair.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+          proxDecadeRange = true;
+        }
         continue;
       }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
@@ -561,9 +585,16 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       // phrases state no current cap, and excluded phrases stay unread.
       const proxDecade = /\b(?:(?:almost|nearly)\s+in|(?:(?:has|have)\s+)?yet to be\s+in|still\s+(?:not|isn'?t|aren'?t|wasn'?t|weren'?t)\s+in|(?:is|are|was|were)\s+still\s+not\s+in)\s+(?:their|his|her)\s*$/.exec(s.text.slice(0, m.index));
       if (proxDecade) {
-        const seg = s.text.slice(0, proxDecade.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
-        const excluded = /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg) || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg) || /\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg) || /\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg) || (!/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg) && (negated(s.text, proxDecade.index, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)));
-        if (!excluded && a[0] > 18) range = { value: [18, a[0] - 1] as [number, number], start: s.start + proxDecade.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+        if (!proxCapExcluded(s.text, proxDecade.index) && a[0] > 18) {
+          // Merge with any range already read in this sentence the way the
+          // bound loop merges caps: keep the higher floor and the lower
+          // cap, so "almost in their 30s, almost in their 40s" keeps the
+          // stricter [18,29] instead of widening to [18,39].
+          const lo = range && range.start >= s.start ? range.value[0] : 18;
+          const hi = range && range.start >= s.start ? Math.min(range.value[1], a[0] - 1) : a[0] - 1;
+          if (hi >= lo) range = { value: [lo, hi] as [number, number], start: range && range.start >= s.start ? Math.min(range.start, s.start + proxDecade.index) : s.start + proxDecade.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+          proxDecadeRange = true;
+        }
         continue;
       }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
@@ -611,12 +642,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after)) continue;
       if (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) continue;
       if (/^\s*(?:party|celebration)\b/.test(after)) continue;
-      const seg = s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
-      if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) continue;
-      if (/\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg)) continue;
-      if (/\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg)) continue;
-      if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) continue;
-      if (!/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg) && (negated(s.text, m.index, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg))) continue;
+      if (proxCapExcluded(s.text, m.index)) continue;
       const cap = Number(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]) - 1;
       if (!hi || cap < hi.v) hi = { v: cap, m };
     }
@@ -626,6 +652,14 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (proxDecadeRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A proximity decade cap merges with stated bounds in the same
+      // sentence instead of discarding them: "over 25, almost in their
+      // 30s" keeps its floor and reads [26,29], like the numeric
+      // "over 25, almost 30".
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
+      if (h >= l) range = { value: [l, h], start: range.start, end: Math.max(range.end, s.start + last.index + last[0].length), conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);

@@ -116,6 +116,18 @@ describe("dating onboarding proximity and be-form age ranges", () => {
     expect(extractSlopProfile([base + "almost 30, under 25" + tail]).ageRange?.value).toEqual([18, 24]);
   });
 
+  it("keeps a stated floor and the stricter cap alongside the decade proximity cap", () => {
+    expect(extractSlopProfile([base + "over 25, almost in their 30s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "almost in their 30s, over 25" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "at least 25, nearly in their 40s" + tail]).ageRange?.value).toEqual([25, 39]);
+    expect(extractSlopProfile([base + "over 25, yet to be in their 30s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "over 25, still not in their 30s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "over 25, almost in their early to mid 30s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "almost in their 30s, almost in their 40s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "almost in their 40s, almost in their 30s" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile([base + "almost in their 40s, almost 35" + tail]).ageRange?.value).toEqual([18, 34]);
+  });
+
   it("keeps self, excluded, future, party, and unit proximity phrases reading as before", () => {
     expect(extractSlopProfile([base + "i'm almost 30" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "i'm still not 30" + tail]).ageRange?.value).toBeUndefined();
