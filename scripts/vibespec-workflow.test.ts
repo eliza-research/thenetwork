@@ -287,3 +287,14 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
 });
+
+test("turbo.json check:mirror inputs and env cover the core manifest and Eliza checkout overrides it reads", () => {
+  const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
+    tasks: Record<string, { env?: string[]; inputs?: string[] }>;
+  };
+  const mirrorTask = turbo.tasks["//#check:mirror"];
+  expect(mirrorTask?.inputs, "turbo.json //#check:mirror missing dependency: packages/core/package.json").toContain("packages/core/package.json");
+  for (const name of ["NETWORK_ELIZA_DIR", "NETWORK_ELIZA_SOURCE"]) {
+    expect(mirrorTask?.env, `turbo.json //#check:mirror missing env: ${name}`).toContain(name);
+  }
+});
