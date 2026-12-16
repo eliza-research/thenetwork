@@ -120,7 +120,7 @@ describe("CI performance tooling", () => {
         mkdirSync(dirname(join(tree, rel)), { recursive: true });
         writeFileSync(join(tree, rel), text);
       };
-      for (const [block, started] of [["network", "scripts/synthetic/validate.ts"], ["network", "scripts/synthetic/generate.ts"], ["network", "packages/sim/src/cli.ts"], ["clef", "scripts/clef-fit.ts"]] as const) {
+      for (const [block, started] of [["network", "scripts/synthetic/validate.ts"], ["network", "scripts/synthetic/generate.ts"], ["network", "packages/sim/src/cli.ts"], ["clef", "scripts/clef-fit.ts"], ["clef", "tools/clef-label/index.html"]] as const) {
         write(`scripts/sim/${block}.ts`, "");
         write(started, "a");
         const before = simBlockHash(block, tree);
