@@ -6,6 +6,7 @@ import { generatePeonPopulation } from "../src/apps/peon/persona.ts";
 import { createFriendsWorld } from "../src/apps/friends/world.ts";
 import { createPeonWorld } from "../src/apps/peon/world.ts";
 import { createSlopWorld } from "../src/apps/slop/world.ts";
+import { generateSlopPersonas } from "../src/apps/slop/persona.ts";
 import { generatePersonas } from "../src/generator.ts";
 import { StubNetwork } from "../src/stubNetwork.ts";
 import { loadScenario, runScenarioPassK } from "../src/scenario.ts";
@@ -149,3 +150,13 @@ test("all three weekly worlds reject partial or empty rounds before reading thei
     expect(() => createSlopWorld({ seed: 7, weeks })).toThrow(/weeks must be a positive safe integer/);
   }
 });
+
+test("the slop population generator refuses a malformed per-city count and preserves zero", async () => {
+  for (const perCity of [NaN, -1, 2.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    expect(() => generateSlopPersonas({ seed: 7, perCity })).toThrow(/Slop personas per city must be a non-negative safe integer/);
+  }
+  expect(generateSlopPersonas({ seed: 7, perCity: 0 })).toEqual([]);
+  await expect(cli("packages/sim/src/apps/slop/cli.ts", ["--seeds", "1", "--weeks", "1", "--only", "random", "--per-city", "abc"])).rejects.toMatchObject({
+    code: 1, stderr: expect.stringContaining("Slop personas per city"), stdout: "",
+  });
+}, 100_000);
