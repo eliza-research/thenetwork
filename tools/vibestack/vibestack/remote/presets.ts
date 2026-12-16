@@ -99,7 +99,9 @@ export function mergePresetLayers(layers: readonly RemoteProject[]): RemoteProje
   const commands: Record<string, CommandOverride> = {};
   for (const layer of layers) {
     for (const [name, override] of Object.entries(layer.commands ?? {})) {
-      commands[name] = { ...commands[name], ...override };
+      // An unset field in a higher layer leaves the lower layer's value, as with the list and resource fields above.
+      const set = Object.fromEntries(Object.entries(override).filter(([, value]) => value !== undefined));
+      commands[name] = { ...commands[name], ...set };
     }
   }
   if (Object.keys(commands).length > 0) merged.commands = commands;
