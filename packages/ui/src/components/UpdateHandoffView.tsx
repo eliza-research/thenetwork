@@ -29,7 +29,7 @@ export function UpdateHandoffView({ brand, buttons }: UpdateHandoffViewProps) {
         <h1 className="text-3xl font-semibold tracking-tight">Open your update</h1>
         <div className="grid gap-3">
           {handoffButtonsOf(buttons).map(({ href, label }) => (
-            <Button key={label} asChild size="lg" variant="outline" className="h-12 justify-start">
+            <Button key={`${href}\n${label}`} asChild size="lg" variant="outline" className="h-12 justify-start">
               <a href={href} rel="noreferrer">{label}</a>
             </Button>
           ))}
