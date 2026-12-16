@@ -22,7 +22,9 @@ export function Disclosure({ summary, summaryClassName, contentClassName, classN
         <Icon name="chevronRight" className="text-muted-foreground transition-transform duration-fast [[data-state=open]>&]:rotate-90" />
         {summary}
       </CollapsiblePrimitive.Trigger>
-      <CollapsiblePrimitive.Content className={cn("pt-2 pl-6 text-sm text-foreground", contentClassName)}>{children}</CollapsiblePrimitive.Content>
+      {typeof children === "string" && !children.trim() ? null : (
+        <CollapsiblePrimitive.Content className={cn("pt-2 pl-6 text-sm text-foreground", contentClassName)}>{children}</CollapsiblePrimitive.Content>
+      )}
     </CollapsiblePrimitive.Root>
   );
 }
