@@ -29,10 +29,15 @@ const labels: Readonly<Record<Exclude<CheckState, "NoCheck">, string>> = {
  * Give it a new `key` when the machine spends the check, so that a new widget gives a new token.
  * @model spec/browserJoin.md
  */
+export function siteKeyOf(siteKey: string): string {
+  return siteKey.trim();
+}
+
 export function SecurityCheck({ check, siteKey, onPassed, onFailed, onExpired, className, ...props }: SecurityCheckProps) {
+  const shownSiteKey = siteKeyOf(siteKey);
   const host = useCallback(
-    (element: HTMLDivElement | null) => (element && siteKey ? mountTurnstile(element, siteKey, { onPassed, onFailed, onExpired }) : undefined),
-    [siteKey, onPassed, onFailed, onExpired],
+    (element: HTMLDivElement | null) => (element && shownSiteKey ? mountTurnstile(element, shownSiteKey, { onPassed, onFailed, onExpired }) : undefined),
+    [shownSiteKey, onPassed, onFailed, onExpired],
   );
   if (check === "NoCheck") return null;
   return (
