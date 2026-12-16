@@ -85,7 +85,7 @@ function daysInMonth(year: number, month: number): number {
 }
 
 export function parseBirthDate(birthDate: string): { year: number; month: number; day: number } | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(birthDate.trim());
   if (!m) return null;
   const year = Number(m[1]);
   const month = Number(m[2]);
