@@ -100,4 +100,15 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("mantine components and daisyui components are no longer required").skills).toBeUndefined();
   expect(gig("need daisyui components but python is not necessary")).toMatchObject({ category: "dev_design", skills: ["daisyui"] });
   expect(gig("need daisyui components but mantine components is not required")).toMatchObject({ category: "dev_design", skills: ["daisyui"] });
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("react never needed").skills).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("daisyui components " + filler + "not required").skills).toEqual(["daisyui"]);
+  expect(gig("we don't want daisyui components, " + filler).skills).toBeUndefined();
+  expect(gig("daisyui components are " + "really ".repeat(200) + "not needed").skills).toEqual(["daisyui"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
