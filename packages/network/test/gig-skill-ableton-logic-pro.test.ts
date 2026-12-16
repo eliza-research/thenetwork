@@ -6,8 +6,8 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("ableton and logic pro read as audio_video gig skills like audio", () => {
   expect(gig("ableton")).toMatchObject({ category: "audio_video", skills: ["ableton"] });
   expect(gig("ableton live")).toMatchObject({ category: "audio_video", skills: ["ableton"] });
-  expect(gig("logic pro")).toMatchObject({ category: "audio_video", skills: ["logic pro"] });
-  expect(gig("ableton and logic pro")).toMatchObject({ category: "audio_video", skills: ["ableton", "logic pro"] });
+  expect(gig("logic pro")).toMatchObject({ category: "audio_video", skills: ["logic_pro"] });
+  expect(gig("ableton and logic pro")).toMatchObject({ category: "audio_video", skills: ["ableton", "logic_pro"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
