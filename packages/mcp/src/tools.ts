@@ -502,7 +502,11 @@ export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
   const a = { ...(args as Record<string, unknown>) };
-  if (name === "prepare_signup" && a.given_name !== undefined) { if (a.firstName === undefined) a.firstName = a.given_name; delete a.given_name; }
+  if (name === "prepare_signup" && a.given_name !== undefined) {
+    if (a.firstName !== undefined && JSON.stringify(a.given_name) !== JSON.stringify(a.firstName)) return { ok: false, message: "Provide firstName or given_name, not conflicting values for both." };
+    if (a.firstName === undefined) a.firstName = a.given_name;
+    delete a.given_name;
+  }
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
   const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";

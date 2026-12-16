@@ -13,7 +13,8 @@ describe("mcp-signup-given-name", () => {
     expect("firstName" in input).toBe(false);
     expect(checkArgs("my_photos", {"given_name": "Ana"}, [host.id], host).ok).toBe(false);
     const bothResult = checkArgs("prepare_signup", {"given_name": "bogus_alias_value", "firstName": "Ana"}, [host.id], host);
-    expect(bothResult.ok).toBe(true);
-    if (bothResult.ok) expect(bothResult.draft?.firstName).toBe("Ana");
+    expect(bothResult.ok).toBe(false);
+    expect(checkArgs("prepare_signup", {"given_name": "Bea", "firstName": "Ana"}, [host.id], host).ok).toBe(false);
+    expect(checkArgs("prepare_signup", {"given_name": "Ana", "firstName": "Ana"}, [host.id], host).ok).toBe(true);
   });
 });
