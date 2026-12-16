@@ -13,22 +13,24 @@ export type RadioGroupItemProps = Omit<ComponentProps<typeof RadioGroupPrimitive
 };
 
 /** A choice of one option from a few, all shown at once. Name the group with a `Field` or `aria-label`; the arrow keys move between its `RadioGroupItem`s. */
-export function RadioGroup({ invalid = false, className, ...props }: RadioGroupProps) {
+export function radioValueOf(value: string): string {
+  return value.trim();
+}
+
+export function RadioGroup({ invalid = false, className, value, defaultValue, ...props }: RadioGroupProps) {
   return (
     <RadioGroupPrimitive.Root
       aria-invalid={invalid || undefined}
       className={cn("group flex flex-col gap-2 aria-[orientation=horizontal]:flex-row aria-[orientation=horizontal]:gap-4", className)}
       {...props}
+      value={value === undefined ? undefined : radioValueOf(value)}
+      defaultValue={defaultValue === undefined ? undefined : radioValueOf(defaultValue)}
       onClick={props.disabled ? undefined : props.onClick}
     />
   );
 }
 
 /** One option of a `RadioGroup`, with its name as a label. */
-export function radioValueOf(value: string): string {
-  return value.trim();
-}
-
 export function RadioGroupItem({ className, children, value, ...props }: RadioGroupItemProps) {
   return (
     <Label className="font-normal">

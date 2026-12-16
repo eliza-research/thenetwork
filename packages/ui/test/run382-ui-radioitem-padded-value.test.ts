@@ -5,5 +5,6 @@ describe("ui-radioitem-padded-value", () => {
   test("ui-radioitem-padded-value", () => {
     expect(radioValueOf("  weekly  ")).toBe("weekly");
     expect(radioValueOf("   ")).toBe(""); expect(radioValueOf("weekly")).toBe("weekly");
+    expect(radioValueOf("  weekly  ")).toBe(radioValueOf("weekly"));
   });
 });
