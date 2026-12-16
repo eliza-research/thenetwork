@@ -80,7 +80,8 @@ export class SeedInvitations {
     }
   }
 
-  async issue(tx: SQL, { app, issuerId, requestId, entries }: SeedInvitationBatchRequest): Promise<SeedInvitationBatch> {
+  async issue(tx: SQL, { app, issuerId: rawIssuerId, requestId, entries }: SeedInvitationBatchRequest): Promise<SeedInvitationBatch> {
+    const issuerId = rawIssuerId.trim();
     const issuedAt = this.now();
     if (issuedAt < 0 || !REQUEST_ID.test(requestId) || !seedInvitationBatchSizeAllowed(entries.length)) return { kind: "unavailable" };
     const normalized = entries.map(entry => ({ ...entry, e164: normalizePhone(entry.e164), vouchNote: entry.vouchNote.trim() }));

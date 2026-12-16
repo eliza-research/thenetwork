@@ -258,15 +258,26 @@ export function hasFirstPartyVenueMetadata(venue: VenueRecord): boolean {
     && !(venue.source === "listing" && venue.id.startsWith("yelp-"));
 }
 
+function dedupeVenuesById(venues: readonly VenueRecord[]): VenueRecord[] {
+  const seen = new Set<string>();
+  return venues.filter(venue => {
+    if (seen.has(venue.id)) return false;
+    seen.add(venue.id);
+    return true;
+  });
+}
+
 export function currentVenueCatalog(stored: readonly VenueRecord[], seeds: readonly VenueRecord[], nowMs: number): readonly VenueRecord[] {
-  const active = stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs));
+  const active = dedupeVenuesById(
+    stored.filter(venue => venue.status === "active" && (venue.geoExpiresAt === undefined || venue.geoExpiresAt > nowMs)),
+  );
   return active.length > 0 ? active : remainingVenueSeeds(stored, seeds);
 }
 
 export function remainingVenueSeeds(stored: readonly VenueRecord[], seeds: readonly VenueRecord[]): readonly VenueRecord[] {
   if (!seeds.length) return seeds;
   const storedIds = new Set(stored.map(venue => venue.id));
-  return seeds.filter(venue => !storedIds.has(venue.id));
+  return dedupeVenuesById(seeds.filter(venue => !storedIds.has(venue.id)));
 }
 
 function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): Record<string, unknown> {
@@ -736,7 +747,8 @@ export async function recordVenueVisit(pool: SQL, appId: AppId, visit: VenueVisi
   });
 }
 
-export async function listVisitedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+export async function listVisitedVenueIds(pool: SQL, appId: AppId, rawMemberIds: string[]): Promise<string[]> {
+  const memberIds = [...new Set(rawMemberIds.map(id => id.trim()).filter(id => id.length > 0))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`
@@ -760,7 +772,8 @@ export async function recordVenueRejection(pool: SQL, appId: AppId, rejection: V
   });
 }
 
-export async function listRejectedVenueIds(pool: SQL, appId: AppId, memberIds: string[]): Promise<string[]> {
+export async function listRejectedVenueIds(pool: SQL, appId: AppId, rawMemberIds: string[]): Promise<string[]> {
+  const memberIds = [...new Set(rawMemberIds.map(id => id.trim()).filter(id => id.length > 0))];
   if (memberIds.length === 0) return [];
   return withApp(pool, appId, async tx => {
     const rows = await tx`

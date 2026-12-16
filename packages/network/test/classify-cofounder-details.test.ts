@@ -68,6 +68,47 @@ describe("extractCofounderDetails: own role is never read from the seeking claus
       stage: "idea",
     });
   });
+
+  test("a refused commitment cue is not counted", () => {
+    expect(extractCofounderDetails("I can't do full time or nights and weekends, just exploring")).toEqual({
+      commitment: "exploring",
+    });
+    expect(extractCofounderDetails("Not full time, nights and weekends for now")).toEqual({
+      commitment: "nights_and_weekends",
+    });
+    expect(extractCofounderDetails("Full time is not possible for me")).toEqual({});
+  });
+
+  test("a refused stage cue is not counted", () => {
+    expect(extractCofounderDetails("Not launched yet, just an idea")).toEqual({ stage: "idea" });
+    expect(extractCofounderDetails("No revenue yet, we have a prototype")).toEqual({ stage: "prototype" });
+    expect(extractCofounderDetails("Not just an idea, we launched")).toEqual({ stage: "launched" });
+  });
+
+  test("a refused remote cue reads as remote not ok, and a refused local-only does not", () => {
+    expect(extractCofounderDetails("Remote is not ok for me")).toEqual({ remoteOk: false });
+    expect(extractCofounderDetails("I'm not remote, same city please")).toEqual({ remoteOk: false });
+    expect(extractCofounderDetails("Not local only, remote ok")).toEqual({ remoteOk: true });
+  });
+
+  test("only a refused clause is removed", () => {
+    expect(extractCofounderDetails("Remote is not OK, full time and launched")).toEqual({
+      remoteOk: false,
+      commitment: "full_time",
+      stage: "launched",
+    });
+    expect(extractCofounderDetails("We haven't launched yet but we have a demo")).toEqual({ stage: "prototype" });
+    expect(extractCofounderDetails("I'm not open to remote")).toEqual({ remoteOk: false });
+    expect(extractCofounderDetails("No customers, no MRR yet")).toEqual({});
+  });
+
+  test("affirmative commitment, stage and remote cues are still read", () => {
+    expect(extractCofounderDetails("Full time, we launched, remote ok")).toEqual({
+      commitment: "full_time",
+      stage: "launched",
+      remoteOk: true,
+    });
+  });
 });
 
 describe("extractCofounderDetails: non-technical is the business role, never technical", () => {
