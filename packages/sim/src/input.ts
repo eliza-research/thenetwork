@@ -8,7 +8,7 @@ export function simulationSeed(value: string | undefined): number {
 }
 
 const MAX_REPORTED_SEEDS = 10_000;
-const RANGE_BOUND = "(?:[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?|0(?:x[0-9a-f]+|o[0-7]+|b[01]+))";
+const RANGE_BOUND = "(?:[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?|[+-]?0(?:x[0-9a-f]+|o[0-7]+|b[01]+))";
 const SEED_RANGE = new RegExp("^(" + RANGE_BOUND + ")\\s*-\\s*(" + RANGE_BOUND + ")$", "i");
 
 export function simulationSeeds(value: string | undefined, commaList = false): number[] {
