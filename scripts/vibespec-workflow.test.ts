@@ -70,6 +70,15 @@ test("only the full check prepares the pinned Eliza packages before formal verif
   }
 });
 
+test("vibespec push paths cover the Postgres guard files the full check runs", () => {
+  const pathsNode = workflow.getIn(["on", "push", "paths"], true) ?? workflow.getIn([true, "push", "paths"], true);
+  if (!isSeq(pathsNode)) throw new Error("Missing vibespec push paths");
+  const paths = pathsNode.items.map(item => String((item as { value?: unknown }).value ?? item));
+  for (const dep of ["scripts/require-pg.ts", "packages/db/dev-pg.ts"]) {
+    expect(paths, `vibespec.yml push paths missing full-check Postgres input: ${dep}`).toContain(dep);
+  }
+});
+
 test.each(["scheduled", "normal"] as const)("the %s job leaves time for Eliza preparation, verification, and cleanup", profile => {
   const steps = jobSteps("full-check");
   const prepareMinutes = steps.find(preparesEliza)?.get("timeout-minutes");
