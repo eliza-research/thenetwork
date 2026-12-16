@@ -47,6 +47,22 @@ const args = parseArgs({
   },
 }).values;
 
+// A non-numeric limit must refuse up front: Number("abc") is NaN, and every
+// comparison against NaN is false, so `--max-fresh abc` used to bypass the
+// refusal that bounds fresh LLM spend, `--llm-limit=` (empty) read as
+// unlimited, and `--concurrency abc` gave mapLimit zero workers.
+function countArg(name: string, raw: string | undefined, min: number): number | undefined {
+  if (raw === undefined) return undefined;
+  const value = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new Error(`--${name} must be an integer >= ${min}, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+const concurrency = countArg("concurrency", args.concurrency, 1)!;
+const llmLimit = countArg("llm-limit", args["llm-limit"], 0);
+const maxFreshLimit = countArg("max-fresh", args["max-fresh"], 0);
+
 const NOW = SNAPSHOT_NOW;
 /**
  * Mean lifetime (days) of a hidden want before it lapses (generator 1.2.1). Bounded help asks
@@ -616,12 +632,12 @@ function cached(p: Persona, prompt: string): { out: any; model: string } | undef
 const freshIds: string[] = [];
 {
   const useLLM = !args["no-llm"];
-  const limit = args["llm-limit"] ? Number(args["llm-limit"]) : Infinity;
+  const limit = llmLimit ?? Infinity;
   if (useLLM) {
     personas.forEach((p, idx) => { if (idx < limit && !cached(p, buildPrompt(p))) freshIds.push(p.id); });
     console.error(`LLM cache: ${personas.length - freshIds.length} reusable, ${freshIds.length} need new text (${PROVIDER}/${MODEL})${freshIds.length <= 80 ? `: ${freshIds.join(", ")}` : ""}`);
     if (args["dry-run"]) process.exit(0);
-    const maxFresh = args["max-fresh"] !== undefined ? Number(args["max-fresh"]) : Infinity;
+    const maxFresh = maxFreshLimit ?? Infinity;
     if (freshIds.length > maxFresh) { console.error(`refusing: ${freshIds.length} > --max-fresh ${maxFresh}`); process.exit(2); }
   }
   if (args["dry-run"]) { console.error("dry-run: nothing written"); process.exit(0); }
@@ -637,7 +653,7 @@ const freshIds: string[] = [];
   }) : undefined;
   if (useLLM) mkdirSync(CACHE_DIR, { recursive: true });
   let done = 0;
-  await mapLimit(personas, Math.max(1, Number(args.concurrency)), async (p, idx) => {
+  await mapLimit(personas, concurrency, async (p, idx) => {
     const fb = template(p);
     if (!useLLM || idx >= limit) { enrich.set(p.id, { e: fb, source: "template", error: useLLM ? "llm-limit" : "no-llm" }); return; }
     const prompt = buildPrompt(p);
@@ -913,7 +929,7 @@ const manifest: Manifest = {
     activeSourcesByKind: countBy(members.flatMap(m => (m.connectedSources ?? []).filter(s => s.status === "connected" || s.status === "confirmed")), s => s.source),
   },
   llm: {
-    provider: args["no-llm"] ? null : PROVIDER, model: args["no-llm"] ? null : MODEL, concurrency: Number(args.concurrency),
+    provider: args["no-llm"] ? null : PROVIDER, model: args["no-llm"] ? null : MODEL, concurrency,
     personasEnrichedByLLM: personas.length - fallbackCount, fromCache: cachedCount, freshThisRun: freshIds.length,
     freshMemberIds: freshIds, enrichedByModel: countBy([...enrich.values()].filter(x => x.source === "llm"), x => x.model ?? "unknown"),
     templateFallbacks: fallbackCount,
