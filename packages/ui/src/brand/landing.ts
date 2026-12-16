@@ -93,7 +93,7 @@ export function statusText(status: StatusLine, agent: AgentId, links: Pick<Landi
     case "TextTheNumber":
       // spec/landingEntry.md, "The device decides whether the entry opens Messages or shows the number"
       return messagesFallbackTemplate(status === "MessageCopied")
-        .replace(/\{message\}|\{number\}/g, field => field === "{message}" ? links.joinMessage : links.textLine);
+        .replace(/\{message\}|\{number\}/g, field => (field === "{message}" ? links.joinMessage : links.textLine).trim());
   }
 }
 
