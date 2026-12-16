@@ -119,7 +119,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [/\b(?:cinema\s*4d)\b/i, "cinema 4d"],
+  [/\b(?:cinema\s*4d)\b/i, "cinema_4d"],
   [/\b(?:zbrush)\b/i, "zbrush"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
