@@ -261,6 +261,15 @@ test("every external GitHub Action in workflows and composite actions is pinned 
   expect(unpinned).toEqual([]);
 });
 
+test("vibespec push paths cover the mcp and core http files the browser fixture imports", () => {
+  const pathsNode = workflow.getIn(["on", "push", "paths"], true) ?? workflow.getIn([true, "push", "paths"], true);
+  if (!isSeq(pathsNode)) throw new Error("Missing vibespec push paths");
+  const paths = pathsNode.items.map(item => String((item as { value?: unknown }).value ?? item));
+  for (const dep of ["packages/mcp/src/**", "packages/core/src/runtime/http.ts"]) {
+    expect(paths, `vibespec.yml push paths missing browser fixture input: ${dep}`).toContain(dep);
+  }
+});
+
 test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, and quint.yml saves cache only on push or schedule", () => {
   const tsconfig = JSON.parse(readFileSync(new URL("../tsconfig.json", import.meta.url), "utf8")) as { include: string[] };
   const turbo = JSON.parse(readFileSync(new URL("../turbo.json", import.meta.url), "utf8")) as {
