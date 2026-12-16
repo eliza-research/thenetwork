@@ -112,6 +112,9 @@ describe("CI performance tooling", () => {
     expect(match).toMatch(/^[0-9a-f]{24}$/);
     expect(match).not.toBe(net1);
     expect(simBlockInputs("age-liar")).toContain("packages/sim/src/apps/corp/ageLiar.ts");
+    expect(simBlockInputs("audit")).toContain("apps/observatory/web/index.html");
+    expect(simBlockInputs("audit")).toContain("scripts/wrangler.sh");
+    expect(simBlockInputs("ops")).toContain("apps/observatory/web/main.tsx");
     expect(() => simBlockHash("no-such-block")).toThrow("scripts/sim/no-such-block.ts");
 
     const tree = mkdtempSync(join(tmpdir(), "ci-hash-"));
