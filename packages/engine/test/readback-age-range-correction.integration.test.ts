@@ -104,11 +104,27 @@ describe("dating onboarding decade attainment age ranges", () => {
     expect(extractSlopProfile([base + "i have passed my 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "my sister has passed her 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "over 25, my sister has passed her 30s" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "my coworker has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my neighbor has entered their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my neighbour has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my colleague has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my boss has entered their 40s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "a coworker has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my dentist has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my older sister has passed her 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 25, my coworker has passed their 30s" + tail]).ageRange?.value).toEqual([26, 99]);
+    expect(extractSlopProfile([base + "my coworker hasn't passed 30 yet" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "don't want anyone who has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "nobody who has passed their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "will have passed their 30s" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "has passed their 30s miles" + tail]).ageRange?.value).toEqual([30, 39]);
     expect(extractSlopProfile([{ text: "hasn't passed 30 yet", asked: "distance" }]).ageRange?.value).toBeUndefined();
+  });
+
+  it("keeps wanted who-subjects reading as attainment", () => {
+    expect(extractSlopProfile([base + "someone who has passed their 30s" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "someone my age who has passed their 30s" + tail]).ageRange?.value).toEqual([40, 99]);
+    expect(extractSlopProfile([base + "in my area who have passed their 30s" + tail]).ageRange?.value).toEqual([40, 99]);
   });
 
   it("keeps existing readings", () => {
