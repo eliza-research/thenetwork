@@ -18,29 +18,47 @@ const USAGE = `Usage: pnpm run sim:full-app [options]
   --json      Emit JSON summary to stdout
   --help, -h  Show this help message`;
 
-function parseArgs(argv: readonly string[]): CliArgs {
+export function parseArgs(argv: readonly string[]): CliArgs {
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
   let days = 21;
   let seed = 1;
   let json = false;
   let help = false;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
+  const seen = new Set<string>();
+  const claim = (name: string): void => {
+    if (seen.has(name)) throw new Error(`sim-full-app: --${name} was given more than once`);
+    seen.add(name);
+  };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
     if (arg === "--help" || arg === "-h") {
+      claim("help");
       help = true;
     } else if (arg === "--json") {
+      claim("json");
       json = true;
-    } else if (arg === "--days" && argv[i + 1]) {
-      const parsed = Number(argv[++i]);
-      if (Number.isFinite(parsed) && parsed >= 7) days = Math.floor(parsed);
-    } else if (arg.startsWith("--days=")) {
-      const parsed = Number(arg.slice("--days=".length));
-      if (Number.isFinite(parsed) && parsed >= 7) days = Math.floor(parsed);
-    } else if (arg === "--seed" && argv[i + 1]) {
-      const parsed = Number(argv[++i]);
-      if (Number.isFinite(parsed)) seed = Math.floor(parsed);
-    } else if (arg.startsWith("--seed=")) {
-      const parsed = Number(arg.slice("--seed=".length));
-      if (Number.isFinite(parsed)) seed = Math.floor(parsed);
+    } else {
+      const match = /^--(days|seed)(?:=(.*))?$/.exec(arg);
+      if (!match) throw new Error(`sim-full-app: unknown argument ${arg}`);
+      const name = match[1]!;
+      claim(name);
+      const value = match[2] ?? args[++i];
+      if (!value || value.startsWith("--")) {
+        throw new Error(`sim-full-app: --${name} needs a value`);
+      }
+      if (!/^[+-]?\d+$/.test(value)) {
+        throw new Error(`sim-full-app: --${name} must be an integer, got ${value}`);
+      }
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed)) {
+        throw new Error(`sim-full-app: --${name} must be a safe integer, got ${value}`);
+      }
+      if (name === "days") {
+        if (parsed < 7) throw new Error(`sim-full-app: --days must be at least 7, got ${value}`);
+        days = parsed;
+      } else {
+        seed = parsed;
+      }
     }
   }
   return { days, seed, json, help };
@@ -101,4 +119,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+if (import.meta.main) await main();
