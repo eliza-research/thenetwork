@@ -69,4 +69,36 @@ describe("UpworkGigProvider reads the full description, not the display snippet"
     // The display summary stays the short snippet.
     expect(res.candidates[0]!.summary.length).toBeLessThanOrEqual(220);
   });
+
+  test("prefers the full description over a short summary when both are present", async () => {
+    const description =
+      `${FILLER}` +
+      "Stack: Postgres and distributed systems. Budget: $4,000 - $6,000 for the milestone.";
+    const fetchImpl: ExternalRecFetchContext["fetchImpl"] = async () =>
+      new Response(
+        JSON.stringify({
+          jobs: [
+            {
+              id: "upw_full_2",
+              title: "Build customer portal",
+              summary: "Short summary without budget or stack details.",
+              description,
+              clientName: "Acme Labs",
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+
+    const res = await new UpworkGigProvider().fetchCandidates(QUERY, ctx(fetchImpl));
+
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates[0]!.priceCents).toBe(500_000);
+    expect(res.candidates[0]!.tags).toContain("skill:backend_postgres");
+    // The display summary still comes from the short summary field.
+    expect(res.candidates[0]!.summary).toBe(
+      "Short summary without budget or stack details.",
+    );
+  });
 });

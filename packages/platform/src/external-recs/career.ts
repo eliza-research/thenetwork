@@ -1733,7 +1733,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
       // The GraphQL query requests the full description; budgets and stack
       // usually sit at its end, past the 220-char display snippet, so parse
       // and tag from the full text (capped) while the summary stays short.
-      const fullDesc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 8192));
+      const fullDesc = stripInlineContacts(cleanExternalSnippet(row.description ?? row.summary ?? "", 8192));
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
       const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
