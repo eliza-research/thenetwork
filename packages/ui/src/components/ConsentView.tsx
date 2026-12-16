@@ -30,6 +30,14 @@ export type ConsentViewProps = Omit<AuthShellProps, "title" | "chrome" | "childr
  * The consent page of a connector: the assistant's name as its own claim, the return host, what it can do, "Allow" and "Don't allow".
  * @model spec/authorizationPages.md
  */
+export function consentRidOf(rid: string): string {
+  return rid.trim();
+}
+
+export function consentRedirectHostOf(redirectHost: string): string {
+  return redirectHost.trim();
+}
+
 export function ConsentView({ view = "ConsentView", rid, clientName, redirectHost, scopes, canSignup = false, signupSaved = false, signupApproval, ...props }: ConsentViewProps) {
   const parts = consentParts(view, clientName !== null);
   const offers = offersFor(view);
@@ -44,7 +52,7 @@ export function ConsentView({ view = "ConsentView", rid, clientName, redirectHos
           <strong>{client}</strong>
           {parts.claimNote ? " (the name it provided)" : null}
         </p>
-        {parts.returnHost ? <p className="text-sm text-muted-foreground">Return to {redirectHost}.</p> : null}
+        {parts.returnHost ? <p className="text-sm text-muted-foreground">Return to {consentRedirectHostOf(redirectHost)}.</p> : null}
       </div>
       {parts.unavailableNotice ? (
         <Alert variant="warn">We can’t check your connection right now. Wait a moment, then try again below, or return to your agent or text conversation.</Alert>
@@ -57,12 +65,12 @@ export function ConsentView({ view = "ConsentView", rid, clientName, redirectHos
       ) : null}
       {offersSignupConfirmation(view, canSignup) ? (
         <form method="post" action="/oauth/authorize/signup">
-          <input type="hidden" name="rid" value={rid} />
+          <input type="hidden" name="rid" value={consentRidOf(rid)} />
           <Button type="submit" variant={primary === "PrimaryFinishSignup" ? "primary" : "outline"} size="lg" name="decision" value="open">Finish signup</Button>
         </form>
       ) : null}
       <form method="post" action="/oauth/authorize/consent" className="flex flex-wrap gap-3">
-        <input type="hidden" name="rid" value={rid} />
+        <input type="hidden" name="rid" value={consentRidOf(rid)} />
         {signupApproval ? <input type="hidden" name="signupApproval" value={signupApproval} /> : null}
         {offers.allow || offers.retryAllow ? (
           <Button type="submit" variant={approvePrimary ? "primary" : "outline"} size="lg" name="decision" value="approve">
