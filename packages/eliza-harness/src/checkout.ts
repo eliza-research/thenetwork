@@ -172,7 +172,8 @@ function isolatedEnv(): NodeJS.ProcessEnv {
       key === "PNPM_PACKAGE_NAME" ||
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
-      key.startsWith("npm_config_")
+      key.startsWith("npm_config_") ||
+      key === "STEAM_API_KEY" || key === "RIOT_API_KEY" || key === "EPIC_API_KEY" || key === "PLAYSTATION_API_KEY" || key === "XBOX_API_KEY"
     ) {
       continue;
     }
