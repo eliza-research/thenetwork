@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+// Whitespace around `from` is optional (`import{x}from"./x.ts"`), a dynamic import may carry an
+// options argument (`import("./x.json", { with: { type: "json" } })`), and a static template
+// literal names its module too (`import(`./x.ts`)`); a closure that misses those spellings hashes
+// and selects tests as if the imported file were not a dependency.
+const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w*{}\s,$]+?\bfrom\s*)?["']([^"']+)["']|import\(\s*["'`]([^"'`$]+)["'`]\s*(?:,|\))/g;
 const HASH_VERSION = "v1";
 
 const GLOBAL_RUNTIME_FILES = [
