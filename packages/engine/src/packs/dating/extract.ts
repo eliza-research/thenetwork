@@ -563,6 +563,30 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
+    // A bound stated after a standing range narrows it ("in their 30s, over 35" -> [36, 39]);
+    // a bound stated before the range is superseded by it. A later bound that empties the range
+    // replaces it, matching the cross-sentence path below ("25 to 35. over 40." -> [41, 99]).
+    if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && range && range.start >= s.start && range.end <= s.start + s.text.length) {
+      const relEnd = range.end - s.start;
+      const llo = lo && lo.m.index >= relEnd ? lo : undefined;
+      const lhi = hi && hi.m.index >= relEnd ? hi : undefined;
+      if (llo || lhi) {
+        let [rl, rh] = range.value;
+        if (llo) rl = Math.max(rl, llo.v);
+        if (lhi) rh = Math.min(rh, lhi.v);
+        if (rl <= rh) {
+          const lastB = [llo?.m, lhi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
+          range = { ...range, value: [rl, rh] as [number, number], end: Math.max(range.end, s.start + lastB.index + lastB[0].length) };
+        } else {
+          const l = Math.max(18, llo?.v ?? 18), h = Math.min(99, lhi?.v ?? 99);
+          if (h >= l && h >= 18) {
+            const first = [llo?.m, lhi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
+            const last = [llo?.m, lhi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
+            range = { value: [l, h] as [number, number], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+          }
+        }
+      }
+    }
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
