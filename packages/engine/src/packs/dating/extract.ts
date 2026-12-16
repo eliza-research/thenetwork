@@ -488,6 +488,56 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// A short-of decade phrase ("short of their 30s") or a shy-of
+// turning phrase ("shy of turning 30") states no wanted cap when
+// its segment is self-referential ("i'm short of my 30s"), names
+// a third party ("my brother is shy of turning 30"), is future
+// ("will be short of their 30s"), waives the cap ("nobody has to
+// be short of their 30s"), negates it ("not shy of turning 30"),
+// or excludes the ages it names ("don't want anyone short of
+// their 30s"); a stated bound ending the segment ("over 25,
+// short of their 30s") keeps the phrase, since the bound is the
+// wanted side of it. A subject stated before a comma still
+// governs the phrase ("i'm 29, shy of turning 30") unless the
+// phrase's own segment introduces a wanted frame ("i'm 29,
+// looking for men shy of turning 30") or a stated bound.
+function shortShyCapExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  const seg = parts.pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  // A possessive subject names a specific third party whatever the
+  // noun ("my coworker is short of her 30s"), so the subject
+  // itself excludes; a possessive inside a wanted description
+  // ("someone my age short of their 30s") is no subject and keeps
+  // the phrase. Person nouns exclude anywhere in the segment and
+  // as bare subjects.
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -511,6 +561,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let shortOfDecadeRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -522,6 +573,21 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+      // "short of their early to mid 30s" states the ages below
+      // the pair's first age, like "under 30": the pair loop reads
+      // the bare pair ([30,36]) and drops "short of", admitting
+      // exactly the ages the phrase stops short of. Self,
+      // named-third-party, waived, and excluded phrases stay
+      // unread, and unit or party tails stay unread.
+      const shortOfPair = /\b(?:just\s+|only\s+|a\s+(?:few\s+)?(?:months?|years?)\s+|a\s+couple\s+(?:of\s+)?(?:months?|years?)\s+|a\s+bit\s+|a\s+little\s+|months?\s+|years?\s+)?short\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (shortOfPair) {
+        const after = s.text.slice(m.index + m[0].length);
+        if (!shortShyCapExcluded(s.text, shortOfPair.index) && a[0] > 18 && !RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after)) {
+          range = { value: [18, a[0] - 1] as [number, number], start: s.start + shortOfPair.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+          shortOfDecadeRange = true;
+        }
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +601,24 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+      // "short of their 30s" states 29 and down, like "under 30":
+      // the decade loop reads the bare decade ([30,39]) and drops
+      // "short of", admitting exactly the ages the phrase stops
+      // short of, and a paired floor is lost with it ("over 25,
+      // short of their 30s" reads [30,39]). Qualified forms cap
+      // below the qualified span's first age ("short of their
+      // late 30s" states 35 and down). Self, named-third-party,
+      // waived, and excluded phrases stay unread, and unit or
+      // party tails stay unread.
+      const shortOfDecade = /\b(?:just\s+|only\s+|a\s+(?:few\s+)?(?:months?|years?)\s+|a\s+couple\s+(?:of\s+)?(?:months?|years?)\s+|a\s+bit\s+|a\s+little\s+|months?\s+|years?\s+)?short\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (shortOfDecade) {
+        const after = s.text.slice(m.index + m[0].length);
+        if (!shortShyCapExcluded(s.text, shortOfDecade.index) && a[0] > 18 && !RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after)) {
+          range = { value: [18, a[0] - 1] as [number, number], start: s.start + shortOfDecade.index, end: s.start + m.index + m[0].length, conf: 0.85 };
+          shortOfDecadeRange = true;
+        }
+        continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -562,12 +646,38 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // "shy of turning 30" states 29 and down, like "under 30":
+    // the bound loops have no shy-of vocabulary, so the stated
+    // cap reads as nothing and a paired floor widens past it
+    // ("over 25, shy of turning 30" reads [26,99]). Self phrases
+    // stay unread ("i'm shy of turning 30"), a named third
+    // party's age states no wanted cap ("my brother is shy of
+    // turning 30"), excluded phrases ("don't want anyone shy of
+    // turning 30") state no wanted cap and stay unread, and unit
+    // tails stay unread. The stricter cap wins against a stated
+    // cap, and the 18 boundary reads nothing through the adult
+    // floor.
+    const shyTurnSet = (m: RegExpExecArray, v: number): void => {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after) || (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) || /^\s*(?:party|celebration)\b/.test(after)) return;
+      if (shortShyCapExcluded(s.text, m.index)) return;
+      const cap = v - 1;
+      if (cap >= 18 && cap <= 99 && (!hi || cap < hi.v)) hi = { v: cap, m };
+    };
+    for (const m of all(/\b(?:just\s+|only\s+|a\s+(?:few\s+)?(?:months?|years?)\s+|a\s+couple\s+(?:of\s+)?(?:months?|years?)\s+|a\s+bit\s+|a\s+little\s+|months?\s+|years?\s+)?shy\s+of\s+(?:turning|(?:they|she|he)\s+turns?)\s+(\d{2})\b/, s.text)) shyTurnSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(?:just\\s+|only\\s+|a\\s+(?:few\\s+)?(?:months?|years?)\\s+|a\\s+couple\\s+(?:of\\s+)?(?:months?|years?)\\s+|a\\s+bit\\s+|a\\s+little\\s+|months?\\s+|years?\\s+)?shy\\s+of\\s+(?:turning|(?:they|she|he)\\s+turns?)\\s+(${NUM_WORD_RX})\\b`), s.text)) shyTurnSet(m, wordNum(m[1]!));
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (shortOfDecadeRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A bound stated beside a short-of decade cap merges with
+      // it, keeping the stricter side ("over 25, short of their
+      // 30s" is [26,29], not [18,29]).
+      const l = Math.max(18, lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      if (h >= l) range = { value: [l, h], start: range.start, end: range.end, conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
