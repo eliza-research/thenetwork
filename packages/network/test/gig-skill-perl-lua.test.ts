@@ -8,6 +8,9 @@ test("perl programming and lua scripting read as gig skills like python", () => 
   expect(gig("perl developers")).toMatchObject({ category: "dev_design", skills: ["perl"] });
   expect(gig("lua scripting")).toMatchObject({ category: "dev_design", skills: ["lua"] });
   expect(gig("perl scripts and lua scripts")).toMatchObject({ category: "dev_design", skills: ["perl", "lua"] });
+  expect(gig("perl scripting")).toMatchObject({ category: "dev_design", skills: ["perl"] });
+  expect(gig("perl-programming")).toMatchObject({ category: "dev_design", skills: ["perl"] });
+  expect(gig("lua-programming")).toMatchObject({ category: "dev_design", skills: ["lua"] });
 });
 
 test("existing gig skills and ambiguous words are unchanged", () => {
