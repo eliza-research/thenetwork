@@ -98,6 +98,22 @@ function normalizeHeaderValue(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
+/**
+ * AWS SigV4 SignedHeaders is an alphabetically sorted, semicolon-separated list of lowercase
+ * header names and must include `host` (the canonical headers list must include the host header).
+ * A list that omits `host`, repeats a name, is out of order, or carries an empty segment is not a
+ * canonical SignedHeaders value, however well the signature over it checks out.
+ */
+function parseSignedHeaders(raw: string): string[] | undefined {
+  const names = raw.split(";");
+  if (!names.includes("host")) return undefined;
+  for (let i = 0; i < names.length; i++) {
+    if (!/^[a-z0-9-]+$/.test(names[i]!)) return undefined;
+    if (i > 0 && names[i - 1]! >= names[i]!) return undefined;
+  }
+  return names;
+}
+
 /** Decode AWS chunked payload framing used by `@aws-sdk/client-s3` streaming uploads. */
 export function decodeAwsChunkedIfNeeded(req: Request, raw: Uint8Array): Uint8Array {
   const sha = req.headers.get("x-amz-content-sha256") ?? "";
@@ -227,7 +243,8 @@ function verifyHeaderSigV4(
     }
   }
 
-  const signedHeaders = signedHeadersRaw.split(";").filter(Boolean);
+  const signedHeaders = parseSignedHeaders(signedHeadersRaw);
+  if (!signedHeaders) return { ok: false, reason: "malformed_auth" };
   const canonicalHeaders = signedHeaders
     .map((name) => {
       const value =
@@ -297,7 +314,8 @@ function verifyQuerySigV4(
     }
   }
 
-  const signedHeaders = signedHeadersRaw.split(";").filter(Boolean);
+  const signedHeaders = parseSignedHeaders(signedHeadersRaw);
+  if (!signedHeaders) return { ok: false, reason: "malformed_auth" };
   const canonicalHeaders = signedHeaders
     .map((name) => {
       const value =
