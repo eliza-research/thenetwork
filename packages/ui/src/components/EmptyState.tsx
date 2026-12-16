@@ -10,10 +10,15 @@ export type EmptyStateProps = Omit<ComponentProps<"div">, "title"> & {
   children?: ReactNode;
 };
 
+/** A node as shown: a blank string renders nothing, any other node passes through. */
+export function shownEmptyStateNode(node: ReactNode): ReactNode {
+  return typeof node === "string" && !node.trim() ? null : node;
+}
+
 /** Stands where a list or view has nothing to show yet. */
 export function EmptyState({ title, icon, className, children, ...props }: EmptyStateProps) {
-  const shownIcon = typeof icon === "string" && !icon.trim() ? null : icon;
-  const shownChildren = typeof children === "string" && !children.trim() ? null : children;
+  const shownIcon = shownEmptyStateNode(icon);
+  const shownChildren = shownEmptyStateNode(children);
   return (
     <div className={cn("flex flex-col items-center gap-4 p-8 text-center", className)} {...props}>
       {shownIcon ? <div aria-hidden className="text-muted-foreground">{shownIcon}</div> : null}

@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/EmptyState.tsx", import.meta.url), "utf8");
+import { shownEmptyStateNode } from "../src/components/EmptyState.tsx";
 
 describe("ui-emptystate-blank-icon", () => {
   test("ui-emptystate-blank-icon", () => {
-    expect(source).toContain("shownIcon");
-    expect(source).toContain("EmptyState");
+    expect(shownEmptyStateNode("")).toBeNull();
+    expect(shownEmptyStateNode("   ")).toBeNull();
+    expect(shownEmptyStateNode(" * ")).toBe(" * ");
+    expect(shownEmptyStateNode(undefined)).toBeUndefined();
   });
 });
