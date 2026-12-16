@@ -133,7 +133,7 @@ $("start").onclick = async () => {
   rater = $("rater").value.trim().replace(/[^\w.-]/g, "_");
   seed = Math.max(1, Number($("seed").value) || 1);
   dimMode = $("dimMode").value;
-  if ($("plan").files[0]) plan = (await readJsonl($("plan").files[0])).filter(p => files.has(p.a) && files.has(p.b));
+  if ($("plan").files[0]) plan = (await readJsonl($("plan").files[0])).filter(p => files.has(p.a) && files.has(p.b) && p.a !== p.b && (!p.dim || ["overall", "face", "body"].includes(p.dim)));
   labels = restore();
   if ($("resume").files[0]) {
     const prev = (await readJsonl($("resume").files[0])).filter(l => l.rater === rater);
