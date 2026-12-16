@@ -116,6 +116,16 @@ function wordNum(w: string): number {
   const [a, b] = w.split(/[- ]/);
   return (NUM_WORDS[a!] ?? NaN) + (b ? NUM_WORDS[b] ?? NaN : 0);
 }
+const ORDINAL_WORDS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9,
+  tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19,
+  twentieth: 20, thirtieth: 30, fortieth: 40, fiftieth: 50, sixtieth: 60, seventieth: 70, eightieth: 80, ninetieth: 90,
+};
+const ORDINAL_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth)";
+function ordinalNum(w: string): number {
+  const [a, b] = w.split(/[- ]/);
+  return b ? (NUM_WORDS[a!] ?? NaN) + (ORDINAL_WORDS[b] ?? NaN) : (ORDINAL_WORDS[a!] ?? NaN);
+}
 function spanishAgeNum(w: string): number {
   return /^\d/.test(w) ? Number(w) : (SPANISH_NUM_WORDS[w] ?? NaN);
 }
@@ -488,6 +498,22 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// A spelled bound frame ("pushing thirty", "has turned thirty", "shy of their
+// thirtieth birthday") states no wanted range when its segment is
+// self-referential ("i'm pushing thirty", "i turned thirty"), names a third
+// party ("my brother is pushing thirty"), is future ("will have turned
+// thirty"), or excludes the ages it names ("don't want anyone pushing
+// thirty"); a stated bound ending the segment ("over 25, pushing thirty")
+// is no exclusion.
+function spelledFrameExcluded(s: string, at: number): boolean {
+  const seg = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex)\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|roommate|husband|wife|cousin|uncle|aunt|nephew|niece)\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  return negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg);
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -511,6 +537,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let creepingDecadeRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -521,6 +548,18 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
+      // "creeping up on their early to mid 30s" caps below the pair's first age,
+      // like "under 30"; the pair loop would otherwise read the pair it excludes.
+      const creepPair = /\bcreeping up on\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (creepPair && !RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) {
+        skipDecadeUntil = m.index + m[0].length;
+        if (!spelledFrameExcluded(s.text, creepPair.index) && a[0] > 18) {
+          const lo = range && range.start >= s.start ? range.value[0] : 18;
+          const hi = range && range.start >= s.start ? Math.min(range.value[1], a[0] - 1) : a[0] - 1;
+          if (hi >= lo) { range = { value: [lo, hi], start: range && range.start >= s.start ? Math.min(range.start, s.start + creepPair.index) : s.start + creepPair.index, end: s.start + m.index + m[0].length, conf: 0.85 }; creepingDecadeRange = true; }
+        }
+        continue;
+      }
       if (negated(s.text, m.index, 2)) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
@@ -530,6 +569,18 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
+      // "creeping up on their 30s" caps below the decade's first age, like
+      // "under 30"; the decade loop would otherwise read the decade it excludes.
+      const creepDec = /\bcreeping up on\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      if (creepDec && !RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) {
+        const spanLo = decadeBounds(m[1], decadeOf(m[2]!))[0];
+        if (!spelledFrameExcluded(s.text, creepDec.index) && spanLo > 18) {
+          const lo = range && range.start >= s.start ? range.value[0] : 18;
+          const hi = range && range.start >= s.start ? Math.min(range.value[1], spanLo - 1) : spanLo - 1;
+          if (hi >= lo) { range = { value: [lo, hi], start: range && range.start >= s.start ? Math.min(range.start, s.start + creepDec.index) : s.start + creepDec.index, end: s.start + m.index + m[0].length, conf: 0.85 }; creepingDecadeRange = true; }
+        }
+        continue;
+      }
       if (negated(s.text, m.index, 2)) continue;
       const a = decadeBounds(m[1], decadeOf(m[2]!));
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
@@ -557,12 +608,139 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (negated(s.text, m.index, 2)) continue;
       range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
     }
+    // The same approximation spelled out: "around thirty" reads like "around 30".
+    if (!range) for (const m of all(new RegExp(`(?:around|about|roughly|approximately|approx\\.?|close to)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      const v = wordNum(m[1]!);
+      if (v < 18 || v > 99) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:years? old|yrs? old|yo|y\/o)\b/.test(after)) continue;
+      const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+      if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
+      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (negated(s.text, m.index, 2)) continue;
+      range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
+    }
     let lo: { v: number; m: RegExpExecArray } | undefined, hi: { v: number; m: RegExpExecArray } | undefined;
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[1]), m };
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // Spelled bounds: the bound frames above read digits only, so a number
+    // written as a word ("over thirty", "pushing thirty", "has turned
+    // thirty", "shy of their thirtieth birthday") states a bound nothing
+    // hears, and a paired digit bound widens past it ("over 25, pushing
+    // thirty" reads [26,99]). Each spelled frame mirrors its digit frame's
+    // semantics and guards; the stricter bound wins on each side.
+    const spelledUnitBad = (m: RegExpExecArray): boolean => {
+      const after = s.text.slice(m.index + m[0].length);
+      return RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after) || (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after));
+    };
+    const spelledPartyBad = (m: RegExpExecArray): boolean => /^\s*(?:party|celebration)\b/.test(s.text.slice(m.index + m[0].length));
+    const capTo = (m: RegExpExecArray, v: number): void => { if (!hi || v < hi.v) hi = { v, m }; };
+    const floorTo = (m: RegExpExecArray, v: number): void => { if (!lo || v > lo.v) lo = { v, m }; };
+    // Plain spelled bounds, mirroring the digit bound loops.
+    for (const m of all(new RegExp(`(?<!\\b(?:no one|nobody|noone|not|no) )\\b(over|older than|at least|no younger than|minimum|min)\\s+(${NUM_WORD_RX})\\b`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) floorTo(m, wordNum(m[2]!) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0));
+    for (const m of all(new RegExp(`\\b(under|younger than|no older than|max|up to|at most|below)\\s+(${NUM_WORD_RX})\\b`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) capTo(m, wordNum(m[2]!) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0));
+    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s*(?:\\+|plus\\b|-plus\\b|and (?:up|older|over|above)|or older)(?![a-z])`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) floorTo(m, wordNum(m[1]!));
+    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s*(?:max|tops|at most|or younger|and younger)\\b`), s.text)) capTo(m, wordNum(m[1]!));
+    // Approach caps, spelled ("pushing thirty", "on the cusp of their
+    // thirtieth birthday"), and numeric "creeping up on 30".
+    for (const m of all(new RegExp(`\\b(?:pushing|approaching|nearing)\\s+(?:(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)|\\b(?:closing in on|creeping up on)\\s+(${NUM_WORD_RX})\\b|\\bon\\s+the\\s+(?:cusp|verge)\\s+of\\s+(?:(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, (m[1] ? ordinalNum(m[1]) : m[4] ? ordinalNum(m[4]) : wordNum((m[2] ?? m[3] ?? m[5])!)) - 1);
+    }
+    for (const m of all(/\bcreeping up on\s+(\d{2})\b/, s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, Number(m[1]) - 1);
+    }
+    // Almost/nearly and not-yet caps, spelled ("almost thirty", "not yet thirty").
+    for (const m of all(new RegExp(`\\b(?:almost|nearly)\\s+(?:(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)|\\b(?:(?:has|have)\\s+)?yet to be\\s+(${NUM_WORD_RX})\\b|\\bstill\\s+(?:not|isn'?t|aren'?t|wasn'?t|weren'?t)(?:\\s+yet)?\\s+(${NUM_WORD_RX})\\b|\\b(?:is|are|was|were)\\s+still\\s+not(?:\\s+yet)?\\s+(${NUM_WORD_RX})\\b|\\bnot yet\\s+(${NUM_WORD_RX})\\b|\\b(?:not|isn'?t|aren'?t|wasn'?t|weren'?t)\\s+(${NUM_WORD_RX})\\s+yet\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, (m[1] ? ordinalNum(m[1]) : wordNum((m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7])!)) - 1);
+    }
+    // Shy-of caps, spelled ("just shy of thirty", "shy of their thirtieth birthday").
+    for (const m of all(new RegExp(`\\b(?:just\\s+|a\\s+(?:few\\s+)?(?:months?|years?)\\s+|a\\s+bit\\s+|a\\s+little\\s+|months?\\s+|years?\\s+)?shy\\s+of\\s+(?:(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, (m[1] ? ordinalNum(m[1]) : wordNum(m[2]!)) - 1);
+    }
+    // Attainment floors, spelled: turning and passing a birthday floor at
+    // the number ("has turned thirty", "has passed their thirtieth
+    // birthday"), passing a cardinal floors above it ("has passed thirty").
+    // A negated segment ("hasn't turned thirty") is not attainment.
+    const spelledNegSeg = (m: RegExpExecArray): boolean => /\b(?:hasn'?t|haven'?t|hadn'?t|didn'?t|has not|have not|had not|did not|isn'?t|aren'?t|not|never|yet)\s+(?:yet\s+)?$/.test(s.text.slice(0, m.index).split(/,|\bbut\b|\bhowever\b|\bthough\b/).pop() ?? "");
+    for (const m of all(new RegExp(`\\b(?:(?:has|have)(?:\\s+already)?\\s+turned|already\\s+turned|just\\s+turned|turned)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledNegSeg(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      floorTo(m, wordNum(m[1]!));
+    }
+    for (const m of all(new RegExp(`\\b(?:(?:has|have|had)(?:\\s+already)?\\s+(?:had|celebrated|reached)|already\\s+(?:had|celebrated|reached)|had|celebrated|reached)\\s+(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledNegSeg(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      floorTo(m, ordinalNum(m[1]!));
+    }
+    for (const m of all(new RegExp(`\\b(?:(?:has|have|had)(?:\\s+already)?\\s+passed|already\\s+passed|passed|(?:is|are)\\s+(?:well\\s+)?past|well\\s+past|past)\\s+(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledNegSeg(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      floorTo(m, ordinalNum(m[1]!));
+    }
+    for (const m of all(new RegExp(`\\b(?:(?:has|have|had)(?:\\s+already)?\\s+passed|already\\s+passed|passed)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledNegSeg(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      floorTo(m, wordNum(m[1]!) + 1);
+    }
+    // Not-yet attainment caps: negated passing caps at the number (passing
+    // it floors above it, so "not yet passed 30" is 30 and down, like
+    // "hasn't passed 30 yet") and owns its phrase over a pass floor of the
+    // same words, restoring any floor stated outside the phrase.
+    for (const m of all(new RegExp(`\\b(?:not yet passed|yet to pass|(?:has|have)\\s+yet to pass)\\s+(\\d{2})\\b|\\bnot passed\\s+(\\d{2})\\s+yet\\b|\\b(?:not yet passed|yet to pass|(?:has|have)\\s+yet to pass)\\s+(${NUM_WORD_RX})\\b|\\bnot passed\\s+(${NUM_WORD_RX})\\s+yet\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      if (lo && lo.m.index >= m.index && lo.m.index < m.index + m[0].length) {
+        lo = undefined;
+        for (const fm of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) {
+          if (fm.index >= m.index && fm.index < m.index + m[0].length) continue;
+          if (RANGE_UNIT_AFTER.test(s.text.slice(fm.index + fm[0].length))) continue;
+          floorTo(fm, Number(fm[2]) + (/^(?:over|older than)$/.test(fm[1]!) ? 1 : 0));
+        }
+        for (const fm of all(new RegExp(`(?<!\\b(?:no one|nobody|noone|not|no) )\\b(over|older than|at least|no younger than|minimum|min)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+          if (fm.index >= m.index && fm.index < m.index + m[0].length) continue;
+          if (RANGE_UNIT_AFTER.test(s.text.slice(fm.index + fm[0].length))) continue;
+          floorTo(fm, wordNum(fm[2]!) + (/^(?:over|older than)$/.test(fm[1]!) ? 1 : 0));
+        }
+      }
+      capTo(m, m[1] || m[2] ? Number(m[1] ?? m[2]) : wordNum((m[3] ?? m[4])!));
+    }
+    for (const m of all(new RegExp(`\\b(?:hasn'?t|haven'?t|has not|have not|hadn'?t|had not|didn'?t|did not)(?:\\s+yet)?\\s+turned\\s+(${NUM_WORD_RX})\\b|\\bnot yet turned\\s+(${NUM_WORD_RX})\\b|\\byet to turn\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, wordNum((m[1] ?? m[2] ?? m[3])!) - 1);
+    }
+    for (const m of all(new RegExp(`\\b(?:(?:hasn'?t|haven'?t|has not|have not|hadn'?t|had not)(?:\\s+yet)?\\s+(?:had|celebrated|reached|passed)|not yet\\s+(?:had|celebrated|reached|passed)|(?:has|have)\\s+yet to\\s+(?:have|celebrate|reach|pass)|yet to\\s+(?:have|celebrate|reach|pass))\\s+(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday(?:\\s+yet)?\\b|\\b(?:not|never)\\s+(?:yet\\s+)?past\\s+(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, ordinalNum((m[1] ?? m[2])!) - 1);
+    }
+    // Before caps, spelled ("before thirty", "before turning thirty",
+    // "before their thirtieth birthday"); temporal "before" phrases and
+    // excluded phrases ("must not be before thirty") stay unread.
+    for (const m of all(new RegExp(`\\bbefore(?:\\s+(?:the\\s+)?age(?:\\s+of)?)?\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (spelledUnitBad(m)) continue;
+      if (/^\s*(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/.test(after)) continue;
+      if (spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, wordNum(m[1]!) - 1);
+    }
+    for (const m of all(new RegExp(`\\bbefore\\s+(?:(?:they|she|he)\\s+)?(?:turning|turns|turn)\\s+(${NUM_WORD_RX})\\b|\\bbefore\\s+(?:(?:their|his|her|the)\\s+)?(${ORDINAL_RX})\\s+birthday\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledPartyBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, (m[1] ? wordNum(m[1]) : ordinalNum(m[2]!)) - 1);
+    }
+    // Side-of bounds, spelled ("wrong side of thirty" floors above it).
+    for (const m of all(new RegExp(`\\b(?:on\\s+the\\s+)?(right|wrong)\\s+side\\s+of\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      if (m[1] === "right") capTo(m, wordNum(m[2]!) - 1); else floorTo(m, wordNum(m[2]!) + 1);
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
+    // A creeping-decade cap merges with bounds stated in the same sentence
+    // instead of discarding them ("creeping up on their 30s, over 25" keeps
+    // its floor); the stricter bound wins on each side.
+    if (creepingDecadeRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      if (h >= l) { const lastB = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!; range = { ...range, value: [l, h], end: Math.max(range.end, s.start + lastB.index + lastB[0].length) }; }
+    }
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
