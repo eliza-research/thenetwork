@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { checkExchangeContraband, checkFhaCompliance } from "../src/exchange.ts";
+import { checkFhaCompliance } from "../src/exchange.ts";
 
 describe("core-exchange-fha-sikhs-buddhists-only", () => {
   test("core-exchange-fha-sikhs-buddhists-only", () => {
