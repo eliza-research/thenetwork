@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn, focusRing } from "../lib/cn.ts";
 
 export type TableProps = ComponentProps<"table">;
@@ -38,8 +38,12 @@ export function TableRow({ className, ...props }: TableRowProps) {
 }
 
 /** The name of a column, or of a row with `scope="row"`. */
-export function TableHead({ scope = "col", className, ...props }: TableHeadProps) {
-  return <th scope={scope} className={cn("h-10 px-3 text-left align-middle font-medium text-muted-foreground", className)} {...props} />;
+export function tableHeadOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function TableHead({ scope = "col", className, children, ...props }: TableHeadProps) {
+  return <th scope={scope} className={cn("h-10 px-3 text-left align-middle font-medium text-muted-foreground", className)} {...props}>{tableHeadOf(children)}</th>;
 }
 
 /** One value of a record. */
