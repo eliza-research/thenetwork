@@ -1,0 +1,15 @@
+import { describe, expect, test } from "vitest";
+import { standingIntentCommand } from "../src/standing-intents.ts";
+
+describe("standingIntentCommand greet", () => {
+  test("greet reads like keep for a numbered and an ordinal intent", () => {
+    expect(standingIntentCommand("keep intent 1")).toEqual({ kind: "KeepIntent", target: { kind: "position", position: 1 } });
+    expect(standingIntentCommand("greet intent 1")).toEqual({ kind: "KeepIntent", target: { kind: "position", position: 1 } });
+    expect(standingIntentCommand("greet the first one")).toEqual({ kind: "KeepIntent", target: { kind: "position", position: 1 } });
+  });
+
+  test("greet without an intent target opens nothing", () => {
+    expect(standingIntentCommand("greet my photos")).toBeUndefined();
+    expect(standingIntentCommand("greet intent")).toBeUndefined();
+  });
+});
