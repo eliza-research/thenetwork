@@ -520,6 +520,11 @@ export function parseReviewEvalTelemetry(
   const report = extractFirstJsonObject(stdout);
   if (!report) return {};
 
+  const count = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  const amount = (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+
   const llm =
     report.llmTelemetry && typeof report.llmTelemetry === "object" && !Array.isArray(report.llmTelemetry)
       ? (report.llmTelemetry as Record<string, unknown>)
@@ -533,74 +538,41 @@ export function parseReviewEvalTelemetry(
     (typeof llm?.model === "string" && llm.model) ||
     (typeof report.model === "string" && report.model) ||
     fallbackModel;
-  const answered = typeof report.answered === "number" ? report.answered : 0;
-  const codeHeldN = typeof codeHeld?.n === "number" ? codeHeld.n : 0;
+  const answered = count(report.answered) ?? 0;
+  const codeHeldN = count(codeHeld?.n) ?? 0;
   const fallbackModelReqs = Math.max(0, answered - codeHeldN);
 
-  const hasLiveRequests = typeof llm?.liveRequests === "number" && Number.isFinite(llm.liveRequests);
-  const historicalRequests =
-    typeof llm?.requests === "number" && Number.isFinite(llm.requests)
-      ? llm.requests
-      : fallbackModelReqs;
-  const requests = hasLiveRequests ? (llm!.liveRequests as number) : historicalRequests;
-  const cacheHits =
-    typeof llm?.cacheHits === "number" && Number.isFinite(llm.cacheHits) ? llm.cacheHits : 0;
-  const cacheMisses =
-    typeof llm?.cacheMisses === "number" && Number.isFinite(llm.cacheMisses)
-      ? llm.cacheMisses
-      : hasLiveRequests
-        ? requests
-        : Math.max(0, requests - cacheHits);
-  const historicalPromptTokens =
-    typeof llm?.promptTokens === "number" && Number.isFinite(llm.promptTokens) ? llm.promptTokens : 0;
-  const historicalCachedPromptTokens =
-    typeof llm?.cachedPromptTokens === "number" && Number.isFinite(llm.cachedPromptTokens)
-      ? llm.cachedPromptTokens
-      : 0;
-  const historicalCompletionTokens =
-    typeof llm?.completionTokens === "number" && Number.isFinite(llm.completionTokens)
-      ? llm.completionTokens
-      : 0;
-  const historicalReasoningTokens =
-    typeof llm?.reasoningTokens === "number" && Number.isFinite(llm.reasoningTokens)
-      ? llm.reasoningTokens
-      : 0;
+  const liveRequests = count(llm?.liveRequests);
+  const hasLiveRequests = liveRequests !== undefined;
+  const historicalRequests = count(llm?.requests) ?? fallbackModelReqs;
+  const requests = liveRequests ?? historicalRequests;
+  const cacheHits = count(llm?.cacheHits) ?? 0;
+  const cacheMisses = count(llm?.cacheMisses) ?? (hasLiveRequests
+    ? requests
+    : Math.max(0, requests - cacheHits));
+  const historicalPromptTokens = count(llm?.promptTokens) ?? 0;
+  const historicalCachedPromptTokens = count(llm?.cachedPromptTokens) ?? 0;
+  const historicalCompletionTokens = count(llm?.completionTokens) ?? 0;
+  const historicalReasoningTokens = count(llm?.reasoningTokens) ?? 0;
   const isPureCacheHit = hasLiveRequests && requests === 0;
   const promptTokens = isPureCacheHit ? 0 : historicalPromptTokens;
   const cachedPromptTokens = isPureCacheHit ? 0 : historicalCachedPromptTokens;
   const completionTokens = isPureCacheHit ? 0 : historicalCompletionTokens;
   const reasoningTokens = isPureCacheHit ? 0 : historicalReasoningTokens;
 
-  const historicalCostUsd =
-    typeof llm?.costUsd === "number" && Number.isFinite(llm.costUsd)
-      ? llm.costUsd
-      : typeof report.costUsd === "number" && Number.isFinite(report.costUsd)
-        ? report.costUsd
-        : 0;
-  const historicalCostMicro =
-    typeof llm?.costMicro === "number" && Number.isFinite(llm.costMicro)
-      ? llm.costMicro
-      : Math.round(historicalCostUsd * 1_000_000);
+  const historicalCostUsd = amount(llm?.costUsd) ?? amount(report.costUsd) ?? 0;
+  const historicalCostMicro = count(llm?.costMicro) ?? Math.round(historicalCostUsd * 1_000_000);
 
-  const hasRunCostUsd = typeof llm?.runCostUsd === "number" && Number.isFinite(llm.runCostUsd);
-  const hasRunCostMicro = typeof llm?.runCostMicro === "number" && Number.isFinite(llm.runCostMicro);
-  const rawCostUsd = hasRunCostUsd
-    ? (llm!.runCostUsd as number)
-    : isPureCacheHit
-      ? 0
-      : historicalCostUsd;
-  const costMicro = hasRunCostMicro
-    ? (llm!.runCostMicro as number)
-    : isPureCacheHit
-      ? 0
-      : hasRunCostUsd
-        ? Math.round(rawCostUsd * 1_000_000)
-        : historicalCostMicro;
-  const latencyMsAvg =
-    typeof llm?.latencyMsAvg === "number" && Number.isFinite(llm.latencyMsAvg) ? llm.latencyMsAvg : 0;
-  const fallbacks =
-    typeof llm?.fallbacks === "number" && Number.isFinite(llm.fallbacks) ? llm.fallbacks : 0;
-
+  const runCostUsd = amount(llm?.runCostUsd);
+  const runCostMicro = count(llm?.runCostMicro);
+  const rawCostUsd = runCostUsd ?? (isPureCacheHit ? 0 : historicalCostUsd);
+  const costMicro = runCostMicro ?? (isPureCacheHit
+    ? 0
+    : runCostUsd !== undefined
+      ? Math.round(rawCostUsd * 1_000_000)
+      : historicalCostMicro);
+  const latencyMsAvg = amount(llm?.latencyMsAvg) ?? 0;
+  const fallbacks = count(llm?.fallbacks) ?? 0;
   return {
     report,
     historical: {
