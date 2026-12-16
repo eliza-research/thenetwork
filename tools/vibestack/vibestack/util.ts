@@ -16,11 +16,13 @@ import { profile, type TestProfile } from "./testing/profile.ts";
 
 export { invalidateCheckInputs, parsePnpmWorkspacePackages, shellQuote, workspaceGlobs, workspaceMemberDirs, writeWhole, type WorkspaceGlobs };
 
-/** Quote an executable path for a shell command on the current platform; undefined on Windows when it holds shell metacharacters. */
+/** Quote an executable path for a shell command on the current platform; undefined on Windows when it holds a character quoting cannot make safe there. */
 export function quoteCommandBin(binPath: string): string | undefined {
   if (process.platform === "win32") {
-    if (/["%&^]/.test(binPath)) return undefined;
-    return /\s/.test(binPath) ? `"${binPath}"` : binPath;
+    // In cmd.exe a double-quoted path keeps &, ^ and parentheses literal, but % still
+    // expands inside the quotes and a double quote ends them, so those stay refused.
+    if (/["%\r\n]/.test(binPath)) return undefined;
+    return /[\s&^();,=]/.test(binPath) ? `"${binPath}"` : binPath;
   }
   return shellQuote(binPath);
 }
