@@ -22,13 +22,17 @@ export type AgentRowProps = Omit<ComponentProps<"nav">, "children"> & {
  * The agents in their fixed order, each as a logo tile. A tile shows only where the generated `tileShown` allows it.
  * @model spec/landingEntry.md
  */
+export function agentLinksOf(links: Pick<LandingLinks, "prompt" | "skillUrl">): Pick<LandingLinks, "prompt" | "skillUrl"> {
+  return { prompt: links.prompt.trim(), skillUrl: links.skillUrl.trim() };
+}
+
 export function AgentRow({ app, links, mounted = false, device = "NotDetected", onChoose, className, "aria-label": label = "Open your agent", ...props }: AgentRowProps) {
   return (
     <nav aria-label={label} className={cn("flex flex-wrap gap-2", className)} {...props}>
       {landingAgents(app)
         .filter((agent) => tileShown(agent, mounted, device))
         .map((agent) => (
-          <AgentTile key={agent} agent={agent} href={agentHref(agent, links)} onChoose={onChoose} />
+          <AgentTile key={agent} agent={agent} href={agentHref(agent, agentLinksOf(links))} onChoose={onChoose} />
         ))}
     </nav>
   );
