@@ -46,7 +46,12 @@ const reportLostHelp: ReactNode = (
  * long-press callout are off over them. A screenshot or another camera stays possible.
  * @model spec/photosViewPage.md
  */
+export function senderNameOf(fromFirstName: string): string {
+  return fromFirstName.trim() || "Someone";
+}
+
 export function PhotosViewPageView({ page, photos, fromFirstName, onTap, onAskReport, onKeepViewing, onReport, ...props }: PhotosViewPageViewProps) {
+  const senderName = senderNameOf(fromFirstName);
   const errorId = useId();
   const error = errorTexts[page.error];
   const opening = page.pending === "ViewOpeningLink";
@@ -77,15 +82,15 @@ export function PhotosViewPageView({ page, photos, fromFirstName, onTap, onAskRe
         );
       case "ViewShowing":
         return (
-          <StepFrame title={`${fromFirstName} sent you ${page.count > 1 ? "these" : "this"}`} data-view-step={screen}>
+          <StepFrame title={`${senderName} sent you ${page.count > 1 ? "these" : "this"}`} data-view-step={screen}>
             <p className="text-foreground">
-              Please don't share it. It stays here on this phone until {fromFirstName} takes it back. To open it on another phone, text PHOTO LINK.
+              Please don't share it. It stays here on this phone until {senderName} takes it back. To open it on another phone, text PHOTO LINK.
             </p>
             {viewPhotosShown(page) ? (
               <ul aria-label="Photos" className={cn("flex flex-col gap-3", noSave)} onContextMenu={refuseMenu} onDragStart={refuseMenu}>
                 {photos.map((photo) => (
                   <li key={photo.n} className={noSave} onContextMenu={refuseMenu}>
-                    <img src={photo.url} alt={`Photo from ${fromFirstName}`} draggable={false} className={cn("pointer-events-none w-full rounded-md", noSave)} />
+                    <img src={photo.url} alt={`Photo from ${senderName}`} draggable={false} className={cn("pointer-events-none w-full rounded-md", noSave)} />
                   </li>
                 ))}
               </ul>
