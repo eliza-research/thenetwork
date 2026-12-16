@@ -601,37 +601,103 @@ export async function hardWorldsAsync(b: Block, apps: readonly AppId[], concurre
   }
 }
 
-if (import.meta.main) {
-  const argv = process.argv.slice(2);
-  const valueOf = (k: string): string | undefined => {
-    const idx = argv.indexOf(`--${k}`);
-    return idx >= 0 ? argv[idx + 1] : undefined;
-  };
-  const rungOut = valueOf("rung-json");
-  if (rungOut) {
-    const app = valueOf("app") as AppId;
-    const world = valueOf("world") as PlantedWorld;
-    const lane = valueOf("lane") as MatchLane;
-    const n = Number(valueOf("n"));
-    const sliceIndex = Number(valueOf("slice-index") ?? "0");
-    const sliceCount = Number(valueOf("slice-count") ?? "1");
-    const rung = measureRung(app, lane, n, world, 1, sliceIndex, sliceCount);
-    writeFileSync(rungOut, JSON.stringify(serializeRung(rung)));
-    process.exit(0);
+export type ScaleArgs =
+  | { kind: "ladder"; packs: AppId[]; worlds: PlantedWorld[]; sizes: number[]; lanes: MatchLane[] }
+  | { kind: "rung"; rungJson: string; app: AppId; world: PlantedWorld; lane: MatchLane; n: number; sliceIndex: number; sliceCount: number };
+
+export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
+  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
+    const name = eq > 2 ? arg.slice(2, eq) : arg.startsWith("--") ? arg.slice(2) : "";
+    if (!/^[a-z-]+$/.test(name)) throw new Error(`scale: unknown argument ${arg}`);
+    if (values.has(name)) throw new Error(`scale: duplicate option --${name}`);
+    const value = eq > 2 ? arg.slice(eq + 1) : args[i + 1];
+    if (!value || value.startsWith("--")) throw new Error(`scale: --${name} requires a value`);
+    if (eq <= 2) i++;
+    values.set(name, value);
   }
-  const list = (k: string): string[] => argv.flatMap((x, i) => (x === `--${k}` ? (argv[i + 1] ?? "").split(",") : [])).filter(Boolean);
-  const packs = list("packs"), worlds = list("worlds"), sizes = list("sizes").map(Number), lanes = list("lanes");
-  const apps = APP_IDS.filter(app => packs.includes(app));
-  const unknownWorld = worlds.find(x => !PLANTED_WORLDS.some(known => known === x));
-  const unknownLane = lanes.find(x => !PLANTED_LANES.some(known => known === x));
-  if (unknownWorld || unknownLane || apps.length !== packs.length || sizes.some(n => !Number.isSafeInteger(n) || n < 2)) {
+  const rung = values.has("rung-json");
+  const allowed = rung
+    ? ["rung-json", "app", "world", "lane", "n", "slice-index", "slice-count"]
+    : ["packs", "worlds", "sizes", "lanes"];
+  for (const name of values.keys()) {
+    if (!allowed.includes(name)) throw new Error(`scale: unknown argument --${name}`);
+  }
+  const list = (name: string): string[] => {
+    const raw = values.get(name);
+    if (raw === undefined) return [];
+    const entries = raw.split(",");
+    if (entries.some((entry) => !entry)) throw new Error(`scale: --${name} has an empty entry`);
+    if (new Set(entries).size !== entries.length) throw new Error(`scale: --${name} has a duplicate entry`);
+    return entries;
+  };
+  const integer = (name: string, raw: string, min: number): number => {
+    const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isSafeInteger(value) || value < min) {
+      throw new Error(`scale: --${name} must be an integer of at least ${min}`);
+    }
+    return value;
+  };
+  if (rung) {
+    for (const name of ["app", "world", "lane", "n"]) {
+      if (!values.has(name)) throw new Error(`scale: --${name} is required with --rung-json`);
+    }
+    const app = values.get("app")!;
+    const world = values.get("world")!;
+    const lane = values.get("lane")!;
+    if (!(APP_IDS as readonly string[]).includes(app)) throw new Error(`scale: unknown --app ${app}`);
+    if (!(PLANTED_WORLDS as readonly string[]).includes(world)) throw new Error(`scale: unknown --world ${world}`);
+    if (!(PLANTED_LANES as readonly string[]).includes(lane)) throw new Error(`scale: unknown --lane ${lane}`);
+    const sliceIndex = integer("slice-index", values.get("slice-index") ?? "0", 0);
+    const sliceCount = integer("slice-count", values.get("slice-count") ?? "1", 1);
+    if (sliceIndex >= sliceCount) throw new Error("scale: --slice-index must be smaller than --slice-count");
+    return {
+      kind: "rung", rungJson: values.get("rung-json")!, app: app as AppId,
+      world: world as PlantedWorld, lane: lane as MatchLane,
+      n: integer("n", values.get("n")!, 2), sliceIndex, sliceCount,
+    };
+  }
+  const packs = list("packs");
+  const worlds = list("worlds");
+  const lanes = list("lanes");
+  for (const pack of packs) {
+    if (!(APP_IDS as readonly string[]).includes(pack)) throw new Error(`scale: unknown --packs entry ${pack}`);
+  }
+  for (const world of worlds) {
+    if (!(PLANTED_WORLDS as readonly string[]).includes(world)) throw new Error(`scale: unknown --worlds entry ${world}`);
+  }
+  for (const lane of lanes) {
+    if (!(PLANTED_LANES as readonly string[]).includes(lane)) throw new Error(`scale: unknown --lanes entry ${lane}`);
+  }
+  return {
+    kind: "ladder", packs: packs as AppId[], worlds: worlds as PlantedWorld[],
+    sizes: list("sizes").map((size) => integer("sizes", size, 2)), lanes: lanes as MatchLane[],
+  };
+}
+
+if (import.meta.main) {
+  let parsed: ScaleArgs;
+  try {
+    parsed = parseScaleArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     console.error(`usage: scale.ts --packs ntwrk,slop,peon,friends --worlds ${PLANTED_WORLDS.join(",")} --sizes 1000,2000 [--lanes Friend]`);
     process.exit(2);
   }
+  if (parsed.kind === "rung") {
+    const rung = measureRung(parsed.app, parsed.lane, parsed.n, parsed.world, 1, parsed.sliceIndex, parsed.sliceCount);
+    writeFileSync(parsed.rungJson, JSON.stringify(serializeRung(rung)));
+    process.exit(0);
+  }
+  const { packs, worlds, sizes, lanes } = parsed;
+  const apps = APP_IDS.filter(app => packs.includes(app));
   const b = new Block("scale");
   for (const app of apps.length ? apps : APP_IDS) {
     const offered = lanesOf(packOf(app)).filter(lane => !lanes.length || lanes.includes(lane));
-    for (const world of worlds.length ? worlds.filter((x): x is PlantedWorld => PLANTED_WORLDS.some(known => known === x)) : ["planted" as const]) {
+    for (const world of worlds.length ? worlds : ["planted" as const]) {
       const rungs = runLadder(app, world, sizes.length ? sizes : LADDER_QUICK, offered);
       printLadder(rungs);
       ladderGates(b, `scale ${app} ${world}`, rungs);
