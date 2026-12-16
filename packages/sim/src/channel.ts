@@ -13,8 +13,8 @@ export interface ChannelOptions { failureRate?: number; seed?: number | string }
 
 // The keyword table and the compliance copy are core's (packages/core/src/replies.ts).
 const STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopAll]);
-const START_WORDS = new Set<string>(KEYWORDS.start);
-const HELP_WORDS = new Set<string>(KEYWORDS.help);
+const START_WORDS = new Set<string>([...KEYWORDS.start, "INICIAR", "EMPEZAR", "CONTINUAR", "START PLEASE", "PLEASE START"]);
+const HELP_WORDS = new Set<string>([...KEYWORDS.help, "AYUDA", "HELP PLEASE", "PLEASE HELP"]);
 
 export { HELP_TEXT, STOP_CONFIRMATION };
 
