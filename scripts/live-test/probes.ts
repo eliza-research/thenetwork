@@ -172,35 +172,7 @@ function childEnvWithCloudflareToken(env: EnvMap): EnvMap {
 }
 
 export function extractJsonObject(text: string): Record<string, unknown> | undefined {
-  const start = text.indexOf("{");
-  if (start < 0) return undefined;
-  let depth = 0;
-  let inStr = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i++) {
-    const ch = text[i]!;
-    if (inStr) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inStr = false;
-      continue;
-    }
-    if (ch === '"') {
-      inStr = true;
-    } else if (ch === "{") {
-      depth += 1;
-    } else if (ch === "}") {
-      depth -= 1;
-      if (depth === 0) {
-        try {
-          return JSON.parse(text.slice(start, i + 1)) as Record<string, unknown>;
-        } catch {
-          return undefined;
-        }
-      }
-    }
-  }
-  return undefined;
+  return extractFirstJsonObject(text);
 }
 
 async function signedVenueRerankProbe(ctx: ProbeContext): Promise<ProbeResult> {
@@ -492,9 +464,13 @@ export function extractFirstJsonObject(text: string): Record<string, unknown> | 
             return parsed as Record<string, unknown>;
           }
         } catch {
-          // Keep scanning in case an earlier brace pair was non-JSON noise.
+          // Keep scanning in case an earlier brace pair was non-JSON noise,
+          // including a valid object nested inside that noise.
+          i = start;
         }
         start = -1;
+        inString = false;
+        escaped = false;
       }
     }
   }
