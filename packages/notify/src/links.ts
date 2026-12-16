@@ -23,6 +23,7 @@ export const UPDATE_HANDOFF_ASSISTANTS: readonly Assistant[] = linkedAssistants.
 
 const ALLOWED_HOSTS = new Set(["chatgpt.com", "claude.ai", "grok.com", "ntwrk.party"]);
 const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at)$/i;
+const BLOCKED_HOSTS = /(^|\.)(tinder\.com|bumble\.com|hinge\.co|match\.com|okcupid\.com|pof\.com|eharmony\.com|zoosk\.com)$/i;
 
 export function updatePrompt(token: string): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
@@ -48,6 +49,7 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
   if (u.port !== "") throw new Error(`non-default port not allowed: ${url}`);
   if (SHORTENERS.test(u.hostname)) throw new Error(`public shortener: ${u.hostname}`);
+  if (BLOCKED_HOSTS.test(u.hostname)) throw new Error(`blocked host: ${u.hostname}`);
   const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
   if (!ALLOWED_HOSTS.has(u.hostname) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
   if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
