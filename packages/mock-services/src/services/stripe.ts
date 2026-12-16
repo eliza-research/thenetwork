@@ -365,7 +365,32 @@ export async function handleStripeRequest(
   // ---- Customers ----
   if (subPath === "/customers") {
     if (req.method === "GET") {
-      return { service: "stripe", response: jsonResponse({ object: "list", data: [...st.customers.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
+      const limitParam = Number(url.searchParams.get("limit") ?? "100") || 100;
+      const limit = Math.max(1, Math.min(100, Math.floor(limitParam)));
+      const all = [...st.customers.values()];
+      const startingAfter = url.searchParams.get("starting_after")?.trim() || "";
+      let startIndex = 0;
+      if (startingAfter) {
+        const cursorIndex = all.findIndex((c) => c.id === startingAfter);
+        if (cursorIndex < 0) {
+          return {
+            service: "stripe",
+            response: jsonResponse(
+              { error: { type: "invalid_request_error", code: "resource_missing", message: `No such customer: '${startingAfter}'` } },
+              400,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
+        }
+        startIndex = cursorIndex + 1;
+      }
+      const page = all.slice(startIndex, startIndex + limit);
+      return {
+        service: "stripe",
+        response: jsonResponse({ object: "list", data: page, has_more: startIndex + page.length < all.length }, 200, headers),
+        rateLimit: rateMeta,
+      };
     }
     if (req.method === "POST") {
       const id = ctx.registry.nextId(ctx.state, "cus");
