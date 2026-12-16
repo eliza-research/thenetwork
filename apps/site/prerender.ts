@@ -32,6 +32,11 @@ function entryOf(result: Awaited<ReturnType<typeof build>>): string {
 export const TURNSTILE_SCRIPT_URL_PLACEHOLDER = "{{TURNSTILE_SCRIPT_URL}}";
 
 export function assemble(template: string, rendered: RenderedPage): string {
+  // Every slot must be there: a template that drifted (another lang, attributes on the root) would
+  // otherwise ship a page with no brand or no rendered markup, silently.
+  for (const slot of ['<html lang="en">', "<!--app-head-->", '<div id="root"><!--app-html--></div>']) {
+    if (!template.includes(slot)) throw new Error(`the built index.html lost its prerender slot ${slot}`);
+  }
   const filled = template
     .replace('<html lang="en">', `<html lang="en" data-brand="${rendered.brandId}">`)
     .replace("<!--app-head-->", rendered.head)
