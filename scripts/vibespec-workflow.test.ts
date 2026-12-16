@@ -286,4 +286,12 @@ test("turbo.json typecheck inputs cover tsconfig.json and Alchemy dependencies, 
   const saveIf = String(saveStep?.get("if") ?? "");
   expect(saveIf).toContain("github.event_name == 'push'");
   expect(saveIf).toContain("github.event_name == 'schedule'");
+
+  for (const dep of ["apps/observatory/src/**/*.ts", "apps/observatory/db/**/*.ts", "apps/observatory/test/**/*.ts", "apps/site/**/*.{ts,tsx}", "sites/**/*.ts", "scripts/city-seed.ts", "scripts/sites-dev.ts", "scripts/synthetic/**/*.ts", "scripts/vibestack-emulate.ts", "scripts/ci-tier-guard.ts"]) {
+    expect(rootTask?.inputs, `turbo.json //#typecheck:root missing dependency: ${dep}`).toContain(dep);
+  }
+
+  for (const dep of ["packages/platform/src/proxy.ts", "packages/platform/src/body.ts"]) {
+    expect(alchemyTask?.inputs, `turbo.json //#typecheck:alchemy missing dependency: ${dep}`).toContain(dep);
+  }
 });
