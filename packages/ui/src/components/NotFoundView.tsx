@@ -14,13 +14,21 @@ export type NotFoundViewProps = ComponentProps<"div"> & {
  * The content of the not-found page: the heading, one line and a link back to the landing page.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
+export function notFoundNameOf(name: string): string {
+  return name.trim() || "home";
+}
+
+export function notFoundHrefOf(href: string): string {
+  return href.trim() || "/";
+}
+
 export function NotFoundView({ name, href = "/", className, ...props }: NotFoundViewProps) {
   return (
     <div className={cn("flex max-w-2xl flex-col gap-4", className)} {...props}>
       <h1 className="text-3xl font-semibold tracking-tight text-foreground">Not found</h1>
       <p className="text-muted-foreground">There is no page here.</p>
       <p>
-        <Link href={href}>Back to {name}</Link>
+        <Link href={notFoundHrefOf(href)}>Back to {notFoundNameOf(name)}</Link>
       </p>
     </div>
   );
