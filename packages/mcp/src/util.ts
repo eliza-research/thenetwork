@@ -17,7 +17,7 @@ export function pkceS256(verifier: string): string {
 /** RFC 7636 4.1: 43-128 characters of [A-Z a-z 0-9 - . _ ~]. */
 export const validVerifier = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-._~]{43,128}$/.test(v);
 /** A canonical S256 challenge is 43 base64url characters (32 bytes, 2 trailing zero bits). */
-export const validChallenge = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-_]{42}[AEIMQUYcgkosw048]$/.test(v);
+export const validChallenge = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9\-_]{42}[AEIMQUYcgkosw048]=?$/.test(v);
 
 export const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
 
