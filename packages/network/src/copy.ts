@@ -480,7 +480,8 @@ export function buildBringAFriendInviteCopy(opts: BringAFriendInviteCopyOpts = {
 export function isSpanishText(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
-  return /[¡¿]|\b(?:cu[ií]date|hola|me\s+llamo|tengo\s+\d+\s+a(?:ñ|n)os|a(?:ñ|n)os|quiero|hacer\s+amigos|soy\s+de|mi\s+nombre|mi\s+edad|menor\s+de\s+edad|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|por\s+favor|cumplea(?:ñ|n)os|nac[ií])\b/i.test(t);
+  const unquoted = t.replace(/"[^"]*"|“[^”]*”/g, " ");
+  return /\bcu[ií]date\b/i.test(unquoted) || /[¡¿]|\b(?:hola|me\s+llamo|tengo\s+\d+\s+a(?:ñ|n)os|a(?:ñ|n)os|quiero|hacer\s+amigos|soy\s+de|mi\s+nombre|mi\s+edad|menor\s+de\s+edad|buenos\s+d[ií]as|buenas\s+tardes|buenas\s+noches|por\s+favor|cumplea(?:ñ|n)os|nac[ií])\b/i.test(t);
 }
 
 export function underMinAgeDeclineEs(appName: string, minAge = 13): string {
