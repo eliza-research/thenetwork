@@ -55,8 +55,17 @@ function relabel<T>(v: T, ids: ReadonlyMap<string, string>): T {
   if (Array.isArray(v)) return v.map(x => relabel(x, ids)) as T;
   if (v instanceof Map) return new Map([...v].map(([k, x]) => [relabel(k, ids), relabel(x, ids)])) as T;
   if (v instanceof Set) return new Set([...v].map(x => relabel(x, ids))) as T;
-  if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype)
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)])) as T;
+  if (v !== null && typeof v === "object") {
+    const proto = Object.getPrototypeOf(v);
+    if (proto === Object.prototype || proto === null) {
+      const entries = Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)] as const);
+      // A null-prototype dictionary is still a plain record: relabel it like one,
+      // keeping its prototype so "__proto__" stays an ordinary key.
+      return (proto === null
+        ? Object.assign(Object.create(null) as Record<string, unknown>, Object.fromEntries(entries))
+        : Object.fromEntries(entries)) as T;
+    }
+  }
   return v;
 }
 
