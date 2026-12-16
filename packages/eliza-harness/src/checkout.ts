@@ -162,9 +162,9 @@ function mustRun(
   return res.stdout;
 }
 
-function isolatedEnv(): NodeJS.ProcessEnv {
+export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (
       key === "INIT_CWD" ||
