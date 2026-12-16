@@ -21,7 +21,7 @@ export function DoneStep({ firstName, agentReturn = false, lanesHref = "/lanes",
     <StepFrame title={`You’re in, ${firstName}.`} {...props}>
       {agentReturn ? <p className="text-foreground">Go back to the same chat to finish setting up your profile.</p> : null}
       <p className="text-sm text-muted-foreground">
-        <Link href={lanesHref}>Manage your lanes</Link>
+        <Link href={lanesHref.trim() || "/lanes"}>Manage your lanes</Link>
       </p>
     </StepFrame>
   );
