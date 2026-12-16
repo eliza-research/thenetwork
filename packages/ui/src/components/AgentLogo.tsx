@@ -13,9 +13,13 @@ export type AgentLogoProps = Omit<ComponentProps<"svg">, "children"> & {
  * The monochrome logo of an agent, drawn in the current text color. Its accessible name is the agent's name; pass `aria-hidden` where a control already names the agent.
  * @model spec/landingEntry.md
  */
+export function agentLogoHiddenOf(hidden: boolean | "true" | "false" | undefined): boolean {
+  return hidden === true || (typeof hidden === "string" && hidden.trim() === "true");
+}
+
 export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
   const drawing = agentLogoDrawings[agent];
-  const hidden = props["aria-hidden"] === true || props["aria-hidden"] === "true";
+  const hidden = agentLogoHiddenOf(props["aria-hidden"] as boolean | "true" | "false" | undefined);
   return (
     <svg
       viewBox={drawing.viewBox}
