@@ -12,9 +12,9 @@ import type { ChannelKind, DeliveryStatus, Keyword, Reaction, SimMessage, SimMet
 export interface ChannelOptions { failureRate?: number; seed?: number | string }
 
 // The keyword table and the compliance copy are core's (packages/core/src/replies.ts).
-const STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopAll]);
+const STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopAll, "STOPP", "ABMELDEN"]);
 const START_WORDS = new Set<string>(KEYWORDS.start);
-const HELP_WORDS = new Set<string>(KEYWORDS.help);
+const HELP_WORDS = new Set<string>([...KEYWORDS.help, "HILFE"]);
 
 export { HELP_TEXT, STOP_CONFIRMATION };
 
