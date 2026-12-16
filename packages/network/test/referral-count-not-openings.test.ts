@@ -30,4 +30,20 @@ describe("referral and application-cap counts are not opening counts", () => {
     const draft = parsePosting("We set an application cap: 20 people max, hiring a designer");
     expect(draft.openings).toBeUndefined();
   });
+  it("reads 'applications capped at 20 people, 2 openings' as openings=2 (review finding 1)", () => {
+    const draft = parsePosting("Hiring a data analyst, applications capped at 20 people, 2 openings");
+    expect(draft.openings).toBe(2);
+  });
+  it("reads 'applications limited to 20 people, 2 openings' as openings=2 (review finding 1)", () => {
+    const draft = parsePosting("Hiring a data analyst, applications limited to 20 people, 2 openings");
+    expect(draft.openings).toBe(2);
+  });
+  it("reads 'application cap: 20 people, 2 openings' as openings=2 (review finding 2)", () => {
+    const draft = parsePosting("Hiring a data analyst, application cap: 20 people, 2 openings");
+    expect(draft.openings).toBe(2);
+  });
+  it("still reads 'refer 3 people, 2 openings' as openings=2", () => {
+    const draft = parsePosting("We refer 3 people, 2 openings");
+    expect(draft.openings).toBe(2);
+  });
 });
