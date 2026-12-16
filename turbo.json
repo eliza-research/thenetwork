@@ -131,7 +131,10 @@
         "packages/mcp/src/pages/**/*.{ts,tsx}",
         "packages/mcp/src/pages.ts",
         "packages/design-system/**",
-        "eslint.config.js"
+        "eslint.config.js",
+        "tools/vibestack/vibestack/design/eslint.ts",
+        "tools/vibestack/vibestack/design/tokens.ts",
+        "tools/vibestack/tsconfig.base.json"
       ],
       "outputs": [".cache/eslint/.eslintcache"]
     },
