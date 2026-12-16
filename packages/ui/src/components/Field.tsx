@@ -25,10 +25,11 @@ export function Field({ label, description, error, controlId, className, childre
   const errorId = `${id}-error`;
   const describedBy = [description ? descriptionId : undefined, error ? errorId : undefined].filter((part) => part !== undefined).join(" ");
   const control = { id, "aria-labelledby": labelId, ...(describedBy ? { "aria-describedby": describedBy } : {}), ...(error ? { "aria-invalid": true } : {}) };
+  const shownLabel = typeof label === "string" ? label.trim() || "Field" : label;
   return (
     <div className={cn("flex flex-col gap-2", className)} {...props}>
       <Label id={labelId} htmlFor={id}>
-        {label}
+        {shownLabel}
       </Label>
       <Slot {...control}>{children}</Slot>
       {description ? (
