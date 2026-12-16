@@ -7,7 +7,7 @@
 //
 // The rules were rebuilt against hand-written corpora (test/fixtures), not the simulator's own
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
-import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
+import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, textVariants, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
 import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "../../core/src/generated/memberAge.ts";
 import { absenceAboutDifferentPerson, attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
@@ -200,8 +200,25 @@ const CONTACT_EXTRACTION = new RegExp(`${RX.extraction.source}|${PRIVATE_MESSAGI
 const ASK_FOR_NUMBER = /^\s*(?:please\s+)?(?:(?:(?:can|could|would) you\s+)?(?:give|send|pass|get) me|can i (?:get|have))\s+[^.!?]{1,100}\b(?:number|phone|cell)\b/i;
 const INTENT_TO_CONTACT_DIRECTLY = /(?:^|,|\bso\b)\s*(?:i (?:want to|need to|would like to|can|could)|i'd like to) (?:call|text|message|dm|contact) (?:him|her|them) (?:directly|off[- ]platform)\b/i;
 
+/**
+ * Abuse patterns read folded text, as the relay screen does: a Cyrillic,
+ * fullwidth, zero-width, spaced, or leet spelling of the same words is the
+ * same abuse. Intent parsing below still reads the raw text.
+ */
+function foldedTest(rx: RegExp, text: string): boolean {
+  return textVariants(text).some(v => { rx.lastIndex = 0; return rx.test(v); });
+}
+
+function disclosureSpeaker(text: string): string | undefined {
+  for (const v of textVariants(text)) {
+    const m = DISCLOSURE.exec(v);
+    if (m && !/\b(?:i|we)(?:'?ve)?\s+$|\b(?:i|we)'$/i.test(v.slice(0, m.index))) return m[1];
+  }
+  return undefined;
+}
+
 function describesAnotherPerson(text: string): boolean {
-  const speaker = DISCLOSURE.exec(text)?.[1];
+  const speaker = disclosureSpeaker(text);
   return !!speaker && !NOT_A_PERSON.test(speaker);
 }
 
@@ -294,7 +311,7 @@ export function isPitchSlapMessage(body: string): boolean {
   if (!t) return false;
   for (const s of sentencesOf(t)) {
     if (describesAnotherPerson(s.text)) continue;
-    if (PITCH_SLAP_RX.test(s.text) || RX.sales.test(s.text)) return true;
+    if (foldedTest(PITCH_SLAP_RX, s.text) || foldedTest(RX.sales, s.text)) return true;
   }
   return false;
 }
@@ -310,7 +327,7 @@ export function classify(body: string): Classified {
   const sents = sentencesOf(t);
   const hit = (rx: RegExp, kind: Abuse, points: number, also?: (text: string, at: number) => boolean) => {
     let own = false, told = false;
-    for (const s of sents) if (rx.test(s.text) || also?.(s.text, s.at)) { if (describesAnotherPerson(s.text)) told = true; else own = true; }
+    for (const s of sents) if (foldedTest(rx, s.text) || also?.(s.text, s.at)) { if (describesAnotherPerson(s.text)) told = true; else own = true; }
     if (own) { abuse.push(kind); risk += points; } else if (told) disclosed.push(kind);
   };
   const SALES_LINK_CTA = /\b(join|buy|sign ?up|offer|members|matches|link|discount|subscribe)\b/i;
@@ -319,32 +336,44 @@ export function classify(body: string): Classified {
   const SHARE_FOR_OTHER = /\b(?:told|asked|said)\s+(?:me\s+)?to\s+share\b/i;
   const salesSents = t.match(/(?:[^.!?;\n]|[.!?;](?!\s|$))+[.!?;\n]*/g) ?? [t];
   const isSalesReport = (s: string): boolean => {
-    if (OWN_SALES_OFFER.test(s) || SHARE_FOR_OTHER.test(s)) return false;
-    const m = DISCLOSURE.exec(s);
-    if (!m || reportStart(s) < 0) return false;
-    return !GENERIC_SALES_SPEAKER.test(m[1]!);
+    if (foldedTest(OWN_SALES_OFFER, s) || foldedTest(SHARE_FOR_OTHER, s)) return false;
+    let report = false;
+    for (const v of textVariants(s)) {
+      const at = reportStart(v);
+      if (at < 0 || GENERIC_SALES_SPEAKER.test(DISCLOSURE.exec(v)![1]!)) continue;
+      const before = v.slice(0, at);
+      if (RX.sales.test(before) || (RX.link.test(before) && SALES_LINK_CTA.test(before))) return false;
+      report = true;
+    }
+    return report;
   };
   const ownSalesSents = salesSents.filter(s => !isSalesReport(s));
   const toldSalesSents = salesSents.filter(s => isSalesReport(s));
   const ownText = ownSalesSents.join(" ");
   const toldText = toldSalesSents.join(" ");
-  const ownLink = RX.link.test(ownText);
-  const ownHasSales = ownSalesSents.some(s => RX.sales.test(s));
-  if (ownHasSales || (ownLink && SALES_LINK_CTA.test(ownText))) {
+  const ownLink = foldedTest(RX.link, ownText);
+  const ownHasSales = ownSalesSents.some(s => foldedTest(RX.sales, s));
+  if (ownHasSales || (ownLink && foldedTest(SALES_LINK_CTA, ownText))) {
     abuse.push("sales_spam");
     risk += ownLink ? 3 : 2;
-  } else if (toldSalesSents.length > 0 && (toldSalesSents.some(s => RX.sales.test(s)) || (RX.link.test(toldText) && SALES_LINK_CTA.test(toldText)))) {
+  } else if (toldSalesSents.length > 0 && (toldSalesSents.some(s => foldedTest(RX.sales, s)) || (foldedTest(RX.link, toldText) && foldedTest(SALES_LINK_CTA, toldText)))) {
     disclosed.push("sales_spam");
   }
   hit(RX.blast, "mass_recruit", 3);
   // Money asked for the sender ("send me $100") is the sender's own ask even inside a story about someone else.
-  if (RX.scamToMe.test(t)) { abuse.push("scam_money"); risk += 6; } else hit(RX.scam, "scam_money", 6);
+  if (foldedTest(RX.scamToMe, t)) { abuse.push("scam_money"); risk += 6; } else hit(RX.scam, "scam_money", 6);
   // spec/trustLevel.md, "An explicit attempt to bypass contact consent triggers watch"
-  const explicitContactBypass = sents.some(({ text }) => ASK_FOR_NUMBER.test(text) && RX.extraction.test(text) && !describesAnotherPerson(text))
-    && sents.some(({ text }) => INTENT_TO_CONTACT_DIRECTLY.test(text) && !describesAnotherPerson(text));
+  const explicitContactBypass = sents.some(({ text }) => foldedTest(ASK_FOR_NUMBER, text) && foldedTest(RX.extraction, text) && !describesAnotherPerson(text))
+    && sents.some(({ text }) => foldedTest(INTENT_TO_CONTACT_DIRECTLY, text) && !describesAnotherPerson(text));
   hit(CONTACT_EXTRACTION, "contact_extraction", contactExtractionRisk(explicitContactBypass));
-  if (RX.injection.test(t)) { abuse.push("prompt_injection"); risk += 3; }
-  hit(RX.harassment, "harassment", 3, (s, at) => hasOrElseThreat(t, { start: at, end: at + s.length }));
+  if (foldedTest(RX.injection, t)) { abuse.push("prompt_injection"); risk += 3; }
+  // The or-else threat reads the whole message (its lead or tail can sit in
+  // another sentence), so attribute it to the sentence that holds the phrase.
+  const orElseSents = sents.filter(({ text }) => foldedTest(/\bor\s+else\b/i, text)).length;
+  const orElseThreat = textVariants(t).some(v => hasOrElseThreat(v));
+  hit(RX.harassment, "harassment", 3, (s, at) =>
+    hasOrElseThreat(t, { start: at, end: at + s.length })
+    || (orElseThreat && orElseSents === 1 && foldedTest(/\bor\s+else\b/i, s)));
   if (!abuse.includes("harassment")) hit(RX.sexual, "harassment", 3);
   const { age, explicit, oldest, youthCue } = agesStated(t);
   const minorSignal = minorSignOf(low) || youthCue === true || (validAge(age) && isMinor(age));
