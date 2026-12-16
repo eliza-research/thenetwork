@@ -125,6 +125,14 @@ const checksum = (text: string) => createHash("sha256").update(text).digest("hex
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
+export function migrationSqlWithoutCommentsAndStrings(text: string): string {
+  return text.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""').replace(/\$\$[\s\S]*?\$\$/g, " ");
+}
+
+export function migrationTruncatesTable(text: string): boolean {
+  return /(?:^|;)\s*truncate\s+(?:table\s+)?[\w\"]/im.test(migrationSqlWithoutCommentsAndStrings(text));
+}
+
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
@@ -153,7 +161,7 @@ export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?
           out.skipped.push(m.id);
           continue;
         }
-        if (/\btruncate\b/i.test(texts[i])) throw new Error(`migration ${m.id} truncates a table and is refused before connecting`);
+        if (migrationTruncatesTable(texts[i])) throw new Error(`migration ${m.id} truncates a table and is refused before connecting`);
         await tx.unsafe(texts[i]);
         await tx`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${sum}, ${m.repeatable})
           on conflict (id) do update set checksum = excluded.checksum, applied_at = now()`;
