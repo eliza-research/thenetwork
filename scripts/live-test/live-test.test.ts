@@ -2618,6 +2618,25 @@ describe("live-test review-eval telemetry rollup and report budget fidelity", ()
     expect(legacyParsed.telemetry?.costUsd).toBe(0.002334);
     expect(legacyParsed.telemetry?.costMicro).toBe(2334);
 
+    const impossible = parseReviewEvalTelemetry(JSON.stringify({
+      model: "gpt-6-luna", answered: -89, codeHeld: { n: -14 }, costUsd: -0.002334,
+      llmTelemetry: {
+        requests: -75, liveRequests: 1.5, cacheHits: -1, cacheMisses: -2,
+        promptTokens: -42000, cachedPromptTokens: -12000, completionTokens: -4500,
+        reasoningTokens: -1100, costMicro: -2334, costUsd: -0.002334,
+        runCostMicro: -1, runCostUsd: -0.1, latencyMsAvg: -950, fallbacks: -1,
+      },
+    }));
+    expect(impossible.telemetry).toEqual({
+      model: "gpt-6-luna", requests: 0, cacheHits: 0, cacheMisses: 0, promptTokens: 0,
+      cachedPromptTokens: 0, completionTokens: 0, reasoningTokens: 0, costMicro: 0,
+      costUsd: 0, latencyMsAvg: 0, fallbacks: 0,
+    });
+    expect(impossible.historical).toEqual({
+      requests: 0, promptTokens: 0, cachedPromptTokens: 0, completionTokens: 0,
+      reasoningTokens: 0, costMicro: 0, costUsd: 0,
+    });
+
     // 100% cache hit: liveRequests=0 & runCostUsd=0 MUST report 0 requests / $0.00 / 0 tokens while keeping historical totals
     const cachedStdout = [
       JSON.stringify({
