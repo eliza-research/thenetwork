@@ -11,7 +11,6 @@ export const wholeSuiteTriggers = [
   "**/Dockerfile*",
   "**/.dockerignore",
   "**/{apps,deploy,packages,plugins,sites,test,tests}/**/*.md",
-  "**/docs/marketing/**",
   "**/deploy/backend/**",
   "**/service/main.ts",
   "**/cli.ts",

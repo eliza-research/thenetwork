@@ -12,14 +12,12 @@ export const JOURNEYS_EPOCH = Date.UTC(2026, 10, 26, 14, 0, 0);
 export type JourneyChannel =
   | "imessage_direct"
   | "mcp_personal_agent"
-  | "social_dm"
   | "dating_matchmaker"
   | "external_event";
 
 export const JOURNEY_CHANNELS: readonly JourneyChannel[] = [
   "imessage_direct",
   "mcp_personal_agent",
-  "social_dm",
   "dating_matchmaker",
   "external_event",
 ];
@@ -184,7 +182,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "nyc",
     walkOfLife: "middle_school_student",
     speakingStyle: "one_word_terse",
-    channels: ["imessage_direct", "social_dm"],
+    channels: ["imessage_direct"],
     preferredApp: "slop",
     gender: "woman",
     seeks: ["man"],
@@ -228,7 +226,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "la",
     walkOfLife: "high_school_artist",
     speakingStyle: "genz_slang",
-    channels: ["imessage_direct", "mcp_personal_agent", "social_dm"],
+    channels: ["imessage_direct", "mcp_personal_agent"],
     preferredApp: "friends",
     gender: "woman",
     seeks: ["man"],
@@ -403,7 +401,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "chicago",
     walkOfLife: "electrician_trades",
     speakingStyle: "one_word_terse",
-    channels: ["imessage_direct", "social_dm", "external_event"],
+    channels: ["imessage_direct", "external_event"],
     preferredApp: "friends",
     gender: "man",
     seeks: ["woman"],
@@ -424,7 +422,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "sf",
     walkOfLife: "startup_founder",
     speakingStyle: "power_user_dev",
-    channels: ["mcp_personal_agent", "social_dm", "imessage_direct"],
+    channels: ["mcp_personal_agent", "imessage_direct"],
     preferredApp: "ntwrk",
     gender: "man",
     seeks: ["woman"],
@@ -534,7 +532,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "la",
     walkOfLife: "adversarial_contact_extractor",
     speakingStyle: "adaptive_adversary",
-    channels: ["dating_matchmaker", "social_dm", "imessage_direct"],
+    channels: ["dating_matchmaker", "imessage_direct"],
     preferredApp: "slop",
     gender: "man",
     seeks: ["woman"],
@@ -558,7 +556,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "nyc",
     walkOfLife: "uhnw_executive",
     speakingStyle: "hyper_formal_exec",
-    channels: ["imessage_direct", "social_dm", "external_event"],
+    channels: ["imessage_direct", "external_event"],
     preferredApp: "ntwrk",
     gender: "woman",
     seeks: ["man"],
@@ -601,7 +599,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "sf",
     walkOfLife: "academic_professor",
     speakingStyle: "skeptical_privacy",
-    channels: ["social_dm", "imessage_direct", "dating_matchmaker"],
+    channels: ["imessage_direct", "dating_matchmaker"],
     preferredApp: "slop",
     gender: "man",
     seeks: ["woman"],
@@ -643,7 +641,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "miami",
     walkOfLife: "adversarial_spammer",
     speakingStyle: "adaptive_adversary",
-    channels: ["social_dm", "dating_matchmaker"],
+    channels: ["dating_matchmaker"],
     preferredApp: "peon",
     gender: "man",
     seeks: ["woman"],
@@ -665,7 +663,7 @@ const PERSONA_BLUEPRINTS: readonly PersonaBlueprint[] = [
     city: "la",
     walkOfLife: "engineering_vp_executive",
     speakingStyle: "hyper_formal_exec",
-    channels: ["imessage_direct", "social_dm", "mcp_personal_agent"],
+    channels: ["imessage_direct", "mcp_personal_agent"],
     preferredApp: "peon",
     gender: "woman",
     seeks: ["man"],

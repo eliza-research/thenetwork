@@ -96,7 +96,8 @@ const retried = new WeakMap<AppearanceRater, { inner: AppearanceRater; options: 
 export const retryParts = (r: AppearanceRater) => retried.get(r);
 
 export function withRetry(r: AppearanceRater, o: RetryOptions = {}): AppearanceRater {
-  const attempts = Math.max(1, o.attempts ?? 3), base = o.baseMs ?? 500, sleep = o.sleep ?? (ms => waitForMs(ms));
+  const attempts = o.attempts === undefined ? 3 : Number.isFinite(o.attempts) ? Math.max(1, Math.floor(o.attempts)) : 1;
+  const base = o.baseMs !== undefined && Number.isFinite(o.baseMs) ? Math.max(0, o.baseMs) : 500, sleep = o.sleep ?? (ms => waitForMs(ms));
   const wrapped: AppearanceRater = {
     id: r.id,
     async rate(subject, photos) {
@@ -229,7 +230,7 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
     const type = ascii(b, i, 4);
     const len = (b[i + 4]! | (b[i + 5]! << 8) | (b[i + 6]! << 16) | (b[i + 7]! << 24)) >>> 0;
     const padded = len + (len & 1);
-    if (i + 8 + len > end) throw new BadImage("webp: bad chunk");
+    if (i + 8 + padded > end) throw new BadImage("webp: bad chunk");
     if ((type === "VP8 " || type === "VP8L") && len > 0) seen.image = true;
     if (keep.has(type)) {
       if (type === "ANMF") {
@@ -365,6 +366,7 @@ export class MemoryPhotoStore implements PhotoStore {
     return this.locked(r.personId, async () => {
       const refused = await admit();
       if (refused) return refused;
+      if (this.rows.has(r.id)) throw new Error(`duplicate photo id ${r.id}`);
       const held = [...this.rows.values()].filter(x => x.personId === r.personId && x.hiddenAt === null).length;
       if (photoSlotsFull(held)) return "too_many";
       const last = Math.max(-Infinity, ...[...this.rows.values()].filter(x => x.personId === r.personId).map(x => x.createdAt));
@@ -375,7 +377,7 @@ export class MemoryPhotoStore implements PhotoStore {
   async confirm(row: PhotoRow, at: number, admit: PhotoAdmission) {
     return this.locked(row.personId, async () => {
       const r = this.rows.get(row.id);
-      if (!r || r.storedAt !== null || r.hiddenAt !== null || await admit()) return false;
+      if (!r || r.personId !== row.personId || r.app !== row.app || r.storedAt !== null || r.hiddenAt !== null || await admit()) return false;
       r.storedAt = at;
       return true;
     });
@@ -425,7 +427,7 @@ export class MemoryPhotoStore implements PhotoStore {
     });
   }
   async isBannedMediaHash(sha256Hex: string): Promise<boolean> {
-    return this.bannedMediaHashes.has(sha256Hex.toLowerCase());
+    return this.bannedMediaHashes.has(sha256Hex.trim().toLowerCase());
   }
   async banMediaHashes(hashes: readonly string[], personId: string | null, at: number): Promise<number> {
     let added = 0;

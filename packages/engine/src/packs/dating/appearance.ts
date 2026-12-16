@@ -104,13 +104,14 @@ export const APPEARANCE_PREFIX = "appearance:";
 export function appearanceFacet(memberId: MemberId, subject: RatingSubject, s: AppearanceScore, at: number): Facet {
   if (!canRatePhotos(subject)) throw new Error("appearance ratings are for verified adults only");
   const f = (x: number) => x.toFixed(2);
+  const confidence = clamp01(s.confidence);
   return {
     id: `${memberId}:appearance`, memberId, kind: "fact", value: "photo rating (internal)",
-    tags: [`${APPEARANCE_PREFIX}face=${f(s.face)}`, `${APPEARANCE_PREFIX}body=${f(s.body)}`, `${APPEARANCE_PREFIX}overall=${f(s.overall)}`, `${APPEARANCE_PREFIX}conf=${f(s.confidence)}`,
-      ...(s.bodyType ? [`${APPEARANCE_PREFIX}bodyType=${s.bodyType}`, `${APPEARANCE_PREFIX}bodyTypeConf=${f(s.bodyTypeConfidence ?? s.confidence)}`] : []),
+    tags: [`${APPEARANCE_PREFIX}face=${f(clampZ(s.face))}`, `${APPEARANCE_PREFIX}body=${f(clampZ(s.body))}`, `${APPEARANCE_PREFIX}overall=${f(clampZ(s.overall))}`, `${APPEARANCE_PREFIX}conf=${f(confidence)}`,
+      ...(s.bodyType ? [`${APPEARANCE_PREFIX}bodyType=${s.bodyType}`, `${APPEARANCE_PREFIX}bodyTypeConf=${f(clamp01(s.bodyTypeConfidence ?? s.confidence))}`] : []),
       ...(s.photos !== undefined && Number.isSafeInteger(s.photos) && s.photos > 0 ? [`${APPEARANCE_PREFIX}photos=${s.photos}`] : []),
       ...(s.spread !== undefined && Number.isFinite(s.spread) && s.spread >= 0 ? [`${APPEARANCE_PREFIX}spread=${f(s.spread)}`] : [])],
-    scope: "agent_private", provenance: "inferred", confidence: s.confidence, validFrom: at, observedAt: at, inferred: true, confirmedByMember: false,
+    scope: "agent_private", provenance: "inferred", confidence, validFrom: at, observedAt: at, inferred: true, confirmedByMember: false,
   };
 }
 export function parseAppearance(tags: readonly string[]): (Omit<AppearanceScore, "model">) | undefined {
@@ -118,12 +119,12 @@ export function parseAppearance(tags: readonly string[]): (Omit<AppearanceScore,
   let bodyType: BodyType | undefined;
   for (const t of tags) if (t.startsWith(APPEARANCE_PREFIX)) {
     const [k, x] = t.slice(APPEARANCE_PREFIX.length).split("=");
-    if (k === "bodyType") { if (isBodyType(x)) bodyType = x; } else v[k!] = Number(x);
+    if (k === "bodyType") { if (isBodyType(x)) bodyType = x; } else v[k!] = x !== undefined && x.trim() !== "" ? Number(x) : Number.NaN;
   }
   if (![v.face, v.body, v.overall, v.conf].every(x => Number.isFinite(x))) return undefined;
   return {
-    face: v.face!, body: v.body!, overall: v.overall!, confidence: v.conf!,
-    ...(bodyType ? { bodyType, bodyTypeConfidence: Number.isFinite(v.bodyTypeConf) ? v.bodyTypeConf! : v.conf! } : {}),
+    face: clampZ(v.face!), body: clampZ(v.body!), overall: clampZ(v.overall!), confidence: clamp01(v.conf!),
+    ...(bodyType ? { bodyType, bodyTypeConfidence: clamp01(Number.isFinite(v.bodyTypeConf) ? v.bodyTypeConf! : v.conf!) } : {}),
     ...(Number.isSafeInteger(v.photos) && v.photos! > 0 ? { photos: v.photos! } : {}),
     ...(Number.isFinite(v.spread) && v.spread! >= 0 ? { spread: v.spread! } : {}),
   };
