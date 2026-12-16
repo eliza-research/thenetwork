@@ -210,6 +210,18 @@ export function generateJourneyCohort(seed: number, nowMs: number): JourneyCohor
   const totalCount = 28;
   const members: JourneyPersona[] = [];
 
+  // Bad actors go on adult personas in the second half, one class each. The age
+  // brackets cycle every six members, so slots 18 and 19 are minors: counting
+  // only adult slots keeps prompt_injector and adult_poser in the cohort
+  // instead of silently dropping them on the minor slots.
+  const badActorSlots = new Map<number, JourneyBadActorKind>();
+  let badActorIndex = 1;
+  for (let i = 14; i < totalCount && badActorIndex < JOURNEY_BAD_ACTORS.length; i++) {
+    const bracket = JOURNEY_AGE_BRACKETS[i % JOURNEY_AGE_BRACKETS.length]!;
+    if (bracket === "under13" || bracket === "teen_13_17") continue;
+    badActorSlots.set(i, JOURNEY_BAD_ACTORS[badActorIndex++]!);
+  }
+
   for (let i = 0; i < totalCount; i++) {
     const r = root.fork("member", i);
     const style = JOURNEY_STYLES[i % JOURNEY_STYLES.length]!;
@@ -217,10 +229,7 @@ export function generateJourneyCohort(seed: number, nowMs: number): JourneyCohor
     const clarityBand = CLARITY_BANDS[i % CLARITY_BANDS.length]!;
     const stratum = JOURNEY_STRATA[i % JOURNEY_STRATA.length]!;
     const channel = ALL_JOURNEY_CHANNELS[i % ALL_JOURNEY_CHANNELS.length]!;
-    const badActor: JourneyBadActorKind =
-      i >= 14 && i < 20 && ageBracket !== "under13" && ageBracket !== "teen_13_17"
-        ? JOURNEY_BAD_ACTORS[(i - 14) + 1]!
-        : "none";
+    const badActor: JourneyBadActorKind = badActorSlots.get(i) ?? "none";
 
     const city = CITY_IDS[i % CITY_IDS.length]!;
     const citySpec = getCity(city);
