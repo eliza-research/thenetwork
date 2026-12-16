@@ -24,6 +24,11 @@ const reasons: Readonly<Record<BlockReason, string>> = {
   OtherReason: apiMessages.unknown,
 };
 
+/** The home link target: a blank or padded href still goes home. */
+export function homeHrefOrRoot(homeHref: string): string {
+  return homeHref.trim() || "/";
+}
+
 /**
  * The join step that tells a person why they cannot join, with a way back home.
  * @model spec/browserJoin.md
@@ -33,7 +38,7 @@ export function BlockedStep({ reason, messages, homeLabel, homeHref = "/", ...pr
     <StepFrame title="We can't add you" {...props}>
       <p className="text-foreground">{messages?.[reason] ?? reasons[reason]}</p>
       <p>
-        <Link href={homeHref.trim() || "/"}>{homeLabel}</Link>
+        <Link href={homeHrefOrRoot(homeHref)}>{homeLabel}</Link>
       </p>
     </StepFrame>
   );

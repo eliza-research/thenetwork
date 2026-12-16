@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-const source = readFileSync(new URL("../src/components/BlockedStep.tsx", import.meta.url), "utf8");
+import { homeHrefOrRoot } from "../src/components/BlockedStep.tsx";
 
 describe("ui-blockedstep-blank-home-href", () => {
   test("ui-blockedstep-blank-home-href", () => {
-    expect(source).toContain("homeHref.trim()");
-    expect(source).toContain("BlockedStep");
+    expect(homeHrefOrRoot("")).toBe("/");
+    expect(homeHrefOrRoot("   ")).toBe("/");
+    expect(homeHrefOrRoot(" /home ")).toBe("/home");
+    expect(homeHrefOrRoot("/home")).toBe("/home");
   });
 });
