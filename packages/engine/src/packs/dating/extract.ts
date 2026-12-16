@@ -639,11 +639,27 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     const spelledPartyBad = (m: RegExpExecArray): boolean => /^\s*(?:party|celebration)\b/.test(s.text.slice(m.index + m[0].length));
     const capTo = (m: RegExpExecArray, v: number): void => { if (!hi || v < hi.v) hi = { v, m }; };
     const floorTo = (m: RegExpExecArray, v: number): void => { if (!lo || v > lo.v) lo = { v, m }; };
-    // Plain spelled bounds, mirroring the digit bound loops.
-    for (const m of all(new RegExp(`(?<!\\b(?:no one|nobody|noone|not|no) )\\b(over|older than|at least|no younger than|minimum|min)\\s+(${NUM_WORD_RX})\\b`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) floorTo(m, wordNum(m[2]!) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0));
-    for (const m of all(new RegExp(`\\b(under|younger than|no older than|max|up to|at most|below)\\s+(${NUM_WORD_RX})\\b`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) capTo(m, wordNum(m[2]!) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0));
-    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s*(?:\\+|plus\\b|-plus\\b|and (?:up|older|over|above)|or older)(?![a-z])`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) floorTo(m, wordNum(m[1]!));
-    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s*(?:max|tops|at most|or younger|and younger)\\b`), s.text)) capTo(m, wordNum(m[1]!));
+    // Plain spelled bounds, mirroring the digit bound loops' semantics with
+    // the spelled frames' guards: a self, third-party, future, or excluded
+    // segment ("my brother is over thirty", "i'm over thirty") and a non-age
+    // unit ("over thirty degrees") state no wanted bound, exactly as the
+    // framed forms below refuse them.
+    for (const m of all(new RegExp(`(?<!\\b(?:no one|nobody|noone|not|no) )\\b(over|older than|at least|no younger than|minimum|min)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      floorTo(m, wordNum(m[2]!) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0));
+    }
+    for (const m of all(new RegExp(`\\b(under|younger than|no older than|max|up to|at most|below)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, wordNum(m[2]!) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0));
+    }
+    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s*(?:\\+|plus\\b|-plus\\b|and (?:up|older|over|above)|or older)(?![a-z])`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      floorTo(m, wordNum(m[1]!));
+    }
+    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s*(?:max|tops|at most|or younger|and younger)\\b`), s.text)) {
+      if (spelledUnitBad(m) || spelledFrameExcluded(s.text, m.index)) continue;
+      capTo(m, wordNum(m[1]!));
+    }
     // Approach caps, spelled ("pushing thirty", "on the cusp of their
     // thirtieth birthday"), and numeric "creeping up on 30".
     for (const m of all(new RegExp(`\\b(?:pushing|approaching|nearing)\\s+(?:(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)|\\b(?:closing in on|creeping up on)\\s+(${NUM_WORD_RX})\\b|\\bon\\s+the\\s+(?:cusp|verge)\\s+of\\s+(?:(?:their|his|her|a|the)\\s+(${ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)`), s.text)) {
@@ -700,7 +716,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
         }
         for (const fm of all(new RegExp(`(?<!\\b(?:no one|nobody|noone|not|no) )\\b(over|older than|at least|no younger than|minimum|min)\\s+(${NUM_WORD_RX})\\b`), s.text)) {
           if (fm.index >= m.index && fm.index < m.index + m[0].length) continue;
-          if (RANGE_UNIT_AFTER.test(s.text.slice(fm.index + fm[0].length))) continue;
+          if (spelledUnitBad(fm) || spelledFrameExcluded(s.text, fm.index)) continue;
           floorTo(fm, wordNum(fm[2]!) + (/^(?:over|older than)$/.test(fm[1]!) ? 1 : 0));
         }
       }

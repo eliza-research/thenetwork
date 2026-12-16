@@ -175,6 +175,12 @@ describe("dating onboarding spelled age ranges", () => {
     expect(extractSlopProfile([base + "pushing their thirtieth birthday party" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "has turned thirty degrees" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "over thirty miles" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my brother is over thirty" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my sister is under forty" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "i'm over thirty" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over thirty degrees" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "under forty degrees" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 25, over thirty" + tail]).ageRange?.value).toEqual([31, 99]);
     expect(extractSlopProfile([base + "before thirty days" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "must not be before thirty" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "doesn't have to be pushing thirty" + tail]).ageRange?.value).toBeUndefined();
