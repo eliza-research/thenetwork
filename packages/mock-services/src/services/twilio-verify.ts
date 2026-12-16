@@ -22,25 +22,33 @@ interface VerifyRequest {
 
 function pending(request: VerifyRequest, to: string, sid?: string) {
   const { state, accountSid, serviceSid, nowMs } = request;
-  let record = sid ? state.bySid.get(sid) : undefined;
-  if (!sid) {
-    for (let i = state.records.length - 1; i >= 0; i--) {
-      const item = state.records[i]!;
-      if (item.to === to && item.serviceSid === serviceSid && item.accountSid === accountSid) {
-        record = item;
-        break;
-      }
+  if (sid) {
+    const record = state.bySid.get(sid);
+    if (!record || record.accountSid !== accountSid || record.serviceSid !== serviceSid || record.status !== "pending") {
+      return;
     }
+    if (nowMs >= record.expiresAtMs) {
+      record.status = "expired";
+      record.updatedAtMs = nowMs;
+      return;
+    }
+    return record;
   }
-  if (!record || record.accountSid !== accountSid || record.serviceSid !== serviceSid || record.status !== "pending") {
-    return;
+  // A check by number asks for a pending verification for that number, not
+  // merely the newest record: a settled (or expired) later record must not
+  // hide an earlier one that is still pending and unexpired.
+  for (let i = state.records.length - 1; i >= 0; i--) {
+    const item = state.records[i]!;
+    if (item.to !== to || item.serviceSid !== serviceSid || item.accountSid !== accountSid) continue;
+    if (item.status !== "pending") continue;
+    if (nowMs >= item.expiresAtMs) {
+      item.status = "expired";
+      item.updatedAtMs = nowMs;
+      continue;
+    }
+    return item;
   }
-  if (nowMs >= record.expiresAtMs) {
-    record.status = "expired";
-    record.updatedAtMs = nowMs;
-    return;
-  }
-  return record;
+  return;
 }
 
 function payload(record: TwilioVerificationRecord) {
