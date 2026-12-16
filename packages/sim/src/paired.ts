@@ -55,8 +55,17 @@ function relabel<T>(v: T, ids: ReadonlyMap<string, string>): T {
   if (Array.isArray(v)) return v.map(x => relabel(x, ids)) as T;
   if (v instanceof Map) return new Map([...v].map(([k, x]) => [relabel(k, ids), relabel(x, ids)])) as T;
   if (v instanceof Set) return new Set([...v].map(x => relabel(x, ids))) as T;
-  if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype)
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)])) as T;
+  if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+    const out: Record<string | symbol, unknown> = Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)]),
+    );
+    // Symbol-keyed fields are part of the context too: Object.entries drops them, so the
+    // proposer would run on a context silently missing them.
+    for (const k of Object.getOwnPropertySymbols(v)) {
+      if (Object.prototype.propertyIsEnumerable.call(v, k)) out[k] = relabel((v as Record<symbol, unknown>)[k], ids);
+    }
+    return out as T;
+  }
   return v;
 }
 
