@@ -19,7 +19,13 @@ export function agentFiles(): string[] {
 
 export function agentDigest(files: readonly string[]): string {
   const hash = createHash("sha256");
-  for (const file of files) hash.update(path.basename(file)).update("\0").update(fs.readFileSync(file)).update("\0");
+  for (const file of files) {
+    const name = path.basename(file);
+    const content = fs.readFileSync(file);
+    // Length-prefix both fields: a file whose bytes contain "\0<name>\0" must not
+    // spell the next file, or two different agent sets share one digest directory.
+    hash.update(`${Buffer.byteLength(name)}\0`).update(name).update("\0").update(`${content.length}\0`).update(content).update("\0");
+  }
   return hash.digest("hex").slice(0, 16);
 }
 
