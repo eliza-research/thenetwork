@@ -101,13 +101,41 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Kinship stated as depth is the same well depth in every phrasing, in one
+// table instead of one pattern per phrasing: like a sister/brother/sibling/
+// mother/father (or like family, like sisters), a sister/brother/family to
+// me, chosen/second family, practically/basically/essentially family or a
+// sister, a sister/family in all but blood or name, the sister/brother I
+// never had, and a sister/brother from another mother or mister. Negating
+// one reads as somewhat, as negating best friends already does; a bare
+// relative ("she's my sister"), a possessive relative and a sister city
+// state no depth.
+const kinshipRoles = ["sister", "brother", "sibling", "mother", "father"] as const;
+const kinshipRole = kinshipRoles.join("|");
+const kinshipPhrase =
+  String.raw`like\s+(?:(?:a|my|our)\s+)?(?:${kinshipRole})(?!\s+city\b)(?:\s+to\s+(?:me|us))?` +
+  String.raw`|like\s+(?:sisters|brothers|siblings)(?:\s+to\s+(?:me|us))?` +
+  String.raw`|like\s+family(?!\s+(?:dinner|business)\b)(?:\s+to\s+(?:me|us))?` +
+  String.raw`|(?:a\s+)?(?:${kinshipRole}|family)\s+to\s+(?:me|us)` +
+  String.raw`|(?:chosen|second)\s+family` +
+  String.raw`|(?:practically|basically|essentially|virtually)\s+(?:family|(?:a\s+|my\s+)?(?:${kinshipRole})(?:\s+to\s+(?:me|us))?)` +
+  String.raw`|(?:a\s+)?(?:${kinshipRole}|family)\s+in\s+all\s+but\s+(?:blood|name)` +
+  String.raw`|the\s+(?:sister|brother)\s+i\s+never\s+had` +
+  String.raw`|(?:sister|brother)\s+from\s+another\s+(?:mother|mister)`;
+const negatedKinshipDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say)\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their|(?:she|he|they|we)(?:['’](?:s|re))?|is|are)\s+){0,3}(?:${kinshipPhrase})\b(?!['’])`,
+  "i",
+);
+const kinshipDepth = new RegExp(String.raw`\b(?:${kinshipPhrase})\b(?!['’])`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedKinshipDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [kinshipDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

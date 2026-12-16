@@ -672,3 +672,64 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads every kinship-as-depth phrasing as well depth, negated as somewhat", () => {
+  const well = (durationMonths: number) => ({ durationMonths, depth: "well" as const });
+  const somewhat = (durationMonths: number) => ({ durationMonths, depth: "somewhat" as const });
+  for (const [input, expected] of [
+    ["known her 5 years, she's like a sister to me", well(60)],
+    ["known him 5 years, he's like a brother to me", well(60)],
+    ["known her 5 years, she's like family to me", well(60)],
+    ["known her 5 years, she's family to me", well(60)],
+    ["known her 2 years, we're like sisters", well(24)],
+    ["known him 2 years, we're like brothers", well(24)],
+    ["known them 2 years, we're like siblings", well(24)],
+    ["known her 5 years, she's my sister from another mother", well(60)],
+    ["known him 5 years, he's my brother from another mother", well(60)],
+    ["known her 5 years, she's my sister from another mister", well(60)],
+    ["known her 5 years, she's chosen family", well(60)],
+    ["known her 5 years, we're chosen family", well(60)],
+    ["known her 5 years, she's like my sister", well(60)],
+    ["known him 5 years, he's like my brother", well(60)],
+    ["known her 5 years, she's a sister to me", well(60)],
+    ["known him 5 years, he's a brother to me", well(60)],
+    ["known her 5 years, she's practically family", well(60)],
+    ["known her 5 years, she's basically my sister", well(60)],
+    ["known her 5 years, she's essentially a sister to me", well(60)],
+    ["known her 5 years, she's a sister in all but blood", well(60)],
+    ["known him 5 years, he's a brother in all but name", well(60)],
+    ["known her 5 years, she's family in all but name", well(60)],
+    ["known her 5 years, she's the sister I never had", well(60)],
+    ["known him 5 years, he's the brother I never had", well(60)],
+    ["known her 5 years, she's like a mother to me", well(60)],
+    ["known him 5 years, he's like a father to me", well(60)],
+    ["known her 5 years, she’s like a sister to me", well(60)],
+    ["known her 5 years, we're like family", well(60)],
+    ["known her 5 years, she is my second family", well(60)],
+    ["known her 5 months, she's not like a sister to me", somewhat(5)],
+    ["known her 5 months, she isn't family to me", somewhat(5)],
+    ["known her 5 months, we aren't like sisters", somewhat(5)],
+    ["known her 5 years, wouldn't say she's like family", somewhat(60)],
+    ["known him 5 years, never been like a brother to me", somewhat(60)],
+    ["known her 5 months, not chosen family", somewhat(5)],
+    ["known her 5 months, hardly like family", somewhat(5)],
+    ["known her 5 years, she is not practically family", somewhat(60)],
+  ] as const) {
+    expect(inviteVouchEvidence(input), input).toEqual(expected);
+  }
+  // Positive controls: a bare or possessive relative, a coworker comparison
+  // and a sister city state no depth; existing depths are unchanged.
+  expect(inviteVouchEvidence("known her 5 years, we're best friends")).toEqual(well(60));
+  expect(inviteVouchEvidence("known her 5 years, close")).toEqual(well(60));
+  expect(inviteVouchEvidence("known her 5 years, somewhat")).toEqual(somewhat(60));
+  expect(inviteVouchEvidence("known her 5 months, met once")).toEqual({ durationMonths: 5, depth: "met_once" });
+  expect(inviteVouchEvidence("known her 5 years, we're friends")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, she's my sister")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, my sister's friend")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, she likes my sister")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, she's like a coworker to me")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, family dinner every Sunday")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, she's from our sister city")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 5 years, like a sister city exchange")).toBeUndefined();
+  expect(inviteVouchEvidence("known her 2 years")).toBeUndefined();
+});
