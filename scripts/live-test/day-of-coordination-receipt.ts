@@ -36,8 +36,10 @@ export function verifiedDayOfCoordinationTests(json: string, cwd: string): strin
   const report = readVitestReport(json);
   if (!report.success) return [];
   return DAY_OF_COORDINATION_TESTS.flatMap(({ file, titles }) => {
-    const assertions = report.testResults.find(suite => suite.name === resolve(cwd, file))?.assertionResults;
-    return titles.filter(title => assertions?.some(check => check.title === title && check.status === "passed"));
+    const assertions = report.testResults
+      .filter(suite => suite.name === resolve(cwd, file))
+      .flatMap(suite => suite.assertionResults);
+    return titles.filter(title => assertions.some(check => check.title === title && check.status === "passed"));
   });
 }
 
