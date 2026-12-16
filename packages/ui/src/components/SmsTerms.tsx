@@ -15,10 +15,14 @@ export type SmsTermsProps = ComponentProps<"section"> & {
  * The text messaging section of the terms. It shows the items in the order of the spec, and it names only the opt-in ways that the site offers, so the terms never name a join page that the site does not serve. A link to `#sms` opens it.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
+export function smsHeadingOf(heading: string): string {
+  return heading.trim();
+}
+
 export function SmsTerms({ app, text, ...props }: SmsTermsProps) {
   return (
     <section aria-labelledby={smsTermsAnchor} {...props}>
-      <h2 id={smsTermsAnchor}>{text.heading}</h2>
+      <h2 id={smsTermsAnchor}>{smsHeadingOf(text.heading)}</h2>
       {text.lead ? <p>{text.lead}</p> : null}
       <ul>
         {smsTermsItems.map((item) =>
