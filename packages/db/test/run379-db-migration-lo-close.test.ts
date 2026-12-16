@@ -20,5 +20,10 @@ describe("db-migration-lo-close", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_close(0)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on table public.review_migration_probe is $doc$This table does not call lo_close().$doc$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("comment on column public.review_migration_probe.note is $$mentions lo_close() only$$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($doc$select lo_close()$doc$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create function f() returns void as $$ begin perform lo_close(0); end $$ language plpgsql; select f()", "0007_sample")).toThrow(/calls lo_close/);
+    expect(() => assertMigrationTextAllowed("DO $body$ BEGIN PERFORM lo_close(0); END $body$", "0007_sample")).toThrow(/calls lo_close/);
   });
 });
