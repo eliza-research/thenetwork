@@ -29,6 +29,24 @@ function dampedPositiveStep(prev: number, target: number, damping: number, eps: 
   return blended > floor ? blended : floor;
 }
 
+/**
+ * The 80th percentile of sorted shadow prices, interpolated between the two
+ * nearest ranks (the percentile_cont convention the observatory SQL uses).
+ * Indexing floor(0.8 * n) instead lands on the maximum for n <= 5 and on the
+ * second-highest price for n = 10, so the "above p80" exploration gate in
+ * status.ts could never fire in a five-member market and fired for only the
+ * top member in a ten-member one, not the top quintile.
+ */
+export function p80ShadowPriceOf(sorted: readonly number[]): number {
+  if (sorted.length === 0) return 0;
+  const pos = 0.8 * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo]!;
+  const frac = pos - lo;
+  return sorted[lo]! * (1 - frac) + sorted[hi]! * frac;
+}
+
 export function solveChooSiowIPFP(
   edges: readonly SparsePairEdge[],
   budget: ReadonlyMap<MemberId, number>,
@@ -185,9 +203,8 @@ export function solveChooSiowIPFP(
     lambdas[i] = lam;
   }
   lambdas.sort();
-  const p80Idx = Math.min(n - 1, Math.floor(0.8 * n));
   const medIdx = Math.min(n - 1, Math.floor(0.5 * n));
-  const p80ShadowPrice = lambdas[p80Idx] ?? 0;
+  const p80ShadowPrice = p80ShadowPriceOf([...lambdas]);
   const medianShadowPrice = lambdas[medIdx] ?? 0;
 
   return {
