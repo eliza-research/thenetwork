@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn, focusRing } from "../lib/cn.ts";
@@ -20,7 +20,11 @@ export type LinkProps = ComponentProps<"a"> &
   };
 
 /** A way to another page or place. `inline` sits in running text; `quiet` sits in navigation. For a link that looks like a button, use `Button` with `asChild`. */
-export function Link({ variant, asChild = false, className, ...props }: LinkProps) {
+export function linkLabelOf(children: ReactNode): ReactNode {
+  return typeof children === "string" ? children.trim() : children;
+}
+
+export function Link({ variant, asChild = false, className, children, ...props }: LinkProps) {
   const Comp = asChild ? Slot : "a";
-  return <Comp className={cn(linkVariants({ variant }), className)} {...props} />;
+  return <Comp className={cn(linkVariants({ variant }), className)} {...props}>{linkLabelOf(children)}</Comp>;
 }
