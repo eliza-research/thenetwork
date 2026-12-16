@@ -12,7 +12,7 @@ const sharedFiles = new Set([
   "packages/core/src/runtime/process.ts",
   "packages/core/src/runtime/streams.ts",
   "scripts/quint-check.ts",
-  "scripts/quint-ci-plan.ts",
+  "scripts/quint-ci-plan.ts", "scripts/ci-hash.ts",
   "tools/vibestack/.npmrc",
   "tools/vibestack/.pnpmfile.cjs",
   "tools/vibestack/package.json",
@@ -32,7 +32,7 @@ function plan(base: string): { reason: string; models?: string[] } {
   const affected: string[] = [];
   for (let at = 0; at + 1 < paths.length; at += 2) {
     const [status, file] = paths.slice(at, at + 2);
-    if (sharedFiles.has(file) || file.startsWith(".github/actions/setup-quint/")) return { reason: `Shared input changed: ${file}` };
+    if (sharedFiles.has(file) || file.startsWith(".github/actions/setup-quint/") || file.startsWith(".github/actions/setup-pnpm-cache/")) return { reason: `Shared input changed: ${file}` };
     if (!file.startsWith(`${MODEL_DIR}/`)) continue;
     const model = modelName(file.slice(MODEL_DIR.length + 1));
     if (!model) continue;
