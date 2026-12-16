@@ -295,7 +295,7 @@ export function keyOrderOk(raw: unknown, before: string[], after: string): boole
   const keys = Object.keys(raw as object);
   const ia = keys.indexOf(after);
   if (ia < 0) return false;
-  return before.every(k => { const i = keys.indexOf(k); return i >= 0 && i < ia; });
+  return before.every(k => { const camel = k.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase()); const i = keys.indexOf(k) >= 0 ? keys.indexOf(k) : keys.indexOf(camel); return i >= 0 && i < ia; });
 }
 
 /** Sim-style canary tokens (e.g. "QX-4821-ORCHID") and "(ref ...)" markers on private facts. */
