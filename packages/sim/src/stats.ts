@@ -9,8 +9,10 @@ export function pairKey(a: string, b: string): string {
 }
 
 export function medianOrNull(xs: readonly number[]): number | null {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
+  // Only finite values are a population: one NaN otherwise poisons the sort and the
+  // result, and an infinite entry reads as a measured median (cf. gini in core stats).
+  const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length) return null;
   const m = s.length >> 1;
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
