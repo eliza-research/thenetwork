@@ -294,9 +294,10 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
     if (typeof stage !== "string" || !WORK_STAGES.has(stage)) throw new Error("bad_work_stage");
     out.stage = stage as UnderstoodWork["stage"];
   }
-  if (w.remoteOk !== undefined && w.remoteOk !== null) {
-    if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
-    out.remoteOk = w.remoteOk;
+  const remoteOk = w.remoteOk ?? w.remote_ok;
+  if (remoteOk !== undefined && remoteOk !== null) {
+    if (typeof remoteOk !== "boolean") throw new Error("bad_work_remote");
+    out.remoteOk = remoteOk;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
