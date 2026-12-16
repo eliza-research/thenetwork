@@ -27,6 +27,10 @@ export function contributionHistoryRequest(text: string): number | undefined {
 export async function contributionHistoryReply(
   tx: SQL, accounts: Pick<Accounts, "activeMembership" | "lowestAge">, owner: MemberCommandOwner, page: number,
 ): Promise<string | undefined> {
+  // Pages are 1-based whole numbers (contributionHistoryRequest only ever
+  // produces those). Anything else must not slice the history from a
+  // negative or fractional offset and present it as a real page.
+  if (!Number.isSafeInteger(page) || page < 1) return;
   const binding = await memberCommandOwner(tx, accounts, owner);
   if (!binding?.member) return;
   const age = await accounts.lowestAge(owner.e164, binding.person);
