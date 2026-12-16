@@ -8,5 +8,8 @@ describe("net-spanish-enhorabuena", () => {
     expect(isSpanishText('he just said "enhorabuena" to me')).toBe(false);
     expect(isSpanishText("hola amigo")).toBe(true);
     expect(isSpanishText("hello there friend")).toBe(false);
+    expect(isSpanishText("I don't know, enhorabuena amigo, isn't it great")).toBe(true);
+    expect(isSpanishText("he just said 'enhorabuena' to me")).toBe(false);
+    expect(isSpanishText("she wrote 'don't say enhorabuena' here")).toBe(false);
   });
 });
