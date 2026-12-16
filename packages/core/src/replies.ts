@@ -1041,8 +1041,8 @@ export const KEYWORDS = {
   stopTailEs: ["YA", "POR FAVOR", "PORFAVOR", "PLEASE", "PLS", "GRACIAS", "AHORA", "AHORA MISMO", "DE UNA VEZ"],
   /** Spanish whole-message opt-outs, accents folded. */
   stopEs: ["PARA", "PARAR", "ALTO", "BASTA", "BAJA", "CANCELAR", "DETENER", "NO MAS", "NO MAS MENSAJES"],
-  start: ["START", "UNSTOP", "SUBSCRIBE", "RESUME"],
-  help: ["HELP", "INFO"],
+  start: ["START", "UNSTOP", "SUBSCRIBE", "RESUME", "INICIO", "EMPEZAR"],
+  help: ["HELP", "INFO", "AYUDA"],
 } as const;
 
 const EXACT_STOP_WORDS = new Set<string>([...KEYWORDS.stop, ...KEYWORDS.stopEs, ...KEYWORDS.stopAll, ...KEYWORDS.stopPolite]);
