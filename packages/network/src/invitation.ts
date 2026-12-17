@@ -101,13 +101,78 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Honesty between us is the same depth statement in every phrasing, in
+// one table instead of one pattern per phrasing: her being always,
+// completely or brutally honest with me, us being or being able to be
+// honest with each other, me being able to be honest with her, her
+// telling me the truth or hard truths, never or not lying to me, us
+// never lying to each other with no lies between us, never sugarcoating,
+// telling it like it is, being straight, upfront, frank, candid,
+// truthful or direct with me, giving me honest feedback or her honest
+// opinion, telling me when I am wrong, calling me out, keeping me or
+// each other honest, not holding back with me, telling me what she
+// really thinks, not being afraid to tell me the truth, giving it to me
+// straight, shooting straight with me, not beating around the bush with
+// me, speaking her mind with me, having honest conversations, being the
+// most honest person I know and me valuing or appreciating her honesty
+// all read as well depth. Her always lying to me, being dishonest, not
+// or never honest, not straight or never upfront with me, sugarcoating
+// everything, never or not telling me the truth, hiding the truth from
+// me, always holding back with me, me or us being unable to be honest
+// with her or each other, her telling me what I want to hear and being
+// evasive with me read as somewhat. Being honest in general, at work,
+// with customers or everyone or online, an honest answer in an
+// interview, telling the truth in court, to the police or in general,
+// never lying in general, honest feedback to a team, being a frank
+// person, speaking her mind at meetings, not holding back at work,
+// calling out errors, keeping me updated, being straight, telling me
+// jokes and valuing honesty in general state no depth: the honesty has
+// to run between us, not just describe her.
+const honestyPhrase =
+  String.raw`(?:she|he|they)(?:['’]s|['’]re|\s+is|\s+are)\s+(?:always\s+|completely\s+|totally\s+|brutally\s+)?honest\s+with\s+me\b` +
+  String.raw`|(?:are|can\s+be)\s+(?:completely\s+)?honest\s+with\s+each\s+other\b` +
+  String.raw`|can\s+be\s+(?:completely\s+)?honest\s+with\s+(?:her|him|them)\b` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?tells?\s+me\s+the\s+truth\b` +
+  String.raw`|tells?\s+me\s+hard\s+truths?\b` +
+  String.raw`|(?:she|he|they)\s+(?:never\s+lies?|doesn['’]t\s+lie|do\s+not\s+lie|would\s+never\s+lie)\s+to\s+me\b` +
+  String.raw`|(?:never|don['’]t|do\s+not)\s+lie\s+to\s+each\s+other\b|no\s+lies\s+between\s+us\b` +
+  String.raw`|(?:never|doesn['’]t|do\s+not)\s+sugar-?coats?\b` +
+  String.raw`|tells?\s+it\s+like\s+it\s+is\b` +
+  String.raw`|(?:she|he|they)(?:['’]s|['’]re|\s+is|\s+are)\s+(?:always\s+|completely\s+)?(?:straight|upfront|frank|candid|truthful|direct)\s+with\s+me\b` +
+  String.raw`|gives?\s+me\s+(?:her\s+|his\s+|their\s+)?honest\s+(?:feedback|opinion)\b` +
+  String.raw`|ask\s+(?:her|him|them)\s+for\s+an\s+honest\s+opinion\b` +
+  String.raw`|tells?\s+me\s+when\s+i['’]m\s+wrong\b|(?:she|he|they)['’]d\s+tell\s+me\s+if\s+i\s+was\s+wrong\b` +
+  String.raw`|calls?\s+me\s+out\b` +
+  String.raw`|keeps?\s+me\s+honest\b|keep\s+each\s+other\s+honest\b` +
+  String.raw`|(?:doesn['’]t|do\s+not|never)\s+holds?\s+back\s+with\s+me\b` +
+  String.raw`|tells?\s+me\s+what\s+(?:she|he|they)\s+really\s+thinks?\b` +
+  String.raw`|not\s+afraid\s+to\s+tell\s+me\s+the\s+truth\b` +
+  String.raw`|gives?\s+it\s+to\s+me\s+straight\b|shoots?\s+straight\s+with\s+me\b` +
+  String.raw`|(?:doesn['’]t|do\s+not|never)\s+beat\s+around\s+the\s+bush\s+with\s+me\b` +
+  String.raw`|speaks?\s+(?:her|his|their)\s+mind\s+with\s+me\b` +
+  String.raw`|(?:have|can\s+have)\s+honest\s+conversations?\b` +
+  String.raw`|most\s+honest\s+person\s+i\s+know\b` +
+  String.raw`|(?:value|appreciate)\s+(?:her|his|their)\s+honesty\b`;
+const honestyDepth = new RegExp(String.raw`\b(?:${honestyPhrase})`, "i");
+const negatedHonestyPhrase =
+  String.raw`(?:she|he|they)\s+(?:always\s+lies?|is\s+constantly\s+lying|are\s+constantly\s+lying)\s+to\s+me\b` +
+  String.raw`|(?:she|he|they)(?:['’]s|['’]re|\s+is|\s+are)\s+(?:dishonest|not\s+honest|never\s+honest|not\s+straight|never\s+upfront|evasive)\s+with\s+me\b` +
+  String.raw`|sugar-?coats?\s+everything\b` +
+  String.raw`|(?:never|doesn['’]t|do\s+not|won['’]t)\s+tells?\s+me\s+the\s+truth\b` +
+  String.raw`|always\s+holds?\s+back\s+with\s+me\b` +
+  String.raw`|can['’]t\s+be\s+honest\s+with\s+(?:her|him|them|each\s+other)\b` +
+  String.raw`|tells?\s+me\s+what\s+i\s+want\s+to\s+hear\b` +
+  String.raw`|hides?\s+the\s+truth\s+from\s+me\b`;
+const negatedHonestyDepth = new RegExp(String.raw`\b(?:${negatedHonestyPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedHonestyDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [honestyDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

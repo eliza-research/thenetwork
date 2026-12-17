@@ -672,3 +672,67 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads honesty between us as depth in every phrasing", () => {
+  const honest = [
+    "she is always honest with me", "she is completely honest with me",
+    "she's brutally honest with me", "he is honest with me",
+    "they are honest with me", "we are honest with each other",
+    "we can be honest with each other", "I can be honest with her",
+    "I can be completely honest with her", "she tells me the truth",
+    "she always tells me the truth", "she tells me the truth even when it hurts",
+    "she tells me hard truths", "she never lies to me",
+    "she doesn't lie to me", "she would never lie to me",
+    "we never lie to each other", "we don't lie to each other",
+    "there are no lies between us", "she never sugarcoats things",
+    "she doesn't sugarcoat it with me", "she never sugar-coats anything",
+    "she tells it like it is", "she is always straight with me",
+    "she is upfront with me", "she's completely upfront with me",
+    "she is frank with me", "she's candid with me",
+    "she is truthful with me", "she is direct with me",
+    "she gives me honest feedback", "she gives me her honest opinion",
+    "I can ask her for an honest opinion", "she tells me when I'm wrong",
+    "she'd tell me if I was wrong", "she calls me out",
+    "she calls me out when I need it", "she keeps me honest",
+    "we keep each other honest", "she doesn't hold back with me",
+    "she never holds back with me", "she tells me what she really thinks",
+    "she is not afraid to tell me the truth", "she gives it to me straight",
+    "she shoots straight with me", "she doesn't beat around the bush with me",
+    "she speaks her mind with me", "we have honest conversations",
+    "we can have honest conversations", "she is the most honest person I know",
+    "I value her honesty", "I appreciate her honesty",
+  ];
+  const dishonest = [
+    "she always lies to me", "she is constantly lying to me",
+    "she is dishonest with me", "she is not honest with me",
+    "she is never honest with me", "she sugarcoats everything",
+    "she never tells me the truth", "she doesn't tell me the truth",
+    "she won't tell me the truth", "she always holds back with me",
+    "I can't be honest with her", "we can't be honest with each other",
+    "she tells me what I want to hear", "she is not straight with me",
+    "she is never upfront with me", "she hides the truth from me",
+    "she is evasive with me",
+  ];
+  const noDepth = [
+    "she is honest", "she gave an honest answer in the interview",
+    "she is honest at work", "she is honest with customers",
+    "she is honest with everyone", "she told the truth in court",
+    "she told the truth to the police", "she never lies",
+    "she tells the truth", "she gave honest feedback to the team",
+    "she is a frank person", "she speaks her mind at meetings",
+    "she doesn't hold back at work", "she calls out errors in the code",
+    "she keeps me updated", "she is straight",
+    "she tells me jokes", "she is brutally honest online",
+    "I value honesty", "she values honesty",
+    "we are friends",
+  ];
+  for (const phrase of honest) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of dishonest) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
