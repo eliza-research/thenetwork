@@ -14,7 +14,7 @@ export type EntryCategory = EarnCategory | LoseCategory;
 export type Verification = "counterpart" | "checkin" | "organizer" | "reviewer";
 
 /** Who started the plan. Member-started plans with counterpart-only verification are the staged-meetup surface. */
-export type PlanOrigin = "engine" | "member" | "organizer";
+export type PlanOrigin = "engine" | "member" | "organizer" | "instagram" | "tiktok";
 
 export type PlanKind = "intro" | "group" | "plan" | "event" | "crew";
 
