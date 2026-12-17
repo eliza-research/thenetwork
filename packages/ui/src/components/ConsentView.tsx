@@ -30,14 +30,18 @@ export type ConsentViewProps = Omit<AuthShellProps, "title" | "chrome" | "childr
  * The consent page of a connector: the assistant's name as its own claim, the return host, what it can do, "Allow" and "Don't allow".
  * @model spec/authorizationPages.md
  */
-export function ConsentView({ view = "ConsentView", rid, clientName, redirectHost, scopes, canSignup = false, signupSaved = false, signupApproval, ...props }: ConsentViewProps) {
+export function consentViewLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function ConsentView({ view = "ConsentView", rid, clientName, redirectHost, scopes, canSignup = false, signupSaved = false, signupApproval, "aria-label": ariaLabel, ...props }: ConsentViewProps) {
   const parts = consentParts(view, clientName !== null);
   const offers = offersFor(view);
   const client = parts.client === "ProvidedName" && clientName !== null ? clientName : "An unnamed assistant";
   const primary = consentPrimaryAction(view, canSignup);
   const approvePrimary = primary === "PrimaryAllow" || primary === "PrimaryTryAgain";
   return (
-    <AuthShell title="Allow this assistant?" chrome={chromeFor(view)} {...props}>
+    <AuthShell title="Allow this assistant?" chrome={chromeFor(view)} aria-label={consentViewLabelOf(ariaLabel)} {...props}>
       {showsSignupConfirmation(view, signupSaved) ? <Alert variant="ok">Signup confirmed.</Alert> : null}
       <div className="flex flex-col gap-1">
         <p>
