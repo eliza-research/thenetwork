@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being there through bereavement as depth in every phrasing", () => {
+  const bereavement = [
+    "she came to my mum's funeral", "he came to my dad's funeral",
+    "I went to her mum's funeral", "I went to his dad's funeral",
+    "she sat with me after my mum died", "he sat with me the night my dad died",
+    "I sat with her after her mum died", "I sat with him after his dad died",
+    "she stayed with me after my mum died", "he stayed with me after my dad died",
+    "she was there when my mum died", "he was there when my dad died",
+    "I was there when her mum died", "I was there when his dad died",
+    "she held my hand at my mum's funeral", "he held my hand when my dad died",
+    "she gave the eulogy at my mum's funeral", "he read the eulogy at my dad's funeral",
+    "I gave the eulogy at her mum's funeral", "she spoke at my dad's funeral",
+    "I spoke at her dad's funeral", "she carried my mum's coffin",
+    "he was a pallbearer at my dad's funeral", "I was a pallbearer at her mum's funeral",
+    "she helped me plan my mum's funeral", "he helped me arrange my dad's funeral",
+    "I helped her plan her mum's funeral", "she sat shiva with me",
+    "I sat shiva with her", "she came to my mum's wake",
+    "she brought food over after my mum died", "he brought meals over after my dad died",
+    "I brought food over after her mum died", "she checked on me every day after my mum died",
+    "he called me every night after my dad died", "I checked on her every day after her mum died",
+    "she still checks on me on the anniversary of my mum's death", "he remembers the anniversary of my dad's death",
+    "she texts me every year on the anniversary of my mum's death", "she helped me clear out my mum's house after she died",
+    "he helped me sort through my dad's things after he died", "I helped her clear out her mum's flat after she died",
+    "she sat by my mum's bedside with me", "I sat by her dad's bedside with her",
+    "she was with me at the hospice when my mum died", "she held me while I cried after my mum died",
+    "he held me while I sobbed after my dad died", "I held her while she cried after her mum died",
+    "she grieved with me after my mum died", "we grieved together after my dad died",
+    "she came with me to scatter my mum's ashes", "I went with her to scatter her dad's ashes",
+    "she visits my mum's grave with me", "we visit her dad's grave together",
+    "she helped me write my mum's obituary", "he helped me write the eulogy for my dad",
+    "she stayed on the phone with me the night my mum died", "she took time off work to be with me after my mum died",
+    "she flew home for my mum's funeral", "I flew home for her mum's funeral",
+  ];
+  const noBereavement = [
+    "she didn't come to my mum's funeral", "he never came to my dad's funeral",
+    "she wasn't there when my mum died", "he wasn't there after my dad died",
+    "she never checked on me after my mum died", "he never called after my dad died",
+    "she didn't call when my mum died", "she never asked about my grief",
+    "he never mentioned my mum after she died", "she told me to get over my mum's death",
+    "he told me to move on after my dad died", "she wouldn't come to my mum's funeral",
+    "she refused to come to my dad's funeral", "she never sat with me after my mum died",
+    "he never helped with my dad's funeral", "she forgot the anniversary of my mum's death",
+    "he never remembers the anniversary of my dad's death", "she didn't text me when my mum died",
+    "she was nowhere to be found after my mum died", "he disappeared after my dad died",
+  ];
+  const noDepth = [
+    "she went to a funeral last week", "her mum died last year",
+    "his dad passed away", "she works as an undertaker",
+    "he is a funeral director", "she gave the eulogy at her uncle's funeral",
+    "I attended my cousin's funeral", "she sat shiva with her family",
+    "she brought food to the office", "he cooked dinner last night",
+    "she checked on her neighbour", "she wrote an obituary for the newspaper",
+    "he scattered his grandfather's ashes", "she cried at a film",
+    "he held his sister while she cried", "she flew home for Christmas",
+    "he took time off work for a holiday", "she stayed on the phone with her sister",
+    "we are friends", "she is my neighbour",
+    "we work together", "she likes flowers",
+    "he reads obituaries", "she attended a memorial service for a colleague",
+    "she talks about her mum a lot",
+  ];
+  for (const phrase of bereavement) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of noBereavement) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
