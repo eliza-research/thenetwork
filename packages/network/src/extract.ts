@@ -381,7 +381,7 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const datingGoalRaw = typeof r.datingGoal === "string"
     ? r.datingGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
     : r.datingGoal;
-  const datingGoal = datingGoalRaw === "hookup" ? "casual" : datingGoalRaw;
+  const datingGoal = datingGoalRaw === "hookup" || datingGoalRaw === "hook_up" || datingGoalRaw === "hookups" ? "casual" : datingGoalRaw;
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
