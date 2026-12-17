@@ -220,3 +220,29 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or zerobounce lists").category).toBe("audio_video");
   expect(gig("we don't want video or zerobounce lists").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need zerobounce lists, and neverbounce checks are not required")).toMatchObject({ category: "writing_ops", skills: ["zerobounce"] });
+  expect(gig("need neverbounce checks, and zerobounce lists are not needed")).toMatchObject({ category: "writing_ops", skills: ["neverbounce"] });
+  expect(gig("need zerobounce, and neverbounce are not required")).toMatchObject({ category: "writing_ops", skills: ["zerobounce"] });
+  expect(gig("need zerobounce lists; and neverbounce checks are not required")).toMatchObject({ category: "writing_ops", skills: ["zerobounce"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("zerobounce lists and neverbounce checks are not required").category).toBeUndefined();
+  expect(gig("zerobounce lists and neverbounce checks are not required").skills).toBeUndefined();
+  expect(gig("zerobounce lists are needed; neverbounce checks are not.")).toMatchObject({ category: "writing_ops", skills: ["zerobounce"] });
+  expect(gig("neverbounce checks are needed; zerobounce lists are not.")).toMatchObject({ category: "writing_ops", skills: ["neverbounce"] });
+  expect(gig("neverbounce checks are not.").category).toBeUndefined();
+  expect(gig("neverbounce checks are not.").skills).toBeUndefined();
+  expect(gig("zerobounce is not.").category).toBeUndefined();
+  expect(gig("zerobounce is not.").skills).toBeUndefined();
+  expect(gig("neverbounce checks not.").category).toBeUndefined();
+  expect(gig("neverbounce checks not.").skills).toBeUndefined();
+  expect(gig("zerobounce lists and neverbounce checks are not.").category).toBeUndefined();
+  expect(gig("zerobounce lists and neverbounce checks are not.").skills).toBeUndefined();
+  expect(gig("need zerobounce lists. neverbounce checks are not required")).toMatchObject({ category: "writing_ops", skills: ["zerobounce"] });
+  expect(gig("need zerobounce lists, both not required").category).toBeUndefined();
+  expect(gig("need zerobounce lists, both not required").skills).toBeUndefined();
+});
