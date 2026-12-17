@@ -43,6 +43,10 @@ export function TableHead({ scope = "col", className, ...props }: TableHeadProps
 }
 
 /** One value of a record. */
-export function TableCell({ className, ...props }: TableCellProps) {
-  return <td className={cn("px-3 py-2 align-middle", className)} {...props} />;
+export function tableCellLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TableCell({ className, "aria-label": ariaLabel, ...props }: TableCellProps) {
+  return <td aria-label={tableCellLabelOf(ariaLabel)} className={cn("px-3 py-2 align-middle", className)} {...props} />;
 }
