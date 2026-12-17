@@ -12,7 +12,7 @@ export class CapitalEventRejected extends Error {
 }
 
 const VERIFICATIONS = new Set<Verification>(["counterpart", "checkin", "organizer", "reviewer"]);
-const ORIGINS = new Set(["engine", "member", "organizer"]);
+const ORIGINS = new Set(["engine", "member", "organizer", "poster", "leaflet"]);
 const KINDS = new Set(["intro", "group", "plan", "event", "crew"]);
 const REMOVAL = new Set(["serious_abuse", "left", "other"]);
 const ABUSE = new Set(["spam", "harassment", "scam", "policy"]);
