@@ -20,5 +20,11 @@ describe("db-migration-dblink-get-connections", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select dblink_get_connections()')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select dblink_get_connections('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select dblink_get_connections(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_get_connections/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select dblink\\x5fget_connections(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_get_connections/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select dblink_get_connections(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls dblink_get_connections/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'dblink_get_connections'); END $$", "0007_sample")).toThrow(/calls dblink_get_connections/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select dblink_get_connections(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
