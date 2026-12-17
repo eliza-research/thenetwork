@@ -123,7 +123,54 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
-function stripSqlCommentsAndStrings(text: string): string {
+interface SqlGuardContext { markers: string[] }
+
+function decodeSqlStringEscapes(body: string, kind: string): string {
+  if (kind === "e") {
+    return body.replace(/\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-7]{1,3}|[\s\S])/g, (_match, esc: string) => {
+      if (esc[0] === "x" || esc[0] === "u" || esc[0] === "U") return String.fromCodePoint(parseInt(esc.slice(1), 16));
+      if (/^[0-7]+$/.test(esc)) return String.fromCodePoint(parseInt(esc, 8));
+      const simple: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" };
+      return simple[esc] ?? esc;
+    });
+  }
+  if (kind === "u") {
+    return body.replace(/\\(\+[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|\\|[\s\S])/g, (_match, esc: string) => {
+      if (esc[0] === "+") return String.fromCodePoint(parseInt(esc.slice(1), 16));
+      if (/^[0-9a-fA-F]{4}$/.test(esc)) return String.fromCodePoint(parseInt(esc, 16));
+      return esc;
+    });
+  }
+  return body;
+}
+
+function sqlSegmentBefore(out: string): string {
+  return out.slice(out.lastIndexOf(";") + 1);
+}
+
+function sqlLiteralIsExecutable(out: string): boolean {
+  if (/(?<![A-Za-z0-9_$])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|as|execute)\s*\(?\s*$/i.test(out)) return true;
+  const segment = sqlSegmentBefore(out);
+  if (!/(?<![A-Za-z0-9_$])execute(?![A-Za-z0-9_$])/i.test(segment)) return false;
+  if (/\|\|\s*$/.test(out)) return true;
+  if (!/\b(?:format|concat)\s*\(/i.test(segment)) return false;
+  let depth = 0;
+  for (const ch of segment) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+  }
+  return depth > 0;
+}
+
+function sqlAssignmentTarget(out: string): string | undefined {
+  const segment = sqlSegmentBefore(out);
+  const assigned = [...segment.matchAll(/(?:^|[^A-Za-z0-9_$])([A-Za-z_][A-Za-z0-9_$]*)(?:\s+[A-Za-z_][A-Za-z0-9_$]*(?:\s*\([^)]*\))?)?\s*:=/g)];
+  if (assigned.length > 0) return assigned[assigned.length - 1]![1]!.toLowerCase();
+  const plain = /^\s*(?:declare\s+)?(?:[A-Za-z_][A-Za-z0-9_$]*\s+)?([A-Za-z_][A-Za-z0-9_$]*)\s*=(?!=)/i.exec(segment);
+  return plain?.[1]?.toLowerCase();
+}
+
+function stripSqlCommentsAndStrings(text: string, ctx: SqlGuardContext): string {
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -150,10 +197,19 @@ function stripSqlCommentsAndStrings(text: string): string {
       const end = text.indexOf(dollar[0], start);
       const body = end === -1 ? text.slice(start) : text.slice(start, end);
       i = end === -1 ? text.length : end + dollar[0].length;
-      out += " " + stripSqlCommentsAndStrings(body) + " ";
+      if (sqlLiteralIsExecutable(out)) {
+        out += " " + stripSqlCommentsAndStrings(body, ctx) + " ";
+      } else if (sqlAssignmentTarget(out)) {
+        ctx.markers.push(stripSqlCommentsAndStrings(body, ctx));
+        out += "\u0001" + (ctx.markers.length - 1) + "\u0002";
+      } else {
+        out += " ";
+      }
       continue;
     }
     if (text[i] === '"') {
+      const unicode = /(?<![A-Za-z0-9_$])[uU]&$/.test(out);
+      if (unicode) out = out.slice(0, -2);
       i++;
       let ident = "";
       while (i < text.length) {
@@ -165,15 +221,17 @@ function stripSqlCommentsAndStrings(text: string): string {
         ident += text[i];
         i++;
       }
-      out += ident;
+      out += unicode ? decodeSqlStringEscapes(ident, "u") : ident;
       continue;
     }
     if (text[i] === "'") {
-      const escaped = /[eE]/.test(text[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(text[i - 2] ?? "");
+      const prefix = /(?<![A-Za-z0-9_$])([eE]|[uU]&|[bBxX])$/.exec(out);
+      const kind = prefix ? (prefix[1]![0]!.toLowerCase() === "e" ? "e" : prefix[1]!.toLowerCase().startsWith("u") ? "u" : "plain") : "plain";
+      if (prefix) out = out.slice(0, out.length - prefix[1]!.length);
       i++;
       let body = "";
       while (i < text.length) {
-        if (escaped && text[i] === "\\") { body += text[i + 1] ?? ""; i += 2; continue; }
+        if (kind === "e" && text[i] === "\\") { body += text.slice(i, i + 2); i += 2; continue; }
         if (text[i] === "'") {
           if (text[i + 1] === "'") { body += "'"; i += 2; continue; }
           i++;
@@ -182,10 +240,17 @@ function stripSqlCommentsAndStrings(text: string): string {
         body += text[i];
         i++;
       }
-      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
+      const decoded = decodeSqlStringEscapes(body, kind);
       const joined = /\|\|\s*$/.test(out);
-      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
-      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      if (sqlLiteralIsExecutable(out)) {
+        if (joined) out = out.replace(/\s*\|\|\s*$/, "");
+        out += joined ? stripSqlCommentsAndStrings(decoded, ctx) : " " + stripSqlCommentsAndStrings(decoded, ctx) + " ";
+      } else if (sqlAssignmentTarget(out)) {
+        ctx.markers.push(stripSqlCommentsAndStrings(decoded, ctx));
+        out += "\u0001" + (ctx.markers.length - 1) + "\u0002";
+      } else {
+        out += " ";
+      }
       continue;
     }
     out += text[i];
@@ -194,17 +259,150 @@ function stripSqlCommentsAndStrings(text: string): string {
   return out;
 }
 
+function expandSqlFormatConcat(text: string): string {
+  let result = text;
+  for (let round = 0; round < 20; round++) {
+    const match = /\b(format|concat)\s*\(/i.exec(result);
+    if (!match) break;
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    let close = -1;
+    const parts: string[] = [];
+    let partStart = open + 1;
+    for (let i = open; i < result.length; i++) {
+      const ch = result[i]!;
+      if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0) { close = i; parts.push(result.slice(partStart, i)); break; }
+      } else if (ch === "," && depth === 1) {
+        parts.push(result.slice(partStart, i));
+        partStart = i + 1;
+      }
+    }
+    if (close === -1) break;
+    let expanded: string;
+    if (match[1]!.toLowerCase() === "concat") {
+      expanded = parts.join("");
+    } else {
+      const args = parts.slice(1);
+      let next = 0;
+      expanded = (parts[0] ?? "").replace(/%(\d+)\$[IsL]|%[IsL]|%%/g, (whole, pos?: string) => {
+        if (whole === "%%") return "%";
+        const arg = pos ? args[Number(pos) - 1] : args[next++];
+        return arg === undefined ? "" : arg.trim();
+      });
+    }
+    result = result.slice(0, match.index) + " " + expanded + " " + result.slice(close + 1);
+  }
+  return result;
+}
+
+function evalChrExpression(expr: string): number | undefined {
+  const cleaned = expr.replace(/::\s*[A-Za-z_][A-Za-z0-9_ ]*/g, "").trim();
+  if (!/^[0-9a-fA-FxX+\-*()\s]+$/.test(cleaned)) return undefined;
+  let pos = 0;
+  function skip(): void { while (cleaned[pos] === " ") pos++; }
+  function parseExpr(): number | undefined {
+    let value = parseTerm();
+    if (value === undefined) return undefined;
+    while (true) {
+      skip();
+      const op = cleaned[pos];
+      if (op !== "+" && op !== "-") return value;
+      pos++;
+      const rhs = parseTerm();
+      if (rhs === undefined) return undefined;
+      value = op === "+" ? value + rhs : value - rhs;
+    }
+  }
+  function parseTerm(): number | undefined {
+    let value = parseFactor();
+    if (value === undefined) return undefined;
+    while (true) {
+      skip();
+      if (cleaned[pos] !== "*") return value;
+      pos++;
+      const rhs = parseFactor();
+      if (rhs === undefined) return undefined;
+      value = value * rhs;
+    }
+  }
+  function parseFactor(): number | undefined {
+    skip();
+    if (cleaned[pos] === "(") {
+      pos++;
+      const value = parseExpr();
+      skip();
+      if (cleaned[pos] !== ")") return undefined;
+      pos++;
+      return value;
+    }
+    if (cleaned[pos] === "-") {
+      pos++;
+      const value = parseFactor();
+      return value === undefined ? undefined : -value;
+    }
+    const match = /^(?:0[xX][0-9a-fA-F]+|\d+)/.exec(cleaned.slice(pos));
+    if (!match) return undefined;
+    pos += match[0].length;
+    return Number(match[0]);
+  }
+  const value = parseExpr();
+  skip();
+  return value !== undefined && pos === cleaned.length ? value : undefined;
+}
+
 function decodeChrCalls(segment: string): string {
-  return segment
-    .replace(/\bchr\s*\(\s*(\d{1,7})\s*\)/gi, (_match, digits: string) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : ' ')
-    .replace(/\|\|/g, '');
+  let result = "";
+  let i = 0;
+  while (i < segment.length) {
+    const match = /\bchr\s*\(/i.exec(segment.slice(i));
+    if (!match) { result += segment.slice(i); break; }
+    const start = i + match.index;
+    const open = start + match[0].length - 1;
+    let depth = 0;
+    let close = -1;
+    for (let j = open; j < segment.length; j++) {
+      if (segment[j] === "(") depth++;
+      else if (segment[j] === ")") {
+        depth--;
+        if (depth === 0) { close = j; break; }
+      }
+    }
+    if (close === -1) { result += segment.slice(i); break; }
+    const value = evalChrExpression(segment.slice(open + 1, close));
+    result += segment.slice(i, start) + (value !== undefined && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : segment.slice(start, close + 1));
+    i = close + 1;
+  }
+  return result.replace(/\|\|/g, "");
 }
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  const stripped = stripSqlCommentsAndStrings(text);
-  const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
-  const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
-  if (/\bdblink_build_sql_delete\s*\(/i.test(decoded) || /dblink_build_sql_delete\(/i.test(collapsed)) throw new Error(`migration ${id} calls dblink_build_sql_delete and is refused before connecting`);
+  const ctx: SqlGuardContext = { markers: [] };
+  const stripped = stripSqlCommentsAndStrings(text, ctx);
+  const main = expandSqlFormatConcat(stripped.replace(/\u0001\d+\u0002/g, " "));
+  const executeSegments = main.match(/\bexecute\b[^;]*/gi) ?? [];
+  const executedVars = new Set<string>();
+  for (const segment of executeSegments) {
+    for (const match of segment.matchAll(/\b([A-Za-z_][A-Za-z0-9_$]*)\b/g)) {
+      const name = match[1]!.toLowerCase();
+      if (!["execute", "format", "concat", "chr", "using"].includes(name)) executedVars.add(name);
+    }
+  }
+  const appended: string[] = [];
+  for (const name of executedVars) {
+    const assigned = [...stripped.matchAll(new RegExp("\\b" + name + "\\b(?:\\s+[A-Za-z_][A-Za-z0-9_$]*(?:\\s*\\([^)]*\\))?)?\\s*:=\\s*([^;]*)", "gi"))];
+    const plain = [...stripped.matchAll(new RegExp("(?:^|;|\\bbegin\\b|\\bdeclare\\b)\\s*(?:[A-Za-z_][A-Za-z0-9_$]*\\s+)?" + name + "\\s*=(?!=)\\s*([^;]*)", "gi"))];
+    const all = [...assigned, ...plain].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    const rhs = all[all.length - 1]?.[1];
+    if (rhs === undefined) continue;
+    const resolved = rhs.replace(/\u0001(\d+)\u0002/g, (_match, idx: string) => ctx.markers[Number(idx)] ?? " ");
+    appended.push(" execute " + decodeChrCalls(expandSqlFormatConcat(resolved)) + ";");
+  }
+  const decoded = main.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment)) + appended.join("");
+  const collapsed = main.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, "")) + appended.join("").replace(/\s+/g, "");
+  if (/\bdblink_build_sql_delete\s*\(/i.test(decoded) || /dblink_build_sql_delete\(/i.test(collapsed)) throw new Error("migration " + id + " calls dblink_build_sql_delete and is refused before connecting");
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
