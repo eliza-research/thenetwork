@@ -22,9 +22,17 @@ export function Toaster({ className, ...props }: ToasterProps) {
 }
 
 /** A short message about what just happened, inside a `Toaster`. Its owner removes it. For a message that must interrupt a screen reader, use `Alert`. */
-export function Toast({ variant, onDismiss, closeLabel = "Close", className, children, ...props }: ToastProps) {
+export function toastLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function toastRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (toastLabelOf(label) ? "region" : undefined);
+}
+
+export function Toast({ variant, onDismiss, closeLabel = "Close", className, children, "aria-label": ariaLabel, role, ...props }: ToastProps) {
   return (
-    <div className={cn(toastVariants({ variant }), className)} {...props}>
+    <div aria-label={toastLabelOf(ariaLabel)} role={toastRoleOf(ariaLabel, role)} className={cn(toastVariants({ variant }), className)} {...props}>
       {children}
       {onDismiss ? (
         <button type="button" aria-label={closeLabel} onClick={onDismiss} className={cn(focusRing, "absolute top-3 right-3 rounded-sm text-muted-foreground hover:text-foreground")}>
