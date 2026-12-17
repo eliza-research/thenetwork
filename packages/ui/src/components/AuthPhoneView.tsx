@@ -32,7 +32,8 @@ export type AuthPhoneViewProps = Omit<AuthShellProps, "title" | "chrome" | "chil
  */
 export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteKey, ...props }: AuthPhoneViewProps) {
   const offers = offersFor("PhoneView");
-  const siteKey = turnstileSiteKey?.trim() ? turnstileSiteKey.trim() : undefined;
+  const visibleKey = turnstileSiteKey?.replace(/[\u200b-\u200d\ufeff\u2060]/g, "");
+  const siteKey = visibleKey?.trim() ? visibleKey.trim() : undefined;
   const check = checkFor("PhoneView", siteKey !== undefined);
   return (
     <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} {...props}>
