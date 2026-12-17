@@ -26,5 +26,14 @@ describe("db-migration-pg-replication-origin-drop", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_replication_origin_drop(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_replication_origin_drop'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_replication_origin_drop(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select pg_replication_origin_drop(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select pg_', 'replication_origin_drop(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT PG_REPLICATION_ORIGIN_DROP(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_replication_origin_drop(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(111+1) || 'g_replication_origin_drop(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_replication_origin_drop\"('x')", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select pg_%s(''x'')', 'replication_origin_drop'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'pg_replication_origin_drop'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_drop/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('pg_replication_origin_drop', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
