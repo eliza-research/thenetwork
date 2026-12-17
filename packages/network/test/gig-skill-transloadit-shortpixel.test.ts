@@ -195,3 +195,34 @@ test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed
   expect(gig("we don't want wordpress or transloadit uploads").category).toBeUndefined();
   expect(gig("we don't want wordpress or transloadit uploads").skills).toBeUndefined();
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need transloadit uploads or shortpixel images, both not required").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both not required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads and shortpixel images, both are not required").category).toBeUndefined();
+  expect(gig("need transloadit uploads and shortpixel images, both are not required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both aren't required").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both aren't required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images both not required").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images both not required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both of them not required").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both of them not required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both skills not required").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both skills not required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both are unnecessary").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images; both not needed").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images; both not needed").skills).toBeUndefined();
+  expect(gig("transloadit uploads, both not required").category).toBeUndefined();
+  expect(gig("transloadit uploads, both not required").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need transloadit uploads or shortpixel images, both required")).toMatchObject({ category: "dev_design", skills: ["transloadit", "shortpixel"] });
+  expect(gig("need transloadit uploads or shortpixel images, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["transloadit", "shortpixel"] });
+  expect(gig("need transloadit uploads or shortpixel images, both are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["transloadit", "shortpixel"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or shortpixel images").category).toBe("photography");
+  expect(gig("we don't want photo or shortpixel images").skills).toBeUndefined();
+  expect(gig("we don't want video or transloadit uploads").category).toBe("audio_video");
+  expect(gig("we don't want video or transloadit uploads").skills).toBeUndefined();
+});
