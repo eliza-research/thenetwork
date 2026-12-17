@@ -422,3 +422,15 @@ test("suffix-prefixed word does not backtrack to the bare brand; leading refusal
   expect(gig("need constantcontact today")).toMatchObject({ category: "writing_ops", skills: ["constantcontact"] });
   expect(gig("don't want zoom or zoom or zoom or zoom or zoom or constantcontact campaigns").skills).toBeUndefined();
 });
+
+test("relative clause who/that bounds trailing skill negation; direct declines still refuse (DasRasyo #23818)", () => {
+  expect(gig("need a React developer who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need React work that is not required to be onsite").skills).toEqual(["react"]);
+  expect(gig("need a React developer, not required to work weekends").skills).toEqual(["react"]);
+  expect(gig("React is not required").skills).toBeUndefined();
+  expect(gig("need constantcontact specialist who is not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["constantcontact"] });
+  expect(gig("need benchmarkemail work that is not required to be onsite")).toMatchObject({ category: "writing_ops", skills: ["benchmarkemail"] });
+  expect(gig("constantcontact campaigns are not required").category).toBeUndefined();
+  expect(gig("constantcontact campaigns are not required").skills).toBeUndefined();
+  expect(gig("benchmarkemail is not required").skills).toBeUndefined();
+});
