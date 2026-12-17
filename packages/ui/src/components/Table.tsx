@@ -28,8 +28,12 @@ export function TableHeader({ className, ...props }: TableSectionProps) {
 }
 
 /** The records of a `Table`. */
-export function TableBody({ className, ...props }: TableSectionProps) {
-  return <tbody className={cn("[&>tr:last-child]:border-0", className)} {...props} />;
+export function tableBodyLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TableBody({ className, "aria-label": ariaLabel, ...props }: TableSectionProps) {
+  return <tbody aria-label={tableBodyLabelOf(ariaLabel)} className={cn("[&>tr:last-child]:border-0", className)} {...props} />;
 }
 
 /** One record of a `Table`. */
