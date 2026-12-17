@@ -20,5 +20,11 @@ describe("db-migration-pg-logical-slot-peek-binary-changes", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_logical_slot_peek_binary_changes('s', null, null)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select pg_logical_slot_peek_binary_changes('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_logical_slot_peek_binary_changes(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_slot_peek_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg\\x5flogical_slot_peek_binary_changes(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_slot_peek_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_logical_slot_peek_binary_changes(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_logical_slot_peek_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_logical_slot_peek_binary_changes'); END $$", "0007_sample")).toThrow(/calls pg_logical_slot_peek_binary_changes/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_logical_slot_peek_binary_changes(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
