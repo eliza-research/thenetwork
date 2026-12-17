@@ -184,7 +184,7 @@ const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actu
 // pre-negation adverb slot and GIG_DECLINED_CLOSED, and "have just
 // been declined" via GIG_DECLINED_AUX.
 const GIG_DECLINED_POST_ADVERBS = "really|definitely|truly|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
-const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
+const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|neither|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
 const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t|wouldn'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
@@ -207,7 +207,7 @@ const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify
 // to be onsite" condition the role, not the skill, so the gap
 // scan stops there; a direct decline ("React is not required")
 // still refuses.
-const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|who|that|${GIG_DECLINED_SKILL})\b)[\w']+`;
+const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|nor|neither|however|though|although|while|whereas|yet|who|that|${GIG_DECLINED_SKILL})\b)[\w']+`;
 // A compound subject may also be refused by a trailing "both ..." form
 // ("need <skill> ... or <skill> ..., both not required", "both are not
 // required", "both of them not required" refuse both joined mentions),
@@ -221,15 +221,15 @@ const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|althoug
 // ("need <skill>, and <skill> campaign management are not required"
 // keeps the first skill; an unrecognized joined mention still does not
 // suppress it).
-const GIG_DECLINED_QUALIFIER_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|who|that|is|are|was|were|will|would|be|been|not|never|no|both|${GIG_DECLINED_SKILL})\b)[\w']+`;
+const GIG_DECLINED_QUALIFIER_WORD = String.raw`(?!(?:but|and|or|nor|neither|however|though|although|while|whereas|yet|who|that|is|are|was|were|will|would|be|been|not|never|no|both|${GIG_DECLINED_SKILL})\b)[\w']+`;
 const GIG_DECLINED_BOTH = String.raw`both(?:\s+(?:of\s+(?:them|these|those)|skills?|tools?|options?))?\s+`;
-const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}\s+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+${GIG_DECLINED_QUALIFIER_WORD}){0,2}(?:\s+${GIG_DECLINED_PLURAL}|[\s,;]+${GIG_DECLINED_BOTH}(?:${GIG_DECLINED_PLURAL}|${GIG_DECLINED_NEG_COMMA})(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])))|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA})`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}\s+)?(?:and|or|nor)\s+(?:${GIG_DECLINED_SKILL})(?:\s+${GIG_DECLINED_QUALIFIER_WORD}){0,2}(?:\s+${GIG_DECLINED_PLURAL}|[\s,;]+${GIG_DECLINED_BOTH}(?:${GIG_DECLINED_PLURAL}|${GIG_DECLINED_NEG_COMMA})(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])))|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA})`;
 // A joined item in a leading declined list may be an unrecognized term
 // ("don't want zoom or ..."), not only a recognized skill; clause
 // connectors and want-verbs cannot start an item, so "don't want
 // delays or need <skill> ..." still reads the skill as wanted.
-const GIG_DECLINED_LIST_ITEM = String.raw`(?:${GIG_DECLINED_SKILL}|(?!(?:but|and|or|however|though|although|while|whereas|yet|need|needs|want|wants|looking|seeking|hire|hiring|use|using|get|have|has|prefer|prefers|require|requires|a|an|any|the)\b)[\w']+)`;
-const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|but)\b)[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,5}\s*`;
+const GIG_DECLINED_LIST_ITEM = String.raw`(?:${GIG_DECLINED_SKILL}|(?!(?:but|and|or|nor|neither|however|though|although|while|whereas|yet|need|needs|want|wants|looking|seeking|hire|hiring|use|using|get|have|has|prefer|prefers|require|requires|a|an|any|the)\b)[\w']+)`;
+const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|nor|but)\b)[\w']+)?\s+(?:or|and|nor)(?:\s+(?:a|an|any|the))?){0,5}\s*`;
 // A leading refusal does not carry across a joined item into a skill
 // that starts its own affirmative predicate: "don't need figma and
 // react is required" and "don't need zoom and mondaycom workflows are
@@ -241,8 +241,8 @@ const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECL
 // "not merely" form, like the trailing guard above. The exemption
 // needs at least one joined item ({1,5} joins below), so a direct
 // refusal of the skill itself still refuses.
-const GIG_DECLINED_LIST_JOINED = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|but)\b)[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){1,5}\s*`;
-const GIG_AFFIRMATIVE_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|is|are|was|were|will|would|be|not|never|no|isn't|aren't|${GIG_DECLINED_SKILL})\b)[\w']+`;
+const GIG_DECLINED_LIST_JOINED = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|nor|but)\b)[\w']+)?\s+(?:or|and|nor)(?:\s+(?:a|an|any|the))?){1,5}\s*`;
+const GIG_AFFIRMATIVE_GAP_WORD = String.raw`(?!(?:but|and|or|nor|neither|however|though|although|while|whereas|yet|is|are|was|were|will|would|be|not|never|no|isn't|aren't|${GIG_DECLINED_SKILL})\b)[\w']+`;
 const GIG_AFFIRMATIVE_PREDICATE = String.raw`\s+(?:${GIG_AFFIRMATIVE_GAP_WORD}\s+){0,2}?(?:(?:is|are)\s+(?:(?:${GIG_DECLINED_ADVERBS}|also|only)\s+){0,2}?(?:needed|required|wanted|necessary|essential)|(?:(?:is|are)\s+not|isn't|aren't)\s+(?:just|simply|only)\s+(?:needed|required|wanted|necessary|essential)|(?:is|are)\s+an?\s+(?:requirement|necessity)|(?:will|would)\s+(?:also\s+)?be\s+(?:needed|required|wanted|necessary|essential)|(?:also\s+)?(?:needed|required|wanted|necessary|essential)|(?:is|are|would\s+be)\s+(?:a\s+)?(?:plus|bonus))\b`;
 const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
 const GIG_DECLINED_JOINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED}$`, "i");
@@ -256,6 +256,18 @@ const GIG_DECLINED_JOINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_
 // clauses and still keep the joined skill, as does a comma break:
 // "No <skill>, <skill> is required").
 const GIG_DECLINED_NO_JOINED_BEFORE_RE = new RegExp(String.raw`\bno(?!\s+(?:need|longer)\b)${GIG_DECLINED_LIST_JOINED}$`, "i");
+// The coordinated determiner "neither ... nor ..." scopes the
+// same way: "Neither <skill> nor <skill> experience is required"
+// refuses both mentions, because the affirmative predicate
+// belongs to the coordinated subject "neither" negates, not to a
+// separate affirmative clause. A bare "not" directly determining
+// the joined subject scopes likewise ("not <skill> and <skill> is
+// required" refuses both, like "No <skill> or <skill> experience
+// is required"), while verb-phrase refusals ("don't need <skill>
+// and <skill> is required", "not looking for <skill> and <skill>
+// is required") and a comma break still keep the joined skill.
+const GIG_DECLINED_NEITHER_JOINED_BEFORE_RE = new RegExp(String.raw`\bneither${GIG_DECLINED_LIST_JOINED}$`, "i");
+const GIG_DECLINED_NOT_JOINED_BEFORE_RE = new RegExp(String.raw`\bnot(?!\s+(?:looking|searching|interested|only|just|simply)\b)${GIG_DECLINED_LIST_JOINED}$`, "i");
 const GIG_AFFIRMATIVE_AFTER_RE = new RegExp(`^${GIG_AFFIRMATIVE_PREDICATE}`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
 // The optional noun suffix in a hint term ("<brand>(?:\s+(?:galleries?|...))?")
@@ -269,7 +281,7 @@ const GIG_HINT_SUFFIX_RE = /\(\?:\\s\+\(\?:([^)]*)\)\)\?/g;
 const GIG_HINT_SUFFIX_GUARDED = String.raw`(?:\s+(?:$1)(?![\w'])|(?!\s+(?:$1)[\w']))`;
 function gigHint(term: string): RegExp {
   const guarded = term.replace(GIG_HINT_SUFFIX_RE, GIG_HINT_SUFFIX_GUARDED);
-  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})(?<!\bno(?!\s+(?:need|longer)\b)${GIG_DECLINED_LIST_JOINED})\b(?:${guarded})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${guarded})\b)(?!${GIG_DECLINED_TAIL})`, "i");
+  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})(?<!\bno(?!\s+(?:need|longer)\b)${GIG_DECLINED_LIST_JOINED})(?<!\bneither${GIG_DECLINED_LIST_JOINED})(?<!\bnot(?!\s+(?:looking|searching|interested|only|just|simply)\b)${GIG_DECLINED_LIST_JOINED})\b(?:${guarded})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${guarded})\b)(?!${GIG_DECLINED_TAIL})`, "i");
 }
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
@@ -601,6 +613,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
       return (!GIG_DECLINED_BEFORE_RE.test(before)
         || (GIG_DECLINED_JOINED_BEFORE_RE.test(before)
           && !GIG_DECLINED_NO_JOINED_BEFORE_RE.test(before)
+          && !GIG_DECLINED_NEITHER_JOINED_BEFORE_RE.test(before)
+          && !GIG_DECLINED_NOT_JOINED_BEFORE_RE.test(before)
           && GIG_AFFIRMATIVE_AFTER_RE.test(after)))
         && !GIG_DECLINED_AFTER_RE.test(after);
     });
