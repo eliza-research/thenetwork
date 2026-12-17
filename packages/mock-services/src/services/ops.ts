@@ -1293,11 +1293,13 @@ export async function handleOpsRequest(
       recipient: rewardObj.recipient ?? {},
       status: orderStatus,
     };
+    const campaignId = strField(rewardObj, "campaign_id") || strField(body, "campaign_id");
     const orderPayload = {
       id,
       external_id: orderExternalId || undefined,
       status: orderStatus,
       amount_cents: amountCents,
+      ...(campaignId ? { campaign_id: campaignId } : {}),
       rewards: [rewardPayload],
     };
     const resp = { order: orderPayload };
@@ -1403,9 +1405,21 @@ export async function handleOpsRequest(
 
   if (path === "/ops/tremendous/api/v2/orders" && req.method === "GET") {
     const externalId = url.searchParams.get("external_id");
+    const campaignFilter = url.searchParams.get("campaign_id");
+    const createdGteParam = url.searchParams.get("created_at[gte]");
+    const createdLteParam = url.searchParams.get("created_at[lte]");
+    const createdGte = createdGteParam ? Date.parse(createdGteParam) : NaN;
+    const createdLte = createdLteParam ? Date.parse(createdLteParam) : NaN;
+    const limitParam = Number(url.searchParams.get("limit"));
+    const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(Math.floor(limitParam), 500) : 10;
+    const offsetParam = Number(url.searchParams.get("offset"));
+    const offset = Number.isFinite(offsetParam) && offsetParam > 0 ? Math.floor(offsetParam) : 0;
     const orders = [...ctx.state.opsRecords.values()]
-      .filter((rec) => rec.provider === "tremendous" && rec.kind === "payout" && (externalId === null || rec.payload.external_id === externalId))
-      .map((rec) => rec.payload);
+      .map((rec, index) => ({ rec, index }))
+      .filter(         ({ rec }) =>           rec.provider === "tremendous" &&           rec.kind === "payout" &&           (externalId === null || rec.payload.external_id === externalId) &&           (campaignFilter === null || rec.payload.campaign_id === campaignFilter) &&           (!Number.isFinite(createdGte) || rec.createdAtMs >= createdGte) &&           (!Number.isFinite(createdLte) || rec.createdAtMs <= createdLte),       )
+      .sort((a, b) => b.rec.createdAtMs - a.rec.createdAtMs || b.index - a.index)
+      .slice(offset, offset + limit)
+      .map(({ rec }) => rec.payload);
     return { service: "tremendous", response: jsonResponse({ orders }, 200) };
   }
 
