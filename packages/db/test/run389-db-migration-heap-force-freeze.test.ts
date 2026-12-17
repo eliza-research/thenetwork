@@ -22,5 +22,6 @@ describe("db-migration-heap-force-freeze", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select heap_force_freeze('t', ARRAY['(0,1)'::tid])')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select heap_force_ freeze(''x'')'; END $$", "0007_sample")).toThrow(/calls heap_force_freeze/);
   });
 });
