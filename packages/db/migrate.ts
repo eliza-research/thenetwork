@@ -222,11 +222,11 @@ function stripSqlCommentsAndStrings(text: string): string {
         body += text[i];
         i++;
       }
-      let chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*((?:0[xX][0-9A-Fa-f]+|[0-9]+)(?:\s*(?:\*|\+|-)\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)|\s*::\s*int(?:eger)?)*)\s*\))/i.exec(text.slice(i));
+      let chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*(\(?\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)(?:\s*(?:\*|\+|-|\/|%)\s*\(?\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)\s*\)?|\s*::\s*(?:int|integer|bigint|smallint)\b)*\s*\)?)\s*\))/i.exec(text.slice(i));
       while (chain) {
         body += chain[1] !== undefined ? chain[1].replace(/''/g, "'") : (() => { const code = evalChrExpr(chain[2]); return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " "; })();
         i += chain[0].length;
-        chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*((?:0[xX][0-9A-Fa-f]+|[0-9]+)(?:\s*(?:\*|\+|-)\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)|\s*::\s*int(?:eger)?)*)\s*\))/i.exec(text.slice(i));
+        chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*(\(?\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)(?:\s*(?:\*|\+|-|\/|%)\s*\(?\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)\s*\)?|\s*::\s*(?:int|integer|bigint|smallint)\b)*\s*\)?)\s*\))/i.exec(text.slice(i));
       }
       if (/(?<![A-Za-z0-9_])[uU]&$/.test(out)) {
         out = out.slice(0, -2);
@@ -247,18 +247,51 @@ function stripSqlCommentsAndStrings(text: string): string {
 }
 
 function evalChrExpr(expr: string): number {
-  const cleaned = expr.replace(/::\s*int(?:eger)?/gi, "");
-  return cleaned.split(/(?=[+-])/).reduce((sum, term) => {
-    const trimmed = term.trim();
-    const sign = trimmed.startsWith("-") ? -1 : 1;
-    const product = trimmed.replace(/^[+-]\s*/, "").split("*").reduce((acc, factor) => { const digits = factor.trim(); return acc * (/^0[xX]/.test(digits) ? parseInt(digits, 16) : Number(digits)); }, 1);
-    return sum + sign * product;
-  }, 0);
+  let pos = 0;
+  function skip(): void { while (pos < expr.length && /\s/.test(expr[pos]!)) pos++; }
+  function parseFactor(): number {
+    skip();
+    let value: number;
+    if (expr[pos] === "(") { pos++; value = parseExpr(); skip(); if (expr[pos] === ")") pos++; }
+    else if (expr[pos] === "-" || expr[pos] === "+") { const sign = expr[pos] === "-" ? -1 : 1; pos++; value = sign * parseFactor(); }
+    else {
+      const match = /^(?:0[xX][0-9A-Fa-f]+|[0-9]+)/.exec(expr.slice(pos));
+      value = match ? (/^0[xX]/.test(match[0]) ? parseInt(match[0], 16) : Number(match[0])) : Number.NaN;
+      pos += match ? match[0].length : 1;
+    }
+    skip();
+    const cast = /^::\s*(?:int|integer|bigint|smallint)\b/i.exec(expr.slice(pos));
+    if (cast) pos += cast[0].length;
+    return value;
+  }
+  function parseTerm(): number {
+    let value = parseFactor();
+    for (;;) {
+      skip();
+      const op = expr[pos];
+      if (op !== "*" && op !== "/" && op !== "%") return value;
+      pos++;
+      const rhs = parseFactor();
+      value = op === "*" ? value * rhs : op === "/" ? Math.trunc(value / rhs) : value % rhs;
+    }
+  }
+  function parseExpr(): number {
+    let value = parseTerm();
+    for (;;) {
+      skip();
+      const op = expr[pos];
+      if (op !== "+" && op !== "-") return value;
+      pos++;
+      const rhs = parseTerm();
+      value = op === "+" ? value + rhs : value - rhs;
+    }
+  }
+  return parseExpr();
 }
 
 function decodeChrCalls(segment: string): string {
   return segment
-    .replace(/\bchr\s*\(\s*((?:0[xX][0-9A-Fa-f]+|[0-9]+)(?:\s*(?:\*|\+|-)\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)|\s*::\s*int(?:eger)?)*)\s*\)/gi, (_match, expr: string) => { const code = evalChrExpr(expr); return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " "; })
+    .replace(/\bchr\s*\(\s*(\(?\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)(?:\s*(?:\*|\+|-|\/|%)\s*\(?\s*(?:0[xX][0-9A-Fa-f]+|[0-9]+)\s*\)?|\s*::\s*(?:int|integer|bigint|smallint)\b)*\s*\)?)\s*\)/gi, (_match, expr: string) => { const code = evalChrExpr(expr); return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " "; })
     .replace(/\|\|/g, "");
 }
 
@@ -267,13 +300,14 @@ const DENIED_MIGRATION_FUNCTIONS = ["pg_stat_get_backend_activity_start"];
 export function assertMigrationTextAllowed(text: string, id: string): void {
   const stripped = stripSqlCommentsAndStrings(text);
   const decoded = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment));
-  const collapsed = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment)).replace(/\s+/g, "\u0001");
+  const collapsed = decoded.replace(/\s+/g, "\u0001");
   for (const denied of DENIED_MIGRATION_FUNCTIONS) {
     const spaced = denied.split("").join("\\u0001?");
-    const tableRef = new RegExp(`\\b(?:create[\\s\\u0001]+table|insert[\\s\\u0001]+into)[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?${denied}[\\s\\u0001]*\\(`, "gi");
+    const tableRef = new RegExp(`\\b(?:create[\\s\\u0001]+table|insert[\\s\\u0001]+into|create[\\s\\u0001]+(?:unique[\\s\\u0001]+)?index[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?(?:[A-Za-z_][A-Za-z0-9_]*[\\s\\u0001]+)?on|references)[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?(?:[A-Za-z_][A-Za-z0-9_]*[\\s\\u0001]*\\.[\\s\\u0001]*)?${denied}[\\s\\u0001]*\\(`, "gi");
     const decodedCalls = decoded.replace(tableRef, "table_ref (");
     const collapsedCalls = collapsed.replace(tableRef, "table_ref (");
-    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decodedCalls) || new RegExp(`(?<![A-Za-z0-9_])${spaced}\\u0001*\\(`, "i").test(collapsedCalls)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
+    const spliced = decodeChrCalls(decodedCalls).replace(/;\s*([A-Za-z_][A-Za-z0-9_$]*)\s*(?::=|=)\s*(?:\1)?\s*/g, "").replace(/\s+/g, "");
+    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decodedCalls) || new RegExp(`(?<![A-Za-z0-9_])${spaced}\\u0001*\\(`, "i").test(collapsedCalls) || new RegExp(`(?<!_)${denied}\\(`, "i").test(spliced)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
   }
 }
 
