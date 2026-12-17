@@ -220,3 +220,35 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or frase briefs").category).toBe("audio_video");
   expect(gig("we don't want video or frase briefs").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need frase briefs, and yext listings are not required")).toMatchObject({ category: "writing_ops", skills: ["frase"] });
+  expect(gig("need yext listings, and frase briefs are not needed")).toMatchObject({ category: "writing_ops", skills: ["yext"] });
+  expect(gig("need frase, and yext are not required")).toMatchObject({ category: "writing_ops", skills: ["frase"] });
+  expect(gig("need frase briefs; and yext listings are not required")).toMatchObject({ category: "writing_ops", skills: ["frase"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("frase briefs and yext listings are not required").category).toBeUndefined();
+  expect(gig("frase briefs and yext listings are not required").skills).toBeUndefined();
+  expect(gig("frase briefs are needed; yext listings are not.")).toMatchObject({ category: "writing_ops", skills: ["frase"] });
+  expect(gig("yext listings are needed; frase briefs are not.")).toMatchObject({ category: "writing_ops", skills: ["yext"] });
+  expect(gig("yext listings are not.").category).toBeUndefined();
+  expect(gig("yext listings are not.").skills).toBeUndefined();
+  expect(gig("frase is not.").category).toBeUndefined();
+  expect(gig("frase is not.").skills).toBeUndefined();
+  expect(gig("yext listings not.").category).toBeUndefined();
+  expect(gig("yext listings not.").skills).toBeUndefined();
+  expect(gig("frase briefs and yext listings are not.").category).toBeUndefined();
+  expect(gig("frase briefs and yext listings are not.").skills).toBeUndefined();
+  expect(gig("need frase briefs. yext listings are not required")).toMatchObject({ category: "writing_ops", skills: ["frase"] });
+  expect(gig("need frase briefs, both not required").category).toBeUndefined();
+  expect(gig("need frase briefs, both not required").skills).toBeUndefined();
+});
+
+test("yext-only listing and review postings read as writing_ops", () => {
+  expect(gig("need yext listings managed")).toMatchObject({ category: "writing_ops", skills: ["yext"] });
+  expect(gig("yext reviews")).toMatchObject({ category: "writing_ops", skills: ["yext"] });
+  expect(gig("need yext listings and reviews updated")).toMatchObject({ category: "writing_ops", skills: ["yext"] });
+});
