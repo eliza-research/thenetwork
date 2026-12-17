@@ -91,7 +91,7 @@ export const NUMBER_BLOCK_CODES = new Set([
 ]);
 
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
-  if (code && (code === "quiet_hours_active" || code === "do_not_disturb_active")) return "await_recipient";
+  if (code && ["quiet_hours_active", "do_not_disturb_active"].includes(code.toLowerCase().replace(/[- ]/g, "_"))) return "await_recipient";
   if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
   if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
