@@ -16,7 +16,7 @@ export type Verification = "counterpart" | "checkin" | "organizer" | "reviewer";
 /** Who started the plan. Member-started plans with counterpart-only verification are the staged-meetup surface. */
 export type PlanOrigin = "engine" | "member" | "organizer";
 
-export type PlanKind = "intro" | "group" | "plan" | "event" | "crew";
+export type PlanKind = "intro" | "group" | "plan" | "event" | "crew" | "seminar" | "conference";
 
 // ------------------------------------------------------------------------------------------------
 // Input events. The Network emits these from records it already keeps (design 2.7, "built from
