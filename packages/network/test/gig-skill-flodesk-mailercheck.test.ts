@@ -220,3 +220,29 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or flodesk campaigns").category).toBe("audio_video");
   expect(gig("we don't want video or flodesk campaigns").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need flodesk campaigns, and mailercheck lists are not required")).toMatchObject({ category: "writing_ops", skills: ["flodesk"] });
+  expect(gig("need mailercheck lists, and flodesk campaigns are not needed")).toMatchObject({ category: "writing_ops", skills: ["mailercheck"] });
+  expect(gig("need flodesk, and mailercheck are not required")).toMatchObject({ category: "writing_ops", skills: ["flodesk"] });
+  expect(gig("need flodesk campaigns; and mailercheck lists are not required")).toMatchObject({ category: "writing_ops", skills: ["flodesk"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("flodesk campaigns and mailercheck lists are not required").category).toBeUndefined();
+  expect(gig("flodesk campaigns and mailercheck lists are not required").skills).toBeUndefined();
+  expect(gig("flodesk campaigns are needed; mailercheck lists are not.")).toMatchObject({ category: "writing_ops", skills: ["flodesk"] });
+  expect(gig("mailercheck lists are needed; flodesk campaigns are not.")).toMatchObject({ category: "writing_ops", skills: ["mailercheck"] });
+  expect(gig("mailercheck lists are not.").category).toBeUndefined();
+  expect(gig("mailercheck lists are not.").skills).toBeUndefined();
+  expect(gig("flodesk is not.").category).toBeUndefined();
+  expect(gig("flodesk is not.").skills).toBeUndefined();
+  expect(gig("mailercheck lists not.").category).toBeUndefined();
+  expect(gig("mailercheck lists not.").skills).toBeUndefined();
+  expect(gig("flodesk campaigns and mailercheck lists are not.").category).toBeUndefined();
+  expect(gig("flodesk campaigns and mailercheck lists are not.").skills).toBeUndefined();
+  expect(gig("need flodesk campaigns. mailercheck lists are not required")).toMatchObject({ category: "writing_ops", skills: ["flodesk"] });
+  expect(gig("need flodesk campaigns, both not required").category).toBeUndefined();
+  expect(gig("need flodesk campaigns, both not required").skills).toBeUndefined();
+});
