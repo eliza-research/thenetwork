@@ -70,7 +70,12 @@ export function twilioPreflight(
   target: { account: string } | { service: string },
 ) {
   if (!accountSid || !/^AC[A-Za-z0-9_-]+$/.test(accountSid) || !authToken) return failure(401, 20003, "Authenticate");
-  if (authorization !== `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`) {
+  // The Basic scheme name is case-insensitive (RFC 7617) and the separator
+  // is whitespace, as the sibling parseBasicAuth in twilio.ts already reads
+  // it: "basic <creds>" is the same credential, not a failed login. The
+  // decoded credential itself must still match exactly.
+  const basic = authorization ? /^Basic\s+([A-Za-z0-9+/]+={0,2})$/i.exec(authorization.trim()) : null;
+  if (!basic || Buffer.from(basic[1]!, "base64").toString("utf8") !== `${accountSid}:${authToken}`) {
     return failure(401, 20003, "Authenticate");
   }
   if ("account" in target) {
