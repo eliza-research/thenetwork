@@ -13,6 +13,7 @@ describe("scrubText letter-digit phone masking", () => {
     expect(scrubText("call 212.555.O1O2 tonight", false)).toBe("call [phone] tonight");
     expect(scrubText("call 212555O1O2 tonight", false)).toBe("call [phone] tonight");
     expect(scrubText("call 555-O1O2 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call (555) O1O2 tonight", false)).toBe("call [phone] tonight");
   });
 
   test("leaves ordinary prose, short codes, and reveal mode alone", () => {
