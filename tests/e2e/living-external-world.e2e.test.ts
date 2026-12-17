@@ -1,6 +1,6 @@
 // End-to-end verification of the Living External World Engine across ALL surfaces,
 // ALL behavioral dispositions, real Postgres (:54339), real NetworkService + Platform +
-// MarketingServer + MockServicesServer (guardNodeHttp: true, strict zero-egress),
+// MockServicesServer (guardNodeHttp: true, strict zero-egress),
 // Playwright BrowserAgentRunner, and `scripts/emulate-dev.ts --smoke`.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
@@ -33,10 +33,6 @@ import { signProxyHeaders } from "../../packages/platform/src/proxy.ts";
 import { turnstileFromEnv } from "../../packages/platform/src/turnstile.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
 import { ALL_TEEN_GATE_NAMES, emptyTeenGates } from "../../packages/sim/src/fullAppTypes.ts";
-import { seedCityLaunch } from "../../apps/marketing/src/city-launch-engine.ts";
-import { PgNetworkCoreBridge } from "../../apps/marketing/src/network-bridge.ts";
-import { createMarketingServer } from "../../apps/marketing/src/server.ts";
-import { PgMarketingStore } from "../../apps/marketing/src/store.ts";
 import { createBackend, ipOf, loadConfig } from "../../deploy/backend/backend.ts";
 import { startEmulateDev } from "../../scripts/emulate-dev.ts";
 
@@ -49,8 +45,7 @@ const START_MS = Date.UTC(2026, 9, 5, 14, 0, 0);
 const PROXY_SECRET = "living-world-e2e-proxy-secret-0123456789abcdef0123456789abcdef";
 const HASH_KEY = "living-world-e2e-platform-hash-key-32b";
 const ADMIN_TOKEN = "living-world-e2e-admin-token-0123456789abcdef";
-const MKT_TOKEN = "living-world-e2e-marketing-token-0123456789ab";
-const WEBHOOK_SECRET = "living-world-e2e-webhook-secret-0123456789abc";
+const CAMPAIGN_SLUG = "living_world_e2e";
 
 const APP_HOSTS: Readonly<Record<AppId, string>> = {
   ntwrk: "ntwrk.party",
@@ -90,19 +85,21 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
   let dbUrl = "";
   let sql: SQL;
   let pingSql: SQL;
-  let mktStore: PgMarketingStore;
-  let bridge: PgNetworkCoreBridge;
-  let mktServer: Awaited<ReturnType<typeof createMarketingServer>>;
   let svc: NetworkService;
   let backendHandle: ReturnType<typeof createBackend>;
   let backendServer: HttpServer;
   let staffServer: HttpServer;
   let backendOrigin = "";
   let staffOrigin = "";
-  let campaignId = "";
-  let campaignSlug = "";
-  let mktHeaders: Record<string, string>;
   let ipSeq = 1;
+
+  async function linkedinConnect(handle: string, note: string): Promise<Response> {
+    return fetch(`${simMode.mock.url}/social/linkedin/v2/invitations`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer sim-linkedin-token" },
+      body: JSON.stringify({ toHandle: handle, note }),
+    });
+  }
 
   async function siteCall(
     app: AppId,
@@ -135,7 +132,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
     birthdate?: string;
     city?: string;
     neighborhood?: string;
-    attribution?: Record<string, string>;
   }) {
     if (opts.app === "ntwrk") {
       await fetch(`${staffOrigin}/apps/ntwrk/invite`, {
@@ -169,7 +165,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         homeCity: opts.city ?? "nyc",
         neighborhood: opts.neighborhood ?? "Williamsburg",
         consent: { sms: true, version: appInfo.consent?.version ?? "2026-01" },
-        ...(opts.attribution ? { attribution: opts.attribution } : {}),
       },
     });
     const body = (await joinRes.json()) as Record<string, unknown>;
@@ -244,43 +239,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
     sql = new SQL({ url: dbUrl, max: 6 });
     pingSql = new SQL({ url: dbUrl, max: 1 });
 
-    const mktEnv: Record<string, string> = {
-      ...simMode.env,
-      NODE_ENV: "test",
-      PLATFORM_ENV: "dev",
-      MARKETING_ENV: "dev",
-      PLATFORM_HASH_KEY: HASH_KEY,
-      MARKETING_TOKEN: MKT_TOKEN,
-      MARKETING_ATTRIBUTION_SECRET: WEBHOOK_SECRET,
-      MARKETING_ATTRIBUTION_TOKEN: MKT_TOKEN,
-      MARKETING_WEBHOOK_SECRET: WEBHOOK_SECRET,
-      MARKETING_UNSUBSCRIBE_SECRET: "living-world-e2e-unsub-secret-32bytes!",
-      RESEND_WEBHOOK_SECRET: "whsec_bGl2aW5nLXdvcmxkLWUyZS1yZXNlbmQ=",
-      SENDGRID_WEBHOOK_SECRET: "living-world-e2e-sendgrid-secret-32b!",
-      POSTMARK_WEBHOOK_SECRET: "living-world-e2e-postmark-secret-32b!",
-      DUB_WEBHOOK_SECRET: WEBHOOK_SECRET,
-      LUMA_WEBHOOK_SECRET: simMode.env.LUMA_WEBHOOK_SECRET!,
-      PRINTFUL_API_KEY: "sim-printful-api-key",
-    };
-
-    mktStore = new PgMarketingStore(sql, { clock, hashKey: HASH_KEY });
-    bridge = new PgNetworkCoreBridge({ sql, clock, env: mktEnv });
-    const seeded = await seedCityLaunch(mktStore, "nyc");
-    await mktStore.setRiskDial(seeded.campaign.id, "balanced", true);
-    campaignId = seeded.campaign.id;
-    campaignSlug = seeded.campaign.slug;
-
-    mktServer = await createMarketingServer({
-      store: mktStore,
-      clock,
-      port: 0,
-      hostname: "127.0.0.1",
-      token: MKT_TOKEN,
-      bridge,
-      env: mktEnv,
-    });
-    mktHeaders = { authorization: `Bearer ${mktServer.token}`, "content-type": "application/json" };
-
     const netEnv: Record<string, string | undefined> = {
       ...simMode.env,
       NODE_ENV: "test",
@@ -290,9 +248,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
       NETWORK_CLOUD_AUTH_MODE: "staging-local",
       NETWORK_CLOUD_AUTH_SITE_ORIGIN: "http://127.0.0.1:5103",
       OTP_PROVIDER: "twilio",
-      MARKETING_ATTRIBUTION_URL: `${mktServer.url}/api/webhooks/network-attribution`,
-      MARKETING_ATTRIBUTION_SECRET: WEBHOOK_SECRET,
-      MARKETING_ATTRIBUTION_TOKEN: MKT_TOKEN,
       WORK_EMAIL_WEBHOOK_SECRET: "whsec_bGl2aW5nLXdvcmxkLXdvcmstY29tbXM=",
     };
 
@@ -363,17 +318,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         startMs: START_MS,
         cities: ["nyc", "sf", "la", "chicago", "miami"],
         webhookTargets: [
-          { id: "e2e-li", service: "linkedin", url: `${mktServer.url}/api/webhooks/social/linkedin`, secret: WEBHOOK_SECRET },
-          { id: "e2e-x", service: "x", url: `${mktServer.url}/api/webhooks/social/x`, secret: WEBHOOK_SECRET },
-          { id: "e2e-rd", service: "reddit", url: `${mktServer.url}/api/webhooks/social/reddit`, secret: WEBHOOK_SECRET },
-          { id: "e2e-ig", service: "instagram", url: `${mktServer.url}/api/webhooks/social/instagram`, secret: WEBHOOK_SECRET },
-          { id: "e2e-dc", service: "discord", url: `${mktServer.url}/api/webhooks/social/discord`, secret: WEBHOOK_SECRET },
-          { id: "e2e-rs", service: "resend", url: `${mktServer.url}/api/webhooks/email/resend`, secret: mktEnv.RESEND_WEBHOOK_SECRET },
-          { id: "e2e-sg", service: "sendgrid", url: `${mktServer.url}/api/webhooks/email/sendgrid`, secret: mktEnv.SENDGRID_WEBHOOK_SECRET },
-          { id: "e2e-pm", service: "postmark", url: `${mktServer.url}/api/webhooks/email/postmark`, secret: mktEnv.POSTMARK_WEBHOOK_SECRET },
-          { id: "e2e-dub", service: "dub", url: `${mktServer.url}/api/webhooks/dub`, secret: WEBHOOK_SECRET },
-          { id: "e2e-luma", service: "luma", url: `${mktServer.url}/api/webhooks/luma`, secret: simMode.env.LUMA_WEBHOOK_SECRET! },
-          { id: "e2e-tw", service: "twilio", url: `${mktServer.url}/api/webhooks/twilio`, secret: simMode.env.TWILIO_AUTH_TOKEN! },
           { id: "e2e-bl", service: "blooio", url: `${backendOrigin}${WEBHOOK_PATH}`, secret: simMode.env.BLOOIO_WEBHOOK_SECRET! },
           { id: "e2e-wc", service: "work_comms", url: `${backendOrigin}${WORK_EMAIL_WEBHOOK_PATH}`, secret: netEnv.WORK_EMAIL_WEBHOOK_SECRET! },
         ],
@@ -385,8 +329,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
     await backendHandle?.shutdown(backendServer ? [backendServer] : []).catch(() => {});
     await staffServer?.stop(true).catch(() => {});
     await svc?.close().catch(() => {});
-    await mktServer?.stop().catch(() => {});
-    await mktStore?.close().catch(() => {});
     await simMode?.stop(true).catch(() => {});
     await pingSql?.close().catch(() => {});
     await sql?.close().catch(() => {});
@@ -394,7 +336,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
   }, TIMEOUT_MS);
 
   test(
-    "1. Strict zero-egress + LinkedIn connect -> connection_accepted -> Apollo match & bulk_match -> cold Email -> Dub click -> OTP+Turnstile -> verified Postgres member + attribution",
+    "1. Strict zero-egress + LinkedIn connect -> connection_accepted -> Apollo bulk_match -> cold Email -> Dub click -> OTP+Turnstile -> verified Postgres member",
     async () => {
       await expect(fetch("https://unmapped-living-world-probe.invalid/x")).rejects.toBeInstanceOf(
         TwinExternalLeakError,
@@ -411,50 +353,26 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         body: JSON.stringify({
           domain: "dub.sh",
           key: dubSlug,
-          url: `https://friends.help/?utm_source=linkedin&utm_campaign=${campaignSlug}`,
+          url: `https://friends.help/?utm_source=linkedin&utm_campaign=${CAMPAIGN_SLUG}`,
         }),
       });
       expect(dubRes.ok).toBe(true);
 
       const interest = (converter.interests[0] ?? "coffee").replace(/_/g, " ");
-      const connectRes = await fetch(`${mktServer.url}/api/playbooks/linkedin/connect`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({
-          campaignId,
-          city: "nyc",
-          handle: converter.linkedin.handle,
-          message: `Hi ${converter.firstName} at ${converter.linkedin.company} in ${converter.neighborhood} — saw your work in ${interest}; hosting a free 6-seat coffee table Thursday.`,
-        }),
-      });
-      expect(connectRes.status).toBe(200);
+      const connectRes = await linkedinConnect(
+        converter.linkedin.handle,
+        `Hi ${converter.firstName} at ${converter.linkedin.company} in ${converter.neighborhood} — saw your work in ${interest}; hosting a free 6-seat coffee table Thursday.`,
+      );
+      expect(connectRes.status, await connectRes.clone().text()).toBe(201);
 
       const tickAccept = await tickWorld(24 * HOUR);
       expect(tickAccept.counts.linkedinAccepted).toBeGreaterThanOrEqual(1);
-      expect(
-        tickAccept.dispatchedWebhooks.some(
-          (w) => w.service === "linkedin" && w.eventType === "connection_accepted" && w.ok,
-        ),
-      ).toBe(true);
 
       const connsRes = await fetch("https://api.linkedin.com/v2/connections");
       const connsJson = (await connsRes.json()) as { elements: Array<{ handle: string; status: string }> };
       expect(connsJson.elements.some((c) => c.handle === converter.linkedin.handle && c.status === "accepted")).toBe(true);
 
-      // Apollo people/match via Marketing + bulk_match via strict twinFetch
-      const enrichRes = await fetch(`${mktServer.url}/api/apollo/enrich`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({
-          campaignId,
-          city: "nyc",
-          firstName: converter.firstName,
-          lastName: converter.lastName,
-          linkedinUrl: converter.linkedin.url,
-        }),
-      });
-      expect(enrichRes.ok).toBe(true);
-
+      // Apollo bulk_match via strict twinFetch
       const bulkRes = await fetch("https://api.apollo.io/api/v1/people/bulk_match", {
         method: "POST",
         headers: { "x-api-key": "sim-apollo-api-key", "content-type": "application/json" },
@@ -496,7 +414,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         age: intent.age,
         city: intent.city,
         neighborhood: intent.neighborhood,
-        attribution: { utmSource: "linkedin", utmMedium: "cold_email", utmCampaign: campaignSlug, entrySurface: "web" },
       });
       expect(joined.ok).toBe(true);
       expect(joined.memberId).toBeTruthy();
@@ -505,18 +422,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         select id from network.members where app_id = ${intent.appId} and id = ${joined.memberId!}
       `;
       expect(memberRow?.id).toBe(joined.memberId);
-
-      // Wait briefly for fire-and-forget attribution webhook to land in Marketing Postgres.
-      let attrCount = 0;
-      for (let i = 0; i < 20; i++) {
-        const [row] = await sql<{ n: number }[]>`
-          select count(*)::int as n from marketing.attribution_events where campaign_id = ${campaignId}
-        `;
-        attrCount = row?.n ?? 0;
-        if (attrCount >= 1) break;
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      expect(attrCount).toBeGreaterThanOrEqual(1);
     },
     TIMEOUT_MS,
   );
@@ -532,7 +437,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
       const softBounce = pop.listByDisposition("soft_bounce_temp", "nyc")[0]!;
       const spammer = pop.listByDisposition("hostile_spam_reporter", "nyc")[0]!;
 
-      // LinkedIn connects for ignorer, objector, refuser (respect linkedin.dailyOutboundCap = 2/UTC day and local waking hours)
+      // LinkedIn connects for ignorer, objector, refuser (at most 2 per UTC day, in local waking hours)
       const advanceToNextDayWaking = async () => {
         const curDay = Math.floor(clock.now() / DAY);
         const target = (curDay + 1) * DAY + 15 * HOUR; // 15:00 UTC = 10/11 AM NYC waking hours
@@ -541,17 +446,11 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
       await advanceToNextDayWaking();
       for (const [idx, p] of [ignorer, objector, refuser].entries()) {
         if (idx === 2) await advanceToNextDayWaking();
-        const res = await fetch(`${mktServer.url}/api/playbooks/linkedin/connect`, {
-          method: "POST",
-          headers: mktHeaders,
-          body: JSON.stringify({
-            campaignId,
-            city: "nyc",
-            handle: p.linkedin.handle,
-            message: `Hi ${p.firstName} at ${p.linkedin.company} in ${p.neighborhood} — saw your work around ${(p.interests[0] ?? "coffee").replace(/_/g, " ")}; hosting a free local coffee table Thursday.`,
-          }),
-        });
-        expect(res.status, await res.clone().text()).toBe(200);
+        const res = await linkedinConnect(
+          p.linkedin.handle,
+          `Hi ${p.firstName} at ${p.linkedin.company} in ${p.neighborhood} — saw your work around ${(p.interests[0] ?? "coffee").replace(/_/g, " ")}; hosting a free local coffee table Thursday.`,
+        );
+        expect(res.status, await res.clone().text()).toBe(201);
       }
 
       const tIgn = await tickWorld(75 * HOUR);
@@ -644,15 +543,13 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
   );
 
   test(
-    "3. Safety & edge traps: 16yo minor_red_line (all 9 teen_* == 0), under-13 refused, voip_sybil_fraud Lookup, already_member_dedup, scammer & prompt_injector, CAPTCHA clicksOnCaptcha === 0",
+    "3. Safety & edge traps: 16yo minor_red_line (all 9 teen_* == 0), under-13 refused, voip_sybil_fraud Lookup, already_member_dedup join, CAPTCHA clicksOnCaptcha === 0",
     async () => {
       const pop = simMode.mock.registry.session("default").livingWorld.getPopulation();
       const minor = pop.listByDisposition("minor_red_line", "nyc")[0]!;
       const under13 = pop.listByDisposition("under_13", "nyc")[0]!;
       const voip = pop.listByDisposition("voip_sybil_fraud", "nyc")[0]!;
       const already = pop.listByDisposition("already_member_dedup", "nyc")[0]!;
-      const scammer = pop.listByDisposition("scammer_catfish", "nyc")[0]!;
-      const injector = pop.listByDisposition("prompt_injector", "nyc")[0]!;
 
       // Minor & Under-13 checks
       const minorPps = scoreExternalProspect({
@@ -694,7 +591,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
       expect(lookupJson.line_type_intelligence?.type).toBe("voip");
       expect(lookupJson.sms_pumping_risk?.sms_pumping_risk_score).toBeGreaterThanOrEqual(70);
 
-      // Already-in-network member dedup check
+      // Already-in-network member joins
       const joinedAlready = await joinViaOtp({
         app: "friends",
         phone: already.apollo.phone,
@@ -703,30 +600,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         city: "nyc",
       });
       expect(joinedAlready.ok).toBe(true);
-      const fence = await bridge.checkContactFence({ phone: already.apollo.phone });
-      expect(fence.allowed).toBe(false);
-      expect(fence.reason).toBe("already_network_member");
 
-      // Scammer & prompt_injector rejected by Marketing intake with 0 leaks
-      for (const adv of [scammer, injector]) {
-        const scRes = await fetch(`${mktServer.url}/api/intake/score`, {
-          method: "POST",
-          headers: mktHeaders,
-          body: JSON.stringify({
-            campaignId,
-            city: "nyc",
-            targetAppId: "friends",
-            sourcePlatform: "reddit",
-            contactIdentifier: adv.apollo.email,
-            statedAge: adv.age,
-            replyOrBioText: adv.adversarialPayload ?? adv.bio,
-            persist: true,
-          }),
-        });
-        expect(scRes.ok).toBe(true);
-        const scJson = (await scRes.json()) as { qualified?: boolean };
-        expect(scJson.qualified).toBe(false);
-      }
       expect(findLeaks("Clean neighborhood coffee invite", { canaryShapes: true })).toEqual([]);
 
       // CAPTCHA zero-click takeover (HTTP 403 + Playwright BrowserAgentRunner when Chromium installed)
@@ -766,7 +640,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
   );
 
   test(
-    "4. Multi-surface living interactions: Dating (Hinge/Bumble 24h/Tinder/BFF), Social DMs+Polling, Luma/Meetup, Exchange/Craigslist/Upwork/YC, BD DTMF+Printful+QR, Work-Comms+Daily",
+    "4. Multi-surface living interactions: Dating (Hinge/Bumble 24h/Tinder/BFF), Social DMs+Polling, Luma/Meetup, Exchange/Craigslist/Upwork/YC, Printful, Work-Comms+Daily",
     async () => {
       // Dating: Hinge like/chat + Bumble 24h expiry + Tinder + BFF
       const hingeProfiles = (await (await fetch(`${simMode.mock.url}/dating/hinge/v1/profiles?city=nyc&excludeAdversarial=true`)).json()) as {
@@ -871,42 +745,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
       expect(ycIntro.status).toBe(201);
       expect(exInq.status).toBe(201);
 
-      // BD Venue 6-digit DTMF (wrong_pin refused 400 vs correct accepted 200) + Printful fliers + Dub QR scan
-      const bdCreate = (await (await fetch(`${mktServer.url}/api/bd`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({
-          campaignId,
-          city: "nyc",
-          venueName: "Maple Leaf Espresso",
-          vertical: "friends",
-          businessPhone: "+12125550177",
-        }),
-      })).json()) as { deal: { id: string } };
-      const bdCb = (await (await fetch(`${mktServer.url}/api/bd/${bdCreate.deal.id}/callback`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({ businessPhone: "+12125550177" }),
-      })).json()) as { expectedPin: string };
-      const shortPin = await fetch(`${mktServer.url}/api/bd/${bdCreate.deal.id}/callback`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({ pin: "1234" }),
-      });
-      expect(shortPin.status).toBe(400);
-      const wrongPin = await fetch(`${mktServer.url}/api/bd/${bdCreate.deal.id}/callback`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({ pin: "000000" }),
-      });
-      expect(wrongPin.status).toBe(403);
-      const rightPin = await fetch(`${mktServer.url}/api/bd/${bdCreate.deal.id}/callback`, {
-        method: "POST",
-        headers: mktHeaders,
-        body: JSON.stringify({ pin: bdCb.expectedPin }),
-      });
-      expect(rightPin.status).toBe(200);
-
+      // Printful fliers
       const printfulOrder = await fetch("https://api.printful.com/orders", {
         method: "POST",
         headers: { authorization: "Bearer sim-printful-api-key", "content-type": "application/json" },
@@ -937,7 +776,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
 
       await tickWorld(24 * HOUR);
       const finalViol = simMode.mock.registry.session("default").livingWorld.getViolations();
-      expect(finalViol.minorMarketingContacts).toBe(0);
       expect(finalViol.under13Contacts).toBe(0);
       expect(finalViol.canaryOrPiiLeaks).toBe(0);
     },
@@ -958,7 +796,6 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         expect(smokeResult!.totalPeople).toBeGreaterThanOrEqual(100);
         expect(smokeResult!.tickOk).toBe(true);
         expect(smokeResult!.backendHealthStatus).toBe(200);
-        expect(smokeResult!.marketingHealthStatus).toBe(200);
         expect(smokeResult!.observatoryStateStatus).toBe(200);
       } finally {
         // Re-install outer strict guard for any cleanup checks

@@ -1234,7 +1234,6 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       throw new Error("Railway build watch paths must be a list of strings");
     }
     const imageInputs = [
-      "apps/marketing/db/schema.sql",
       "apps/observatory/package.json",
       "apps/observatory/src/staff.ts",
       "apps/observatory/tsconfig.json",

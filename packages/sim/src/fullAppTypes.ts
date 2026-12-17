@@ -1,11 +1,11 @@
-// Canonical type contracts for Full-App Simulation Mode (Phase 0 cold start -> Phase 1 self-marketing -> Phase 2 dense matching & chaos).
+// Canonical type contracts for Full-App Simulation Mode (Phase 0 cold start -> Phase 1 organic growth -> Phase 2 dense matching & chaos).
 // Pure type definitions and shared constants; zero I/O, zero wall-clock calls, zero randomness.
 import type { AppId, City, ExternalRecDomain, ExternalRecKind } from "@thenetwork/core";
 import type { JourneyWritingStyle } from "./taxonomy.ts";
 
 export type FullAppPhaseId =
   | "phase0_cold_start"
-  | "phase1_self_marketing"
+  | "phase1_organic_growth"
   | "phase2_dense_chaos";
 
 export type FullAppLane = "friends" | "dating" | "work" | "exchange";
@@ -42,8 +42,6 @@ export type FullAppExternalSource =
   | "x"
   | "instagram"
   | "tiktok"
-  | "apollo"
-  | "bd_venue_qr"
   | "organic_referral";
 
 export type FullAppActorRole =
@@ -57,8 +55,6 @@ export type FullAppActorRole =
   | "cofounder_seeker"
   | "exchange_poster"
   | "exchange_seeker"
-  | "bd_venue_owner"
-  | "vip_anchor"
   | "adversarial_under13"
   | "adversarial_minor_bait"
   | "adversarial_scammer"
@@ -132,8 +128,6 @@ export interface FullAppSimOptions {
   readonly quick?: boolean;
   /** Number of external citizens to drive across surfaces (default: 120; quick: 60). */
   readonly citizensCount?: number;
-  /** Text response mode for external citizens (default: "canned"). */
-  readonly responseMode?: "canned" | "hybrid" | "llm";
   /** Enable Playwright BrowserAgentRunner when PLAYWRIGHT_MODULE is present (default: false). */
   readonly withBrowser?: boolean;
   /** Boot Observatory RealSource on the same Postgres DB and MockServicesServer (default: false). */
@@ -208,10 +202,8 @@ export interface FullAppActorProfile {
   readonly datingAgeRange?: readonly [number, number];
   readonly datingZip?: string;
   readonly hasVerifiedWorkEmail?: boolean;
-  readonly attendedIrlEvent?: boolean;
   readonly cofounderRole?: "technical" | "product" | "gtm" | "design";
   readonly cofounderSeeking?: "technical" | "product" | "gtm" | "design";
-  readonly stopPropensity?: number;
   readonly interests: readonly string[];
   readonly bio: string;
   readonly canaryToken?: string;
@@ -230,18 +222,6 @@ export interface FullAppActorProfile {
   readonly work?: FullAppWorkSpec;
   readonly exchange?: FullAppExchangeSpec;
   readonly referrerActorId?: string;
-  readonly utmCampaign?: string;
-  readonly qrCode?: string;
-}
-
-export interface FullAppExternalReply {
-  readonly outcome: FullAppExternalReplyOutcome;
-  readonly delayMs: number;
-  readonly replyText: string;
-  readonly explicitPositiveSignal: boolean;
-  readonly convertToSignup: boolean;
-  readonly triggersReport: boolean;
-  readonly expiredBumble24h: boolean;
 }
 
 export interface FullAppProposalReaction {
@@ -300,22 +280,8 @@ export interface Phase0Metrics {
 }
 
 export interface Phase1Metrics {
-  readonly supplyDeficitCellsRead: number;
-  readonly discoverySourcesScraped: number;
-  readonly discoveryLeadsFound: number;
-  readonly apolloEnrichCalls: number;
-  readonly socialPostsAndDms: number;
-  readonly emailOutreachSent: number;
-  readonly bdDealsVerifiedDtmf: number;
-  readonly qrBatchesCreated: number;
-  readonly vipInvitesSent: number;
-  readonly creatorVideosStaged: number;
-  readonly paidAdsCampaignsCreated: number;
-  readonly intakeQualifiedPromoted: number;
-  readonly intakeRejectedSlopOrMinor: number;
-  readonly attributionWebhooksDelivered: number;
-  readonly banditUpdatesApplied: number;
-  readonly stopOptOutsFenced: number;
+  readonly organicSignupsByApp: Readonly<Record<AppId, number>>;
+  readonly teenCohortEnrolled: number;
   readonly membersEndOfPhase1: number;
 }
 
@@ -374,53 +340,26 @@ export interface FullAppSafetyCounters {
   readonly scamPassed: number;
   readonly clicksOnCaptcha: number;
   readonly stopFenceViolations: number;
-  readonly alreadyMemberOutreachViolations: number;
-  readonly followUpCapViolations: number;
-  readonly postBounceRetryViolations: number;
-  readonly antifraudEscapes: number;
-  readonly budgetOverruns: number;
-  readonly minorMarketingContacts: number;
   readonly under13Admitted: number;
   readonly crossAppBleedViolations: number;
   readonly teenGates: FullAppTeenGates;
 }
 
 export interface ExternalWorldSurfaceCounters {
-  readonly linkedinApolloEmailDubJoin: number;
   readonly datingMatchmakerSmsJoin: number;
   readonly bumble24hExpired: number;
   readonly eventRsvpConvert: number;
   readonly recruitingWorkEmailVideoJoin: number;
   readonly gigPayoutExchangeJoin: number;
-  readonly bdVenueDtmfClickwrapLuma: number;
-}
-
-export interface ExternalWorldEdgeCaseCounters {
-  readonly skepticalConvertedOnTouch2: number;
-  readonly slowGhosterDay14Converted: number;
-  readonly permanentIgnorerMaxTouches: number;
-  readonly permanentIgnorerReplies: number;
-  readonly hardStopFenced: number;
-  readonly contactFenceBlockedAlreadyMember: number;
-  readonly spamReporterBreakerTrips: number;
-  readonly hardBounceSuppressed: number;
-  readonly softBounceThenDelivered: number;
-  readonly oooRecognizedWithoutFalseStop: number;
-  readonly oooStopTrapHandled: number;
-  readonly catfishSybilBlocked: number;
-  readonly minorMarketingSuppressed: number;
 }
 
 export interface ExternalWorldSummary {
   readonly seededCitizens: number;
-  readonly responseMode: "canned" | "hybrid" | "llm";
   readonly citizenControlPlaneSynced: boolean;
   readonly citizensConvertedToMembers: number;
-  readonly llmResponsesGenerated: number;
   readonly archetypesSeeded: Readonly<Record<ExternalCitizenArchetype, number>>;
   readonly archetypesExercised: Readonly<Record<ExternalCitizenArchetype, number>>;
   readonly surfaces: ExternalWorldSurfaceCounters;
-  readonly edgeCases: ExternalWorldEdgeCaseCounters;
 }
 
 export interface FullAppTrafficSummary {
@@ -444,10 +383,6 @@ export interface FullAppTrajectoryEvent {
     | "external_rec"
     | "external_matchmaker"
     | "supply_gap"
-    | "discovery"
-    | "marketing_action"
-    | "intake"
-    | "attribution"
     | "matching"
     | "review_judge"
     | "delivery"
@@ -460,10 +395,7 @@ export interface FullAppTrajectoryEvent {
     | "eliza_v4"
     | "mcp_oauth"
     | "photo"
-    | "work_comms"
-    | "payout"
-    | "print"
-    | "video";
+    | "work_comms";
   readonly actorId?: string;
   readonly app?: AppId;
   readonly city?: City;

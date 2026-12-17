@@ -158,7 +158,7 @@ function usageText(): string {
     "  manifest                  Emit full machine-readable case & credential manifest",
     "",
     "Options:",
-    "  --suite <core|mcp|site|obs|deploy|ext|mkt>",
+    "  --suite <core|mcp|site|obs|deploy|ext>",
     "  --phase <0..5>",
     "  --only <LT-ID[,LT-ID]>",
     "  --retry-failed",
@@ -345,7 +345,7 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           `[live-test preflight] total=${report.counts.total} ready=${report.counts.ready} blocked=${report.counts.blocked} manual_pending=${report.counts.manual_pending} estReadyMax=$${report.budget.estimatedReadyMaxUsd.toFixed(2)} (budget=$${report.budget.limitUsd.toFixed(2)}, maxReq=${report.budget.maxRequests})`,
         );
         out(
-          `  postgres(${report.infrastructure.postgresPort === undefined ? "invalid port" : `:${report.infrastructure.postgresPort}`})=${String(report.infrastructure.postgresReachable)} baseUrl=${report.infrastructure.baseUrl ?? "unset"} marketingUrl=${report.infrastructure.marketingUrl ?? "unset"}`,
+          `  postgres(${report.infrastructure.postgresPort === undefined ? "invalid port" : `:${report.infrastructure.postgresPort}`})=${String(report.infrastructure.postgresReachable)} baseUrl=${report.infrastructure.baseUrl ?? "unset"}`,
         );
         if (report.safety.safetyError) {
           out(`  SAFETY LOCK: ${report.safety.safetyError}`);
@@ -530,9 +530,6 @@ export async function runCli(opts: CliRunOptions): Promise<number> {
           for (const url of [env.LIVE_TEST_BASE_URL, env.LIVE_TEST_SITE_URL, env.LIVE_TEST_BACKEND_URL]) {
             if (url?.trim()) assertNotProductionMutation(url.trim(), def.mutating);
           }
-        }
-        if (def.requiresMarketingUrl && env.LIVE_TEST_MARKETING_URL) {
-          assertNotProductionMutation(env.LIVE_TEST_MARKETING_URL, def.mutating);
         }
 
         const memoizable = isMemoizableProbeKey(def.probeKey);
