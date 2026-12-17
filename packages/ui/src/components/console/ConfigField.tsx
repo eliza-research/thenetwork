@@ -37,11 +37,19 @@ export type ConfigFieldProps = Omit<ComponentProps<"div">, "children"> & {
  * The proactive matching switch of an app: on or off, and for an admin a switch that asks for a second press.
  * @model spec/consoleWorkspace.md
  */
-export function ConfigField({ control, phase, matchingOn, canPress, canConfirm, onPress, onConfirm, review, error, className, ...props }: ConfigFieldProps) {
+export function configFieldLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function configFieldRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (configFieldLabelOf(label) ? "region" : undefined);
+}
+
+export function ConfigField({ control, phase, matchingOn, canPress, canConfirm, onPress, onConfirm, review, error, className, "aria-label": ariaLabel, role, ...props }: ConfigFieldProps) {
   const next = matchingOn ? "off" : "on";
   const confirming = phase === "ConfigConfirming";
   return (
-    <div className={cn("flex flex-col gap-2 text-sm", className)} {...props}>
+    <div aria-label={configFieldLabelOf(ariaLabel)} role={configFieldRoleOf(ariaLabel, role)} className={cn("flex flex-col gap-2 text-sm", className)} {...props}>
       <div className="flex flex-wrap items-center gap-3">
         <StatusMark tone={matchingOn ? "ok" : "warn"} label={matchingOn ? "Proactive matching on" : "Proactive matching off"} />
         {control === "SwitchControl" ? (
