@@ -256,7 +256,7 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x =
 const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
 const WORK_SIDES = new Set(["seeking", "offering", "both"]);
 const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "business", "generalist"]);
-const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
+const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring", "after_hours"]);
 const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
 
 // The model may respell an enum value's case, padding, or separator ("Jobs", " Seeking ",
@@ -287,7 +287,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   const commitment = enumSpelling(w.commitment);
   if (commitment !== undefined && commitment !== null) {
     if (typeof commitment !== "string" || !WORK_COMMITMENTS.has(commitment)) throw new Error("bad_work_commitment");
-    out.commitment = (commitment === "nights_weekends" ? "nights_and_weekends" : commitment) as UnderstoodWork["commitment"];
+    out.commitment = (commitment === "nights_weekends" || commitment === "after_hours" ? "nights_and_weekends" : commitment) as UnderstoodWork["commitment"];
   }
   const stage = enumSpelling(w.stage);
   if (stage !== undefined && stage !== null) {
