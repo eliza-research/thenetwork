@@ -55,14 +55,23 @@ export type AuthMessageViewProps = Omit<AuthShellProps, "title" | "chrome" | "ch
  * @model spec/authorizationPages.md
  * @model spec/connectedAssistants.md
  */
+export function authMessageTextOf(text: string | undefined, fallback: string): string {
+  return text?.trim() || fallback;
+}
+
+export function authRetryHrefOf(retryHref: string | undefined): string | undefined {
+  const href = retryHref?.trim();
+  return href?.startsWith("/") && !href.startsWith("//") && !href.startsWith("/\\") ? href : undefined;
+}
+
 export function AuthMessageView({ view, text, retryHref, ...props }: AuthMessageViewProps) {
   const consents = view === "SignInFirstView" || view === "RetryLaterView";
   const retryLink = consents ? consentsOffersFor(view).retryLink : offersFor(view).retryLink;
   const chrome = consents ? consentsChromeFor(view) : chromeFor(view);
-  const href = retryHref?.startsWith("/") && !retryHref.startsWith("//") ? retryHref : undefined;
+  const href = authRetryHrefOf(retryHref);
   return (
     <AuthShell title={copy[view].title} chrome={chrome} {...props}>
-      <p>{text ?? copy[view].line}</p>
+      <p>{authMessageTextOf(text, copy[view].line)}</p>
       {retryLink && href ? (
         <Link href={href} className="self-start">
           Try again
