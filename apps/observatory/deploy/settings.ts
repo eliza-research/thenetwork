@@ -22,8 +22,8 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("OBSERVATORY_RUNTIME_CONFIG must be an object");
   const settings: Record<string, string> = {};
   for (const [key, value] of Object.entries(config)) {
-    if (typeof value !== "string") throw new Error("Console settings must be strings");
     if (key.startsWith("RAILWAY_")) continue;
+    if (typeof value !== "string") throw new Error("Console settings must be strings");
     settings[key] = value;
   }
   if (!["staging", "production"].includes(env.PLATFORM_ENV) || settings.PLATFORM_ENV !== env.PLATFORM_ENV) {
