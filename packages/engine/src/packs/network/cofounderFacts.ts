@@ -68,17 +68,21 @@ export function cofounderFactsOf(w: World, id: MemberId, app: AppId): CofounderF
     .flatMap(f => f.tags);
   const entityTags = w.input.entityTags?.[id] ?? [];
   const value = (prefix: string) => tags.find(t => t.startsWith(prefix))?.slice(prefix.length) ?? "";
+  // Own keys only: a tag value like "__proto__" or "constructor" must read
+  // as unstated, not as the table's inherited Object.prototype members.
+  const pick = <T,>(table: Readonly<Record<string, T>>, key: string): T | undefined =>
+    Object.hasOwn(table, key) ? table[key] : undefined;
   const importance = (field: string): CofounderImportance =>
     tags.includes(`cofounder:must:${field}`) ? "MustHave" : tags.includes(`cofounder:prefer:${field}`) ? "Preference" : "DoNotMind";
   const remoteFromFacet = tags.includes("cofounder:remote:ok") || tags.includes("cofounder:remote:yes") || tags.includes("cofounder:remote_ok") || tags.includes("work_mode:remote") || tags.includes("work_mode:remote_only");
   const remoteFromEntity = entityTags.some(t => (t.tagId === "work_mode:remote" || t.tagId === "work_mode:remote_only") && (t.polarity === "has" || t.polarity === "wants" || t.polarity === "offers"));
   return {
     ...unstatedCofounderFacts,
-    role: ROLE[value("cofounder:role:")] ?? "RoleUnstated", roleImportance: importance("role"),
-    commitment: COMMITMENT[value("cofounder:commitment:")] ?? "CommitmentUnstated", commitmentImportance: importance("commitment"),
-    idea: IDEA[value("cofounder:idea:")] ?? "IdeaUnstated", ideaImportance: importance("idea"),
-    stage: STAGE[value("cofounder:stage:")] ?? "StageUnstated", stageImportance: importance("stage"),
-    risk: RISK[value("cofounder:risk:")] ?? "RiskUnstated", riskImportance: importance("risk"),
+    role: pick(ROLE, value("cofounder:role:")) ?? "RoleUnstated", roleImportance: importance("role"),
+    commitment: pick(COMMITMENT, value("cofounder:commitment:")) ?? "CommitmentUnstated", commitmentImportance: importance("commitment"),
+    idea: pick(IDEA, value("cofounder:idea:")) ?? "IdeaUnstated", ideaImportance: importance("idea"),
+    stage: pick(STAGE, value("cofounder:stage:")) ?? "StageUnstated", stageImportance: importance("stage"),
+    risk: pick(RISK, value("cofounder:risk:")) ?? "RiskUnstated", riskImportance: importance("risk"),
     remoteOk: remoteFromFacet || remoteFromEntity,
   };
 }
