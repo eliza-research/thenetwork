@@ -450,3 +450,14 @@ test("titleDeclined judges the captured title occurrence, not an earlier decline
   expect(posting("skimlinks specialist not required").category).toBeUndefined();
   expect(posting("skimlinks specialist not required").skills).toBeUndefined();
 });
+
+test("long-posting performance regression: wanted and declined mentions in ~30k of filler parse fast (Fritzyy)", () => {
+  const filler = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor ".repeat(200);
+  const started = performance.now();
+  expect(gig(filler + "need skimlinks campaigns and sovrn campaigns " + filler)).toMatchObject({ category: "writing_ops", skills: ["skimlinks", "sovrn"] });
+  expect(gig(filler + "skimlinks campaigns and sovrn campaigns are not required " + filler).category).toBeUndefined();
+  expect(gig(filler + "skimlinks campaigns and sovrn campaigns are not required " + filler).skills).toBeUndefined();
+  expect(gig(filler).category).toBeUndefined();
+  expect(gig(filler).skills).toBeUndefined();
+  expect(performance.now() - started).toBeLessThan(1000);
+});
