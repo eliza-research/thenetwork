@@ -575,6 +575,24 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);
       if (m && Number(m[2]) >= Number(m[1]) && Number(m[2]) >= 18) range = cand([Math.max(18, Number(m[1])), Number(m[2])] as [number, number], s, m, 0.9);
     }
+    // The spelled exact ages neither exact reader can hear: the digit
+    // reader (#23034) takes "exactly 35" / "only 28" and the spelled
+    // reader (#23215) takes "must be forty" / "thirty-five only", but
+    // "exactly thirty-five" and "only twenty-eight" state the same
+    // single age and read as no range. Same guards as both readers.
+    if (!range) for (const m of all(new RegExp(`(?<![a-z])(?:exactly|only)\\s+(${NUM_WORD_RX})(?![a-z]|-(?:something|somethings)\\b)`), s.text)) {
+      const v = wordNum(m[1]!);
+      if (!(v >= 18 && v <= 99)) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after)) continue;
+      if (/^\s*[-\u2013]/.test(after) || new RegExp(`^\\s*(?:to|thru|through|til|till|~)\\s*(?:\\d{2}|${NUM_WORD_RX})(?![a-z])`).test(after)) continue;
+      const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+      if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !shortOk) continue;
+      if (negated(s.text, m.index, 2)) continue;
+      range = cand([v, v] as [number, number], s, m, 0.9);
+    }
   }
   if (rel && !range && selfAge !== undefined && selfAge >= 18) range = { ...rel, value: [Math.max(18, selfAge - rel.value), selfAge + rel.value], conf: 0.8 };
   return { range, rel: range ? undefined : rel };

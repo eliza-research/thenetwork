@@ -48,3 +48,28 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled exactly/only exact age range", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads an exactly/only spelled exact age as the single-age range it states, like its digit twin", () => {
+    expect(extractSlopProfile([base + "exactly thirty-five" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([base + "who are exactly thirty" + tail]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile([base + "only twenty-eight" + tail]).ageRange?.value).toEqual([28, 28]);
+    expect(extractSlopProfile([{ text: "exactly forty", asked: "ageRange" }]).ageRange?.value).toEqual([40, 40]);
+    expect(extractSlopProfile([{ text: "only thirty", asked: "ageRange" }]).ageRange?.value).toEqual([30, 30]);
+  });
+
+  it("keeps self statements, units, negations, and wider readings unchanged", () => {
+    expect(extractSlopProfile(["i am only thirty"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["i'm exactly thirty"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "exactly thirty miles away" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not exactly thirty" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "exactly seventeen" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "exactly thirty to forty" + tail]).ageRange?.value).not.toEqual([30, 30]);
+    expect(extractSlopProfile([base + "25-35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "around 30" + tail]).ageRange?.value).toEqual([27, 33]);
+  });
+});
