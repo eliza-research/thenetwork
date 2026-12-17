@@ -20,5 +20,11 @@ describe("db-migration-dblink-error-message", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select dblink_error_message('c')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select dblink_error_message('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select dblink_error_message(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select dblink\\x5ferror_message(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select dblink_error_message(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'dblink_error_message'); END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select dblink_error_message(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
