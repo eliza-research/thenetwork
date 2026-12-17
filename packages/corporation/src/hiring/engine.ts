@@ -343,6 +343,15 @@ export class HiringComplianceEngine {
         state: this.getState(),
       };
     }
+    const existing = this.roles.get(role.roleId);
+    if (existing && existing.employerId !== role.employerId) {
+      return {
+        ok: false,
+        code: "ROLE_OWNED_BY_OTHER_EMPLOYER",
+        reason: `Role '${role.roleId}' already belongs to a different employer and cannot be overwritten by '${role.employerId}'.`,
+        state: this.getState(),
+      };
+    }
     const paymentBlindDto = sanitizeRoleForCandidateRanking(role);
     this.roles.set(role.roleId, { ...role });
     return { ok: true, state: this.getState(), role: { ...role }, paymentBlindDto };
