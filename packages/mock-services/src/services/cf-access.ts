@@ -265,7 +265,17 @@ export async function rotateCfAccessKey(
   opts: { keepPrevious?: boolean; team?: string } = {},
 ): Promise<{ kid: string; kids: string[]; keyCount: number }> {
   const st = await ensureCfAccessKeys(state, nowMs, opts.team);
-  const domain = opts.team ? normalizeCfDomain(opts.team) : st.domain;
+  const domain = opts.team?.trim() ? normalizeCfDomain(opts.team) : st.domain;
+  if (opts.team?.trim()) {
+    // ensureCfAccessKeys only applies a team before the first key exists, so a
+    // rotate for a new team must move the twin's identity itself (the config
+    // handler already re-applies team/domain/issuer the same way). Without
+    // this the new cert is minted for the new domain while summarize/mint
+    // keep reporting and issuing for the old team.
+    st.domain = domain;
+    st.team = domain.replace(/\.cloudflareaccess\.com$/i, "");
+    st.issuer = `https://${domain}`;
+  }
   st.keySeq += 1;
   const kid = `twin-cf-access-kid-${st.keySeq}`;
   const entry = await generateRsa2048Entry(kid, domain, st.keySeq, nowMs);
