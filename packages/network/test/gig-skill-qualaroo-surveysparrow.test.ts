@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("qualaroo surveys are " + "really ".repeat(200) + "not needed").skills).toEqual(["qualaroo"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("qualaroo surveys are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["qualaroo"] });
+  expect(gig("surveysparrow surveys are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["surveysparrow"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("qualaroo surveys are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["qualaroo"] });
+  expect(gig("need qualaroo surveys and surveysparrow surveys, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["qualaroo", "surveysparrow"] });
+  expect(gig("qualaroo surveys are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["qualaroo"] });
+  expect(gig("qualaroo surveys are just not needed").category).toBeUndefined();
+  expect(gig("qualaroo surveys are just not needed").skills).toBeUndefined();
+  expect(gig("surveysparrow surveys are simply not needed").category).toBeUndefined();
+  expect(gig("surveysparrow surveys are simply not needed").skills).toBeUndefined();
+  expect(gig("qualaroo surveys are quite simply not required").category).toBeUndefined();
+  expect(gig("qualaroo surveys are quite simply not required").skills).toBeUndefined();
+  expect(gig("qualaroo surveys have just been declined").category).toBeUndefined();
+  expect(gig("qualaroo surveys have just been declined").skills).toBeUndefined();
+  expect(gig("surveysparrow surveys are not really needed").category).toBeUndefined();
+  expect(gig("surveysparrow surveys are not really needed").skills).toBeUndefined();
+  expect(gig("qualaroo surveys are not at all needed").category).toBeUndefined();
+  expect(gig("qualaroo surveys are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want qualaroo surveys").category).toBeUndefined();
+  expect(gig("we do not really want qualaroo surveys").skills).toBeUndefined();
+  expect(gig("qualaroo surveys and surveysparrow surveys are just not required").category).toBeUndefined();
+  expect(gig("qualaroo surveys and surveysparrow surveys are just not required").skills).toBeUndefined();
+  expect(gig("qualaroo surveys are not currently required").category).toBeUndefined();
+  expect(gig("qualaroo surveys are not currently required").skills).toBeUndefined();
+  expect(gig("need qualaroo surveys, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["qualaroo"] });
+});
