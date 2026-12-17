@@ -40,5 +40,11 @@ describe("db-migration-pg-stat-get-tuples-inserted", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_stat_get_tuples_inserted(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_inserted/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_stat_get_tuples_' || 'inserted'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_inserted/);
     expect(() => assertMigrationTextAllowed("insert into t values ('note: pg_stat_get_tuples_inserted()')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(56*2) || 'g_stat_get_tuples_inserted(16384)'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_inserted/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_stat_get_tuples_inserted(16384)'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_inserted/);
+    expect(() => assertMigrationTextAllowed("create table pg_stat_get_tuples_inserted (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into pg_stat_get_tuples_inserted (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999) || 'x'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select pg_stat_get_tuples_inserted()", "0007_sample")).toThrow(/calls pg_stat_get_tuples_inserted/);
   });
 });
