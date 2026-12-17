@@ -295,19 +295,38 @@ function decodeChrCalls(segment: string): string {
     .replace(/\|\|/g, "");
 }
 
-const DENIED_MIGRATION_FUNCTIONS = ["pg_stat_get_last_analyze_time"];
+function literalDecodedCalls(text: string): string {
+  const lit = (s: string) => s.replace(/''/g, "'");
+  const parts: string[] = [];
+  for (const m of text.matchAll(/\breverse\s*\(\s*'((?:''|[^'])*)'\s*\)/gi)) parts.push([...lit(m[1])].reverse().join(""));
+  for (const m of text.matchAll(/\btranslate\s*\(\s*'((?:''|[^'])*)'\s*,\s*'((?:''|[^'])*)'\s*,\s*'((?:''|[^'])*)'\s*\)/gi)) {
+    const from = lit(m[2]); const to = lit(m[3]);
+    parts.push([...lit(m[1])].map(ch => { const at = from.indexOf(ch); return at === -1 ? ch : (to[at] ?? ""); }).join(""));
+  }
+  for (const m of text.matchAll(/\breplace\s*\(\s*'((?:''|[^'])*)'\s*,\s*'((?:''|[^'])*)'\s*,\s*'((?:''|[^'])*)'\s*\)/gi)) {
+    const from = lit(m[2]);
+    if (from) parts.push(lit(m[1]).split(from).join(lit(m[3])));
+  }
+  if (/\bdblink\s*\(/i.test(text)) {
+    for (const m of text.matchAll(/'((?:''|[^'])*)'/g)) parts.push(lit(m[1]));
+  }
+  return parts.join("\n");
+}
+
+const DENIED_MIGRATION_FUNCTIONS = ["pg_blocking_pids", "pg_get_wal_replay_pause_state", "pg_current_wal_insert_lsn", "pg_current_wal_flush_lsn", "pg_stat_get_backend_query_start", "pg_stat_get_backend_start", "pg_safe_snapshot_blocking_pids", "pg_snapshot_blocking_pids", "pg_stat_get_db_xact_commit", "pg_stat_get_db_deadlocks", "pg_stat_get_function_calls", "pg_stat_get_analyze_count", "pg_stat_get_last_analyze_time"];
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
   const stripped = stripSqlCommentsAndStrings(text);
+  const literalCalls = literalDecodedCalls(text);
   const decoded = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment));
   const collapsed = decoded.replace(/\s+/g, "\u0001");
   for (const denied of DENIED_MIGRATION_FUNCTIONS) {
     const spaced = denied.split("").join("\\u0001?");
-    const tableRef = new RegExp(`\\b(?:create[\\s\\u0001]+table|insert[\\s\\u0001]+into|create[\\s\\u0001]+(?:unique[\\s\\u0001]+)?index[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?(?:[A-Za-z_][A-Za-z0-9_]*[\\s\\u0001]+)?on|references)[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?(?:[A-Za-z_][A-Za-z0-9_]*[\\s\\u0001]*\\.[\\s\\u0001]*)?${denied}[\\s\\u0001]*\\(`, "gi");
+    const tableRef = new RegExp(`\\b(?:create[\\s\\u0001]+table|insert[\\s\\u0001]+into|create[\\s\\u0001]+(?:unique[\\s\\u0001]+)?index[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?(?:[A-Za-z_][A-Za-z0-9_]*[\\s\\u0001]+)?on|references|drop[\\s\\u0001]+function|(?:grant|revoke)[^;]*?[\\s\\u0001]on[\\s\\u0001]+function|comment[\\s\\u0001]+on[\\s\\u0001]+function|alter[\\s\\u0001]+function)[\\s\\u0001]+(?:if[\\s\\u0001]+not[\\s\\u0001]+exists[\\s\\u0001]+)?(?:[A-Za-z_][A-Za-z0-9_]*[\\s\\u0001]*\\.[\\s\\u0001]*)?${denied}[\\s\\u0001]*\\(`, "gi");
     const decodedCalls = decoded.replace(tableRef, "table_ref (");
     const collapsedCalls = collapsed.replace(tableRef, "table_ref (");
     const spliced = decodeChrCalls(decodedCalls).replace(/;\s*([A-Za-z_][A-Za-z0-9_$]*)\s*(?::=|=)\s*(?:\1)?\s*/g, "").replace(/\s+/g, "");
-    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decodedCalls) || new RegExp(`(?<![A-Za-z0-9_])${spaced}\\u0001*\\(`, "i").test(collapsedCalls) || new RegExp(`(?<!_)${denied}\\(`, "i").test(spliced)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
+    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decodedCalls) || new RegExp(`(?<![A-Za-z0-9_])${spaced}\\u0001*\\(`, "i").test(collapsedCalls) || new RegExp(`(?<!_)${denied}\\(`, "i").test(spliced) || new RegExp(`\\b${denied}\\s*\\(`, "i").test(literalCalls)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
   }
 }
 
