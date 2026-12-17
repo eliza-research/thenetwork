@@ -155,7 +155,7 @@ export const createdFirstExact = (floor: AgeFloorRecord | undefined): boolean | 
 
 export function ageWrite(s: AgeStanding, stated: AgeReading, at: number): AgeWrite | undefined {
   const today = earliestDayKeyOf(at);
-  if (stated.kind === "birthDate" && !birthKeyUsable(stated.birthDate, today)) return undefined;
+  if (stated.kind === "birthDate" && !joinBirthDateUsable(stated.birthDate, at)) return undefined;
   const statedAge = readingAge(stated, at);
   if (!validAge(statedAge)) return undefined;
   const typed = typedReading(statedAge, today);

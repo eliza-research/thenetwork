@@ -545,7 +545,7 @@ export async function runCorpDemoSimulation(
       const is506c = d % 18 === 0;
       videoCalls.push({
         provider: d % 2 === 0 ? "simli" : "livekit",
-        appId: "marketing",
+        appId: "shared",
         counterpartyName: is506c ? `Summit Accredited Fund #${d}` : `Metro Venue Group #${d}`,
         counterpartyId: `vid_cp_${d}`,
         kind: is506c ? "OutreachInvestor506c" : "OutreachSponsor",

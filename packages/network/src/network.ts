@@ -83,6 +83,7 @@ import type { GatheringNoticeKind } from "../../core/src/generated/monthlyGather
 import { boundedHelpRoute, openHomeHelpCase } from "../../core/src/generated/boundedHelp.ts";
 import { asksChildCare, isHomeEntry, riskTerms } from "../../engine/src/filters.ts";
 import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, closeUnbookedItems, peonAcceptedHistoryAt, peonFeedbackRetainsAcceptance } from "../../core/src/generated/peonCapacity.ts";
+import { gigSlotsAllowed, gigSlotsMax, gigSlotsMin } from "../../core/src/generated/peonGig.ts";
 import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "../../core/src/generated/peonHireDispatch.ts";
 import { initial as initialPlanDispatch, pendingPlanInviteDecision, planInvitationOpen, planProbeReplyCurrent, planTurnDue, step as stepPlanDispatch } from "../../core/src/generated/planDispatch.ts";
 import { clarifiedProbeTimeReading, lateProbeRoute, probeClarificationMayAsk, probeNeedsExplicitTimeChoice, weakProbeAcknowledgementAllowed } from "../../core/src/generated/probeReply.ts";
@@ -201,7 +202,8 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { gigRateAmount } from "@thenetwork/engine/src/packs/business/copy.ts";
 import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { gigSeatIdOf, isAnyBusinessSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./peon-hire-dispatch.ts";
@@ -12996,13 +12998,22 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
 
     const parsed = parseGigPosting(body);
+    if (waiting?.asked === "slots" && parsed.slots === undefined) parsed.slots = gigSlotAnswer(body);
     const editsHome = parsed.privateHome !== undefined && parsed.privateHome !== !!waiting?.privateHome;
     if (waiting && !isGigCommand(body)) {
       const yn = this.yesNoOf(body);
       const editsWorkplace = (parsed.mode !== undefined && parsed.mode !== (waiting.mode ?? "onsite"))
         || (parsed.area !== undefined && parsed.area !== waiting.area)
         || (parsed.city !== undefined && parsed.city !== waiting.city);
-      if (waiting.ready && yn === "yes" && !editsHome && !editsWorkplace && !postingReplyQualified(body, { mode: waiting.mode })) {
+      const editsSlots = parsed.slots !== undefined && parsed.slots !== (waiting.slots ?? 1);
+      const editsRate = parsed.rateConflict || (parsed.rateMinCents !== undefined && (parsed.rateMinCents !== waiting.rateMinCents
+        || parsed.rateMaxCents !== waiting.rateMaxCents || parsed.rateUnit !== waiting.rateUnit));
+      const edited = editsSlots || editsRate || editsHome || editsWorkplace
+        || (parsed.title !== undefined && parsed.title !== waiting.title)
+        || (parsed.turnaround !== undefined && parsed.turnaround !== waiting.turnaround)
+        || (parsed.category !== undefined && parsed.category !== waiting.category)
+        || parsed.skills?.some(skill => !waiting.skills?.includes(skill));
+      if (waiting.ready && yn === "yes" && !edited && !postingReplyQualified(body, { mode: waiting.mode })) {
         clear();
         const now = this.now();
         const gig: GigPosting = {
@@ -13030,7 +13041,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!r.ok) return reply(r.reason === "adults_only" ? GIG_COPY.adultsOnly : r.reason === "gig_scam_blocked" ? GIG_COPY.scamBlocked : POSTING_COPY.notReady);
         return reply(GIG_COPY.saved(gig.title));
       }
-      if (yn === "no" && !editsWorkplace) {
+      if (yn === "no" && !editsWorkplace && !editsSlots) {
         clear();
         return reply(POSTING_COPY.dropped);
       }
@@ -13063,7 +13074,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const missingTitle = !merged.title;
     const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
     const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
-    if (asks > 3 && (missingTitle || missingRate || missingArea || !gigRateInRange(merged))) {
+    const invalidSlots = merged.slots !== undefined && !gigSlotsAllowed(merged.slots);
+    if (asks > 3 && (missingTitle || missingRate || missingArea || invalidSlots || !gigRateInRange(merged))) {
       clear();
       return reply(POSTING_COPY.dropped);
     }
@@ -13088,13 +13100,17 @@ export class ConsentNetwork implements NetworkUnderTest {
         : `Got it — share ${prompts.join(" and ")} in one reply so I can read it back.`;
       return reply(question);
     }
-    const rateLabel = merged.rateMinCents === merged.rateMaxCents || !merged.rateMaxCents
-      ? `$${Math.round(merged.rateMinCents! / 100)} ${merged.rateUnit ?? "fixed"}`
-      : `$${Math.round(merged.rateMinCents! / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
+    if (invalidSlots) {
+      m.gigPosting = { ...merged, asks, asked: "slots", ready: false };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      return reply(`How many slots are there? Give a whole number from ${gigSlotsMin} to ${gigSlotsMax}.`);
+    }
+    const slotLabel = merged.slots === undefined ? "" : `, ${merged.slots} ${merged.slots === 1 ? "slot" : "slots"}`;
+    const rateLabel = `${gigRateAmount(merged.rateMinCents!, merged.rateMaxCents)} ${merged.rateUnit ?? "fixed"}`;
     const whereLabel = merged.mode === "remote" ? "remote" : `${merged.mode ?? "onsite"} in ${(merged.area ?? "local").replace(/_/g, " ")}`;
     m.gigPosting = { ...merged, asks, ready: true };
     m.awaiting = { kind: "gig_posting", at: this.now() };
-    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}). Reply yes to post, edit a detail, or no to cancel.`);
+    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}${slotLabel}). Reply yes to post, edit a detail, or no to cancel.`);
   }
 
   /**

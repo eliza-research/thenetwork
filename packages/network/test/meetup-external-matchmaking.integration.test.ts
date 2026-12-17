@@ -1,7 +1,7 @@
 // Real Postgres / NetworkService / HTTP integration tests for Pass 2 meetup setup,
 // hydrated red-line venue reveal & restart persistence, staff RBAC & signed Luma webhooks,
 // T-24h quorum sweep, external prospect lifecycle + svc.purge(), cross-system phone_hash
-// suppression bridge with apps/marketing, persona kill-switch, and RelayDesk panic exit.
+// suppression bridge, persona kill-switch, and RelayDesk panic exit.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import {
@@ -25,7 +25,6 @@ import {
   type VenueRecord,
 } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { PgMarketingStore, isGloballySuppressedPhoneHash } from "../../../apps/marketing/src/store.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
 import { seedCity } from "../../../scripts/city-seed.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -34,7 +33,7 @@ import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
 import { deliveryIdFor } from "../../notify/src/scheduler.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { PgMeetupStore } from "../service/meetup-store.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { readPublicEvents } from "../service/public-events.ts";
@@ -1764,7 +1763,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(registry.effectiveOutboundCap("nyc-m")).toBe(10);
   }, T);
 
-  test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {
+  test("PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge + kill-switch preserving off-app SMS + RelayDesk panic halt", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "meetup-prospects-relay", {
@@ -1777,8 +1776,8 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const dedupeB = await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-b-stop");
     const phoneHashB = await computeProspectHmacHash(HMAC_SECRET, "phone:+12125550902");
     const dedupeMinor = await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-minor-17");
-    const phoneHashMkt = await computeProspectHmacHash(HMAC_SECRET, "phone:+12125550903");
-    const dedupeMkt = await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-mkt-stopped");
+    const phoneHashHistorical = await computeProspectHmacHash(HMAC_SECRET, "phone:+12125550903");
+    const dedupeHistorical = await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-historical-stopped");
     const phoneHashClean = await computeProspectHmacHash(HMAC_SECRET, "phone:+12125550999");
 
     // 1. Firewall & minor gate in PgMeetupStore.
@@ -1863,37 +1862,43 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     expect(retryACrossCity).toEqual({ ok: false, reason: "suppressed" });
 
-    // 3. Cross-system suppression bridge between platform.external_prospect_suppressions and apps/marketing PgMarketingStore.
+    // 3. Global suppression through platform.is_suppressed_phone_hash over platform.external_prospect_suppressions.
     await svc.meetup.suppressExternalProspect(dedupeB, phoneHashB, "nyc", "stopped", null);
-    const mkt = new PgMarketingStore(sql, { clock });
-    expect(await mkt.isPhoneHashSuppressed(phoneHashB)).toBe(true);
-    expect(await isGloballySuppressedPhoneHash(sql, phoneHashB)).toBe(true);
-    expect(await mkt.isPhoneHashSuppressed(phoneHashClean)).toBe(false);
-    expect(await isGloballySuppressedPhoneHash(sql, phoneHashClean)).toBe(false);
+    expect(await svc.meetup.isPhoneHashSuppressed(phoneHashB)).toBe(true);
+    expect(await svc.meetup.isPhoneHashSuppressed(phoneHashClean)).toBe(false);
 
-    // Reverse direction: a stopped human in marketing.humans blocks outreach & prospect creation in meetup-store.
+    const contact = { channel: "hinge", externalHandle: "moved-stop", phoneE164: "+12125550173" } as const;
+    const platformHash = svc.accounts.phoneHash(contact.phoneE164);
+    const prospectHash = await svc.externalMatchmaker.computePhoneHash(contact.phoneE164);
+    expect(prospectHash).not.toBe(platformHash);
+    expect(await svc.externalMatchmaker.isSuppressed(contact)).toBe(false);
+    await sql`insert into platform.suppression values (${platformHash}, 'operator_stop', now())`;
+    expect(await svc.externalMatchmaker.isSuppressed(contact)).toBe(true);
+    await sql`delete from platform.suppression where phone_hash = ${platformHash}`;
+
+    // A historical stopped row in a retained marketing.humans table still blocks prospect creation in meetup-store.
+    await createLegacyContacts(sql);
     await sql`
-      insert into marketing.humans
-        (contact_key, display_name, role, source_channel, city, phone_hash, stopped, banned)
-      values
-        ('mkt-bridge-stopped-1', 'Stopped Contact', 'community', 'other', 'nyc', ${phoneHashMkt}, true, false)
-      on conflict (contact_key) do update set stopped = true, phone_hash = excluded.phone_hash
+      insert into marketing.humans (contact_key, phone_hash, platform_phone_hash, stopped, banned)
+      values ('historical-stopped-1', ${phoneHashHistorical}, ${platformHash}, true, false)
     `;
-    expect(await svc.meetup.isPhoneHashSuppressed(phoneHashMkt)).toBe(true);
+    expect(await svc.externalMatchmaker.isSuppressed(contact)).toBe(true);
+    expect(await svc.meetup.isPhoneHashSuppressed(phoneHashHistorical)).toBe(true);
     expect(await svc.meetup.isPhoneHashSuppressed(phoneHashClean)).toBe(false);
     expect(
       await svc.meetup.upsertExternalProspect("slop", {
         city: "nyc",
         sourcePlatform: "hinge",
         assignedPersonaId: "nyc-f",
-        dedupeHash: dedupeMkt,
-        phoneHash: phoneHashMkt,
-        firstName: "MarketingStopped",
+        dedupeHash: dedupeHistorical,
+        phoneHash: phoneHashHistorical,
+        firstName: "HistoricalStopped",
         statedAge: 30,
         expiresAt: clock.now() + 7 * DAY,
         nowMs: clock.now(),
       })
     ).toEqual({ ok: false, reason: "suppressed" });
+    await sql`drop table marketing.humans`;
 
     // 4. Persona kill-switch preserves off-app SMS opted-in sourcing tickets; peon ticket write refused.
     expect(
