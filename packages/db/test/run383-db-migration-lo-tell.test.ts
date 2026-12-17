@@ -26,5 +26,14 @@ describe("db-migration-lo-tell", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_tell(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_tell/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_tell'); END $$", "0007_sample")).toThrow(/calls lo_tell/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_tell(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select lo_tell(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select lo_', 'tell(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT LO_TELL(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(108::int) || 'o_tell(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(107+1) || 'o_tell(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\006Co_tell\"('x')", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select lo_%s(''x'')', 'tell'); END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'lo_tell'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('lo_tell', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
