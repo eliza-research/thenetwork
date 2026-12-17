@@ -585,6 +585,107 @@ export async function handleEmailRequest(
     }
   }
 
+  if (provider === "resend" && subPath === "/emails/batch") {
+    const entries = Array.isArray(body.value) ? body.value : undefined;
+    const invalid = (message: string) => ({
+      service: provider,
+      response: jsonResponse({ name: "validation_error", message }, 422, headers),
+      rateLimit: rateMeta,
+    });
+    if (!entries || entries.length === 0 || entries.length > 100) {
+      return invalid("Batch must contain between 1 and 100 emails");
+    }
+    const parsed: { from: string; to: string[]; subject: string; text: string; html: string; campaignId?: string }[] = [];
+    for (const entry of entries) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return invalid("Each batch entry must be an object");
+      }
+      const item = entry as Record<string, unknown>;
+      if (Array.isArray(item.attachments) && item.attachments.length > 0) {
+        return invalid("Attachments are not supported in batch emails");
+      }
+      const recipients = Array.isArray(item.to)
+        ? item.to.map(String).filter(Boolean)
+        : typeof item.to === "string" && item.to
+          ? [item.to]
+          : [];
+      if (recipients.length === 0) {
+        return invalid("Each batch entry must have a recipient");
+      }
+      parsed.push({
+        from: strField(item, "from") || "ops@ntwrk.party",
+        to: recipients,
+        subject: strField(item, "subject"),
+        text: strField(item, "text"),
+        html: strField(item, "html"),
+        campaignId: strField(item, "campaignId") || strField(item, "campaign_id") || undefined,
+      });
+    }
+    const data: { id: string }[] = [];
+    const webhookIds: string[] = [];
+    for (const item of parsed) {
+      const id = ctx.registry.nextId(ctx.state, provider.slice(0, 2));
+      const msg: EmailMessageRecord = {
+        id,
+        provider,
+        from: item.from,
+        to: item.to,
+        subject: item.subject,
+        text: item.text,
+        html: item.html,
+        status: "sent",
+        opened: false,
+        clicked: false,
+        createdAtMs: nowMs,
+      };
+      ctx.state.emailMessages.set(id, msg);
+      let livingWorldMatched = false;
+      if (ctx.state.livingWorld.isEnabled()) {
+        for (const recipient of item.to) {
+          const stim = ctx.state.livingWorld.onEmailSent({
+            provider,
+            to: recipient,
+            from: item.from,
+            subject: item.subject,
+            text: item.text || item.html || item.subject,
+            emailId: id,
+            campaignId: item.campaignId,
+            nowMs,
+          });
+          if (stim.matched) livingWorldMatched = true;
+        }
+        ctx.state.gmailWeb.rows.push({
+          id: ctx.registry.nextId(ctx.state, "gmr"),
+          bucket: "sent",
+          fromEmail: item.from,
+          fromName: item.from,
+          subject: item.subject,
+          snippet: (item.text || item.html || "").slice(0, 140),
+          threadId: id,
+          receivedLabel: new Date(nowMs).toUTCString(),
+          createdAtMs: nowMs,
+        });
+      }
+      if (!livingWorldMatched) {
+        const outcome = await processEmailOutcome(ctx, msg, path);
+        webhookIds.push(...outcome.webhookIds);
+      }
+      data.push({ id });
+    }
+    const respBody: Record<string, unknown> = { data };
+    if (idempotencyKey) {
+      ctx.state.emailIdempotency.set(idempotencyScope, { bodyHash, response: respBody });
+    }
+    return {
+      service: provider,
+      response: jsonResponse(respBody, 200, headers),
+      requestSummary: { batchCount: parsed.length },
+      responseSummary: { ids: data.map((entry) => entry.id) },
+      rateLimit: rateMeta,
+      ...(webhookIds.length ? { webhookTriggered: webhookIds } : {}),
+    };
+  }
+
   let from = "ops@ntwrk.party";
   let to: string[] = [];
   let subject = "";
