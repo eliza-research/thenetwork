@@ -130,7 +130,7 @@ function stripSqlCommentsAndStrings(text: string): string {
   const inlineFormatArg = (body: string): boolean => {
     const at = out.toLowerCase().lastIndexOf("format(");
     if (at === -1 || !/,\s*[eE]?$/.test(out)) return false;
-    if (!/(?<![A-Za-z0-9_])execute\s*\(?\s*$/i.test(out.slice(0, at))) return false;
+    if (!/(?:(?<![A-Za-z0-9_])execute\s*\(?\s*|:=\s*|(?:^|;|\bbegin\b)\s*[A-Za-z_][A-Za-z0-9_$]*\s*=\s*)$/i.test(out.slice(0, at))) return false;
     const rest = out.slice(at);
     if (!/%(?:\d+\$)?[sIL]/.test(rest)) return false;
     formatArgsSeen++;
@@ -171,7 +171,7 @@ function stripSqlCommentsAndStrings(text: string): string {
       const end = text.indexOf(dollar[0], start);
       const body = end === -1 ? text.slice(start) : text.slice(start, end);
       i = end === -1 ? text.length : end + dollar[0].length;
-      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:""|[^"])+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s*\(\s*)?(?:\s*format\s*\(\s*)?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:""|[^"])+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s*\(\s*)?(?:\s*format\s*\(\s*)?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out) || /:=\s*$/.test(out) || /(?:^|;|\bbegin\b)\s*[A-Za-z_][A-Za-z0-9_$]*\s*=\s*$/i.test(out) || /\bdeclare\b[^;]*\bdefault\s*$/i.test(out);
       const joined = /\|\|\s*$/.test(out);
       if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
       if (/format\s*\(\s*$/i.test(out)) formatArgsSeen = 0;
@@ -190,6 +190,10 @@ function stripSqlCommentsAndStrings(text: string): string {
         }
         ident += text[i];
         i++;
+      }
+      if (/(?<![A-Za-z0-9_])[uU]&$/.test(out)) {
+        out = out.slice(0, -2);
+        ident = ident.replace(/\\\+([0-9A-Fa-f]{6})|\\([0-9A-Fa-f]{4})|\\\\/g, (_match, six: string | undefined, four: string | undefined) => six || four ? String.fromCodePoint(parseInt(six ?? four!, 16)) : "\\");
       }
       out += ident;
       continue;
@@ -218,7 +222,17 @@ function stripSqlCommentsAndStrings(text: string): string {
         body += text[i];
         i++;
       }
-      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s*\(\s*)?(?:\s*format\s*\(\s*)?|as)\s*[eE]?$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*[eE]?$/i.test(out);
+      let chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*([0-9]+(?:\s*[+-]\s*[0-9]+)*|0[xX][0-9A-Fa-f]+)\s*\))/i.exec(text.slice(i));
+      while (chain) {
+        body += chain[1] !== undefined ? chain[1].replace(/''/g, "'") : String.fromCodePoint(evalChrExpr(chain[2]));
+        i += chain[0].length;
+        chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*([0-9]+(?:\s*[+-]\s*[0-9]+)*|0[xX][0-9A-Fa-f]+)\s*\))/i.exec(text.slice(i));
+      }
+      if (/(?<![A-Za-z0-9_])[uU]&$/.test(out)) {
+        out = out.slice(0, -2);
+        body = body.replace(/\\\+([0-9A-Fa-f]{6})|\\([0-9A-Fa-f]{4})|\\\\/g, (_match, six: string | undefined, four: string | undefined) => six || four ? String.fromCodePoint(parseInt(six ?? four!, 16)) : "\\");
+      }
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s*\(\s*)?(?:\s*format\s*\(\s*)?|as)\s*[eE]?$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*[eE]?$/i.test(out) || /:=\s*[eE]?$/.test(out) || /(?:^|;|\bbegin\b)\s*[A-Za-z_][A-Za-z0-9_$]*\s*=\s*[eE]?$/i.test(out) || /\bdeclare\b[^;]*\bdefault\s*[eE]?$/i.test(out) || /(?:^|;|\bbegin\b)[^;]*:=[^;]*\|\|\s*[eE]?$/i.test(out);
       const joined = /\|\|\s*[eE]?$/.test(out);
       if (executable && joined) out = out.replace(/\s*\|\|\s*[eE]?$/, "");
       if (/format\s*\(\s*[eE]?$/i.test(out)) formatArgsSeen = 0;
@@ -232,26 +246,32 @@ function stripSqlCommentsAndStrings(text: string): string {
   return out;
 }
 
+function evalChrExpr(expr: string): number {
+  return expr.split(/(?=[+-])/).reduce((sum, term) => {
+    const trimmed = term.trim();
+    const sign = trimmed.startsWith("-") ? -1 : 1;
+    const digits = trimmed.replace(/^[+-]\s*/, "");
+    return sum + sign * (/^0[xX]/.test(digits) ? parseInt(digits, 16) : Number(digits));
+  }, 0);
+}
+
 function decodeChrCalls(segment: string): string {
   return segment
-    .replace(/\bchr\s*\(\s*(\d{1,7})\s*\)/gi, (_match, digits: string) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : ' ')
-    .replace(/\|\|/g, '');
+    .replace(/\bchr\s*\(\s*([0-9]+(?:\s*[+-]\s*[0-9]+)*|0[xX][0-9A-Fa-f]+)\s*\)/gi, (_match, expr: string) => { const code = evalChrExpr(expr); return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " "; })
+    .replace(/\|\|/g, "");
 }
 
 const DENIED_MIGRATION_FUNCTIONS = ["pg_visible_in_snapshot"];
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
   const stripped = stripSqlCommentsAndStrings(text);
-  const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
-  const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment)).replace(/\s+/g, "\u0001");
+  const decoded = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment));
+  const collapsed = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment)).replace(/\s+/g, "\u0001");
   for (const denied of DENIED_MIGRATION_FUNCTIONS) {
     const spaced = denied.split("").join("\\u0001?");
     if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decoded) || new RegExp(`(?<![A-Za-z0-9_])${spaced}\\u0001*\\(`, "i").test(collapsed)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
   }
 }
-
-export interface MigrateResult { applied: string[]; skipped: string[] }
-
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
