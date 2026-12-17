@@ -8,9 +8,14 @@ export type CheckboxProps = Omit<ComponentProps<typeof CheckboxPrimitive.Root>, 
 };
 
 /** A yes-or-no choice. Name it with a `Label` or `aria-label`. */
-export function Checkbox({ invalid = false, className, ...props }: CheckboxProps) {
+export function checkboxIdOf(id: string | undefined): string | undefined {
+  return id?.trim() || undefined;
+}
+
+export function Checkbox({ invalid = false, className, id, ...props }: CheckboxProps) {
   return (
     <CheckboxPrimitive.Root
+      id={checkboxIdOf(id)}
       aria-invalid={invalid || undefined}
       className={cn(
         focusRing,
