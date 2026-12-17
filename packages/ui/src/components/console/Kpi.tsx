@@ -46,7 +46,15 @@ export type KpiProps = Omit<ComponentProps<"div">, "onClick"> & {
 };
 
 /** One number, large, with its name under it and optional delta and sparkline. Put its definition in `title`. */
-export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, onSelect, className, ...props }: KpiProps) {
+export function kpiLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function kpiRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (kpiLabelOf(label) ? "region" : undefined);
+}
+
+export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, onSelect, className, "aria-label": ariaLabel, role, ...props }: KpiProps) {
   const deltaClass = delta ? deltaTone[delta.tone ?? "muted"] : "";
   const body = (
     <>
@@ -64,7 +72,7 @@ export function Kpi({ label, value, tone, toneLabel, delta, sparkline, target, o
     </>
   );
   return (
-    <div className={cn("flex min-w-0 flex-col rounded-md border border-border bg-card text-card-foreground", className)} {...props}>
+    <div aria-label={kpiLabelOf(ariaLabel)} role={kpiRoleOf(ariaLabel, role)} className={cn("flex min-w-0 flex-col rounded-md border border-border bg-card text-card-foreground", className)} {...props}>
       {onSelect ? (
         <button type="button" onClick={onSelect} className={cn(focusRing, "flex w-full flex-col items-start gap-1 rounded-md p-3 text-left transition-colors duration-fast hover:bg-accent")}>
           {body}
