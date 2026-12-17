@@ -76,8 +76,9 @@ export function syncDoc(doc: string, tokens: Tokens): string {
   return `${doc.slice(0, from)}${start}\n${tables.join("\n\n")}\n${doc.slice(to)}`
 }
 
-/** What `check` reports beyond the token shapes: contrast below AA and a stale design.md. */
-export const check = (tokens: Tokens, doc: string) => [
+/** What `check` reports beyond the token shapes: contrast below AA and a stale design.md. A project
+ * without a design.md (which `build` already tolerates) has no table to be stale. */
+export const check = (tokens: Tokens, doc?: string) => [
   ...contrastIssues(tokens),
-  ...(syncDoc(doc, tokens) === doc ? [] : ["design.md: the token table is stale; run the design CLI's `build`"]),
+  ...(doc === undefined || syncDoc(doc, tokens) === doc ? [] : ["design.md: the token table is stale; run the design CLI's `build`"]),
 ]
