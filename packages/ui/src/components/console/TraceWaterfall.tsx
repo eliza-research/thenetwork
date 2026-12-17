@@ -132,8 +132,9 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
   const activeId = selectedSpanId ?? (ordered.some((entry) => entry.span.id === internalId) ? internalId : ordered[0].span.id);
   const selectedSpan = ordered.find((entry) => entry.span.id === activeId)?.span ?? ordered[0].span;
 
-  const minStart = Math.min(...ordered.map((entry) => finiteOr(entry.span.startMs)));
-  const maxEnd = Math.max(...ordered.map((entry) => finiteOr(entry.span.startMs) + finiteOr(entry.span.durationMs)));
+  const finiteStarts = ordered.map((entry) => entry.span.startMs).filter((startMs) => Number.isFinite(startMs) && startMs >= 0);
+  const minStart = finiteStarts.length ? Math.min(...finiteStarts) : 0;
+  const maxEnd = Math.max(minStart, ...ordered.filter((entry) => Number.isFinite(entry.span.startMs) && entry.span.startMs >= 0).map((entry) => entry.span.startMs + finiteOr(entry.span.durationMs)));
   const totalDuration = Math.max(1, maxEnd - minStart);
   const totalTokens = ordered.reduce((acc, entry) => acc + finiteOr(entry.span.tokens), 0);
   const totalCost = ordered.reduce((acc, entry) => acc + finiteOr(entry.span.costUsd), 0);
@@ -165,7 +166,7 @@ export function TraceWaterfall({ spans, selectedSpanId, onSelectSpan, empty = "N
         <div role="list" aria-label="Trace spans" className="flex flex-col gap-1">
           {ordered.map(({ span, depth }) => {
             const meta = statusMeta[span.status] ?? statusMeta.flagged;
-            const leftPct = ((finiteOr(span.startMs) - minStart) / totalDuration) * 100;
+            const leftPct = Number.isFinite(span.startMs) && span.startMs >= 0 ? ((span.startMs - minStart) / totalDuration) * 100 : 0;
             const widthPct = Math.max(1.5, (finiteOr(span.durationMs) / totalDuration) * 100);
             const active = span.id === selectedSpan.id;
 
