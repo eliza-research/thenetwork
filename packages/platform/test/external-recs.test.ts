@@ -2791,3 +2791,27 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       expect(parsed[2]!.vettedAllAges).toBe(true);
     });
 });
+
+describe("external-recs: quarantine kind replacement", () => {
+  test("re-quarantining a key under a new kind updates the stored kind", async () => {
+    const clock = new SimClock(START_MS);
+    const statements: string[] = [];
+    const values: unknown[][] = [];
+    const fakeSql = (strings: TemplateStringsArray, ...vals: unknown[]) => {
+      statements.push(strings.join("?"));
+      values.push(vals);
+      return Promise.resolve([]);
+    };
+    const composite = new CompositeExternalRecProvider({
+      clock,
+      providers: [],
+      sql: fakeSql as unknown as SQL,
+      allowLiveNetwork: false,
+    });
+    await composite.quarantineKey("Example.COM", "domain", "scam_domain");
+    await composite.quarantineKey("example.com", "rec_id", "staff_report");
+    expect(values[0]![0]).toBe("example.com");
+    expect(statements[1]).toContain("kind = excluded.kind");
+    expect(values[1]![1]).toBe("rec_id");
+  });
+});
