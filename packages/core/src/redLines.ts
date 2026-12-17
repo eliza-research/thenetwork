@@ -39,6 +39,8 @@ export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
   "drinking:never",
   "drinking:none",
   "alcohol:none",
+  "non_drinker_events",
+  "sober_friendly_events",
   ...STRICT_SOBER_TOKENS,
 ]);
 
