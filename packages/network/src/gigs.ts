@@ -142,7 +142,13 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // on the role, not a skill refusal ("need a React developer, not
 // required to work weekends" keeps react), while "writerzen ..., not
 // required," and the passive "writerzen ..., not required to be submitted"
-// still refuse. A trailing "both not required" (or "both are not
+// still refuse. Only a passive participle after "to be"
+// (submitted/approved/reviewed/completed/delivered/published/
+// uploaded/provided/finished/shared/posted/sent/done) is that
+// passive complement; a stative role condition ("not required to
+// be on call", "to be in the office", "to be available on
+// weekends") is a condition on the role like "to <action>" and
+// keeps the skill. A trailing "both not required" (or "both are not
 // required" / "both of them not required") after a compound subject
 // refuses both joined mentions, while "both not required to <action>"
 // and "both required" keep them. A comma or
@@ -151,21 +157,30 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // not required" keeps React, while "React and Python are not
 // required" refuses both), and a sentence-ending period after an
 // elliptical "are not" is a clause boundary ("<skill> ... are needed;
-// <skill> ... are not." refuses only the second mention).
+// <skill> ... are not." refuses only the second mention). The
+// elliptical arm only refuses the "in demand" idiom ("<skill> ...
+// are not in demand"); a mode/location negation ("need React
+// developer, not in person", "not in Brooklyn") says nothing
+// about the skill and keeps it. Curly apostrophes are normalized
+// to straight ones in parseGigPosting before this guard runs, so
+// "don\u2019t want ..." refuses like "don't want ...".
 const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
 const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
 const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
-const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
+const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
 // After a comma/semicolon separator, "not required to <action>" is a
 // separate condition on the role ("React developer, not required to
 // work weekends"), so the comma form of the negation does not match
-// when the participle takes an infinitive complement -- except the
-// passive "to be ..." ("audits, not required to be submitted" still
-// refuses). Without the comma the plain negation above still applies.
-const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
-const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
+// when the participle takes an infinitive complement -- except a
+// passive participle after "to be" ("audits, not required to be
+// submitted" still refuses; "to be on call / in the office /
+// available on weekends" is a stative role condition and keeps
+// the skill). Without the comma the plain negation above still
+// applies.
+const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
+const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
 const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|writerzen|yoast`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
 // A compound subject may also be refused by a trailing "both ..." form
@@ -174,7 +189,7 @@ const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|althoug
 // while "both not required to <action>" stays a role condition like the
 // comma form above and "both required" keeps both mentions.
 const GIG_DECLINED_BOTH = String.raw`both(?:\s+(?:of\s+(?:them|these|those)|skills?|tools?|options?))?\s+`;
-const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}\s+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?(?:\s+${GIG_DECLINED_PLURAL}|[\s,;]+${GIG_DECLINED_BOTH}(?:${GIG_DECLINED_PLURAL}|${GIG_DECLINED_NEG_COMMA})(?!\s+to\s+(?!be\b)[\w'])))|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA})`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}\s+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?(?:\s+${GIG_DECLINED_PLURAL}|[\s,;]+${GIG_DECLINED_BOTH}(?:${GIG_DECLINED_PLURAL}|${GIG_DECLINED_NEG_COMMA})(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])))|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA})`;
 // A joined item in a leading declined list may be an unrecognized term
 // ("don't want zoom or ..."), not only a recognized skill; clause
 // connectors and want-verbs cannot start an item, so "don't want
