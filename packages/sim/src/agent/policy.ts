@@ -528,8 +528,8 @@ export function firstPerson(fact: string): string {
     .replace(/\bdoesn't\b/g, "don't").replace(/\bavoids\b/g, "avoid").replace(/\blimits\b/g, "limits")
     .replace(/(^|, )(paddle)s\b/g, "$1$2")
     .replace(/(^|, )(backpack)s\b/g, "$1$2")
-    .replace(/^(is|has|I'm|I have)\b[^.]*?\band (paddle)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
-    .replace(/^(is|has|I'm|I have)\b[^.]*?\band (backpack)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb);
+    .replace(/^(is|has|I'm|I have)\b(?![^.]*?\bof (?:[a-z]+ ){0,2}[a-z]+s and paddles\b)[^.]*?\band (paddle)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
+    .replace(/^(is|has|I'm|I have)\b(?![^.]*?\bof (?:[a-z]+ ){0,2}[a-z]+s and backpacks\b)[^.]*?\band (backpack)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb);
 }
 
 export function styled(p: Persona, text: string, rng: Rng, positive = true): string {
