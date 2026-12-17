@@ -101,13 +101,98 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Growing up and school together is the same depth statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// us growing up together or side by side, me growing up with her
+// or him, her or him growing up with me, us being raised or brought
+// up together, me being raised with her, her being raised with me,
+// us growing up in the same town, village, neighbourhood or on the
+// same street, knowing her, him or each other since childhood,
+// since we were kids, children, little or young, since she or I
+// was a kid or a child, since school, primary school or our school
+// days, us going to school, primary, secondary, high or elementary
+// school together, going to or attending the same school, being at
+// school together, being in the same class or the same year at
+// school, being or having been classmates, her or him being or
+// having been my classmate, us having been school friends, her or
+// him being or having been my school friend, and us playing or
+// having played together as kids or children, or when we were kids
+// or children, all read as well depth. Us not or never growing up
+// together, me not growing up with her, her not growing up with
+// me, us growing up apart or in different towns, countries or
+// places, not knowing each other as kids or children, me not
+// knowing or never having known her as a child or a kid, us only
+// meeting or meeting as adults, me only meeting her as an adult,
+// us not meeting until adulthood or until we were adults, never
+// going to school together, not going to the same school, going to
+// or attending different schools, never having been or not being
+// classmates or school friends, her never having been my classmate
+// or my school friend, never or not playing together as kids, and
+// not having been raised together read as somewhat. Me or her
+// growing up in London or Berlin, them growing up together, me
+// growing up with my sister, her growing up with her brother, my
+// childhood being happy, her having a happy childhood, missing my
+// childhood, visiting my childhood home, her having two children
+// or working with children, me being a shy child, me going to
+// school in London, her going to a good school, them going to
+// school together or being classmates, my classmate being my
+// brother, her being a teacher at a school, me working at a
+// school, the school being closed, her kids going to school, her
+// being my sister's childhood friend, us meeting at university,
+// her being my neighbour, us working together, me playing football
+// as a kid, her playing with her sister as a kid, and plain "we
+// are friends" state no depth: the childhood has to be ours,
+// shared. The childhood-friend and friends-since noun forms are a
+// separate table; this one is the growing-up and school verbs.
+const growingUpPhrase =
+  String.raw`we\s+grew\s+up\s+(?:together|side\s+by\s+side)\b` +
+  String.raw`|i\s+grew\s+up\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+grew\s+up\s+with\s+me\b` +
+  String.raw`|we\s+were\s+(?:raised|brought\s+up)\s+together\b` +
+  String.raw`|i\s+was\s+raised\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+was\s+raised\s+with\s+me\b` +
+  String.raw`|we\s+grew\s+up\s+(?:in\s+the\s+same\s+(?:town|village|neighbourhood|neighborhood|area|city)|on\s+the\s+same\s+street)\b` +
+  String.raw`|(?:(?:i|we)(?:['’]ve|\s+have)\s+)?known\s+(?:her|him|each\s+other)\s+since\s+(?:childhood|school|primary\s+school|our\s+school\s+days|we\s+were\s+(?:kids|children|little|young))\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+known\s+(?:her|him)\s+since\s+(?:she|he|i)\s+was\s+(?:a\s+(?:kid|child)|little)\b` +
+  String.raw`|we\s+went\s+to\s+(?:(?:primary|secondary|high|elementary|grade)\s+)?school\s+together\b` +
+  String.raw`|we\s+(?:went\s+to|attended)\s+the\s+same\s+school\b` +
+  String.raw`|we\s+were\s+at\s+school\s+together\b` +
+  String.raw`|we\s+were\s+in\s+the\s+same\s+(?:class|year\s+at\s+school)\b` +
+  String.raw`|we(?:['’]re|\s+are|\s+were)\s+classmates\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is|\s+was)\s+my\s+classmate\b` +
+  String.raw`|we\s+were\s+school\s+friends\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is|\s+was)\s+my\s+school\s+friend\b` +
+  String.raw`|we\s+(?:used\s+to\s+play|played)\s+together\s+(?:as\s+(?:kids|children)|when\s+we\s+were\s+(?:kids|children))\b`;
+const growingUpDepth = new RegExp(String.raw`\b(?:${growingUpPhrase})`, "i");
+const negatedGrowingUpPhrase =
+  String.raw`we\s+(?:didn['’]t|did\s+not)\s+grow\s+up\s+together\b` +
+  String.raw`|we\s+never\s+grew\s+up\s+together\b` +
+  String.raw`|i\s+(?:didn['’]t|did\s+not)\s+grow\s+up\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:didn['’]t|did\s+not)\s+grow\s+up\s+with\s+me\b` +
+  String.raw`|we\s+grew\s+up\s+apart\b` +
+  String.raw`|we\s+grew\s+up\s+in\s+different\s+(?:towns|countries|places|cities)\b` +
+  String.raw`|we\s+(?:didn['’]t|did\s+not)\s+know\s+each\s+other\s+as\s+(?:kids|children)\b` +
+  String.raw`|i\s+(?:(?:didn['’]t|did\s+not)\s+know|never\s+knew)\s+(?:her|him)\s+as\s+a\s+(?:child|kid)\b` +
+  String.raw`|we\s+(?:only\s+)?met\s+as\s+adults\b` +
+  String.raw`|i\s+only\s+met\s+(?:her|him)\s+as\s+an\s+adult\b` +
+  String.raw`|we\s+(?:didn['’]t|did\s+not)\s+meet\s+until\s+(?:adulthood|we\s+were\s+adults)\b` +
+  String.raw`|we\s+never\s+went\s+to\s+school\s+together\b` +
+  String.raw`|we\s+(?:didn['’]t|did\s+not)\s+go\s+to\s+the\s+same\s+school\b` +
+  String.raw`|we\s+(?:went\s+to|attended)\s+different\s+schools\b` +
+  String.raw`|we\s+(?:were\s+never|weren['’]t|were\s+not)\s+(?:classmates|school\s+friends)\b` +
+  String.raw`|(?:she|he)\s+was\s+never\s+my\s+(?:classmate|school\s+friend)\b` +
+  String.raw`|we\s+(?:never\s+played|(?:didn['’]t|did\s+not)\s+play)\s+together\s+as\s+(?:kids|children)\b` +
+  String.raw`|we\s+(?:weren['’]t|were\s+not)\s+raised\s+together\b`;
+const negatedGrowingUpDepth = new RegExp(String.raw`\b(?:${negatedGrowingUpPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedGrowingUpDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [growingUpDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

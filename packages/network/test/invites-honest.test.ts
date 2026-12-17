@@ -672,3 +672,81 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads growing up and school together as depth in every phrasing", () => {
+  const growingUp = [
+    "we grew up together", "I grew up with her",
+    "I grew up with him", "she grew up with me",
+    "he grew up with me", "we were raised together",
+    "we were brought up together", "I was raised with her",
+    "she was raised with me", "we grew up in the same town",
+    "we grew up in the same village", "we grew up in the same neighbourhood",
+    "we grew up in the same neighborhood", "we grew up on the same street",
+    "we grew up side by side", "I've known her since childhood",
+    "I have known her since childhood", "I've known him since childhood",
+    "we've known each other since childhood", "we have known each other since childhood",
+    "known her since childhood", "I've known her since we were kids",
+    "I've known her since we were children", "we've known each other since we were kids",
+    "we've known each other since we were little", "we have known each other since we were young",
+    "I have known him since we were young", "I've known her since she was a kid",
+    "I've known her since she was a child", "I've known her since I was a kid",
+    "known each other since school", "I've known her since school",
+    "we've known each other since school", "I've known her since primary school",
+    "I've known her since our school days", "we went to school together",
+    "we went to the same school", "we attended the same school",
+    "we were at school together", "we were in the same class",
+    "we were in the same year at school", "we were classmates",
+    "we're classmates", "we are classmates",
+    "she's my classmate", "he is my classmate",
+    "she was my classmate", "we were school friends",
+    "she's my school friend", "he was my school friend",
+    "we went to primary school together", "we went to secondary school together",
+    "we went to high school together", "we went to elementary school together",
+    "we played together as kids", "we played together as children",
+    "we used to play together as kids", "we played together when we were kids",
+    "we played together when we were children",
+  ];
+  const notGrowingUp = [
+    "we didn't grow up together", "we did not grow up together",
+    "we never grew up together", "I didn't grow up with her",
+    "she didn't grow up with me", "we grew up apart",
+    "we grew up in different towns", "we grew up in different countries",
+    "we grew up in different places", "we didn't know each other as kids",
+    "we didn't know each other as children", "I didn't know her as a child",
+    "I never knew her as a kid", "we only met as adults",
+    "we met as adults", "I only met her as an adult",
+    "we didn't meet until adulthood", "we didn't meet until we were adults",
+    "we never went to school together", "we didn't go to the same school",
+    "we went to different schools", "we attended different schools",
+    "we were never classmates", "we weren't classmates",
+    "she was never my classmate", "we weren't school friends",
+    "we were never school friends", "she was never my school friend",
+    "we never played together as kids", "we didn't play together as kids",
+    "we weren't raised together", "we were not raised together",
+  ];
+  const noDepth = [
+    "I grew up in London", "she grew up in Berlin",
+    "they grew up together", "I grew up with my sister",
+    "she grew up with her brother", "my childhood was happy",
+    "she had a happy childhood", "I miss my childhood",
+    "I visited my childhood home", "she has two children",
+    "she works with children", "I was a shy child",
+    "I went to school in London", "she went to a good school",
+    "they went to school together", "they were classmates",
+    "my classmate is my brother", "she is a teacher at a school",
+    "I work at a school", "the school is closed",
+    "her kids go to school", "we are friends",
+    "she is my sister's childhood friend", "we met at university",
+    "she is my neighbour", "we work together",
+    "I played football as a kid", "she played with her sister as a kid",
+  ];
+  for (const phrase of growingUp) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notGrowingUp) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
