@@ -126,3 +126,30 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("beepro templates are " + "really ".repeat(200) + "not needed").skills).toEqual(["beepro"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("elliptical, adverb-after-negation and ordinary declined phrasings are refused", () => {
+  expect(gig("beepro templates are required, stripo emails are not")).toMatchObject({ category: "dev_design", skills: ["beepro"] });
+  expect(gig("beepro templates needed, stripo emails not")).toMatchObject({ category: "dev_design", skills: ["beepro"] });
+  expect(gig("stripo emails are required, beepro templates are not")).toMatchObject({ category: "dev_design", skills: ["stripo"] });
+  expect(gig("need beepro templates but python is not required")).toMatchObject({ category: "dev_design", skills: ["beepro"] });
+  expect(gig("need beepro templates and stripo emails are really needed")).toMatchObject({ category: "dev_design", skills: ["beepro", "stripo"] });
+  expect(gig("not looking for beepro").category).toBeUndefined();
+  expect(gig("not looking for beepro").skills).toBeUndefined();
+  expect(gig("we have no need of beepro").category).toBeUndefined();
+  expect(gig("we have no need of beepro").skills).toBeUndefined();
+  expect(gig("no longer using beepro").category).toBeUndefined();
+  expect(gig("no longer using beepro").skills).toBeUndefined();
+  expect(gig("not interested in beepro").category).toBeUndefined();
+  expect(gig("not interested in beepro").skills).toBeUndefined();
+  expect(gig("beepro is not a requirement").category).toBeUndefined();
+  expect(gig("beepro is not a requirement").skills).toBeUndefined();
+  expect(gig("not looking for stripo emails").category).toBeUndefined();
+  expect(gig("not looking for stripo emails").skills).toBeUndefined();
+  expect(gig("stripo is not a necessity").category).toBeUndefined();
+  expect(gig("stripo is not a necessity").skills).toBeUndefined();
+  expect(gig("beepro templates are not really needed").category).toBeUndefined();
+  expect(gig("beepro templates are not really needed").skills).toBeUndefined();
+  expect(gig("stripo emails isn't definitely required").category).toBeUndefined();
+  expect(gig("stripo emails isn't definitely required").skills).toBeUndefined();
+  expect(gig("react is not really required").skills).toBeUndefined();
+});
