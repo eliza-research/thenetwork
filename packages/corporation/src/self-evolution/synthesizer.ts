@@ -56,8 +56,14 @@ export class HumanGatedSynthesizer {
   private readonly engine: SelfEvolutionEngine;
   private readonly hostEnv: Readonly<Record<string, string | undefined>>;
   private readonly halfYearCounts = new Map<string, number>();
-  private readonly scopeApprovedProposalIds = new Set<string>();
-  private readonly releasedSlotProposalIds = new Set<string>();
+  // Exact charge recorded per proposal at approval time, so a retry resumes
+  // that charge instead of guessing key spellings. In-memory only: after a
+  // synthesizer restart a recorded engine approval cannot be resumed here
+  // (fail closed below) rather than risking a second approval or charge.
+  private readonly chargedProposals = new Map<
+    string,
+    { halfYearKey: string; lockJsonDigest: string; candidateSpecPath: string }
+  >();
 
   constructor(opts: {
     clock?: Clock;
@@ -70,7 +76,7 @@ export class HumanGatedSynthesizer {
   }
 
   getHalfYearApprovedCount(halfYearKey: string): number {
-    return this.halfYearCounts.get(halfYearKey) ?? 0;
+    return this.halfYearCounts.get(canonicalHalfYearKey(halfYearKey)) ?? 0;
   }
 
   /**
@@ -101,18 +107,27 @@ export class HumanGatedSynthesizer {
       };
     }
 
-    // A retry after a failed verifier gate resumes the already-approved
-    // proposal: scope approval already advanced its phase past EvoProposedMemo
-    // and already consumed its half-year slot, so neither may be charged again.
-    // Release that slot here; the charge below restores it, and the release
-    // flag keeps a validation failure from releasing it twice.
+    // A retry after a failed synthesis or verifier gate resumes the
+    // already-approved proposal: scope approval already advanced its phase
+    // past EvoProposedMemo and already consumed its half-year slot, so
+    // neither may be charged again. The resume is bound to the exact charge
+    // recorded at approval time — same approvers, lock digest, candidate
+    // spec path, and canonical half-year — so it cannot ride the recorded
+    // approval to a different lock or free another proposal's slot.
     const recordedApproval = current.scopeApproval;
+    const charged = this.chargedProposals.get(proposalId);
+    const halfYearKey = canonicalHalfYearKey(input.scopeLock.halfYearKey);
+    const lockJsonDigest = input.scopeLock.lockJsonDigest.trim() || "spec/lock.json";
     const resuming =
-      this.scopeApprovedProposalIds.has(proposalId) &&
+      charged !== undefined &&
       current.state.humanScopeApproved &&
       recordedApproval !== undefined &&
       recordedApproval.ceoCtoApprover === input.scopeLock.ceoCtoApprover.trim() &&
-      recordedApproval.complianceApprover === input.scopeLock.complianceApprover.trim();
+      recordedApproval.complianceApprover === input.scopeLock.complianceApprover.trim() &&
+      recordedApproval.lockJsonDigest === lockJsonDigest &&
+      charged.lockJsonDigest === lockJsonDigest &&
+      charged.candidateSpecPath === input.candidateSpecPath &&
+      charged.halfYearKey === halfYearKey;
     if (current.state.humanScopeApproved && !resuming) {
       return {
         ok: false,
@@ -120,16 +135,6 @@ export class HumanGatedSynthesizer {
         reason: "Proposal scope is already approved under a recorded approval this synthesizer cannot resume; synthesis must continue under that approval.",
         proposal: current,
       };
-    }
-    if (resuming && !this.releasedSlotProposalIds.has(proposalId)) {
-      this.releasedSlotProposalIds.add(proposalId);
-      const rawKey = input.scopeLock.halfYearKey;
-      const canonical = /^(\d{4})[-\s/_]?h([12])$/i.exec(rawKey.trim());
-      const keys = new Set([rawKey, ...(canonical ? [`${canonical[1]}-H${canonical[2]}`] : [])]);
-      for (const key of keys) {
-        const count = this.halfYearCounts.get(key);
-        if (count !== undefined && count > 0) this.halfYearCounts.set(key, count - 1);
-      }
     }
 
     if (!input.memo.threatModel.phaseAComplete) {
@@ -150,12 +155,12 @@ export class HumanGatedSynthesizer {
       };
     }
 
-    const priorCount = this.getHalfYearApprovedCount(input.scopeLock.halfYearKey);
-    if (priorCount >= maxHalfYearCapabilities) {
+    const priorCount = this.getHalfYearApprovedCount(halfYearKey);
+    if (!resuming && priorCount >= maxHalfYearCapabilities) {
       return {
         ok: false,
         code: "HALF_YEAR_CAP_EXCEEDED",
-        reason: `Half-year adjacent capability cap (${maxHalfYearCapabilities}) already reached for ${input.scopeLock.halfYearKey}.`,
+        reason: `Half-year adjacent capability cap (${maxHalfYearCapabilities}) already reached for ${halfYearKey}.`,
         proposal: current,
       };
     }
@@ -232,7 +237,16 @@ export class HumanGatedSynthesizer {
     if (!scopeRes.ok) {
       return { ok: false, code: scopeRes.code, reason: scopeRes.reason, proposal: this.engine.getProposal(proposalId) };
     }
-    this.halfYearCounts.set(input.scopeLock.halfYearKey, priorCount + 1);
+    if (!resuming) {
+      this.halfYearCounts.set(halfYearKey, priorCount + 1);
+      // Record the exact charge before synthesis, so a synthesis failure
+      // (not only a gate failure) leaves a resumable approval behind.
+      this.chargedProposals.set(proposalId, {
+        halfYearKey,
+        lockJsonDigest,
+        candidateSpecPath: input.candidateSpecPath,
+      });
+    }
 
     // 2. Synthesize spec patch (EvoScopeApproved -> EvoSpecSynthesized). A resumed
     // attempt whose patch already synthesized skips straight to the gates.
@@ -243,9 +257,6 @@ export class HumanGatedSynthesizer {
     if (!synRes.ok) {
       return { ok: false, code: synRes.code, reason: synRes.reason, proposal: this.engine.getProposal(proposalId) };
     }
-
-    if (!resuming) this.scopeApprovedProposalIds.add(proposalId);
-    this.releasedSlotProposalIds.delete(proposalId);
 
     // 3. Verify all 4 formal & CI gates in scrubbed zero-privilege sandboxes (EvoSpecSynthesized -> EvoGatesPassed + Draft PR).
     const authorSandbox = scrubSandboxEnv(this.hostEnv, "author");
@@ -314,4 +325,10 @@ export class HumanGatedSynthesizer {
       },
     };
   }
+}
+
+/** "2026_h2", "2026-h2" and "2026-H2" all name the same half-year slot. */
+function canonicalHalfYearKey(halfYearKey: string): string {
+  const match = /^(\d{4})[-\s/_]?h([12])$/i.exec(halfYearKey.trim());
+  return match ? `${match[1]}-H${match[2]}` : halfYearKey.trim();
 }
