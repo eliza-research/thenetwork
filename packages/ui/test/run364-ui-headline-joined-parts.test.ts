@@ -11,5 +11,6 @@ describe("ui-headline-joined-parts", () => {
     expect(headlineParts("Hello", "\u{1F680}launch", "again").spaceBeforeMark).toBe(true);
     expect(headlineParts("Hello", "world", "'s").spaceBeforeTail).toBe(false);
     expect(headlineParts("Hello", "'world'", "again").spaceBeforeMark).toBe(true);
+    expect(headlineParts("Hello", "[world]", "again").spaceBeforeMark).toBe(true);
   });
 });
