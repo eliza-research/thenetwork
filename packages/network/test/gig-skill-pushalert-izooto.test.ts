@@ -449,3 +449,24 @@ test("titleDeclined judges the captured title occurrence, not an earlier decline
   expect(posting("pushalert specialist not required").category).toBeUndefined();
   expect(posting("pushalert specialist not required").skills).toBeUndefined();
 });
+
+test("pre-existing skills keep wanted and declined readings through the shared guard (Fritzyy)", () => {
+  expect(gig("react")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("python")).toMatchObject({ category: "dev_design", skills: ["python"] });
+  expect(gig("copywriter")).toMatchObject({ category: "writing_ops", skills: ["copywriting"] });
+  expect(gig("need react but python is not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need python but react is not required")).toMatchObject({ category: "dev_design", skills: ["python"] });
+  expect(gig("react is not required").skills).toBeUndefined();
+  expect(gig("python is not needed").skills).toBeUndefined();
+  expect(gig("copywriter is not required").skills).toBeUndefined();
+  expect(gig("we don't want react").skills).toBeUndefined();
+  expect(gig("need a React developer who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+});
+
+test("a long posting still reads the wanted skill through the shared guard (Fritzyy)", () => {
+  const filler = "our small team ships weekly and values clear written updates about progress and blockers. ".repeat(60);
+  const started = Date.now();
+  const parsed = gig(filler + "need react, python is not required. " + filler);
+  expect(parsed).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(Date.now() - started).toBeLessThan(5000);
+});
