@@ -68,7 +68,7 @@ export class HumanGatedSynthesizer {
   // (fail closed below) rather than risking a second approval or charge.
   private readonly chargedProposals = new Map<
     string,
-    { halfYearKey: string; lockJsonDigest: string; candidateSpecPath: string }
+    { halfYearKey: string; lockJsonDigest: string; candidateSpecPath: string; released: boolean }
   >();
 
   constructor(opts: {
@@ -118,12 +118,15 @@ export class HumanGatedSynthesizer {
     // already-approved proposal: scope approval already advanced its phase
     // past EvoProposedMemo and already consumed its half-year slot, so
     // neither may be charged again. The resume is bound to the exact charge
-    // recorded at approval time — same approvers, lock digest, candidate
+    // recorded for this proposal — same approvers, lock digest, candidate
     // spec path, and canonical half-year — so it cannot ride the recorded
-    // approval to a different lock or free another proposal's slot.
+    // approval to a different lock or free another proposal's slot. A resume
+    // releases exactly that recorded slot once; the charge below restores
+    // it, and the released flag keeps a validation failure from releasing
+    // it twice.
     const recordedApproval = current.scopeApproval;
     const charged = this.chargedProposals.get(proposalId);
-    const halfYearKey = canonicalHalfYearKey(input.scopeLock.halfYearKey);
+    const chargedHalfYearKey = canonicalHalfYearKey(input.scopeLock.halfYearKey);
     const lockJsonDigest = input.scopeLock.lockJsonDigest.trim() || "spec/lock.json";
     const resuming =
       charged !== undefined &&
@@ -134,7 +137,7 @@ export class HumanGatedSynthesizer {
       recordedApproval.lockJsonDigest === lockJsonDigest &&
       charged.lockJsonDigest === lockJsonDigest &&
       charged.candidateSpecPath === input.candidateSpecPath &&
-      charged.halfYearKey === halfYearKey;
+      charged.halfYearKey === chargedHalfYearKey;
     if (current.state.humanScopeApproved && !resuming) {
       return {
         ok: false,
@@ -142,6 +145,23 @@ export class HumanGatedSynthesizer {
         reason: "Proposal scope is already approved under a recorded approval this synthesizer cannot resume; synthesis must continue under that approval.",
         proposal: current,
       };
+    }
+    if (resuming && charged && !charged.released) {
+      charged.released = true;
+      const count = this.halfYearCounts.get(charged.halfYearKey);
+      if (count !== undefined && count > 0) this.halfYearCounts.set(charged.halfYearKey, count - 1);
+    }
+    if (!resuming) {
+      // Record the exact charge this attempt will make, before approval and
+      // synthesis, so a synthesis failure (not only a gate failure) leaves
+      // a resumable approval behind. An unapproved attempt's record is
+      // overwritten by the next attempt and never resumes anything.
+      this.chargedProposals.set(proposalId, {
+        halfYearKey: chargedHalfYearKey ?? input.scopeLock.halfYearKey.trim(),
+        lockJsonDigest,
+        candidateSpecPath: input.candidateSpecPath,
+        released: false,
+      });
     }
 
     if (!input.memo.threatModel.phaseAComplete) {
@@ -162,6 +182,7 @@ export class HumanGatedSynthesizer {
       };
     }
 
+    const halfYearKey = canonicalHalfYearKey(input.scopeLock.halfYearKey);
     if (!halfYearKey) {
       return {
         ok: false,
@@ -171,7 +192,7 @@ export class HumanGatedSynthesizer {
       };
     }
     const priorCount = this.getHalfYearApprovedCount(halfYearKey);
-    if (!resuming && priorCount >= maxHalfYearCapabilities) {
+    if (priorCount >= maxHalfYearCapabilities) {
       return {
         ok: false,
         code: "HALF_YEAR_CAP_EXCEEDED",
@@ -252,19 +273,12 @@ export class HumanGatedSynthesizer {
     if (!scopeRes.ok) {
       return { ok: false, code: scopeRes.code, reason: scopeRes.reason, proposal: this.engine.getProposal(proposalId) };
     }
-    if (!resuming) {
-      this.halfYearCounts.set(halfYearKey, priorCount + 1);
-      // Record the exact charge before synthesis, so a synthesis failure
-      // (not only a gate failure) leaves a resumable approval behind.
-      this.chargedProposals.set(proposalId, {
-        halfYearKey,
-        lockJsonDigest,
-        candidateSpecPath: input.candidateSpecPath,
-      });
-    }
+    this.halfYearCounts.set(halfYearKey, priorCount + 1);
 
     // 2. Synthesize spec patch (EvoScopeApproved -> EvoSpecSynthesized). A resumed
     // attempt whose patch already synthesized skips straight to the gates.
+    const chargeRecord = this.chargedProposals.get(proposalId);
+    if (chargeRecord) chargeRecord.released = false;
     const synRes =
       this.engine.getProposal(proposalId)?.state.phase === "EvoScopeApproved"
         ? this.engine.synthesizeSpecPatch(proposalId, input.author.diffSummary)
