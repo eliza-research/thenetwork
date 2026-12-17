@@ -20,5 +20,10 @@ describe("cap-validate-plan-confirmed-planid-padded", () => {
     expect(validateCapitalEvent(failing)).toContain("origin");
     expect(failing.member).toBe(" a ");
     expect(failing.planId).toBe(" p1 ");
+    const frozen = Object.freeze({ id: "e6", t: 1000, type: "plan_confirmed", member: "a", planId: " p1 " });
+    expect(validateCapitalEvent(frozen)).toBeUndefined();
+    expect(frozen.planId).toBe(" p1 ");
+    const frozenAttended = Object.freeze({ id: "e7", t: 1000, type: "plan_attended", member: " a ", planId: " p1 ", counterparts: ["b"], verifiedBy: ["counterpart"], origin: "member", publicVenue: true });
+    expect(validateCapitalEvent(frozenAttended)).toBeUndefined();
   });
 });

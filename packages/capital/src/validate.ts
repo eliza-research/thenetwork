@@ -25,6 +25,7 @@ const ids = (x: unknown) => Array.isArray(x) && x.every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
 const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
 const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 150);
+const put = (e: Record<string, unknown>, key: string, value: unknown) => { const d = Object.getOwnPropertyDescriptor(e, key); if (d && (d.writable || d.set)) { try { e[key] = value; } catch { return; } } };
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
 export function validateCapitalEvent(ev: unknown): string | undefined {
@@ -53,14 +54,14 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       const member = typeof e.member === "string" ? e.member.trim() : e.member;
       const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
       const bad = need(str(member), "member") ?? need(str(planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
-      if (!bad) { e.member = member; e.planId = planId; }
+      if (!bad) { put(e, "member", member); put(e, "planId", planId); }
       return bad;
     }
     case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given": {
       const member = typeof e.member === "string" ? e.member.trim() : e.member;
       const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
       const bad = need(str(member), "member") ?? need(str(planId), "planId");
-      if (!bad) { e.member = member; e.planId = planId; }
+      if (!bad) { put(e, "member", member); put(e, "planId", planId); }
       return bad;
     }
     case "plan_attended": {
@@ -68,7 +69,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
       const bad = need(str(member), "member") ?? need(str(planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
         ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(e.publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
-      if (!bad) { e.member = member; e.planId = planId; }
+      if (!bad) { put(e, "member", member); put(e, "planId", planId); }
       return bad;
     }
     case "help_given":
@@ -80,7 +81,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
       const bad = need(str(organizer), "organizer") ?? need(str(planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
         ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
-      if (!bad) { e.organizer = organizer; e.planId = planId; }
+      if (!bad) { put(e, "organizer", organizer); put(e, "planId", planId); }
       return bad;
     }
     case "need_answered":
@@ -93,7 +94,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       const member = typeof e.member === "string" ? e.member.trim() : e.member;
       const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
       const bad = need(str(member), "member") ?? need(e.planId === undefined || str(planId), "planId");
-      if (!bad) { e.member = member; if (e.planId !== undefined) e.planId = planId; }
+      if (!bad) { put(e, "member", member); if (e.planId !== undefined) put(e, "planId", planId); }
       return bad;
     }
     case "state_changed":
