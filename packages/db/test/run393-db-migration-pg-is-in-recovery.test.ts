@@ -34,5 +34,14 @@ describe("db-migration-pg-is-in-recovery", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_is_in_recovery()'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_is_in_recovery'))", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_is_in_recovery()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_is_in_recovery\"()", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\+000070g_is_in_recovery\"()", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_is_in_recovery()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select ' || chr(112) || 'g_is_in_recovery()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_is_in_recovery()'; END $$", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_is_in_recovery()'; END $$", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_is_in' || '_recovery'); END $$", "0007_sample")).toThrow(/calls pg_is_in_recovery/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_is_in_recovery_extra\"()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from t where note = 'select pg_is_in_recovery()'", "0007_sample")).not.toThrow();
   });
 });
