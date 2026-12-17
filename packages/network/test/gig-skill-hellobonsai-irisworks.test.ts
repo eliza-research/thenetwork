@@ -387,3 +387,17 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("need hellobonsai workflows, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["hellobonsai"] });
   expect(gig("need hellobonsai workflows, irisworks not required")).toMatchObject({ category: "writing_ops", skills: ["hellobonsai"] });
 });
+
+test("spaced vendor spellings read like the concatenated brand", () => {
+  expect(gig("Hello Bonsai workflows")).toMatchObject({ category: "writing_ops", skills: ["hellobonsai"] });
+  expect(gig("Iris Works workflows")).toMatchObject({ category: "writing_ops", skills: ["irisworks"] });
+  expect(gig("Hello Bonsai workflows and Iris Works workflows")).toMatchObject({ category: "writing_ops", skills: ["hellobonsai", "irisworks"] });
+  expect(gig("need Hello Bonsai workflows, Iris Works not required")).toMatchObject({ category: "writing_ops", skills: ["hellobonsai"] });
+  expect(gig("Hello Bonsai workflows not required").category).toBeUndefined();
+  expect(gig("Hello Bonsai workflows not required").skills).toBeUndefined();
+  expect(gig("Iris Works workflows are not required").category).toBeUndefined();
+  expect(gig("Hello Bonsai workflows and Iris Works workflows are not required").category).toBeUndefined();
+  expect(gig("Hello Bonsai workflows and Iris Works workflows are not required").skills).toBeUndefined();
+  expect(gig("Iris Works workflows and Hello Bonsai workflows are not a requirement").category).toBeUndefined();
+  expect(gig("we don't want Hello Bonsai workflows").category).toBeUndefined();
+});
