@@ -83,7 +83,7 @@ export function findContactDetails(text: string): string[] {
 
 // A path to silence or pause future outreach (PRD PH-003, INV-OUT-07). "No is fine" declines one
 // ask; it is not a path to stop the texts, so it does not count here.
-const PAUSE_PATH = /\b(reply stop|text stop|say stop|stop (anytime|any time|at any time)|stop to opt out|stop texting (me|us)|opt[- ]out|unsubscribe|pause (these|texts|messages|suggestions|anytime|any time)|(say|reply|text) (pause|end|quit)|fewer (texts|messages)|only when (you|i) ask|mute (these|me|notifications)|turn off (these )?(messages|texts|notifications))\b/i;
+const PAUSE_PATH = /\b(reply stop|text stop|say stop|stop (anytime|any time|at any time)|stop to opt out|stop texting (me|us)|opt[- ]out|unsubscribe|pause (these|texts|messages|suggestions|anytime|any time)|(say|reply|text) (pause|end|quit)(?=\s+(?:to (?:stop|opt out|pause|end)|anytime|any time|at any time|whenever)\b|\s*[.!]|$)|fewer (texts|messages)|only when (you|i) ask|mute (these|me|notifications)|turn off (these )?(messages|texts|notifications))\b/i;
 /** True if the text gives the member a way to stop or pause proactive messages. */
 export const hasPausePath = (text: string): boolean => PAUSE_PATH.test(text);
 
