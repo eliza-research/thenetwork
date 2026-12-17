@@ -1016,6 +1016,24 @@ export async function handleOpsRequest(
     return { service: "printful", response: jsonResponse(resp, 200), responseSummary: { id } };
   }
 
+  if (path === "/ops/printful/orders" && req.method === "GET") {
+    const status = url.searchParams.get("status");
+    const limitParam = Number(url.searchParams.get("limit") ?? "20");
+    const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(100, Math.floor(limitParam)) : 20;
+    const offsetParam = Number(url.searchParams.get("offset") ?? "0");
+    const offset = Number.isFinite(offsetParam) && offsetParam > 0 ? Math.floor(offsetParam) : 0;
+    const matched = [...ctx.state.opsRecords.values()]
+      .filter((rec) => rec.provider === "printful" && rec.kind === "print_order" && (status === null || rec.payload.status === status))
+      .map((rec) => rec.payload);
+    return {
+      service: "printful",
+      response: jsonResponse(
+        { code: 200, result: matched.slice(offset, offset + limit), paging: { total: matched.length, offset, limit } },
+        200,
+      ),
+      responseSummary: { total: matched.length },
+    };
+  }
   const pfGetMatch = /^\/ops\/printful\/orders\/([^/]+)$/.exec(path);
   if (pfGetMatch && req.method === "GET") {
     const id = decodeURIComponent(pfGetMatch[1]!);
