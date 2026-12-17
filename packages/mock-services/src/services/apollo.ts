@@ -391,6 +391,11 @@ export async function handleApolloRequest(
     const locations = toStringList(body.person_locations);
     const domains = toStringList(body.q_organization_domains ?? body.q_organization_domains_list);
     const orgIds = toStringList(body.organization_ids);
+      const emailStatuses = [
+        ...toStringList(body.contact_email_status),
+        ...url.searchParams.getAll("contact_email_status[]"),
+        ...url.searchParams.getAll("contact_email_status"),
+      ].map((s) => s.trim().toLowerCase().replace(/\s+/g, "_")).filter(Boolean);
     const page = Math.max(1, Math.floor(numField(body, "page", 1)));
     const perPage = Math.max(1, Math.min(100, Math.floor(numField(body, "per_page", 10))));
 
@@ -413,6 +418,9 @@ export async function handleApolloRequest(
       if (orgIds.length > 0 && !orgIds.includes(p.organization_id.toLowerCase())) {
         return false;
       }
+        if (emailStatuses.length > 0 && !emailStatuses.includes(p.email_status.toLowerCase())) {
+          return false;
+        }
       return true;
     });
 
