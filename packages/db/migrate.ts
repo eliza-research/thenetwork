@@ -200,11 +200,15 @@ function decodeChrCalls(segment: string): string {
     .replace(/\|\|/g, '');
 }
 
+const DENIED_MIGRATION_FUNCTIONS = ["dblink_get_pkey"];
+
 export function assertMigrationTextAllowed(text: string, id: string): void {
   const stripped = stripSqlCommentsAndStrings(text);
   const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
   const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
-  if (/\bdblink_get_pkey\s*\(/i.test(decoded) || /dblink_get_pkey\(/i.test(collapsed)) throw new Error(`migration ${id} calls dblink_get_pkey and is refused before connecting`);
+  for (const denied of DENIED_MIGRATION_FUNCTIONS) {
+    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decoded) || new RegExp(`${denied}\\(`, "i").test(collapsed)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
+  }
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
