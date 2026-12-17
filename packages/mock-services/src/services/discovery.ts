@@ -1111,16 +1111,18 @@ export async function handleDiscoveryRequest(
     ];
     const explicitCityParam = (url.searchParams.get("city") ?? "").trim().toLowerCase();
     const followerBounds: Array<{ op: string; n: number }> = [];
+    const repoBounds: Array<{ op: string; n: number }> = [];
     const cleaned = q
       .replace(/([a-z][a-z0-9_-]*):("[^"]*"|\S+)/g, (_token, key: string, value: string) => {
         if (key === "location" || key === "language") return ` ${value} `;
-        if (key === "followers") {
+        if (key === "followers" || key === "repos") {
+          const bounds = key === "followers" ? followerBounds : repoBounds;
           const bound = /^(>=|<=|>|<)?(\d+)$/.exec(value);
           const range = /^(\d+|\*)\.\.(\d+|\*)$/.exec(value);
-          if (bound) followerBounds.push({ op: bound[1] ?? "=", n: Number(bound[2]) });
+          if (bound) bounds.push({ op: bound[1] ?? "=", n: Number(bound[2]) });
           else if (range) {
-            if (range[1] !== "*") followerBounds.push({ op: ">=", n: Number(range[1]) });
-            if (range[2] !== "*") followerBounds.push({ op: "<=", n: Number(range[2]) });
+            if (range[1] !== "*") bounds.push({ op: ">=", n: Number(range[1]) });
+            if (range[2] !== "*") bounds.push({ op: "<=", n: Number(range[2]) });
           }
         }
         return " ";
@@ -1131,13 +1133,15 @@ export async function handleDiscoveryRequest(
     const matched = basePool.filter((u) => {
       const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login} ${u.name}`.toLowerCase();
       if (!cleaned.every((t) => hay.includes(t))) return false;
-      return followerBounds.every(({ op, n }) =>
-        op === ">" ? u.followers > n
-        : op === ">=" ? u.followers >= n
-        : op === "<" ? u.followers < n
-        : op === "<=" ? u.followers <= n
-        : u.followers === n,
-      );
+      const within = (value: number, bounds: Array<{ op: string; n: number }>) =>
+        bounds.every(({ op, n }) =>
+          op === ">" ? value > n
+          : op === ">=" ? value >= n
+          : op === "<" ? value < n
+          : op === "<=" ? value <= n
+          : value === n,
+        );
+      return within(u.followers, followerBounds) && within(u.public_repos, repoBounds);
     });
     const chosen = matched.slice(paging.offset, paging.offset + paging.limit);
     const items = chosen.map((u) => ({
