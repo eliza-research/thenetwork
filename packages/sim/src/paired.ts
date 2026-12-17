@@ -67,6 +67,10 @@ export function idsSalted<C extends { snapshot: { members: readonly { id: string
     propose(ctx) {
       const to = new Map<string, string>(), back = new Map<string, string>();
       for (const { id } of ctx.snapshot.members) {
+        // A duplicated listing is the same member, not a second person:
+        // it keeps the one alias already minted for that id, instead of
+        // the collision loop minting a suffixed alias for the repeat.
+        if (to.has(id)) continue;
         let alias = `m${mix("alias", salt, id).toString(36)}`;
         while (back.has(alias)) alias += "x";
         to.set(id, alias); back.set(alias, id);
