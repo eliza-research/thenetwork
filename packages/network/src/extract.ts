@@ -254,7 +254,7 @@ export function understandPrompt(body: string, ctx: UnderstandContext): ChatMess
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
 
 const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
-const WORK_SIDES = new Set(["seeking", "offering", "both"]);
+const WORK_SIDES = new Set(["seeking", "offering", "both", "applying"]);
 const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "business", "generalist"]);
 const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
 const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
@@ -277,7 +277,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   const side = enumSpelling(w.side);
   if (side !== undefined && side !== null) {
     if (typeof side !== "string" || !WORK_SIDES.has(side)) throw new Error("bad_work_side");
-    out.side = side as UnderstoodWork["side"];
+    out.side = (side === "applying" ? "seeking" : side) as UnderstoodWork["side"];
   }
   const role = enumSpelling(w.role);
   if (role !== undefined && role !== null) {
