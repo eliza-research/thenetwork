@@ -43,7 +43,7 @@ export type CapitalEvent =
   /** A safety flag on a member. `serious` = spam, harassment, scam or a serious policy violation under review or confirmed. */
   | Base & { type: "safety_flag"; member: MemberId; serious: boolean }
   /** Removal of a member. Only `serious_abuse` (confirmed) costs the voucher's stake. */
-  | Base & { type: "member_removed"; member: MemberId; reason: "serious_abuse" | "left" | "other" }
+  | Base & { type: "member_removed"; member: MemberId; reason: "serious_abuse" | "left" | "other" | "retired" | "archived" }
   /** Confirmed spam, harassment, scam or policy violation by the member themself (alongside safety action). */
   | Base & { type: "abuse_confirmed"; member: MemberId; kind: "spam" | "harassment" | "scam" | "policy" }
   /** The member said yes to an intro, group, plan or event. */
