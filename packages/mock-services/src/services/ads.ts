@@ -178,7 +178,7 @@ export async function handleAdsRequest(
     const insightMatch = /^\/v\d+\.\d+\/act_([^/]+)\/insights$/.exec(subPath);
     if (req.method === "GET" && insightMatch) {
       const accountId = insightMatch[1]!;
-      const rows = [...ctx.state.adCampaigns.values()]
+      const allRows = [...ctx.state.adCampaigns.values()]
         .filter((c) => c.platform === "meta_ads" && c.accountId === accountId)
         .map((c) => ({
           campaign_id: c.id,
@@ -191,7 +191,22 @@ export async function handleAdsRequest(
           frequency: c.frequency.toFixed(2),
           actions: [{ action_type: "lead", value: String(c.conversions) }],
         }));
-      return { service, response: jsonResponse({ data: rows }, 200, headers), rateLimit: rateMeta };
+      const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get("limit") ?? "25") || 25)));
+      const after = url.searchParams.get("after")?.trim() || "";
+      let startIndex = 0;
+      if (after) {
+        const cursorIndex = allRows.findIndex((r) => r.campaign_id === after);
+        if (cursorIndex < 0) {
+          return { service, response: jsonResponse({ error: { code: 100, type: "OAuthException", message: "Invalid cursor" } }, 400, headers), rateLimit: rateMeta };
+        }
+        startIndex = cursorIndex + 1;
+      }
+      const rows = allRows.slice(startIndex, startIndex + limit);
+      const hasMore = startIndex + rows.length < allRows.length;
+      const nextUrl = new URL(url.toString());
+      nextUrl.searchParams.set("limit", String(limit));
+      if (rows.length > 0) nextUrl.searchParams.set("after", rows[rows.length - 1]!.campaign_id);
+      return { service, response: jsonResponse({ data: rows, paging: { cursors: { ...(rows.length > 0 ? { before: rows[0]!.campaign_id, after: rows[rows.length - 1]!.campaign_id } : {}) }, ...(hasMore ? { next: nextUrl.toString() } : {}) } }, 200, headers), rateLimit: rateMeta };
     }
 
     const capiMatch = /^\/v\d+\.\d+\/([^/]+)\/events$/.exec(subPath);
