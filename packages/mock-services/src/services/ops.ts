@@ -1073,15 +1073,49 @@ export async function handleOpsRequest(
     return { service: "lob", response: jsonResponse(rec.payload, 200) };
   }
 
+  const elevenLabsVoices = [
+    { voice_id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", category: "premade" },
+    { voice_id: "EXAVITQu4vr4xnSDxMaL", name: "Bella", category: "premade" },
+    { voice_id: "pNInz6obpgDQGcFmaJgB", name: "Adam", category: "premade" },
+  ];
   if (path === "/ops/elevenlabs/v1/voices" && req.method === "GET") {
+    return { service: "elevenlabs", response: jsonResponse({ voices: elevenLabsVoices }) };
+  }
+  if (path === "/ops/elevenlabs/v2/voices" && req.method === "GET") {
+    const search = (url.searchParams.get("search") ?? "").trim().toLowerCase();
+    const category = url.searchParams.get("category");
+    const voiceIds = url.searchParams
+      .getAll("voice_ids")
+      .flatMap((value) => value.split(","))
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const matched = elevenLabsVoices.filter(
+      (voice) =>
+        (category === null || voice.category === category) &&
+        (voiceIds.length === 0 || voiceIds.includes(voice.voice_id)) &&
+        (search === "" ||
+          voice.name.toLowerCase().includes(search) ||
+          voice.category.toLowerCase().includes(search) ||
+          voice.voice_id.toLowerCase().includes(search)),
+    );
+    if (url.searchParams.get("sort") === "name") {
+      const direction = url.searchParams.get("sort_direction") === "desc" ? -1 : 1;
+      matched.sort((a, b) => direction * a.name.localeCompare(b.name));
+    }
+    const pageSizeParam = Number(url.searchParams.get("page_size") ?? "10");
+    const pageSize = Number.isFinite(pageSizeParam) && pageSizeParam > 0 ? Math.min(100, Math.floor(pageSizeParam)) : 10;
+    const token = url.searchParams.get("next_page_token");
+    const tokenIndex = token === null ? -1 : matched.findIndex((voice) => voice.voice_id === token);
+    const start = token === null ? 0 : tokenIndex >= 0 ? tokenIndex + 1 : matched.length;
+    const page = matched.slice(start, start + pageSize);
+    const hasMore = start + page.length < matched.length;
     return {
       service: "elevenlabs",
       response: jsonResponse({
-        voices: [
-          { voice_id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", category: "premade" },
-          { voice_id: "EXAVITQu4vr4xnSDxMaL", name: "Bella", category: "premade" },
-          { voice_id: "pNInz6obpgDQGcFmaJgB", name: "Adam", category: "premade" },
-        ],
+        voices: page,
+        has_more: hasMore,
+        ...(url.searchParams.get("include_total_count") === "true" ? { total_count: matched.length } : {}),
+        next_page_token: hasMore ? page[page.length - 1]!.voice_id : null,
       }),
     };
   }
