@@ -545,6 +545,58 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
     }
+    // Ish-qualified span endpoints read at the bounds the ish
+    // convention already gives a lone ish age (v-3..v+3): "30ish
+    // to 40" states [27,40], "30 to 40ish" states [30,43], and
+    // "30ish to 40s" states [27,49]. Without this the span loops
+    // read only the plain leg ("30ish to 40" reads [27,33] from
+    // the lone ish age, "30 to 40ish" reads [30,40]) and the
+    // stated far bound is lost. A later separate mention still
+    // wins: an endpoint span only replaces a standing range it
+    // overlaps or follows.
+    const ishSpanSet = (m: RegExpExecArray, lo: number, hi: number): void => {
+      if (hi < lo || hi < 18 || hi > 99 || hi - lo > 60) return;
+      const at = s.start + m.index;
+      if (range && at < range.start && at + m[0].length <= range.start) return;
+      range = cand([Math.max(18, lo), hi] as [number, number], s, m, 0.85);
+    };
+    const ishSpanBad = (m: RegExpExecArray): boolean => {
+      if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) return true;
+      if (negated(s.text, m.index, 2)) return true;
+      const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+      return !!cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index));
+    };
+    if (isBare || RANGE_CTX.test(s.text)) {
+      for (const m of all(/(?<![\d.$])(\d{2})\s*-?\s*(?:ish|or so)\s*(-|to|thru|through|til|till|~|–|and)\s*(\d{2})\s*-?\s*(?:ish|or so)\b|(?<![\d.$])(\d{2})\s*-?\s*(?:ish|or so)\s*(-|to|thru|through|til|till|~|–|and)\s*(\d{2})(?![\d:/])|(?<![\d.$])(\d{2})\s*(-|to|thru|through|til|till|~|–|and)\s*(\d{2})\s*-?\s*(?:ish|or so)\b/, s.text)) {
+        if (ishSpanBad(m)) continue;
+        const sep = m[2] ?? m[5] ?? m[8];
+        if (sep === "and" && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+        if (m[1]) ishSpanSet(m, Number(m[1]) - 3, Number(m[3]) + 3);
+        else if (m[4]) ishSpanSet(m, Number(m[4]) - 3, Number(m[6]));
+        else ishSpanSet(m, Number(m[7]), Number(m[9]) + 3);
+      }
+      for (const m of all(new RegExp(`\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})\\s*-?\\s*(?:ish|or so)\\b|(?<![\\d.$])(\\d{2})\\s*-?\\s*(?:ish|or so)\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])`), s.text)) {
+        if (ishSpanBad(m)) continue;
+        if (m[3]) ishSpanSet(m, decadeBounds(m[1], decadeOf(m[2]!))[0], Number(m[3]) + 3);
+        else ishSpanSet(m, Number(m[4]) - 3, decadeBounds(m[5], decadeOf(m[6]!))[1]);
+      }
+    }
+    // A spelled ish age ("thirtyish", "thirty or so") reads like
+    // its digits ([27,33] for thirty); the around/ish loop below
+    // hears only digit ish forms, so spelled ones read as nothing.
+    if (!range) for (const m of all(new RegExp(`(?<![a-z])(${NUM_WORD_RX})\\s*-?\\s*(?:ish|or so)\\b`), s.text)) {
+      const v = wordNum(m[1]!);
+      if (!Number.isFinite(v) || v < 18 || v > 99) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:years? old|yrs? old|yo|y\/o)\b/.test(after)) continue;
+      const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+      if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
+      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (negated(s.text, m.index, 2)) continue;
+      range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
+    }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {
       const v = Number(m[1] ?? m[2]);
       if (v < 18 || v > 99) continue;
