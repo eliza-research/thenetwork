@@ -225,7 +225,7 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
   const negPick = /\b(?:not|never)\s+the closing two\b/.exec(t);
   if (negPick) {
-    const rest = t.slice(negPick.index + negPick[0].length);
+    const rest = t;
     const override = /\bthe first (two|three|four|five)\b/.exec(rest);
     return override ? options.slice(0, COUNT.indexOf(override[1]!)).map(o => o.key) : [];
   }
