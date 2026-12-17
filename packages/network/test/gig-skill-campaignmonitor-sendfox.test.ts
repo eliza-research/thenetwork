@@ -413,3 +413,15 @@ test("suffix-prefixed word does not backtrack to the bare brand; leading refusal
   expect(gig("sendfox campaigns or Campaign Monitor campaigns won't be required").skills).toBeUndefined();
   expect(gig("don't want sendfox campaigns or Campaign Monitor campaigns").skills).toBeUndefined();
 });
+
+test("relative clause who/that bounds trailing skill negation; direct declines still refuse (DasRasyo #23818)", () => {
+  expect(gig("need a React developer who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need React work that is not required to be onsite").skills).toEqual(["react"]);
+  expect(gig("need a React developer, not required to work weekends").skills).toEqual(["react"]);
+  expect(gig("React is not required").skills).toBeUndefined();
+  expect(gig("need campaignmonitor specialist who is not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["campaignmonitor"] });
+  expect(gig("need sendfox work that is not required to be onsite")).toMatchObject({ category: "writing_ops", skills: ["sendfox"] });
+  expect(gig("campaignmonitor campaigns are not required").category).toBeUndefined();
+  expect(gig("campaignmonitor campaigns are not required").skills).toBeUndefined();
+  expect(gig("sendfox is not required").skills).toBeUndefined();
+});
