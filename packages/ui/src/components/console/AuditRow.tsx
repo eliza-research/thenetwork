@@ -40,17 +40,21 @@ export type AuditRowProps = Omit<ComponentProps<"tr">, "children"> & {
  * One staff read or action in a `DataTable` with `auditColumns`. A refused row is marked red.
  * @model spec/consoleWorkspace.md
  */
+export function auditRowTextOf(text: string | undefined): string | undefined {
+  return text?.trim() || undefined;
+}
+
 export function AuditRow({ at, actor, roles, action, target, ok, detail, detailTitle, ...props }: AuditRowProps) {
   return (
     <TableRow {...props}>
       <DataCell muted>{at}</DataCell>
-      <DataCell title={roles}>{actor}</DataCell>
+      <DataCell title={auditRowTextOf(roles)}>{actor}</DataCell>
       <DataCell>{action}</DataCell>
       <DataCell>{target}</DataCell>
-      <DataCell title={detailTitle}>
+      <DataCell title={auditRowTextOf(detailTitle)}>
         <span className="flex flex-wrap items-center gap-1">
           <StatusMark tone={ok ? "ok" : "destructive"} label={ok ? "ok" : "refused"} showLabel />
-          {detail ? <span className="text-muted-foreground">{detail}</span> : null}
+          {auditRowTextOf(detail) ? <span className="text-muted-foreground">{auditRowTextOf(detail)}</span> : null}
         </span>
       </DataCell>
     </TableRow>
