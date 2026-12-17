@@ -19,7 +19,7 @@ const PHONE_OR_EMAIL = new Set(["phone", "email", "email_spelled"]);
  * home-help plan).
  */
 export const INTERNAL_ID =
-  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)_[a-z0-9_-]+|\b(?:evt|sub)_(?!(?:total|domain|type|name|field|count|status|date|time|list|data|info|text|body|title|label|value|group|class|level|state|mode|kind|form|page|view|item|user|host|path|file)\b)[a-z0-9][a-z0-9_-]{2,}/i;
+  /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)_[a-z0-9_-]+|\b(?:evt|sub)_(?:[a-z0-9]{1,2}|(?=[a-z0-9_-]*\d)[a-z0-9_-]+|[a-z0-9]+[_-][a-z0-9_-]+)\b/i;
 
 /** An ISO timestamp in prose ("2026-10-08T19:30"): machine data, never model-visible text. */
 export const ISO_TIMESTAMP = /\b\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/i;
