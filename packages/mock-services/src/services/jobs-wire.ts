@@ -12,8 +12,11 @@ export function greenhouseJob(j: Posting & Pick<SeedJob, "company">, includeCont
     title: j.title,
     location: { name: j.location },
     ...(includeContent ? {
-      content: `<p>${j.description}</p>`,
-      departments: [{ name: j.team }],
+      content: `&lt;p&gt;${j.description.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}&lt;/p&gt;`,
+      departments: [{ id: numericId + 200_000, name: j.team, parent_id: null, child_ids: [] }],
+      offices: [
+        { id: numericId + 300_000, name: j.location, location: j.location, parent_id: null, child_ids: [] },
+      ],
     } : {}),
     absolute_url: j.url,
     updated_at: iso,
