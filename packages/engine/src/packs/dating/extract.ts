@@ -488,6 +488,28 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+
+const DECADE_BOUND_UP_TAIL = /^\s*(?:(?:and|or)\s+more|&\s*(?:up|older|over|above)|minimum)\b/;
+const DECADE_BOUND_DOWN_TAIL = /^\s*(?:(?:and|or)\s+less|&\s*(?:younger|under|below)|maximum)\b/;
+// A decade bound widens the decade on one side: "30s or more", "30s & up", and
+// "at least in their 30s" run to 99; "30s or less", "30s & younger", and
+// "at most 40s" run from 18. Tails already read elsewhere ("30s+", "30s or
+// older", "30s onwards") are not repeated here.
+function decadeBound(text: string, m: RegExpExecArray): "up" | "down" | undefined {
+  const end = m.index + m[0].length;
+  const tail = text.slice(end);
+  const up = DECADE_BOUND_UP_TAIL.exec(tail);
+  if (up) return RANGE_UNIT_AFTER.test(text.slice(end + up[0].length)) ? undefined : "up";
+  const down = DECADE_BOUND_DOWN_TAIL.exec(tail);
+  if (down) return RANGE_UNIT_AFTER.test(text.slice(end + down[0].length)) ? undefined : "down";
+  const pre = /\b(at least|at most|minimum|maximum|min|max)\s+(?:in\s+(?:their|his|her)\s+)?$/.exec(text.slice(0, m.index));
+  if (pre) {
+    if (negated(text, pre.index, 2)) return undefined;
+    return /least|minimum|min/.test(pre[1]!) ? "up" : "down";
+  }
+  return undefined;
+}
+
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -522,7 +544,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
-      range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
+      const db = decadeBound(s.text, m);
+      range = cand([db === "down" ? 18 : Math.max(18, a[0]), db === "up" ? 99 : b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
     for (const m of all(DECADE_RANGE_RX, s.text)) {
@@ -535,7 +558,8 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
-      range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
+      const db = decadeBound(s.text, m);
+      range = cand([db === "down" ? 18 : Math.max(18, a[0]), db === "up" ? 99 : b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
