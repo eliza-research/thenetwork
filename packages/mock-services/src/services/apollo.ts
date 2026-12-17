@@ -712,6 +712,109 @@ export async function handleApolloRequest(
     };
   }
 
+  if (req.method === "POST" && subPath === "/organizations/bulk_enrich") {
+    const detailEntries = Array.isArray(body.details) ? body.details : [];
+    const queryDomains = url.searchParams.getAll("domains[]");
+    const bodyDomains = Array.isArray(body.domains) ? body.domains : [];
+    const requested: Array<Record<string, unknown>> =
+      detailEntries.length > 0
+        ? detailEntries.map((entry) =>
+            entry && typeof entry === "object" && !Array.isArray(entry)
+              ? (entry as Record<string, unknown>)
+              : {},
+          )
+        : (queryDomains.length > 0 ? queryDomains : bodyDomains).map((domain) => ({
+            domain: String(domain),
+          }));
+    const normalizeDomain = (value: string): string =>
+      value
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .replace(/^www\./, "")
+        .split("/")[0] ?? "";
+    const organizations: Array<ApolloOrganizationRecord | null> = [];
+    let enrichedCount = 0;
+    let creditsConsumed = 0;
+    const enrichedIds = new Set<string>();
+    for (const entry of requested.slice(0, 10)) {
+      const domain = normalizeDomain(strField(entry, "domain") || strField(entry, "website"));
+      const name = strField(entry, "name").trim().toLowerCase();
+      let found = [...ctx.state.apollo.organizations.values()].find(
+        (org) =>
+          (domain !== "" && normalizeDomain(org.primary_domain) === domain) ||
+          (domain !== "" && normalizeDomain(org.website_url) === domain) ||
+          (domain === "" && name !== "" && org.name.toLowerCase() === name),
+      );
+      if (!found && !ctx.state.livingWorld.isEnabled() && domain) {
+        const orgId = `org_${domain.replace(/[^a-z0-9]+/g, "_")}`;
+        found = {
+          id: orgId,
+          name: domain.split(".")[0]!.toUpperCase(),
+          primary_domain: domain,
+          website_url: `https://${domain}`,
+          industry: "Hospitality",
+          estimated_num_employees: 20,
+          city: "New York",
+          state: "NY",
+          country: "United States",
+        };
+        ctx.state.apollo.organizations.set(orgId, found);
+      }
+      if (found) {
+        if (ctx.state.apollo.creditsUsed + 1 > ctx.state.apollo.creditLimit) {
+          return {
+            service: "apollo",
+            response: jsonResponse(
+              {
+                error: "Apollo enrichment credit balance exhausted",
+                code: "INSUFFICIENT_CREDITS",
+                organizations,
+              },
+              402,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
+        }
+        ctx.state.apollo.creditsUsed += 1;
+        creditsConsumed += 1;
+        enrichedCount += 1;
+        enrichedIds.add(found.id);
+        organizations.push(found);
+      } else {
+        organizations.push(null);
+      }
+    }
+    ctx.state.apollo.orgEnrichCalls += 1;
+    const updatedHeaders: Record<string, string> = {
+      ...headers,
+      "x-apollo-credits-used": String(ctx.state.apollo.creditsUsed),
+      "x-apollo-credits-remaining": String(
+        Math.max(0, ctx.state.apollo.creditLimit - ctx.state.apollo.creditsUsed),
+      ),
+    };
+    return {
+      service: "apollo",
+      response: jsonResponse(
+        {
+          status: "success",
+          total_requested_enrichments: requested.length,
+          unique_enriched_records: enrichedIds.size,
+          missing_records: Math.max(0, requested.length - enrichedCount),
+          credits_consumed: creditsConsumed,
+          organizations,
+          matches: organizations,
+        },
+        200,
+        updatedHeaders,
+      ),
+      requestSummary: { subPath, requested: requested.length },
+      responseSummary: { matched: enrichedCount, creditsUsed: ctx.state.apollo.creditsUsed },
+      rateLimit: rateMeta,
+    };
+  }
+
   if ((req.method === "GET" || req.method === "POST") && subPath === "/organizations/enrich") {
     if (ctx.state.apollo.creditsUsed >= ctx.state.apollo.creditLimit) {
       return {
