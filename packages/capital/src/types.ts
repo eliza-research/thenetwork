@@ -11,7 +11,7 @@ export type LoseCategory = "vouch_stake" | "no_show" | "ghosting" | "abuse" | "c
 export type EntryCategory = EarnCategory | LoseCategory;
 
 /** How an attendance or outcome was verified. Only `counterpart` creates a member-to-member confirmation edge. */
-export type Verification = "counterpart" | "checkin" | "organizer" | "reviewer";
+export type Verification = "counterpart" | "checkin" | "organizer" | "reviewer" | "passport" | "license";
 
 /** Who started the plan. Member-started plans with counterpart-only verification are the staged-meetup surface. */
 export type PlanOrigin = "engine" | "member" | "organizer";
