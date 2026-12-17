@@ -672,3 +672,61 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being understood as depth in every phrasing", () => {
+  const understood = [
+    "she understands me", "he understands me",
+    "they understand me", "she really understands me",
+    "she understands me like no one else", "we understand each other",
+    "we understand each other perfectly", "we understand each other completely",
+    "she gets me", "she really gets me",
+    "we get each other", "she knows me inside out",
+    "she knows me better than anyone", "she knows me better than anyone else",
+    "she knows me like a book", "she knows me like an open book",
+    "we finish each other's sentences", "she can finish my sentences",
+    "she can read my mind", "we can read each other's minds",
+    "she knows what I'm thinking", "she knows what I mean without me saying a word",
+    "she understands me without words", "she understands me without me saying anything",
+    "we understand each other without speaking", "we understand each other without words",
+    "she can tell when something is wrong", "she can tell when I'm upset",
+    "she always knows when something is wrong", "she sees right through me",
+    "she knows me through and through", "she knows all my moods",
+    "she understands my moods", "we're on the same wavelength",
+    "we are always on the same wavelength", "we're so in sync",
+    "we are completely in sync", "she knows exactly how I feel",
+    "she knows how I think", "she knows what makes me tick",
+    "she understands what makes me tick", "no one understands me like she does",
+    "nobody gets me like she does", "she understands me better than I understand myself",
+    "she knows all my quirks",
+  ];
+  const notUnderstood = [
+    "she doesn't understand me", "she never understands me",
+    "she doesn't understand me at all", "she doesn't get me",
+    "she never gets me", "we don't understand each other",
+    "we never understand each other", "we're not on the same wavelength",
+    "she doesn't know me at all", "she hardly knows me",
+    "we're never in sync", "she can't tell when I'm upset",
+  ];
+  const noDepth = [
+    "she understands the assignment", "she understands Spanish",
+    "she understands the instructions", "we understand the rules",
+    "she gets me a coffee every morning", "she gets my mail",
+    "she knows the book inside out", "she can read my handwriting",
+    "she read my email", "we finish each other's homework",
+    "she knows what I'm thinking about buying", "she knows me from work",
+    "we're on the same page of the textbook", "she knows my address",
+    "she knows my phone number", "she can tell when the train arrives",
+    "she sees right through the glass", "we are in sync with the calendar",
+    "she knows how I feel about taxes", "she understands the problem",
+    "we are friends",
+  ];
+  for (const phrase of understood) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notUnderstood) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

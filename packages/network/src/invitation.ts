@@ -101,13 +101,69 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Being understood is the same depth statement in every phrasing, in one
+// table instead of one pattern per phrasing: her understanding or really
+// understanding me, understanding me like no one else, understanding each
+// other perfectly or completely, her getting me, getting each other, her
+// knowing me inside out, better than anyone, like a book or an open book
+// or through and through, finishing each other's sentences or her
+// finishing mine, her reading my mind or us reading each other's minds,
+// her knowing what I am thinking or what I mean without me saying a word,
+// understanding each other without speaking or words, her telling when
+// something is wrong or I am upset, always knowing when something is
+// wrong, seeing right through me, knowing or understanding my moods,
+// being on the same wavelength or in sync, her knowing exactly how I
+// feel, how I think or what makes me tick, no one understanding or
+// getting me like she does, her understanding me better than I understand
+// myself, and her knowing all my quirks all read as well depth. Her not
+// or never understanding or getting me, us not or never understanding
+// each other, not being on the same wavelength or never in sync, her not
+// knowing me at all or hardly knowing me, and her being unable to tell
+// when I am upset read as somewhat. Understanding an assignment, Spanish,
+// instructions, rules or a problem, getting me a coffee or my mail,
+// knowing a book inside out, reading my handwriting or email, finishing
+// each other's homework, knowing what I am thinking about buying, knowing
+// me from work, being on the same page of a textbook, knowing my address
+// or phone number, telling when a train arrives, seeing through glass,
+// being in sync with a calendar and knowing how I feel about taxes state
+// no depth.
+const understandingPhrase =
+  String.raw`(?:she|he|they)\s+(?:really\s+)?understands?\s+me\b` +
+  String.raw`|understand\s+each\s+other(?:\s+(?:perfectly|completely|without\s+(?:speaking|words)))?\b` +
+  String.raw`|(?:she|he|they)\s+(?:really\s+)?gets?\s+me(?=$|[.,!?;]|\s+(?:like|so|completely|perfectly)\b)|get\s+each\s+other\b` +
+  String.raw`|knows\s+me\s+(?:inside\s+out|better\s+than\s+anyone(?:\s+else)?|like\s+an?\s+(?:open\s+)?book|through\s+and\s+through)\b` +
+  String.raw`|finish\s+each\s+other['’]s\s+sentences|can\s+finish\s+my\s+sentences` +
+  String.raw`|can\s+read\s+my\s+mind|can\s+read\s+each\s+other['’]s\s+minds` +
+  String.raw`|knows\s+what\s+i['’]m\s+thinking\b(?!\s+about\b)` +
+  String.raw`|knows\s+what\s+i\s+mean\s+without\s+me\s+saying\s+a\s+word` +
+  String.raw`|understands\s+me\s+without\s+(?:words|me\s+saying\s+anything)` +
+  String.raw`|can\s+tell\s+when\s+(?:something\s+is\s+wrong|i['’]m\s+(?:upset|not\s+okay))` +
+  String.raw`|always\s+knows\s+when\s+something\s+is\s+wrong` +
+  String.raw`|sees\s+right\s+through\s+me\b` +
+  String.raw`|(?:knows|understands)\s+(?:all\s+)?my\s+(?:moods|quirks)\b` +
+  String.raw`|on\s+the\s+same\s+wavelength|(?:so|completely|totally)\s+in\s+sync\b(?!\s+with\b)` +
+  String.raw`|knows\s+(?:exactly\s+)?how\s+i\s+(?:feel\b(?!\s+about\b)|think\b)` +
+  String.raw`|(?:knows|understands)\s+what\s+makes\s+me\s+tick` +
+  String.raw`|(?:no\s+one|nobody)\s+(?:understands|gets)\s+me\s+like\s+(?:she|he|they)\s+(?:does|do)` +
+  String.raw`|understands\s+me\s+better\s+than\s+i\s+understand\s+myself`;
+const understandingDepth = new RegExp(String.raw`\b(?:${understandingPhrase})`, "i");
+const negatedUnderstandingPhrase =
+  String.raw`(?:she|he|they)\s+(?:doesn['’]t|does\s+not|never)\s+(?:understands?\s+me\b|gets?\s+me(?=$|[.,!?;]|\s+(?:like|so|at\s+all)\b))` +
+  String.raw`|(?:don['’]t|do\s+not|never)\s+understand\s+each\s+other` +
+  String.raw`|not\s+on\s+the\s+same\s+wavelength|never\s+in\s+sync` +
+  String.raw`|(?:she|he|they)\s+(?:doesn['’]t|does\s+not)\s+know\s+me\s+at\s+all` +
+  String.raw`|(?:she|he|they)\s+hardly\s+knows\s+me` +
+  String.raw`|(?:she|he|they)\s+can['’]t\s+tell\s+when\s+i['’]m\s+(?:upset|not\s+okay)`;
+const negatedUnderstandingDepth = new RegExp(String.raw`\b(?:${negatedUnderstandingPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedUnderstandingDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [understandingDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
