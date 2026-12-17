@@ -383,9 +383,11 @@ export async function handleStripeRequest(
   }
 
   if (subPath === "/payment_intents" && req.method === "GET") {
+      const customerFilter = url.searchParams.get("customer")?.trim() || "";
+      const data = [...st.paymentIntents.values()].filter((pi) => !customerFilter || pi.customer === customerFilter);
     return {
       service: "stripe",
-      response: jsonResponse({ object: "list", data: [...st.paymentIntents.values()], has_more: false }, 200, headers),
+      response: jsonResponse({ object: "list", data, has_more: false }, 200, headers),
       rateLimit: rateMeta,
     };
   }
@@ -401,6 +403,7 @@ export async function handleStripeRequest(
       object: "payment_intent",
       amount,
       currency: strField(body, "currency", "usd"),
+        customer: strField(body, "customer", "") || null,
       status: body.confirm === "true" || body.confirm === true ? "succeeded" : "requires_confirmation",
       created,
     };
