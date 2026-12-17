@@ -17,8 +17,12 @@ export type ToastProps = ComponentProps<"div"> &
   };
 
 /** The one place where toasts appear, near the root of an interface. It stays in the page as a `status` live region, so a screen reader reads each `Toast` added to it. */
-export function Toaster({ className, ...props }: ToasterProps) {
-  return <div role="status" className={cn("pointer-events-none fixed right-0 bottom-0 z-50 flex w-full max-w-sm flex-col gap-2 p-4 *:pointer-events-auto", className)} {...props} />;
+export function toasterLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Toaster({ className, "aria-label": ariaLabel, ...props }: ToasterProps) {
+  return <div role="status" aria-label={toasterLabelOf(ariaLabel)} className={cn("pointer-events-none fixed right-0 bottom-0 z-50 flex w-full max-w-sm flex-col gap-2 p-4 *:pointer-events-auto", className)} {...props} />;
 }
 
 /** A short message about what just happened, inside a `Toaster`. Its owner removes it. For a message that must interrupt a screen reader, use `Alert`. */
