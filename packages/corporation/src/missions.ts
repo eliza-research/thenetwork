@@ -110,11 +110,15 @@ const CALIFORNIA_CITY_CODES = new Set([
   "california",
 ]);
 
+const US_STATE_CODES = new Set(["al","ak","az","ar","ca","co","ct","de","fl","ga","hi","id","il","in","ia","ks","ky","la","me","md","ma","mi","mn","ms","mo","mt","ne","nv","nh","nj","nm","ny","nc","nd","oh","ok","or","pa","ri","sc","sd","tn","tx","ut","vt","va","wa","wv","wi","wy","dc"]);
+
 export function isCaliforniaCity(city: string): boolean {
-  const normalized = city.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  const normalized = city.trim().toLowerCase().replace(/[\s_-]+/g, " ").replace(/\s*,\s*/g, ", ");
   if (!normalized) return false;
+  const suffix = /(?:,| )([a-z]{2})$/.exec(normalized);
+  if (suffix && US_STATE_CODES.has(suffix[1]!)) return suffix[1] === "ca";
   if (CALIFORNIA_CITY_CODES.has(normalized)) return true;
-  return /,\s*ca\b|\bcalifornia\b/.test(normalized);
+  return /, ca$|\bcalifornia\b/.test(normalized);
 }
 
 export interface PhoneCarrierLookupResult {

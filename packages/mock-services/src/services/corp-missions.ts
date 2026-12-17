@@ -37,11 +37,15 @@ const DEFAULT_MICRO_BOOST_CAP_CENTS = 5_000;
 const MS_PER_UTC_DAY = 86_400_000;
 const VOIP_LINE_TYPES = new Set(["voip", "virtual", "google_voice", "burner", "toll_free"]);
 const FTC_SENTIMENT_RE = /(must be positive|only 5[- ]?star|positive review required|favorable sentiment required|no negative reviews)/i;
-const CA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "sd", "san diego", "sj", "san jose", "oakland", "sacramento", "ca", "california"]);
+const CA_CITIES = new Set(["sf", "san francisco", "la", "los angeles", "sd", "san diego", "sj", "san jose", "oakland", "sacramento", "berkeley", "palo alto", "santa monica", "vacaville", "fairfield", "ca", "california"]);
+const US_STATE_CODES = new Set(["al","ak","az","ar","ca","co","ct","de","fl","ga","hi","id","il","in","ia","ks","ky","la","me","md","ma","mi","mn","ms","mo","mt","ne","nv","nh","nj","nm","ny","nc","nd","oh","ok","or","pa","ri","sc","sd","tn","tx","ut","vt","va","wa","wv","wi","wy","dc"]);
 
-function isCaCity(city: string): boolean {
-  const n = city.trim().toLowerCase();
-  return CA_CITIES.has(n) || /,\s*ca\b|\bcalifornia\b/.test(n);
+export function isCaCity(city: string): boolean {
+  const n = city.trim().toLowerCase().replace(/[\s_-]+/g, " ").replace(/\s*,\s*/g, ", ");
+  if (!n) return false;
+  const suffix = /(?:,| )([a-z]{2})$/.exec(n);
+  if (suffix && US_STATE_CODES.has(suffix[1]!)) return suffix[1] === "ca";
+  return CA_CITIES.has(n) || /, ca$|\bcalifornia\b/.test(n);
 }
 
 function violatesFtcPart465(body: Record<string, unknown>): string | null {
