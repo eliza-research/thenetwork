@@ -1033,8 +1033,8 @@ export async function handleDiscoveryRequest(
     const byCity = explicitCity ? byKind.filter((c) => c.city === explicitCity) : byKind;
     const basePool = byCity.length > 0 ? byCity : byKind;
     const matched = basePool.filter((c) => {
-                        if (tokens.length === 0) return true;
-                        const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
+      if (tokens.length === 0) return true;
+      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
       return tokens.some((t) => hay.includes(t));
     });
     const fullList = [...(matched.length > 0 ? matched : basePool)].sort((a, b) => {
@@ -1129,7 +1129,7 @@ export async function handleDiscoveryRequest(
       .filter((t) => t.length >= 2);
     const basePool = explicitCityParam ? allUsers.filter((u) => u.city === explicitCityParam) : allUsers;
     const matched = basePool.filter((u) => {
-                        const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login} ${u.name}`.toLowerCase();
+      const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login} ${u.name}`.toLowerCase();
       if (!cleaned.every((t) => hay.includes(t))) return false;
       return followerBounds.every(({ op, n }) =>
         op === ">" ? u.followers > n
@@ -1667,7 +1667,7 @@ export async function handleDiscoveryRequest(
     }
     if (searchTokens.length > 0) {
       const bySearch = filtered.filter((a) => {
-                const hay = `${a.display_name} ${a.city} ${a.institutionName}`.toLowerCase();
+      const hay = `${a.display_name} ${a.city} ${a.institutionName}`.toLowerCase();
         return searchTokens.some((tok) => hay.includes(tok));
       });
       if (bySearch.length > 0) filtered = bySearch;
@@ -1820,9 +1820,9 @@ export async function handleDiscoveryRequest(
     const byCity = explicitCity ? catalog.filter((f) => f.city === explicitCity) : catalog;
     const basePool = byCity.length > 0 ? byCity : catalog;
     const matched = basePool.filter((f) => {
-                        if (tokens.length === 0) return true;
-                        const hay = `${f.city} ${f.state} ${f.entityName} ${f._source.biz_locations.join(" ")}`.toLowerCase();
-                        return tokens.some((tok) => hay.includes(tok));
+      if (tokens.length === 0) return true;
+      const hay = `${f.city} ${f.state} ${f.entityName} ${f._source.biz_locations.join(" ")}`.toLowerCase();
+      return tokens.some((tok) => hay.includes(tok));
     });
     const fullList = matched.length > 0 ? matched : basePool;
     const hits = fullList
@@ -2120,7 +2120,7 @@ export async function handleDiscoveryRequest(
     const byCity = explicitCity ? catalog.filter((s) => s.city === explicitCity) : catalog;
     const basePool = byCity.length > 0 ? byCity : catalog;
     const matched = basePool.filter((s) => {
-                        if (tokens.length === 0) return true;
+      if (tokens.length === 0) return true;
       return tokens.some((tok) => s.searchText.includes(tok));
     });
     const fullList = matched.length > 0 ? matched : basePool;
