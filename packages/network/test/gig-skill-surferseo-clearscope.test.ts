@@ -151,3 +151,19 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("surferseo reports are " + "really ".repeat(200) + "not needed").skills).toEqual(["surferseo"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("adverb-after-negation (currently/at all/contractions), do-not-really-want and joined-list refusals are refused", () => {
+  expect(gig("surferseo reports are not currently required").category).toBeUndefined();
+  expect(gig("surferseo reports are not currently required").skills).toBeUndefined();
+  expect(gig("clearscope briefs are not at all needed").category).toBeUndefined();
+  expect(gig("clearscope briefs are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want surferseo reports").category).toBeUndefined();
+  expect(gig("we do not really want surferseo reports").skills).toBeUndefined();
+  expect(gig("surferseo reports aren't really needed").category).toBeUndefined();
+  expect(gig("surferseo reports aren't really needed").skills).toBeUndefined();
+  expect(gig("clearscope isn't really required").category).toBeUndefined();
+  expect(gig("clearscope isn't really required").skills).toBeUndefined();
+  expect(gig("react is not currently needed").skills).toBeUndefined();
+  expect(gig("we don't want surferseo or clearscope or design or react").skills).toBeUndefined();
+  expect(gig("we don't want surferseo or clearscope or design or react or python").skills).toBeUndefined();
+});
