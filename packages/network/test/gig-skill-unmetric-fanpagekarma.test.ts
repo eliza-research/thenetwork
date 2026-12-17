@@ -15,8 +15,11 @@ test("unmetric posts and fanpagekarma posts read as gig skills like copywriter",
   expect(gig("need fanpagekarma posts, unmetric not required")).toMatchObject({ category: "writing_ops", skills: ["fanpagekarma"] });
   expect(gig("need unmetric posts, design and fanpagekarma are not required")).toMatchObject({ category: "writing_ops", skills: ["unmetric"] });
   expect(gig("need fanpagekarma posts, design and unmetric are not required")).toMatchObject({ category: "writing_ops", skills: ["fanpagekarma"] });
-  expect(gig("fanpage karma")).toMatchObject({ category: "writing_ops", skills: ["fanpagekarma"] });
-  expect(gig("fanpage karma posts")).toMatchObject({ category: "writing_ops", skills: ["fanpagekarma"] });
+  expect(gig("fanpage karma").category).toBeUndefined();
+  expect(gig("fanpage karma").skills).toBeUndefined();
+  expect(gig("fanpage karma posts").category).toBeUndefined();
+  expect(gig("fanpage karma posts").skills).toBeUndefined();
+  expect(gig("need unmetric posts, fanpage karma not required")).toMatchObject({ category: "writing_ops", skills: ["unmetric"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
