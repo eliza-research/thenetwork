@@ -594,11 +594,16 @@ export async function handleJobsRequest(
     const where = url.searchParams.get("where") ?? "";
     const what = url.searchParams.get("what") ?? "";
     const perPage = Math.max(1, Math.min(50, Number(url.searchParams.get("results_per_page") ?? "20") || 20));
+    const salaryMinParam = Number(url.searchParams.get("salary_min"));
+    const adzunaSalaryMin = 120_000;
+    const adzunaSalaryMax = 185_000;
     const allMatched = filterJobs(l2.jobs.values(), {
       city: where,
       keywords: what,
       limit: 200,
-    });
+    }).filter(
+      () => !Number.isFinite(salaryMinParam) || salaryMinParam <= 0 || adzunaSalaryMax >= salaryMinParam,
+    );
     const offset = (page - 1) * perPage;
     const matched = allMatched.slice(offset, offset + perPage);
     const results = matched.map((j, idx) => {
@@ -613,8 +618,8 @@ export async function handleJobsRequest(
         description: j.description,
         redirect_url: `https://www.adzuna.com/land/ad/${adId}?se=twin_${country}&utm_medium=api&utm_source=thenetwork`,
         created: new Date(j.postedAtMs).toISOString(),
-        salary_min: 120_000,
-        salary_max: 185_000,
+        salary_min: adzunaSalaryMin,
+        salary_max: adzunaSalaryMax,
         salary_is_predicted: "0",
       };
     });
