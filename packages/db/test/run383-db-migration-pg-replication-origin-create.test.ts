@@ -20,5 +20,11 @@ describe("db-migration-pg-replication-origin-create", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_replication_origin_create('o')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select pg_replication_origin_create('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_replication_origin_create(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_create/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg\\x5freplication_origin_create(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_create/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_replication_origin_create(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_create/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_replication_origin_create'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_create/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_replication_origin_create(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
