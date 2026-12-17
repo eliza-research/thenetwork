@@ -96,3 +96,44 @@ describe("dating onboarding countdown, doorstep, and past-decade age ranges", ()
     expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
   });
 });
+
+describe("review regressions", () => {
+  it("keeps the stated floor of a full range beside a countdown cap", () => {
+    const text = "Looking for men 25 to 29, counting down to their 30s";
+    expect(extractSlopProfile([text]).ageRange?.value).toEqual([25, 29]);
+    expect(extractSlopProfile(["Looking for men 25 to 35, counting down to their 30s"]).ageRange?.value).toEqual([25, 29]);
+    expect(extractSlopProfile(["Looking for men 25 to 35, on the doorstep of 30"]).ageRange?.value).toEqual([25, 29]);
+  });
+
+  it("applies an affirmed spelled doorstep read-back correction", () => {
+    const before = extractSlopProfile([
+      "I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
+    ]);
+    const after = applyCorrection(before, "yes, on the doorstep of thirty");
+    expect({
+      ageRange: after.ageRange?.value,
+      confirmed: after.confirmed,
+      matchable: after.matchable,
+    }).toEqual({ ageRange: [18, 29], confirmed: false, matchable: false });
+    const decade = applyCorrection(before, "yes, on the doorstep of their 30s");
+    expect(decade.ageRange?.value).toEqual([18, 29]);
+    expect(decade.confirmed).toBe(false);
+  });
+
+  it("reads the doorstep cap for a sought partner", () => {
+    const text = "Looking for a partner on the doorstep of 30";
+    expect(extractSlopProfile([text]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile(["Looking for a partner, on the doorstep of 30"]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile(["Looking for men, my partner is on the doorstep of 30"]).ageRange?.value).toBeUndefined();
+  });
+
+  it("states no range when bounds contradict a countdown or past-decade phrase", () => {
+    const base = "I'm a woman, 30, zip 11211, looking for men ";
+    const tail = ", within 10 miles, something casual.";
+    expect(extractSlopProfile([base + "over 35, counting down to their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "under 30, made it past their 30s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 35, on the doorstep of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 25, counting down to their 30s" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "under 50, made it past their 30s" + tail]).ageRange?.value).toEqual([40, 49]);
+  });
+});
