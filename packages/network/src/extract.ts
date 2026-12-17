@@ -84,7 +84,8 @@ export function knownAreaTerms(): string[] {
 }
 
 function foldAreaKey(value: string): string {
-  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'").replace(/\s+/g, " ");
+  return value.trim().toLowerCase().replace(/[\u2018\u2019\u02bc`\u00b4]/g, "'")
+    .replace(/[-/]+/g, " ").replace(/\s+/g, " ").replace(/[.!?,;:]+$/, "").trim();
 }
 
 export function resolveKnownArea(area: string, city?: City): string | undefined {
@@ -258,30 +259,40 @@ const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "bus
 const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
 const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
 
+// The model may respell an enum value's case, padding, or separator ("Jobs", " Seeking ",
+// "full-time", "community adult"); that is the same value, not a reason to discard the reply.
+const enumSpelling = (value: unknown): unknown =>
+  typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_") : value;
+
 function validateWork(raw: unknown): UnderstoodWork | undefined {
   if (raw === null || raw === undefined) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_work");
   const w = raw as Record<string, unknown>;
   const out: UnderstoodWork = {};
-  if (w.mode !== undefined && w.mode !== null) {
-    if (typeof w.mode !== "string" || !WORK_MODES.has(w.mode)) throw new Error("bad_work_mode");
-    out.mode = w.mode as UnderstoodWork["mode"];
+  const mode = enumSpelling(w.mode);
+  if (mode !== undefined && mode !== null) {
+    if (typeof mode !== "string" || !WORK_MODES.has(mode)) throw new Error("bad_work_mode");
+    out.mode = mode as UnderstoodWork["mode"];
   }
-  if (w.side !== undefined && w.side !== null) {
-    if (typeof w.side !== "string" || !WORK_SIDES.has(w.side)) throw new Error("bad_work_side");
-    out.side = w.side as UnderstoodWork["side"];
+  const side = enumSpelling(w.side);
+  if (side !== undefined && side !== null) {
+    if (typeof side !== "string" || !WORK_SIDES.has(side)) throw new Error("bad_work_side");
+    out.side = side as UnderstoodWork["side"];
   }
-  if (w.role !== undefined && w.role !== null) {
-    if (typeof w.role !== "string" || !WORK_ROLES.has(w.role)) throw new Error("bad_work_role");
-    out.role = (w.role === "generalist" ? "business" : w.role) as UnderstoodWork["role"];
+  const role = enumSpelling(w.role);
+  if (role !== undefined && role !== null) {
+    if (typeof role !== "string" || !WORK_ROLES.has(role)) throw new Error("bad_work_role");
+    out.role = (role === "generalist" ? "business" : role) as UnderstoodWork["role"];
   }
-  if (w.commitment !== undefined && w.commitment !== null) {
-    if (typeof w.commitment !== "string" || !WORK_COMMITMENTS.has(w.commitment)) throw new Error("bad_work_commitment");
-    out.commitment = (w.commitment === "nights_weekends" ? "nights_and_weekends" : w.commitment) as UnderstoodWork["commitment"];
+  const commitment = enumSpelling(w.commitment);
+  if (commitment !== undefined && commitment !== null) {
+    if (typeof commitment !== "string" || !WORK_COMMITMENTS.has(commitment)) throw new Error("bad_work_commitment");
+    out.commitment = (commitment === "nights_weekends" ? "nights_and_weekends" : commitment) as UnderstoodWork["commitment"];
   }
-  if (w.stage !== undefined && w.stage !== null) {
-    if (typeof w.stage !== "string" || !WORK_STAGES.has(w.stage)) throw new Error("bad_work_stage");
-    out.stage = w.stage as UnderstoodWork["stage"];
+  const stage = enumSpelling(w.stage);
+  if (stage !== undefined && stage !== null) {
+    if (typeof stage !== "string" || !WORK_STAGES.has(stage)) throw new Error("bad_work_stage");
+    out.stage = stage as UnderstoodWork["stage"];
   }
   if (w.remoteOk !== undefined && w.remoteOk !== null) {
     if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
@@ -299,13 +310,15 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("bad_exchange");
   const e = raw as Record<string, unknown>;
   const out: UnderstoodExchange = {};
-  if (e.side !== undefined && e.side !== null) {
-    if (typeof e.side !== "string" || !EXCHANGE_SIDES.has(e.side)) throw new Error("bad_exchange_side");
-    out.side = e.side as UnderstoodExchange["side"];
+  const side = enumSpelling(e.side);
+  if (side !== undefined && side !== null) {
+    if (typeof side !== "string" || !EXCHANGE_SIDES.has(side)) throw new Error("bad_exchange_side");
+    out.side = side as UnderstoodExchange["side"];
   }
-  if (e.category !== undefined && e.category !== null) {
-    if (typeof e.category !== "string" || !EXCHANGE_CATEGORIES.has(e.category)) throw new Error("bad_exchange_category");
-    out.category = e.category as UnderstoodExchange["category"];
+  const category = enumSpelling(e.category);
+  if (category !== undefined && category !== null) {
+    if (typeof category !== "string" || !EXCHANGE_CATEGORIES.has(category)) throw new Error("bad_exchange_category");
+    out.category = category as UnderstoodExchange["category"];
   }
   if (e.priceCents !== undefined && e.priceCents !== null) {
     if (typeof e.priceCents !== "number" || !Number.isInteger(e.priceCents) || e.priceCents < 0 || e.priceCents > 100_000_000) {
@@ -327,10 +340,16 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   const list = (k: string, vocab: Set<string>): string[] => {
     const v = r[k] ?? [];
     if (!isStrList(v)) throw new Error(`bad_list:${k}`);
-    for (const x of v) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
-    return [...new Set(v)];
+    // The model may respell a vocab id's case, padding, or separator ("Strict Sober",
+    // "low-noise", "Relocated City"); that is the same id, not a reason to discard the reply.
+    // An exact vocab id is always kept as-is.
+    const read = v.map(x => vocab.has(x) ? x : x.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+    for (const x of read) if (!vocab.has(x)) throw new Error(`out_of_vocab:${k}`);
+    return [...new Set(read)];
   };
-  const consent = r.consent;
+  // The model writes the same enum with case/space respellings (" Yes ", "NO"); read those
+  // like the exact spelling, as area resolution already folds case.
+  const consent = typeof r.consent === "string" ? r.consent.trim().toLowerCase() : r.consent;
   if (consent !== null && consent !== undefined && consent !== "yes" && consent !== "no" && consent !== "unclear") throw new Error("bad_consent");
   const keys = new Set((ctx.options ?? []).map(o => o.key));
   const times = list("times", keys);
@@ -350,13 +369,18 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
     }
     if (cleaned) targetCity = cleaned;
   }
-  const age = r.selfAge;
+  const ageRaw = r.selfAge;
+  // The model may emit the age as a digit string ("34"); that is the same age, not a reason
+  // to discard the whole reply (a stated minor age in string form must not be lost).
+  const age = typeof ageRaw === "string" && /^\d{1,3}$/.test(ageRaw.trim()) ? Number(ageRaw.trim()) : ageRaw;
   if (age !== null && age !== undefined && (typeof age !== "number" || !Number.isInteger(age) || age < 1 || age > 120)) throw new Error("bad_age");
   const spendTier = r.spendTier;
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
-  const datingGoal = r.datingGoal;
+  const datingGoal = typeof r.datingGoal === "string"
+    ? r.datingGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
+    : r.datingGoal;
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }

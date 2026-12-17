@@ -52,6 +52,4 @@
 /prompts/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /weights/                                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/network/service/review-judge.ts       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/apps/marketing/src/bandit.ts                   @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/apps/marketing/src/constants.ts                @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /scripts/clef-fit.ts                            @eliza-research/maintainers @eliza-research/trust-safety @lalalune
