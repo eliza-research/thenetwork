@@ -36,6 +36,10 @@ export type AuthSignupViewProps = Omit<AuthShellProps, "title" | "chrome" | "chi
  * Confirm unified Network signup, lanes, and text consent in the verified browser before allowing assistant access.
  * @model spec/authorizationPages.md
  */
+export function authSignupFieldOf(value: string): string {
+  return value.trim();
+}
+
 export function AuthSignupView({
   rid,
   consent,
@@ -61,10 +65,10 @@ export function AuthSignupView({
     <AuthShell title="Join The Network" chrome={chromeFor("SignupView")} siteOrigin={siteOrigin} {...props}>
       {startingLane ? <p className="text-sm text-muted-foreground">One Network account. Starting with {startingLane}.</p> : null}
       <form method="post" action="/oauth/authorize/signup" className="flex flex-col gap-4" aria-describedby={error ? "signup-error" : undefined}>
-        <input type="hidden" name="rid" value={rid} />
+        <input type="hidden" name="rid" value={authSignupFieldOf(rid)} />
         <input type="hidden" name="decision" value="join" />
-        <input type="hidden" name="signupView" value={signupView} />
-        <input type="hidden" name="consentVersion" value={consent.version} />
+        <input type="hidden" name="signupView" value={authSignupFieldOf(signupView)} />
+        <input type="hidden" name="consentVersion" value={authSignupFieldOf(consent.version)} />
         <input type="hidden" name="domainsPresent" value="1" />
         {signupDraftNoteShown(prefilled, !!(error || birthdateError)) ? <p className="text-sm text-muted-foreground">Check the details from your agent, add your birthday and finish.</p> : null}
         <Field label="First name" controlId="signup-first-name">
@@ -113,8 +117,8 @@ export function AuthSignupView({
       </form>
       {offers.backToConsent ? (
         <form method="post" action="/oauth/authorize/signup" className="flex flex-col">
-          <input type="hidden" name="rid" value={rid} />
-          <input type="hidden" name="signupView" value={signupView} />
+          <input type="hidden" name="rid" value={authSignupFieldOf(rid)} />
+          <input type="hidden" name="signupView" value={authSignupFieldOf(signupView)} />
           <Button type="submit" variant="outline" size="lg" name="decision" value="skip">Back to connection</Button>
         </form>
       ) : null}
