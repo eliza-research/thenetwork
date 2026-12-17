@@ -599,6 +599,21 @@ export async function handleOpsRequest(
     return { service: "luma", response: jsonResponse({ event: rec.payload }, 200) };
   }
 
+    if (path === "/ops/luma/public/v1/event/get-guests" && req.method === "GET") {
+      const eventId = url.searchParams.get("event_api_id") ?? url.searchParams.get("event_id") ?? "";
+      const ev = getLayer2State(ctx.state).events.get(eventId);
+      if (!ev || ev.site !== "luma") return { service: "luma", response: jsonResponse({ error: "event_not_found" }, 404) };
+      const approvalStatus = url.searchParams.get("approval_status") ?? "";
+      const matching = ev.guests.filter((g) => !approvalStatus || g.status === approvalStatus);
+      const limitRaw = Number(url.searchParams.get("pagination_limit"));
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : matching.length;
+      const cursorMatch = /^cursor_(\d+)$/.exec(url.searchParams.get("pagination_cursor") ?? "");
+      const start = cursorMatch ? Math.min(Number(cursorMatch[1]), matching.length) : 0;
+      const page = matching.slice(start, start + limit);
+      const hasMore = start + page.length < matching.length;
+      const entries = page.map((g) => ({ api_id: g.id, id: g.id, event_api_id: eventId, user_email: g.email, user_name: g.fullName, approval_status: g.status, registered_at: new Date(g.registeredAtMs).toISOString(), checked_in_at: null, registration_answers: g.registrationAnswers }));
+      return { service: "luma", response: jsonResponse({ entries, has_more: hasMore, ...(hasMore ? { next_cursor: `cursor_${start + page.length}` } : {}) }, 200), responseSummary: { event_api_id: eventId, guests: entries.length } };
+    }
   const lumaGetMatch = /^\/ops\/luma\/public\/v1\/event\/([^/]+)$/.exec(path);
   if (lumaGetMatch && req.method === "GET") {
     const id = decodeURIComponent(lumaGetMatch[1]!);
