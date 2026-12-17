@@ -101,13 +101,116 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Support and being there for me are the same depth statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// her always supporting me, having always supported me, supporting me
+// in everything I do, being so supportive of me or supportive of my
+// decisions, choices or goals, being my biggest supporter or one of
+// my biggest supporters, always having my back, having always had my
+// back, having got my back, always standing by me or standing by me
+// no matter what, always being there for me, having always been there
+// for me, being there for me whenever or when I need her, showing up
+// for me, always showing up for me, showing up when I need her, me
+// being able to lean on her, her being someone I can lean on, being
+// my rock or a rock for me, being my shoulder to cry on, offering me
+// a shoulder to cry on, being or always being in my corner, rooting
+// for me, always rooting for me, never letting me face things alone,
+// dropping or being willing to drop everything for me or to help me,
+// being willing to do anything for me, going to bat for me, always
+// defending me, sticking up for me, always sticking up for me,
+// having stood up for me, speaking up for me, advocating for me,
+// keeping me going, supporting me emotionally, giving me emotional
+// support, being emotionally supportive, being my support system,
+// and us supporting each other, having each other's backs and always
+// being there for each other all read as well depth. Her never
+// supporting me, not supporting me, not being supportive of me, being
+// unsupportive of me, never having my back, not having my back,
+// never standing by me, never being there for me, not having been
+// there for me when I needed her, never showing up for me, not
+// showing up when I need her, me not being able to lean on her, her
+// not being in my corner, never rooting for me, leaving me to face
+// things alone, never sticking up for me, not defending me, offering
+// or giving me no support, and never advocating for me read as
+// somewhat. Supporting a local team or a charity, being a supporter
+// of the arts, being supportive of colleagues, standing by principles
+// or a decision, being there for patients, showing up for work on
+// time or early, leaning on a cane or against a wall, being a rock
+// climber, a hurting shoulder, rooting for a team, defending a
+// thesis, sticking up for her own rights, advocating for patients,
+// support in the abstract or in a book, working in customer support
+// and being a support engineer state no depth: the support has to be
+// for me.
+const supportPhrase =
+  String.raw`(?:always\s+)?supports?\s+me\b` +
+  String.raw`|always\s+supported\s+me\b` +
+  String.raw`|supports?\s+me\s+in\s+everything\s+i\s+do\b` +
+  String.raw`|(?:so\s+)?supportive\s+of\s+me\b` +
+  String.raw`|supportive\s+of\s+my\s+(?:decisions|choices|goals)\b` +
+  String.raw`|my\s+biggest\s+supporter\b` +
+  String.raw`|one\s+of\s+my\s+biggest\s+supporters\b` +
+  String.raw`|(?:always\s+)?has\s+my\s+back\b` +
+  String.raw`|always\s+had\s+my\s+back\b|has\s+got\s+my\s+back\b` +
+  String.raw`|(?:always\s+)?stands?\s+by\s+me\b` +
+  String.raw`|stands?\s+by\s+me\s+no\s+matter\s+what\b` +
+  String.raw`|(?:always\s+)?there\s+for\s+me\b` +
+  String.raw`|always\s+been\s+there\s+for\s+me\b` +
+  String.raw`|there\s+for\s+me\s+(?:whenever|when)\s+i\s+need\s+(?:her|him|them)\b` +
+  String.raw`|(?:always\s+)?shows?\s+up\s+for\s+me\b` +
+  String.raw`|shows?\s+up\s+when\s+i\s+need\s+(?:her|him|them)\b` +
+  String.raw`|can\s+lean\s+on\s+(?:her|him|them)\b` +
+  String.raw`|someone\s+i\s+can\s+lean\s+on\b` +
+  String.raw`|my\s+rock\b|a\s+rock\s+for\s+me\b` +
+  String.raw`|my\s+shoulder\s+to\s+cry\s+on\b` +
+  String.raw`|offers?\s+me\s+a\s+shoulder\s+to\s+cry\s+on\b` +
+  String.raw`|(?:always\s+)?in\s+my\s+corner\b` +
+  String.raw`|roots?\s+for\s+me\b|always\s+rooting\s+for\s+me\b` +
+  String.raw`|never\s+lets?\s+me\s+face\s+things\s+alone\b` +
+  String.raw`|would\s+drop\s+everything\s+for\s+me\b` +
+  String.raw`|drops?\s+everything\s+to\s+help\s+me\b` +
+  String.raw`|would\s+do\s+anything\s+for\s+me\b` +
+  String.raw`|goes?\s+to\s+bat\s+for\s+me\b` +
+  String.raw`|(?:always\s+)?defends?\s+me\b` +
+  String.raw`|(?:always\s+)?sticks?\s+up\s+for\s+me\b` +
+  String.raw`|stood\s+up\s+for\s+me\b|speaks?\s+up\s+for\s+me\b` +
+  String.raw`|advocates?\s+for\s+me\b|keeps?\s+me\s+going\b` +
+  String.raw`|supports?\s+me\s+emotionally\b` +
+  String.raw`|gives?\s+me\s+emotional\s+support\b` +
+  String.raw`|emotionally\s+supportive\b` +
+  String.raw`|my\s+support\s+system\b` +
+  String.raw`|support\s+each\s+other\b` +
+  String.raw`|have\s+each\s+other['’]s\s+backs\b` +
+  String.raw`|always\s+there\s+for\s+each\s+other\b`;
+const supportDepth = new RegExp(String.raw`\b(?:${supportPhrase})`, "i");
+const negatedSupportPhrase =
+  String.raw`never\s+supports?\s+me\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+supports?\s+me\b` +
+  String.raw`|not\s+supportive\s+of\s+me\b` +
+  String.raw`|unsupportive\s+of\s+me\b` +
+  String.raw`|never\s+has\s+my\s+back\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+have\s+my\s+back\b` +
+  String.raw`|never\s+stands?\s+by\s+me\b` +
+  String.raw`|never\s+there\s+for\s+me\b` +
+  String.raw`|(?:wasn['’]t|was\s+not)\s+there\s+for\s+me\s+when\s+i\s+needed\s+(?:her|him|them)\b` +
+  String.raw`|never\s+shows?\s+up\s+for\s+me\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+show\s+up\s+when\s+i\s+need\s+(?:her|him|them)\b` +
+  String.raw`|(?:can['’]t|cannot|can\s+not)\s+lean\s+on\s+(?:her|him|them)\b` +
+  String.raw`|not\s+in\s+my\s+corner\b` +
+  String.raw`|never\s+roots?\s+for\s+me\b` +
+  String.raw`|leaves?\s+me\s+to\s+face\s+things\s+alone\b` +
+  String.raw`|never\s+sticks?\s+up\s+for\s+me\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+defends?\s+me\b` +
+  String.raw`|(?:offers?|gives?)\s+me\s+no\s+support\b` +
+  String.raw`|never\s+advocates?\s+for\s+me\b`;
+const negatedSupportDepth = new RegExp(String.raw`\b(?:${negatedSupportPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedSupportDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [supportDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

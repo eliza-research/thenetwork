@@ -672,3 +672,67 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads support for me as depth in every phrasing", () => {
+  const supporting = [
+    "she always supports me", "she has always supported me",
+    "she supports me in everything I do", "she is so supportive of me",
+    "she is supportive of my decisions", "she is supportive of my choices",
+    "she is supportive of my goals", "she is my biggest supporter",
+    "she is one of my biggest supporters", "she always has my back",
+    "she has always had my back", "she has got my back",
+    "she always stands by me", "she stands by me no matter what",
+    "she is always there for me", "she has always been there for me",
+    "she is there for me whenever I need her", "she is there for me when I need her",
+    "she shows up for me", "she always shows up for me",
+    "she shows up when I need her", "I can lean on her",
+    "she is someone I can lean on", "she is my rock",
+    "she is a rock for me", "she is my shoulder to cry on",
+    "she offers me a shoulder to cry on", "she is in my corner",
+    "she is always in my corner", "she roots for me",
+    "she is always rooting for me", "she never lets me face things alone",
+    "she would drop everything for me", "she drops everything to help me",
+    "she would do anything for me", "she goes to bat for me",
+    "she always defends me", "she sticks up for me",
+    "she always sticks up for me", "she stood up for me",
+    "she speaks up for me", "she advocates for me",
+    "she keeps me going", "she supports me emotionally",
+    "she gives me emotional support", "she is emotionally supportive",
+    "she is my support system", "we support each other",
+    "we have each other's backs", "we are always there for each other",
+  ];
+  const unsupported = [
+    "she never supports me", "she doesn't support me",
+    "she is not supportive of me", "she is unsupportive of me",
+    "she never has my back", "she doesn't have my back",
+    "she never stands by me", "she is never there for me",
+    "she wasn't there for me when I needed her", "she never shows up for me",
+    "she doesn't show up when I need her", "I can't lean on her",
+    "she is not in my corner", "she never roots for me",
+    "she leaves me to face things alone", "she never sticks up for me",
+    "she doesn't defend me", "she offers me no support",
+    "she gives me no support", "she never advocates for me",
+  ];
+  const noDepth = [
+    "she supports her local team", "she supports the charity",
+    "she is a supporter of the arts", "she is supportive of her colleagues",
+    "she stands by her principles", "she stands by her decision",
+    "she is there for her patients", "she shows up for work on time",
+    "she shows up early", "she leans on her cane",
+    "she leaned against the wall", "she is a rock climber",
+    "her shoulder hurts", "she roots for her team",
+    "she defends her thesis", "she sticks up for her rights",
+    "she advocates for patients", "support is important",
+    "she read a book about support", "she works in customer support",
+    "she is a support engineer", "we are friends",
+  ];
+  for (const phrase of supporting) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of unsupported) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
