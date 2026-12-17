@@ -101,13 +101,108 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Travelling together is the same depth statement in every phrasing,
+// in one table instead of one pattern per phrasing: us travelling,
+// having travelled, always travelling or travelling everywhere
+// together, travelling together all the time or every year, me
+// travelling or having travelled with her or him, her or him
+// travelling with me, us going, having been or going on holiday or
+// vacation together, holidaying or vacationing together, me going,
+// having gone or having been on holiday with her, her coming on
+// holiday with me, us taking, having taken, going or going on trips
+// together, me going on trips with her, us going on holiday or on a
+// trip together, us going on or doing a road trip or having done
+// road trips together, us backpacking or backpacking around Europe
+// together, her or him being my travel buddy or travel companion or
+// favourite travel buddy, us travelling or having travelled the
+// world together, us going or having been abroad together, us going
+// away for the weekend, going away or having been away together,
+// us going on a weekend getaway together, us flying or having flown
+// together, and us having explored so many places together all read
+// as well depth. Us never, hardly ever or rarely travelling
+// together, not travelling together, me never or not travelling or
+// never having travelled with her, not or never being willing to
+// travel with her, avoiding or dreading travelling with her, her
+// never or not travelling with me, us never or not going on holiday
+// together, never having been on holiday or vacation together, me
+// not or never being willing to go on holiday or on a trip with
+// her, us never or not taking trips together, never having taken a
+// trip together, never going away or never having been away
+// together, not going abroad or never having been abroad together,
+// and never holidaying together read as somewhat. Me travelling a
+// lot for work, her travelling a lot or for work or loving to
+// travel, me loving travelling, me going on holiday last year or
+// with my family, her going on holiday with her sister, them
+// travelling or going on holiday together, him travelling with his
+// brother, me travelling with my dog, my travel buddy being my
+// brother, needing a travel buddy, us working, living or eating
+// together, booking a holiday, us travelling to the meeting
+// together, us going on holiday at the same time, her being on
+// holiday, planning a trip, the road trip being fun, flying to
+// London, and plain "we are friends" state no depth: the travelling
+// has to be ours, together.
+const travelTogetherPhrase =
+  String.raw`we\s+(?:always\s+)?travel\s+(?:everywhere\s+)?together(?:\s+(?:all\s+the\s+time|every\s+year))?\b` +
+  String.raw`|we\s+(?:travelled|traveled)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+(?:travelled|traveled)\s+together\b` +
+  String.raw`|i\s+travel\s+(?:everywhere\s+)?with\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:travelled|traveled)\s+with\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+(?:travelled|traveled)\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+travels\s+with\s+me\b` +
+  String.raw`|we\s+(?:went|go)\s+on\s+(?:holiday|vacation)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+been\s+on\s+(?:holiday|vacation)\s+together\b` +
+  String.raw`|we\s+(?:holiday|vacation)\s+together\b` +
+  String.raw`|i\s+(?:go|went)\s+on\s+(?:holiday|vacation)\s+with\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+been\s+on\s+(?:holiday|vacation)\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+comes\s+on\s+(?:holiday|vacation)\s+with\s+me\b` +
+  String.raw`|we\s+(?:took|take)\s+(?:a\s+trip|trips)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+taken\s+(?:a\s+trip|trips)\s+together\b` +
+  String.raw`|we\s+(?:went|go)\s+on\s+(?:a\s+trip|trips)\s+together\b` +
+  String.raw`|i\s+go\s+on\s+trips\s+with\s+(?:her|him)\b` +
+  String.raw`|we(?:['’]re|\s+are)\s+going\s+on\s+(?:holiday|vacation|a\s+trip)\s+together\b` +
+  String.raw`|we\s+(?:went\s+on|did)\s+a\s+road\s+trip\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+done\s+road\s+trips\s+together\b` +
+  String.raw`|we\s+backpacked\s+(?:around\s+\w+\s+)?together\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+my\s+(?:favourite\s+|favorite\s+)?travel\s+(?:buddy|companion)\b` +
+  String.raw`|we\s+travel\s+the\s+world\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+(?:travelled|traveled)\s+the\s+world\s+together\b` +
+  String.raw`|we\s+(?:went|go)\s+abroad\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+been\s+abroad\s+together\b` +
+  String.raw`|we\s+went\s+away\s+for\s+the\s+weekend\s+together\b` +
+  String.raw`|we\s+go\s+away\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+been\s+away\s+together\b` +
+  String.raw`|we\s+went\s+on\s+a\s+weekend\s+getaway\s+together\b` +
+  String.raw`|we\s+(?:flew|fly)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+explored\s+so\s+many\s+places\s+together\b`;
+const travelTogetherDepth = new RegExp(String.raw`\b(?:${travelTogetherPhrase})`, "i");
+const negatedTravelTogetherPhrase =
+  String.raw`we\s+(?:never|hardly\s+ever|rarely)\s+travel\s+together\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+travel\s+together\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+never\s+(?:travelled|traveled)\s+with\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:never|don['’]t|do\s+not)\s+travel\s+with\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:wouldn['’]t|would\s+never)\s+travel\s+with\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:avoid|dread)\s+(?:travelling|traveling)\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:never|doesn['’]t|does\s+not)\s+travels?\s+with\s+me\b` +
+  String.raw`|we\s+(?:never|don['’]t|do\s+not)\s+go\s+on\s+(?:holiday|vacation)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+been\s+on\s+(?:holiday|vacation)\s+together\b` +
+  String.raw`|i\s+(?:wouldn['’]t|would\s+never)\s+go\s+on\s+(?:holiday|vacation|a\s+trip)\s+with\s+(?:her|him)\b` +
+  String.raw`|we\s+(?:never|don['’]t|do\s+not)\s+take\s+trips\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+taken\s+(?:a\s+trip|trips)\s+together\b` +
+  String.raw`|we\s+never\s+go\s+away\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+been\s+away\s+together\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+go\s+abroad\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+been\s+abroad\s+together\b` +
+  String.raw`|we\s+never\s+(?:holiday|vacation)\s+together\b`;
+const negatedTravelTogetherDepth = new RegExp(String.raw`\b(?:${negatedTravelTogetherPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedTravelTogetherDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [travelTogetherDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

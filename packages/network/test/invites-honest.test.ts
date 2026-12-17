@@ -672,3 +672,76 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads travelling together as depth in every phrasing", () => {
+  const travelling = [
+    "we travel together", "we travelled together",
+    "we traveled together", "we've travelled together",
+    "we have traveled together", "we travel together all the time",
+    "we travel together every year", "we always travel together",
+    "we travel everywhere together", "I travel with her",
+    "I travelled with her", "I've travelled with her",
+    "I travel with him", "I travel everywhere with her",
+    "she travels with me", "he travels with me",
+    "we went on holiday together", "we go on holiday together",
+    "we've been on holiday together", "we went on vacation together",
+    "we go on vacation together", "we holiday together",
+    "we vacation together", "I go on holiday with her",
+    "I went on holiday with her", "I've been on holiday with her",
+    "she comes on holiday with me", "we took a trip together",
+    "we take trips together", "we've taken trips together",
+    "we went on a trip together", "we go on trips together",
+    "I go on trips with her", "we're going on holiday together",
+    "we are going on a trip together", "we went on a road trip together",
+    "we did a road trip together", "we've done road trips together",
+    "we backpacked together", "we backpacked around Europe together",
+    "she's my travel buddy", "he is my travel companion",
+    "she's my favourite travel buddy", "we travel the world together",
+    "we've travelled the world together", "we went abroad together",
+    "we go abroad together", "we've been abroad together",
+    "we went away for the weekend together", "we go away together",
+    "we've been away together", "we went on a weekend getaway together",
+    "we flew together", "we fly together",
+    "we've explored so many places together",
+  ];
+  const notTravelling = [
+    "we never travel together", "we don't travel together",
+    "we do not travel together", "we hardly ever travel together",
+    "we rarely travel together", "I've never travelled with her",
+    "I never travel with her", "I don't travel with her",
+    "I wouldn't travel with her", "I would never travel with her",
+    "I avoid travelling with her", "I dread travelling with her",
+    "she never travels with me", "she doesn't travel with me",
+    "we never go on holiday together", "we don't go on holiday together",
+    "we've never been on holiday together", "we have never been on vacation together",
+    "I wouldn't go on holiday with her", "I would never go on a trip with her",
+    "we never take trips together", "we don't take trips together",
+    "we've never taken a trip together", "we never go away together",
+    "we've never been away together", "we don't go abroad together",
+    "we've never been abroad together", "we never holiday together",
+  ];
+  const noDepth = [
+    "I travel a lot for work", "she travels a lot",
+    "she loves to travel", "I love travelling",
+    "I went on holiday last year", "I went on holiday with my family",
+    "she went on holiday with her sister", "they travel together",
+    "they went on holiday together", "he travels with his brother",
+    "I travel with my dog", "my travel buddy is my brother",
+    "I need a travel buddy", "we work together",
+    "we live together", "we eat together",
+    "I booked a holiday", "she travels for work",
+    "we travelled to the meeting together", "we go on holiday at the same time",
+    "she's on holiday", "I'm planning a trip",
+    "the road trip was fun", "I flew to London",
+    "we are friends",
+  ];
+  for (const phrase of travelling) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notTravelling) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
