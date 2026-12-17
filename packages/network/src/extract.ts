@@ -302,7 +302,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
 }
 
 const EXCHANGE_SIDES = new Set(["offering", "seeking", "swap"]);
-const EXCHANGE_CATEGORIES = new Set(["housing", "items", "services", "rentals", "community_adult", "gigs"]);
+const EXCHANGE_CATEGORIES = new Set(["housing", "items", "services", "rentals", "community_adult", "gigs", "cleaning"]);
 const DATING_GOALS = new Set(["long_term", "casual", "unsure"]);
 
 function validateExchange(raw: unknown): UnderstoodExchange | undefined {
@@ -318,7 +318,7 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   const category = enumSpelling(e.category);
   if (category !== undefined && category !== null) {
     if (typeof category !== "string" || !EXCHANGE_CATEGORIES.has(category)) throw new Error("bad_exchange_category");
-    out.category = category as UnderstoodExchange["category"];
+    out.category = (category === "cleaning" ? "services" : category) as UnderstoodExchange["category"];
   }
   if (e.priceCents !== undefined && e.priceCents !== null) {
     if (typeof e.priceCents !== "number" || !Number.isInteger(e.priceCents) || e.priceCents < 0 || e.priceCents > 100_000_000) {
