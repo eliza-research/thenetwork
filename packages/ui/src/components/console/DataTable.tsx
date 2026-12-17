@@ -63,6 +63,10 @@ export type DataCellProps = ComponentProps<"td"> & {
 };
 
 /** One value of a `DataTable` row. */
-export function DataCell({ numeric = false, muted = false, className, ...props }: DataCellProps) {
-  return <TableCell className={cn(numeric && "text-right tabular-nums", muted && "text-muted-foreground", className)} {...props} />;
+export function dataCellLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function DataCell({ numeric = false, muted = false, className, "aria-label": ariaLabel, ...props }: DataCellProps) {
+  return <TableCell aria-label={dataCellLabelOf(ariaLabel)} className={cn(numeric && "text-right tabular-nums", muted && "text-muted-foreground", className)} {...props} />;
 }
