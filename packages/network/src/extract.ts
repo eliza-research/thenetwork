@@ -314,6 +314,7 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   if (side !== undefined && side !== null) {
     if (typeof side !== "string" || !EXCHANGE_SIDES.has(side)) throw new Error("bad_exchange_side");
     out.side = (side === "donating" ? "offering" : side) as UnderstoodExchange["side"];
+    if (side === "donating" && (e.priceCents === undefined || e.priceCents === null)) out.priceCents = 0;
   }
   const category = enumSpelling(e.category);
   if (category !== undefined && category !== null) {
