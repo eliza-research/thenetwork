@@ -8,5 +8,8 @@ describe("mcp-leaks-alimony-spousal-support", () => {
     expect(outputLeaks("a note about alimony-payments here")).not.toEqual([]);
     expect(outputLeaks("a note about alimony_payments here")).not.toEqual([]);
     expect(outputLeaks("a friendly note about dinner")).toEqual([]);
+    expect(outputLeaks("a note about alimony payment here")).not.toEqual([]);
+    expect(outputLeaks("a note about alimony-payment here")).not.toEqual([]);
+    expect(outputLeaks("a note about alimony_payment here")).not.toEqual([]);
   });
 });
