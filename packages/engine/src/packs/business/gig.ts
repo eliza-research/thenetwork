@@ -191,7 +191,11 @@ function buildGigCache(w: World): GigCache {
 
   for (const id of w.ids) {
     const fs = (facetsBy.get(id) ?? []).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const tagsOf = (f: Facet) => f.tags.filter(t => !isBusinessFirewallBlockedTag(t));
+    // An agent_private facet is readable only for its safety tags; its other tags
+    // (rate, floor, skills, entity) must not drive the gig profile.
+    const tagsOf = (f: Facet) => f.tags.filter(t => !isBusinessFirewallBlockedTag(t)
+      && (f.scope !== "agent_private" || t === SAFETY.scam || t === SAFETY.fakeCandidate
+        || t === SAFETY.discriminatoryRequest));
     const entities = new Set(fs.flatMap(tagsOf).map(t => stripBusinessTag(t, "entity")).filter((v): v is string => v !== undefined));
     const mi = w.get(id)!;
 

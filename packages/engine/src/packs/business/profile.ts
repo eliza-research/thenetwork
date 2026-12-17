@@ -124,7 +124,11 @@ function build(w: World): Cache {
   const profiles = new Map<MemberId, PeonProfile | null>();
   for (const id of w.ids) {
     const fs = (facetsBy.get(id) ?? []).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const tags = (f: Facet) => f.tags.filter(t => !isFirewallBlockedTag(t));
+    // An agent_private facet is readable only for its exclusion/safety tags (see the
+    // firewall rules above); its other tags must not drive the profile.
+    const tags = (f: Facet) => f.tags.filter(t => !isFirewallBlockedTag(t)
+      && (f.scope !== "agent_private" || t === SAFETY.scam || t === SAFETY.fakeCandidate
+        || t === SAFETY.discriminatoryRequest || hasBusinessTagPrefix(t, "exclude")));
     const entities = fs.flatMap(tags).map(t => stripBusinessTag(t, "entity")).filter((v): v is string => v !== undefined);
     const entity = entities.includes("job") ? "job" : entities.includes("candidate") ? "candidate" : undefined;
     const mi = w.get(id)!;
