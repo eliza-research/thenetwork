@@ -26,5 +26,14 @@ describe("db-migration-lo-lseek", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_lseek(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_lseek'); END $$", "0007_sample")).toThrow(/calls lo_lseek/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_lseek(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select lo_lseek(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select lo_', 'lseek(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT LO_LSEEK(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(108::int) || 'o_lseek(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(107+1) || 'o_lseek(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\006Co_lseek\"('x')", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select lo_%s(''x'')', 'lseek'); END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'lo_lseek'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('lo_lseek', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
