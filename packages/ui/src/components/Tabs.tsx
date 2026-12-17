@@ -32,6 +32,10 @@ export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
 }
 
 /** The view of one `TabsTrigger`. */
-export function TabsContent({ className, ...props }: TabsContentProps) {
-  return <TabsPrimitive.Content className={cn(focusRing, "rounded-md", className)} {...props} />;
+export function tabsContentLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TabsContent({ className, "aria-label": ariaLabel, ...props }: TabsContentProps) {
+  return <TabsPrimitive.Content aria-label={tabsContentLabelOf(ariaLabel)} className={cn(focusRing, "rounded-md", className)} {...props} />;
 }
