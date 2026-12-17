@@ -699,11 +699,10 @@ export async function updateVenueStatus(
   if (!VALID_VENUE_STATUSES.has(status)) {
     throw new Error(`Invalid venue status: ${status}`);
   }
-  const bumpClosure = status === "suspect_closed" || status === "closed_temporary" || status === "closed_permanent";
   const [row] = await sql`
     update platform.venues
     set status = ${status},
-        closure_reports = case when ${bumpClosure} then closure_reports + 1 else closure_reports end,
+        closure_reports = jsonb_array_length(closure_reporters),
         recheck_after = case when ${status === "active"} then null else recheck_after end,
         updated_at = now()
     where id = ${venueId}
@@ -739,7 +738,9 @@ export async function recordVenueVisit(
       set visit_count = visit_count + 1,
           closure_reports = case
             when ${opts?.closedReport === true} and not (closure_reporters @> jsonb_build_array(${memberId}::text))
-            then closure_reports + 1 else closure_reports end,
+            then jsonb_array_length(closure_reporters) + 1
+            when ${opts?.closedReport === true} then jsonb_array_length(closure_reporters)
+            else closure_reports end,
           closure_reporters = case
             when ${opts?.closedReport === true} and not (closure_reporters @> jsonb_build_array(${memberId}::text))
             then closure_reporters || jsonb_build_array(${memberId}::text) else closure_reporters end,
