@@ -28,6 +28,7 @@ const SENSITIVE_PHRASE_VOCAB = [
   "eating disorder", "self harm", "trying to conceive", "in recovery", "laid off",
   "chronic illness", "sex work", "sex worker", "domestic violence", "sexual assault",
   "mental health", "hiv positive", "on probation", "on parole",
+  "financial hardship", "payment arrears", "financial-hardship", "payment-arrears", "financial_hardship", "payment_arrears",
 ];
 
 const OWN_APP_URL_TOKEN =
