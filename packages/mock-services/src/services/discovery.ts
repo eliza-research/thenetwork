@@ -979,7 +979,7 @@ export async function handleDiscoveryRequest(
             createdAtMs: c.createdAtMs,
             points: c.threadKind === "story" ? c.points : Math.max(100, c.points * 10),
             count: 1,
-    });
+        });
         } else {
           prev.count += 1;
           if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
@@ -1667,7 +1667,7 @@ export async function handleDiscoveryRequest(
     }
     if (searchTokens.length > 0) {
       const bySearch = filtered.filter((a) => {
-      const hay = `${a.display_name} ${a.city} ${a.institutionName}`.toLowerCase();
+        const hay = `${a.display_name} ${a.city} ${a.institutionName}`.toLowerCase();
         return searchTokens.some((tok) => hay.includes(tok));
       });
       if (bySearch.length > 0) filtered = bySearch;
