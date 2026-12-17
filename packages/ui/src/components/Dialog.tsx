@@ -21,11 +21,16 @@ export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
 /** The panel over a dimmed page. Needs a `DialogTitle`; Escape and the close button dismiss it. */
-export function DialogContent({ closeLabel = "Close", className, children, ...props }: DialogContentProps) {
+export function dialogLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function DialogContent({ closeLabel = "Close", className, children, "aria-label": ariaLabel, ...props }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 bg-foreground/50" />
       <DialogPrimitive.Content
+        aria-label={dialogLabelOf(ariaLabel)}
         aria-describedby={undefined}
         className={cn("fixed top-1/2 left-1/2 flex w-full max-w-md -translate-1/2 flex-col gap-4 rounded-lg border border-border bg-popover p-6 text-popover-foreground shadow-lg outline-none", className)}
         {...props}
