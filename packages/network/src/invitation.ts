@@ -101,13 +101,112 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Shared laughter and a matching sense of humour stated as depth are the
+// same statement in every phrasing, in one table instead of one pattern per
+// phrasing: her always making me laugh, making me laugh like no one else,
+// nobody or no one making me laugh like her or like she does, her making me
+// laugh every day, every time we talk or whenever we talk, her having me in
+// stitches or crying with laughter, her making me cry laughing or laugh
+// until I cry or until my stomach hurts, us laughing together all the time,
+// always laughing together, laughing for hours, being able to laugh for
+// hours, spending hours laughing together, never stopping laughing
+// together, laughing at or finding the same things funny, sharing the same
+// sense of humour, our senses of humour matching or being identical, her
+// being the funniest person I know, her always knowing how to make me
+// laugh or always being able to make me laugh, us laughing about
+// everything or being able to laugh about anything, laughing even on bad
+// days, her making even bad days funny, her cracking me up, us cracking
+// each other up or cracking up laughing together, being in fits of
+// laughter together, ending up in fits of laughter, laughing with her
+// being my favourite thing, loving laughing with her, nobody else making
+// me laugh that hard, her making me laugh harder than anyone, us laughing
+// until we cry, sharing so much laughter, having so much laughter
+// together, our friendship being full of laughter, there always being
+// laughter when we are together, and her bringing so much laughter into my
+// life or filling my life with laughter all read as well depth. Negating
+// one, her never making me laugh, her not making me laugh, us never or not
+// laughing together, us rarely, hardly or barely laughing together, us
+// having different senses of humour, our senses of humour or our humour
+// not matching, us not sharing a sense of humour, her having no sense of
+// humour, me never finding her funny, us not finding the same things
+// funny, me not being able to make her laugh, her never laughing at my
+// jokes, her never cracking me up, or there being no laughter in our
+// friendship reads as somewhat. Her being funny, her telling a funny joke,
+// me laughing at a joke, laughing gas, a laugh track, her laughing a lot,
+// her laugh being loud, a comedy making me laugh, us watching a comedy
+// together, her having a good sense of humour, humour being important, me
+// loving comedy, her laughing at work, us laughing at a film and a comedian
+// making me laugh state no depth. Laughing about old memories together is
+// the separate shared-memories table and is not repeated here.
+const laughterPhrase =
+  String.raw`(?:she|he|they)\s+always\s+makes?\s+me\s+laugh` +
+  String.raw`|(?:she|he|they)\s+makes?\s+me\s+laugh\s+like\s+no\s+one\s+else` +
+  String.raw`|(?:nobody|no\s+one)\s+makes\s+me\s+laugh\s+like\s+(?:her|him|them|she\s+does|he\s+does|they\s+do)` +
+  String.raw`|(?:she|he|they)\s+makes?\s+me\s+laugh\s+(?:every\s+day|every\s+time\s+we\s+talk|whenever\s+we\s+talk)` +
+  String.raw`|(?:she|he|they)\s+has\s+me\s+(?:in\s+stitches|crying\s+with\s+laughter)` +
+  String.raw`|(?:she|he|they)\s+makes?\s+me\s+(?:cry\s+laughing|laugh\s+until\s+i\s+cry|laugh\s+until\s+my\s+stomach\s+hurts)` +
+  String.raw`|we\s+laugh\s+together\s+all\s+the\s+time` +
+  String.raw`|we(?:['’]re|\s+are)\s+always\s+laughing\s+together` +
+  String.raw`|we\s+laugh\s+for\s+hours` +
+  String.raw`|we\s+can\s+laugh\s+for\s+hours` +
+  String.raw`|we\s+spend\s+hours\s+laughing\s+together` +
+  String.raw`|we\s+never\s+stop\s+laughing\s+together` +
+  String.raw`|we\s+laugh\s+at\s+the\s+same\s+things` +
+  String.raw`|we\s+find\s+the\s+same\s+things\s+funny` +
+  String.raw`|we\s+(?:have|share)\s+the\s+same\s+sense\s+of\s+humou?r` +
+  String.raw`|our\s+senses\s+of\s+humou?r\s+(?:match|are\s+identical)` +
+  String.raw`|our\s+humou?r\s+is\s+identical` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+the\s+funniest\s+person\s+i\s+know` +
+  String.raw`|(?:she|he|they)\s+always\s+knows?\s+how\s+to\s+make\s+me\s+laugh` +
+  String.raw`|(?:she|he|they)\s+can\s+always\s+make\s+me\s+laugh` +
+  String.raw`|we\s+laugh\s+about\s+everything` +
+  String.raw`|we\s+can\s+laugh\s+about\s+anything` +
+  String.raw`|we\s+laugh\s+even\s+on\s+bad\s+days` +
+  String.raw`|(?:she|he|they)\s+makes?\s+even\s+bad\s+days\s+funny` +
+  String.raw`|(?:she|he|they)\s+cracks?\s+me\s+up` +
+  String.raw`|we\s+crack\s+each\s+other\s+up` +
+  String.raw`|we\s+crack\s+up\s+laughing\s+together` +
+  String.raw`|we(?:['’]re|\s+are)\s+in\s+fits\s+of\s+laughter\s+together` +
+  String.raw`|we\s+end\s+up\s+in\s+fits\s+of\s+laughter` +
+  String.raw`|laughing\s+with\s+(?:her|him|them)\s+is\s+my\s+(?:favourite|favorite)\s+thing` +
+  String.raw`|i\s+love\s+laughing\s+with\s+(?:her|him|them)` +
+  String.raw`|nobody\s+else\s+makes\s+me\s+laugh\s+that\s+hard` +
+  String.raw`|(?:she|he|they)\s+makes?\s+me\s+laugh\s+harder\s+than\s+anyone` +
+  String.raw`|we\s+laugh\s+until\s+we\s+cry` +
+  String.raw`|we\s+share\s+so\s+much\s+laughter` +
+  String.raw`|we\s+have\s+so\s+much\s+laughter\s+together` +
+  String.raw`|our\s+friendship\s+is\s+full\s+of\s+laughter` +
+  String.raw`|there(?:['’]s|\s+is)\s+always\s+laughter\s+when\s+we(?:['’]re|\s+are)\s+together` +
+  String.raw`|(?:she|he|they)\s+brings?\s+so\s+much\s+laughter\s+into\s+my\s+life` +
+  String.raw`|(?:she|he|they)\s+fills?\s+my\s+life\s+with\s+laughter`;
+const laughterDepth = new RegExp(String.raw`\b(?:${laughterPhrase})\b`, "i");
+const negatedLaughterPhrase =
+  String.raw`(?:she|he|they)\s+never\s+makes?\s+me\s+laugh` +
+  String.raw`|(?:she|he|they)\s+(?:doesn['’]t|don['’]t)\s+make\s+me\s+laugh` +
+  String.raw`|we\s+never\s+laugh\s+together` +
+  String.raw`|we\s+don['’]t\s+laugh\s+together` +
+  String.raw`|we\s+(?:rarely|hardly|barely)\s+laugh\s+together` +
+  String.raw`|we\s+have\s+different\s+senses\s+of\s+humou?r` +
+  String.raw`|our\s+senses\s+of\s+humou?r\s+don['’]t\s+match` +
+  String.raw`|our\s+humou?r\s+doesn['’]t\s+match` +
+  String.raw`|we\s+don['’]t\s+share\s+a\s+sense\s+of\s+humou?r` +
+  String.raw`|(?:she|he|they)\s+has\s+no\s+sense\s+of\s+humou?r` +
+  String.raw`|i\s+never\s+find\s+(?:her|him|them)\s+funny` +
+  String.raw`|we\s+don['’]t\s+find\s+the\s+same\s+things\s+funny` +
+  String.raw`|i\s+can['’]t\s+make\s+(?:her|him|them)\s+laugh` +
+  String.raw`|(?:she|he|they)\s+never\s+laughs?\s+at\s+my\s+jokes` +
+  String.raw`|(?:she|he|they)\s+never\s+cracks?\s+me\s+up` +
+  String.raw`|there(?:['’]s|\s+is)\s+no\s+laughter\s+in\s+our\s+friendship`;
+const negatedLaughterDepth = new RegExp(String.raw`\b(?:${negatedLaughterPhrase})\b`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedLaughterDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [laughterDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

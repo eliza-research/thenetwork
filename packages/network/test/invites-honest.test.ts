@@ -672,3 +672,98 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads shared laughter as depth in every phrasing", () => {
+  const laughter = [
+    "she always makes me laugh",
+    "she makes me laugh like no one else",
+    "nobody makes me laugh like her",
+    "no one makes me laugh like she does",
+    "she makes me laugh every day",
+    "she makes me laugh every time we talk",
+    "she makes me laugh whenever we talk",
+    "she has me in stitches",
+    "she has me crying with laughter",
+    "she makes me cry laughing",
+    "she makes me laugh until i cry",
+    "she makes me laugh until my stomach hurts",
+    "we laugh together all the time",
+    "we're always laughing together",
+    "we are always laughing together",
+    "we laugh for hours", "we can laugh for hours",
+    "we spend hours laughing together",
+    "we never stop laughing together",
+    "we laugh at the same things",
+    "we find the same things funny",
+    "we have the same sense of humour",
+    "we share the same sense of humor",
+    "our senses of humour match",
+    "our senses of humor are identical",
+    "our humour is identical",
+    "she's the funniest person i know",
+    "she is the funniest person i know",
+    "she always knows how to make me laugh",
+    "she can always make me laugh",
+    "we laugh about everything",
+    "we can laugh about anything",
+    "we laugh even on bad days",
+    "she makes even bad days funny",
+    "she cracks me up", "we crack each other up",
+    "we crack up laughing together",
+    "we're in fits of laughter together",
+    "we end up in fits of laughter",
+    "laughing with her is my favourite thing",
+    "i love laughing with her",
+    "nobody else makes me laugh that hard",
+    "she makes me laugh harder than anyone",
+    "we laugh until we cry",
+    "we share so much laughter",
+    "we have so much laughter together",
+    "our friendship is full of laughter",
+    "there's always laughter when we're together",
+    "there is always laughter when we are together",
+    "she brings so much laughter into my life",
+    "she fills my life with laughter",
+  ];
+  const negated = [
+    "she never makes me laugh", "she doesn't make me laugh",
+    "we never laugh together", "we don't laugh together",
+    "we rarely laugh together", "we hardly laugh together",
+    "we barely laugh together",
+    "we have different senses of humour",
+    "our senses of humour don't match",
+    "our humour doesn't match",
+    "we don't share a sense of humour",
+    "she has no sense of humour",
+    "i never find her funny",
+    "we don't find the same things funny",
+    "i can't make her laugh",
+    "she never laughs at my jokes",
+    "she never cracks me up",
+    "there's no laughter in our friendship",
+  ];
+  const noDepth = [
+    "she is funny", "she told a funny joke",
+    "i laughed at a joke yesterday",
+    "the dentist used laughing gas",
+    "the show has a laugh track", "she laughs a lot",
+    "her laugh is loud", "the comedy made me laugh",
+    "we watched a comedy together",
+    "she has a good sense of humour",
+    "humour is important", "i love comedy",
+    "she laughed at work", "we laugh at the film",
+    "the comedian makes me laugh",
+    "she told jokes at the party",
+    "i laughed during the meeting",
+    "laughter is good medicine",
+  ];
+  for (const phrase of laughter) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of negated) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
