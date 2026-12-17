@@ -347,7 +347,18 @@ export async function handleS3Request(
     if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
       return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
     }
-    const partNumber = Number.parseInt(partNumberRaw, 10);
+    const partNumber = /^\d+$/.test(partNumberRaw) ? Number.parseInt(partNumberRaw, 10) : Number.NaN;
+    if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10_000) {
+      return {
+        service: "s3",
+        response: s3XmlError(
+          "InvalidArgument",
+          "Part number must be an integer between 1 and 10000, inclusive.",
+          url.pathname,
+          400,
+        ),
+      };
+    }
     const bytes = decodedBodyBytes;
     const etag = `"${md5Hex(bytes)}"`;
     mpu.parts.set(partNumber, { etag, body: bytes });
