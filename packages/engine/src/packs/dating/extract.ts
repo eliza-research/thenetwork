@@ -482,6 +482,16 @@ const DECADE = `(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})`;
 const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|through|thru|–|and)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
 const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–)\\s*${DECADE})?(?![a-z])`);
 const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
+const ORDINAL_ONES: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
+const ORDINAL_TENS: Record<string, number> = { eighteenth: 18, nineteenth: 19, twentieth: 20, thirtieth: 30, fortieth: 40, fiftieth: 50, sixtieth: 60, seventieth: 70, eightieth: 80, ninetieth: 90 };
+const ORDINAL_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|eighteenth|nineteenth)";
+function ordinalNum(w: string): number {
+  const tens = ORDINAL_TENS[w];
+  if (tens !== undefined) return tens;
+  const [a, b] = w.split("-");
+  return (NUM_WORDS[a!] ?? NaN) + (ORDINAL_ONES[b!] ?? NaN);
+}
+const NEXT_BDAY_RX = new RegExp(`\b(?:will be|turns|turning|hits|reaches|is turning)\s+(\d{2}|${NUM_WORD_RX})\s+(?:on\s+)?(?:(?:their|his|her)\s+)?next birthday\b|\b(\d{2}|${NUM_WORD_RX})\s+on\s+(?:their|his|her)\s+next birthday\b|\b(\d{2}|${NUM_WORD_RX})\s+next birthday\b|\b(\d{2})(?:st|nd|rd|th)\s+birthday\s+(?:is\s+)?(?:coming up|coming|approaching)\b|\b(${ORDINAL_RX})\s+birthday\s+(?:is\s+)?(?:coming up|coming|approaching)\b|\bnext birthday\s+is\s+(?:their|his|her)\s+(\d{2})(?:st|nd|rd|th)\b|\bnext birthday\s+is\s+(?:their|his|her)\s+(${ORDINAL_RX})\b`);
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
@@ -544,6 +554,20 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
+    }
+    // A stated next-birthday age ("30 on their next birthday", "a 30th birthday coming up") states the current age: exactly one year less.
+    for (const m of all(NEXT_BDAY_RX, s.text)) {
+      const raw = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? m[7] ?? "";
+      const n = /^\d/.test(raw) ? Number(raw) : (ORDINAL_TENS[raw] !== undefined || ORDINAL_ONES[raw.split("-")[1] ?? ""] !== undefined ? ordinalNum(raw) : wordNum(raw));
+      if (!Number.isFinite(n) || n < 19 || n > 99) continue;
+      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (negated(s.text, m.index, 3)) continue;
+      const clause = s.text.slice(0, m.index).split(/,|\bbut\b/).pop() ?? "";
+      const selfAt = [...clause.matchAll(/\b(?:i'?m|im|i am|i|my)\b/g)].pop()?.index ?? -1;
+      const wantedAt = [...clause.matchAll(/\b(?:someone|somebody|anyone|anybody|who|that|men|women|guys|girls|people|folks|partner|looking|seeking)\b/g)].pop()?.index ?? -1;
+      if (selfAt > wantedAt) continue;
+      if (range && s.start + m.index < range.end) continue;
+      range = cand([n - 1, n - 1] as [number, number], s, m, 0.85);
     }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {
       const v = Number(m[1] ?? m[2]);

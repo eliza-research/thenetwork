@@ -48,3 +48,40 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding next-birthday age ranges", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads a stated next-birthday age as the exact current age one year less", () => {
+    expect(extractSlopProfile([base + "30 on their next birthday" + tail]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile([base + "who turns 30 next birthday" + tail]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile(["looking for someone who will be 40 on his next birthday"]).ageRange?.value).toEqual([39, 39]);
+    expect(extractSlopProfile(["looking for women turning thirty on her next birthday"]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile([base + "who hits 50 on their next birthday" + tail]).ageRange?.value).toEqual([49, 49]);
+    expect(extractSlopProfile([base + "who reaches forty-five on their next birthday" + tail]).ageRange?.value).toEqual([44, 44]);
+    expect(extractSlopProfile([base + "19 on their next birthday" + tail]).ageRange?.value).toEqual([18, 18]);
+    expect(extractSlopProfile([{ text: "25 next birthday", asked: "ageRange" }]).ageRange?.value).toEqual([24, 24]);
+  });
+
+  it("reads an upcoming ordinal birthday as the exact current age one year less", () => {
+    expect(extractSlopProfile([base + "with a 30th birthday coming up" + tail]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile(["looking for someone with a thirtieth birthday coming up"]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile(["looking for someone with a twenty-first birthday coming up"]).ageRange?.value).toEqual([20, 20]);
+    expect(extractSlopProfile(["looking for men whose next birthday is their 30th"]).ageRange?.value).toEqual([29, 29]);
+  });
+
+  it("keeps self, negated, minor, and context-free next-birthday phrases unread, and keeps mention order", () => {
+    expect(extractSlopProfile(["i turn 30 on my next birthday, looking for men"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["i'm turning 30 on my next birthday"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not 30 on their next birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "18 on their next birthday" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["turns 30 next birthday"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "with a birthday party coming up" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["i'm 29, looking for men 30 on their next birthday"]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile([base + "25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "25 to 35, actually 30 on their next birthday" + tail]).ageRange?.value).toEqual([29, 29]);
+    expect(extractSlopProfile([base + "30 on their next birthday, actually 25 to 35" + tail]).ageRange?.value).toEqual([25, 35]);
+  });
+});
