@@ -91,6 +91,8 @@ export const NUMBER_BLOCK_CODES = new Set([
 ]);
 
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
+  const normalizedCode = code?.toLowerCase().replace(/[-\s]+/g, "_");
+  if (normalizedCode && (normalizedCode === "downstream_unavailable" || normalizedCode === "service_overloaded")) return "retryable";
   if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
   if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
