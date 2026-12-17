@@ -101,13 +101,74 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Acceptance without judgment is the same depth statement in every
+// phrasing, in one table instead of one pattern per phrasing: her
+// accepting me as I am or for who I am, taking me as I am, loving or
+// taking me warts and all or flaws and all, accepting all of me,
+// embracing or accepting my flaws or quirks, loving me despite my flaws,
+// knowing my flaws and accepting me anyway, never judging me, not judging
+// me, never or not being judgmental, being non-judgmental or the least
+// judgmental person I know, never any judgment from her, never making me
+// feel judged, me never feeling judged by her, being able to be myself
+// or my true or authentic self around or with her, not or never having
+// to pretend or put on an act around her, her letting me be myself or
+// be me, never or not trying to change me, accepting or loving me
+// unconditionally, unconditional acceptance, accepting each other as we
+// are or completely, never or not judging each other, and feeling
+// accepted by her all read as well depth. Her always judging me,
+// constantly judging me, being very or so judgmental, trying or always
+// trying or wanting to change me or who I am, being unable or not or
+// never accepting me as I am or for who I am, me being unable to be
+// myself or having to pretend around her, always feeling judged by her
+// and her making me feel judged read as somewhat. Accepting an
+// invitation, a job offer, credit cards, me into a club or terms and
+// conditions, judging a contest or entries, being a judge at a fair,
+// being judgmental about films, being myself at home, pretending at
+// work, changing the subject or a meeting time, loving my cooking,
+// knowing my flaws, embracing me when we meet, taking me to the
+// airport, accepting each other's invitations, feeling accepted by a
+// team and feeling welcome state no depth.
+const acceptancePhrase =
+  String.raw`(?:she|he|they)\s+(?:accepts?|takes?)\s+me\s+(?:just\s+)?(?:as\s+i\s+am|for\s+who\s+i\s+am)\b` +
+  String.raw`|(?:she|he|they)\s+(?:loves?|takes?|accepts?)\s+me,?\s+(?:warts|flaws)\s+and\s+all\b` +
+  String.raw`|(?:she|he|they)\s+accepts?\s+all\s+of\s+me\b` +
+  String.raw`|(?:she|he|they)\s+(?:embraces?|accepts?)\s+my\s+(?:flaws|quirks)\b` +
+  String.raw`|(?:she|he|they)\s+loves?\s+me\s+despite\s+my\s+flaws\b` +
+  String.raw`|knows\s+my\s+flaws\s+and\s+accepts\s+me\s+anyway\b` +
+  String.raw`|(?:she|he|they)\s+(?:never\s+judges?|doesn['’]t\s+judge|do\s+not\s+judge)\s+me\b` +
+  String.raw`|(?:she|he|they)(?:['’]s|\s+is|\s+are)\s+(?:never|not)\s+judgmental\b` +
+  String.raw`|(?:completely|totally|entirely)\s+non-?judgmental\b` +
+  String.raw`|least\s+judgmental\s+person\s+i\s+know\b` +
+  String.raw`|never\s+any\s+judgment\s+from\s+(?:her|him|them)\b` +
+  String.raw`|never\s+makes\s+me\s+feel\s+judged\b|never\s+feel\s+judged\s+by\s+(?:her|him|them)\b` +
+  String.raw`|can\s+(?:truly\s+|really\s+)?be\s+(?:myself|my\s+(?:true|authentic)\s+self)\s+(?:around|with)\s+(?:her|him|them)\b` +
+  String.raw`|(?:don['’]t|do\s+not|never)\s+(?:have|need)\s+to\s+(?:pretend|put\s+on\s+an\s+act)\s+(?:around|with)\s+(?:her|him|them)\b` +
+  String.raw`|(?:she|he|they)\s+lets?\s+me\s+be\s+(?:myself|me)\b` +
+  String.raw`|(?:she|he|they)\s+(?:never\s+tries?|doesn['’]t\s+try|do\s+not\s+try)\s+to\s+change\s+me\b` +
+  String.raw`|(?:she|he|they)\s+(?:accepts?|loves?)\s+me\s+unconditionally\b|unconditional\s+acceptance\b` +
+  String.raw`|accept\s+each\s+other\s+(?:as\s+we\s+are|completely)\b` +
+  String.raw`|(?:never|don['’]t|do\s+not)\s+judge\s+each\s+other\b` +
+  String.raw`|feel\s+accepted\s+by\s+(?:her|him|them)\b|makes\s+me\s+feel\s+accepted\b`;
+const acceptanceDepth = new RegExp(String.raw`\b(?:${acceptancePhrase})`, "i");
+const negatedAcceptancePhrase =
+  String.raw`(?:she|he|they)\s+always\s+judges?\s+me\b|constantly\s+judging\s+me\b` +
+  String.raw`|(?:very|so|really)\s+judgmental\b(?!\s+about\b)` +
+  String.raw`|(?:she|he|they)\s+(?:is\s+always\s+trying|tries?|wants?)\s+to\s+change\s+(?:me|who\s+i\s+am)\b` +
+  String.raw`|(?:she|he|they)\s+(?:can['’]t|cannot|doesn['’]t|does\s+not|never)\s+accepts?\s+me\s+(?:as\s+i\s+am|for\s+who\s+i\s+am)\b` +
+  String.raw`|can['’]t\s+be\s+myself\s+(?:around|with)\s+(?:her|him|them)\b` +
+  String.raw`|(?<!never\s)(?<!n['’]t\s)have\s+to\s+pretend\s+(?:around|with)\s+(?:her|him|them)\b` +
+  String.raw`|always\s+feel\s+judged\s+by\s+(?:her|him|them)\b` +
+  String.raw`|(?<!never\s)makes\s+me\s+feel\s+judged\b`;
+const negatedAcceptanceDepth = new RegExp(String.raw`\b(?:${negatedAcceptancePhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedAcceptanceDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [acceptanceDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

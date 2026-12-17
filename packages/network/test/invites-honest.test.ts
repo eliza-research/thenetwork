@@ -672,3 +672,62 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads acceptance without judgment as depth in every phrasing", () => {
+  const accepted = [
+    "she accepts me as I am", "she accepts me for who I am",
+    "he accepts me just as I am", "they accept me as I am",
+    "she takes me as I am", "she loves me warts and all",
+    "she takes me, warts and all", "she accepts me, flaws and all",
+    "she loves me, flaws and all", "she accepts all of me",
+    "she embraces my flaws", "she accepts my flaws",
+    "she loves me despite my flaws", "she accepts my quirks",
+    "she embraces my quirks", "she knows my flaws and accepts me anyway",
+    "she never judges me", "she doesn't judge me",
+    "she is never judgmental", "she is not judgmental at all",
+    "she's completely non-judgmental", "she is totally nonjudgmental",
+    "she's the least judgmental person I know", "there's never any judgment from her",
+    "she never makes me feel judged", "I never feel judged by her",
+    "I can be myself around her", "I can truly be myself with her",
+    "I can be my true self around her", "I can be my authentic self with her",
+    "I don't have to pretend around her", "I never have to pretend with her",
+    "I don't need to put on an act around her", "she lets me be myself",
+    "she lets me be me", "she never tries to change me",
+    "she doesn't try to change me", "she accepts me unconditionally",
+    "she loves me unconditionally", "she gives me unconditional acceptance",
+    "we accept each other as we are", "we accept each other completely",
+    "we never judge each other", "we don't judge each other",
+    "I feel accepted by her", "she makes me feel accepted",
+  ];
+  const judged = [
+    "she always judges me", "she is constantly judging me",
+    "she is very judgmental", "she's so judgmental",
+    "she tries to change me", "she is always trying to change me",
+    "she wants to change who I am", "she can't accept me as I am",
+    "she doesn't accept me as I am", "she never accepts me for who I am",
+    "I can't be myself around her", "I have to pretend around her",
+    "I always feel judged by her", "she makes me feel judged",
+  ];
+  const noDepth = [
+    "she accepted my invitation", "she accepted the job offer",
+    "she accepts credit cards", "she accepted me into the club",
+    "she judged the contest", "she was a judge at the fair",
+    "she never judges the entries harshly", "she is very judgmental about films",
+    "I can be myself at home", "I have to pretend at work",
+    "she tries to change the subject", "she accepts the terms and conditions",
+    "she loves my cooking", "she knows my flaws",
+    "she embraces me when we meet", "she takes me to the airport",
+    "we accept each other's invitations", "I feel accepted by the team at work",
+    "she makes me feel welcome", "she changed the meeting time",
+    "we are friends",
+  ];
+  for (const phrase of accepted) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of judged) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
