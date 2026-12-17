@@ -3,18 +3,18 @@ import { parseGigPosting } from "../src/gigs.ts";
 
 const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brooklyn, $50/hr");
 
-test("zenfolio galleries and smugmug galleries read as gig skills like copywriter", () => {
-  expect(gig("zenfolio")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("zenfolio galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("smugmug")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("zenfolio galleries and smugmug galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
-  expect(gig("need zenfolio galleries but design is not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need zenfolio galleries, design not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need smugmug galleries, design not required")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("need zenfolio galleries, smugmug not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need smugmug galleries, zenfolio not required")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("need zenfolio galleries, design and smugmug are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need smugmug galleries, design and zenfolio are not required")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
+test("zenfolio galleries and smugmug galleries read as photography gig skills", () => {
+  expect(gig("zenfolio")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("smugmug")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("zenfolio galleries and smugmug galleries")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries but design is not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, design not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need smugmug galleries, design not required")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("need zenfolio galleries, smugmug not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need smugmug galleries, zenfolio not required")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("need zenfolio galleries, design and smugmug are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need smugmug galleries, design and zenfolio are not required")).toMatchObject({ category: "photography", skills: ["smugmug"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
@@ -98,12 +98,12 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("zenfolio galleries and smugmug galleries are never required").skills).toBeUndefined();
   expect(gig("smugmug galleries and zenfolio galleries are no longer required").category).toBeUndefined();
   expect(gig("smugmug galleries and zenfolio galleries are no longer required").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries but design is not necessary")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need zenfolio galleries but smugmug galleries is not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries but design is not necessary")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries but smugmug galleries is not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
   expect(gig("need React and references are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need zenfolio galleries and references are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries and references are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("we don't want zenfolio galleries or smugmug galleries").category).toBeUndefined();
   expect(gig("we don't want zenfolio galleries or smugmug galleries").skills).toBeUndefined();
   expect(gig("we don't want smugmug galleries or zenfolio galleries").category).toBeUndefined();
@@ -113,15 +113,15 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want zenfolio galleries or smugmug galleries or design").skills).toBeUndefined();
   expect(gig("zenfolio galleries or smugmug galleries are not required").category).toBeUndefined();
   expect(gig("zenfolio galleries or smugmug galleries are not required").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
-  expect(gig("don't want design, need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
+  expect(gig("don't want design, need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("zenfolio galleries are required, smugmug galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("zenfolio galleries needed, smugmug galleries not.")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("smugmug galleries are required, zenfolio galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
+  expect(gig("need zenfolio galleries, and references are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries are required, smugmug galleries are not.")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries needed, smugmug galleries not.")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("smugmug galleries are required, zenfolio galleries are not.")).toMatchObject({ category: "photography", skills: ["smugmug"] });
   expect(gig("need zenfolio galleries but python is not required")).toMatchObject({ category: "dev_design", skills: ["zenfolio"] });
-  expect(gig("need zenfolio galleries and smugmug galleries are really needed")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries and smugmug galleries are really needed")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("not looking for zenfolio").category).toBeUndefined();
   expect(gig("not looking for zenfolio").skills).toBeUndefined();
   expect(gig("we have no need of zenfolio").category).toBeUndefined();
@@ -160,10 +160,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want wordpress or smugmug galleries").skills).toBeUndefined();
   expect(gig("we don't want video or smugmug galleries").skills).toBeUndefined();
   expect(gig("we don't want photo or zenfolio galleries").skills).toBeUndefined();
-  expect(gig("we want zoom or zenfolio galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("we don't want zoom, need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("we want zoom or zenfolio galleries")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("we don't want zoom, need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need a zenfolio specialist, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need a zenfolio specialist, not required to work weekends")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("zenfolio galleries, not required").category).toBeUndefined();
   expect(gig("zenfolio galleries, not required").skills).toBeUndefined();
   expect(gig("zenfolio galleries, not required to be submitted").category).toBeUndefined();
@@ -172,8 +172,8 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want google meet or zenfolio galleries").skills).toBeUndefined();
   expect(gig("we don't want zoom or wordpress or smugmug galleries").category).toBeUndefined();
   expect(gig("we don't want zoom or wordpress or smugmug galleries").skills).toBeUndefined();
-  expect(gig("looking for wordpress or smugmug galleries")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("we don't want delays or need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("looking for wordpress or smugmug galleries")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("we don't want delays or need zenfolio galleries or smugmug galleries")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("we don't want zoom calls or zenfolio galleries").category).toBeUndefined();
   expect(gig("we don't want zoom calls or zenfolio galleries").skills).toBeUndefined();
@@ -202,9 +202,9 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("zenfolio galleries, both not required").skills).toBeUndefined();
   expect(gig("need zenfolio galleries or smugmug galleries, both not required to be submitted").category).toBeUndefined();
   expect(gig("need zenfolio galleries or smugmug galleries, both not required to be submitted").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries or smugmug galleries, both required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
-  expect(gig("need zenfolio galleries or smugmug galleries, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
-  expect(gig("need zenfolio galleries or smugmug galleries, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries or smugmug galleries, both required")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries or smugmug galleries, both not required to work weekends")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries or smugmug galleries, both are not required to work weekends")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("we don't want photo or smugmug galleries").category).toBe("photography");
   expect(gig("we don't want photo or smugmug galleries").skills).toBeUndefined();
@@ -214,17 +214,17 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
 
 test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
   expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need zenfolio galleries, and smugmug galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need smugmug galleries, and zenfolio galleries are not needed")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("need zenfolio, and smugmug are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need zenfolio galleries; and smugmug galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, and smugmug galleries are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need smugmug galleries, and zenfolio galleries are not needed")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("need zenfolio, and smugmug are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries; and smugmug galleries are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("React and Python are not required").category).toBe("dev_design");
   expect(gig("React and Python are not required").skills).toBeUndefined();
   expect(gig("zenfolio galleries and smugmug galleries are not required").category).toBeUndefined();
   expect(gig("zenfolio galleries and smugmug galleries are not required").skills).toBeUndefined();
-  expect(gig("zenfolio galleries are needed; smugmug galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("smugmug galleries are needed; zenfolio galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
+  expect(gig("zenfolio galleries are needed; smugmug galleries are not.")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("smugmug galleries are needed; zenfolio galleries are not.")).toMatchObject({ category: "photography", skills: ["smugmug"] });
   expect(gig("smugmug galleries are not.").category).toBeUndefined();
   expect(gig("smugmug galleries are not.").skills).toBeUndefined();
   expect(gig("zenfolio is not.").category).toBeUndefined();
@@ -233,29 +233,29 @@ test("compound-subject search stops at a comma or semicolon clause break, senten
   expect(gig("smugmug galleries not.").skills).toBeUndefined();
   expect(gig("zenfolio galleries and smugmug galleries are not.").category).toBeUndefined();
   expect(gig("zenfolio galleries and smugmug galleries are not.").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries. smugmug galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries. smugmug galleries are not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("need zenfolio galleries, both not required").category).toBeUndefined();
   expect(gig("need zenfolio galleries, both not required").skills).toBeUndefined();
 });
 
 test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
   expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need zenfolio galleries, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need smugmug galleries, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("need zenfolio galleries, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, not required to be on call")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need smugmug galleries, not required to be available on weekends")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("need zenfolio galleries, not required to be in the office")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("zenfolio galleries, not required to be submitted").category).toBeUndefined();
   expect(gig("zenfolio galleries, not required to be submitted").skills).toBeUndefined();
   expect(gig("zenfolio galleries, not required to be approved").category).toBeUndefined();
   expect(gig("zenfolio galleries, not required to be approved").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries or smugmug galleries, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("need zenfolio galleries or smugmug galleries, both not required to be on call")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need zenfolio galleries, not in person")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need smugmug galleries, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
+  expect(gig("need zenfolio galleries, not in person")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need smugmug galleries, not in brooklyn")).toMatchObject({ category: "photography", skills: ["smugmug"] });
   expect(gig("zenfolio galleries are not in demand").category).toBeUndefined();
   expect(gig("zenfolio galleries are not in demand").skills).toBeUndefined();
   expect(gig("smugmug galleries are not in demand").category).toBeUndefined();
   expect(gig("smugmug galleries are not in demand").skills).toBeUndefined();
-  expect(gig("zenfolio galleries are required, smugmug galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries are required, smugmug galleries are not.")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("we don’t want zenfolio galleries").category).toBeUndefined();
   expect(gig("we don’t want zenfolio galleries").skills).toBeUndefined();
   expect(gig("we don’t want smugmug galleries").category).toBeUndefined();
@@ -278,12 +278,12 @@ test("long declined-form input parses without backtracking blowup", () => {
 });
 
 test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
-  expect(gig("zenfolio galleries are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("smugmug galleries are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
+  expect(gig("zenfolio galleries are not just needed, they are essential")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("smugmug galleries are not simply needed, they are essential")).toMatchObject({ category: "photography", skills: ["smugmug"] });
   expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("zenfolio galleries are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need zenfolio galleries and smugmug galleries, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
-  expect(gig("zenfolio galleries are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries are not just required, they are essential")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries and smugmug galleries, both are not just needed, they are essential")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
+  expect(gig("zenfolio galleries are not only needed, they are essential")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("zenfolio galleries are just not needed").category).toBeUndefined();
   expect(gig("zenfolio galleries are just not needed").skills).toBeUndefined();
   expect(gig("smugmug galleries are simply not needed").category).toBeUndefined();
@@ -302,7 +302,7 @@ test("not just/simply needed is the not-merely construction and keeps the skill,
   expect(gig("zenfolio galleries and smugmug galleries are just not required").skills).toBeUndefined();
   expect(gig("zenfolio galleries are not currently required").category).toBeUndefined();
   expect(gig("zenfolio galleries are not currently required").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
 });
 
 test("a leading refusal stops at a joined skill with its own affirmative predicate, plain joined lists still refuse", () => {
@@ -330,20 +330,20 @@ test("a leading refusal stops at a joined skill with its own affirmative predica
   expect(gig("react and python are not required").category).toBe("dev_design");
   expect(gig("react and python are not required").skills).toBeUndefined();
   expect(gig("don't want zoom, need react")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("don't need zoom and zenfolio galleries are required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("don't need zoom and smugmug galleries are required")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
-  expect(gig("don't need zoom, and zenfolio galleries are required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("don't need zenfolio galleries and smugmug galleries are required")).toMatchObject({ category: "writing_ops", skills: ["smugmug"] });
+  expect(gig("don't need zoom and zenfolio galleries are required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("don't need zoom and smugmug galleries are required")).toMatchObject({ category: "photography", skills: ["smugmug"] });
+  expect(gig("don't need zoom, and zenfolio galleries are required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("don't need zenfolio galleries and smugmug galleries are required")).toMatchObject({ category: "photography", skills: ["smugmug"] });
   expect(gig("don't need zoom or zenfolio galleries").category).toBeUndefined();
   expect(gig("don't need zoom or zenfolio galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and zenfolio galleries").category).toBeUndefined();
   expect(gig("don't need zoom and zenfolio galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and zenfolio galleries are not required").category).toBeUndefined();
   expect(gig("don't need zoom and zenfolio galleries are not required").skills).toBeUndefined();
-  expect(gig("don't need zoom and zenfolio galleries are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("don't need zoom and zenfolio galleries are not just required, they are essential")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("zenfolio galleries and smugmug galleries are not required").category).toBeUndefined();
   expect(gig("zenfolio galleries and smugmug galleries are not required").skills).toBeUndefined();
-  expect(gig("need zenfolio galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
 });
 
 test("the noun-form declined arm refuses compound subjects and takes post-negation adverbs, like the participle form", () => {
@@ -369,21 +369,21 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("smugmug galleries is not definitely a necessity").skills).toBeUndefined();
   expect(gig("need zenfolio galleries and smugmug galleries, both are not a requirement").category).toBeUndefined();
   expect(gig("need zenfolio galleries and smugmug galleries, both are not a requirement").skills).toBeUndefined();
-  expect(gig("zenfolio galleries and smugmug galleries are a requirement")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
-  expect(gig("zenfolio galleries is a requirement")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("zenfolio galleries is not just a requirement, it is essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("zenfolio galleries and smugmug galleries are not just a requirement, they are essential")).toMatchObject({ category: "writing_ops", skills: ["zenfolio", "smugmug"] });
+  expect(gig("zenfolio galleries and smugmug galleries are a requirement")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
+  expect(gig("zenfolio galleries is a requirement")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries is not just a requirement, it is essential")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("zenfolio galleries and smugmug galleries are not just a requirement, they are essential")).toMatchObject({ category: "photography", skills: ["zenfolio", "smugmug"] });
   expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("zenfolio galleries and smugmug galleries are not required").category).toBeUndefined();
   expect(gig("zenfolio galleries and smugmug galleries are not required").skills).toBeUndefined();
   expect(gig("react and python are not required").skills).toBeUndefined();
   expect(gig("We don't need Figma and React is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("don't need zoom and zenfolio galleries are required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("don't need zoom and zenfolio galleries are required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
   expect(gig("don't need zoom or zenfolio galleries").category).toBeUndefined();
   expect(gig("don't need zoom or zenfolio galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and zenfolio galleries are not required").category).toBeUndefined();
   expect(gig("don't need zoom and zenfolio galleries are not required").skills).toBeUndefined();
   expect(gig("need react, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need zenfolio galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
-  expect(gig("need zenfolio galleries, smugmug not required")).toMatchObject({ category: "writing_ops", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
+  expect(gig("need zenfolio galleries, smugmug not required")).toMatchObject({ category: "photography", skills: ["zenfolio"] });
 });
