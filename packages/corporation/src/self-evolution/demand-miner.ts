@@ -97,7 +97,7 @@ export interface DemandMiningReport {
   readonly dropped: readonly DroppedDemandCluster[];
 }
 
-const FAIR_HOUSING_RE = /\b(?:sublet|sublease|apartment|roommate|housing|lease|rental|landlord)\b/i;
+const FAIR_HOUSING_RE = /\b(?:sublet|sublease|apartment|roommate|housing|lease|rental|landlord|co[\s_-]?living|dormitor(?:y|ies))\b/i;
 const LICENSING_RE = /\b(?:broker|escrow|alcohol|liquor|medical|legal|financial|securities|staffing|recruiting)\b/i;
 const INSURANCE_RE = /\b(?:boat|yacht|charter|maritime|ski|climb|skydiving|carpool|rideshare|firearm|combat)\b/i;
 const YOUTH_SAFETY_RE = /\b(?:teen|minor|school|campus|high\s*school|underage|youth)\b/i;
