@@ -6,7 +6,7 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("tactiq notes and supernormal notes read as gig skills like copywriter", () => {
   expect(gig("tactiq")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
   expect(gig("tactiq notes")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
-  expect(gig("supernormal")).toMatchObject({ category: "writing_ops", skills: ["supernormal"] });
+  expect(gig("supernormal").skills).toBeUndefined();
   expect(gig("tactiq notes and supernormal notes")).toMatchObject({ category: "writing_ops", skills: ["tactiq", "supernormal"] });
   expect(gig("need tactiq notes but design is not required")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
   expect(gig("need tactiq notes, design not required")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
@@ -275,4 +275,23 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want tactiq notes, " + filler).skills).toBeUndefined();
   expect(gig("tactiq notes are " + "really ".repeat(200) + "not needed").skills).toEqual(["tactiq"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("bare supernormal is the ordinary adjective, the brand reading requires a notes/transcripts/meetings qualifier", () => {
+  expect(gig("supernormal growth").category).toBeUndefined();
+  expect(gig("supernormal growth").skills).toBeUndefined();
+  expect(gig("supernormal").category).toBeUndefined();
+  expect(gig("supernormal").skills).toBeUndefined();
+  expect(gig("supernormal notes")).toMatchObject({ category: "writing_ops", skills: ["supernormal"] });
+  expect(gig("supernormal transcripts")).toMatchObject({ category: "writing_ops", skills: ["supernormal"] });
+  expect(gig("supernormal meetings")).toMatchObject({ category: "writing_ops", skills: ["supernormal"] });
+  expect(gig("tactiq")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
+  expect(gig("tactiq notes")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
+  expect(gig("need tactiq notes and supernormal notes")).toMatchObject({ category: "writing_ops", skills: ["tactiq", "supernormal"] });
+  expect(gig("supernormal growth, need tactiq notes")).toMatchObject({ category: "writing_ops", skills: ["tactiq"] });
+  expect(gig("supernormal notes not required").category).toBeUndefined();
+  expect(gig("supernormal notes not required").skills).toBeUndefined();
+  expect(gig("we don't want tactiq or supernormal notes").category).toBeUndefined();
+  expect(gig("we don't want tactiq or supernormal notes").skills).toBeUndefined();
+  expect(gig("need supernormal notes, design not required")).toMatchObject({ category: "writing_ops", skills: ["supernormal"] });
 });
