@@ -81,7 +81,7 @@ export const MISSIONS: MissionDef[] = [
     check: (p, ctx) => {
       const done = p.some(o => {
         const meetingAt = o.meetingAt;
-        return meetingAt !== undefined && isHeld(o) && Object.keys(o.enjoyment).some(id => ctx.newcomer(id, meetingAt));
+        return meetingAt !== undefined && isHeld(o) && [...new Set(o.participants)].some(id => o.status[id] === "attended" && ctx.newcomer(id, meetingAt));
       });
       return { done, progress: done ? "1/1" : "0/1" };
     } },
