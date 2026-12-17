@@ -29,6 +29,8 @@ export const STRICT_SOBER_TOKENS: ReadonlySet<string> = new Set([
   "dealbreaker:alcohol",
   "sober_living",
   "sober_home",
+  "sober-living",
+  "sober-home",
 ]);
 
 export const NON_DRINKER_TOKENS: ReadonlySet<string> = new Set([
