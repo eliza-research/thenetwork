@@ -13,8 +13,9 @@ export type AlertProps = ComponentProps<"div"> & Omit<VariantProps<typeof alertV
 };
 
 /** The canonical variant for an alias (`error` -> `destructive`, `success` -> `ok`, `warning` -> `warn`). */
-export function normalizedAlertVariant(variant: AlertProps["variant"]): VariantProps<typeof alertVariants>["variant"] {
-  return variant === "error" ? "destructive" : variant === "success" ? "ok" : variant === "warning" ? "warn" : variant;
+export function normalizedAlertVariant(variant: string | null | undefined): VariantProps<typeof alertVariants>["variant"] {
+  const key = typeof variant === "string" ? variant.trim().toLowerCase() : variant;
+  return key === "error" ? "destructive" : key === "success" ? "ok" : key === "warning" ? "warn" : key === "info" || key === "ok" || key === "warn" || key === "destructive" ? key : undefined;
 }
 
 /** A message about what just happened. `warn` and `destructive` interrupt a screen reader; the others wait their turn. */

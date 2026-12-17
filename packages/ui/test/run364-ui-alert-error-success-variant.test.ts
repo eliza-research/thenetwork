@@ -8,5 +8,10 @@ describe("ui-alert-error-success-variant", () => {
     expect(normalizedAlertVariant("warning")).toBe("warn");
     expect(normalizedAlertVariant("info")).toBe("info");
     expect(normalizedAlertVariant(undefined)).toBeUndefined();
+    expect(normalizedAlertVariant(" error ")).toBe("destructive");
+    expect(normalizedAlertVariant("ERROR")).toBe("destructive");
+    expect(normalizedAlertVariant(" Success ")).toBe("ok");
+    expect(normalizedAlertVariant(" WARN ")).toBe("warn");
+    expect(normalizedAlertVariant("bogus")).toBeUndefined();
   });
 });
