@@ -88,7 +88,19 @@ export function bridgeSupplyDemandToCorporation(
   const evolutionProposals: ManagedEvolutionProposal[] = [];
   const skippedEvolutionClusters: SkippedEvolutionCluster[] = [];
 
-  for (const signal of supplyDemand) {
+  // Signals are per city: a repeated city is the same snapshot listed
+  // twice, not two gaps. Keep the first signal per city so one gap
+  // cannot create two cohort cards or two evolution proposals, and
+  // processedCities counts the cities actually processed.
+  const seenCities = new Set<string>();
+  const uniqueSignals = supplyDemand.filter((signal) => {
+    const city = signal.city.trim().toLowerCase();
+    if (seenCities.has(city)) return false;
+    seenCities.add(city);
+    return true;
+  });
+
+  for (const signal of uniqueSignals) {
     const unmatched = Math.max(0, Math.trunc(signal.unmatchedIntents));
     const belowThreshold = Math.max(0, Math.trunc(signal.belowThresholdIntents));
     const unmetGap = unmatched + belowThreshold;
@@ -152,7 +164,7 @@ export function bridgeSupplyDemandToCorporation(
   }
 
   return {
-    processedCities: supplyDemand.length,
+    processedCities: uniqueSignals.length,
     sponsorshipCohorts,
     sponsorshipOpportunities,
     skippedSponsorshipGaps,
