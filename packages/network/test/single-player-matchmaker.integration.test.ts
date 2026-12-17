@@ -8,7 +8,7 @@ import {
   SimClock,
   type MemberId,
 } from "@thenetwork/core";
-import { bootSimulationMode, buildMockServicesEnv, type SimulationModeRuntime } from "../../mock-services/src/index.ts";
+import { bootSimulationMode, buildMockServicesEnv, type SimulationModeRuntime } from "@vibestack/thenetwork";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import {
   CompositeExternalRecProvider,

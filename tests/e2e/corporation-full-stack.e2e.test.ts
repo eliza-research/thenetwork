@@ -35,7 +35,7 @@ import {
   TwinExternalLeakError,
   type InstalledTwinFetch,
   type MockServicesServer,
-} from "../../packages/mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 
 const TIMEOUT_MS = 180_000;
 const START_MS = Date.UTC(2026, 10, 1, 14, 0, 0); // 2026-11-01T14:00:00Z

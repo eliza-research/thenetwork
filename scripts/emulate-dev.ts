@@ -24,7 +24,7 @@ import type { McpHandler } from "../packages/mcp/src/index.ts";
 import {
   installTwinFetch,
   TwinExternalLeakError,
-} from "../packages/mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import { BlooioAdapter } from "../packages/network/service/channel.ts";
 import { createServiceMcp } from "../packages/network/service/serve.ts";

@@ -17,7 +17,7 @@ import {
   type ChatMessage,
   type LLM,
 } from "@thenetwork/core";
-import { startMockServices } from "../../mock-services/src/index.ts";
+import { startMockServices } from "@vibestack/thenetwork";
 import {
   DualResponseEngine,
   SimClockController,

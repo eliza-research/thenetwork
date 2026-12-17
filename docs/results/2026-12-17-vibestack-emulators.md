@@ -56,15 +56,31 @@ HTTP status 200 and no redirects. Stop the provider before the following runs.
 
 ```sh
 pnpm run typecheck:root
+pnpm run sim:full --quick --seed 1 --json /tmp/network-emu-simulation-result.json
 pnpm run test:browser-agents --maxWorkers=1
 REQUIRE_PG=1 pnpm exec vitest run --project e2e tests/e2e/full-local-emulation.e2e.test.ts --maxWorkers=1
-REQUIRE_PG=1 pnpm exec vitest run --project integration packages/mock-services/test/ test/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts scripts/emulate-dev.test.ts apps/observatory/test/emulate-control-plane.integration.test.ts packages/sim/test/full-app-traffic.integration.test.ts --maxWorkers=2 --no-isolate --testTimeout=180000 --hookTimeout=300000
+REQUIRE_PG=1 pnpm exec vitest run --project integration test/twins/provider/ test/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts scripts/emulate-dev.test.ts apps/observatory/test/emulate-control-plane.integration.test.ts packages/sim/test/full-app-traffic.integration.test.ts --maxWorkers=2 --no-isolate --testTimeout=180000 --hookTimeout=300000
 ```
 
-The root type check passed. The integration run passed 294 checks in 61 files.
+The root type check passed. The initial integration run passed 294 checks in
+61 files. After the namespace and signature changes, 293 passed and the
+live clock stack test exceeded the 180-second limit. All four cases in its
+file passed on a separate run with a longer timeout.
+
+```sh
+REQUIRE_PG=1 pnpm exec vitest run --project integration scripts/emulate-dev.test.ts --maxWorkers=1 --testTimeout=600000 --hookTimeout=600000
+```
+
 The six browser suites passed 19 checks. All three local stack checks passed with
 the default timeouts. The provider repository passed 30 checks across its
 registry, Network process and saved captures. Use `pnpm exec vitest run test/thenetwork.test.ts test/thenetwork-captures.test.ts test/registry.test.vibe --maxWorkers=1 --testTimeout=90000` there.
+
+The quick simulation ran for 14 simulated days in New York with seed 1.
+All 34 blocking checks passed. It exercised 33 services with 996 local HTTP
+requests. The network guard blocked the deliberate external probe. The run
+recorded zero external leaks, canary leaks or STOP violations. The reviewer
+was simulated. The 69 Surplus requests and one fallback request went to the
+local emulator. The run digest was `79f08618bc154061`.
 
 The browser driver uses Playwright 1.65.0 and Chromium. Its hand-written
 journeys use seeds 101, 202, 303, 404, 505 and 606. The local stack uses seed 7.
@@ -72,6 +88,10 @@ It checks a separate process, the four sites' challenge script and policy,
 an outreach journey, phone verification and an underage refusal. An earlier
 run found that cached pages could reference the previous emulator port.
 The stack now checks the active widget URL and site key before reusing a page.
+A separate Chromium 158.0.8127.18 run on Friends loaded the local widget on
+`/phone`, submitted its token and got HTTP 200 from `/api/auth/otp/start`.
+The local Twilio service recorded a synthetic code. The browser made no
+external requests. Peon used Cloud sign-in in the same configuration.
 
 The shared provider checks 27 routes against 23 saved captures with seed 42.
 The Network also checks the standalone service implementations where available.

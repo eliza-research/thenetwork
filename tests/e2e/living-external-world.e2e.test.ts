@@ -23,7 +23,7 @@ import {
   bootSimulationMode,
   TwinExternalLeakError,
   type SimulationModeRuntime,
-} from "../../packages/mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 import { getLastTwilioOtp } from "@vibestack/thenetwork/services/twilio.ts";
 import { BlooioAdapter } from "../../packages/network/service/channel.ts";
 import { NetworkService, WEBHOOK_PATH, WORK_EMAIL_WEBHOOK_PATH } from "../../packages/network/service/service.ts";

@@ -1664,9 +1664,6 @@
       "capturesDir": "node_modules/@vibestack/thenetwork/captures/youtube"
     }
   ],
-  "ignoreDirs": [
-    "packages/mock-services/src"
-  ],
   "ignoredServices": [
     "astral",
     "brooklynmuseum",

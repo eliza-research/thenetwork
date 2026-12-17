@@ -27,7 +27,7 @@ import { makeClefRaterFromEnv } from "../../engine/src/packs/dating/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import type { McpHandler } from "../../mcp/src/index.ts";
-import { startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
+import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import { createTwinFetch, isLoopbackUrl, TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 import { BlooioAdapter } from "../../network/service/channel.ts";
 import { CloudChannelAdapter } from "../../network/service/cloud-channel.ts";
@@ -43,7 +43,7 @@ import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { buildSite, SITES, type Site } from "../../../sites/sites.ts";
-import { TwinFleet, type TwinServiceName } from "../../../test/twins/index.ts";
+import { TwinFleet, type TwinServiceName } from "@vibestack/thenetwork/twins/index.ts";
 import { trackFullAppTraffic } from "./fullAppWorldSim.ts";
 
 export { pgAvailable };

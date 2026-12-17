@@ -254,9 +254,6 @@ importers:
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../../packages/engine
-      '@thenetwork/mock-services':
-        specifier: workspace:*
-        version: link:../../packages/mock-services
       '@thenetwork/network':
         specifier: workspace:*
         version: link:../../packages/network
@@ -426,15 +423,6 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
-
-  packages/mock-services:
-    dependencies:
-      '@thenetwork/blooio':
-        specifier: workspace:*
-        version: link:../blooio
-      '@thenetwork/core':
-        specifier: workspace:*
-        version: link:../core
 
   packages/network:
     dependencies:

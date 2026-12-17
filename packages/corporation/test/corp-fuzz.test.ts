@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DAY, MINUTE, SimClock } from "../../core/src/clock.ts";
 import { Rng } from "../../core/src/rng.ts";
 import type { TrajectorySpan } from "../../core/src/trajectory/types.ts";
-import { startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
+import { startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import { runCorpDemoSimulation } from "../src/cli.ts";
 import {
   AutonomousCorporation,

@@ -3,7 +3,7 @@ import { DAY, MINUTE, SimClock } from "../../core/src/clock.ts";
 import { Rng } from "../../core/src/rng.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import type { TrajectorySpan } from "../../core/src/trajectory/types.ts";
-import { buildMockServicesEnv, startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
+import { buildMockServicesEnv, startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import {
   ageFromBirthDate,
   AgeAuthority,

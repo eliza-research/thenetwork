@@ -123,8 +123,8 @@ import {
 } from "../../packages/platform/src/external-recs/career.ts";
 import { MunicipalOpenDataProvider } from "../../packages/platform/src/external-recs/municipal.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
-import { registerS3Bucket, startMockServices } from "../../packages/mock-services/src/index.ts";
-import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "./index.ts";
+import { registerS3Bucket, startMockServices } from "@vibestack/thenetwork";
+import { createPresignedSigV4Url, createTwinServer, TrafficRecorder, TwinFleet } from "@vibestack/thenetwork/twins/index.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 16, 0, 0);
 
@@ -2329,7 +2329,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(adzunaGb.status).toBe(200);
   });
 
-  test("dual-twin wire-contract parity across test/twins and packages/mock-services for all 6 shared services", async () => {
+  test("dual-twin wire-contract parity across standalone and combined providers for all 6 shared services", async () => {
     const mock = await startMockServices({ port: 0, clock: new SimClock(START_MS) });
     try {
       const blooioTwinMe = await fetch(`${fleet.blooio.baseUrl}/me`, {

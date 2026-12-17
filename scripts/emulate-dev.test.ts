@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
-import { TwinExternalLeakError } from "../packages/mock-services/src/index.ts";
+import { TwinExternalLeakError } from "@vibestack/thenetwork";
 import { pgAvailable } from "../packages/platform/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {

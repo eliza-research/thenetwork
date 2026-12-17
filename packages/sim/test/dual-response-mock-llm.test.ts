@@ -24,8 +24,8 @@ import {
   buildMockServicesEnv,
   startMockServices,
   type MockServicesServer,
-} from "../../mock-services/src/index.ts";
-import { createLlmTwin, type LlmTwin } from "../../../test/twins/services/llm.ts";
+} from "@vibestack/thenetwork";
+import { createLlmTwin, type LlmTwin } from "@vibestack/thenetwork/twins/services/llm.ts";
 import {
   DualResponseEngine,
   LLMPersonaAgent,

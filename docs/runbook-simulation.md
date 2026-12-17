@@ -11,6 +11,8 @@ Every command below was originally recorded on 2026-10-07 and updated through 20
 The Network runs its backend, MCP, four app sites and Postgres locally.
 [Vibestack Emulators](https://github.com/lalalune/vibestack-emulators/tree/83343d0bdf1fae06eda607eabc66b90a1db695c0/emulators/thenetwork)
 supplies all 75 registered service contracts, the browser sites and the simulated population.
+Keep provider implementations, captures and routes in that repository. This repository
+owns the integration tests in `test/twins/provider` and the application journeys in `tests/e2e`.
 The root dev dependency pins the provider to a Git commit. A frozen install also links
 the existing Vibestack toolkit in `tools/vibestack`. No sibling checkout is required.
 
@@ -37,7 +39,8 @@ between journeys. Stop the server with Ctrl+C.
 
 `pnpm run test:browser-agents` starts a separate provider process for each suite.
 `pnpm run dev:emulate` starts one for the entire local stack. Both paths use
-the emulator's network guards. External clients need their own egress controls.
+the emulator's network guards. Observatory game mode connects to that provider
+when given its URL, or starts its own provider process. External clients need their own egress controls.
 The simulation harnesses that need clock objects and event listeners use the same
 package in process. The server still exposes real HTTP endpoints. For TLS tests,
 use `startMockServices({ tls: true })`.
@@ -47,7 +50,7 @@ use `startMockServices({ tls: true })`.
 ```bash
 pnpm run spec:emulate audit --json
 pnpm run spec:emulate status --json
-pnpm exec vitest run --project integration packages/mock-services/test/emulate-parity.test.ts test/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts
+pnpm exec vitest run --project integration test/twins/provider/emulate-parity.test.ts test/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts
 ```
 
 The shared package owns the minimized provider captures under `captures/<service>`

@@ -7,7 +7,7 @@ import { LeakGuard } from "../../packages/core/src/guard.ts";
 import {
   startMockServices,
   type MockServicesServer,
-} from "../../packages/mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 import { CostLedger, MemoryCostSink } from "../../packages/network/service/cost.ts";
 import {
   BlooioAdapter,

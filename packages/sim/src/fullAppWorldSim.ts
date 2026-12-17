@@ -93,7 +93,7 @@ import {
   TwinExternalLeakError,
   type SimulationModeRuntime,
   type TrafficLog,
-} from "../../mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 import { getLastTwilioOtp } from "@vibestack/thenetwork/services/twilio.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
 import { BlooioAdapter } from "../../network/service/channel.ts";

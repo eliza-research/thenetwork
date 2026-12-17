@@ -142,7 +142,7 @@ pnpm run sim --only network   # one block (the names above, or capital); repeata
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
 pnpm run sim --with-capital   # adds the network-capital block (32 paired seeds; nightly)
 pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)
-pnpm run mocks:dev            # local loopback Digital Twins server (packages/mock-services)
+pnpm run mocks:dev            # Vibestack loopback provider (@vibestack/thenetwork)
 pnpm run typecheck
 node --import tsx --env-file-if-exists=.env plugins/build.ts --check
 pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg; docs/tests-policy.md)

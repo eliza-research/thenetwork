@@ -1313,8 +1313,10 @@ describe("deploy/backend/Dockerfile runtime & migration asset coverage", () => {
       expect(coveredBy(rel, unignored), `${rel} must be un-ignored in deploy/backend/Dockerfile.dockerignore`).toBe(true);
     }
 
-    expect(pruned).toContain("packages/mock-services");
-    expect(dockerignore).toContain("packages/mock-services/**");
+    const rootPackage = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+    expect(rootPackage.devDependencies["@vibestack/thenetwork"]).toBeDefined();
+    expect(rootPackage.dependencies?.["@vibestack/thenetwork"]).toBeUndefined();
+    expect(coveredBy("test/twins/provider", copiedSources)).toBe(false);
   });
 
   test("declares every external runtime import in its package's production dependencies (pnpm install --prod)", () => {

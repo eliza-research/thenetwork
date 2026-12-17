@@ -223,7 +223,7 @@ function shouldIgnoreReference(ref: ExternalServiceReference): boolean {
   const file = normalizePosix(ref.file);
   if (TEST_FILE_RE.test(file)) return true;
   if (file.startsWith("packages/core/src/generated/")) return true;
-  if (file.startsWith("packages/mock-services/") || file.startsWith("packages/sim/")) return true;
+  if (file.startsWith("packages/sim/")) return true;
   if (NON_API_CATALOG_FILES.has(file)) return true;
   if (IGNORED_SERVICES.has(ref.service)) return true;
   return false;
