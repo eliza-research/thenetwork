@@ -526,10 +526,10 @@ export function firstPerson(fact: string): string {
   return fact
     .replace(/^is /, "I'm ").replace(/^has /, "I have ")
     .replace(/\bdoesn't\b/g, "don't").replace(/\bavoids\b/g, "avoid").replace(/\blimits\b/g, "limits")
-    .replace(/(^|, )(compost)s\b/g, "$1$2")
-    .replace(/(^|, )(mulch)es\b/g, "$1$2")
-    .replace(/^(is|has|I'm|I have)\b[^.]*?\band (compost)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
-    .replace(/^(is|has|I'm|I have)\b[^.]*?\band (mulch)es\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 2) + verb);
+    .replace(/(^|, )(compost)s\b(?!\s+(?:are|were|is|was)\b)/g, "$1$2")
+    .replace(/(^|, )(mulch)es\b(?!\s+(?:are|were|is|was)\b)/g, "$1$2")
+    .replace(/^(is|I'm)\b[^.]*?\band (compost)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
+    .replace(/^(is|I'm)\b[^.]*?\band (mulch)es\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 2) + verb);
 }
 
 export function styled(p: Persona, text: string, rng: Rng, positive = true): string {
