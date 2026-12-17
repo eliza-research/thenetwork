@@ -102,4 +102,34 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("need naiveui components but elementplus components is not required")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
+  // Spaced brand forms (Naive Ui / Element Plus) read like the slug forms,
+  // with the same declined guard; bare first words alone are not skills.
+  expect(gig("naive ui")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
+  expect(gig("naive ui components")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
+  expect(gig("element plus")).toMatchObject({ category: "dev_design", skills: ["elementplus"] });
+  expect(gig("element plus components")).toMatchObject({ category: "dev_design", skills: ["elementplus"] });
+  expect(gig("naive ui components and element plus components")).toMatchObject({ category: "dev_design", skills: ["naiveui", "elementplus"] });
+  expect(gig("need naive ui components but python is not required")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
+  expect(gig("need naive ui components, element plus not required")).toMatchObject({ category: "dev_design", skills: ["naiveui"] });
+  expect(gig("naive ui components not required").category).toBeUndefined();
+  expect(gig("naive ui components not required").skills).toBeUndefined();
+  expect(gig("declined element plus components").category).toBeUndefined();
+  expect(gig("declined element plus components").skills).toBeUndefined();
+  expect(gig("naive ui and element plus components are not required").category).toBeUndefined();
+  expect(gig("naive ui and element plus components are not required").skills).toBeUndefined();
+  expect(gig("element plus components are never needed").category).toBeUndefined();
+  expect(gig("element plus components are never needed").skills).toBeUndefined();
+  expect(gig("naive").category).toBeUndefined();
+  expect(gig("naive").skills).toBeUndefined();
+  expect(gig("element").category).toBeUndefined();
+  expect(gig("element").skills).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("naive ui components " + filler + "not required").skills).toEqual(["naiveui"]);
+  expect(gig("we don't want naive ui components, " + filler).skills).toBeUndefined();
+  expect(gig("naive ui components are " + "really ".repeat(200) + "not needed").skills).toEqual(["naiveui"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
