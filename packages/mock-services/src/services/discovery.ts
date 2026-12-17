@@ -979,7 +979,7 @@ export async function handleDiscoveryRequest(
             createdAtMs: c.createdAtMs,
             points: c.threadKind === "story" ? c.points : Math.max(100, c.points * 10),
             count: 1,
-        });
+          });
         } else {
           prev.count += 1;
           if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
