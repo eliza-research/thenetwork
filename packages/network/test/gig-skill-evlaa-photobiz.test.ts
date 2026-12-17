@@ -409,3 +409,15 @@ test("suffix-prefixed word does not backtrack to the bare brand; leading refusal
   expect(gig("need evlaa today")).toMatchObject({ category: "photography", skills: ["evlaa"] });
   expect(gig("don't want zoom or zoom or zoom or zoom or zoom or evlaa galleries").skills).toBeUndefined();
 });
+
+test("relative clause who/that bounds trailing skill negation; direct declines still refuse (DasRasyo #23818)", () => {
+  expect(gig("need a React developer who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need React work that is not required to be onsite").skills).toEqual(["react"]);
+  expect(gig("need a React developer, not required to work weekends").skills).toEqual(["react"]);
+  expect(gig("React is not required").skills).toBeUndefined();
+  expect(gig("need evlaa specialist who is not required to work weekends")).toMatchObject({ category: "photography", skills: ["evlaa"] });
+  expect(gig("need photobiz work that is not required to be onsite")).toMatchObject({ category: "photography", skills: ["photobiz"] });
+  expect(gig("evlaa galleries are not required").category).toBeUndefined();
+  expect(gig("evlaa galleries are not required").skills).toBeUndefined();
+  expect(gig("photobiz is not required").skills).toBeUndefined();
+});
