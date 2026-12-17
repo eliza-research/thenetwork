@@ -80,7 +80,7 @@ const chartTypeOptions: { value: SliceChartType; label: string }[] = [
   { value: "table", label: "Table" },
 ];
 
-const forbiddenSql = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|attach|pragma|merge|replace|call|set|into|pg_sleep|dblink|lo_export)\b/i;
+const forbiddenSql = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|attach|pragma|merge|replace|call|set|into|pg_sleep\w*|dblink\w*|lo_(?:import|export|unlink)\w*)\b/i;
 
 function validateReadOnlySql(raw: string): string | null {
   const trimmed = raw.trim().replace(/;+\s*$/, "");
