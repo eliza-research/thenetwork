@@ -13,7 +13,7 @@ export const unknownYelpVenue = { code: -32602, message: "Venue not found." };
 
 export function yelpVenueQuery(args: Record<string, unknown>) {
   const query = (strField(args, "natural_language_query") || strField(args, "query")).trim().toLowerCase();
-  const question = /\band whether (.+) in (.+) is a bar or alcohol-centric\.$/.exec(query);
+  const question = /\band whether (.+) in (.+) is a bar or alcohol-centric[.?!]*$/.exec(query);
   const name = (question?.[1] ?? strField(args, "name")).trim().toLowerCase();
   const city = (question?.[2]?.split(",").at(-1) ?? strField(args, "city")).trim().toLowerCase();
   return {

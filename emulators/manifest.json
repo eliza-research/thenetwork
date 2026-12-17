@@ -683,7 +683,7 @@
         "test/twins/services/venues.ts"
       ],
       "status": "unverified",
-      "contractHash": "0f4c44b0954a83058033d460002e39cc036cb10bde6c09e8c7313ad7eb8c05f5"
+      "contractHash": "1316c3259569b411e594ff87c676dffb7d04a2817470fc9b089596d38af0e7b5"
     },
     {
       "service": "greenhouse",
@@ -1617,7 +1617,7 @@
         "test/twins/services/venues.ts"
       ],
       "status": "unverified",
-      "contractHash": "0f4c44b0954a83058033d460002e39cc036cb10bde6c09e8c7313ad7eb8c05f5"
+      "contractHash": "1316c3259569b411e594ff87c676dffb7d04a2817470fc9b089596d38af0e7b5"
     },
     {
       "service": "youtube",

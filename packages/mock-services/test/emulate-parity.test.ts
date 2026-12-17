@@ -251,6 +251,23 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(await provider.getVenueTiebreakSignals(venue)).toMatchObject({ cacheHit: true });
     expect(await agent.getVenueTiebreakSignals(venue)).toMatchObject(expected);
     expect(await provider.getVenueTiebreakSignals({ id: "by-name", name: venue.name, city: venue.city, neighborhood: "" })).toMatchObject(expected);
+
+    const ask = async (name: string, city: string, end: string) => {
+      const query = `Provide noise level, vegetarian/vegan/halal/gluten-free options, and whether ${name} in West Village, ${city} is a bar or alcohol-centric${end}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { authorization: `Bearer ${yelpApiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name: "yelp_agent", arguments: { natural_language_query: query } },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect.soft(await ask(`${venue.name} Annex`, "nyc", "")).toMatchObject({ error: { code: -32602 } });
+    expect.soft(await ask(venue.name, "sf", "?")).toMatchObject({ error: { code: -32602 } });
+    expect(await ask(venue.name, "nyc", "!")).toMatchObject({ result: { structuredContent: { reviewCount: expected.reviewCount } } });
   });
 
   const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
