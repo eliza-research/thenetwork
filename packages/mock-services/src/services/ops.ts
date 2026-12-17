@@ -1086,6 +1086,62 @@ export async function handleOpsRequest(
     };
   }
 
+  if (path === "/ops/elevenlabs/v2/voices" && req.method === "GET") {
+    const premadeVoices = [
+      { voice_id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", category: "premade" },
+      { voice_id: "EXAVITQu4vr4xnSDxMaL", name: "Bella", category: "premade" },
+      { voice_id: "pNInz6obpgDQGcFmaJgB", name: "Adam", category: "premade" },
+    ];
+    const search = (url.searchParams.get("search") ?? "").trim().toLowerCase();
+    const category = (url.searchParams.get("category") ?? "").trim().toLowerCase();
+    const voiceIds = new Set(
+      url.searchParams
+        .getAll("voice_ids")
+        .flatMap((value) => value.split(","))
+        .map((value) => value.trim())
+        .filter((value) => value !== ""),
+    );
+    const filtered = premadeVoices.filter(
+      (voice) =>
+        (search === "" ||
+          voice.name.toLowerCase().includes(search) ||
+          voice.voice_id.toLowerCase().includes(search)) &&
+        (category === "" || voice.category.toLowerCase() === category) &&
+        (voiceIds.size === 0 || voiceIds.has(voice.voice_id)),
+    );
+    if ((url.searchParams.get("sort") ?? "").trim().toLowerCase() === "name") {
+      const direction =
+        (url.searchParams.get("sort_direction") ?? "").trim().toLowerCase() === "desc" ? -1 : 1;
+      filtered.sort((a, b) => direction * (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    }
+    const parsedPageSize = Number(url.searchParams.get("page_size"));
+    const pageSize =
+      url.searchParams.get("page_size") === null || !Number.isFinite(parsedPageSize)
+        ? 10
+        : Math.max(1, Math.min(100, Math.trunc(parsedPageSize)));
+    const parsedOffset = Number(url.searchParams.get("next_page_token"));
+    const offset =
+      url.searchParams.get("next_page_token") === null ||
+      !Number.isFinite(parsedOffset) ||
+      parsedOffset < 0
+        ? 0
+        : Math.trunc(parsedOffset);
+    const page = filtered.slice(offset, offset + pageSize);
+    const hasMore = offset + pageSize < filtered.length;
+    const includeTotalCount = ["true", "1"].includes(
+      (url.searchParams.get("include_total_count") ?? "").trim().toLowerCase(),
+    );
+    return {
+      service: "elevenlabs",
+      response: jsonResponse({
+        voices: page,
+        has_more: hasMore,
+        next_page_token: hasMore ? String(offset + pageSize) : null,
+        ...(includeTotalCount ? { total_count: filtered.length } : {}),
+      }),
+    };
+  }
+
   if (/^\/ops\/elevenlabs\/v1\/text-to-speech\/[^/]+$/.test(path) && req.method === "POST") {
     const text = strField(body, "text", "audio");
     const reqId = ctx.registry.nextId(ctx.state, "el");
