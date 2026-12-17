@@ -78,7 +78,7 @@ const DOMAIN_LIST_PATTERNS = [
   /^(?:what|which)\s+domains\b/,
 ];
 
-const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|close|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
+const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|close\s+(?:my\s+|the\s+)?(?:dating|dates?|romance|romantic|friendships?|business|work|jobs?|gigs?|freelance|career|recruiting|all\s+domains|everything)|stop|pause|remove|opt\s+out(?:\s+of)?|leave|drop|deactivate|no\s+more)\b/;
 const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
 
 export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
