@@ -24,6 +24,10 @@ export type TokenPromptProps = Omit<ComponentProps<"form">, "onSubmit" | "childr
  * The staff token form: a password field and one button that works only when the field holds text.
  * @model spec/staffSignIn.md
  */
+export function tokenPromptTextOf(text: string | undefined, fallback: string): string {
+  return text?.trim() || fallback;
+}
+
 export function TokenPrompt({
   value,
   onValueChange,
@@ -37,10 +41,12 @@ export function TokenPrompt({
   ...props
 }: TokenPromptProps) {
   const headingId = useId();
+  const heading = title === null ? null : tokenPromptTextOf(title, "Token required");
+  const fieldLabel = tokenPromptTextOf(inputLabel, "Observatory token");
   return (
     <form
-      aria-labelledby={title ? headingId : undefined}
-      aria-label={title ? undefined : inputLabel}
+      aria-labelledby={heading ? headingId : undefined}
+      aria-label={heading ? undefined : fieldLabel}
       className={cn("flex flex-col gap-3", className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -48,15 +54,15 @@ export function TokenPrompt({
       }}
       {...props}
     >
-      {title ? (
+      {heading ? (
         <h2 id={headingId} className="text-base font-semibold">
-          {title}
+          {heading}
         </h2>
       ) : null}
       <div className="flex gap-2">
-        <Input type="password" autoFocus autoComplete="off" placeholder={placeholder} aria-label={inputLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
+        <Input type="password" autoFocus autoComplete="off" placeholder={tokenPromptTextOf(placeholder, "Paste token")} aria-label={fieldLabel} value={value} onChange={(event) => onValueChange(event.target.value)} />
         <Button type="submit" disabled={!canSubmit}>
-          {submitLabel}
+          {tokenPromptTextOf(submitLabel, "Use")}
         </Button>
       </div>
     </form>
