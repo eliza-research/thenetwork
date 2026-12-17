@@ -48,3 +48,30 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled exact age range", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads a spelled exact age as the single-age range it states", () => {
+    expect(extractSlopProfile([base + "must be forty" + tail]).ageRange?.value).toEqual([40, 40]);
+    expect(extractSlopProfile([base + "who must be thirty" + tail]).ageRange?.value).toEqual([30, 30]);
+    expect(extractSlopProfile([base + "specifically thirty-two" + tail]).ageRange?.value).toEqual([32, 32]);
+    expect(extractSlopProfile([base + "strictly twenty-five" + tail]).ageRange?.value).toEqual([25, 25]);
+    expect(extractSlopProfile([base + "thirty-five only" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([{ text: "must be forty", asked: "ageRange" }]).ageRange?.value).toEqual([40, 40]);
+  });
+
+  it("keeps self statements, units, negations, and wider readings unchanged", () => {
+    expect(extractSlopProfile(["i am strictly thirty"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "must be forty miles away" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not strictly twenty-five" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "must be seventeen" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "strictly twenty-five to thirty-five" + tail]).ageRange?.value).not.toEqual([25, 25]);
+    expect(extractSlopProfile([base + "twenty-five to thirty-five only" + tail]).ageRange?.value).not.toEqual([35, 35]);
+    expect(extractSlopProfile([base + "strictly thirty-somethings" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "25-35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "forty years old" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
