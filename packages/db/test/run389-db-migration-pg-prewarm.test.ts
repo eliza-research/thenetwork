@@ -22,5 +22,6 @@ describe("db-migration-pg-prewarm", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_prewarm('t')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select pg_ prewarm(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_prewarm/);
   });
 });
