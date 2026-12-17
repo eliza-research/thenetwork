@@ -28,9 +28,13 @@ export type DataTableProps = ComponentProps<"table"> & {
 };
 
 /** Records that share their fields, under one row of column names. */
-export function DataTable({ columns, caption, empty, className, children, ...props }: DataTableProps) {
+export function dataTableLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function DataTable({ columns, caption, empty, className, children, "aria-label": ariaLabel, ...props }: DataTableProps) {
   return (
-    <Table className={className} {...props}>
+    <Table aria-label={dataTableLabelOf(ariaLabel)} className={className} {...props}>
       {caption ? <TableCaption>{caption}</TableCaption> : null}
       <TableHeader>
         <TableRow>
