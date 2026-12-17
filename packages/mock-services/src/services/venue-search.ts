@@ -39,7 +39,8 @@ export function googleSearchCircle(region: unknown) {
   const { circle } = region;
   if (!circle || typeof circle !== "object" || !("center" in circle)) return null;
   const { center } = circle;
-  const radius = "radius" in circle ? circle.radius : 0;
+  if (!("radius" in circle)) return null;
+  const radius = circle.radius;
   if (!center || typeof center !== "object" || !("latitude" in center) || !("longitude" in center)) return null;
   if (typeof radius !== "number" || !(radius >= 0 && radius <= 50_000)) return null;
   const point = coordinates(center.latitude, center.longitude);
