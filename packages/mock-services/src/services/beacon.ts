@@ -147,8 +147,14 @@ export async function handleBeaconAndDubRequest(
   if (path === "/ops/dub/links" && req.method === "GET") {
     const externalId = url.searchParams.get("externalId");
     const key = url.searchParams.get("key");
+    const domain = url.searchParams.get("domain")?.trim().toLowerCase() || "";
     const links = [...ctx.state.dubLinks.values()]
-      .filter((l) => (!externalId || l.externalId === externalId) && (!key || l.key === key))
+      .filter(
+        (l) =>
+          (!externalId || l.externalId === externalId) &&
+          (!key || l.key === key) &&
+          (!domain || l.domain.trim().toLowerCase() === domain),
+      )
       .map(serializeDubLink);
     return {
       service: "dub",
