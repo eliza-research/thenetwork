@@ -219,3 +219,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("unbounce pages are " + "really ".repeat(200) + "not needed").skills).toEqual(["unbounce"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need unbounce pages, and instapage funnels are not required")).toMatchObject({ category: "dev_design", skills: ["unbounce"] });
+  expect(gig("need instapage funnels, and unbounce pages are not needed")).toMatchObject({ category: "dev_design", skills: ["instapage"] });
+  expect(gig("need unbounce, and instapage are not required")).toMatchObject({ category: "dev_design", skills: ["unbounce"] });
+  expect(gig("need unbounce pages; and instapage funnels are not required")).toMatchObject({ category: "dev_design", skills: ["unbounce"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("unbounce pages and instapage funnels are not required").category).toBeUndefined();
+  expect(gig("unbounce pages and instapage funnels are not required").skills).toBeUndefined();
+  expect(gig("unbounce pages are needed; instapage funnels are not.")).toMatchObject({ category: "dev_design", skills: ["unbounce"] });
+  expect(gig("instapage funnels are needed; unbounce pages are not.")).toMatchObject({ category: "dev_design", skills: ["instapage"] });
+  expect(gig("instapage funnels are not.").category).toBeUndefined();
+  expect(gig("instapage funnels are not.").skills).toBeUndefined();
+  expect(gig("unbounce is not.").category).toBeUndefined();
+  expect(gig("unbounce is not.").skills).toBeUndefined();
+  expect(gig("instapage funnels not.").category).toBeUndefined();
+  expect(gig("instapage funnels not.").skills).toBeUndefined();
+  expect(gig("unbounce pages and instapage funnels are not.").category).toBeUndefined();
+  expect(gig("unbounce pages and instapage funnels are not.").skills).toBeUndefined();
+  expect(gig("need unbounce pages. instapage funnels are not required")).toMatchObject({ category: "dev_design", skills: ["unbounce"] });
+  expect(gig("need unbounce pages, both not required").category).toBeUndefined();
+  expect(gig("need unbounce pages, both not required").skills).toBeUndefined();
+});
