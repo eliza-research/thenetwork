@@ -425,3 +425,19 @@ test("relative clause who/that bounds trailing skill negation; direct declines s
   expect(gig("maximizer is not required").category).toBeUndefined();
   expect(gig("maximizer is not required").skills).toBeUndefined();
 });
+
+test("titleDeclined judges the captured title occurrence, not an earlier declined mention (Fritzyy)", () => {
+  const posting = (body: string) => parseGigPosting(body + " in Brooklyn, $50/hr");
+  expect(posting("photographer work, developer not required, need a developer")).toMatchObject({ title: "developer", category: "dev_design" });
+  expect(posting("photographer work, need a developer")).toMatchObject({ title: "developer", category: "dev_design" });
+  expect(posting("daylite specialist not required, need a daylite specialist")).toMatchObject({ title: "daylite specialist", category: "dev_design" });
+  expect(posting("daylite specialist not required, need a daylite specialist").skills).toContain("daylite");
+  expect(posting("no need for maximizer specialist, need a maximizer specialist")).toMatchObject({ title: "maximizer specialist", category: "dev_design" });
+  expect(posting("no need for maximizer specialist, need a maximizer specialist").skills).toContain("maximizer");
+  expect(posting("need a daylite specialist")).toMatchObject({ title: "daylite specialist", category: "dev_design" });
+  expect(posting("need a daylite specialist").skills).toContain("daylite");
+  expect(posting("not looking for a daylite specialist").category).toBeUndefined();
+  expect(posting("not looking for a daylite specialist").skills).toBeUndefined();
+  expect(posting("daylite specialist not required").category).toBeUndefined();
+  expect(posting("daylite specialist not required").skills).toBeUndefined();
+});
