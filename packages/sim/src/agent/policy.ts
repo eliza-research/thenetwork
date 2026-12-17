@@ -528,8 +528,8 @@ export function firstPerson(fact: string): string {
     .replace(/\bdoesn't\b/g, "don't").replace(/\bavoids\b/g, "avoid").replace(/\blimits\b/g, "limits")
     .replace(/(^|, )(mow)s\b(?!\s+(?:are|were|is|was)\b)/g, "$1$2")
     .replace(/(^|, )(rake)s\b(?!\s+(?:are|were|is|was)\b)/g, "$1$2")
-    .replace(/^(is|I'm)\b[^.]*?\band (mow)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
-    .replace(/^(is|I'm)\b[^.]*?\band (rake)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb);
+    .replace(/^(is|I'm)\b[^.]*?\band (mow)s(?=\s+(?:daily|on|the|in|at|for|with|every|each)\b)/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
+    .replace(/^(is|I'm)\b[^.]*?\band (rake)s(?=\s+(?:daily|on|the|in|at|for|with|every|each)\b)/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb);
 }
 
 export function styled(p: Persona, text: string, rng: Rng, positive = true): string {
