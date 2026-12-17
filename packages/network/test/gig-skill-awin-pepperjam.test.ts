@@ -450,3 +450,19 @@ test("titleDeclined judges the captured title occurrence, not an earlier decline
   expect(posting("awin specialist not required").category).toBeUndefined();
   expect(posting("awin specialist not required").skills).toBeUndefined();
 });
+
+test("explicit glued-suffix cases for the short awin token stay unread (Fritzyy)", () => {
+  expect(gig("need awin campaignsx").category).toBeUndefined();
+  expect(gig("need awin campaignsx").skills).toBeUndefined();
+  expect(gig("need awin postsx").category).toBeUndefined();
+  expect(gig("need awin postsx").skills).toBeUndefined();
+  expect(gig("need awin accountsx").category).toBeUndefined();
+  expect(gig("need awin accountsx").skills).toBeUndefined();
+  expect(gig("need awincampaigns").category).toBeUndefined();
+  expect(gig("need awincampaigns").skills).toBeUndefined();
+  expect(gig("need awinxyz").category).toBeUndefined();
+  expect(gig("need awinxyz").skills).toBeUndefined();
+  expect(gig("need awin campaigns")).toMatchObject({ category: "writing_ops", skills: ["awin"] });
+  expect(gig("need awin today")).toMatchObject({ category: "writing_ops", skills: ["awin"] });
+  expect(gig("awin")).toMatchObject({ category: "writing_ops", skills: ["awin"] });
+});
