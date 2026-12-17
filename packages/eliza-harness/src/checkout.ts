@@ -173,7 +173,7 @@ export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Pro
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      /(^|_)WHATSAPP(_[A-Z0-9]+)*_ACCESS(_[A-Z0-9]+)*_TOKENS?((?:[0-9]+|_(?!FILE(?:$|_PATH$))[A-Z0-9]+(?:_[A-Z0-9]+)*))?$/i.test(key)
+      /(^|_)WHATSAPP(_[A-Z0-9]+)*_(?:ACCESS|AUTH|API)(_[A-Z0-9]+)*_TOKENS?((?:[0-9]+|_(?!FILE(?:$|_PATH$))[A-Z0-9]+(?:_[A-Z0-9]+)*))?$/i.test(key)
     ) {
       continue;
     }
