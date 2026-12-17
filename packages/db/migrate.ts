@@ -123,12 +123,101 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
+function stripSqlCommentsAndStrings(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "--") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += " ";
+      continue;
+    }
+    if (two === "/*") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text.slice(i, i + 2) === "/*") { depth++; i += 2; }
+        else if (text.slice(i, i + 2) === "*/") { depth--; i += 2; }
+        else i++;
+      }
+      out += " ";
+      continue;
+    }
+    const dollar = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
+    if (dollar) {
+      const start = i + dollar[0].length;
+      const end = text.indexOf(dollar[0], start);
+      const body = end === -1 ? text.slice(start) : text.slice(start, end);
+      i = end === -1 ? text.length : end + dollar[0].length;
+      out += " " + stripSqlCommentsAndStrings(body) + " ";
+      continue;
+    }
+    if (text[i] === '"') {
+      i++;
+      let ident = "";
+      while (i < text.length) {
+        if (text[i] === '"') {
+          if (text[i + 1] === '"') { ident += '"'; i += 2; continue; }
+          i++;
+          break;
+        }
+        ident += text[i];
+        i++;
+      }
+      out += ident;
+      continue;
+    }
+    if (text[i] === "'") {
+      const escaped = /[eE]/.test(text[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(text[i - 2] ?? "");
+      i++;
+      let body = "";
+      while (i < text.length) {
+        if (escaped && text[i] === "\\") { body += text[i + 1] ?? ""; i += 2; continue; }
+        if (text[i] === "'") {
+          if (text[i + 1] === "'") { body += "'"; i += 2; continue; }
+          i++;
+          break;
+        }
+        body += text[i];
+        i++;
+      }
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
+      const joined = /\|\|\s*$/.test(out);
+      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
+      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      continue;
+    }
+    out += text[i];
+    i++;
+  }
+  return out;
+}
+
+function decodeChrCalls(segment: string): string {
+  return segment
+    .replace(/\bchr\s*\(\s*(\d{1,7})\s*\)/gi, (_match, digits: string) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : ' ')
+    .replace(/\|\|/g, '');
+}
+
+const DENIED_MIGRATION_FUNCTIONS = ["pg_control_checkpoint"];
+
+export function assertMigrationTextAllowed(text: string, id: string): void {
+  const stripped = stripSqlCommentsAndStrings(text);
+  const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
+  const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
+  for (const denied of DENIED_MIGRATION_FUNCTIONS) {
+    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decoded) || new RegExp(`${denied}\\(`, "i").test(collapsed)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
+  }
+}
+
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  for (let i = 0; i < list.length; i++) assertMigrationTextAllowed(texts[i], list[i].id);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
