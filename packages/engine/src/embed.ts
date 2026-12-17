@@ -4,7 +4,7 @@ export type EmbedFn = (text: string) => number[];
 export const EMBED_DIM = 256;
 
 const STOP = new Set(("a an the and or of to in on for with at by from is are was be been i me my we our you your " +
-  "it its this that these those who what want wants like likes love loves into about some someone people " +
+  "it its this that these those who what want wants like likes love loves into about some someone people albeit despite whereas " +
   "person get got have has do does just more most also very really can could would will need needs").split(" "));
 
 const NEGATION_CUES = new Set([
