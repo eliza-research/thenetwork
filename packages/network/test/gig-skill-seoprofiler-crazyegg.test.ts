@@ -276,3 +276,27 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("seoprofiler audits are " + "really ".repeat(200) + "not needed").skills).toEqual(["seoprofiler"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("spaced seo profiler / crazy egg spellings read as skills, spaced declined forms still refuse", () => {
+  expect(gig("need an seo profiler audit and crazy egg heatmaps")).toMatchObject({ category: "writing_ops", skills: ["seoprofiler", "crazyegg"] });
+  expect(gig("seo profiler")).toMatchObject({ category: "writing_ops", skills: ["seoprofiler"] });
+  expect(gig("crazy egg")).toMatchObject({ category: "writing_ops", skills: ["crazyegg"] });
+  expect(gig("seo profiler audits")).toMatchObject({ category: "writing_ops", skills: ["seoprofiler"] });
+  expect(gig("crazy egg heatmaps")).toMatchObject({ category: "writing_ops", skills: ["crazyegg"] });
+  expect(gig("seoprofiler audits and crazyegg heatmaps")).toMatchObject({ category: "writing_ops", skills: ["seoprofiler", "crazyegg"] });
+  expect(gig("need seo profiler audits, crazy egg heatmaps not required")).toMatchObject({ category: "writing_ops", skills: ["seoprofiler"] });
+  expect(gig("need crazy egg heatmaps, seo profiler audits not required")).toMatchObject({ category: "writing_ops", skills: ["crazyegg"] });
+  expect(gig("seo profiler audits and crazy egg heatmaps are not required").category).toBeUndefined();
+  expect(gig("seo profiler audits and crazy egg heatmaps are not required").skills).toBeUndefined();
+  expect(gig("crazy egg heatmaps and seo profiler audits are not required").category).toBeUndefined();
+  expect(gig("crazy egg heatmaps and seo profiler audits are not required").skills).toBeUndefined();
+  expect(gig("don't want seo profiler audits or crazy egg heatmaps").category).toBeUndefined();
+  expect(gig("don't want seo profiler audits or crazy egg heatmaps").skills).toBeUndefined();
+  expect(gig("don't want crazy egg heatmaps or seo profiler audits").category).toBeUndefined();
+  expect(gig("don't want crazy egg heatmaps or seo profiler audits").skills).toBeUndefined();
+  expect(gig("no seo profiler audit needed").category).toBeUndefined();
+  expect(gig("no seo profiler audit needed").skills).toBeUndefined();
+  expect(gig("no crazy egg heatmaps needed").category).toBeUndefined();
+  expect(gig("no crazy egg heatmaps needed").skills).toBeUndefined();
+  expect(gig("need crazy egg heatmaps, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["crazyegg"] });
+});
