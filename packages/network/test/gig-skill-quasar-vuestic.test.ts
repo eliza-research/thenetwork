@@ -5,7 +5,9 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 
 test("quasar components and vuestic components read as gig skills like react", () => {
   expect(gig("quasar components")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
-  expect(gig("quasar components")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
+  // Bare quasar stays qualified-only (pinned below); layouts/themes suffixes:
+  expect(gig("quasar layouts")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
+  expect(gig("quasar themes")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
   expect(gig("vuestic")).toMatchObject({ category: "dev_design", skills: ["vuestic"] });
   expect(gig("quasar components and vuestic components")).toMatchObject({ category: "dev_design", skills: ["quasar", "vuestic"] });
   expect(gig("need quasar components but python is not required")).toMatchObject({ category: "dev_design", skills: ["quasar"] });
@@ -106,4 +108,13 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("react never needed").skills).toBeUndefined();
   expect(gig("quasar").skills).toBeUndefined();
   expect(gig("quasar").category).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("quasar components " + filler + "not required").skills).toEqual(["quasar"]);
+  expect(gig("we don't want quasar components, " + filler).skills).toBeUndefined();
+  expect(gig("quasar components are " + "really ".repeat(200) + "not needed").skills).toEqual(["quasar"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
