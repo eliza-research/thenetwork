@@ -1964,6 +1964,12 @@ export async function handleDiscoveryRequest(
     const term = (url.searchParams.get("query.term") ?? url.searchParams.get("q") ?? "").trim();
     const pageTokenRaw = url.searchParams.get("pageToken");
     const includeTotalCount = (url.searchParams.get("countTotal") ?? "").toLowerCase() === "true";
+    const statusFilter = new Set(
+      (url.searchParams.get("filter.overallStatus") ?? "")
+        .split(/[,|]/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean),
+    );
     const paging = parsePaginationWindow(url, {
       defaultLimit: Math.min(limit, 15),
       zeroIndexedPage: false,
@@ -1982,6 +1988,7 @@ export async function handleDiscoveryRequest(
       readonly city: string;
       readonly location: string;
       readonly searchText: string;
+      readonly overallStatus: string;
       readonly study: Record<string, unknown>;
     }> = [];
     let seq = 0;
@@ -1996,6 +2003,7 @@ export async function handleDiscoveryRequest(
         catalog.push({
           city: city.code,
           location: city.locationLabel,
+          overallStatus: "RECRUITING",
           searchText: `${city.code} ${city.locationLabel} ${briefTitle} ${city.medicalCenter} ${piName}`.toLowerCase(),
           study: {
             protocolSection: {
@@ -2111,7 +2119,9 @@ export async function handleDiscoveryRequest(
       if (tokens.length === 0) return true;
       return tokens.some((tok) => s.searchText.includes(tok));
     });
-    const fullList = matched.length > 0 ? matched : basePool;
+    const queryList = matched.length > 0 ? matched : basePool;
+    const fullList =
+      statusFilter.size > 0 ? queryList.filter((s) => statusFilter.has(s.overallStatus)) : queryList;
     const slice = fullList.slice(effectiveOffset, effectiveOffset + paging.limit);
     const nextOffset = effectiveOffset + slice.length;
     const nextPageToken = nextOffset < fullList.length ? `offset_${nextOffset}` : undefined;
