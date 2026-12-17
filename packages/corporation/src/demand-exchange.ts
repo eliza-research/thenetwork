@@ -556,9 +556,17 @@ export class DemandExchangeEngine {
     const queue = this.pendingSettlements.get(merchant.merchantId);
     if (!queue || queue.length === 0) return;
     while (queue.length > 0 && merchant.state.stage === "OfferIdle") {
-      const next = queue.shift()!;
-      if (!canAdmitStage1(merchant.state, next.memberAge, next.expectedUtility, next.holdoutBucket)) break;
-      let s = stepDemandExchange(merchant.state, {
+      const next = queue[0]!;
+      // A pending settlement was already admitted, delivered, and rated before it queued.
+      // Replaying it is accounting, not a new admission or delivery, so a quarantine that
+      // starts (or already started) mid-drain must not drop it from the merchant aggregate;
+      // quarantine still blocks new offers at the admit/deliver entry points.
+      const quarantined = merchant.state.merchantStatus === "MerchantQuarantined";
+      const replayBase = quarantined
+        ? { ...merchant.state, merchantStatus: "MerchantActive" as const }
+        : merchant.state;
+      if (!canAdmitStage1(replayBase, next.memberAge, next.expectedUtility, next.holdoutBucket)) break;
+      let s = stepDemandExchange(replayBase, {
         type: "admitStage1",
         memberAge: next.memberAge,
         expectedUtility: next.expectedUtility,
@@ -574,7 +582,11 @@ export class DemandExchangeEngine {
         simPct: next.simPct,
         actualPct: next.actualPct,
       });
-      merchant.state = s;
+      merchant.state =
+        quarantined && s.merchantStatus !== "MerchantQuarantined"
+          ? { ...s, merchantStatus: "MerchantQuarantined" }
+          : s;
+      queue.shift();
     }
   }
 
