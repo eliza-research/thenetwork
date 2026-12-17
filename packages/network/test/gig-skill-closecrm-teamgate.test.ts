@@ -386,3 +386,15 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("need closecrm pipelines, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
   expect(gig("need closecrm pipelines, teamgate not required")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
 });
+
+test("contracted coordinated refusal, declined title and preference predicate (DasRasyo #23667)", () => {
+  expect(gig("closecrm pipelines or teamgate pipelines won't be required").skills).toBeUndefined();
+  expect(gig("closecrm pipelines or teamgate pipelines won't be required").category).toBeUndefined();
+  expect(gig("closecrm pipelines or teamgate pipelines wouldn't be needed").skills).toBeUndefined();
+  expect(gig("looking for a closecrm specialist, not required; need a mover")).toMatchObject({ category: "labor_moving" });
+  expect(gig("looking for a closecrm specialist, not required; need a mover").skills).toBeUndefined();
+  expect(gig("need a closecrm specialist, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
+  expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience is a plus").skills).toEqual(["python"]);
+  expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience would be a bonus").skills).toEqual(["python"]);
+  expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python").skills).toBeUndefined();
+});
