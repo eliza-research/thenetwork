@@ -37,8 +37,12 @@ export function SubjectLink({ subject, onOpen, className, ...props }: SubjectLin
 export type MemberLinkProps = Omit<SubjectLinkProps, "subject">;
 
 /** A member name that opens the member. */
-export function MemberLink(props: MemberLinkProps) {
-  return <SubjectLink subject="MemberSubject" {...props} />;
+export function memberLinkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function MemberLink({ "aria-label": ariaLabel, ...props }: MemberLinkProps) {
+  return <SubjectLink subject="MemberSubject" aria-label={memberLinkLabelOf(ariaLabel)} {...props} />;
 }
 
 /** An opportunity name, such as "Maya + Jon", that opens the opportunity. */
