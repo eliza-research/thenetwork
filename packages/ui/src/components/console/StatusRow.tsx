@@ -21,7 +21,11 @@ export type StatusRowProps = Omit<ComponentProps<"div">, "children"> & {
  * The rows of a panel, or the one line that shows in their place while they load, when the role cannot see them, when the feature is not here, when the read fails or when there are none. Rows never show with a refusal.
  * @model spec/consoleWorkspace.md
  */
-export function StatusRow({ view, error, empty = "Nothing to show.", unavailable = "Not available here.", className, children, ...props }: StatusRowProps) {
+export function statusRowLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function StatusRow({ view, error, empty = "Nothing to show.", unavailable = "Not available here.", className, children, "aria-label": ariaLabel, ...props }: StatusRowProps) {
   if (view === "PanelRows") return <>{children}</>;
   const line =
     view === "PanelLoading" ? (
@@ -39,7 +43,7 @@ export function StatusRow({ view, error, empty = "Nothing to show.", unavailable
       empty
     );
   return (
-    <div role={view === "PanelFailed" ? "alert" : undefined} className={cn("py-2 text-sm", view === "PanelFailed" ? "text-destructive" : "text-muted-foreground", className)} {...props}>
+    <div role={view === "PanelFailed" ? "alert" : undefined} aria-label={statusRowLabelOf(ariaLabel)} className={cn("py-2 text-sm", view === "PanelFailed" ? "text-destructive" : "text-muted-foreground", className)} {...props}>
       {line}
     </div>
   );
