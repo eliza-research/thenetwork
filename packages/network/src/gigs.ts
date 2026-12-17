@@ -96,9 +96,45 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
   return KNOWN_AREA_IDS.has(area) || resolveKnownArea(human(area), city) !== undefined;
 }
 
+// Shared declined-requirement guard for the synthesia/heygen gig hints: one
+// pattern definition feeds the category hint, both skill hints and the
+// wanted check in parseGigPosting, so the copies cannot drift apart. A
+// mention is refused when a declined form precedes it ("we don't want
+// synthesia ...", "declined the synthesia ...") or follows it ("synthesia ... never
+// needed", "synthesia ... are most definitely not needed", "synthesia and heygen
+// will not be required"); the trailing window cannot cross a clause
+// connector or a comma into another skill mention, while a comma
+// directly before the negation still refuses. The wanted check applies
+// the same guard to every skill hint, so a declined form also suppresses
+// a pre-existing skill mention ("we don't want react", "react never
+// needed") -- that wider false-negative surface is intentional and
+// consistent: a declined requirement is not a wanted skill, whichever
+// skill it names. A leading refusal also carries across a joined list
+// of recognized skills ("we don't want <skill> ... or <skill> ..." refuses
+// both joined mentions), and a trailing plural refusal only suppresses a
+// compound subject when the joined mention is a recognized skill
+// ("need React and references are not required" keeps React).
+const GIG_DECLINED_BEFORE = String.raw`no need for|no longer (?:need|want|use|require)|never (?:use|need|want|require)|don'?t (?:need|want|use|require)|do not (?:need|want|use|require)|doesn'?t (?:need|want|use|require)|does not (?:need|want|use|require)|didn'?t (?:need|want|use|require)|did not (?:need|want|use|require)|won'?t (?:need|want|use|require)|will not (?:need|want|use|require)|no|not|never|without|declined|rejected`;
+const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently";
+const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
+const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:needed|required|wanted|necessary))\b`;
+const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
+const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX})`;
+const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected))\b`;
+const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|synthesia|heygen`;
+const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
+const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,2}\s*`;
+const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
+const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
+function gigHint(term: string): RegExp {
+  return new RegExp(String.raw`(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b(?!${GIG_DECLINED_TAIL})`, "i");
+}
+
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
+  [gigHint(String.raw`synthesia(?:\s+(?:videos?|avatars?|clips?))?|heygen(?:\s+(?:avatars?|videos?|clips?))?`), "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
@@ -119,6 +155,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
+  [gigHint(String.raw`synthesia(?:\s+(?:videos?|avatars?|clips?))?`), "synthesia"],
+  [gigHint(String.raw`heygen(?:\s+(?:avatars?|videos?|clips?))?`), "heygen"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
@@ -409,8 +447,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const wanted = [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit => {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      return !/\b(?:no need for|no|not|never|without|don'?t need|do not need|doesn'?t need|does not need)(?:\s+(?:a|an|any))?\s*$/i.test(before)
-        && !/^\s+(?:not|isn'?t|is not)\s+(?:needed|required|wanted)\b/i.test(after);
+      return !GIG_DECLINED_BEFORE_RE.test(before)
+        && !GIG_DECLINED_AFTER_RE.test(after);
     });
     if (wanted && !skills.includes(sk)) skills.push(sk);
   }
