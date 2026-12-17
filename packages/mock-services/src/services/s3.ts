@@ -126,6 +126,15 @@ function decodeKeyPath(raw: string): string {
     .join("/");
 }
 
+function encodeListValue(value: string): string {
+  return Array.from(new TextEncoder().encode(value), (byte) => {
+    const char = String.fromCharCode(byte);
+    if (/^[A-Za-z0-9._~\/-]$/.test(char)) return char;
+    if (char === " ") return "+";
+    return `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }).join("");
+}
+
 export async function handleS3Request(
   ctx: ServiceContext,
   req: Request,
@@ -247,6 +256,8 @@ export async function handleS3Request(
     const cursor = continuationToken || startAfterParam;
     const maxKeys = Math.max(1, Math.min(1000, Number(url.searchParams.get("max-keys") ?? 1000) || 1000));
 
+    const encodingType = url.searchParams.get("encoding-type") ?? "";
+    const encodeValue = (value: string) => (encodingType === "url" ? encodeListValue(value) : value);
     const matchedKeys = [...store.keys()]
       .filter((k) => k.startsWith(prefix) && (!cursor || k > cursor))
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -290,19 +301,19 @@ export async function handleS3Request(
     const contentsXml = pageKeys
       .map((k) => {
         const obj = store.get(k)!;
-        return `<Contents><Key>${escapeXml(obj.key)}</Key><LastModified>${escapeXml(obj.lastModifiedIso)}</LastModified><ETag>${escapeXml(obj.etag)}</ETag><Size>${obj.body.byteLength}</Size><StorageClass>STANDARD</StorageClass></Contents>`;
+        return `<Contents><Key>${escapeXml(encodeValue(obj.key))}</Key><LastModified>${escapeXml(obj.lastModifiedIso)}</LastModified><ETag>${escapeXml(obj.etag)}</ETag><Size>${obj.body.byteLength}</Size><StorageClass>STANDARD</StorageClass></Contents>`;
       })
       .join("");
     const commonPrefixesXml = pageCommonPrefixes
-      .map((cp) => `<CommonPrefixes><Prefix>${escapeXml(cp)}</Prefix></CommonPrefixes>`)
+      .map((cp) => `<CommonPrefixes><Prefix>${escapeXml(encodeValue(cp))}</Prefix></CommonPrefixes>`)
       .join("");
 
     const xml =
       `<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">` +
       `<Name>${escapeXml(bucket)}</Name>` +
-      `<Prefix>${escapeXml(prefix)}</Prefix>` +
-      `${delimiter ? `<Delimiter>${escapeXml(delimiter)}</Delimiter>` : ""}` +
-      `${startAfterParam ? `<StartAfter>${escapeXml(startAfterParam)}</StartAfter>` : ""}` +
+      `<Prefix>${escapeXml(encodeValue(prefix))}</Prefix>${encodingType === "url" ? "<EncodingType>url</EncodingType>" : ""}` +
+      `${delimiter ? `<Delimiter>${escapeXml(encodeValue(delimiter))}</Delimiter>` : ""}` +
+      `${startAfterParam ? `<StartAfter>${escapeXml(encodeValue(startAfterParam))}</StartAfter>` : ""}` +
       `${continuationToken ? `<ContinuationToken>${escapeXml(continuationToken)}</ContinuationToken>` : ""}` +
       `<KeyCount>${pageEntries.length}</KeyCount>` +
       `<MaxKeys>${maxKeys}</MaxKeys>` +
