@@ -88,10 +88,11 @@ export const NUMBER_BLOCK_CODES = new Set([
   "safety_reply_only",
   "safety_account_review",
   "inbound_only_no_prior_inbound",
+  "sim_swap_detected",
+  "number_recycled",
 ]);
 
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
-  if (code && (code === "sim_swap_detected" || code === "number_recycled")) return "blocked";
   if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
   if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
