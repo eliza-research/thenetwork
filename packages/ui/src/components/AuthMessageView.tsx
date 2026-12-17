@@ -55,13 +55,17 @@ export type AuthMessageViewProps = Omit<AuthShellProps, "title" | "chrome" | "ch
  * @model spec/authorizationPages.md
  * @model spec/connectedAssistants.md
  */
-export function AuthMessageView({ view, text, retryHref, ...props }: AuthMessageViewProps) {
+export function authMessageViewLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function AuthMessageView({ view, text, retryHref, "aria-label": ariaLabel, ...props }: AuthMessageViewProps) {
   const consents = view === "SignInFirstView" || view === "RetryLaterView";
   const retryLink = consents ? consentsOffersFor(view).retryLink : offersFor(view).retryLink;
   const chrome = consents ? consentsChromeFor(view) : chromeFor(view);
   const href = retryHref?.startsWith("/") && !retryHref.startsWith("//") ? retryHref : undefined;
   return (
-    <AuthShell title={copy[view].title} chrome={chrome} {...props}>
+    <AuthShell title={copy[view].title} chrome={chrome} aria-label={authMessageViewLabelOf(ariaLabel)} {...props}>
       <p>{text ?? copy[view].line}</p>
       {retryLink && href ? (
         <Link href={href} className="self-start">
