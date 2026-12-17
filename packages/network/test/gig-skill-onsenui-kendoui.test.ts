@@ -102,4 +102,35 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("need onsenui components but kendoui components is not required")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
+  // Spaced brand forms (Onsen Ui / Kendo Ui) read like the slug forms,
+  // with the same declined guard; bare first words alone are not skills.
+  expect(gig("onsen ui")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
+  expect(gig("onsen ui components")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
+  expect(gig("kendo ui")).toMatchObject({ category: "dev_design", skills: ["kendoui"] });
+  expect(gig("kendo ui components")).toMatchObject({ category: "dev_design", skills: ["kendoui"] });
+  expect(gig("kendo ui grids")).toMatchObject({ category: "dev_design", skills: ["kendoui"] });
+  expect(gig("onsen ui components and kendo ui components")).toMatchObject({ category: "dev_design", skills: ["onsenui", "kendoui"] });
+  expect(gig("need onsen ui components but python is not required")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
+  expect(gig("need onsen ui components, kendo ui not required")).toMatchObject({ category: "dev_design", skills: ["onsenui"] });
+  expect(gig("onsen ui components not required").category).toBeUndefined();
+  expect(gig("onsen ui components not required").skills).toBeUndefined();
+  expect(gig("declined kendo ui components").category).toBeUndefined();
+  expect(gig("declined kendo ui components").skills).toBeUndefined();
+  expect(gig("onsen ui and kendo ui components are not required").category).toBeUndefined();
+  expect(gig("onsen ui and kendo ui components are not required").skills).toBeUndefined();
+  expect(gig("kendo ui components are never needed").category).toBeUndefined();
+  expect(gig("kendo ui components are never needed").skills).toBeUndefined();
+  expect(gig("onsen").category).toBeUndefined();
+  expect(gig("onsen").skills).toBeUndefined();
+  expect(gig("kendo").category).toBeUndefined();
+  expect(gig("kendo").skills).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("onsen ui components " + filler + "not required").skills).toEqual(["onsenui"]);
+  expect(gig("we don't want onsen ui components, " + filler).skills).toBeUndefined();
+  expect(gig("onsen ui components are " + "really ".repeat(200) + "not needed").skills).toEqual(["onsenui"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
