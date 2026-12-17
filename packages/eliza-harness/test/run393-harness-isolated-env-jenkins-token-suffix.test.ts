@@ -1,0 +1,11 @@
+import { describe, expect, test } from "vitest";
+import { isolatedEnv } from "../src/checkout.ts";
+
+describe("harness-isolated-env-jenkins-token-suffix", () => {
+  test("harness-isolated-env-jenkins-token-suffix", () => {
+    const env = isolatedEnv({ PATH: "/usr/bin", PIPELINEVAULT_JENKINS_TOKEN: "x", AGENTARCHIVE_JENKINS_TOKEN: "x", BUILDLEDGER_JENKINS_TOKEN: "x", CONTROLLERDESK_JENKINS_TOKEN: "x", STAGECABINET_JENKINS_TOKEN: "x" }); expect(env.PIPELINEVAULT_JENKINS_TOKEN).toBeUndefined(); expect(env.AGENTARCHIVE_JENKINS_TOKEN).toBeUndefined(); expect(env.BUILDLEDGER_JENKINS_TOKEN).toBeUndefined(); expect(env.CONTROLLERDESK_JENKINS_TOKEN).toBeUndefined(); expect(env.STAGECABINET_JENKINS_TOKEN).toBeUndefined();
+    expect(env.PATH).toBe("/usr/bin"); expect(env.CI).toBe("1"); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_JENKINS_TOKEN: "x" }).NEW_VENDOR_JENKINS_TOKEN).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_JENKINS_TOKENARY: "x" }).NEW_VENDOR_JENKINS_TOKENARY).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN: "x" }).JENKINS_TOKEN).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", vendor_jenkins_token: "x" }).vendor_jenkins_token).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", MYJENKINS_TOKEN: "x" }).MYJENKINS_TOKEN).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKENS: "x" }).JENKINS_TOKENS).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_OLD: "x" }).JENKINS_TOKEN_OLD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_PREV: "x" }).JENKINS_TOKEN_PREV).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_NEW: "x" }).JENKINS_TOKEN_NEW).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_CURRENT: "x" }).JENKINS_TOKEN_CURRENT).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_PRIMARY: "x" }).JENKINS_TOKEN_PRIMARY).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_ACTIVE: "x" }).JENKINS_TOKEN_ACTIVE).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_VENDOR_TOKEN: "x" }).JENKINS_VENDOR_TOKEN).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", JENKINS_TOKEN_FILE: "x" }).JENKINS_TOKEN_FILE).toBe("x");
+  });
+});
