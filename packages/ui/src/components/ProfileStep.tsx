@@ -72,7 +72,7 @@ export function ProfileStep({
   onSubmitProfile,
   ...props
 }: ProfileStepProps) {
-  const shownMinJoinAge = Number.isFinite(minJoinAge) && minJoinAge > 0 ? Math.floor(minJoinAge) : 13;
+  const shownMinJoinAge = Number.isFinite(minJoinAge) && minJoinAge > 0 ? Math.ceil(minJoinAge) : 13;
   const consentId = useId();
   const errorId = useId();
   const clockToday = today ?? calendarDateOfDay(signupClockDay((now ?? Date.now)()));
