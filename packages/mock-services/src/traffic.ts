@@ -121,7 +121,9 @@ export class TrafficLog {
     limit?: number;
   } = {}): MockTrafficEntry[] {
     const requested = opts.limit !== undefined && Number.isFinite(opts.limit) ? opts.limit : 200;
-    const limit = Math.max(1, Math.min(2000, Math.floor(requested)));
+    // An explicit limit of zero (or below) asks for no entries; clamping
+    // it up to one would hand back a traffic entry the caller excluded.
+    const limit = Math.max(0, Math.min(2000, Math.floor(requested)));
     const results: MockTrafficEntry[] = [];
     const startIdx = this.count < this.maxEntries ? 0 : this.head;
     for (let i = 0; i < this.count; i += 1) {
