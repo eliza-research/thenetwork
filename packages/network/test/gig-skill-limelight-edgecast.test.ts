@@ -4,7 +4,7 @@ import { parseGigPosting } from "../src/gigs.ts";
 const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brooklyn, $50/hr");
 
 test("limelight hosting and edgecast hosting read as gig skills like react", () => {
-  expect(gig("limelight")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
+  expect(gig("limelight").skills).toBeUndefined();
   expect(gig("limelight hosting")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
   expect(gig("edgecast")).toMatchObject({ category: "dev_design", skills: ["edgecast"] });
   expect(gig("limelight hosting and edgecast hosting")).toMatchObject({ category: "dev_design", skills: ["limelight", "edgecast"] });
@@ -162,7 +162,7 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we want zoom or limelight hosting")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
   expect(gig("we don't want zoom, need limelight hosting or edgecast hosting")).toMatchObject({ category: "dev_design", skills: ["limelight", "edgecast"] });
   expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need a limelight specialist, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
+  expect(gig("need a limelight hosting specialist, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
   expect(gig("limelight hosting, not required").category).toBeUndefined();
   expect(gig("limelight hosting, not required").skills).toBeUndefined();
   expect(gig("limelight hosting, not required to be submitted").category).toBeUndefined();
@@ -215,7 +215,7 @@ test("compound-subject search stops at a comma or semicolon clause break, senten
   expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("need limelight hosting, and edgecast hosting are not required")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
   expect(gig("need edgecast hosting, and limelight hosting are not needed")).toMatchObject({ category: "dev_design", skills: ["edgecast"] });
-  expect(gig("need limelight, and edgecast are not required")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
+  expect(gig("need limelight delivery, and edgecast are not required")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
   expect(gig("need limelight hosting; and edgecast hosting are not required")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
   expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("React and Python are not required").category).toBe("dev_design");
@@ -274,4 +274,23 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want limelight hosting, " + filler).skills).toBeUndefined();
   expect(gig("limelight hosting are " + "really ".repeat(200) + "not needed").skills).toEqual(["limelight"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("bare limelight is the spotlight idiom, the brand reading requires a hosting/delivery/caching qualifier", () => {
+  expect(gig("in the limelight").category).toBeUndefined();
+  expect(gig("in the limelight").skills).toBeUndefined();
+  expect(gig("limelight").category).toBeUndefined();
+  expect(gig("limelight").skills).toBeUndefined();
+  expect(gig("limelight hosting")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
+  expect(gig("limelight delivery")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
+  expect(gig("limelight caching")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
+  expect(gig("edgecast")).toMatchObject({ category: "dev_design", skills: ["edgecast"] });
+  expect(gig("edgecast hosting")).toMatchObject({ category: "dev_design", skills: ["edgecast"] });
+  expect(gig("need limelight hosting and edgecast hosting")).toMatchObject({ category: "dev_design", skills: ["limelight", "edgecast"] });
+  expect(gig("in the limelight, need edgecast hosting")).toMatchObject({ category: "dev_design", skills: ["edgecast"] });
+  expect(gig("limelight hosting not required").category).toBeUndefined();
+  expect(gig("limelight hosting not required").skills).toBeUndefined();
+  expect(gig("we don't want edgecast or limelight hosting").category).toBeUndefined();
+  expect(gig("we don't want edgecast or limelight hosting").skills).toBeUndefined();
+  expect(gig("need limelight hosting, python not required")).toMatchObject({ category: "dev_design", skills: ["limelight"] });
 });
