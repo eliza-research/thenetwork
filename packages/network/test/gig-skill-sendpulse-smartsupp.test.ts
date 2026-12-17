@@ -117,9 +117,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want design, need sendpulse campaigns or smartsupp chats")).toMatchObject({ category: "writing_ops", skills: ["sendpulse", "smartsupp"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need sendpulse campaigns, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
-  expect(gig("sendpulse campaigns are required, smartsupp chats are not")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
-  expect(gig("sendpulse campaigns needed, smartsupp chats not")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
-  expect(gig("smartsupp chats are required, sendpulse campaigns are not")).toMatchObject({ category: "writing_ops", skills: ["smartsupp"] });
+  expect(gig("sendpulse campaigns are required, smartsupp chats are not.")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
+  expect(gig("sendpulse campaigns needed, smartsupp chats not.")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
+  expect(gig("smartsupp chats are required, sendpulse campaigns are not.")).toMatchObject({ category: "writing_ops", skills: ["smartsupp"] });
   expect(gig("need sendpulse campaigns but python is not required")).toMatchObject({ category: "dev_design", skills: ["sendpulse"] });
   expect(gig("need sendpulse campaigns and smartsupp chats are really needed")).toMatchObject({ category: "writing_ops", skills: ["sendpulse", "smartsupp"] });
   expect(gig("not looking for sendpulse").category).toBeUndefined();
@@ -245,4 +245,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want sendpulse campaigns, " + filler).skills).toBeUndefined();
   expect(gig("sendpulse campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["sendpulse"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need sendpulse campaigns, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
+  expect(gig("need smartsupp chats, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["smartsupp"] });
+  expect(gig("need sendpulse campaigns, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
+  expect(gig("sendpulse campaigns, not required to be submitted").category).toBeUndefined();
+  expect(gig("sendpulse campaigns, not required to be submitted").skills).toBeUndefined();
+  expect(gig("sendpulse campaigns, not required to be approved").category).toBeUndefined();
+  expect(gig("sendpulse campaigns, not required to be approved").skills).toBeUndefined();
+  expect(gig("need sendpulse campaigns or smartsupp chats, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["sendpulse", "smartsupp"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need sendpulse campaigns, not in person")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
+  expect(gig("need smartsupp chats, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["smartsupp"] });
+  expect(gig("sendpulse campaigns are not in demand").category).toBeUndefined();
+  expect(gig("sendpulse campaigns are not in demand").skills).toBeUndefined();
+  expect(gig("smartsupp chats are not in demand").category).toBeUndefined();
+  expect(gig("smartsupp chats are not in demand").skills).toBeUndefined();
+  expect(gig("sendpulse campaigns are required, smartsupp chats are not.")).toMatchObject({ category: "writing_ops", skills: ["sendpulse"] });
+  expect(gig("we don’t want sendpulse campaigns").category).toBeUndefined();
+  expect(gig("we don’t want sendpulse campaigns").skills).toBeUndefined();
+  expect(gig("we don’t want smartsupp chats").category).toBeUndefined();
+  expect(gig("we don’t want smartsupp chats").skills).toBeUndefined();
+  expect(gig("don’t want react or sendpulse campaigns").category).toBe("dev_design");
+  expect(gig("don’t want react or sendpulse campaigns").skills).toBeUndefined();
+  expect(gig("sendpulse campaigns isn’t required").category).toBeUndefined();
+  expect(gig("sendpulse campaigns isn’t required").skills).toBeUndefined();
+  expect(gig("smartsupp chats aren’t required").category).toBeUndefined();
+  expect(gig("smartsupp chats aren’t required").skills).toBeUndefined();
 });
