@@ -9,7 +9,7 @@ export interface ViewOptions { includeMisses?: boolean }
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
 const IRREGULAR_PLURALS: Record<string, string> = { "stigma": "stigmata", "dogma": "dogmata" };
 const plural = (label: string, k: number) => {
-  if (k === 1) return `${/^(?:uni|use|user|eu|one|once)/i.test(label) ? "a" : /^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
+  if (k === 1) return `${/^(?:university|uniform|unique|united|unit|union|universal|universe|unicorn|use|user|used|useful|european|europe|eulogy|one|once)(?:\b|[- ])/i.test(label) ? "a" : /^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
   const lower = label.toLowerCase();
   const irregular = Object.hasOwn(IRREGULAR_PLURALS, lower) ? IRREGULAR_PLURALS[lower]! : undefined;
   if (!irregular) return `${k} ${label.endsWith("s") || label.endsWith("S") ? label : `${label}s`}`;

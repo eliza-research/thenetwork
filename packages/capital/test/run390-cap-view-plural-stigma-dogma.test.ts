@@ -12,5 +12,6 @@ describe("cap-view-plural-stigma-dogma", () => {
     expect(whatYouBuilt([entry("e10", "New York"), entry("e11", "New York")])).toContain("2 New Yorks");
     expect(whatYouBuilt([entry("e12", "university")])).toContain("a university");
     expect(whatYouBuilt([entry("e13", "apple")])).toContain("an apple");
+    expect(whatYouBuilt([entry("e14", "uninvited guest")])).toContain("an uninvited guest"); expect(whatYouBuilt([entry("e15", "onerous task")])).toContain("an onerous task"); expect(whatYouBuilt([entry("e16", "user")])).toContain("a user"); expect(whatYouBuilt([entry("e17", "european")])).toContain("a european"); expect(whatYouBuilt([entry("e18", "one")])).toContain("a one");
   });
 });
