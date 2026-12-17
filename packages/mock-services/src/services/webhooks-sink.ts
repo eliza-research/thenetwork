@@ -47,6 +47,15 @@ export function summarizeWebhooksSinkState(state: MockSessionState): Record<stri
   };
 }
 
+const SINK_RECORD_CAP = 500;
+
+/** Recorded sink history is a bounded window, like the event log below: a long
+ * session must not grow alerts/heartbeats without limit. */
+function pushCapped<T>(list: T[], item: T): void {
+  list.push(item);
+  if (list.length > SINK_RECORD_CAP) list.splice(0, list.length - SINK_RECORD_CAP);
+}
+
 function tryParseJson(raw: string): unknown {
   if (!raw.trim()) return null;
   try {
@@ -99,8 +108,8 @@ export async function handleWebhooksSinkRequest(
       bodyText: bodyText.slice(0, 8192),
       bodyJson: bodyJson !== undefined ? bodyJson : tryParseJson(bodyText),
     });
-    if (st.events.length > 500) {
-      st.events.splice(0, st.events.length - 500);
+    if (st.events.length > SINK_RECORD_CAP) {
+      st.events.splice(0, st.events.length - SINK_RECORD_CAP);
     }
   };
 
@@ -132,7 +141,7 @@ export async function handleWebhooksSinkRequest(
           responseSummary: { kind: "alert", format: "slack", error: "invalid_payload" },
         };
       }
-      ctx.state.webhooksSink.alerts.push({
+      pushCapped(ctx.state.webhooksSink.alerts, {
         receivedAtMs: nowMs,
         format: "slack",
         body: parsed as Record<string, unknown>,
@@ -158,7 +167,7 @@ export async function handleWebhooksSinkRequest(
     const slackFormatted = isSlackPayload(parsed) || url.searchParams.get("format") === "slack";
     const format: "slack" | "json" = slackFormatted ? "slack" : "json";
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      ctx.state.webhooksSink.alerts.push({
+      pushCapped(ctx.state.webhooksSink.alerts, {
         receivedAtMs: nowMs,
         format,
         body: parsed as Record<string, unknown>,
@@ -187,7 +196,7 @@ export async function handleWebhooksSinkRequest(
     (req.method === "GET" || req.method === "POST")
   ) {
     const raw = req.method === "POST" ? await req.text() : url.search;
-    ctx.state.webhooksSink.opsHeartbeats.push({
+    pushCapped(ctx.state.webhooksSink.opsHeartbeats, {
       receivedAtMs: nowMs,
       method: req.method,
       path,
@@ -208,7 +217,7 @@ export async function handleWebhooksSinkRequest(
     (req.method === "GET" || req.method === "POST")
   ) {
     const raw = req.method === "POST" ? await req.text() : url.search;
-    ctx.state.webhooksSink.backupHeartbeats.push({
+    pushCapped(ctx.state.webhooksSink.backupHeartbeats, {
       receivedAtMs: nowMs,
       method: req.method,
       path,
