@@ -21,7 +21,7 @@ export type LinkProps = ComponentProps<"a"> &
 
 /** The `rel` as shown: a `_blank` link always carries `noopener noreferrer`, merged into any supplied tokens. */
 export function blankTargetRel(target: string | undefined, rel: string | undefined): string | undefined {
-  if (target?.toLowerCase() !== "_blank") return rel;
+  if (target?.trim().toLowerCase() !== "_blank") return rel;
   const tokens = (rel ?? "").split(/\s+/).filter((token) => token && token.toLowerCase() !== "opener");
   const present = new Set(tokens.map((token) => token.toLowerCase()));
   if (!present.has("noopener")) tokens.push("noopener");
@@ -34,5 +34,6 @@ export function Link({ variant, asChild = false, className, href, target, rel, .
   const Comp = asChild ? Slot : "a";
   const shownHref = href?.trim() || undefined;
   const shownRel = blankTargetRel(target, rel);
-  return <Comp className={cn(linkVariants({ variant }), className)} href={shownHref} target={target} rel={shownRel} {...props} />;
+  const shownTarget = target?.trim() || undefined;
+  return <Comp className={cn(linkVariants({ variant }), className)} href={shownHref} target={shownTarget} rel={shownRel} {...props} />;
 }
