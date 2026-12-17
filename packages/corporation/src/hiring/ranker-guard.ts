@@ -91,43 +91,49 @@ const FORBIDDEN_BILLING_KEYS_NORMALIZED = new Set(
   [...FORBIDDEN_BILLING_KEYS].map((k) => k.toLowerCase().replace(/[_-]/g, "")),
 );
 
-function findForbiddenBillingKeys(value: unknown, prefix = ""): string[] {
-  if (!value || typeof value !== "object") return [];
-  if (Array.isArray(value)) {
-    const found: string[] = [];
-    for (let i = 0; i < value.length; i += 1) {
-      found.push(...findForbiddenBillingKeys(value[i], `${prefix}[${i}]`));
-    }
-    return found;
-  }
-  if (value instanceof Map) {
-    const found: string[] = [];
-    for (const [k, v] of value.entries()) {
-      const key = String(k);
-      const path = prefix ? `${prefix}.${key}` : key;
-      if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
-        found.push(path);
-      }
-      found.push(...findForbiddenBillingKeys(v, path));
-    }
-    return found;
-  }
-  if (value instanceof Set) {
-    const found: string[] = [];
-    let i = 0;
-    for (const v of value.values()) {
-      found.push(...findForbiddenBillingKeys(v, `${prefix}[${i}]`));
-      i += 1;
-    }
-    return found;
-  }
+function findForbiddenBillingKeys(value: unknown): string[] {
+  // Iterative with a seen set: a self-referential or deeply nested DTO is
+  // still just data to inspect, so the guard must report the billing keys it
+  // finds (or pass a clean DTO) instead of dying with a stack-overflow
+  // RangeError that names no leak. A shared sub-object is walked once, at
+  // the first path that reaches it; its keys are still reported there.
   const found: string[] = [];
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const path = prefix ? `${prefix}.${k}` : k;
-    if (FORBIDDEN_BILLING_KEYS_NORMALIZED.has(k.toLowerCase().replace(/[_-]/g, ""))) {
-      found.push(path);
+  const seen = new WeakSet<object>();
+  type Task = { record: string } | { visit: unknown; prefix: string };
+  const stack: Task[] = [{ visit: value, prefix: "" }];
+  while (stack.length > 0) {
+    const task = stack.pop()!;
+    if ("record" in task) {
+      found.push(task.record);
+      continue;
     }
-    found.push(...findForbiddenBillingKeys(v, path));
+    const { visit: node, prefix } = task;
+    if (!node || typeof node !== "object" || seen.has(node)) continue;
+    seen.add(node);
+    // [path, key, child]: array and Set positions carry no key to check.
+    const entries: Array<[string, string | null, unknown]> = Array.isArray(node)
+      ? node.map((v, i) => [`${prefix}[${i}]`, null, v])
+      : node instanceof Map
+        ? [...node.entries()].map(([k, v]) => {
+            const key = String(k);
+            return [prefix ? `${prefix}.${key}` : key, key, v] as [string, string, unknown];
+          })
+        : node instanceof Set
+          ? [...node.values()].map((v, i) => [`${prefix}[${i}]`, null, v] as [string, null, unknown])
+          : Object.entries(node as Record<string, unknown>).map(([k, v]) => [
+              prefix ? `${prefix}.${k}` : k,
+              k,
+              v,
+            ] as [string, string, unknown]);
+    // Push in reverse so leaks are reported in the same depth-first order
+    // the recursive walk used: a key, then its subtree, then its siblings.
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const [path, key, child] = entries[i]!;
+      stack.push({ visit: child, prefix: path });
+      if (key !== null && FORBIDDEN_BILLING_KEYS_NORMALIZED.has(key.toLowerCase().replace(/[_-]/g, ""))) {
+        stack.push({ record: path });
+      }
+    }
   }
   return found;
 }
