@@ -74,7 +74,7 @@ export type CapitalEvent =
   | Base & { type: "fraud_confirmed"; members: MemberId[]; note?: string }
   /** Events that never change NC (design 2.4). Accepted so callers can stream everything; nothing is written. */
   | Base & { type: "declined"; member: MemberId; planId?: string }
-  | Base & { type: "state_changed"; member: MemberId; state: "open" | "normal" | "quiet" | "receiving" | "paused" }
+  | Base & { type: "state_changed"; member: MemberId; state: "open" | "normal" | "quiet" | "receiving" | "paused" | "jogging" | "swimming" }
   | Base & { type: "data_shared"; member: MemberId }
   | Base & { type: "help_asked"; member: MemberId };
 
