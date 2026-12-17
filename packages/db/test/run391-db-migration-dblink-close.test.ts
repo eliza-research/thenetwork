@@ -23,5 +23,17 @@ describe("db-migration-dblink-close", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select dblink_close('conn')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'dblink_close'); END $$", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'dblink_close'); END $$", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'dblink_close'); END $$", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select dblink_close()'; END $$", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select dblink_close\\x28\\x29'; END $$", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select dblink_close()'); END $$", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("create function f() returns void as E'begin perform dblink_close(); end' language plpgsql", "0007_sample")).toThrow(/calls dblink_close/);
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select dblink_close()$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($note$Example: dblink_close()$note$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_dblink_close()'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'dblink_close'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'dblink_close()'); END $$", "0007_sample")).not.toThrow();
   });
 });
