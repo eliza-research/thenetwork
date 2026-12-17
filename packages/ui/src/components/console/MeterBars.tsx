@@ -37,12 +37,20 @@ export type MeterBarsProps = Omit<ComponentProps<"ul">, "children"> & {
 const plain = (value: number) => value.toLocaleString("en-US");
 
 /** Horizontal bars for a small breakdown: each name, its bar and its number. The number is the text; the bar only draws it. */
-export function MeterBars({ rows, max, format = plain, ranked = true, limit = 12, onSelect, empty = "Nothing to show.", className, ...props }: MeterBarsProps) {
+export function meterBarsLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function meterBarsRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (meterBarsLabelOf(label) ? "region" : undefined);
+}
+
+export function MeterBars({ rows, max, format = plain, ranked = true, limit = 12, onSelect, empty = "Nothing to show.", className, "aria-label": ariaLabel, role, ...props }: MeterBarsProps) {
   const shown = ranked ? rows.filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, limit) : rows;
   if (!shown.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
   const full = max ?? Math.max(1, ...shown.map((row) => Math.abs(row.value)));
   return (
-    <ul className={cn("flex flex-col gap-1", className)} {...props}>
+    <ul aria-label={meterBarsLabelOf(ariaLabel)} role={meterBarsRoleOf(ariaLabel, role)} className={cn("flex flex-col gap-1", className)} {...props}>
       {shown.map((row) => {
         const share = Math.min(1, Math.abs(row.value) / full);
         const content = (
