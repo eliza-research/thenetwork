@@ -53,10 +53,13 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
     case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given":
       return need(str(e.member), "member") ?? need(str(e.planId), "planId");
-    case "plan_attended":
-      if (typeof e.publicVenue === "string" && /^(true|false)$/i.test(e.publicVenue.trim())) e.publicVenue = e.publicVenue.trim().toLowerCase() === "true";
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
-        ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(e.publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
+    case "plan_attended": {
+      const publicVenue = typeof e.publicVenue === "string" && /^(true|false)$/i.test(e.publicVenue.trim()) ? e.publicVenue.trim().toLowerCase() === "true" : e.publicVenue;
+      const bad = need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
+        ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
+      if (!bad) e.publicVenue = publicVenue;
+      return bad;
+    }
     case "help_given":
       return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId");
     case "help_confirmed":
