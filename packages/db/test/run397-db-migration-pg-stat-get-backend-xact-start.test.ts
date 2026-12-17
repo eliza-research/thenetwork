@@ -45,5 +45,16 @@ describe("db-migration-pg-stat-get-backend-xact-start", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999); END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table pg_stat_get_backend_xact_start (id int)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into pg_stat_get_backend_xact_start (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table if not exists platform.pg_stat_get_backend_xact_start (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into platform.pg_stat_get_backend_xact_start (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create index on pg_stat_get_backend_xact_start (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create unique index if not exists idx1 on platform.pg_stat_get_backend_xact_start (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references pg_stat_get_backend_xact_start (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references platform.pg_stat_get_backend_xact_start (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from pg_stat_get_backend_xact_start()", "0007_sample")).toThrow(/calls pg_stat_get_backend_xact_start/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112/1) || 'g_stat_get_backend_xact_start()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_xact_start/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_stat_get_backend_xact_start()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_xact_start/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_stat_get_backend_xact_start()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_xact_start/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_stat_get_backend_xact'; q := q || '_start()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_xact_start/);
   });
 });
