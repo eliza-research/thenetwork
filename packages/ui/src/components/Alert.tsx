@@ -10,7 +10,11 @@ const alertVariants = cva("rounded-md border-l-4 bg-muted px-4 py-3 text-sm text
 export type AlertProps = ComponentProps<"div"> & VariantProps<typeof alertVariants>;
 
 /** A message about what just happened. `warn` and `destructive` interrupt a screen reader; the others wait their turn. */
-export function Alert({ variant, className, ...props }: AlertProps) {
+export function alertLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Alert({ variant, className, "aria-label": ariaLabel, ...props }: AlertProps) {
   const urgent = variant === "warn" || variant === "destructive";
-  return <div role={urgent ? "alert" : "status"} className={cn(alertVariants({ variant }), className)} {...props} />;
+  return <div role={urgent ? "alert" : "status"} aria-label={alertLabelOf(ariaLabel)} className={cn(alertVariants({ variant }), className)} {...props} />;
 }
