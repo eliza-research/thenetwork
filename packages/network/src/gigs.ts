@@ -115,7 +115,10 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // compound subject when the joined mention is a recognized skill
 // ("need React and references are not required" keeps React).
 // Intensifiers may also sit between the negation and the participle
-// ("are not really needed"), ordinary declined phrasings refuse like
+// ("are not really needed"), except "just"/"simply": "are not just
+// needed, they are essential" is the "not merely" construction and
+// keeps the skill, while the pre-negation "are just not needed"
+// still refuses, ordinary declined phrasings refuse like
 // "don't want" ("not looking for ...", "no need of ...", "no longer
 // using ...", "not interested in ...", "... is not a requirement"),
 // and an elliptical clause-final copula-plus-not with the participle
@@ -165,9 +168,17 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // to straight ones in parseGigPosting before this guard runs, so
 // "don’t want ..." refuses like "don't want ...".
 const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
+// "just"/"simply" are deliberately absent from the post-negation slot:
+// "are not just needed, they are essential" is the "not merely"
+// construction and asserts the skill is needed, so it keeps the skill
+// (like "not only needed"). The pre-negation forms still refuse:
+// "are just not needed" / "are quite simply not required" via the
+// pre-negation adverb slot and GIG_DECLINED_CLOSED, and "have just
+// been declined" via GIG_DECLINED_AUX.
+const GIG_DECLINED_POST_ADVERBS = "really|definitely|truly|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
 const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
-const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+an?\s+(?:requirement|necessity))\b`;
+const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
 const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
 // After a comma/semicolon separator, "not required to <action>" is a
@@ -180,7 +191,7 @@ const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|decli
 // the skill). Without the comma the plain negation above still
 // applies.
 const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
-const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
+const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
 const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|zerogpt|originalityai`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
 // A compound subject may also be refused by a trailing "both ..." form
