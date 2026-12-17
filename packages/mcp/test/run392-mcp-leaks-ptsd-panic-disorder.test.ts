@@ -7,5 +7,7 @@ describe("mcp-leaks-ptsd-panic-disorder", () => {
     expect(outputLeaks("a note about panic disorder here")).not.toEqual([]);
     expect(outputLeaks("a note about post-traumatic-stress here")).not.toEqual([]);
     expect(outputLeaks("a friendly note about dinner")).toEqual([]);
+    expect(outputLeaks("a note about post traumatic stress here")).not.toEqual([]);
+    expect(outputLeaks("a note about posttraumatic stress here")).not.toEqual([]);
   });
 });
