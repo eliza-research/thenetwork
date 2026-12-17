@@ -129,7 +129,10 @@ const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’
 // tolerating my quirks, always rushing or hurrying me, never letting
 // me take my time, getting annoyed or frustrated with me, snapping at
 // me, raising her voice at me, and never bearing with me read as
-// somewhat. Being a patient at a hospital, working with patients,
+// somewhat, however the negation is spelled: isn't or isn’t patient
+// with me, not very patient with me, never been patient with me,
+// doesn't put up with me, never waits patiently for me, never stays
+// calm with me, and never gives me time to figure things out. Being a patient at a hospital, working with patients,
 // patience as a virtue or in a book, being patient with students,
 // children or customers, putting up with a boss, tolerating spicy
 // food, waiting for a bus or patiently in line, never rushing work,
@@ -168,22 +171,41 @@ const patiencePhrase =
   String.raw`|patience\s+of\s+a\s+saint\s+with\s+me\b` +
   String.raw`|a\s+saint\s+for\s+putting\s+up\s+with\s+me\b`;
 const patienceDepth = new RegExp(String.raw`\b(?:${patiencePhrase})`, "i");
+// A negator before the phrase flips it, not only the forms spelled
+// out next to the verb: contractions (isn't, doesn't), intervening
+// adverbs or auxiliaries (not very, never been) and never or doesn't
+// before the other patience verbs (waits patiently, stays calm,
+// gives me time) all read as somewhat, never as well. The
+// never-forms that are themselves the positive statement (never
+// loses patience, never runs out of patience, never gets annoyed,
+// never snaps, never raises her voice) are guarded by lookbehinds
+// that accept the same whitespace as the positive patterns, so
+// repeated spaces after never cannot flip them to somewhat.
+const patienceNegator = String.raw`(?:never|doesn['’]t|does\s+not|don['’]t|do\s+not|won['’]t|will\s+not|wouldn['’]t|would\s+not)`;
 const negatedPatiencePhrase =
-  String.raw`never\s+patient\s+with\s+me\b` +
-  String.raw`|not\s+patient\s+with\s+me\b` +
+  String.raw`(?:isn['’]t|aren['’]t|wasn['’]t|weren['’]t|hasn['’]t|haven['’]t|won['’]t|will\s+not|wouldn['’]t|is\s+not|are\s+not|was\s+not|were\s+not|not|never|hardly|barely)(?:\s+(?:very|really|so|always|been|being|be|ever|particularly|especially|too|that|all\s+that)){0,3}\s+patient\s+with\s+(?:me|my\s+(?:mistakes|flaws|anxiety)|each\s+other)\b` +
+  String.raw`|(?:isn['’]t|aren['’]t|not|never)(?:\s+(?:very|really|ever)){0,2}\s+patient\s+while\s+i\s+learn\b` +
   String.raw`|no\s+patience\s+(?:with|for)\s+me\b` +
-  String.raw`|(?<!never\s)(?:always\s+)?loses?\s+patience\s+with\s+me\b` +
-  String.raw`|(?<!never\s)runs?\s+out\s+of\s+patience\s+with\s+me\b` +
+  String.raw`|(?<!never\s+)(?:always\s+)?loses?\s+patience\s+with\s+me\b` +
+  String.raw`|(?<!never\s+)runs?\s+out\s+of\s+patience\s+with\s+me\b` +
   String.raw`|(?:so\s+)?impatient\s+with\s+me\b` +
-  String.raw`|never\s+puts?\s+up\s+with\s+me\b` +
-  String.raw`|(?:won['’]t|will\s+not)\s+put\s+up\s+with\s+me\b` +
-  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+tolerates?\s+my\s+quirks\b` +
+  String.raw`|${patienceNegator}\s+(?:put|puts)\s+up\s+with\s+(?:me|all\s+my\s+nonsense|my\s+moods)\b` +
+  String.raw`|(?:isn['’]t|aren['’]t|not|never)\s+(?:willing\s+to\s+put\s+up\s+with\s+me|putting\s+up\s+with\s+me|bearing\s+with\s+me|tolerating\s+(?:my\s+nonsense|(?:all\s+)?my\s+quirks))\b` +
+  String.raw`|${patienceNegator}\s+(?:tolerate|tolerates)\s+(?:my\s+nonsense|(?:all\s+)?my\s+quirks)\b` +
   String.raw`|always\s+(?:rushes?|hurries?)\s+me\b` +
-  String.raw`|never\s+lets?\s+me\s+take\s+my\s+time\b` +
-  String.raw`|(?<!never\s)gets?\s+(?:annoyed|frustrated)\s+with\s+me\b` +
-  String.raw`|(?<!never\s)snaps?\s+at\s+me\b` +
-  String.raw`|(?<!never\s)raises?\s+(?:her|his|their)\s+voice\s+at\s+me\b` +
-  String.raw`|never\s+bears?\s+with\s+me\b`;
+  String.raw`|${patienceNegator}\s+(?:let|lets)\s+me\s+(?:take\s+my\s+time|go\s+at\s+my\s+own\s+pace)\b` +
+  String.raw`|(?<!never\s+)gets?\s+(?:annoyed|frustrated)\s+with\s+me\b` +
+  String.raw`|(?<!never\s+)snaps?\s+at\s+me\b` +
+  String.raw`|(?<!never\s+)raises?\s+(?:her|his|their)\s+voice\s+at\s+me\b` +
+  String.raw`|${patienceNegator}\s+(?:bear|bears)\s+with\s+me\b` +
+  String.raw`|${patienceNegator}\s+(?:wait|waits)\s+(?:patiently\s+for\s+me|for\s+me\s+without\s+complaining)\b` +
+  String.raw`|${patienceNegator}\s+(?:stay|stays)\s+calm\s+with\s+me\b` +
+  String.raw`|${patienceNegator}\s+(?:keep|keeps)\s+(?:her|his|their)\s+cool\s+with\s+me\b` +
+  String.raw`|${patienceNegator}\s+(?:give|gives)\s+me\s+(?:time|space)\s+to\s+figure\s+things\s+out\b` +
+  String.raw`|${patienceNegator}\s+(?:treat|treats)\s+me\s+(?:with\s+patience|patiently)\b` +
+  String.raw`|${patienceNegator}\s+(?:show|shows|have|has)\s+(?:so\s+much|endless)\s+patience\s+with\s+(?:me|each\s+other)\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|never)\s+(?:have\s+)?(?:the\s+)?patience\s+of\s+a\s+saint\s+with\s+me\b` +
+  String.raw`|not\s+a\s+saint\s+for\s+putting\s+up\s+with\s+me\b`;
 const negatedPatienceDepth = new RegExp(String.raw`\b(?:${negatedPatiencePhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],

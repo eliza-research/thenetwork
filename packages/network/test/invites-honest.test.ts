@@ -700,6 +700,9 @@ test("inviteVouchEvidence reads patience with me as depth in every phrasing", ()
     "she treats me patiently", "her patience with me never runs out",
     "her patience with me is endless", "she has the patience of a saint with me",
     "she is a saint for putting up with me", "she puts up with me no matter what",
+    "she never  loses patience with me", "she never  runs out of patience with me",
+    "she never  gets annoyed with me", "she never  snaps at me",
+    "she never  raises her voice at me",
   ];
   const impatient = [
     "she is never patient with me", "she is not patient with me",
@@ -712,6 +715,13 @@ test("inviteVouchEvidence reads patience with me as depth in every phrasing", ()
     "she gets annoyed with me", "she gets frustrated with me",
     "she snaps at me", "she raises her voice at me",
     "she has no patience for me", "she never bears with me",
+    "she isn't patient with me", "she isn’t patient with me",
+    "she is not very patient with me", "she has never been patient with me",
+    "she doesn't put up with me", "she never waits patiently for me",
+    "she never stays calm with me", "she never gives me time to figure things out",
+    "she never tolerates my quirks", "she isn't patient with my mistakes",
+    "she never treats me patiently", "she doesn't bear with me",
+    "she never lets me go at my own pace", "she isn't patient while I learn",
   ];
   const noDepth = [
     "she is a patient at the hospital", "she works with patients",
