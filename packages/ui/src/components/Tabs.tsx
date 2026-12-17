@@ -8,8 +8,12 @@ export type TabsTriggerProps = ComponentProps<typeof TabsPrimitive.Trigger>;
 export type TabsContentProps = ComponentProps<typeof TabsPrimitive.Content>;
 
 /** Views of one thing, one at a time: holds a `TabsList` of `TabsTrigger`s and one `TabsContent` for each. The arrow keys move between the triggers. */
-export function Tabs({ className, ...props }: TabsProps) {
-  return <TabsPrimitive.Root className={cn("flex flex-col gap-4", className)} {...props} />;
+export function tabsLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Tabs({ className, "aria-label": ariaLabel, ...props }: TabsProps) {
+  return <TabsPrimitive.Root aria-label={tabsLabelOf(ariaLabel)} className={cn("flex flex-col gap-4", className)} {...props} />;
 }
 
 /** The row of `TabsTrigger`s. Name it with `aria-label` when the page has more than one. */
