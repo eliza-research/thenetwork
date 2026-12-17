@@ -412,3 +412,15 @@ test("suffix-prefixed word does not backtrack to the bare brand; leading refusal
   expect(gig("don't want zoom or zoom or zoom or zoom or zoom or awario posts").category).toBeUndefined();
   expect(gig("don't want zoom or zoom or zoom or zoom or zoom or awario posts").skills).toBeUndefined();
 });
+
+test("relative clause who/that bounds trailing skill negation; direct declines still refuse (DasRasyo #23818)", () => {
+  expect(gig("need a React developer who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need React work that is not required to be onsite").skills).toEqual(["react"]);
+  expect(gig("need a React developer, not required to work weekends").skills).toEqual(["react"]);
+  expect(gig("React is not required").skills).toBeUndefined();
+  expect(gig("need awario specialist who is not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["awario"] });
+  expect(gig("need brand24 work that is not required to be onsite")).toMatchObject({ category: "writing_ops", skills: ["brand24"] });
+  expect(gig("awario posts are not required").category).toBeUndefined();
+  expect(gig("awario posts are not required").skills).toBeUndefined();
+  expect(gig("brand24 is not required").skills).toBeUndefined();
+});
