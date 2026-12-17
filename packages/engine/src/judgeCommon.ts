@@ -382,7 +382,8 @@ export function parsePassVerdict(x: unknown, allowInsufficient: boolean): PassVe
   if (typeof x !== "string") return undefined;
   const s = x.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (s === "yes" || s === "propose" || s === "true") return "yes";
-  if (s === "no" || s === "reject" || s === "false" || s === "blocked") return "no";
+  if (s === "blocked") return allowInsufficient ? "insufficient_information" : "no";
+  if (s === "no" || s === "reject" || s === "false") return "no";
   if (allowInsufficient && /^insufficient(_info(rmation)?)?$|^abstain$|^need(s)?_more_info(rmation)?$/.test(s)) return "insufficient_information";
   return undefined;
 }
