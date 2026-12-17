@@ -349,7 +349,8 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   };
   // The model writes the same enum with case/space respellings (" Yes ", "NO"); read those
   // like the exact spelling, as area resolution already folds case.
-  const consent = typeof r.consent === "string" ? r.consent.trim().toLowerCase() : r.consent;
+  const consentRaw = typeof r.consent === "string" ? r.consent.trim().toLowerCase() : r.consent;
+  const consent = consentRaw === "perhaps" ? "unclear" : consentRaw;
   if (consent !== null && consent !== undefined && consent !== "yes" && consent !== "no" && consent !== "unclear") throw new Error("bad_consent");
   const keys = new Set((ctx.options ?? []).map(o => o.key));
   const times = list("times", keys);
