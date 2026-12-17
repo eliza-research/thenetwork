@@ -253,7 +253,7 @@ export function understandPrompt(body: string, ctx: UnderstandContext): ChatMess
 
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
 
-const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
+const WORK_MODES = new Set(["jobs", "gigs", "cofounder", "partnership"]);
 const WORK_SIDES = new Set(["seeking", "offering", "both"]);
 const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "business", "generalist"]);
 const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
@@ -272,7 +272,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   const mode = enumSpelling(w.mode);
   if (mode !== undefined && mode !== null) {
     if (typeof mode !== "string" || !WORK_MODES.has(mode)) throw new Error("bad_work_mode");
-    out.mode = mode as UnderstoodWork["mode"];
+    out.mode = (mode === "partnership" ? "cofounder" : mode) as UnderstoodWork["mode"];
   }
   const side = enumSpelling(w.side);
   if (side !== undefined && side !== null) {
