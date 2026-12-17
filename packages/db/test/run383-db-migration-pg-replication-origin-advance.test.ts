@@ -26,5 +26,14 @@ describe("db-migration-pg-replication-origin-advance", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_replication_origin_advance(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_replication_origin_advance'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_replication_origin_advance(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select pg_replication_origin_advance(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select pg_', 'replication_origin_advance(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT PG_REPLICATION_ORIGIN_ADVANCE(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_replication_origin_advance(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(111+1) || 'g_replication_origin_advance(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_replication_origin_advance\"('x')", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select pg_%s(''x'')', 'replication_origin_advance'); END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'pg_replication_origin_advance'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_replication_origin_advance/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('pg_replication_origin_advance', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });

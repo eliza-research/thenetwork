@@ -123,7 +123,7 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
-function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Set(), banned = ""): string {
+function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Set(), banned = "", assignments: Map<string, string> = new Map()): string {
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -152,7 +152,7 @@ function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Se
       i = end === -1 ? text.length : end + dollar[0].length;
       const statement = out.slice(out.lastIndexOf(";") + 1);
       const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || [...executed].some(name => new RegExp(`\\b${name}\\b[^;]*:=\\s*$`, "i").test(statement));
-      out += executable ? " " + stripSqlCommentsAndStrings(body, executed, banned) + " " : " ";
+      out += executable ? " " + stripSqlCommentsAndStrings(body, executed, banned, assignments) + " " : " ";
       continue;
     }
     if (text[i] === '"') {
@@ -166,6 +166,10 @@ function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Se
         }
         ident += text[i];
         i++;
+      }
+      if (/[uU]&$/.test(out)) {
+        out = out.slice(0, -2);
+        ident = ident.replace(/\\\+([0-9a-fA-F]{6})|\\([0-9a-fA-F]{4})/g, (_match, long: string, short: string) => String.fromCodePoint(parseInt(long ?? short, 16)));
       }
       out += ident;
       continue;
@@ -197,12 +201,22 @@ function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Se
       const tail = escaped ? out.replace(/[eE]$/, "") : out;
       const statement = tail.slice(tail.lastIndexOf(";") + 1);
       const assigned = [...executed].some(name => new RegExp(`\\b${name}\\b[^;]*:=`, "i").test(statement));
-      const formatArg = banned !== "" && body.trim().replace(/^"|"$/g, "").toLowerCase() === banned && (/(?<![A-Za-z0-9_])execute\b[^;]*\bformat\s*\(/i.test(statement) || (assigned && /\bformat\s*\(/i.test(statement)));
-      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(tail) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(tail) || assigned;
-      const joined = /\|\|\s*$/.test(tail);
+      const fragment = body.trim().replace(/^"|"$/g, "").toLowerCase();
+      const fragmentAt = banned.indexOf(fragment);
+      const formatArg = banned !== "" && fragment.length >= 3 && fragmentAt !== -1 && (fragmentAt === 0 || statement.toLowerCase().includes(banned.slice(0, fragmentAt)) || statement.toLowerCase().includes(banned.slice(fragmentAt + fragment.length))) && (/(?<![A-Za-z0-9_])execute\b[^;]*\bformat\b/i.test(statement) || (assigned && /\bformat\b/i.test(statement)));
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(tail) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(tail) || assigned || /(?<![A-Za-z0-9_])execute\b/i.test(statement);
+      const joined = /\|\|\s*$/.test(tail) || /[(,]\s*$/.test(tail);
       if (executable) out = tail;
-      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
-      out += formatArg ? ` ${banned}( ` : executable ? (joined ? stripSqlCommentsAndStrings(body, executed, banned) : " " + stripSqlCommentsAndStrings(body, executed, banned) + " ") : " ";
+      if (executable && joined) out = out.replace(/\s*(?:\|\||[(,])\s*$/, " ");
+      out += formatArg ? ` ${banned}( ` : executable ? (joined ? stripSqlCommentsAndStrings(body, executed, banned, assignments) : " " + stripSqlCommentsAndStrings(body, executed, banned, assignments) + " ") : " ";
+      continue;
+    }
+    if (/[A-Za-z_]/.test(text[i])) {
+      let ident = "";
+      while (i < text.length && /[A-Za-z0-9_$]/.test(text[i])) { ident += text[i]; i++; }
+      const statement = out.slice(out.lastIndexOf(";") + 1);
+      const value = assignments.get(ident.toLowerCase());
+      out += value !== undefined && /(?<![A-Za-z0-9_])execute\b/i.test(statement) ? value : ident;
       continue;
     }
     out += text[i];
@@ -213,14 +227,20 @@ function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Se
 
 function decodeChrCalls(segment: string): string {
   return segment
-    .replace(/\bchr\s*\(\s*(\d{1,7})\s*\)/gi, (_match, digits: string) => Number(digits) <= 0x10ffff ? String.fromCodePoint(Number(digits)) : ' ')
-    .replace(/\|\|/g, '');
+    .replace(/\bchr\s*\(\s*([0-9][0-9+\-*/() ]*?)(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*\(\s*\d+\s*\))?)?\s*\)/gi, (_match, expr: string) => {
+      const clean = expr.replace(/[() ]/g, "");
+      const value = clean.split("+").reduce((sum, part) => sum + part.split("-").reduce((diff, term, index) => index === 0 ? Number(term) : diff - Number(term), 0), 0);
+      return Number.isInteger(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : " ";
+    })
+    .replace(/\|\|/g, "");
 }
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
   const preliminary = stripSqlCommentsAndStrings(text);
-  const executed = new Set([...preliminary.matchAll(/\bexecute\s+([A-Za-z_][A-Za-z0-9_$]*)\b/gi)].map(match => match[1].toLowerCase()).filter(name => name !== "format" && name !== "end" && name !== "begin"));
-  const stripped = stripSqlCommentsAndStrings(text, executed, "pg_replication_origin_advance");
+  const executed = new Set([...preliminary.matchAll(/\bexecute\s+([A-Za-z_][A-Za-z0-9_$]*)\b/gi)].map(match => match[1].toLowerCase()).filter(name => !["format", "concat", "lower", "upper", "chr", "select", "end", "begin"].includes(name)));
+  const assignments = new Map<string, string>();
+  for (const match of text.matchAll(/\b([A-Za-z_][A-Za-z0-9_$]*)(?:\s+(?:text|varchar|bpchar|name|character\s+varying)(?:\s*\(\s*\d+\s*\))?)?\s*(?::=|=)\s*'((?:[^']|'')*)'/gi)) assignments.set(match[1].toLowerCase(), match[2].replace(/''/g, "'"));
+  const stripped = stripSqlCommentsAndStrings(text, executed, "pg_replication_origin_advance", assignments);
   const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
   const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
   if (/\bpg_replication_origin_advance\s*\(/i.test(decoded) || /pg_replication_origin_advance\(/i.test(collapsed)) throw new Error(`migration ${id} calls pg_replication_origin_advance and is refused before connecting`);
