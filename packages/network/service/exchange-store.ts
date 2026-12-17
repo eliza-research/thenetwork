@@ -704,6 +704,21 @@ export async function findIsoWakeupCandidates(
   const offerTagSet = new Set(newOffer.tags);
   const evidence = exchangeEvidenceHash(newOffer);
   const dailyCap = opts.dailyCap ?? 3;
+  const queuedTodayByMember = new Map<MemberId, number>(opts.queuedTodayByMember ?? []);
+  if (!opts.queuedTodayByMember && rows.length > 0) {
+    const dayStart = new Date(now);
+    dayStart.setUTCHours(0, 0, 0, 0);
+    const counts = await tx<{ member_id: string; n: number }[]>`
+      select payload->>'seekerMemberId' as member_id, count(*)::int as n
+      from network.events
+      where app_id = 'ntwrk'
+        and actor_id = 'exchange_iso_wakeup'
+        and at >= ${dayStart}
+        and payload->>'seekerMemberId' = any(${tx.array([...new Set(rows.map(row => row.member_id))], "TEXT")})
+      group by payload->>'seekerMemberId'
+    `;
+    for (const count of counts) queuedTodayByMember.set(count.member_id, count.n);
+  }
   const out: IsoWakeupCandidate[] = [];
 
   for (const row of rows) {
@@ -727,8 +742,9 @@ export async function findIsoWakeupCandidates(
     if (!overlap && candidate.subCategory !== newOffer.subCategory) continue;
 
     const prevEvidence = opts.previousEvidenceByMember?.get(candidate.memberId) ?? "";
-    const queuedToday = opts.queuedTodayByMember?.get(candidate.memberId) ?? 0;
+    const queuedToday = queuedTodayByMember.get(candidate.memberId) ?? 0;
     const recheckDue = standingIntentRecheckDue(prevEvidence, evidence, 1, queuedToday, dailyCap);
+    if (recheckDue) queuedTodayByMember.set(candidate.memberId, queuedToday + 1);
     out.push({
       seekerItem: candidate,
       offerItem: newOffer,
