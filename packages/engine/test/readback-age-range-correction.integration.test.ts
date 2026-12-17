@@ -48,3 +48,31 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled relative ages", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+  const p = () => extractSlopProfile(["I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles, something casual."]);
+
+  it("reads a spelled relative age as the bound around the sender's age it states, like its digit twin", () => {
+    expect(extractSlopProfile([base + "five years either way" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "within five years of my age" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "ten years older or younger" + tail]).ageRange?.value).toEqual([20, 40]);
+    expect(extractSlopProfile([base + "seven years up or down" + tail]).ageRange?.value).toEqual([23, 37]);
+    expect(extractSlopProfile([base + "five years in either direction" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "give or take five years either way" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "five years either way", asked: "ageRange" }], p()).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("keeps digit relatives, time spans, one-sided phrases, and ageless answers unchanged", () => {
+    expect(extractSlopProfile([base + "5 years either way" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "within 5 years of my age" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "within five years" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'll move within five years"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "five years from now" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "five years older than me" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["five years either way"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "25-35" + tail]).ageRange?.value).toEqual([25, 35]);
+  });
+});

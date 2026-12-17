@@ -570,6 +570,11 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
+    // The spelled twin of the digit relative frame above: "five years
+    // either way" states the same bound around the sender's age as
+    // "5 years either way", so it reads under the same frame (the
+    // relative tail stays mandatory, so a time span never reads).
+    for (const m of all(new RegExp(`(?<![a-z])(?:\\+\\/-|plus or minus|give or take|within)?\\s*(${NUM_WORD_RX}|one|two|three|four|five|six|seven|eight|nine)\\s*(?:years?|yrs?)\\s*(?:either way|older or younger|younger or older|of my age|up or down|\\+\\/-|of me|in either direction)`), s.text)) { const v = wordNum(m[1]!); if (Number.isFinite(v) && v >= 1 && v <= 99) rel = cand(v, s, m, 0.8); }
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
     if (asked === "ageRange" && !range) {
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);
