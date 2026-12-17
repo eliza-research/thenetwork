@@ -22,5 +22,6 @@ describe("db-migration-heap-force-kill", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select heap_force_kill('t', ARRAY['(0,1)'::tid])')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select heap_force_ kill(''x'')'; END $$", "0007_sample")).toThrow(/calls heap_force_kill/);
   });
 });
