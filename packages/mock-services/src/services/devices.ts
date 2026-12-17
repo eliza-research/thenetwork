@@ -118,10 +118,10 @@ export async function handleDevicesRequest(
     if (!dev) {
       return { service: "devices", response: jsonResponse({ ok: false, error: `Device ${serial} not found` }, 404) };
     }
-    if (typeof body.batteryPct === "number") {
+    if (typeof body.batteryPct === "number" && Number.isFinite(body.batteryPct)) {
       dev.batteryPct = Math.max(0, Math.min(100, Math.round(body.batteryPct)));
     }
-    if (typeof body.tempC === "number") {
+    if (typeof body.tempC === "number" && Number.isFinite(body.tempC)) {
       dev.tempC = Number(body.tempC.toFixed(1));
     }
     if (typeof body.charging === "boolean") {
