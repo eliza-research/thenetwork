@@ -10,8 +10,12 @@ export function Card({ className, ...props }: CardProps) {
 }
 
 /** The name of what a `Card` holds. */
-export function CardTitle({ className, ...props }: CardTitleProps) {
-  return <h3 className={cn("text-base leading-none font-semibold", className)} {...props} />;
+export function cardTitleLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function CardTitle({ className, "aria-label": ariaLabel, ...props }: CardTitleProps) {
+  return <h3 aria-label={cardTitleLabelOf(ariaLabel)} className={cn("text-base leading-none font-semibold", className)} {...props} />;
 }
 
 /** The actions of a `Card`, in a row at its end. */
