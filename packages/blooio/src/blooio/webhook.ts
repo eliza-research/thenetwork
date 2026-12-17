@@ -206,7 +206,7 @@ function parseLegacyV2(b: Obj, nowMs: number, env: DevLoopbackEnv = process.env)
     const from = str(b.sender) ?? str(b.external_id);
     if (!messageId || !from) return { kind: "ignored", type, reason: "missing message id or sender" };
     const chatId = str(b.chat_id) ?? from;
-    const text = typeof b.text === "string" ? b.text : typeof b.body === "string" ? b.body : "";
+    const text = typeof b.text === "string" && b.text.trim() ? b.text : typeof b.body === "string" ? b.body : "";
     const media = mediaUrls(b.attachments, env);
     if (!text.trim() && media.length === 0) return { kind: "ignored", type, reason: "empty message" };
     return {
