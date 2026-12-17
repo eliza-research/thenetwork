@@ -484,6 +484,17 @@ export class ModelFlywheelEngine {
       };
     }
 
+    if (
+      this.records.some((r) => r.traceId === input.span.traceId && r.spanId === input.span.spanId)
+    ) {
+      return {
+        ok: false,
+        code: "DUPLICATE_TRAJECTORY_SPAN",
+        reason: `Trajectory span '${input.span.spanId}' on trace '${input.span.traceId}' was already ingested; replaying it would double-count the clean-room record.`,
+        state: this.getState(),
+      };
+    }
+
     const existingKey =
       (input.keyId ? this.keys.get(input.keyId) : undefined) ??
       (this.memberToKeyId.has(memberId) ? this.keys.get(this.memberToKeyId.get(memberId)!) : undefined);
