@@ -26,5 +26,14 @@ describe("db-migration-pg-logical-emit-message", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_logical_emit_message(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_logical_emit_message'); END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_logical_emit_message(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select pg_logical_emit_message(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select pg_', 'logical_emit_message(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT PG_LOGICAL_EMIT_MESSAGE(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_logical_emit_message(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(111+1) || 'g_logical_emit_message(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_logical_emit_message\"('x')", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select pg_%s(''x'')', 'logical_emit_message'); END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'pg_logical_emit_message'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('pg_logical_emit_message', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
