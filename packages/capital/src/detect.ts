@@ -22,9 +22,12 @@ import { memberControlled } from "./ledger.ts";
 
 export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: CapitalConfig = DEFAULT_CAPITAL): GamingFlag[] {
   const d = cfg.detection;
+  // Entry ids are unique and stable on replay: a duplicated entry is the same credit, not two.
+  const seenIds = new Set<string>();
+  const unique = entries.filter(e => !seenIds.has(e.id) && (seenIds.add(e.id), true));
   // Clawed-back credits are settled: they must not raise the same flag again (capital-m3).
-  const reversed = new Set(entries.flatMap(e => (e.provenance.reverses && e.t <= now ? [e.provenance.reverses] : [])));
-  const recent = entries.filter(e => e.sign === 1 && e.base > 0 && e.t <= now && now - e.t < d.windowDays * DAY && !reversed.has(e.id));
+  const reversed = new Set(unique.flatMap(e => (e.provenance.reverses && e.t <= now ? [e.provenance.reverses] : [])));
+  const recent = unique.filter(e => e.sign === 1 && e.base > 0 && e.t <= now && now - e.t < d.windowDays * DAY && !reversed.has(e.id));
   const flags = new Map<string, GamingFlag>();
   const add = (f: GamingFlag) => {
     const key = `${f.kind}|${[...f.members].sort().join(",")}`;
@@ -39,7 +42,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
     if (!memberControlled(e) && e.category !== "vouch") continue;
     if (!byMember.has(e.member)) byMember.set(e.member, []);
     byMember.get(e.member)!.push(e);
-    for (const c of e.provenance.confirmedBy) {
+    for (const c of new Set(e.provenance.confirmedBy)) {
       if (c === e.member) continue;
       const m = confirms.get(c) ?? new Map<MemberId, number>();
       m.set(e.member, (m.get(e.member) ?? 0) + 1);
@@ -145,7 +148,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
   const byProvider = new Map<string, { voucher: MemberId; provider: MemberId; invitees: Set<MemberId> }>();
   for (const e of recent) {
     if (e.category !== "vouch") continue;
-    const providers = e.provenance.confirmedBy;
+    const providers = [...new Set(e.provenance.confirmedBy)];
     if (providers.length && providers.every(p => mutual(p, e.member))) {
       add({ kind: "vouch_ring", members: [e.member, ...e.provenance.counterparts, ...providers], t: now, evidence: { providers: providers.length } });
     }
