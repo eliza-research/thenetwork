@@ -226,3 +226,29 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or transloadit uploads").category).toBe("audio_video");
   expect(gig("we don't want video or transloadit uploads").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need transloadit uploads, and shortpixel images are not required")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("need shortpixel images, and transloadit uploads are not needed")).toMatchObject({ category: "dev_design", skills: ["shortpixel"] });
+  expect(gig("need transloadit, and shortpixel are not required")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("need transloadit uploads; and shortpixel images are not required")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("transloadit uploads and shortpixel images are not required").category).toBeUndefined();
+  expect(gig("transloadit uploads and shortpixel images are not required").skills).toBeUndefined();
+  expect(gig("transloadit uploads are needed; shortpixel images are not.")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("shortpixel images are needed; transloadit uploads are not.")).toMatchObject({ category: "dev_design", skills: ["shortpixel"] });
+  expect(gig("shortpixel images are not.").category).toBeUndefined();
+  expect(gig("shortpixel images are not.").skills).toBeUndefined();
+  expect(gig("transloadit is not.").category).toBeUndefined();
+  expect(gig("transloadit is not.").skills).toBeUndefined();
+  expect(gig("shortpixel images not.").category).toBeUndefined();
+  expect(gig("shortpixel images not.").skills).toBeUndefined();
+  expect(gig("transloadit uploads and shortpixel images are not.").category).toBeUndefined();
+  expect(gig("transloadit uploads and shortpixel images are not.").skills).toBeUndefined();
+  expect(gig("need transloadit uploads. shortpixel images are not required")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("need transloadit uploads, both not required").category).toBeUndefined();
+  expect(gig("need transloadit uploads, both not required").skills).toBeUndefined();
+});
