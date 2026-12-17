@@ -20,7 +20,13 @@ export const LANE_ACTIVITY: Record<string, string> = { professional: "a role tha
 
 const human = (s: string) => s.replace(/_/g, " ");
 const pay = (j: JobProfile) => (j.payMin !== undefined && j.payMax !== undefined ? `$${j.payMin}k-$${j.payMax}k` : "pay range on request");
-const where = (j: JobProfile) => (j.mode === "remote" ? "remote" : `${j.mode ?? "onsite"} in ${(j.area ?? j.market ?? "").replace(/_/g, " ")}`.trim());
+/** Where a job or gig sits, for member-facing copy: a blank area falls back to the market, and with neither the mode stands alone (never "onsite in"). */
+export function peonWhereText(mode: string | undefined, area: string | undefined, market: string | undefined): string {
+  if (mode === "remote") return "remote";
+  const place = [area, market].find(v => v?.trim())?.trim().replace(/_/g, " ");
+  return place ? `${mode ?? "onsite"} in ${place}` : (mode ?? "onsite");
+}
+const where = (j: JobProfile) => peonWhereText(j.mode, j.area, j.market);
 
 /** The anonymous probe (AttentionPack.probeText). Candidate-first: the employer is never told who until the candidate opts in. */
 export function peonProbeText(activity: string): string {
@@ -38,8 +44,7 @@ const formatGigRate = (g: GigProfile): string => {
   return gigRateAmount(g.rateMinCents, g.rateMaxCents) + unit;
 };
 
-const gigWhere = (g: GigProfile): string =>
-  g.mode === "remote" ? "remote" : `${g.mode ?? "onsite"} in ${(g.area ?? g.market ?? "").replace(/_/g, " ")}`.trim();
+const gigWhere = (g: GigProfile): string => peonWhereText(g.mode, g.area, g.market);
 
 function gigWorkerSummary(worker: GigWorkerProfile, gig: GigProfile): string[] {
   const matched = gig.skills.filter(s => worker.skills.has(s)).map(human);
