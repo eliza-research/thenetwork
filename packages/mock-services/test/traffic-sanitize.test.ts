@@ -25,4 +25,15 @@ describe("traffic log secret redaction", () => {
     expect(out["private-key"]).toBe("[redacted]");
     expect(out.note).toBe("keep me");
   });
+
+  it("keeps a __proto__ key as an own property instead of setting the prototype", () => {
+    const out = sanitizeValue(JSON.parse('{"__proto__":{"polluted":"yes"},"a":1}')) as Record<string, unknown>;
+    expect(Object.hasOwn(out, "__proto__")).toBe(true);
+    expect(Object.keys(out)).toEqual(["__proto__", "a"]);
+    expect(JSON.stringify(out)).toBe('{"__proto__":{"polluted":"yes"},"a":1}');
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+    const headers = sanitizeHeaders(new Headers([["__proto__", "kept"], ["content-type", "application/json"]]));
+    expect(Object.hasOwn(headers, "__proto__")).toBe(true);
+    expect(headers["__proto__"]).toBe("kept");
+  });
 });
