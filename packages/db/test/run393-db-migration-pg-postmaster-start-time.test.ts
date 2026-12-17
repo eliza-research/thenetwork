@@ -34,5 +34,14 @@ describe("db-migration-pg-postmaster-start-time", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_postmaster_start_time()'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_postmaster_start_time'))", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_postmaster_start_time()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_postmaster_start_time\"()", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\+000070g_postmaster_start_time\"()", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_postmaster_start_time()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select ' || chr(112) || 'g_postmaster_start_time()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_postmaster_start_time()'; END $$", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_postmaster_start_time()'; END $$", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_postmaste' || 'r_start_time'); END $$", "0007_sample")).toThrow(/calls pg_postmaster_start_time/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_postmaster_start_time_extra\"()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from t where note = 'select pg_postmaster_start_time()'", "0007_sample")).not.toThrow();
   });
 });
