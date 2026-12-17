@@ -29,10 +29,18 @@ export type ConsoleShellProps = Omit<ComponentProps<"div">, "children"> & {
  * The frame of the staff console: one top bar, then the filter bar, the stage, the inspector and the drawer on the app page, or one page that covers them.
  * @model spec/consoleNavigation.md
  */
-export function ConsoleShell({ view, topBar, filterBar, stage, inspector, drawer, page, loading, overlay, className, ...props }: ConsoleShellProps) {
+export function consoleShellLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function consoleShellRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (consoleShellLabelOf(label) ? "region" : undefined);
+}
+
+export function ConsoleShell({ view, topBar, filterBar, stage, inspector, drawer, page, loading, overlay, className, "aria-label": ariaLabel, role, ...props }: ConsoleShellProps) {
   const workspace = view === "WorkspaceView";
   return (
-    <div className={cn("flex h-dvh flex-col bg-background font-sans text-foreground", className)} {...props}>
+    <div aria-label={consoleShellLabelOf(ariaLabel)} role={consoleShellRoleOf(ariaLabel, role)} className={cn("flex h-dvh flex-col bg-background font-sans text-foreground", className)} {...props}>
       {topBar}
       {workspace ? filterBar : null}
       <main className="flex min-h-0 flex-1 flex-col md:flex-row">
