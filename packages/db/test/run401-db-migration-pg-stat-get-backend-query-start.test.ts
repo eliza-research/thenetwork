@@ -56,5 +56,9 @@ describe("db-migration-pg-stat-get-backend-query-start", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_stat_get_backend_query_start()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_query_start/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_stat_get_backend_query_start()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_query_start/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_stat_get_backend_query'; q := q || '_start()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_query_start/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select * from dblink('host=x', 'select pg_stat_get_backend_query_start()')", "0007_sample")).toThrow(/calls pg_stat_get_backend_query_start/);
+    expect(() => assertMigrationTextAllowed("select * from dblink('host=x', 'select 1')", "0007_sample")).not.toThrow();
   });
 });
