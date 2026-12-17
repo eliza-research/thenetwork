@@ -17,13 +17,18 @@ export type SubjectLinkProps = Omit<ComponentProps<"button">, "onClick" | "type"
  * A name that opens its subject in the inspector. Without a name, in `children`, `aria-label` or `aria-labelledby`, nothing shows: a link that nobody can name cannot be found.
  * @model spec/consoleNavigation.md
  */
-export function SubjectLink({ subject, onOpen, className, ...props }: SubjectLinkProps) {
-  if ((props.children == null || props.children === "") && !props["aria-label"] && !props["aria-labelledby"]) return null;
+export function subjectLinkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function SubjectLink({ subject, onOpen, className, "aria-label": ariaLabel, ...props }: SubjectLinkProps) {
+  if ((props.children == null || props.children === "") && !subjectLinkLabelOf(ariaLabel) && !props["aria-labelledby"]) return null;
   return (
     <Link asChild variant="quiet" className={cn(linkStyle, className)}>
       <button
         type="button"
         data-subject={subject}
+        aria-label={subjectLinkLabelOf(ariaLabel)}
         onClick={(event) => {
           event.stopPropagation();
           onOpen();
