@@ -126,7 +126,7 @@ export interface SignupAttribution {
 export type JoinInput = JoinProfile & ({ age: number; birthDate?: undefined } | { birthDate: number; age?: undefined });
 
 export const VOIP_LINE_TYPES: ReadonlySet<string> = new Set([
-  "voip", "non_fixed_voip", "nonfixedvoip", "virtual", "burner", "toll_free", "tollfree",
+  "voip", "non_fixed_voip", "nonfixedvoip", "virtual", "burner", "toll_free", "tollfree", "ghosted", "ghosted_number", "ghostednumber",
 ]);
 
 export function isVoipLineType(lineType: string | null | undefined): boolean {
