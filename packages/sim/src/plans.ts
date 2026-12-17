@@ -223,7 +223,7 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   const t = text.toLowerCase().replace(/[.,!?]/g, " ");
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
-  const negPick = /\b(?:not|never)\s+the leading two\b/.exec(t);
+  const negPick = /\b(?:not|never)(?:\s+(?:really|actually|just|ever))?\s+the leading two\b/.exec(t);
   if (negPick) {
     const rest = t.slice(negPick.index + negPick[0].length);
     const override = /\bthe first (two|three|four|five)\b/.exec(rest);
