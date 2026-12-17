@@ -17,9 +17,13 @@ export type StatusLineProps = Omit<ComponentProps<"p">, "children"> & {
  * The live line under the landing controls. It stays empty until the page script has something to say.
  * @model spec/landingEntry.md
  */
-export function StatusLine({ status, agent, links, className, ...props }: StatusLineProps) {
+export function statusLineLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function StatusLine({ status, agent, links, className, "aria-label": ariaLabel, ...props }: StatusLineProps) {
   return (
-    <p role="status" className={cn("min-h-6 text-sm text-muted-foreground", className)} {...props}>
+    <p role="status" aria-label={statusLineLabelOf(ariaLabel)} className={cn("min-h-6 text-sm text-muted-foreground", className)} {...props}>
       {statusText(status, agent, links)}
     </p>
   );
