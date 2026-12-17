@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need manychat flows or chatfuel bots")).toMatchObject({ category: "dev_design", skills: ["manychat", "chatfuel"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need manychat flows, and references are not required")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
-  expect(gig("manychat flows are required, chatfuel bots are not")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
-  expect(gig("manychat flows needed, chatfuel bots not")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
-  expect(gig("chatfuel bots are required, manychat flows are not")).toMatchObject({ category: "dev_design", skills: ["chatfuel"] });
+  expect(gig("manychat flows are required, chatfuel bots are not.")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
+  expect(gig("manychat flows needed, chatfuel bots not.")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
+  expect(gig("chatfuel bots are required, manychat flows are not.")).toMatchObject({ category: "dev_design", skills: ["chatfuel"] });
   expect(gig("need manychat flows but python is not required")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
   expect(gig("need manychat flows and chatfuel bots are really needed")).toMatchObject({ category: "dev_design", skills: ["manychat", "chatfuel"] });
   expect(gig("not looking for manychat").category).toBeUndefined();
@@ -244,4 +244,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want manychat flows, " + filler).skills).toBeUndefined();
   expect(gig("manychat flows are " + "really ".repeat(200) + "not needed").skills).toEqual(["manychat"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need manychat flows, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
+  expect(gig("need chatfuel bots, not required to be available on weekends")).toMatchObject({ category: "dev_design", skills: ["chatfuel"] });
+  expect(gig("need manychat flows, not required to be in the office")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
+  expect(gig("manychat flows, not required to be submitted").category).toBeUndefined();
+  expect(gig("manychat flows, not required to be submitted").skills).toBeUndefined();
+  expect(gig("manychat flows, not required to be approved").category).toBeUndefined();
+  expect(gig("manychat flows, not required to be approved").skills).toBeUndefined();
+  expect(gig("need manychat flows or chatfuel bots, both not required to be on call")).toMatchObject({ category: "dev_design", skills: ["manychat", "chatfuel"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need manychat flows, not in person")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
+  expect(gig("need chatfuel bots, not in brooklyn")).toMatchObject({ category: "dev_design", skills: ["chatfuel"] });
+  expect(gig("manychat flows are not in demand").category).toBeUndefined();
+  expect(gig("manychat flows are not in demand").skills).toBeUndefined();
+  expect(gig("chatfuel bots are not in demand").category).toBeUndefined();
+  expect(gig("chatfuel bots are not in demand").skills).toBeUndefined();
+  expect(gig("manychat flows are required, chatfuel bots are not.")).toMatchObject({ category: "dev_design", skills: ["manychat"] });
+  expect(gig("we don’t want manychat flows").category).toBeUndefined();
+  expect(gig("we don’t want manychat flows").skills).toBeUndefined();
+  expect(gig("we don’t want chatfuel bots").category).toBeUndefined();
+  expect(gig("we don’t want chatfuel bots").skills).toBeUndefined();
+  expect(gig("don’t want react or manychat flows").category).toBe("dev_design");
+  expect(gig("don’t want react or manychat flows").skills).toBeUndefined();
+  expect(gig("manychat flows isn’t required").category).toBeUndefined();
+  expect(gig("manychat flows isn’t required").skills).toBeUndefined();
+  expect(gig("chatfuel bots aren’t required").category).toBeUndefined();
+  expect(gig("chatfuel bots aren’t required").skills).toBeUndefined();
 });
