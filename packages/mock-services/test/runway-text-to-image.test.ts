@@ -29,7 +29,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await mock.close();
+  await mock.stop(true);
 });
 
 describe("runway text_to_image", () => {
