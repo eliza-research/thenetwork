@@ -275,3 +275,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("kayako chatbots are " + "really ".repeat(200) + "not needed").skills).toEqual(["kayako"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("kayako chatbots are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["kayako"] });
+  expect(gig("crispchat chatbots are not simply needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["crispchat"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("kayako chatbots are not just required, they are essential")).toMatchObject({ category: "dev_design", skills: ["kayako"] });
+  expect(gig("need kayako chatbots and crispchat chatbots, both are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["kayako", "crispchat"] });
+  expect(gig("kayako chatbots are not only needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["kayako"] });
+  expect(gig("kayako chatbots are just not needed").category).toBeUndefined();
+  expect(gig("kayako chatbots are just not needed").skills).toBeUndefined();
+  expect(gig("crispchat chatbots are simply not needed").category).toBeUndefined();
+  expect(gig("crispchat chatbots are simply not needed").skills).toBeUndefined();
+  expect(gig("kayako chatbots are quite simply not required").category).toBeUndefined();
+  expect(gig("kayako chatbots are quite simply not required").skills).toBeUndefined();
+  expect(gig("kayako chatbots have just been declined").category).toBeUndefined();
+  expect(gig("kayako chatbots have just been declined").skills).toBeUndefined();
+  expect(gig("crispchat chatbots are not really needed").category).toBeUndefined();
+  expect(gig("crispchat chatbots are not really needed").skills).toBeUndefined();
+  expect(gig("kayako chatbots are not at all needed").category).toBeUndefined();
+  expect(gig("kayako chatbots are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want kayako chatbots").category).toBeUndefined();
+  expect(gig("we do not really want kayako chatbots").skills).toBeUndefined();
+  expect(gig("kayako chatbots and crispchat chatbots are just not required").category).toBeUndefined();
+  expect(gig("kayako chatbots and crispchat chatbots are just not required").skills).toBeUndefined();
+  expect(gig("kayako chatbots are not currently required").category).toBeUndefined();
+  expect(gig("kayako chatbots are not currently required").skills).toBeUndefined();
+  expect(gig("need kayako chatbots, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["kayako"] });
+});
