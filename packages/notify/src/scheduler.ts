@@ -338,16 +338,25 @@ export class Notifier {
     });
   }
 
-  /** Resolve a token for its owner. null for unknown, expired or foreign tokens (shown as "no update"). */
-  private async redeem(token: string, callerPersonId: string, surface: Surface, now: number, app?: string): Promise<InboxItem[] | null> {
+  /** Record that a token's link worked on a surface: redemption plus the delivery acted on. */
+  private async recordRedemption(token: string, items: InboxItem[], surface: Surface, now: number): Promise<void> {
+    await this.store.markTokenRedeemed(token, surface, now);
+    const deliveryId = items.find(i => i.deliveryId)?.deliveryId;
+    if (deliveryId) await this.store.actOnDelivery(deliveryId, surface, now);
+  }
+
+  /**
+   * Resolve a token for its owner. null for unknown, expired or foreign tokens (shown as "no update").
+   * With `record` false the caller decides whether anything was actually shown before the
+   * redemption is recorded; resolving alone does not mean the member saw an update.
+   */
+  private async redeem(token: string, callerPersonId: string, surface: Surface, now: number, app?: string, record = true): Promise<InboxItem[] | null> {
     const t = await this.store.getToken(token.trim().toUpperCase());
     if (!t || !mayRedeemInboxToken(t.personId === callerPersonId, t.expiresAt, now)) return null;
     const items = (await this.store.getItems(t.itemIds)).filter(item => item.personId === callerPersonId
       && appAllowsInboxItem(app !== undefined, item.app === app) && !inboxItemExpired(item.expiresAt !== undefined, item.expiresAt ?? 0, now));
     if (!inboxTokenMayRecordRedemption(items.length)) return null;
-    await this.store.markTokenRedeemed(t.token, surface, now);
-    const deliveryId = items.find(i => i.deliveryId)?.deliveryId;
-    if (deliveryId) await this.store.actOnDelivery(deliveryId, surface, now);
+    if (record) await this.recordRedemption(t.token, items, surface, now);
     return items;
   }
 
@@ -362,8 +371,13 @@ export class Notifier {
     // A surface bound to one app (an MCP grant) never sees another app's items: cross-app privacy.
     let items = (await this.store.unseen(callerPersonId, now)).filter(i => appAllowsInboxItem(opts.app !== undefined, i.app === opts.app));
     let read = stepAcknowledgement(acknowledgementInitial, { type: "selectInboxRead", withToken: !!token });
+    let own: InboxItem[] | null = null;
     if (read.phase === "AwaitingReadToken" && token) {
-      const own = await this.redeem(token, callerPersonId, surface, now, opts.app);
+      // Do not record the redemption yet: the token's items may already have
+      // been seen on another surface, be withheld, or be filtered out of the
+      // visible set, in which case this read shows nothing and must not close
+      // the delivery as acted on this surface.
+      own = await this.redeem(token, callerPersonId, surface, now, opts.app, false);
       read = stepAcknowledgement(read, { type: "resolveInboxReadToken", valid: own !== null });
       if (own) {
         const wanted = new Set(own.map(i => i.id));
@@ -374,7 +388,10 @@ export class Notifier {
     const visible = opts.visible ? await opts.visible(items) : items;
     const kept = new Set((opts.withheld?.(items) ?? []).map(i => i.id));
     const seen = new Set(await this.store.markSeen(callerPersonId, surface, now, items.filter(i => !kept.has(i.id)).map(i => i.id)));
-    return stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? visible.filter(i => seen.has(i.id)) : [];
+    const returned = stepAcknowledgement(read, { type: "recordInboxSeen" }).phase === "InboxSeen" ? visible.filter(i => seen.has(i.id)) : [];
+    if (token && own && returned.length > 0)
+      await this.recordRedemption(token.trim().toUpperCase(), returned, surface, now);
+    return returned;
   }
 
   /** For a surface that lists its own items (the MCP connector): token to subject ids, or null. */
