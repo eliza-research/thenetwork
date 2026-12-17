@@ -173,7 +173,7 @@ export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Pro
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      /(^|_)SERVICE(_[A-Z0-9]+)*_ACCOUNT(_[A-Z0-9]+)*_KEYS?(_(OLD|PREV|PREVIOUS|LEGACY|BACKUP|ROTATED|ARCHIVE|V[0-9]+|[0-9]+))?$/i.test(key)
+      /(^|_)SERVICE(_[A-Z0-9]+)*_ACCOUNT(_[A-Z0-9]+)*_KEYS?(_(OLD|PREV|PREVIOUS|LEGACY|BACKUP|ROTATED|ARCHIVE|NEW|CURRENT|PRIMARY|ACTIVE|V[0-9]+|[0-9]+))?$/i.test(key)
     ) {
       continue;
     }
