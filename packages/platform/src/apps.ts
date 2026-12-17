@@ -83,7 +83,7 @@ const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?
 
 export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
   { domain: "dating", re: /\b(?:dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
-  { domain: "friendship", re: /\b(?:friendships?|friends?(?:\.help|\s+help)?|social|hang\s*out)\b/ },
+  { domain: "friendship", re: /\b(?:friendships?|friends?(?:\.help|\s+help)?|social|confidants?|hang\s*out)\b/ },
   { domain: "business", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
 ];
 
