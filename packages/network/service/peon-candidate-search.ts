@@ -110,10 +110,15 @@ function naturalCandidateTerms(normalized: string): CandidateTerms | undefined {
   const payHit = /(\$\d{1,6}(?:,\d{3})*(?:\.\d{1,3})?k?)\b/i.exec(normalized);
   const floorCents = payHit ? (annualPayFloorCents(payHit[1]!) ?? 0) : 0;
 
+  // A refused mode ("not remote", "no remote work", "remote is not an option") is not a wanted mode.
+  const modeText = normalized.replace(
+    /\b(?:(?:not|no|never)(?:\s+longer)?\s+(?:fully\s+)?|non[- ])(?:remote|hybrid|on-?site|in[- ]?office|in[- ]?person)\b|\b(?:remote|hybrid|on-?site|in[- ]?office|in[- ]?person)\s+(?:is\s+)?(?:unavailable|(?:not|isn't|no\s+longer)\s+(?:available|possible|an\s+option))\b/gi,
+    " ",
+  );
   const modes: string[] = [];
-  if (/\bremote\b/i.test(normalized)) modes.push("remote");
-  if (/\bhybrid\b/i.test(normalized)) modes.push("hybrid");
-  if (/\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i.test(normalized)) modes.push("onsite");
+  if (/\bremote\b/i.test(modeText)) modes.push("remote");
+  if (/\bhybrid\b/i.test(modeText)) modes.push("hybrid");
+  if (/\b(?:on-?site|in[- ]?office|in[- ]?person)\b/i.test(modeText)) modes.push("onsite");
   const areas = peonSearchAreas.filter(area => {
     const spaced = area.replaceAll("_", " ");
     return normalized.includes(spaced) || normalized.includes(area);
