@@ -494,7 +494,7 @@
         "test/twins/services/eliza-cloud.ts"
       ],
       "status": "unverified",
-      "contractHash": "ec4a6fad58e65a38bb8421fe835fa804ba91da8d2be3d077da67b0f33b981285"
+      "contractHash": "3acb50f5b4c13f49e53ee42335e4e9bdd29b0722a622528e38c9702c0ef01855"
     },
     {
       "service": "email",

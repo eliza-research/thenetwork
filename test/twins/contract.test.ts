@@ -1119,6 +1119,28 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(errPoll).toMatchObject({ ok: false, reason: "graphql_error" });
   });
 
+  test("Eliza Cloud sign-in returns a refusal without a code on both servers", async () => {
+    const mock = await startMockServices({ port: 0, clock });
+    try {
+      const state = "5".repeat(64);
+      for (const origin of [fleet.elizaCloud.origin, mock.url]) {
+        for (const decisions of [["deny"], [" DeNy\t"], ["approve", "deny"]]) {
+          const body = new URLSearchParams({ app: "ntwrk", realm: "canonical", state, challenge: "a".repeat(64) });
+          for (const decision of decisions) body.append("decision", decision);
+          const response = await fetch(origin + "/network/sign-in", { method: "POST", redirect: "manual", body });
+          expect(response.status).toBe(302);
+          const callback = new URL(response.headers.get("location")!);
+          expect(callback.origin + callback.pathname).toBe("https://ntwrk.party/api/auth/cloud/callback");
+          expect(callback.searchParams.get("state")).toBe(state);
+          expect(callback.searchParams.get("error")).toBe("access_denied");
+          expect(callback.searchParams.has("code")).toBe(false);
+        }
+      }
+    } finally {
+      await mock.stop();
+    }
+  });
+
   test("Eliza Cloud twin via CloudChannelAdapter, productionCloudDelegation, createPublicApi SSO, profile-review proofs, calendar preload, and /internal/turn", async () => {
     const cloud = fleet.elizaCloud;
     const env = devEnv();
