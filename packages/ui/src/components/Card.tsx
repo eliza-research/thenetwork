@@ -19,10 +19,10 @@ export function cardFooterLabelOf(label: string | undefined): string | undefined
   return label?.trim() || undefined;
 }
 
-export function cardFooterRoleOf(label: string | undefined, role: string | undefined): string | undefined {
-  return role ?? (cardFooterLabelOf(label) ? "region" : undefined);
+export function cardFooterRoleOf(label: string | undefined, role: string | undefined, labelledBy?: string | undefined): string | undefined {
+  return role?.trim() ? role : (cardFooterLabelOf(label) || cardFooterLabelOf(labelledBy) ? "region" : undefined);
 }
 
-export function CardFooter({ className, "aria-label": ariaLabel, role, ...props }: CardProps) {
-  return <div aria-label={cardFooterLabelOf(ariaLabel)} role={cardFooterRoleOf(ariaLabel, role)} className={cn("flex items-center justify-end gap-2", className)} {...props} />;
+export function CardFooter({ className, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, role, ...props }: CardProps) {
+  return <div aria-label={cardFooterLabelOf(ariaLabel)} aria-labelledby={cardFooterLabelOf(ariaLabelledBy)} role={cardFooterRoleOf(ariaLabel, role, ariaLabelledBy)} className={cn("flex items-center justify-end gap-2", className)} {...props} />;
 }
