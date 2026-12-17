@@ -13,6 +13,10 @@ export type HeadlineProps = Omit<ComponentProps<"h1">, "children"> & {
 
 /** The one heading of a landing page: a short line with one word highlighted in the brand color. */
 /** The headline parts as shown: trimmed, with a separating space only before a word character (never before punctuation). */
+function startsWord(part: string): boolean {
+  return /^[\p{L}\p{N}\p{Extended_Pictographic}"\u201c\u2018(\[]/u.test(part) || /^'(?![sS](?:\s|$|[^A-Za-z]))/.test(part);
+}
+
 export function headlineParts(lead: string, mark: string, tail: string) {
   const shownLead = lead.trim();
   const shownMark = mark.trim();
@@ -21,8 +25,8 @@ export function headlineParts(lead: string, mark: string, tail: string) {
     lead: shownLead,
     mark: shownMark,
     tail: shownTail,
-    spaceBeforeMark: Boolean(shownLead && shownMark && /^[\p{L}\p{N}]/u.test(shownMark)),
-    spaceBeforeTail: Boolean((shownMark || shownLead) && shownTail && /^[\p{L}\p{N}]/u.test(shownTail)),
+    spaceBeforeMark: Boolean(shownLead && shownMark && startsWord(shownMark)),
+    spaceBeforeTail: Boolean((shownMark || shownLead) && shownTail && startsWord(shownTail)),
   };
 }
 
