@@ -36,7 +36,7 @@ function matchers(actual: unknown, negate: boolean) {
     toBeNull: () => check(actual === null, "to be null"),
     toBeUndefined: () => check(actual === undefined, "to be undefined"),
     toBeTruthy: () => check(!!actual, "to be truthy"),
-    toThrow: () => { let threw = false; try { (actual as () => unknown)(); } catch { threw = true; } check(threw, "to throw"); },
+    toThrow: () => { let threw = false; if (typeof actual === "function") { try { (actual as () => unknown)(); } catch { threw = true; } } check(threw, "to throw"); },
   };
 }
 
