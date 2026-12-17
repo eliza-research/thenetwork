@@ -288,7 +288,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("flagsmith workflows " + filler + "not required").skills).toEqual(["flagsmith"]);
   expect(gig("we don't want flagsmith workflows, " + filler).skills).toBeUndefined();
-  expect(gig("flagsmith workflows are " + "really ".repeat(200) + "not needed").skills).toEqual(["flagsmith"]);
+  gig("flagsmith workflows are " + "really ".repeat(200) + "not needed");
+  expect(gig("flagsmith workflows are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -504,4 +505,32 @@ test("determiner no scopes over its coordinated subject; joined skill takes a bo
   expect(gig("flagsmith workflows and configcat workflows management, both not required").category).toBeUndefined();
   expect(gig("flagsmith workflows and configcat workflows management, both not required").skills).toBeUndefined();
   expect(gig("need flagsmith workflows and configcat who are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["flagsmith", "configcat"] });
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither flagsmith nor configcat experience is required").category).toBeUndefined();
+  expect(gig("Neither flagsmith nor configcat experience is required").skills).toBeUndefined();
+  expect(gig("Neither configcat nor flagsmith experience is required").category).toBeUndefined();
+  expect(gig("Neither configcat nor flagsmith experience is required").skills).toBeUndefined();
+  expect(gig("Neither flagsmith nor configcat is required").category).toBeUndefined();
+  expect(gig("Neither flagsmith nor configcat is required").skills).toBeUndefined();
+  expect(gig("Neither configcat nor flagsmith is required").category).toBeUndefined();
+  expect(gig("Neither configcat nor flagsmith is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither flagsmith workflows nor configcat workflows are required").category).toBeUndefined();
+  expect(gig("Neither flagsmith workflows nor configcat workflows are required").skills).toBeUndefined();
+  expect(gig("need flagsmith workflows, neither configcat nor copywriter experience is required")).toMatchObject({ category: "dev_design", skills: ["flagsmith"] });
+  expect(gig("Neither flagsmith nor configcat experience is a plus").category).toBeUndefined();
+  expect(gig("Neither flagsmith nor configcat experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No flagsmith nor configcat experience is required").category).toBeUndefined();
+  expect(gig("No flagsmith nor configcat experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not flagsmith and configcat is required").category).toBeUndefined();
+  expect(gig("not flagsmith and configcat is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("flagsmith workflows nor configcat workflows are not required").category).toBeUndefined();
+  expect(gig("flagsmith workflows nor configcat workflows are not required").skills).toBeUndefined();
 });
