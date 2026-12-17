@@ -26,7 +26,7 @@ export function statusRowLabelOf(label: string | undefined): string | undefined 
 }
 
 export function StatusRow({ view, error, empty = "Nothing to show.", unavailable = "Not available here.", className, children, "aria-label": ariaLabel, ...props }: StatusRowProps) {
-  if (view === "PanelRows") return <>{children}</>;
+  if (view === "PanelRows") return statusRowLabelOf(ariaLabel) ? <div role="region" aria-label={statusRowLabelOf(ariaLabel)} className={className} {...props}>{children}</div> : <>{children}</>;
   const line =
     view === "PanelLoading" ? (
       <span className="flex items-center gap-2">
