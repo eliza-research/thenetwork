@@ -445,10 +445,14 @@ export async function handleStripeRequest(
   }
 
   if (subPath === "/refunds") {
-    if (req.method === "GET") {
-      return {
+      if (req.method === "GET") {
+        const paymentIntentFilter = url.searchParams.get("payment_intent")?.trim() || "";
+        const data = [...st.refunds.values()].filter(
+          (refund) => !paymentIntentFilter || refund.payment_intent === paymentIntentFilter,
+        );
+        return {
         service: "stripe",
-        response: jsonResponse({ object: "list", data: [...st.refunds.values()], has_more: false }, 200, headers),
+        response: jsonResponse({ object: "list", data, has_more: false }, 200, headers),
         rateLimit: rateMeta,
       };
     }
