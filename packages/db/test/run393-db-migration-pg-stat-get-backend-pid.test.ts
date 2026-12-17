@@ -34,5 +34,14 @@ describe("db-migration-pg-stat-get-backend-pid", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_stat_get_backend_pid()'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_stat_get_backend_pid'))", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_stat_get_backend_pid()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_stat_get_backend_pid\"()", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\+000070g_stat_get_backend_pid\"()", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_stat_get_backend_pid()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select ' || chr(112) || 'g_stat_get_backend_pid()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_stat_get_backend_pid()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_stat_get_backend_pid()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_stat_get' || '_backend_pid'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_pid/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_stat_get_backend_pid_extra\"()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from t where note = 'select pg_stat_get_backend_pid()'", "0007_sample")).not.toThrow();
   });
 });
