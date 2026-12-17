@@ -430,6 +430,50 @@ export async function handleTwilioRequest(
   }
 
   const msgMatch = /^\/twilio\/2010-04-01\/Accounts\/([^/]+)\/Messages\.json$/.exec(path);
+  if (req.method === "GET" && msgMatch) {
+    const toFilter = url.searchParams.get("To");
+    const fromFilter = url.searchParams.get("From");
+    const pageSizeRaw = Number(url.searchParams.get("PageSize") ?? "50");
+    const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? Math.min(1000, Math.floor(pageSizeRaw)) : 50;
+    const pageRaw = Number(url.searchParams.get("Page") ?? "0");
+    const page = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 0;
+    const filtered = ctx.state.twilioMessages
+      .filter(
+        (m) =>
+          m.account_sid === msgMatch[1] &&
+          (!toFilter || m.to === toFilter) &&
+          (!fromFilter || m.from === fromFilter),
+      )
+      .reverse();
+    const messages = filtered.slice(page * pageSize, page * pageSize + pageSize);
+    const hasNext = filtered.length > page * pageSize + pageSize;
+    const pageUri = (p: number) => {
+      const params = new URLSearchParams();
+      if (toFilter) params.set("To", toFilter);
+      if (fromFilter) params.set("From", fromFilter);
+      params.set("PageSize", String(pageSize));
+      params.set("Page", String(p));
+      return `/2010-04-01/Accounts/${msgMatch[1]}/Messages.json?${params.toString()}`;
+    };
+    return {
+      service: "twilio",
+      response: jsonResponse(
+        {
+          messages,
+          page,
+          page_size: pageSize,
+          uri: pageUri(page),
+          first_page_uri: pageUri(0),
+          next_page_uri: hasNext ? pageUri(page + 1) : null,
+          previous_page_uri: page > 0 ? pageUri(page - 1) : null,
+        },
+        200,
+        headers,
+      ),
+      rateLimit: rateMeta,
+      responseSummary: { count: messages.length, page, pageSize },
+    };
+  }
   if (req.method === "POST" && msgMatch) {
     const authHeader = req.headers.get("authorization");
     if (authHeader !== null) {
