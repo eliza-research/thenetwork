@@ -521,16 +521,18 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
 
     expect((await post({ qrBatch, utmCampaign: "nyc-launch-2026-12-05", ref: "2026.12.05" })).status).toBe(204);
     expect((await post({ utmCampaign: "flier-2026-12-05-1" })).status).toBe(204);
+    expect((await post({ utmCampaign: "nyc-launch-2026/12/05", ref: "12/05/2026" })).status).toBe(204);
     await Promise.all(pending);
-    expect(pipelineEvents.map(e => e.event)).toEqual(["qr_scan", "site_visit", "site_visit"]);
+    expect(pipelineEvents.map(e => e.event)).toEqual(["qr_scan", "site_visit", "site_visit", "site_visit"]);
     expect(pipelineEvents[1]).toMatchObject({ qrBatch: "EVT-2026-12-05", utmCampaign: "nyc-launch-2026-12-05", ref: "2026.12.05" });
     expect(pipelineEvents[2]).toMatchObject({ utmCampaign: "flier-2026-12-05-1" });
+    expect(pipelineEvents[3]).toMatchObject({ utmCampaign: "nyc-launch-2026/12/05", ref: "12/05/2026" });
 
-    for (const utmCampaign of ["launch 212 555 0101", "launch+12125550101", "(212) 555-0101", "212.555.0101", "2125550101", "123-45-6789", "ssn 123 45 6789", "612345678", "6 12 34 56 78", "2026-12-05-12345678", "2026-12-05 212 555 0101", "2026 12 05", "launch-2026-12-05-10am", "launch user@example.com"]) {
+    for (const utmCampaign of ["launch 212 555 0101", "launch+12125550101", "(212) 555-0101", "212.555.0101", "212/555/0101", "2125550101", "123-45-6789", "123/45/6789", "ssn 123 45 6789", "612345678", "6 12 34 56 78", "2026-12-05-12345678", "2026-12-05 212 555 0101", "2026 12 05", "launch-2026-12-05-10am", "launch user@example.com"]) {
       expect((await post({ utmCampaign })).status).toBe(400);
     }
     await Promise.all(pending);
-    expect(pipelineEvents).toHaveLength(3);
+    expect(pipelineEvents).toHaveLength(4);
   });
 
   test("/r/* redirects safely with 302, logs qr_scan/link_click, and blocks open redirects", async () => {

@@ -212,8 +212,8 @@ const ALLOWED_TELEMETRY_KEYS = new Set([
 const SHORTLINK_SLUG_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SAFE_RELATIVE_PATH_RE = /^\/[A-Za-z0-9._~/-]{0,200}$/;
 const EMAIL_LIKE_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
-const DIGIT_RUN_RE = /\+?\d[\d\s().-]{7,}\d/g;
-const DATE_RUN_RE = /^(?:19|20)\d{2}([-.])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?$/;
+const DIGIT_RUN_RE = /\+?\d[\d\s()./-]{7,}\d/g;
+const DATE_RUN_RE = /^(?:(?:19|20)\d{2}([-./])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])(?:-\d)?|(?:0[1-9]|1[0-2])\/(?:0[1-9]|[12]\d|3[01])\/(?:19|20)\d{2})$/;
 const piiLike = (value: string): boolean =>
   EMAIL_LIKE_RE.test(value) || (value.match(DIGIT_RUN_RE) ?? []).some(run => !DATE_RUN_RE.test(run));
 
