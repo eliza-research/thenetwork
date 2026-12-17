@@ -20,5 +20,6 @@ describe("db-migration-dblink-get-notify", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select dblink_get_notify('c')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select dblink_get_notify_extra('c')", "0007_sample")).not.toThrow(); expect(() => assertMigrationTextAllowed("insert into t values ('select dblink_get_notify_extra(c)')", "0007_sample")).not.toThrow(); expect(() => assertMigrationTextAllowed("select dblink_get_notify ('c')", "0007_sample")).toThrow(/calls dblink_get_notify/);
   });
 });
