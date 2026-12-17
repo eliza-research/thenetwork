@@ -1,0 +1,44 @@
+import { describe, expect, test } from "vitest";
+import { assertMigrationTextAllowed } from "../migrate.ts";
+
+describe("db-migration-pg-stat-get-backend-idset", () => {
+  test("db-migration-pg-stat-get-backend-idset", () => {
+    expect(() => assertMigrationTextAllowed("select pg_stat_get_backend_idset()", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("select pg_stat_get_backend_idset /* comment */ ()", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("select \"pg_stat_get_backend_idset\"()", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN PERFORM pg_stat_get_backend_idset(); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO LANGUAGE plpgsql 'BEGIN PERFORM pg_stat_get_backend_idset(''x''); END'", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select pg_stat_get_backend_idset(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select pg_stat_get_backend_' || 'idset(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select pg_stat_get_backend_idset(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("create function f() returns void as 'begin perform pg_stat_get_backend_idset(''x''); end' language plpgsql; select f()", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112) || 'g_stat_get_backend_idset(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE chr(115)||chr(101)||chr(108)||chr(101)||chr(99)||chr(116)||chr(32)||chr(112)||chr(103)||chr(95)||chr(115)||chr(116)||chr(97)||chr(116)||chr(95)||chr(103)||chr(101)||chr(116)||chr(95)||chr(98)||chr(97)||chr(99)||chr(107)||chr(101)||chr(110)||chr(100)||chr(95)||chr(105)||chr(100)||chr(115)||chr(101)||chr(116)||chr(40)||chr(39)||chr(120)||chr(39)||chr(41); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select pg_stat_get_backend_ idset ()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("select pg_stat_get_backend_idset_extra()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ('select pg_stat_get_backend_idset_extra()')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(49); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (chr(112) || 'g_stat_get_backend_idset(''x'')')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("-- select pg_stat_get_backend_idset()\ncreate table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ('select pg_stat_get_backend_idset()')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_stat_get_backend_idset'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_stat_get_backend_idset'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_stat_get_backend_idset()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_stat_get_backend_idset\\x28\\x29'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select pg_stat_get_backend_idset()'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("create function f() returns void as E'begin perform pg_stat_get_backend_idset(); end' language plpgsql", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select pg_stat_get_backend_idset()$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($note$Example: pg_stat_get_backend_idset()$note$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_stat_get_backend_idset()'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_stat_get_backend_idset'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_stat_get_backend_idset()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070\\0067_stat_get_backend_idset\"()", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_stat_get_backend_idset()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_stat_get_backend_idset(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_stat_get_backend_idset(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_stat_get_backend_' || 'idset'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_backend_idset/);
+    expect(() => assertMigrationTextAllowed("insert into t values ('note: pg_stat_get_backend_idset()')", "0007_sample")).not.toThrow();
+  });
+});
