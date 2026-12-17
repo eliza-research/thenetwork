@@ -40,5 +40,11 @@ describe("db-migration-pg-current-xact-id", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_current_xact_id(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_current_xact_id/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_current_xact_' || 'id'); END $$", "0007_sample")).toThrow(/calls pg_current_xact_id/);
     expect(() => assertMigrationTextAllowed("insert into t values ('note: pg_current_xact_id()')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(56*2) || 'g_current_xact_id(16384)'; END $$", "0007_sample")).toThrow(/calls pg_current_xact_id/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_current_xact_id(16384)'; END $$", "0007_sample")).toThrow(/calls pg_current_xact_id/);
+    expect(() => assertMigrationTextAllowed("create table pg_current_xact_id (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into pg_current_xact_id (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999) || 'x'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select pg_current_xact_id()", "0007_sample")).toThrow(/calls pg_current_xact_id/);
   });
 });
