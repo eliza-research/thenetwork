@@ -491,7 +491,6 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         YELP_API_KEY: "yelp-key",
         YELP_MCP_URL: "http://127.0.0.1:45555/mcp",
         YELP_MCP_USE_MOCK: "1",
-        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555",
         MOCK_SERVICES_URL: "http://127.0.0.1:45555",
         LUMA_API_BASE_URL: "http://127.0.0.1:45555",
         LUMA_API_KEY: "luma-key",
@@ -591,7 +590,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       expect(capturedUrl).toBe("https://places.googleapis.com/v1/places:searchNearby");
 
       const gNewNoKey = new GooglePlacesNewVenueProvider({
-        env: { ...baseEnv, MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555", GOOGLE_PLACES_BASE_URL: "http://127.0.0.1:45555/v1" },
+        env: { ...baseEnv, MOCK_SERVICES_URL: "http://127.0.0.1:45555", GOOGLE_PLACES_BASE_URL: "http://127.0.0.1:45555/v1" },
         fetchImpl: spyFetch,
       });
       expect(gNewNoKey.isConfigured()).toBe(false);
@@ -645,7 +644,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       const indeedProvider = new IndeedMcpJobsProvider();
       await indeedProvider.fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls.at(-1)?.startsWith("https://api.adzuna.com/v1/api/jobs/us/search/1")).toBe(true);
-      expect(indeedProvider.isConfigured({ ...baseEnv, INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555" })).toBe(false);
+      expect(indeedProvider.isConfigured({ ...baseEnv, INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs", MOCK_SERVICES_URL: "http://127.0.0.1:45555" })).toBe(false);
 
       await new HnHiringProvider().fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls.at(-1)?.startsWith("https://hn.algolia.com/api/v1/search_by_date")).toBe(true);
@@ -658,7 +657,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         ...baseEnv,
         TASKRABBIT_API_BASE_URL: "http://127.0.0.1:45555/exchange/taskrabbit/v1",
         THUMBTACK_API_BASE_URL: "http://127.0.0.1:45555/exchange/thumbtack/v1",
-        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555",
+        MOCK_SERVICES_URL: "http://127.0.0.1:45555",
       })).toBe(false);
 
       await new MunicipalOpenDataProvider().fetchCandidates({ ...baseQuery, kind: "ExtPublicMunicipalEvent" }, extCtx);

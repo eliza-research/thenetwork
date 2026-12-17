@@ -18,13 +18,13 @@ const REMOVAL = new Set(["serious_abuse", "left", "other"]);
 const ABUSE = new Set(["spam", "harassment", "scam", "policy"]);
 const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
 
-const str = (x: unknown) => typeof x === "string" && x.length > 0;
+const str = (x: unknown) => typeof x === "string" && x.length > 0 && x.trim() === x;
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const bool = (x: unknown) => typeof x === "boolean";
 const ids = (x: unknown) => Array.isArray(x) && x.every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
 const verif = (x: unknown) => Array.isArray(x) && x.every(v => VERIFICATIONS.has(v as Verification));
-const age = (x: unknown) => x === null || num(x);
+const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 150);
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
 export function validateCapitalEvent(ev: unknown): string | undefined {
@@ -66,7 +66,7 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
     case "need_answered":
       return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
-      return need(str(e.member), "member") ?? need(num(e.items) && (e.items as number) >= 0, "items must be a finite number, 0 or more");
+      return need(str(e.member), "member") ?? need(typeof e.items === "number" && Number.isInteger(e.items) && e.items >= 0, "items must be an integer, 0 or more");
     case "fraud_confirmed":
       return need(ids(e.members) && (e.members as unknown[]).length > 0, "members must be a non-empty list of member ids");
     case "declined":

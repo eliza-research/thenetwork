@@ -10,8 +10,6 @@ import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import type { CapitalEvent } from "../../capital/src/index.ts";
 import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
-import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
-import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
@@ -1199,8 +1197,8 @@ test("signed self-age correction purges linked external prospect data (spec/exte
     outbound: 0,
   });
   expect(await service.meetup.upsertExternalProspect("slop", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
-  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(prospect.phoneHash)).toBe(true);
-  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(other.phoneHash)).toBe(false);
+  expect(await service.meetup.isPhoneHashSuppressed(prospect.phoneHash)).toBe(true);
+  expect(await service.meetup.isPhoneHashSuppressed(other.phoneHash)).toBe(false);
 }, 60_000);
 
 test.each([
@@ -1230,8 +1228,6 @@ test.each([
   ]);
   expect(await service.meetup.upsertExternalProspect("slop", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
   expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(true);
-  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(phoneHash)).toBe(true);
-  expect(await new PgNetworkCoreBridge({ sql, clock, env: {} }).checkContactFence({ phoneHash })).toMatchObject({ allowed: false });
 }, 60_000);
 
 test("app leave keeps the phone-bound prospect in its own scope", async () => {

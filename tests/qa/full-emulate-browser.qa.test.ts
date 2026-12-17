@@ -27,7 +27,7 @@ const TEST_TIMEOUT = 180_000;
 const START_MS = Date.UTC(2026, 10, 10, 14, 0, 0);
 
 describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
-  "Full-Stack Local Emulation Offline Real-Browser QA (Marketing + Site + Observatory)",
+  "Full-Stack Local Emulation Offline Real-Browser QA (Site + Observatory)",
   () => {
     let stack: EmulateStackHandle;
     let browser: PwBrowser;
@@ -53,7 +53,7 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
     }, TEST_TIMEOUT);
 
     test(
-      "exercises Marketing FleetOps Citizens UI, Public Site join page, and Observatory MockTrafficPanel Citizens + shared Fault Armory offline",
+      "exercises Public Site join page and Observatory MockTrafficPanel Citizens + shared Fault Armory offline",
       async () => {
         const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const firewall = await installOfflineFirewall(ctx);
@@ -61,38 +61,6 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
         page.setDefaultTimeout(20_000);
 
         try {
-          const mktFlow = defineStoryFlow({
-            id: "full-emulate-marketing-citizens",
-            title: "Marketing FleetOps Live External Citizens",
-            stories: ['spec/marketingPolicy.md, "Story: Gate Apollo enrichment credits, 10-platform outreach risk, and out-of-network quality intake"'],
-            run: async () => {
-              await page.goto(`${stack.marketingUrl}/#token=${encodeURIComponent(stack.tokens.marketing)}`, {
-                waitUntil: "domcontentloaded",
-              });
-              await page.getByRole("radio", { name: "Fleet & Ops", exact: true }).waitFor({ state: "visible" });
-              await page.getByRole("radio", { name: "Fleet & Ops", exact: true }).click();
-              await page.getByText(/Live External Citizens/i).waitFor({ state: "visible" });
-              await page.getByRole("button", { name: "Reply+", exact: true }).first().waitFor({ state: "visible" });
-              await page.getByRole("button", { name: "Reply+", exact: true }).first().click();
-              await page.getByRole("button", { name: "Tick Citizens", exact: true }).click();
-              await page.waitForTimeout(300);
-              const overflowDesktop = await checkViewportOverflow(page);
-              expect(overflowDesktop).toEqual([]);
-
-              await page.setViewportSize({ width: 390, height: 844 });
-              await page.waitForTimeout(250);
-              const overflowMobile = await checkViewportOverflow(page);
-              expect(overflowMobile).toEqual([]);
-              await page.setViewportSize({ width: 1440, height: 900 });
-            },
-          });
-
-          await runBrowserStoryFlow(mktFlow, {}, {
-            page,
-            emulatorOrigins: [stack.mockUrl],
-            screenshotPath: join(QA_SCREENSHOT_DIR, "full-emulate-marketing-citizens.png"),
-          });
-
           const siteFlow = defineStoryFlow({
             id: "full-emulate-public-site",
             title: "Public Site Local Emulation",
@@ -147,18 +115,6 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
               await page.getByRole("button", { name: "Arm fault", exact: true }).click();
               await page.getByText(/HTTP 429/i).first().waitFor({ state: "visible", timeout: 10_000 });
 
-              const mktStatus = (await fetch(`${stack.marketingUrl}/api/emulators/status`, {
-                headers: { authorization: `Bearer ${stack.tokens.marketing}` },
-              }).then((r) => r.json())) as {
-                mockBaseUrl?: string;
-                activeFaults?: Array<{ path?: string; pathPrefix?: string; status?: number }>;
-              };
-              expect(mktStatus.mockBaseUrl).toBe(stack.mockUrl);
-              expect(
-                (mktStatus.activeFaults ?? []).some(
-                  (f) => f.path === "/email/resend/emails" || f.pathPrefix === "/email/resend/emails",
-                ),
-              ).toBe(true);
             },
           });
 
