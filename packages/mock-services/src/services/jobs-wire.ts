@@ -169,6 +169,7 @@ export function buildHnAlgoliaSearchPayload(
       } else {
         prev.children.push(Number(c.objectID));
         if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
+        prev.points = Math.max(prev.points, Math.max(100, c.points * 10));
       }
     }
     let stories = [...storiesById.values()].filter((s) => matchesHnNumericFilters(s, numericFilters));
