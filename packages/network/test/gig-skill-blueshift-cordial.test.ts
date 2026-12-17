@@ -429,7 +429,10 @@ test("relative clause who/that bounds trailing skill negation; direct declines s
   expect(gig("React is not required").category).toBe("dev_design");
   expect(gig("React is not required").skills).toBeUndefined();
   expect(gig("need blueshift specialist who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["blueshift"] });
-  expect(gig("need cordial work that is not required to be onsite")).toMatchObject({ category: "dev_design", skills: ["cordial"] });
+  expect(gig("need cordial work that is not required to be onsite").category).toBeUndefined();
+  expect(gig("need cordial work that is not required to be onsite").skills).toBeUndefined();
+  expect(gig("a cordial work environment").category).toBeUndefined();
+  expect(gig("a cordial work environment").skills).toBeUndefined();
   expect(gig("blueshift workflows are not required").category).toBeUndefined();
   expect(gig("blueshift workflows are not required").skills).toBeUndefined();
   expect(gig("cordial is not required").category).toBeUndefined();
