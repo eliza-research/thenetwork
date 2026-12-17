@@ -280,7 +280,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("clickmagick workflows " + filler + "not required").skills).toEqual(["clickmagick"]);
   expect(gig("we don't want clickmagick workflows, " + filler).skills).toBeUndefined();
-  expect(gig("clickmagick workflows are " + "really ".repeat(200) + "not needed").skills).toEqual(["clickmagick"]);
+  gig("clickmagick workflows are " + "really ".repeat(200) + "not needed");
+  expect(gig("clickmagick workflows are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -496,4 +497,32 @@ test("determiner no scopes over its coordinated subject; joined skill takes a bo
   expect(gig("clickmagick workflows and scaleo workflows management, both not required").category).toBeUndefined();
   expect(gig("clickmagick workflows and scaleo workflows management, both not required").skills).toBeUndefined();
   expect(gig("need clickmagick workflows and scaleo who are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["clickmagick", "scaleo"] });
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither clickmagick nor scaleo experience is required").category).toBeUndefined();
+  expect(gig("Neither clickmagick nor scaleo experience is required").skills).toBeUndefined();
+  expect(gig("Neither scaleo nor clickmagick experience is required").category).toBeUndefined();
+  expect(gig("Neither scaleo nor clickmagick experience is required").skills).toBeUndefined();
+  expect(gig("Neither clickmagick nor scaleo is required").category).toBeUndefined();
+  expect(gig("Neither clickmagick nor scaleo is required").skills).toBeUndefined();
+  expect(gig("Neither scaleo nor clickmagick is required").category).toBeUndefined();
+  expect(gig("Neither scaleo nor clickmagick is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither clickmagick workflows nor scaleo workflows are required").category).toBeUndefined();
+  expect(gig("Neither clickmagick workflows nor scaleo workflows are required").skills).toBeUndefined();
+  expect(gig("need clickmagick workflows, neither scaleo nor copywriter experience is required")).toMatchObject({ category: "dev_design", skills: ["clickmagick"] });
+  expect(gig("Neither clickmagick nor scaleo experience is a plus").category).toBeUndefined();
+  expect(gig("Neither clickmagick nor scaleo experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No clickmagick nor scaleo experience is required").category).toBeUndefined();
+  expect(gig("No clickmagick nor scaleo experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not clickmagick and scaleo is required").category).toBeUndefined();
+  expect(gig("not clickmagick and scaleo is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("clickmagick workflows nor scaleo workflows are not required").category).toBeUndefined();
+  expect(gig("clickmagick workflows nor scaleo workflows are not required").skills).toBeUndefined();
 });
