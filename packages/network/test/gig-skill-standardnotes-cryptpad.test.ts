@@ -387,3 +387,17 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("need standardnotes notes, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["standardnotes"] });
   expect(gig("need standardnotes notes, cryptpad not required")).toMatchObject({ category: "writing_ops", skills: ["standardnotes"] });
 });
+
+test("spaced vendor spellings read like the concatenated brand", () => {
+  expect(gig("Standard Notes notebooks")).toMatchObject({ category: "writing_ops", skills: ["standardnotes"] });
+  expect(gig("Crypt Pad notes")).toMatchObject({ category: "writing_ops", skills: ["cryptpad"] });
+  expect(gig("Standard Notes notebooks and Crypt Pad notes")).toMatchObject({ category: "writing_ops", skills: ["standardnotes", "cryptpad"] });
+  expect(gig("need Standard Notes notebooks, Crypt Pad not required")).toMatchObject({ category: "writing_ops", skills: ["standardnotes"] });
+  expect(gig("Standard Notes notebooks not required").category).toBeUndefined();
+  expect(gig("Standard Notes notebooks not required").skills).toBeUndefined();
+  expect(gig("Crypt Pad notes are not required").category).toBeUndefined();
+  expect(gig("Standard Notes notebooks and Crypt Pad notes are not required").category).toBeUndefined();
+  expect(gig("Standard Notes notebooks and Crypt Pad notes are not required").skills).toBeUndefined();
+  expect(gig("Crypt Pad notes and Standard Notes notebooks are not a requirement").category).toBeUndefined();
+  expect(gig("we don't want Standard Notes notebooks").category).toBeUndefined();
+});
