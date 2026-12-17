@@ -8,11 +8,15 @@ export type TextareaProps = Omit<ComponentProps<"textarea">, "children"> & {
 
 /** A text field of several lines that grows with what it holds. Name it with a `Label` or `aria-label`. */
 export function textareaColsOf(cols: number | undefined): number | undefined {
-  return cols !== undefined && Number.isFinite(cols) && cols > 0 ? Math.floor(cols) : undefined;
+  if (cols === undefined || !Number.isFinite(cols)) return undefined;
+  const floored = Math.floor(cols);
+  return floored >= 1 ? floored : undefined;
 }
 
 export function textareaMaxLengthOf(maxLength: number | undefined): number | undefined {
-  return maxLength !== undefined && Number.isFinite(maxLength) && maxLength > 0 ? Math.floor(maxLength) : undefined;
+  if (maxLength === undefined || !Number.isFinite(maxLength)) return undefined;
+  const floored = Math.floor(maxLength);
+  return floored >= 0 ? floored : undefined;
 }
 
 export function Textarea({ invalid = false, className, cols, maxLength, ...props }: TextareaProps) {
