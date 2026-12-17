@@ -470,3 +470,30 @@ test("a long posting still reads the wanted skill through the shared guard (Frit
   expect(parsed).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(Date.now() - started).toBeLessThan(5000);
 });
+
+test("determiner no scopes over its coordinated subject; joined skill takes a bounded second qualifier before the shared plural refusal (DasRasyo #24695)", () => {
+  expect(gig("No clickmagick or scaleo experience is required").category).toBeUndefined();
+  expect(gig("No clickmagick or scaleo experience is required").skills).toBeUndefined();
+  expect(gig("No scaleo or clickmagick experience is required").category).toBeUndefined();
+  expect(gig("No scaleo or clickmagick experience is required").skills).toBeUndefined();
+  expect(gig("clickmagick workflows and scaleo workflows management are not required").category).toBeUndefined();
+  expect(gig("clickmagick workflows and scaleo workflows management are not required").skills).toBeUndefined();
+  expect(gig("scaleo workflows and clickmagick workflows management are not required").category).toBeUndefined();
+  expect(gig("scaleo workflows and clickmagick workflows management are not required").skills).toBeUndefined();
+  expect(gig("No react or python experience is required").category).toBe("dev_design");
+  expect(gig("No react or python experience is required").skills).toBeUndefined();
+  expect(gig("React campaigns and python campaign management are not required").category).toBe("dev_design");
+  expect(gig("React campaigns and python campaign management are not required").skills).toBeUndefined();
+  expect(gig("no need for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("no longer need figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No figma, react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't need Figma and React experience is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need clickmagick workflows, and scaleo workflows management are not required")).toMatchObject({ category: "dev_design", skills: ["clickmagick"] });
+  expect(gig("need React and references campaign management are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need clickmagick workflows and scaleo workflows management are required")).toMatchObject({ category: "dev_design", skills: ["clickmagick", "scaleo"] });
+  expect(gig("No clickmagick or scaleo is required").category).toBeUndefined();
+  expect(gig("No clickmagick or scaleo is required").skills).toBeUndefined();
+  expect(gig("clickmagick workflows and scaleo workflows management, both not required").category).toBeUndefined();
+  expect(gig("clickmagick workflows and scaleo workflows management, both not required").skills).toBeUndefined();
+  expect(gig("need clickmagick workflows and scaleo who are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["clickmagick", "scaleo"] });
+});
