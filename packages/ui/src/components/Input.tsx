@@ -7,9 +7,19 @@ export type InputProps = Omit<ComponentProps<"input">, "children"> & {
 };
 
 /** A single-line text field. Name it with a `Label` or `aria-label`. */
-export function Input({ invalid = false, className, ...props }: InputProps) {
+export function inputTypeOf(type: string | undefined): string {
+  return type?.trim().toLowerCase() || "text";
+}
+
+export function inputAutocompleteOf(autoComplete: string | undefined): string | undefined {
+  return autoComplete?.trim() || undefined;
+}
+
+export function Input({ invalid = false, className, type, autoComplete, ...props }: InputProps) {
   return (
     <input
+      type={inputTypeOf(type)}
+      autoComplete={inputAutocompleteOf(autoComplete)}
       aria-invalid={invalid || undefined}
       className={cn(
         focusRing,
