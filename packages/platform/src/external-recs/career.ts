@@ -1221,8 +1221,11 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
     const fetchFn = ctx.fetchImpl ?? fetch;
     const candidates: RawExternalCandidate[] = [];
     let lastStatus = 200;
+    let responded = false;
+    let transportError: string | undefined;
 
     if (trBase && candidates.length < query.limit) {
+     try {
       const trUrl = new URL(`${trBase}/taskers`);
       trUrl.searchParams.set("city", query.city);
       trUrl.searchParams.set("skill", keywords);
@@ -1236,6 +1239,7 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
         },
         signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
       });
+      responded = true;
       lastStatus = res.status;
       const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
       if (body !== "too_large") {
@@ -1283,9 +1287,17 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
           }
         }
       }
+     } catch (err) {
+      // A TaskRabbit transport failure (network error or the pacing
+      // timeout) must not discard the query: Thumbtack is an independent
+      // source, exactly as an HTTP error or malformed body already falls
+      // through to it below.
+      transportError = err instanceof Error ? err.message : "taskrabbit_fetch_error";
+     }
     }
 
     if (ttBase && candidates.length < query.limit) {
+     try {
       const ttUrl = new URL(`${ttBase}/pros`);
       ttUrl.searchParams.set("city", query.city);
       ttUrl.searchParams.set("category", keywords);
@@ -1299,6 +1311,7 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
         },
         signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
       });
+      responded = true;
       lastStatus = res.status;
       const body = await readCappedUtf8(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
       if (body !== "too_large") {
@@ -1346,8 +1359,17 @@ export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
           }
         }
       }
+     } catch (err) {
+      // Keep any TaskRabbit candidates already collected; a Thumbtack
+      // transport failure only fails the query when neither source
+      // produced a response at all.
+      transportError = err instanceof Error ? err.message : "thumbtack_fetch_error";
+     }
     }
 
+    if (!responded && transportError) {
+      return { ok: false, provider: this.id, candidates: [], status: 0, errorReason: transportError };
+    }
     return { ok: true, provider: this.id, candidates, status: lastStatus };
   }
 }
