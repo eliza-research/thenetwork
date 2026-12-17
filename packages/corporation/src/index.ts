@@ -402,9 +402,12 @@ export class AutonomousCorporation {
     });
   }
 
-  private nextPersistId(prefix: string): string {
+  private nextPersistId(prefix: string, dayId: string): string {
     this.persistenceSeq += 1;
-    return `${prefix}_${this.persistenceSeq}`;
+    // The day scopes the id: the sequence restarts with each corporation, so a
+    // bare counter collides with restored rows and the append-only repository
+    // silently drops the new day's ledger entry.
+    return `${prefix}_${dayId}_${this.persistenceSeq}`;
   }
 
   verifyAllInvariants(): boolean {
@@ -971,7 +974,7 @@ export class AutonomousCorporation {
 
     if (meterRes.ok && totalRevenueCents > 0) {
       await this.repository.insertTreasuryLedger({
-        id: this.nextPersistId("led_rev"),
+        id: this.nextPersistId("led_rev", dayId),
         city: input.city,
         appId,
         entryType: "revenue",
@@ -991,7 +994,7 @@ export class AutonomousCorporation {
     }
     if (meterRes.ok && totalOperatingCostsCents + sponsorshipDirectCogsCents > 0) {
       await this.repository.insertTreasuryLedger({
-        id: this.nextPersistId("led_cost"),
+        id: this.nextPersistId("led_cost", dayId),
         city: input.city,
         appId,
         entryType: "cost_debit",
