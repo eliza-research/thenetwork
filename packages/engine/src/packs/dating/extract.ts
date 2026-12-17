@@ -488,6 +488,76 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+
+// "In their 30th year" states age 29 (the 30th year of life runs
+// from the 29th birthday to the 30th), and "in their third
+// decade" states the 20s (the third decade of life runs from
+// age 20 to 29). The reader has no life-ordinal frame, so both
+// phrases read as no age range, and beside a stated bound the
+// bound alone reads, admitting exactly the ages the phrase
+// rules out. A year or decade counted from something else
+// ("their 30th year of marriage", "their third decade of
+// teaching", "their 30th year at the company") is no age and
+// stays unread, as do self, named-third-party, future, waived,
+// negated, and excluded phrases.
+const LIFE_ORDINAL_ONES: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9,
+  tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15,
+  sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19,
+};
+const LIFE_ORDINAL_TENS: Record<string, number> = {
+  twentieth: 20, thirtieth: 30, fortieth: 40, fiftieth: 50, sixtieth: 60, seventieth: 70, eightieth: 80, ninetieth: 90,
+};
+const LIFE_ORDINAL_TEN_PREFIX: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+function lifeOrdinalNum(token: string): number | undefined {
+  const t = token.toLowerCase().replace(/\s+/g, "-");
+  const d = /^(\d{1,3})(?:st|nd|rd|th)$/.exec(t);
+  if (d) return Number(d[1]);
+  if (t === "hundredth") return 100;
+  if (LIFE_ORDINAL_TENS[t] !== undefined) return LIFE_ORDINAL_TENS[t];
+  if (LIFE_ORDINAL_ONES[t] !== undefined) return LIFE_ORDINAL_ONES[t];
+  const c = /^(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)$/.exec(t);
+  if (c) return LIFE_ORDINAL_TEN_PREFIX[c[1]!]! + LIFE_ORDINAL_ONES[c[2]!]!;
+  return undefined;
+}
+const LIFE_ORDINAL_TOKEN = "(?:\\d{1,3}(?:st|nd|rd|th)|hundredth|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth)";
+const LIFE_YEAR_RX = new RegExp(`\\b(?:their|her|his)\\s+(${LIFE_ORDINAL_TOKEN})\\s+year\\b|\\b(${LIFE_ORDINAL_TOKEN})\\s+year\\s+of\\s+(?:their|her|his)\\s+life\\b`);
+const LIFE_DECADE_RX = new RegExp(`\\b(?:their|her|his)\\s+(${LIFE_ORDINAL_TOKEN})\\s+decade\\b|\\b(${LIFE_ORDINAL_TOKEN})\\s+decade\\s+of\\s+(?:their|her|his)\\s+life\\b`);
+function lifeOrdinalExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  const seg = parts.pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*(?:in\s*)?$/.test(seg)) return true;
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*(?:is\s+|was\s+|'s\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*(?:is\s+|was\s+|'s\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\b(?:will|would|shall|'ll)\s+(?:be\s+|enter\s+|reach\s+|start\s+|begin\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\babout\s+to\s+(?:enter|reach|start|begin)\s*$/.test(seg)) return true;
+  if (/(?:\byet\s+to\b|\bhasn'?t\b|\bhaven'?t\b|\bhadn'?t\b|\bnot\s+yet\b)/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?(?:be\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)(?:in\s*)?$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -545,6 +615,48 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
     }
+    // Life-ordinal frames: "in their 30th year" is age 29 and
+    // "in their third decade" is the 20s; "early in their third
+    // decade" and "in the late part of their third decade" keep
+    // the decade part bounds. A year or decade counted from
+    // something else ("their 30th year of marriage", "their
+    // 30th year at the company") states no age and stays
+    // unread, as do self, named-third-party, future, waived,
+    // negated, and excluded phrases.
+    let lifeOrdinalRange = false;
+    for (const m of all(LIFE_YEAR_RX, s.text)) {
+      const n = lifeOrdinalNum(m[1] ?? m[2]!);
+      if (n === undefined || n < 19 || n > 100) continue;
+      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (negated(s.text, m.index, 4)) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (/^\s+of\s+(?!(?:their|her|his)\s+life\b|life\b)/.test(after)) continue;
+      if (/^\s+(?:at|with|for)\s+[a-z]/.test(after)) continue;
+      if (/^\s+in\s+a\s+row\b/.test(after)) continue;
+      if (lifeOrdinalExcluded(s.text, m.index)) continue;
+      if (range && range.start > s.start + m.index) continue;
+      range = cand([n - 1, n - 1] as [number, number], s, m, 0.85);
+      lifeOrdinalRange = true;
+    }
+    for (const m of all(LIFE_DECADE_RX, s.text)) {
+      const n = lifeOrdinalNum(m[1] ?? m[2]!);
+      if (n === undefined || n < 2 || n > 10) continue;
+      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (negated(s.text, m.index, 4)) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (/^\s+of\s+(?!(?:their|her|his)\s+life\b|life\b)/.test(after)) continue;
+      if (/^\s+(?:at|with|for)\s+[a-z]/.test(after)) continue;
+      if (/^\s+in\s+a\s+row\b/.test(after)) continue;
+      if (lifeOrdinalExcluded(s.text, m.index)) continue;
+      const before = s.text.slice(0, m.index);
+      const part = /\b(early|mid|late)\s+in\s*$/.exec(before)?.[1]
+        ?? /\bin\s+the\s+(early|mid|late)\s+(?:part\s+)?of\s*$/.exec(before)?.[1];
+      const b = decadeBounds(part, (n - 1) * 10);
+      if (b[1] < 18 || Math.max(18, b[0]) > b[1]) continue;
+      if (range && range.start > s.start + m.index) continue;
+      range = cand([Math.max(18, b[0]), b[1]] as [number, number], s, m, 0.85);
+      lifeOrdinalRange = true;
+    }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {
       const v = Number(m[1] ?? m[2]);
       if (v < 18 || v > 99) continue;
@@ -568,6 +680,13 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (lifeOrdinalRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A bound stated beside a life-ordinal range merges with
+      // it, keeping the stricter side ("under 40, in their 30th
+      // year" is [29,29] with the bound beside it, and "over
+      // 25, in their third decade" is [26,29], not [26,99]).
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      if (h >= l) range = { value: [l, h], start: range.start, end: range.end, conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
