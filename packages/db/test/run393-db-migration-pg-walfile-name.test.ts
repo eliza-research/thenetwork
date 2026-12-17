@@ -34,5 +34,14 @@ describe("db-migration-pg-walfile-name", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_walfile_name()'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_walfile_name'))", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_walfile_name()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_walfile_name\"()", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\+000070g_walfile_name\"()", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_walfile_name()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select ' || chr(112) || 'g_walfile_name()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_walfile_name()'; END $$", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_walfile_name()'; END $$", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_walf' || 'ile_name'); END $$", "0007_sample")).toThrow(/calls pg_walfile_name/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_walfile_name_extra\"()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from t where note = 'select pg_walfile_name()'", "0007_sample")).not.toThrow();
   });
 });
