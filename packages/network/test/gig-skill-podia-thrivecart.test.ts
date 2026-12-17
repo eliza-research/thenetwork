@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need podia courses or thrivecart checkouts")).toMatchObject({ category: "dev_design", skills: ["podia", "thrivecart"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need podia courses, and references are not required")).toMatchObject({ category: "dev_design", skills: ["podia"] });
-  expect(gig("podia courses are required, thrivecart checkouts are not")).toMatchObject({ category: "dev_design", skills: ["podia"] });
-  expect(gig("podia courses needed, thrivecart checkouts not")).toMatchObject({ category: "dev_design", skills: ["podia"] });
-  expect(gig("thrivecart checkouts are required, podia courses are not")).toMatchObject({ category: "dev_design", skills: ["thrivecart"] });
+  expect(gig("podia courses are required, thrivecart checkouts are not.")).toMatchObject({ category: "dev_design", skills: ["podia"] });
+  expect(gig("podia courses needed, thrivecart checkouts not.")).toMatchObject({ category: "dev_design", skills: ["podia"] });
+  expect(gig("thrivecart checkouts are required, podia courses are not.")).toMatchObject({ category: "dev_design", skills: ["thrivecart"] });
   expect(gig("need podia courses but python is not required")).toMatchObject({ category: "dev_design", skills: ["podia"] });
   expect(gig("need podia courses and thrivecart checkouts are really needed")).toMatchObject({ category: "dev_design", skills: ["podia", "thrivecart"] });
   expect(gig("not looking for podia").category).toBeUndefined();
@@ -244,4 +244,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want podia courses, " + filler).skills).toBeUndefined();
   expect(gig("podia courses are " + "really ".repeat(200) + "not needed").skills).toEqual(["podia"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need podia courses, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["podia"] });
+  expect(gig("need thrivecart checkouts, not required to be available on weekends")).toMatchObject({ category: "dev_design", skills: ["thrivecart"] });
+  expect(gig("need podia courses, not required to be in the office")).toMatchObject({ category: "dev_design", skills: ["podia"] });
+  expect(gig("podia courses, not required to be submitted").category).toBeUndefined();
+  expect(gig("podia courses, not required to be submitted").skills).toBeUndefined();
+  expect(gig("podia courses, not required to be approved").category).toBeUndefined();
+  expect(gig("podia courses, not required to be approved").skills).toBeUndefined();
+  expect(gig("need podia courses or thrivecart checkouts, both not required to be on call")).toMatchObject({ category: "dev_design", skills: ["podia", "thrivecart"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need podia courses, not in person")).toMatchObject({ category: "dev_design", skills: ["podia"] });
+  expect(gig("need thrivecart checkouts, not in brooklyn")).toMatchObject({ category: "dev_design", skills: ["thrivecart"] });
+  expect(gig("podia courses are not in demand").category).toBeUndefined();
+  expect(gig("podia courses are not in demand").skills).toBeUndefined();
+  expect(gig("thrivecart checkouts are not in demand").category).toBeUndefined();
+  expect(gig("thrivecart checkouts are not in demand").skills).toBeUndefined();
+  expect(gig("podia courses are required, thrivecart checkouts are not.")).toMatchObject({ category: "dev_design", skills: ["podia"] });
+  expect(gig("we don’t want podia courses").category).toBeUndefined();
+  expect(gig("we don’t want podia courses").skills).toBeUndefined();
+  expect(gig("we don’t want thrivecart checkouts").category).toBeUndefined();
+  expect(gig("we don’t want thrivecart checkouts").skills).toBeUndefined();
+  expect(gig("don’t want react or podia courses").category).toBe("dev_design");
+  expect(gig("don’t want react or podia courses").skills).toBeUndefined();
+  expect(gig("podia courses isn’t required").category).toBeUndefined();
+  expect(gig("podia courses isn’t required").skills).toBeUndefined();
+  expect(gig("thrivecart checkouts aren’t required").category).toBeUndefined();
+  expect(gig("thrivecart checkouts aren’t required").skills).toBeUndefined();
 });
