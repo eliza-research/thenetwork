@@ -8,5 +8,8 @@ describe("ui-checkbox-blank-aria-label", () => {
     expect(checkboxLabel("\u200B\u200C")).toBeUndefined();
     expect(checkboxLabel(" Accept ")).toBe("Accept");
     expect(checkboxLabel(undefined)).toBeUndefined();
+    expect(checkboxLabel("\u2060")).toBeUndefined();
+    expect(checkboxLabel("\u061c")).toBeUndefined();
+    expect(checkboxLabel("Accept\u200bterms")).toBe("Accept\u200bterms");
   });
 });
