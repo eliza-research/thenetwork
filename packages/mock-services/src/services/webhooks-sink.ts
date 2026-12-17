@@ -70,14 +70,19 @@ const SLACK_WEBHOOK_KEYS = new Set([
   "thread_ts",
 ]);
 
+/** Slack refuses a webhook payload with nothing to post: no text, blocks or attachments. */
+function hasSlackContent(obj: Record<string, unknown>): boolean {
+  return (typeof obj.text === "string" && obj.text.trim() !== "")
+    || (Array.isArray(obj.blocks) && obj.blocks.length > 0)
+    || (Array.isArray(obj.attachments) && obj.attachments.length > 0);
+}
+
 function isSlackPayload(parsed: unknown): boolean {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
   const obj = parsed as Record<string, unknown>;
   const keys = Object.keys(obj);
   if (keys.length === 0) return false;
-  const hasSlackContent =
-    typeof obj.text === "string" || Array.isArray(obj.blocks) || Array.isArray(obj.attachments);
-  if (!hasSlackContent) return false;
+  if (!hasSlackContent(obj)) return false;
   return keys.every((k) => SLACK_WEBHOOK_KEYS.has(k));
 }
 
@@ -122,7 +127,7 @@ export async function handleWebhooksSinkRequest(
     const raw = await req.text();
     const parsed = tryParseJson(raw);
     if (isSlackRoute) {
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !hasSlackContent(parsed as Record<string, unknown>)) {
         return {
           service: "webhooks_sink",
           response: new Response("invalid_payload", {
