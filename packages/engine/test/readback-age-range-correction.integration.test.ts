@@ -105,4 +105,11 @@ describe("dating onboarding pre-birthday approach age ranges", () => {
     expect(extractSlopProfile([base + "over 25, my brother is just short of 30" + tail]).ageRange?.value).toEqual([26, 99]);
     expect(extractSlopProfile([{ text: "short of a 30th birthday", asked: "distance" }]).ageRange?.value).toBeUndefined();
   });
+
+  it("lets a subject stated before a comma govern an approach phrase unless its own segment opens a wanted frame", () => {
+    expect(extractSlopProfile(["I'm 29, just short of 30, looking for men, within 10 miles, something casual."]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 29, looking for men just short of 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+    expect(extractSlopProfile(["I'm 29, counting down to 30, looking for men, within 10 miles, something casual."]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 29, looking for men counting down to 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+  });
 });
