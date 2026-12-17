@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("serpsonic audits are " + "really ".repeat(200) + "not needed").skills).toEqual(["serpsonic"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("serpsonic audits are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["serpsonic"] });
+  expect(gig("yoastseo audits are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["yoastseo"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("serpsonic audits are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["serpsonic"] });
+  expect(gig("need serpsonic audits and yoastseo audits, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["serpsonic", "yoastseo"] });
+  expect(gig("serpsonic audits are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["serpsonic"] });
+  expect(gig("serpsonic audits are just not needed").category).toBeUndefined();
+  expect(gig("serpsonic audits are just not needed").skills).toBeUndefined();
+  expect(gig("yoastseo audits are simply not needed").category).toBeUndefined();
+  expect(gig("yoastseo audits are simply not needed").skills).toBeUndefined();
+  expect(gig("serpsonic audits are quite simply not required").category).toBeUndefined();
+  expect(gig("serpsonic audits are quite simply not required").skills).toBeUndefined();
+  expect(gig("serpsonic audits have just been declined").category).toBeUndefined();
+  expect(gig("serpsonic audits have just been declined").skills).toBeUndefined();
+  expect(gig("yoastseo audits are not really needed").category).toBeUndefined();
+  expect(gig("yoastseo audits are not really needed").skills).toBeUndefined();
+  expect(gig("serpsonic audits are not at all needed").category).toBeUndefined();
+  expect(gig("serpsonic audits are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want serpsonic audits").category).toBeUndefined();
+  expect(gig("we do not really want serpsonic audits").skills).toBeUndefined();
+  expect(gig("serpsonic audits and yoastseo audits are just not required").category).toBeUndefined();
+  expect(gig("serpsonic audits and yoastseo audits are just not required").skills).toBeUndefined();
+  expect(gig("serpsonic audits are not currently required").category).toBeUndefined();
+  expect(gig("serpsonic audits are not currently required").skills).toBeUndefined();
+  expect(gig("need serpsonic audits, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["serpsonic"] });
+});
