@@ -398,3 +398,22 @@ test("contracted coordinated refusal, declined title and preference predicate (D
   expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience would be a bonus").skills).toEqual(["python"]);
   expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python").skills).toBeUndefined();
 });
+
+test("suffix-prefixed word does not backtrack to the bare brand; leading refusal carries across six joined items (Fritzyy)", () => {
+  expect(gig("need closecrm pipelinesx").skills).toBeUndefined();
+  expect(gig("need closecrm pipelinesx").category).toBeUndefined();
+  expect(gig("need teamgate pipelinesx").skills).toBeUndefined();
+  expect(gig("need closecrm pipelines")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
+  expect(gig("need closecrm today")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
+  expect(gig("don't want zoom or zoom or zoom or zoom or zoom or closecrm pipelines").skills).toBeUndefined();
+  expect(gig("need Close CRM pipelines")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
+  expect(gig("don't want Close CRM pipelines, need teamgate pipelines")).toMatchObject({ category: "dev_design", skills: ["teamgate"] });
+  expect(gig("Close CRM pipelines or teamgate pipelines won't be required").skills).toBeUndefined();
+  expect(gig("teamgate pipelines or Close CRM pipelines won't be required").skills).toBeUndefined();
+  expect(gig("don't want teamgate pipelines or Close CRM pipelines").skills).toBeUndefined();
+  // Category rationale: CRM tooling is dev_design like shopify
+  // (platform setup/integration/automation), consistent with the
+  // sibling CRM hints; there is no sales-ops category to route to.
+  expect(gig("need closecrm pipelines")).toMatchObject({ category: "dev_design", skills: ["closecrm"] });
+  expect(gig("need teamgate pipelines")).toMatchObject({ category: "dev_design", skills: ["teamgate"] });
+});
