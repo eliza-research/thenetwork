@@ -751,7 +751,10 @@ export interface MockSessionState {
   twilioVerify: TwilioVerifyState;
   emailDomains: Map<string, EmailDomainState>;
   emailMessages: Map<string, EmailMessageRecord>;
-  emailIdempotency: Map<string, { bodyHash: string; response: Record<string, unknown> }>;
+  emailIdempotency: Map<
+    string,
+    { bodyHash: string; response: Record<string, unknown>; inFlight?: boolean }
+  >;
   adCampaigns: Map<string, AdCampaignState>;
   adConversions: Array<Record<string, unknown>>;
   s3Buckets: Map<string, Map<string, S3StoredObject>>;
