@@ -11,8 +11,16 @@ export type EmptyStateProps = Omit<ComponentProps<"div">, "title"> & {
 };
 
 /** A node as shown: a blank string renders nothing, any other node passes through. */
+function isBlankEmptyStateNode(node: ReactNode): boolean {
+  if (typeof node === "string") return !node.trim();
+  if (Array.isArray(node)) return node.every((child: ReactNode) => isBlankEmptyStateNode(child));
+  if (typeof node === "object" && node !== null && "props" in node) return isBlankEmptyStateNode((node.props as { children?: ReactNode }).children);
+  return node === null || node === undefined || typeof node === "boolean";
+}
+
 export function shownEmptyStateNode(node: ReactNode): ReactNode {
-  return typeof node === "string" && !node.trim() ? null : node;
+  if (node === undefined) return undefined;
+  return isBlankEmptyStateNode(node) ? null : node;
 }
 
 /** Stands where a list or view has nothing to show yet. */

@@ -7,5 +7,9 @@ describe("ui-emptystate-blank-icon", () => {
     expect(shownEmptyStateNode("   ")).toBeNull();
     expect(shownEmptyStateNode(" * ")).toBe(" * ");
     expect(shownEmptyStateNode(undefined)).toBeUndefined();
+    expect(shownEmptyStateNode([" "])).toBeNull();
+    expect(shownEmptyStateNode({ props: {} } as never)).toBeNull();
+    expect(shownEmptyStateNode({ props: { children: " " } } as never)).toBeNull();
+    expect(shownEmptyStateNode({ props: { children: "*" } } as never)).toEqual({ props: { children: "*" } });
   });
 });
