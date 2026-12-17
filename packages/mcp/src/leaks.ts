@@ -22,7 +22,16 @@ export const INTERNAL_ID =
   /\b(?:mem|opp|act|rcp|grt|prp|dcr|vv|ma|rsvp|ep|plan|ntf|mcp|grant_cloud|grant|ntwa|ntwr|ntwc|ntws|ven|ext|mm|tkt|inb|pfr|pfc|tag|lst|iso|xrec|gig|ex|ph|pri|pof|pdr|pcn|prc|prv|mir|mit|sib|ban|hh)_[a-z0-9_-]+/i;
 
 /** An ISO timestamp in prose ("2026-10-08T19:30"): machine data, never model-visible text. */
-export const ISO_TIMESTAMP = /\b\d{4}-\d{2}-\d{2}t\d{2}:\d{2}|\b\d{4}\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])(?!\d|\.\d)/i;
+export const ISO_TIMESTAMP = /\b\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/i;
+
+function hasValidDotDate(text: string): boolean {
+  for (const m of text.matchAll(/\b(\d{4})\.(\d{2})\.(\d{2})(?!\d|\.\d)/g)) {
+    const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d) return true;
+  }
+  return false;
+}
 
 const SENSITIVE_PHRASE_VOCAB = [
   "eating disorder", "self harm", "trying to conceive", "in recovery", "laid off",
@@ -134,7 +143,7 @@ export function outputLeaks(text: string, o: OutputLeakOptions = {}): string[] {
 
   const variants = plainVariants(text);
   if (variants.some(t => INTERNAL_ID.test(t))) v.push("internal_id");
-  if (variants.some(t => ISO_TIMESTAMP.test(t))) v.push("iso_timestamp");
+  if (variants.some(t => ISO_TIMESTAMP.test(t) || hasValidDotDate(t))) v.push("iso_timestamp");
 
   if (promptInjection) {
     const injection = detectExternalPromptInjection(text);
