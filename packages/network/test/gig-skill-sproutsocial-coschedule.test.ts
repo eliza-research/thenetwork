@@ -387,3 +387,17 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("need sproutsocial posts, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["sproutsocial"] });
   expect(gig("need sproutsocial posts, coschedule not required")).toMatchObject({ category: "writing_ops", skills: ["sproutsocial"] });
 });
+
+test("spaced vendor spellings read like the concatenated brand", () => {
+  expect(gig("Sprout Social posts")).toMatchObject({ category: "writing_ops", skills: ["sproutsocial"] });
+  expect(gig("CoSchedule posts")).toMatchObject({ category: "writing_ops", skills: ["coschedule"] });
+  expect(gig("Sprout Social posts and CoSchedule posts")).toMatchObject({ category: "writing_ops", skills: ["sproutsocial", "coschedule"] });
+  expect(gig("need Sprout Social posts, CoSchedule not required")).toMatchObject({ category: "writing_ops", skills: ["sproutsocial"] });
+  expect(gig("Sprout Social posts not required").category).toBeUndefined();
+  expect(gig("Sprout Social posts not required").skills).toBeUndefined();
+  expect(gig("CoSchedule posts are not required").category).toBeUndefined();
+  expect(gig("Sprout Social posts and CoSchedule posts are not required").category).toBeUndefined();
+  expect(gig("Sprout Social posts and CoSchedule posts are not required").skills).toBeUndefined();
+  expect(gig("CoSchedule posts and Sprout Social posts are not a requirement").category).toBeUndefined();
+  expect(gig("we don't want Sprout Social posts").category).toBeUndefined();
+});
