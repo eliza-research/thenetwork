@@ -365,7 +365,9 @@ export async function handleStripeRequest(
   // ---- Customers ----
   if (subPath === "/customers") {
     if (req.method === "GET") {
-      return { service: "stripe", response: jsonResponse({ object: "list", data: [...st.customers.values()], has_more: false }, 200, headers), rateLimit: rateMeta };
+      const emailFilter = url.searchParams.get("email") ?? "";
+      const data = [...st.customers.values()].filter((c) => !emailFilter || c.email === emailFilter);
+      return { service: "stripe", response: jsonResponse({ object: "list", data, has_more: false }, 200, headers), rateLimit: rateMeta };
     }
     if (req.method === "POST") {
       const id = ctx.registry.nextId(ctx.state, "cus");
