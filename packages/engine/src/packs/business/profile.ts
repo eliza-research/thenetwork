@@ -140,9 +140,13 @@ function build(w: World): Cache {
         else if ((v = stripBusinessTag(t, "jobType")) !== undefined) { if (isJobType(v)) p.jobTypes.add(v); }
         else if ((v = stripBusinessTag(t, "timezone")) !== undefined) { if (v) p.timezones.add(v); }
         else if ((v = stripBusinessTag(t, "seniority")) !== undefined) {
-          p.seniority = Number(v);
-          p.seniorityFacetId = f.id;
-          p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
+          // Like skills below, a reviewed seniority (connected source / vouch) outranks a
+          // self-claim whatever order facet ids sort in; same-tier updates still win.
+          if (trustedSource(f) || p.seniorityReviewedIn === undefined) {
+            p.seniority = Number(v);
+            p.seniorityFacetId = f.id;
+            p.seniorityReviewedIn = trustedSource(f) ? f.id : undefined;
+          }
         }
         else if ((v = stripBusinessTag(t, "skill")) !== undefined) {
           const [skill, lvl] = v.split(":");
