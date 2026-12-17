@@ -378,9 +378,10 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
-  const datingGoal = typeof r.datingGoal === "string"
+  const datingGoalRaw = typeof r.datingGoal === "string"
     ? r.datingGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
     : r.datingGoal;
+  const datingGoal = datingGoalRaw === "settling" ? "long_term" : datingGoalRaw;
   if (datingGoal !== null && datingGoal !== undefined && (typeof datingGoal !== "string" || !DATING_GOALS.has(datingGoal))) {
     throw new Error("bad_dating_goal");
   }
