@@ -56,5 +56,9 @@ describe("db-migration-pg-stat-get-function-calls", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_stat_get_function_calls()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_function_calls/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_stat_get_function_calls()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_function_calls/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_stat_get_function'; q := q || '_calls()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_function_calls/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select reverse(')(sllac_noitcnuf_teg_tats_gp')", "0007_sample")).toThrow(/calls pg_stat_get_function_calls/);
+    expect(() => assertMigrationTextAllowed("select translate('pgXstat_get_function_calls()', 'X', '_')", "0007_sample")).toThrow(/calls pg_stat_get_function_calls/);
   });
 });
