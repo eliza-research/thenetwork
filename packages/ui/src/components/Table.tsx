@@ -38,8 +38,12 @@ export function TableRow({ className, ...props }: TableRowProps) {
 }
 
 /** The name of a column, or of a row with `scope="row"`. */
-export function TableHead({ scope = "col", className, ...props }: TableHeadProps) {
-  return <th scope={scope} className={cn("h-10 px-3 text-left align-middle font-medium text-muted-foreground", className)} {...props} />;
+export function tableHeadLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TableHead({ scope = "col", className, "aria-label": ariaLabel, ...props }: TableHeadProps) {
+  return <th scope={scope} aria-label={tableHeadLabelOf(ariaLabel)} className={cn("h-10 px-3 text-left align-middle font-medium text-muted-foreground", className)} {...props} />;
 }
 
 /** One value of a record. */
