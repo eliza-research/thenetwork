@@ -488,6 +488,18 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+
+// An upward bound on a number-and-decade range removes its ceiling:
+// "25 to 30s or more" and "late 20s to 35 & up" run to 99, keeping the
+// stated floor. Downward tails keep the stated ceiling and floor, so
+// they do not widen this form. Tails already read elsewhere ("30s+",
+// "30s and older", "30s onwards") are not repeated here.
+const NUM_DECADE_UP_TAIL = /^\s*(?:(?:and|or)\s+more|&\s*(?:up|older|over|above))\b/;
+function numDecadeUp(text: string, m: RegExpExecArray): boolean {
+  const end = m.index + m[0].length;
+  const up = NUM_DECADE_UP_TAIL.exec(text.slice(end));
+  return !!up && !RANGE_UNIT_AFTER.test(text.slice(end + up[0].length));
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -543,7 +555,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (negated(s.text, m.index, 2) || RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
-      range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
+      range = cand([Math.max(18, v[0]!), numDecadeUp(s.text, m) ? 99 : v[1]!] as [number, number], s, m, 0.85);
     }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {
       const v = Number(m[1] ?? m[2]);
