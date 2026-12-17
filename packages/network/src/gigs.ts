@@ -142,7 +142,10 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // on the role, not a skill refusal ("need a React developer, not
 // required to work weekends" keeps react), while "sudowrite ..., not
 // required," and the passive "sudowrite ..., not required to be submitted"
-// still refuse.
+// still refuse. A trailing "both not required" (or "both are not
+// required" / "both of them not required") after a compound subject
+// refuses both joined mentions, while "both not required to <action>"
+// and "both required" keep them.
 const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
 const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
@@ -159,7 +162,13 @@ const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!b
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
 const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|sudowrite|textcortex`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
-const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}))`;
+// A compound subject may also be refused by a trailing "both ..." form
+// ("need <skill> ... or <skill> ..., both not required", "both are not
+// required", "both of them not required" refuse both joined mentions),
+// while "both not required to <action>" stays a role condition like the
+// comma form above and "both required" keeps both mentions.
+const GIG_DECLINED_BOTH = String.raw`both(?:\s+(?:of\s+(?:them|these|those)|skills?|tools?|options?))?\s+`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?(?:\s+${GIG_DECLINED_PLURAL}|[\s,;]+${GIG_DECLINED_BOTH}(?:${GIG_DECLINED_PLURAL}|${GIG_DECLINED_NEG_COMMA})(?!\s+to\s+(?!be\b)[\w'])))|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_BOTH})?${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?(?:\s+${GIG_DECLINED_PLURAL}|[\s,;]+${GIG_DECLINED_BOTH}(?:${GIG_DECLINED_PLURAL}|${GIG_DECLINED_NEG_COMMA})(?!\s+to\s+(?!be\b)[\w']))|(?:${GIG_DECLINED_BOTH})?(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}))`;
 // A joined item in a leading declined list may be an unrecognized term
 // ("don't want zoom or ..."), not only a recognized skill; clause
 // connectors and want-verbs cannot start an item, so "don't want
