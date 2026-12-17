@@ -28,12 +28,20 @@ const reasons: Readonly<Record<BlockReason, string>> = {
  * The join step that tells a person why they cannot join, with a way back home.
  * @model spec/browserJoin.md
  */
+export function blockedMessageOf(message: string | undefined, fallback: string): string {
+  return message?.trim() || fallback;
+}
+
+export function blockedHrefOf(homeHref: string): string {
+  return homeHref.trim() || "/";
+}
+
 export function BlockedStep({ reason, messages, homeLabel, homeHref = "/", ...props }: BlockedStepProps) {
   return (
     <StepFrame title="We can't add you" {...props}>
-      <p className="text-foreground">{messages?.[reason] ?? reasons[reason]}</p>
+      <p className="text-foreground">{blockedMessageOf(messages?.[reason], reasons[reason])}</p>
       <p>
-        <Link href={homeHref}>{homeLabel}</Link>
+        <Link href={blockedHrefOf(homeHref)}>{homeLabel}</Link>
       </p>
     </StepFrame>
   );
