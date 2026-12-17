@@ -672,3 +672,73 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads shared interests as depth in every phrasing", () => {
+  const shared = [
+    "we have so much in common", "we have a lot in common",
+    "we have lots in common", "we have tons in common",
+    "we have plenty in common", "we have loads in common",
+    "she and I have so much in common", "he and I have a lot in common",
+    "we share so many interests", "we share the same interests",
+    "we share many interests", "we share interests",
+    "we have shared interests", "we have the same interests",
+    "we have similar interests", "we have common interests",
+    "we share common interests", "our interests are so similar",
+    "our interests overlap a lot", "our interests overlap so much",
+    "we share the same hobbies", "we have the same hobbies",
+    "we share hobbies", "we have shared hobbies",
+    "our hobbies are the same", "we share the same passions",
+    "we share many passions", "we have the same taste",
+    "we have similar taste", "we share the same taste in music",
+    "we share the same taste in books", "our taste in music is identical",
+    "our tastes are identical", "our tastes are so similar",
+    "we like the same things", "we love the same things",
+    "we enjoy the same things", "we are into the same things",
+    "we're into all the same things", "we are interested in the same things",
+    "she shares my interests", "she shares my taste in music",
+    "he shares my hobbies", "we have so much common ground",
+    "there is so much common ground between us", "we love the same books",
+    "we love the same music", "we love the same films",
+  ];
+  const unshared = [
+    "we have nothing in common", "we have almost nothing in common",
+    "we have very little in common", "we have hardly anything in common",
+    "we have little in common", "she and I have nothing in common",
+    "we share no interests", "we don't share any interests",
+    "we do not share any interests", "we have no shared interests",
+    "we have no interests in common", "we share no hobbies",
+    "we have completely different interests", "our interests are completely different",
+    "we have totally different tastes", "our tastes are completely different",
+    "we have opposite tastes", "we like completely different things",
+    "we enjoy completely different things", "we are into completely different things",
+    "we have nothing we both enjoy", "there is no common ground between us",
+    "we have no common ground", "she doesn't share my interests",
+    "he does not share my hobbies", "our hobbies are completely different",
+    "we never like the same things", "we don't like any of the same things",
+    "we share few interests", "we have very different interests",
+  ];
+  const noDepth = [
+    "we have a friend in common", "we have two friends in common",
+    "she has many interests", "she shares her interests online",
+    "I share my interests on my profile", "common interest rates rose",
+    "we have a common goal at work", "she and her sister have the same taste",
+    "they share the same hobbies", "we both like coffee",
+    "her taste in music is great", "my hobbies are reading and hiking",
+    "she loves the same restaurant as my brother", "there is common ground in the negotiations",
+    "we found common ground in the meeting", "our interests are listed on the form",
+    "she is interested in the same course as me", "nothing in common between the two films",
+    "the books have nothing in common", "her hobbies are completely different from her sister's",
+    "she has opposite tastes to her brother", "interest in the project is shared",
+    "we share an office", "we share a calendar",
+    "we are friends",
+  ];
+  for (const phrase of shared) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of unshared) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

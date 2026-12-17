@@ -101,13 +101,103 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Shared interests and common ground are the same depth statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// us having so much, a lot, lots, tons, plenty or loads in common,
+// her or him and me having so much or a lot in common, us sharing so
+// many, the same, many or common interests, sharing interests, having
+// shared, the same, similar or common interests, our interests being
+// so similar or overlapping a lot or so much, us sharing the same
+// hobbies, having the same or shared hobbies, sharing hobbies, our
+// hobbies being the same, us sharing the same or many passions,
+// having the same or similar taste, sharing the same taste in music
+// or books, our taste in music being identical, our tastes being
+// identical or so similar, us liking, loving or enjoying the same
+// things, being into the same or all the same things, being
+// interested in the same things, her sharing my interests or my taste
+// in music, him sharing my hobbies, us having so much common ground,
+// there being so much common ground between us, and us loving the
+// same books, music or films all read as well depth. Us having
+// nothing, almost nothing, very little, hardly anything or little in
+// common, her and me having nothing in common, us sharing no
+// interests or hobbies, not sharing any interests, having no shared
+// interests or no interests in common, having completely or very
+// different interests, our interests or hobbies being completely
+// different, us having totally different or opposite tastes, our
+// tastes being completely different, us liking, enjoying or being
+// into completely different things, having nothing we both enjoy,
+// there being no common ground between us, us having no common
+// ground, her not sharing my interests, him not sharing my hobbies,
+// us never liking the same things, not liking any of the same
+// things, and sharing few interests read as somewhat. Us having a
+// friend or two friends in common, her having many interests, her
+// sharing her interests online, me sharing my interests on a profile,
+// common interest rates rising, us having a common goal at work, her
+// and her sister having the same taste, them sharing the same
+// hobbies, us both liking coffee, her taste in music being great, my
+// hobbies being reading and hiking, her loving the same restaurant as
+// my brother, common ground in negotiations or found in a meeting,
+// our interests being listed on a form, her being interested in the
+// same course as me, two films or books having nothing in common, her
+// hobbies being completely different from her sister's, her having
+// opposite tastes to her brother, interest in a project being shared,
+// us sharing an office or a calendar, and plain "we are friends"
+// state no depth: the shared interests have to be ours.
+const sharedInterestsPhrase =
+  String.raw`we\s+have\s+(?:so\s+much|a\s+lot|lots|tons|plenty|loads)\s+in\s+common\b` +
+  String.raw`|(?:she|he)\s+and\s+i\s+have\s+(?:so\s+much|a\s+lot)\s+in\s+common\b` +
+  String.raw`|we\s+share\s+(?:so\s+many|the\s+same|many|common)\s+interests\b` +
+  String.raw`|we\s+share\s+interests\b` +
+  String.raw`|we\s+have\s+(?:shared|the\s+same|similar|common)\s+interests\b` +
+  String.raw`|our\s+interests\s+are\s+so\s+similar\b` +
+  String.raw`|our\s+interests\s+overlap\s+(?:a\s+lot|so\s+much)\b` +
+  String.raw`|we\s+share\s+the\s+same\s+hobbies\b` +
+  String.raw`|we\s+have\s+(?:the\s+same|shared)\s+hobbies\b` +
+  String.raw`|we\s+share\s+hobbies\b` +
+  String.raw`|our\s+hobbies\s+are\s+the\s+same\b` +
+  String.raw`|we\s+share\s+(?:the\s+same|many)\s+passions\b` +
+  String.raw`|we\s+have\s+(?:the\s+same|similar)\s+taste\b` +
+  String.raw`|we\s+share\s+the\s+same\s+taste\s+in\s+(?:music|books|films|food)\b` +
+  String.raw`|our\s+taste\s+in\s+music\s+is\s+identical\b` +
+  String.raw`|our\s+tastes\s+are\s+(?:identical|so\s+similar)\b` +
+  String.raw`|we\s+(?:like|love|enjoy)\s+the\s+same\s+things\b` +
+  String.raw`|we(?:['’]re|\s+are)\s+into\s+(?:all\s+)?the\s+same\s+things\b` +
+  String.raw`|we\s+are\s+interested\s+in\s+the\s+same\s+things\b` +
+  String.raw`|(?:she|he)\s+shares\s+my\s+(?:interests|hobbies)\b` +
+  String.raw`|(?:she|he)\s+shares\s+my\s+taste\s+in\s+music\b` +
+  String.raw`|we\s+have\s+so\s+much\s+common\s+ground\b` +
+  String.raw`|there\s+is\s+so\s+much\s+common\s+ground\s+between\s+us\b` +
+  String.raw`|we\s+love\s+the\s+same\s+(?:books|music|films)\b`;
+const sharedInterestsDepth = new RegExp(String.raw`\b(?:${sharedInterestsPhrase})`, "i");
+const negatedSharedInterestsPhrase =
+  String.raw`we\s+have\s+(?:almost\s+nothing|nothing|very\s+little|hardly\s+anything|little)\s+in\s+common\b` +
+  String.raw`|(?:she|he)\s+and\s+i\s+have\s+nothing\s+in\s+common\b` +
+  String.raw`|we\s+share\s+no\s+(?:interests|hobbies)\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+share\s+any\s+interests\b` +
+  String.raw`|we\s+have\s+no\s+(?:shared\s+interests|interests\s+in\s+common)\b` +
+  String.raw`|we\s+have\s+(?:completely|very)\s+different\s+interests\b` +
+  String.raw`|our\s+(?:interests|hobbies)\s+are\s+completely\s+different\b` +
+  String.raw`|we\s+have\s+(?:totally\s+different|opposite)\s+tastes\b` +
+  String.raw`|our\s+tastes\s+are\s+completely\s+different\b` +
+  String.raw`|we\s+(?:like|enjoy)\s+completely\s+different\s+things\b` +
+  String.raw`|we\s+are\s+into\s+completely\s+different\s+things\b` +
+  String.raw`|we\s+have\s+nothing\s+we\s+both\s+enjoy\b` +
+  String.raw`|there\s+is\s+no\s+common\s+ground\s+between\s+us\b` +
+  String.raw`|we\s+have\s+no\s+common\s+ground\b` +
+  String.raw`|(?:she|he)\s+(?:doesn['’]t|does\s+not)\s+share\s+my\s+(?:interests|hobbies)\b` +
+  String.raw`|we\s+never\s+like\s+the\s+same\s+things\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+like\s+any\s+of\s+the\s+same\s+things\b` +
+  String.raw`|we\s+share\s+few\s+interests\b`;
+const negatedSharedInterestsDepth = new RegExp(String.raw`\b(?:${negatedSharedInterestsPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedSharedInterestsDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [sharedInterestsDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
