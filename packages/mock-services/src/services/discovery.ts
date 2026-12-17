@@ -1663,9 +1663,15 @@ export async function handleDiscoveryRequest(
     const sortParam = (url.searchParams.get("sort") ?? "").trim().toLowerCase();
         const [sortField, sortDirection] = sortParam.split(":");
     const sorted = [...filtered].sort((a, b) => {
-      sortParam.startsWith("works_count")
-        ? b.works_count - a.works_count
-        : b.cited_by_count - a.cited_by_count,
+      if (!sortField) return b.cited_by_count - a.cited_by_count;
+          const delta =
+            sortField === "works_count"
+              ? a.works_count - b.works_count
+              : sortField === "display_name"
+                ? a.display_name.localeCompare(b.display_name)
+                : a.cited_by_count - b.cited_by_count;
+          return sortDirection === "desc" ? -delta : delta;
+        }
     );
     const results = sorted.slice(paging.offset, paging.offset + paging.limit).map((a) => a.record);
     return {
