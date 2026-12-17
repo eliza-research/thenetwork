@@ -23,5 +23,17 @@ describe("db-migration-pg-listening-channels", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_listening_channels()')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_listening_channels'); END $$", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %I()', 'pg_listening_channels'); END $$", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_listening_channels'); END $$", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_listening_channels()'; END $$", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_listening_channels\\x28\\x29'; END $$", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select pg_listening_channels()'); END $$", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("create function f() returns void as E'begin perform pg_listening_channels(); end' language plpgsql", "0007_sample")).toThrow(/calls pg_listening_channels/);
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select pg_listening_channels()$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($note$Example: pg_listening_channels()$note$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_listening_channels()'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_listening_channels'))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_listening_channels()'); END $$", "0007_sample")).not.toThrow();
   });
 });
