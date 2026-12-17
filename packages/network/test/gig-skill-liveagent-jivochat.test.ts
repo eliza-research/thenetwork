@@ -117,9 +117,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want design, need liveagent tickets or jivochat chats")).toMatchObject({ category: "writing_ops", skills: ["liveagent", "jivochat"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need liveagent tickets, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
-  expect(gig("liveagent tickets are required, jivochat chats are not")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
-  expect(gig("liveagent tickets needed, jivochat chats not")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
-  expect(gig("jivochat chats are required, liveagent tickets are not")).toMatchObject({ category: "writing_ops", skills: ["jivochat"] });
+  expect(gig("liveagent tickets are required, jivochat chats are not.")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
+  expect(gig("liveagent tickets needed, jivochat chats not.")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
+  expect(gig("jivochat chats are required, liveagent tickets are not.")).toMatchObject({ category: "writing_ops", skills: ["jivochat"] });
   expect(gig("need liveagent tickets but python is not required")).toMatchObject({ category: "dev_design", skills: ["liveagent"] });
   expect(gig("need liveagent tickets and jivochat chats are really needed")).toMatchObject({ category: "writing_ops", skills: ["liveagent", "jivochat"] });
   expect(gig("not looking for liveagent").category).toBeUndefined();
@@ -245,4 +245,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want liveagent tickets, " + filler).skills).toBeUndefined();
   expect(gig("liveagent tickets are " + "really ".repeat(200) + "not needed").skills).toEqual(["liveagent"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need liveagent tickets, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
+  expect(gig("need jivochat chats, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["jivochat"] });
+  expect(gig("need liveagent tickets, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
+  expect(gig("liveagent tickets, not required to be submitted").category).toBeUndefined();
+  expect(gig("liveagent tickets, not required to be submitted").skills).toBeUndefined();
+  expect(gig("liveagent tickets, not required to be approved").category).toBeUndefined();
+  expect(gig("liveagent tickets, not required to be approved").skills).toBeUndefined();
+  expect(gig("need liveagent tickets or jivochat chats, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["liveagent", "jivochat"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need liveagent tickets, not in person")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
+  expect(gig("need jivochat chats, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["jivochat"] });
+  expect(gig("liveagent tickets are not in demand").category).toBeUndefined();
+  expect(gig("liveagent tickets are not in demand").skills).toBeUndefined();
+  expect(gig("jivochat chats are not in demand").category).toBeUndefined();
+  expect(gig("jivochat chats are not in demand").skills).toBeUndefined();
+  expect(gig("liveagent tickets are required, jivochat chats are not.")).toMatchObject({ category: "writing_ops", skills: ["liveagent"] });
+  expect(gig("we don’t want liveagent tickets").category).toBeUndefined();
+  expect(gig("we don’t want liveagent tickets").skills).toBeUndefined();
+  expect(gig("we don’t want jivochat chats").category).toBeUndefined();
+  expect(gig("we don’t want jivochat chats").skills).toBeUndefined();
+  expect(gig("don’t want react or liveagent tickets").category).toBe("dev_design");
+  expect(gig("don’t want react or liveagent tickets").skills).toBeUndefined();
+  expect(gig("liveagent tickets isn’t required").category).toBeUndefined();
+  expect(gig("liveagent tickets isn’t required").skills).toBeUndefined();
+  expect(gig("jivochat chats aren’t required").category).toBeUndefined();
+  expect(gig("jivochat chats aren’t required").skills).toBeUndefined();
 });
