@@ -471,3 +471,30 @@ test("a long posting still reads the wanted skill through the shared guard (Frit
   expect(parsed).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(Date.now() - started).toBeLessThan(5000);
 });
+
+test("determiner no scopes over its coordinated subject; joined skill takes a bounded second qualifier before the shared plural refusal (DasRasyo #24695)", () => {
+  expect(gig("No hashtagify or meetedgar experience is required").category).toBeUndefined();
+  expect(gig("No hashtagify or meetedgar experience is required").skills).toBeUndefined();
+  expect(gig("No meetedgar or hashtagify experience is required").category).toBeUndefined();
+  expect(gig("No meetedgar or hashtagify experience is required").skills).toBeUndefined();
+  expect(gig("hashtagify campaigns and meetedgar campaigns management are not required").category).toBeUndefined();
+  expect(gig("hashtagify campaigns and meetedgar campaigns management are not required").skills).toBeUndefined();
+  expect(gig("meetedgar campaigns and hashtagify campaigns management are not required").category).toBeUndefined();
+  expect(gig("meetedgar campaigns and hashtagify campaigns management are not required").skills).toBeUndefined();
+  expect(gig("No react or python experience is required").category).toBe("dev_design");
+  expect(gig("No react or python experience is required").skills).toBeUndefined();
+  expect(gig("React campaigns and python campaign management are not required").category).toBe("dev_design");
+  expect(gig("React campaigns and python campaign management are not required").skills).toBeUndefined();
+  expect(gig("no need for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("no longer need figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No figma, react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't need Figma and React experience is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need hashtagify campaigns, and meetedgar campaigns management are not required")).toMatchObject({ category: "writing_ops", skills: ["hashtagify"] });
+  expect(gig("need React and references campaign management are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need hashtagify campaigns and meetedgar campaigns management are required")).toMatchObject({ category: "writing_ops", skills: ["hashtagify", "meetedgar"] });
+  expect(gig("No hashtagify or meetedgar is required").category).toBeUndefined();
+  expect(gig("No hashtagify or meetedgar is required").skills).toBeUndefined();
+  expect(gig("hashtagify campaigns and meetedgar campaigns management, both not required").category).toBeUndefined();
+  expect(gig("hashtagify campaigns and meetedgar campaigns management, both not required").skills).toBeUndefined();
+  expect(gig("need hashtagify campaigns and meetedgar who are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["hashtagify", "meetedgar"] });
+});
