@@ -61,9 +61,13 @@ export type RequestRowProps = Omit<ComponentProps<"tr">, "children"> & {
  * One member request in a `DataTable` with `requestColumns`.
  * @model spec/consoleWorkspace.md
  */
-export function RequestRow({ opened, member, label, detail, outcome, outcomeLabel, tries, age, ageTitle, open, ...props }: RequestRowProps) {
+export function requestRowLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function RequestRow({ opened, member, label, detail, outcome, outcomeLabel, tries, age, ageTitle, open, "aria-label": ariaLabel, ...props }: RequestRowProps) {
   return (
-    <TableRow {...props}>
+    <TableRow aria-label={requestRowLabelOf(ariaLabel)} {...props}>
       <DataCell muted>{opened}</DataCell>
       <DataCell>{member}</DataCell>
       <DataCell>
