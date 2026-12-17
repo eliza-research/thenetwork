@@ -105,6 +105,13 @@ const NUM_WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
 };
 const NUM_WORD_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)";
+// The spelled relative-age frame ("five years either way"), hoisted so
+// all() compiles it once through its GLOBAL_RX cache instead of
+// rebuilding it for every sentence. NUM_WORD_RX consumes a full
+// compound ("twenty-five", "twenty five") before the single-digit
+// alternatives can match its trailing word, so a compound bound reads
+// as the bound it states, never as its last word.
+const SPELLED_RELATIVE_RX = new RegExp(`(?<![a-z])(?:\\+\\/-|plus or minus|give or take|within)?\\s*(${NUM_WORD_RX}|one|two|three|four|five|six|seven|eight|nine)\\s*(?:years?|yrs?)\\s*(?:either way|older or younger|younger or older|of my age|up or down|\\+\\/-|of me|in either direction)`);
 const SPANISH_NUM_WORDS: Record<string, number> = {
   diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15,
   dieciseis: 16, "dieciséis": 16, diecisiete: 17, dieciocho: 18, diecinueve: 19,
@@ -574,7 +581,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     // either way" states the same bound around the sender's age as
     // "5 years either way", so it reads under the same frame (the
     // relative tail stays mandatory, so a time span never reads).
-    for (const m of all(new RegExp(`(?<![a-z])(?:\\+\\/-|plus or minus|give or take|within)?\\s*(${NUM_WORD_RX}|one|two|three|four|five|six|seven|eight|nine)\\s*(?:years?|yrs?)\\s*(?:either way|older or younger|younger or older|of my age|up or down|\\+\\/-|of me|in either direction)`), s.text)) { const v = wordNum(m[1]!); if (Number.isFinite(v) && v >= 1 && v <= 99) rel = cand(v, s, m, 0.8); }
+    for (const m of all(SPELLED_RELATIVE_RX, s.text)) { const v = wordNum(m[1]!); if (Number.isFinite(v) && v >= 1 && v <= 99) rel = cand(v, s, m, 0.8); }
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
     if (asked === "ageRange" && !range) {
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);

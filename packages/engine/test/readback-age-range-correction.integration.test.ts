@@ -62,6 +62,13 @@ describe("dating onboarding spelled relative ages", () => {
     expect(extractSlopProfile([base + "five years in either direction" + tail]).ageRange?.value).toEqual([25, 35]);
     expect(extractSlopProfile([base + "give or take five years either way" + tail]).ageRange?.value).toEqual([25, 35]);
     expect(extractSlopProfile([{ text: "five years either way", asked: "ageRange" }], p()).ageRange?.value).toEqual([25, 35]);
+    // A compound spelled bound reads as the bound it states: the
+    // trailing word alone would give [25, 35], the compound gives the
+    // +/-25 range clamped at the adult floor.
+    expect(extractSlopProfile([base + "twenty-five years either way" + tail]).ageRange?.value).toEqual([18, 55]);
+    expect(extractSlopProfile([base + "twenty five years either way" + tail]).ageRange?.value).toEqual([18, 55]);
+    expect(extractSlopProfile([base + "within twenty-five years of my age" + tail]).ageRange?.value).toEqual([18, 55]);
+    expect(extractSlopProfile([base + "fifteen years either way" + tail]).ageRange?.value).toEqual([18, 45]);
   });
 
   it("keeps digit relatives, time spans, one-sided phrases, and ageless answers unchanged", () => {
@@ -71,6 +78,7 @@ describe("dating onboarding spelled relative ages", () => {
     expect(extractSlopProfile(["I'll move within five years"]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "five years from now" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "five years older than me" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "twenty-five years older than me" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile(["five years either way"]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
     expect(extractSlopProfile([base + "25-35" + tail]).ageRange?.value).toEqual([25, 35]);
