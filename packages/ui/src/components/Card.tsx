@@ -5,8 +5,12 @@ export type CardProps = ComponentProps<"div">;
 export type CardTitleProps = ComponentProps<"h3">;
 
 /** A surface that groups what belongs to one thing. */
-export function Card({ className, ...props }: CardProps) {
-  return <div className={cn("flex flex-col gap-4 rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm", className)} {...props} />;
+export function cardLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Card({ className, "aria-label": ariaLabel, ...props }: CardProps) {
+  return <div aria-label={cardLabelOf(ariaLabel)} className={cn("flex flex-col gap-4 rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm", className)} {...props} />;
 }
 
 /** The name of what a `Card` holds. */
