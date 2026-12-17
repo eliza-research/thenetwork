@@ -75,7 +75,7 @@ export type ReviewPersonProps = Omit<ComponentProps<"div">, "children"> & {
 
 /** One participant on an open review card. */
 export function ReviewPerson({ name, place, flags = [], wants, told, className, ...props }: ReviewPersonProps) {
-  const shownFlags = [...new Map(flags.filter((flag) => flag.label.trim()).map((flag) => [flag.label, flag])).values()];
+  const shownFlags = [...new Map(flags.filter((flag) => flag.label.trim()).map((flag) => [flag.label.trim(), { ...flag, label: flag.label.trim() }])).values()];
   const shownWants = wants?.trim() ? wants.trim() : undefined;
   const shownTold = told?.trim() ? told.trim() : undefined;
   return (
