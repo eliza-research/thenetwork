@@ -56,5 +56,8 @@ describe("db-migration-pg-safe-snapshot-blocking-pids", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_safe_snapshot_blocking_pids()'; END $$", "0007_sample")).toThrow(/calls pg_safe_snapshot_blocking_pids/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_safe_snapshot_blocking_pids()'; END $$", "0007_sample")).toThrow(/calls pg_safe_snapshot_blocking_pids/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_safe_snapshot_blockin'; q := q || 'g_pids()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_safe_snapshot_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select reverse(')(sdip_gnikcolb_tohspans_efas_gp')", "0007_sample")).toThrow(/calls pg_safe_snapshot_blocking_pids/);
   });
 });
