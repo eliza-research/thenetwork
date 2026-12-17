@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("gingersoftware checks are " + "really ".repeat(200) + "not needed").skills).toEqual(["gingersoftware"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("gingersoftware checks are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["gingersoftware"] });
+  expect(gig("whitesmoke checks are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["whitesmoke"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("gingersoftware checks are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["gingersoftware"] });
+  expect(gig("need gingersoftware checks and whitesmoke checks, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["gingersoftware", "whitesmoke"] });
+  expect(gig("gingersoftware checks are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["gingersoftware"] });
+  expect(gig("gingersoftware checks are just not needed").category).toBeUndefined();
+  expect(gig("gingersoftware checks are just not needed").skills).toBeUndefined();
+  expect(gig("whitesmoke checks are simply not needed").category).toBeUndefined();
+  expect(gig("whitesmoke checks are simply not needed").skills).toBeUndefined();
+  expect(gig("gingersoftware checks are quite simply not required").category).toBeUndefined();
+  expect(gig("gingersoftware checks are quite simply not required").skills).toBeUndefined();
+  expect(gig("gingersoftware checks have just been declined").category).toBeUndefined();
+  expect(gig("gingersoftware checks have just been declined").skills).toBeUndefined();
+  expect(gig("whitesmoke checks are not really needed").category).toBeUndefined();
+  expect(gig("whitesmoke checks are not really needed").skills).toBeUndefined();
+  expect(gig("gingersoftware checks are not at all needed").category).toBeUndefined();
+  expect(gig("gingersoftware checks are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want gingersoftware checks").category).toBeUndefined();
+  expect(gig("we do not really want gingersoftware checks").skills).toBeUndefined();
+  expect(gig("gingersoftware checks and whitesmoke checks are just not required").category).toBeUndefined();
+  expect(gig("gingersoftware checks and whitesmoke checks are just not required").skills).toBeUndefined();
+  expect(gig("gingersoftware checks are not currently required").category).toBeUndefined();
+  expect(gig("gingersoftware checks are not currently required").skills).toBeUndefined();
+  expect(gig("need gingersoftware checks, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["gingersoftware"] });
+});
