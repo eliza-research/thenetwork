@@ -488,6 +488,67 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// A decade-position phrase ("closing out their 20s", "in the
+// final stretch of their 30s", "in the last year of their
+// 20s", "their 20s in the rearview mirror", "30 in the
+// rearview mirror") states no wanted bound when its segment
+// is self-referential ("i'm closing out my 20s"), names a
+// third party ("my brother is closing out his 20s"), is
+// future ("will be closing out their 20s"), waives the bound
+// ("nobody has to be closing out their 20s"), negates it
+// ("not closing out their 20s" keeps the bare decade reading
+// through its own check), or excludes the ages it names
+// ("don't want anyone closing out their 20s"); a stated bound
+// ending the segment ("under 40, closing out their 20s")
+// keeps the phrase, since the bound is the wanted side of
+// it. A subject stated before a comma still governs the
+// phrase ("i'm 29, closing out my 20s") unless the phrase's
+// own segment introduces a wanted frame ("i'm 29, looking
+// for men closing out their 20s") or a stated bound.
+function decadePositionExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  const seg = parts.pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  // A possessive subject names a specific third party whatever the
+  // noun ("my coworker is closing out her 20s"), so the subject
+  // itself excludes; a possessive inside a wanted description
+  // ("someone my age closing out their 20s") is no subject and
+  // keeps the phrase. Person nouns exclude anywhere in the
+  // segment and as bare subjects.
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
+const POSITION_ORDINAL_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|eighteenth|nineteenth)";
+const POSITION_ONES: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
+function positionOrdinalNum(w: string): number {
+  const [a, b] = w.split(/[- ]/);
+  if (b) return (NUM_WORDS[a!] ?? NaN) + (POSITION_ONES[b] ?? NaN);
+  return a === "eighteenth" ? 18 : a === "nineteenth" ? 19 : (NUM_WORDS[a!.replace(/ieth$/, "y")] ?? NaN);
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -511,6 +572,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let positionRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -522,6 +584,66 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+
+      // "Closing out their 20s", "winding down their 30s",
+      // "wrapping up their 20s", "finishing up their 30s",
+      // and "in the final stretch of their 20s" state the
+      // late part of the span; "in the last year of their
+      // 20s" states its last age and "in the first year of
+      // their 30s" its first; "in the early days of their
+      // 30s" states its early part; and a decade with a
+      // rearview tail ("their 20s in the rearview mirror",
+      // "their 20s behind them", "their 20s in the dust",
+      // "put their 20s behind them") states the ages above
+      // the span's last age, as does a winding-down tail
+      // ("their 20s are winding down") for the late part.
+      // The decade loops read the bare decade ([20,29] for
+      // every one of these) and drop the phrase, admitting
+      // exactly the ages the phrase rules out. A directly
+      // negated phrase ("not closing out their 20s") is no
+      // position and keeps the bare reading. Self,
+      // named-third-party, waived, negated, and excluded
+      // phrases stay unread, and unit or party tails stay
+      // unread.
+      const positionLastYear = /\b(?:in\s+the\s+)?(?:last|final)\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionFirstYear = positionLastYear ? undefined : /\b(?:in\s+the\s+)?first\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionEarlyDays = positionLastYear || positionFirstYear ? undefined : /\b(?:in\s+the\s+)?early\s+days\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionLate = positionLastYear || positionFirstYear || positionEarlyDays ? undefined : /\b(?:in\s+the\s+(?:final|home)\s+stretch\s+of\s+|closing\s+out\s+|winding\s+down\s+|wrapping\s+up\s+|finishing\s+up\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionPastTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/.exec(s.text.slice(m.index + m[0].length));
+      const positionLateTail = positionPastTail ? undefined : /^\s*(?:is|are)\s+(?:winding\s+down|closing\s+out|wrapping\s+up)\b/.exec(s.text.slice(m.index + m[0].length));
+      let positionSet = false;
+      if (positionLastYear || positionFirstYear || positionEarlyDays || positionLate || positionPastTail || positionLateTail) {
+        const at = (positionLastYear ?? positionFirstYear ?? positionEarlyDays ?? positionLate)?.index ?? m.index;
+        const tailLen = (positionPastTail ?? positionLateTail)?.[0].length ?? 0;
+        const after = s.text.slice(m.index + m[0].length + tailLen);
+        const positionNegated = /(?:not|never|n't)\s+$/.test(s.text.slice(0, at));
+        if (!positionNegated && !RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after) && !decadePositionExcluded(s.text, at)) {
+          const w = b[1] - a[0];
+          if (positionPastTail && b[1] + 1 <= 99) {
+            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionLastYear) {
+            range = { value: [Math.max(18, b[1]), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionFirstYear && a[0] >= 18) {
+            range = { value: [a[0], a[0]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionEarlyDays) {
+            range = { value: [Math.max(18, a[0]), a[0] + Math.ceil(w / 3)] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionLate || positionLateTail) {
+            range = { value: [Math.max(18, a[0] + Math.ceil((2 * w) / 3)), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          }
+        }
+        if (positionSet) { skipDecadeUntil = m.index + m[0].length; continue; }
+        if (!positionNegated) { skipDecadeUntil = m.index + m[0].length; continue; }
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +657,66 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+
+      // "Closing out their 20s", "winding down their 30s",
+      // "wrapping up their 20s", "finishing up their 30s",
+      // and "in the final stretch of their 20s" state the
+      // late part of the span; "in the last year of their
+      // 20s" states its last age and "in the first year of
+      // their 30s" its first; "in the early days of their
+      // 30s" states its early part; and a decade with a
+      // rearview tail ("their 20s in the rearview mirror",
+      // "their 20s behind them", "their 20s in the dust",
+      // "put their 20s behind them") states the ages above
+      // the span's last age, as does a winding-down tail
+      // ("their 20s are winding down") for the late part.
+      // The decade loops read the bare decade ([20,29] for
+      // every one of these) and drop the phrase, admitting
+      // exactly the ages the phrase rules out. A directly
+      // negated phrase ("not closing out their 20s") is no
+      // position and keeps the bare reading. Self,
+      // named-third-party, waived, negated, and excluded
+      // phrases stay unread, and unit or party tails stay
+      // unread.
+      const positionLastYear = /\b(?:in\s+the\s+)?(?:last|final)\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionFirstYear = positionLastYear ? undefined : /\b(?:in\s+the\s+)?first\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionEarlyDays = positionLastYear || positionFirstYear ? undefined : /\b(?:in\s+the\s+)?early\s+days\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionLate = positionLastYear || positionFirstYear || positionEarlyDays ? undefined : /\b(?:in\s+the\s+(?:final|home)\s+stretch\s+of\s+|closing\s+out\s+|winding\s+down\s+|wrapping\s+up\s+|finishing\s+up\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const positionPastTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/.exec(s.text.slice(m.index + m[0].length));
+      const positionLateTail = positionPastTail ? undefined : /^\s*(?:is|are)\s+(?:winding\s+down|closing\s+out|wrapping\s+up)\b/.exec(s.text.slice(m.index + m[0].length));
+      let positionSet = false;
+      if (positionLastYear || positionFirstYear || positionEarlyDays || positionLate || positionPastTail || positionLateTail) {
+        const at = (positionLastYear ?? positionFirstYear ?? positionEarlyDays ?? positionLate)?.index ?? m.index;
+        const tailLen = (positionPastTail ?? positionLateTail)?.[0].length ?? 0;
+        const after = s.text.slice(m.index + m[0].length + tailLen);
+        const positionNegated = /(?:not|never|n't)\s+$/.test(s.text.slice(0, at));
+        if (!positionNegated && !RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after) && !decadePositionExcluded(s.text, at)) {
+          const w = b[1] - a[0];
+          if (positionPastTail && b[1] + 1 <= 99) {
+            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionLastYear) {
+            range = { value: [Math.max(18, b[1]), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionFirstYear && a[0] >= 18) {
+            range = { value: [a[0], a[0]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionEarlyDays) {
+            range = { value: [Math.max(18, a[0]), a[0] + Math.ceil(w / 3)] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          } else if (positionLate || positionLateTail) {
+            range = { value: [Math.max(18, a[0] + Math.ceil((2 * w) / 3)), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
+            positionRange = true;
+            positionSet = true;
+          }
+        }
+        if (positionSet) continue;
+        if (!positionNegated) continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -562,12 +744,50 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // Rearview phrases the bound loops cannot hear: "30 in
+    // the rearview mirror", "30 behind them", "30 in the
+    // dust", "put 30 behind them", "left 30 in the dust",
+    // and "their 30th birthday in the rearview mirror" floor
+    // at the number, the birthday they name already passed.
+    // The stated floor otherwise reads as nothing and a
+    // paired bound widens past it ("under 50, 30 in the
+    // rearview mirror" reads [18,49]). Self phrases stay
+    // unread ("i'm 29, 30 in the rearview mirror" is no
+    // wanted bound), a named third party's age states no
+    // wanted bound ("my brother put 30 behind him"),
+    // excluded phrases ("don't want anyone with 30 in the
+    // rearview mirror") state no wanted bound and stay
+    // unread, and unit tails stay unread. The stricter
+    // bound wins against a stated bound, and the 18
+    // boundary reads nothing through the adult floor.
+    const positionTailBad = (m: RegExpExecArray): boolean => {
+      const after = s.text.slice(m.index + m[0].length);
+      return RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after) || (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) || /^\s*(?:party|celebration)\b/.test(after);
+    };
+    const positionLoSet = (m: RegExpExecArray, v: number): void => {
+      if (positionTailBad(m) || decadePositionExcluded(s.text, m.index)) return;
+      if (v > 18 && v <= 99 && (!lo || v > lo.v)) lo = { v, m };
+    };
+    for (const m of all(/\b(\d{2})\s+(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/, s.text)) positionLoSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s+(?:(?:is|are|was|were)\\s+)?(?:in\\s+the\\s+rear[\\s-]?view(?:\\s+mirror)?|behind\\s+(?:them|him|her)|in\\s+the\\s+dust)\\b`), s.text)) positionLoSet(m, wordNum(m[1]!));
+    for (const m of all(/\b(?:put|left)\s+(\d{2})\s+(?:behind\s+(?:them|him|her)|in\s+the\s+dust)\b/, s.text)) positionLoSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(?:put|left)\\s+(${NUM_WORD_RX})\\s+(?:behind\\s+(?:them|him|her)|in\\s+the\\s+dust)\\b`), s.text)) positionLoSet(m, wordNum(m[1]!));
+    for (const m of all(/\b(?:(?:their|his|her|a|the)\s+)?(\d{2})(?:st|nd|rd|th)\s+birthday\s+(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/, s.text)) positionLoSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(?:(?:their|his|her|a|the)\\s+)?(${POSITION_ORDINAL_RX})\\s+birthday\\s+(?:(?:is|are|was|were)\\s+)?(?:in\\s+the\\s+rear[\\s-]?view(?:\\s+mirror)?|behind\\s+(?:them|him|her)|in\\s+the\\s+dust)\\b`), s.text)) positionLoSet(m, positionOrdinalNum(m[1]!));
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (positionRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A bound stated beside a decade-position range merges
+      // with it, keeping the stricter side ("under 40,
+      // closing out their 20s" is [26,29] with the bound
+      // beside it, and "under 50, their 20s in the rearview
+      // mirror" is [30,49], not [30,99]).
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      if (h >= l) range = { value: [l, h], start: range.start, end: range.end, conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
