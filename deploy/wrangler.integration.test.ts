@@ -71,6 +71,11 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       expect(invoke(choice, ["dev", "--tunnel"]).exitCode).toBe(3);
       expect(invoke(choice, ["dev", "--tunnel=true"]).exitCode).toBe(3);
       expect(invoke(choice, ["dev", "--tunnel-name", "synthetic-tunnel", "--tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel-name", "synthetic-tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel-name=synthetic-tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnelName=synthetic-tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel-name=synthetic-tunnel", "--no-tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["pages", "dev", "--tunnel-name=synthetic-tunnel"]).exitCode).toBe(3);
       expect(invoke(choice, ["pages", "dev", "--tunnel"]).exitCode).toBe(3);
       expect(invoke(choice, ["dev", "--no-tunnel", "--tunnel"]).exitCode).toBe(3);
       expect(invoke(choice, ["dev", "--tunnel", "--no-tunnel"]).exitCode).toBe(0);

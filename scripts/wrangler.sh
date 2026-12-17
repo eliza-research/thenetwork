@@ -57,7 +57,7 @@ is_read_verb() { case "$1" in list|view|get|info|status) return 0 ;; *) return 1
 # switches; mode "value" reads them as taking the next word.
 decide() {
   local mode="$1"; shift
-  local words=() dry_run=0 remote=0 tunnel=0 help=0 skip_next=0 last="" a
+  local words=() dry_run=0 remote=0 tunnel=0 named_tunnel=0 help=0 skip_next=0 last="" a
   for a in "$@"; do
     if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
     if [ -n "$last" ] && { [ "$a" = true ] || [ "$a" = false ]; }; then
@@ -74,6 +74,10 @@ decide() {
       remote|r) case "$a" in *=false) remote=0 ;; *=*) remote=1 ;; *) remote=1; last=remote ;; esac; continue ;;
       noremote|nor) remote=0; continue ;;
       tunnel) case "$a" in *=false) tunnel=0 ;; *=*) tunnel=1 ;; *) tunnel=1; last=tunnel ;; esac; continue ;;
+      # --tunnel-name alone arms a named tunnel (Cloudflare documents `wrangler dev --tunnel-name=my-tunnel`
+      # without --tunnel; --tunnel only opens it automatically), so it is a tunnel however it is spelled
+      # and a later --no-tunnel does not disarm the name.
+      tunnelname) named_tunnel=1; case "$a" in *=*) ;; *) skip_next=1 ;; esac; continue ;;
       notunnel) tunnel=0; continue ;;
       help|h) case "$a" in --help|-h) help=1; last=help ;; --help=true|-h=true) help=1 ;; *) help=0 ;; esac; continue ;;
       nohelp|noh) help=0; continue ;;
@@ -91,14 +95,14 @@ decide() {
   case "$cmd" in
     "") ok=1 ;;  # bare flags such as --version or --help only print
     whoami|login|logout|tail|types|docs|help|version) ok=1 ;;
-    dev) [ "$remote" = 0 ] && [ "$tunnel" = 0 ] && ok=1 ;;
+    dev) [ "$remote" = 0 ] && [ "$tunnel" = 0 ] && [ "$named_tunnel" = 0 ] && ok=1 ;;
     deploy) [ "$dry_run" = 1 ] && ok=1 ;;
     versions|deployments|secret|queues|vectorize|hyperdrive|workflows|containers|pipelines|d1)
       if [ "$cmd" = versions ] && [ "$w1" = upload ] && [ "$dry_run" = 1 ]; then ok=1
       elif is_read_verb "$w1"; then ok=1; fi ;;
     kv|r2|pages)
       # "pages dev" serves a built dist locally (the advanced-mode _worker.js included): nothing is uploaded.
-      if [ "$cmd" = pages ] && [ "$w1" = dev ] && [ "$remote" = 0 ] && [ "$tunnel" = 0 ]; then ok=1; fi
+      if [ "$cmd" = pages ] && [ "$w1" = dev ] && [ "$remote" = 0 ] && [ "$tunnel" = 0 ] && [ "$named_tunnel" = 0 ]; then ok=1; fi
       case "$w1" in
         key|namespace|bucket|object|project|deployment) is_read_verb "$w2" && ok=1 ;;
         *) is_read_verb "$w1" && ok=1 ;;
