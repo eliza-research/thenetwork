@@ -29,6 +29,7 @@ const SENSITIVE_PHRASE_VOCAB = [
   "chronic illness", "sex work", "sex worker", "domestic violence", "sexual assault",
   "mental health", "hiv positive", "on probation", "on parole",
   "fertility treatment", "egg freezing", "fertility-treatment", "egg-freezing", "fertility_treatment", "egg_freezing",
+  "fertility treatments", "freezing eggs", "fertility-treatments", "freezing-eggs", "fertility_treatments", "freezing_eggs",
 ];
 
 const OWN_APP_URL_TOKEN =
