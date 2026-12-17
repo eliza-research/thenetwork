@@ -1,4 +1,4 @@
-import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
+import { createPngFixture, createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
 import { jsonResponse, md5Hex, numField, sha256Hex, stableJsonStringify, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
 import type { MockServiceName, RentAHumanBountyRecord } from "../state.ts";
@@ -28,7 +28,7 @@ const STUB_MP3_FRAME = (() => {
   return buf;
 })();
 
-function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
+function storeStubMedia(ctx: ServiceContext, key: string, bytes: Uint8Array, contentType: string): string {
   let bucket = ctx.state.s3Buckets.get("sim-media");
   if (!bucket) {
     bucket = new Map();
@@ -36,12 +36,23 @@ function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
   }
   bucket.set(key, {
     key,
-    body: new Uint8Array(STUB_MP4_BYTES),
-    etag: `"${md5Hex(STUB_MP4_BYTES)}"`,
-    contentType: "video/mp4",
+    body: new Uint8Array(bytes),
+    etag: `"${md5Hex(bytes)}"`,
+    contentType,
     lastModifiedIso: ctx.registry.clock.iso(),
   });
   return `${ctx.baseUrl}/s3/sim-media/${key}`;
+}
+
+function storeStubMediaMp4(ctx: ServiceContext, key: string): string {
+  return storeStubMedia(ctx, key, STUB_MP4_BYTES, "video/mp4");
+}
+
+let stubPngBytes: Uint8Array | null = null;
+
+function storeStubMediaPng(ctx: ServiceContext, key: string): string {
+  stubPngBytes ??= new Uint8Array(createPngFixture({ width: 16, height: 16, rgba: [24, 32, 48, 255] }));
+  return storeStubMedia(ctx, key, stubPngBytes, "image/png");
 }
 
 export async function handleWebhooksSinkRequest(
@@ -1196,13 +1207,28 @@ export async function handleOpsRequest(
   }
 
   if (
-    (path === "/ops/runway/v1/image_to_video" || path === "/ops/runway/v1/text_to_video") &&
+    (path === "/ops/runway/v1/image_to_video" ||
+      path === "/ops/runway/v1/text_to_video" ||
+      path === "/ops/runway/v1/text_to_image") &&
     req.method === "POST"
   ) {
     const id = ctx.registry.nextId(ctx.state, "rwy");
-    const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
+    const isImage = path === "/ops/runway/v1/text_to_image";
+    const outputCount = isImage ? Math.min(10, Math.max(1, Math.floor(numField(body, "outputCount", 1)) || 1)) : 1;
+    const output = isImage
+      ? Array.from({ length: outputCount }, (_, index) =>
+          storeStubMediaPng(ctx, outputCount === 1 ? `${id}.png` : `${id}-${index + 1}.png`),
+        )
+      : [storeStubMediaMp4(ctx, `${id}.mp4`)];
     const resp = { id, status: "PENDING" };
-    ctx.state.opsRecords.set(id, { id, provider: "runway", kind: "video", idempotencyKey, payload: { id, assetUrl, status: "SUCCEEDED" }, createdAtMs: nowMs });
+    ctx.state.opsRecords.set(id, {
+      id,
+      provider: "runway",
+      kind: isImage ? "image" : "video",
+      idempotencyKey,
+      payload: { id, assetUrl: output[0], output, status: "SUCCEEDED" },
+      createdAtMs: nowMs,
+    });
     saveIdem(resp);
     return { service: "runway", response: jsonResponse(resp, 200), responseSummary: { id } };
   }
@@ -1216,7 +1242,7 @@ export async function handleOpsRequest(
     }
     return {
       service: "runway",
-      response: jsonResponse({ id, status: "SUCCEEDED", output: [rec.payload.assetUrl] }, 200),
+      response: jsonResponse({ id, status: "SUCCEEDED", output: Array.isArray(rec.payload.output) ? rec.payload.output : [rec.payload.assetUrl] }, 200),
     };
   }
 
