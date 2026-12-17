@@ -77,7 +77,16 @@ export function clefFeatureRow(questions: Record<string, ClefQuestion>, answers:
 }
 
 export function clefFeatures(answers: Record<string, ClefAnswer>): { x: Record<string, number>; confidence: number } {
-  return clefFeatureRow(CLEF_QUESTIONS, answers, id => id.startsWith("rate."));
+  const row = clefFeatureRow(CLEF_QUESTIONS, answers, id => id.startsWith("rate."));
+  // The photo gates fail closed: clefFeatureRow defaults a missing noul answer to 0.5 (the neutral
+  // feature value the relay heads are fitted on), but 0.5 is exactly the shipped one_adult gate and
+  // the body_visible cut, so a response that never answered the gates would rate the photo anyway.
+  // An unanswered or non-finite gate is no evidence the photo shows one visible adult: read it as 0.
+  for (const id of Object.keys(CLEF_QUESTIONS)) {
+    const noul = answers[id]?.noul;
+    if (id.startsWith("gate.") && (typeof noul !== "number" || !Number.isFinite(noul))) row.x[id] = 0;
+  }
+  return row;
 }
 
 export function applyHead(w: ClefWeights, x: Record<string, number>): { face: number; body: number; overall: number } {
