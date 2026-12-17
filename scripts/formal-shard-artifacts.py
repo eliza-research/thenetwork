@@ -36,7 +36,12 @@ def stage(destination, before, shard_index=2, shard_count=2):
     raw.mkdir(parents=True)
     actions = {}
     for file in sorted(CACHE.iterdir()):
-        if ACTION.fullmatch(file.name) and file.name not in baseline:
+        # The cache directory is restored from actions/cache, so an entry
+        # named like a receipt can be a link or a directory rather than a
+        # receipt. The workflow baseline (find -type f) never lists such an
+        # entry, so it reaches here unbaselined: skip it instead of letting
+        # info() abort the stage and lose every valid receipt with it.
+        if ACTION.fullmatch(file.name) and file.name not in baseline and not file.is_symlink() and file.is_file():
             actions[file.name] = info(file)
             shutil.copyfile(file, raw / file.name)
     if (not actions and before is None) or any(meta["bytes"] <= 0 for meta in actions.values()):
