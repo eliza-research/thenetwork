@@ -10,7 +10,7 @@ const STOP = new Set(("a an the and or of to in on for with at by from is are wa
 const NEGATION_CUES = new Set([
   "no", "not", "never", "non", "none", "neither", "nor", "without", "against", "anti",
   "hate", "hates", "hated", "hating", "dislike", "dislikes", "disliked",
-  "avoid", "avoids", "avoiding", "detest", "detests", "allergic",
+  "avoid", "avoids", "avoiding", "detest", "detests", "allergic", "ostracize", "ostracizes", "ostracized", "ostracizing",
   "dont", "doesnt", "didnt", "wont", "wouldnt", "cant", "cannot", "isnt", "arent", "wasnt", "werent",
   "don't", "doesn't", "didn't", "won't", "wouldn't", "can't", "isn't", "aren't", "wasn't", "weren't",
 ]);
