@@ -179,7 +179,7 @@ export function buildHnAlgoliaSearchPayload(
       const filteredStories = stories.filter((s) =>
         qTokens.every((tok) => s.storyTitle.toLowerCase().includes(tok)),
       );
-      if (filteredStories.length > 0) stories = filteredStories;
+      stories = filteredStories;
     }
     stories.sort((a, b) => (isByDate ? b.createdAtMs - a.createdAtMs : b.points - a.points));
     const total = stories.length;
@@ -247,7 +247,7 @@ export function buildHnAlgoliaSearchPayload(
     const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
     return tokens.some((t) => hay.includes(t));
   });
-  const chosenPool = matched.length > 0 ? matched : pool;
+  const chosenPool = matched;
   chosenPool.sort((a, b) => (isByDate ? b.createdAtMs - a.createdAtMs : b.points - a.points));
   const total = chosenPool.length;
   const chosen = chosenPool.slice(page * hitsPerPage, (page + 1) * hitsPerPage);
