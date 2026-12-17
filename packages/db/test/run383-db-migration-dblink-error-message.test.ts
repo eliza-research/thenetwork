@@ -26,5 +26,14 @@ describe("db-migration-dblink-error-message", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select dblink_error_message(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'dblink_error_message'); END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select dblink_error_message(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select dblink_error_message(''x'')'); END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select dblink_', 'error_message(''x'')'); END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT DBLINK_ERROR_MESSAGE(''x'')'); END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(100::int) || 'blink_error_message(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99+1) || 'blink_error_message(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0064blink_error_message\"('x')", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select dblink_%s(''x'')', 'error_message'); END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'dblink_error_message'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls dblink_error_message/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('dblink_error_message', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
