@@ -6,7 +6,7 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("krisp recordings and fireflies transcripts read as gig skills like videography", () => {
   expect(gig("krisp")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
   expect(gig("krisp recordings")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
-  expect(gig("fireflies")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("fireflies").skills).toBeUndefined();
   expect(gig("krisp recordings and fireflies transcripts")).toMatchObject({ category: "audio_video", skills: ["krisp", "fireflies"] });
   expect(gig("need krisp recordings but python is not required")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
   expect(gig("need krisp recordings, python not required")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need krisp recordings or fireflies transcripts")).toMatchObject({ category: "audio_video", skills: ["krisp", "fireflies"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need krisp recordings, and references are not required")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
-  expect(gig("krisp recordings are required, fireflies transcripts are not")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
-  expect(gig("krisp recordings needed, fireflies transcripts not")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
-  expect(gig("fireflies transcripts are required, krisp recordings are not")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("krisp recordings are required, fireflies transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
+  expect(gig("krisp recordings needed, fireflies transcripts not.")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
+  expect(gig("fireflies transcripts are required, krisp recordings are not.")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
   expect(gig("need krisp recordings but python is not required")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
   expect(gig("need krisp recordings and fireflies transcripts are really needed")).toMatchObject({ category: "audio_video", skills: ["krisp", "fireflies"] });
   expect(gig("not looking for krisp").category).toBeUndefined();
@@ -244,4 +244,48 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want krisp recordings, " + filler).skills).toBeUndefined();
   expect(gig("krisp recordings are " + "really ".repeat(200) + "not needed").skills).toEqual(["krisp"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need krisp recordings, not required to be on call")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
+  expect(gig("need fireflies transcripts, not required to be available on weekends")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("need krisp recordings, not required to be in the office")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
+  expect(gig("krisp recordings, not required to be submitted").category).toBeUndefined();
+  expect(gig("krisp recordings, not required to be submitted").skills).toBeUndefined();
+  expect(gig("krisp recordings, not required to be approved").category).toBeUndefined();
+  expect(gig("krisp recordings, not required to be approved").skills).toBeUndefined();
+  expect(gig("need krisp recordings or fireflies transcripts, both not required to be on call")).toMatchObject({ category: "audio_video", skills: ["krisp", "fireflies"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need krisp recordings, not in person")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
+  expect(gig("need fireflies transcripts, not in brooklyn")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("krisp recordings are not in demand").category).toBeUndefined();
+  expect(gig("krisp recordings are not in demand").skills).toBeUndefined();
+  expect(gig("fireflies transcripts are not in demand").category).toBeUndefined();
+  expect(gig("fireflies transcripts are not in demand").skills).toBeUndefined();
+  expect(gig("krisp recordings are required, fireflies transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["krisp"] });
+  expect(gig("we don’t want krisp recordings").category).toBeUndefined();
+  expect(gig("we don’t want krisp recordings").skills).toBeUndefined();
+  expect(gig("we don’t want fireflies transcripts").category).toBeUndefined();
+  expect(gig("we don’t want fireflies transcripts").skills).toBeUndefined();
+  expect(gig("don’t want react or krisp recordings").category).toBe("dev_design");
+  expect(gig("don’t want react or krisp recordings").skills).toBeUndefined();
+  expect(gig("krisp recordings isn’t required").category).toBeUndefined();
+  expect(gig("krisp recordings isn’t required").skills).toBeUndefined();
+  expect(gig("fireflies transcripts aren’t required").category).toBeUndefined();
+  expect(gig("fireflies transcripts aren’t required").skills).toBeUndefined();
+});
+
+test("bare fireflies is the common noun, the brand reading requires a transcript/meeting/notes object", () => {
+  expect(gig("photograph fireflies at dusk").category).toBeUndefined();
+  expect(gig("photograph fireflies at dusk").skills).toBeUndefined();
+  expect(gig("photography session with fireflies at dusk")).toMatchObject({ category: "photography", skills: ["photography"] });
+  expect(gig("fireflies at dusk").category).toBeUndefined();
+  expect(gig("fireflies at dusk").skills).toBeUndefined();
+  expect(gig("fireflies").category).toBeUndefined();
+  expect(gig("fireflies").skills).toBeUndefined();
+  expect(gig("fireflies transcripts")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("fireflies meetings")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("fireflies notes")).toMatchObject({ category: "audio_video", skills: ["fireflies"] });
+  expect(gig("need krisp recordings and fireflies transcripts")).toMatchObject({ category: "audio_video", skills: ["krisp", "fireflies"] });
 });
