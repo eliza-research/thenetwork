@@ -123,12 +123,163 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
+function stripSqlCommentsAndStrings(text: string): string {
+  let out = "";
+  let i = 0;
+  let formatArgsSeen = 0;
+  const inlineFormatArg = (body: string): boolean => {
+    const at = out.toLowerCase().lastIndexOf("format(");
+    if (at === -1 || !/,\s*[eE]?$/.test(out)) return false;
+    if (!/(?:(?<![A-Za-z0-9_])execute\s*\(?\s*|:=\s*|(?:^|;|\bbegin\b)\s*[A-Za-z_][A-Za-z0-9_$]*\s*=\s*)$/i.test(out.slice(0, at))) return false;
+    const rest = out.slice(at);
+    if (!/%(?:\d+\$)?[sIL]/.test(rest)) return false;
+    formatArgsSeen++;
+    let match: RegExpExecArray | null = null;
+    const positional = /%(\d+)\$([sIL])/g;
+    let candidate: RegExpExecArray | null;
+    while ((candidate = positional.exec(rest)) !== null) {
+      if (Number(candidate[1]) === formatArgsSeen) { match = candidate; break; }
+    }
+    if (!match) match = /%(?!\d+\$)([sIL])/.exec(rest);
+    if (!match) return false;
+    const kind = match[2] ?? match[1];
+    const value = kind === "L" ? "''" : stripSqlCommentsAndStrings(body);
+    out = out.slice(0, at) + rest.slice(0, match.index) + value + rest.slice(match.index + match[0].length) + " ";
+    return true;
+  };
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "--") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += " ";
+      continue;
+    }
+    if (two === "/*") {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text.slice(i, i + 2) === "/*") { depth++; i += 2; }
+        else if (text.slice(i, i + 2) === "*/") { depth--; i += 2; }
+        else i++;
+      }
+      out += " ";
+      continue;
+    }
+    const dollar = /^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/.exec(text.slice(i));
+    if (dollar) {
+      const start = i + dollar[0].length;
+      const end = text.indexOf(dollar[0], start);
+      const body = end === -1 ? text.slice(start) : text.slice(start, end);
+      i = end === -1 ? text.length : end + dollar[0].length;
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:""|[^"])+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s*\(\s*)?(?:\s*format\s*\(\s*)?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out) || /:=\s*$/.test(out) || /(?:^|;|\bbegin\b)\s*[A-Za-z_][A-Za-z0-9_$]*\s*=\s*$/i.test(out) || /\bdeclare\b[^;]*\bdefault\s*$/i.test(out);
+      const joined = /\|\|\s*$/.test(out);
+      if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
+      if (/format\s*\(\s*$/i.test(out)) formatArgsSeen = 0;
+      if (!executable && inlineFormatArg(body)) continue;
+      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      continue;
+    }
+    if (text[i] === '"') {
+      i++;
+      let ident = "";
+      while (i < text.length) {
+        if (text[i] === '"') {
+          if (text[i + 1] === '"') { ident += '"'; i += 2; continue; }
+          i++;
+          break;
+        }
+        ident += text[i];
+        i++;
+      }
+      if (/(?<![A-Za-z0-9_])[uU]&$/.test(out)) {
+        out = out.slice(0, -2);
+        ident = ident.replace(/\\\+([0-9A-Fa-f]{6})|\\([0-9A-Fa-f]{4})|\\\\/g, (_match, six: string | undefined, four: string | undefined) => six || four ? String.fromCodePoint(parseInt(six ?? four!, 16)) : "\\");
+      }
+      out += ident;
+      continue;
+    }
+    if (text[i] === "'") {
+      const escaped = /[eE]/.test(text[i - 1] ?? "") && !/[A-Za-z0-9_]/.test(text[i - 2] ?? "");
+      i++;
+      let body = "";
+      while (i < text.length) {
+        if (escaped && text[i] === "\\") {
+          const rest = text.slice(i + 1);
+          const hex = /^x([0-9A-Fa-f]{1,2})/.exec(rest);
+          const unicode = /^u([0-9A-Fa-f]{4})/.exec(rest) ?? /^U([0-9A-Fa-f]{8})/.exec(rest);
+          const octal = /^([0-7]{1,3})/.exec(rest);
+          if (hex) { body += String.fromCodePoint(parseInt(hex[1], 16)); i += 1 + hex[0].length; }
+          else if (unicode) { body += String.fromCodePoint(Math.min(parseInt(unicode[1], 16), 0x10ffff)); i += 1 + unicode[0].length; }
+          else if (octal) { body += String.fromCodePoint(parseInt(octal[1], 8)); i += 1 + octal[0].length; }
+          else { body += text[i + 1] ?? ""; i += 2; }
+          continue;
+        }
+        if (text[i] === "'") {
+          if (text[i + 1] === "'") { body += "'"; i += 2; continue; }
+          i++;
+          break;
+        }
+        body += text[i];
+        i++;
+      }
+      let chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*([0-9]+(?:\s*[+-]\s*[0-9]+)*|0[xX][0-9A-Fa-f]+)\s*\))/i.exec(text.slice(i));
+      while (chain) {
+        body += chain[1] !== undefined ? chain[1].replace(/''/g, "'") : String.fromCodePoint(evalChrExpr(chain[2]));
+        i += chain[0].length;
+        chain = /^\s*\|\|\s*(?:[eE]?'((?:''|[^'])*)'|chr\s*\(\s*([0-9]+(?:\s*[+-]\s*[0-9]+)*|0[xX][0-9A-Fa-f]+)\s*\))/i.exec(text.slice(i));
+      }
+      if (/(?<![A-Za-z0-9_])[uU]&$/.test(out)) {
+        out = out.slice(0, -2);
+        body = body.replace(/\\\+([0-9A-Fa-f]{6})|\\([0-9A-Fa-f]{4})|\\\\/g, (_match, six: string | undefined, four: string | undefined) => six || four ? String.fromCodePoint(parseInt(six ?? four!, 16)) : "\\");
+      }
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s*\(\s*)?(?:\s*format\s*\(\s*)?|as)\s*[eE]?$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*[eE]?$/i.test(out) || /:=\s*[eE]?$/.test(out) || /(?:^|;|\bbegin\b)\s*[A-Za-z_][A-Za-z0-9_$]*\s*=\s*[eE]?$/i.test(out) || /\bdeclare\b[^;]*\bdefault\s*[eE]?$/i.test(out) || /(?:^|;|\bbegin\b)[^;]*:=[^;]*\|\|\s*[eE]?$/i.test(out);
+      const joined = /\|\|\s*[eE]?$/.test(out);
+      if (executable && joined) out = out.replace(/\s*\|\|\s*[eE]?$/, "");
+      if (/format\s*\(\s*[eE]?$/i.test(out)) formatArgsSeen = 0;
+      if (!executable && inlineFormatArg(body)) continue;
+      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      continue;
+    }
+    out += text[i];
+    i++;
+  }
+  return out;
+}
+
+function evalChrExpr(expr: string): number {
+  return expr.split(/(?=[+-])/).reduce((sum, term) => {
+    const trimmed = term.trim();
+    const sign = trimmed.startsWith("-") ? -1 : 1;
+    const digits = trimmed.replace(/^[+-]\s*/, "");
+    return sum + sign * (/^0[xX]/.test(digits) ? parseInt(digits, 16) : Number(digits));
+  }, 0);
+}
+
+function decodeChrCalls(segment: string): string {
+  return segment
+    .replace(/\bchr\s*\(\s*([0-9]+(?:\s*[+-]\s*[0-9]+)*|0[xX][0-9A-Fa-f]+)\s*\)/gi, (_match, expr: string) => { const code = evalChrExpr(expr); return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " "; })
+    .replace(/\|\|/g, "");
+}
+
+const DENIED_MIGRATION_FUNCTIONS = ["pg_stat_get_tuples_deleted"];
+
+export function assertMigrationTextAllowed(text: string, id: string): void {
+  const stripped = stripSqlCommentsAndStrings(text);
+  const decoded = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment));
+  const collapsed = stripped.replace(/(?:\bexecute\b|:=)[^;]*/gi, segment => decodeChrCalls(segment)).replace(/\s+/g, "\u0001");
+  for (const denied of DENIED_MIGRATION_FUNCTIONS) {
+    const spaced = denied.split("").join("\\u0001?");
+    if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decoded) || new RegExp(`(?<![A-Za-z0-9_])${spaced}\\u0001*\\(`, "i").test(collapsed)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
+  }
+}
+
 export interface MigrateResult { applied: string[]; skipped: string[] }
 
 /** Apply every pending migration in order, in one transaction under an advisory lock. */
 export async function migrate(url: string, opts: { reset?: boolean; lockTimeout?: string; log?: (s: string) => void } = {}): Promise<MigrateResult> {
   const list = migrations();
   const texts = await Promise.all(list.map(m => fileAt(m.file).text()));
+  for (let i = 0; i < list.length; i++) assertMigrationTextAllowed(texts[i], list[i].id);
   const sql = new SQL({ url, max: 1 });
   const out: MigrateResult = { applied: [], skipped: [] };
   try {
