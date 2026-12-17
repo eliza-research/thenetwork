@@ -280,7 +280,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("binom workflows " + filler + "not required").skills).toEqual(["binom"]);
   expect(gig("we don't want binom workflows, " + filler).skills).toBeUndefined();
-  expect(gig("binom workflows are " + "really ".repeat(200) + "not needed").skills).toEqual(["binom"]);
+  gig("binom workflows are " + "really ".repeat(200) + "not needed");
+  expect(gig("binom workflows are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -496,4 +497,32 @@ test("determiner no scopes over its coordinated subject; joined skill takes a bo
   expect(gig("binom workflows and adsbridge workflows management, both not required").category).toBeUndefined();
   expect(gig("binom workflows and adsbridge workflows management, both not required").skills).toBeUndefined();
   expect(gig("need binom workflows and adsbridge who are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["binom", "adsbridge"] });
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither binom nor adsbridge experience is required").category).toBeUndefined();
+  expect(gig("Neither binom nor adsbridge experience is required").skills).toBeUndefined();
+  expect(gig("Neither adsbridge nor binom experience is required").category).toBeUndefined();
+  expect(gig("Neither adsbridge nor binom experience is required").skills).toBeUndefined();
+  expect(gig("Neither binom nor adsbridge is required").category).toBeUndefined();
+  expect(gig("Neither binom nor adsbridge is required").skills).toBeUndefined();
+  expect(gig("Neither adsbridge nor binom is required").category).toBeUndefined();
+  expect(gig("Neither adsbridge nor binom is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither binom workflows nor adsbridge workflows are required").category).toBeUndefined();
+  expect(gig("Neither binom workflows nor adsbridge workflows are required").skills).toBeUndefined();
+  expect(gig("need binom workflows, neither adsbridge nor copywriter experience is required")).toMatchObject({ category: "dev_design", skills: ["binom"] });
+  expect(gig("Neither binom nor adsbridge experience is a plus").category).toBeUndefined();
+  expect(gig("Neither binom nor adsbridge experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No binom nor adsbridge experience is required").category).toBeUndefined();
+  expect(gig("No binom nor adsbridge experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not binom and adsbridge is required").category).toBeUndefined();
+  expect(gig("not binom and adsbridge is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("binom workflows nor adsbridge workflows are not required").category).toBeUndefined();
+  expect(gig("binom workflows nor adsbridge workflows are not required").skills).toBeUndefined();
 });
