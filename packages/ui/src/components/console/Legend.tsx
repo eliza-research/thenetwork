@@ -58,9 +58,13 @@ export type LegendItemProps = Omit<ComponentProps<"label">, "children"> & {
 };
 
 /** One layer of a `Legend`: a check box, its swatch, its name and its count. */
-export function LegendItem({ label, checked, onCheckedChange, tone, dashedLine = false, count, className, ...props }: LegendItemProps) {
+export function legendItemLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function LegendItem({ label, checked, onCheckedChange, tone, dashedLine = false, count, className, "aria-label": ariaLabel, ...props }: LegendItemProps) {
   return (
-    <label className={cn("flex items-center gap-2", className)} {...props}>
+    <label aria-label={legendItemLabelOf(ariaLabel)} className={cn("flex items-center gap-2", className)} {...props}>
       <Checkbox checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
       {tone ? <span aria-hidden className={cn("h-0 w-4 shrink-0", dashedLine ? cn("border-t-2 border-dashed", dashed[tone]) : cn("h-1 rounded-sm", solid[tone]))} /> : null}
       <span className="flex-1">{label}</span>
