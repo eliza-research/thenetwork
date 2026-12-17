@@ -2,6 +2,38 @@ import type { SeedHnComment, SeedJob } from "../seeds/types.ts";
 
 type Posting = Pick<SeedJob, "id" | "title" | "location" | "team" | "description" | "url" | "postedAtMs">;
 
+function ashbyAmount(value: string, suffix: string | undefined): number {
+  const amount = Number.parseFloat(value.replace(/,/g, ""));
+  const unit = (suffix ?? "").toLowerCase();
+  return unit === "k" ? amount * 1_000 : unit === "m" ? amount * 1_000_000 : amount;
+}
+function ashbySalaryRange(summary: string): { minValue: number; maxValue: number } | null {
+  const range = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?\s*(?:-|\u2013|\u2014|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?/.exec(summary);
+  if (range) {
+    const minValue = ashbyAmount(range[1]!, range[2] ?? range[4]);
+    const maxValue = ashbyAmount(range[3]!, range[4] ?? range[2]);
+    return minValue > 0 && maxValue >= minValue ? { minValue, maxValue } : null;
+  }
+  const single = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?/.exec(summary);
+  if (!single) return null;
+  const value = ashbyAmount(single[1]!, single[2]);
+  return value > 0 ? { minValue: value, maxValue: value } : null;
+}
+function ashbySalarySummary(value: number): string {
+  return value >= 1_000 ? `$${Number((value / 1_000).toFixed(1))}K` : `$${value}`;
+}
+function ashbyCompensation(id: string, summary: string) {
+  const range = ashbySalaryRange(summary);
+  const scrapeable = range ? `${ashbySalarySummary(range.minValue)} - ${ashbySalarySummary(range.maxValue)}` : summary;
+  const salary = range ? { compensationType: "Salary", interval: "1 YEAR", currencyCode: "USD", minValue: range.minValue, maxValue: range.maxValue } : null;
+  return {
+    compensationTierSummary: summary,
+    scrapeableCompensationSalarySummary: scrapeable,
+    compensationTiers: salary ? [{ id: `${id}-compensation-tier`, tierSummary: summary, title: "Tier 1", additionalInformation: null, components: [{ id: `${id}-salary-component`, summary: scrapeable, ...salary }] }] : [],
+    summaryComponents: salary ? [salary] : [],
+  };
+}
+
 export function greenhouseJob(j: Posting & Pick<SeedJob, "company">, includeContent: boolean, idx: number) {
   const parsedNum = Number.parseInt(j.id.replace(/\D+/g, ""), 10);
   const numericId = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : 4_000_000 + idx + 1;
@@ -89,7 +121,7 @@ export function ashbyJob(j: Posting & Pick<SeedJob, "remote" | "compensation">, 
     publishedAt: new Date(j.postedAtMs).toISOString(),
     isRemote: j.remote,
     ...(includeComp && j.compensation
-      ? { compensation: { compensationTierSummary: j.compensation } }
+      ? { compensation: ashbyCompensation(j.id, j.compensation) }
       : {}),
   };
 }
