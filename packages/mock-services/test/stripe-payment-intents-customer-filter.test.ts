@@ -21,12 +21,12 @@ async function createPaymentIntent(
 async function listPaymentIntents(
   mock: MockServicesServer,
   params: Record<string, string> = {},
-): Promise<{ status: number; json: { object: string; data: Array<{ id: string; customer: string | null }> } }> {
+): Promise<{ status: number; json: { object: string; has_more?: boolean; data: Array<{ id: string; customer: string | null }>; error?: { code?: string } } }> {
   const query = new URLSearchParams(params).toString();
   const res = await fetch(`${mock.url}/ops/stripe/v1/payment_intents${query ? `?${query}` : ""}`);
   return {
     status: res.status,
-    json: (await res.json()) as { object: string; data: Array<{ id: string; customer: string | null }> },
+    json: (await res.json()) as { object: string; has_more?: boolean; data: Array<{ id: string; customer: string | null }>; error?: { code?: string } },
   };
 }
 
@@ -67,5 +67,41 @@ describe("stripe payment intents list customer filter", () => {
     const all = await listPaymentIntents(mock);
     expect(all.status).toBe(200);
     expect(all.json.data.map((pi) => pi.id)).toEqual([withCustomer.id, withoutCustomer.id]);
+  });
+
+  test("pagination honors limit, starting_after and ending_before within the customer filter", async () => {
+    const first = await createPaymentIntent(mock, "cus_alpha");
+    const other = await createPaymentIntent(mock, "cus_beta");
+    const second = await createPaymentIntent(mock, "cus_alpha");
+    const third = await createPaymentIntent(mock, "cus_alpha");
+
+    const page1 = await listPaymentIntents(mock, { customer: "cus_alpha", limit: "2" });
+    expect(page1.status).toBe(200);
+    expect(page1.json.data.map((pi) => pi.id)).toEqual([first.id, second.id]);
+    expect(page1.json.has_more).toBe(true);
+
+    const page2 = await listPaymentIntents(mock, {
+      customer: "cus_alpha",
+      limit: "2",
+      starting_after: second.id,
+    });
+    expect(page2.json.data.map((pi) => pi.id)).toEqual([third.id]);
+    expect(page2.json.has_more).toBe(false);
+
+    const before = await listPaymentIntents(mock, {
+      customer: "cus_alpha",
+      limit: "1",
+      ending_before: third.id,
+    });
+    expect(before.json.data.map((pi) => pi.id)).toEqual([second.id]);
+    expect(before.json.has_more).toBe(true);
+
+    const missing = await listPaymentIntents(mock, { customer: "cus_alpha", starting_after: other.id });
+    expect(missing.status).toBe(400);
+    expect(missing.json.error?.code).toBe("resource_missing");
+
+    const missingBefore = await listPaymentIntents(mock, { customer: "cus_alpha", ending_before: "pi_missing" });
+    expect(missingBefore.status).toBe(400);
+    expect(missingBefore.json.error?.code).toBe("resource_missing");
   });
 });
