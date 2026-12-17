@@ -1224,6 +1224,7 @@ export async function handleVenuesRequest(
         ? new Set(categoriesParam.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean))
         : null;
       const term = url.searchParams.get("term")?.trim().toLowerCase() ?? "";
+      const openNow = url.searchParams.get("open_now")?.trim().toLowerCase() === "true";
 
       const matched = [...vs.venuesByYelpId.values()]
         .map((v) => ({
@@ -1239,6 +1240,7 @@ export async function handleVenuesRequest(
             ]);
             if (![...categories].some((cat) => aliases.has(cat))) return false;
           }
+          if (openNow && !(v.openNow && v.businessStatus === "OPERATIONAL")) return false;
           if (term) {
             const hay = `${v.displayName} ${v.neighborhood} ${v.formattedAddress} ${v.yelpCategories.map((c) => c.title).join(" ")}`.toLowerCase();
             if (!hay.includes(term)) return false;
