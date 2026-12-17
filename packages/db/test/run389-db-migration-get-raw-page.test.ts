@@ -22,5 +22,6 @@ describe("db-migration-get-raw-page", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select get_raw_page('t', 0)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select get_raw_ page(''x'')'; END $$", "0007_sample")).toThrow(/calls get_raw_page/);
   });
 });
