@@ -163,3 +163,35 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("transloadit uploads are " + "really ".repeat(200) + "not needed").skills).toEqual(["transloadit"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed lists, and comma-separated not-required-to-action role conditions", () => {
+  expect(gig("we don't want zoom or transloadit uploads").category).toBeUndefined();
+  expect(gig("we don't want zoom or transloadit uploads").skills).toBeUndefined();
+  expect(gig("we don't want wordpress or shortpixel images").category).toBeUndefined();
+  expect(gig("we don't want wordpress or shortpixel images").skills).toBeUndefined();
+  expect(gig("we don't want video or shortpixel images").category).toBe("audio_video");
+  expect(gig("we don't want video or shortpixel images").skills).toBeUndefined();
+  expect(gig("we don't want photo or transloadit uploads").category).toBe("photography");
+  expect(gig("we don't want photo or transloadit uploads").skills).toBeUndefined();
+  expect(gig("we want zoom or transloadit uploads")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("we don't want zoom, need transloadit uploads or shortpixel images")).toMatchObject({ category: "dev_design", skills: ["transloadit", "shortpixel"] });
+  expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need a transloadit specialist, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["transloadit"] });
+  expect(gig("transloadit uploads, not required").category).toBeUndefined();
+  expect(gig("transloadit uploads, not required").skills).toBeUndefined();
+  expect(gig("transloadit uploads, not required to be submitted").category).toBeUndefined();
+  expect(gig("transloadit uploads, not required to be submitted").skills).toBeUndefined();
+  expect(gig("we don't want google meet or transloadit uploads").category).toBeUndefined();
+  expect(gig("we don't want google meet or transloadit uploads").skills).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or shortpixel images").category).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or shortpixel images").skills).toBeUndefined();
+  expect(gig("looking for wordpress or shortpixel images")).toMatchObject({ category: "dev_design", skills: ["shortpixel"] });
+  expect(gig("we don't want delays or need transloadit uploads or shortpixel images")).toMatchObject({ category: "dev_design", skills: ["transloadit", "shortpixel"] });
+  expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want zoom calls or transloadit uploads").category).toBeUndefined();
+  expect(gig("we don't want zoom calls or transloadit uploads").skills).toBeUndefined();
+  expect(gig("need transloadit uploads, video not required")).toMatchObject({ category: "audio_video", skills: ["transloadit"] });
+  expect(gig("need shortpixel images, photo not required")).toMatchObject({ category: "photography", skills: ["shortpixel"] });
+  expect(gig("we don't want wordpress or transloadit uploads").category).toBeUndefined();
+  expect(gig("we don't want wordpress or transloadit uploads").skills).toBeUndefined();
+});
