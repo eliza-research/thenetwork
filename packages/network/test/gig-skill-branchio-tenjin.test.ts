@@ -441,3 +441,31 @@ test("titleDeclined judges the captured title occurrence, not an earlier decline
   expect(posting("branchio specialist not required").category).toBeUndefined();
   expect(posting("branchio specialist not required").skills).toBeUndefined();
 });
+
+test("dotted branch.io spelling reads as the branchio skill, declined forms stay unread (Fritzyy)", () => {
+  expect(gig("branch.io")).toMatchObject({ category: "dev_design", skills: ["branchio"] });
+  expect(gig("branch.io workflows")).toMatchObject({ category: "dev_design", skills: ["branchio"] });
+  expect(gig("branch.io pipelines")).toMatchObject({ category: "dev_design", skills: ["branchio"] });
+  expect(gig("need branch.io workflows but python is not required")).toMatchObject({ category: "dev_design", skills: ["branchio"] });
+  expect(gig("need branch.io and tenjin workflows")).toMatchObject({ category: "dev_design", skills: ["branchio", "tenjin"] });
+  expect(gig("branch.io workflows not required").category).toBeUndefined();
+  expect(gig("branch.io workflows not required").skills).toBeUndefined();
+  expect(gig("branch.io workflows are not required").category).toBeUndefined();
+  expect(gig("branch.io workflows are not required").skills).toBeUndefined();
+  expect(gig("declined branch.io workflows").category).toBeUndefined();
+  expect(gig("declined branch.io workflows").skills).toBeUndefined();
+  expect(gig("declined the branch.io workflows").category).toBeUndefined();
+  expect(gig("declined the branch.io workflows").skills).toBeUndefined();
+  expect(gig("don't want zoom or branch.io workflows").category).toBeUndefined();
+  expect(gig("don't want zoom or branch.io workflows").skills).toBeUndefined();
+  expect(gig("branch.io workflows and tenjin workflows are not required").category).toBeUndefined();
+  expect(gig("branch.io workflows and tenjin workflows are not required").skills).toBeUndefined();
+  expect(gig("tenjin workflows and branch.io workflows are not required").category).toBeUndefined();
+  expect(gig("tenjin workflows and branch.io workflows are not required").skills).toBeUndefined();
+  expect(gig("need branch.io workflowsx").category).toBeUndefined();
+  expect(gig("need branch.io workflowsx").skills).toBeUndefined();
+  expect(gig("branchiox").category).toBeUndefined();
+  expect(gig("branchiox").skills).toBeUndefined();
+  expect(gig("branch. io workflows").category).toBeUndefined();
+  expect(gig("branch. io workflows").skills).toBeUndefined();
+});
