@@ -17,8 +17,10 @@ export type SegmentsProps = Omit<ComponentProps<typeof RadioGroupPrimitive.Root>
 };
 
 /** A choice of one option from a few, shown as one row of buttons. Name it with `aria-label`; the arrow keys move between the options. */
-export function segmentsFieldOf(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
+export function segmentsFieldOf(value: string | undefined): string | undefined;
+export function segmentsFieldOf(value: string | null | undefined): string | null | undefined;
+export function segmentsFieldOf(value: string | null | undefined): string | null | undefined {
+  return value === null ? null : value?.trim() || undefined;
 }
 
 export function Segments({ options, className, name, value, defaultValue, "aria-label": ariaLabel, ...props }: SegmentsProps) {
