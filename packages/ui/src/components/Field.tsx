@@ -17,7 +17,15 @@ export type FieldProps = Omit<ComponentProps<"div">, "children"> & {
 };
 
 /** A control with its label, hint and error, wired together by ids so that a screen reader reads them as one. */
-export function Field({ label, description, error, controlId, className, children, ...props }: FieldProps) {
+export function fieldLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function fieldRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (fieldLabelOf(label) ? "region" : undefined);
+}
+
+export function Field({ label, description, error, controlId, className, children, "aria-label": ariaLabel, role, ...props }: FieldProps) {
   const generatedId = useId();
   const id = controlId ?? generatedId;
   const labelId = `${id}-label`;
@@ -26,7 +34,7 @@ export function Field({ label, description, error, controlId, className, childre
   const describedBy = [description ? descriptionId : undefined, error ? errorId : undefined].filter((part) => part !== undefined).join(" ");
   const control = { id, "aria-labelledby": labelId, ...(describedBy ? { "aria-describedby": describedBy } : {}), ...(error ? { "aria-invalid": true } : {}) };
   return (
-    <div className={cn("flex flex-col gap-2", className)} {...props}>
+    <div aria-label={fieldLabelOf(ariaLabel)} role={fieldRoleOf(ariaLabel, role)} className={cn("flex flex-col gap-2", className)} {...props}>
       <Label id={labelId} htmlFor={id}>
         {label}
       </Label>
