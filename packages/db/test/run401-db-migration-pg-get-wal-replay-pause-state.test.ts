@@ -56,5 +56,8 @@ describe("db-migration-pg-get-wal-replay-pause-state", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_get_wal_replay_pause_state()'; END $$", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_get_wal_replay_pause_state()'; END $$", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_get_wal_replay_pause'; q := q || '_state()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_current_wal_insert_lsn()", "0007_sample")).toThrow(/calls pg_current_wal_insert_lsn/);
+    expect(() => assertMigrationTextAllowed("select reverse(')(etats_esuap_yalper_law_teg_gp')", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
   });
 });
