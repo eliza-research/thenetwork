@@ -11,5 +11,7 @@ describe("ui-button-danger-large-variant", () => {
     expect(normalizedButtonSize(" large ")).toBe("lg");
     expect(normalizedButtonSize("Small")).toBe("sm");
     expect(normalizedButtonSize("medium")).toBe("md");
+    expect(normalizedButtonVariant(undefined)).toBeUndefined();
+    expect(normalizedButtonSize(null)).toBeNull();
   });
 });

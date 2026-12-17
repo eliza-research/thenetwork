@@ -30,13 +30,13 @@ export type ButtonProps = ComponentProps<"button"> &
   };
 
 /** The variant as shown: `danger`/`default` aliases map onto the canonical names, case/whitespace-insensitively. */
-export function normalizedButtonVariant(variant: ButtonProps["variant"] | string): ButtonProps["variant"] {
+export function normalizedButtonVariant(variant: string | null | undefined): ButtonProps["variant"] {
   const key = typeof variant === "string" ? variant.trim().toLowerCase() : variant;
   return (key === "danger" ? "destructive" : key === "default" ? "primary" : key) as ButtonProps["variant"];
 }
 
 /** The size as shown: `large`/`small`/`medium` aliases map onto the canonical names, case/whitespace-insensitively. */
-export function normalizedButtonSize(size: ButtonProps["size"] | string): ButtonProps["size"] {
+export function normalizedButtonSize(size: string | null | undefined): ButtonProps["size"] {
   const key = typeof size === "string" ? size.trim().toLowerCase() : size;
   return (key === "large" ? "lg" : key === "small" ? "sm" : key === "medium" ? "md" : key) as ButtonProps["size"];
 }
