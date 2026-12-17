@@ -1964,6 +1964,12 @@ export async function handleDiscoveryRequest(
     const term = (url.searchParams.get("query.term") ?? url.searchParams.get("q") ?? "").trim();
     const pageTokenRaw = url.searchParams.get("pageToken");
     const includeTotalCount = (url.searchParams.get("countTotal") ?? "").toLowerCase() === "true";
+  const filterIds = new Set(
+    (url.searchParams.get("filter.ids") ?? "")
+      .split(/[,|\s]+/)
+      .map((id) => id.trim().toUpperCase())
+      .filter(Boolean),
+  );
     const paging = parsePaginationWindow(url, {
       defaultLimit: Math.min(limit, 15),
       zeroIndexedPage: false,
@@ -1982,7 +1988,8 @@ export async function handleDiscoveryRequest(
       readonly city: string;
       readonly location: string;
       readonly searchText: string;
-      readonly study: Record<string, unknown>;
+      readonly nctId: string;
+    readonly study: Record<string, unknown>;
     }> = [];
     let seq = 0;
     for (const city of DISCOVERY_CITIES) {
@@ -1994,6 +2001,7 @@ export async function handleDiscoveryRequest(
         const nctId = `NCT09${String(100000 + seq).padStart(6, "0")}`;
         const briefTitle = `${CLINICAL_THEMES[i]} — ${city.label} Site ${i + 1}`;
         catalog.push({
+        nctId,
           city: city.code,
           location: city.locationLabel,
           searchText: `${city.code} ${city.locationLabel} ${briefTitle} ${city.medicalCenter} ${piName}`.toLowerCase(),
@@ -2111,7 +2119,8 @@ export async function handleDiscoveryRequest(
       if (tokens.length === 0) return true;
       return tokens.some((tok) => s.searchText.includes(tok));
     });
-    const fullList = matched.length > 0 ? matched : basePool;
+    const idMatched = catalog.filter((entry) => filterIds.has(entry.nctId.toUpperCase()));
+  const fullList = filterIds.size > 0 ? idMatched : matched.length > 0 ? matched : basePool;
     const slice = fullList.slice(effectiveOffset, effectiveOffset + paging.limit);
     const nextOffset = effectiveOffset + slice.length;
     const nextPageToken = nextOffset < fullList.length ? `offset_${nextOffset}` : undefined;
