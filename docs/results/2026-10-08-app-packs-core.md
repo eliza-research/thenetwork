@@ -53,7 +53,6 @@ The core owns these invariants, and a pack cannot loosen them:
 | `judge` | Screen, rubric (compact / matchable) and deep passes as `{version, system}`; `buildContext`; `hardGate` | Prompts moved verbatim; `buildPassContext`; romance and category opt-ins |
 | `explain` | `laneLabel`, `facetPhrase`, `leadBits`, `kindBits`, `safeFallback` | `CATEGORY_LABEL`, `KIND_PHRASE`, sentences for growth, newcomer and second encounter |
 | `plans` | Config, lane, activities | `social`, `ACTIVITIES` |
-| `capital` | Earn and lose categories; `minorsExcluded: true` | The ledger categories |
 | `sim` | A `SimPackRef`. The `SimPack<P,S,O>` interface (personas, snapshot, oracle, metrics and gates, adversarial kinds) is implemented in `packages/sim` | `packages/sim/src/pack.ts` `networkSimPack` |
 | `metrics` | Primary metrics, blocking gates, unsafe classes | unsafe = 0, leaks = 0, invariants = 0 |
 | `defaults` | Engine, attention and plans configs (the shared types, so hashes are unchanged) | The pre-refactor defaults |
@@ -110,7 +109,6 @@ Every old module path still exports the same names, so no call site changed.
 | `runEngine`, judged | All three passes on, a deterministic fake model (screen 36 calls, rubric 13, deep 1); hash of every prompt and context message |
 | Attention v1.2 | `HQ-c` and A, seed 1 |
 | Plans v1.1 | B and P, seed 1, 21 days |
-| Capital | 1 seed × 30 days |
 | Sim CLI `--json` | Seeds 1-3, with and without the `engine-v1` adapter |
 
 Hashes use insertion-ordered JSON, so a reordered funnel key fails too. A mismatch prints the first differing path.
@@ -120,8 +118,7 @@ Hashes use insertion-ordered JSON, so a reordered funnel key fails too. A mismat
 - engine in the simulator: seeds 1-8, 150 personas, 30 days;
 - judged: seeds 1-3;
 - attention: seeds 1-8;
-- plans: seeds 1-8, 30 days;
-- capital: 8 seeds × 90 days.
+- plans: seeds 1-8, 30 days.
 
 **Judge goldens already in the evals.** `packages/evals/test/judgeReplay.test.ts` and `datasetV2.test.ts` pass unchanged.
 
@@ -209,7 +206,7 @@ Nothing had to be left non-identical: every golden matches. These seams remain f
 
 | Commit | What |
 |---|---|
-| `7291764` | Fast-tier goldens (+ the `the former lockfile` capital workspace entry that `pnpm install` adds on `origin/main`) |
+| `7291764` | Fast-tier goldens |
 | `78ffe90` | Full-tier goldens |
 | `ae7e0cc` | AppPack contract and networkPack |
 | `194cd25` | Conformance suite |

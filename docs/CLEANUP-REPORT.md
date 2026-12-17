@@ -12,12 +12,12 @@ Branch `chore/cleanup`, from `origin/main` at `16cde70`. The spec was the cleanu
 | Text files / lines | 1,239 / 511,763 | 535 / 108,769 |
 | `git diff --shortstat 16cde70 HEAD` | | 1,032 files changed, 3,876 insertions, 406,870 deletions |
 | Test-type files | 242 outside reference/ (plus 57 in reference/) | 7 (the pending security suite and its helpers) |
-| Packages | core, engine, judge, sim, worlds, evals, capital, network, notify, mcp, platform, observatory, plugin-network, and 11 prototypes | core, engine, sim, capital, network, notify, mcp, platform, observatory, plugin-network, blooio |
+| Packages | core, engine, judge, sim, worlds, evals, network, notify, mcp, platform, observatory, plugin-network, and 11 prototypes | core, engine, sim, network, notify, mcp, platform, observatory, plugin-network, blooio |
 | docs/ files | 127 | 63 (with this report) |
 
 ## Validation: `pnpm run sim`
 
-`scripts/sim.ts` (root script `pnpm run sim`) is the single validation command. Blocks: `evals`, `network`, `slop`, `peon`, `friends`, and `capital` (only with `--with-capital`, `--nightly` or `--only capital`). Flags: `--only <block>` (repeatable or comma-separated), `--quick` (fewer seeds and shorter runs; quality gates become tracked), `--json <file>`. It clears the provider keys, needs no Postgres, and exits 1 on any blocking gate failure.
+`scripts/sim.ts` (root script `pnpm run sim`) is the single validation command. Blocks: `evals`, `network`, `slop`, `peon`, and `friends`. Flags: `--only <block>` (repeatable or comma-separated), `--quick` (fewer seeds and shorter runs; quality gates become tracked), `--json <file>`. It clears the provider keys, needs no Postgres, and exits 1 on any blocking gate failure.
 
 **Final run on HEAD:** `PASS: 152/152 blocking gates, 7 tracked off target`, **355 s wall** (236 s CPU): evals 0.6 s, network 225 s, slop 20 s, peon 49 s, friends 60 s. The machine was heavily loaded by other processes during every run (load average 30-70); the same run took 431 s to 1,168 s at other times. On a quiet machine expect a few minutes, dominated by the network block.
 
@@ -56,10 +56,10 @@ Pinned seeds (documented in each block's header in `scripts/sim/`):
 ## Merged and moved
 
 - **messaging-blooio -> `packages/blooio` (@thenetwork/blooio)**, imports updated in deploy/backend, network (service) and notify.
-- **packages/worlds -> `packages/sim/src/apps/{slop,peon,friends}`**; the Network world stays the main sim. `sim/engines/engine-v1.ts` -> `sim/src/engineAdapter.ts`. friends `ARMS` moved to `friends/arms.ts` so `cli.ts` no longer runs on import; the peon, friends, slop packEval, capital and network scenarios CLIs exit 1 when an official gate fails.
+- **packages/worlds -> `packages/sim/src/apps/{slop,peon,friends}`**; the Network world stays the main sim. `sim/engines/engine-v1.ts` -> `sim/src/engineAdapter.ts`. friends `ARMS` moved to `friends/arms.ts` so `cli.ts` no longer runs on import; the peon, friends, slop packEval and network scenarios CLIs exit 1 when an official gate fails.
 - **Keywords:** one STOP / HELP / START table, the keyword normalization, the carrier copy and the strict free-text opt-out reading (`optOutPhrase`, moved verbatim from the platform) live in `core/replies.ts` beside `parseOptOut`. The platform consent ledger and the simulated channel read it; blooio's keyword code had no caller left. The platform opt-out corpus scores the same; the sim channel now also knows REVOKE, OPTOUT, OPT OUT, STOP ALL, SUBSCRIBE and RESUME (no simulated member says them, so the sims are byte-identical).
 - **RNG:** `core/rng.ts` holds the simulator's forkable `Rng` (with `hash32`, `clamp01`), `fnv1a`, and the engine's stream as `EngineRng`. `sha256` / `stableStringify` stay in the engine as `engine/src/hash.ts`.
-- **Time:** `core/time.ts` (`CITY_TZ`, `localParts`, `fromLocal`, `inQuietHours`); sim time reads it; `DAY` / `HOUR` / `MINUTE` and `Clock` come from `core/clock.ts` in blooio, capital, judge, platform otp and the observatory web store.
+- **Time:** `core/time.ts` (`CITY_TZ`, `localParts`, `fromLocal`, `inQuietHours`); sim time reads it; `DAY` / `HOUR` / `MINUTE` and `Clock` come from `core/clock.ts` in blooio, judge, platform otp and the observatory web store.
 - **chatJson:** the simulator's retry loop is replaced by core `chatJson` (same 1.5x growth up to 8,000 tokens).
 - **Leak guard:** core `LeakGuard` is the one gate; engine `explain.ts` calls `leaksMemberFacing` directly (alias removed).
 - **Budgets and the judge:** `network/src/outreach.ts` is the single source (OUTREACH plus `PRD_BUDGETS`, `LANE_BUDGETS` and `CONNECTION`, moved verbatim). The run-log schema moved to `core/runlog.ts`; the grader (`rules`, `metrics` / `computeMetrics`, the LLM graders) moved to `packages/sim/src/judge`; the unused LLM policy judge and calibration set were deleted. Production (`network/src`, `network/service`) no longer imports `@thenetwork/judge` or `@thenetwork/sim`: a bundle of `deploy/backend/server.ts` contains no module from either.

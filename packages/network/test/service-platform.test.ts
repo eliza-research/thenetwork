@@ -623,19 +623,6 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     expect(await saved()).toBe(t0);
   }, T);
 
-  test("the network capital ledger is attached: a join stores its ledger events; leaving deletes them", async () => {
-    await fresh();
-    const clock = new SimClock(START);
-    const { s } = service(clock);
-    const p = newPhone();
-    await text(s, clock, p, "Sol 36", { app: "friends" });
-    const m = (await memberOf("friends", p))!;
-    expect((await sql`select type from network.capital_events where app_id = 'friends' and member_id = ${m.id}`).map((r: any) => r.type)).toContain("member_joined");
-    expect((await (await s.fetch(new Request("http://127.0.0.1/health?app=friends", { headers: { authorization: "Bearer adm-tok" } }))).json()).capital.stored).toBeGreaterThan(0);
-    expect(await text(s, clock, p, "leave friends.help")).toBe("left");
-    expect(await count(sql`select count(*)::int as n from network.capital_events where member_id = ${m.id}`)).toBe(0);
-  }, T);
-
   test("PLAT-07 in production the public API needs a Turnstile token: none means 400 and no code sent", async () => {
     await fresh();
     const clock = new SimClock(START);

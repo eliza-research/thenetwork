@@ -29,6 +29,4 @@ export const wholeSuiteTriggers = [
   "**/packages/db/dev-pg.ts",
   "**/packages/design-system/build.ts",
   "**/packages/eliza-harness/**",
-  "**/packages/corporation/**",
-  "**/spec/corp*.md",
 ];

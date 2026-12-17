@@ -1,0 +1,169 @@
+import {
+  jsonResponse,
+  sha256Hex,
+  stableJsonStringify,
+  type ServiceContext,
+  type ServiceResult,
+} from "./http-helpers.ts";
+import { getWebhooksSinkTwinState } from "./services/webhooks-sink.ts";
+import type {
+  ChannelIdempotencyEntry,
+  MockServiceName,
+} from "./state.ts";
+
+export interface ChannelIdempotencyHandle {
+  /** If defined, immediately return this replayed or conflict `ServiceResult`. */
+  readonly hit?: ServiceResult;
+  /** Call before returning a mutating response to persist it under the `Idempotency-Key`. */
+  readonly save: (status: number, body: Record<string, unknown>) => void;
+}
+
+export function beginChannelIdempotency(
+  ctx: ServiceContext,
+  service: MockServiceName,
+  req: Request,
+  path: string,
+  body: Record<string, unknown>,
+): ChannelIdempotencyHandle {
+  const rawKey = (req.headers.get("idempotency-key") ?? req.headers.get("x-idempotency-key") ?? "").trim();
+  if (!rawKey) {
+    return {
+      save: () => {},
+    };
+  }
+
+  const compositeKey = `${service}:${req.method.toUpperCase()}:${path}:${rawKey}`;
+  const bodyHash = sha256Hex(stableJsonStringify(body));
+  const existing = ctx.state.channels.idempotency.get(compositeKey);
+
+  if (existing) {
+    if (existing.bodyHash !== bodyHash) {
+      return {
+        hit: {
+          service,
+          response: jsonResponse(
+            {
+              ok: false,
+              code: "IDEMPOTENCY_CONFLICT",
+              error: `Idempotency-Key '${rawKey}' was already used with a different request payload.`,
+            },
+            409,
+          ),
+          responseSummary: { code: "IDEMPOTENCY_CONFLICT", idempotencyKey: rawKey },
+        },
+        save: () => {},
+      };
+    }
+
+    return {
+      hit: {
+        service,
+        response: jsonResponse(existing.body, existing.status, {
+          "x-idempotent-replayed": "true",
+          "idempotency-key": rawKey,
+        }),
+        responseSummary: { replayed: true, idempotencyKey: rawKey },
+      },
+      save: () => {},
+    };
+  }
+
+  return {
+    save: (status: number, responseBody: Record<string, unknown>) => {
+      if (ctx.state.channels.idempotency.has(compositeKey)) return;
+      const entry: ChannelIdempotencyEntry = {
+        bodyHash,
+        status,
+        body: structuredClone(responseBody),
+      };
+      ctx.state.channels.idempotency.set(compositeKey, entry);
+    },
+  };
+}
+
+export interface PaginatedSlice<T> {
+  readonly items: T[];
+  readonly total: number;
+  readonly limit: number;
+  readonly cursor: string | null;
+  readonly nextCursor: string | null;
+  readonly hasMore: boolean;
+}
+
+export function paginateList<T>(items: readonly T[], url: URL): PaginatedSlice<T> {
+  const rawLimit = url.searchParams.get("limit");
+  const rawCursor = url.searchParams.get("cursor");
+  const total = items.length;
+
+  if (rawLimit === null && rawCursor === null) {
+    return {
+      items: [...items],
+      total,
+      limit: total,
+      cursor: null,
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+
+  const wholeNumber = (raw: string): number | null => (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
+  const parsedLimit = rawLimit !== null ? wholeNumber(rawLimit) : null;
+  const limit = parsedLimit !== null ? Math.max(1, Math.min(200, parsedLimit)) : 50;
+
+  let offset = 0;
+  if (rawCursor !== null && rawCursor.trim() !== "") {
+    const parsed = wholeNumber(rawCursor.trim().replace(/^c_/, ""));
+    if (parsed !== null) {
+      offset = Math.min(parsed, total);
+    }
+  }
+
+  const sliced = items.slice(offset, offset + limit);
+  const nextOffset = offset + sliced.length;
+  const hasMore = nextOffset < total;
+  const nextCursor = hasMore ? `c_${nextOffset}` : null;
+
+  return {
+    items: sliced,
+    total,
+    limit,
+    cursor: offset > 0 ? `c_${offset}` : null,
+    nextCursor,
+    hasMore,
+  };
+}
+
+export async function emitChannelWebhook(
+  ctx: ServiceContext,
+  service: "channels",
+  eventType: string,
+  data: Record<string, unknown>,
+): Promise<string[]> {
+  const nowMs = ctx.registry.clock.now();
+  const envelope: Record<string, unknown> = {
+    id: ctx.registry.nextId(ctx.state, "cwh"),
+    service,
+    type: eventType,
+    timestampMs: nowMs,
+    data,
+  };
+
+  // Record into the shared webhooks-sink so full-app telemetry & tests can inspect channel events
+  // without requiring an external listener socket.
+  const sink = getWebhooksSinkTwinState(ctx.state);
+  const rawBody = JSON.stringify(envelope);
+  sink.events.push({
+    kind: "telemetry",
+    method: "POST",
+    path: `/webhooks-sink/${service}/${eventType}`,
+    receivedAtMs: nowMs,
+    bodyText: rawBody.slice(0, 8192),
+    bodyJson: envelope,
+  });
+  if (sink.events.length > 500) {
+    sink.events.splice(0, sink.events.length - 500);
+  }
+
+  const deliveries = await ctx.webhooks.dispatch(ctx.state, service, eventType, envelope);
+  return deliveries.map((d) => d.deliveryId);
+}

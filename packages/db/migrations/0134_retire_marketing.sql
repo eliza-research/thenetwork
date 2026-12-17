@@ -14,11 +14,6 @@ begin
   end if;
 end $$;
 
-alter table corp.video_sessions drop constraint if exists video_sessions_app_id_check;
--- Keep the original owners of prior sessions, including those restored from repository snapshots.
-alter table corp.video_sessions add constraint video_sessions_app_id_check
-  check (app_id in ('ntwrk', 'slop', 'peon', 'friends', 'shared', 'marketing'));
-
 -- A retired queue's opt-outs must also prevent external prospect outreach.
 create or replace function platform.is_suppressed_phone_hash(p_hash text)
 returns boolean

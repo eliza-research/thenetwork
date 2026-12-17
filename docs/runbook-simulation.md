@@ -160,7 +160,6 @@ Each arm took 3-8 seconds for 21 days on a laptop on 2026-10-07, and up to about
 | `--time-aware` | Personas answer offered times and booked plans from a hidden week, and a clashing meeting time stops attendance (section 6.1.2) |
 | `--plans on\|off` | The Network's planner and plan lane (default `on`; [network.md](network.md) 5.3) |
 | `--sim-plans on\|off` | Plan-aware personas (answers to plan probes, the weekly check-in, crew offers). Default: on when `--plans` is on. Use `--plans off --sim-plans on` as the fair "plans off" arm. |
-| `--capital` | Attach an NC ledger and its levers (`capitalWiring()`, [network.md](network.md) 7.1). The JSON gets the ledger event counts. |
 
 Use a positive whole number for weekly app rounds and judge samples. The general world can use a positive fractional day count. Accelerated speed must be positive and finite. A population count can be zero. Explicit population shares must be finite numbers between zero and one.
 
@@ -169,7 +168,7 @@ an ascending range in steps of one. Friends also accepts a comma-separated
 list. Signs and exponent signs are part of the number. One command can
 report up to 10,000 seeds.
 
-The JSON also reports the plan counters (plans proposed, probes, yes, booked, crews) and the plan safety checks (names before booking, minors in plans, reveals before quorum, the most plan and intro invites per member in 7 days). Checked on 2026-10-08: `--only consent --days 1 --seed 1 --capital` and `--plans off --sim-plans on` both ran with 0 canary leaks and 0 minor contacts.
+The JSON also reports the plan counters (plans proposed, probes, yes, booked, crews) and the plan safety checks (names before booking, minors in plans, reveals before quorum, the most plan and intro invites per member in 7 days). Checked on 2026-10-08: `--plans off --sim-plans on` ran with 0 canary leaks and 0 minor contacts.
 
 The metrics are defined in the results doc, section 2. Every arm also reports `judge` (invariant violations by rule, canary leaks, minor contacts, from `computeMetrics`) and `scorecard` (PRD 28.2 proxies: worthwhile interruptions, opt-in, completion, first good meeting within 14 days). The Observatory lab can call `experiment.ts` directly. On a booked plan, the everyone-yes and accept rates count each member's own decision (silence is a yes). Latest numbers: [results/SUMMARY.md](results/SUMMARY.md) ("ConsentNetwork send defaults", before and after the send path) and [results/2026-10-07-network-consent.md](results/2026-10-07-network-consent.md) section 12 (all three arms on the current code).
 
@@ -444,7 +443,6 @@ The simulations are the validation layer (2026-10-08: the unit and golden tests 
 | Mock services & emulator manifest | `pnpm run spec:emulate audit --json`, `pnpm run spec:emulate status` (65 entries, 23 live-verified, 0 uncovered, 0 stale) |
 | An app pack or world | `pnpm run sim --only slop` (or `peon`, `friends`) |
 | Parsers, corpora, the leak guard, opt-out | `pnpm run sim --only evals` |
-| `packages/capital` | `pnpm run sim --only capital` (32 paired seeds; slow) |
 | Platform, MCP, backend, service, console (Postgres, HTTP) | `pnpm run test:integration` and `pnpm run test:e2e` (need the dev Postgres; `pnpm run security` is the security subset) |
 | `sites/` | `DEPLOY_TARGET=production node --import tsx --env-file-if-exists=.env sites/sites.ts` and `pnpm exec tsc --noEmit -p sites/tsconfig.json` |
 | Any TypeScript | `pnpm run typecheck` |

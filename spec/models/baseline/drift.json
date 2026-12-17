@@ -193,21 +193,14 @@
       "Soft onboarding questions (slop_interests, slop_activities, slop_free) and the slop_zip / slop_seeks / slop_gender split (onboard.ts:125-139) are not in nextMsg. The header documents the hard-field abstraction but not these questions. This goes with the first item."
     ]
   },
-  "notify_capital": {
+  "notify": {
     "files": {
-      "quint/notify_capital.qnt": "92632bb1770a827e",
       "deploy/backend/backend.ts": "0278c9edabdca4a9",
-      "packages/capital/src/credit.ts": "39e9f16206881ddd",
-      "packages/capital/src/ledger.ts": "b225d727f0aef1b2",
-      "packages/capital/src/levers.ts": "72ab77d87bcac52b",
-      "packages/capital/src/validate.ts": "72cf8a714d90b91a",
       "packages/network/service/channel.ts": "5ae7f611a791394b",
-      "packages/network/src/capital.ts": "f2285e3945ccde5d",
       "packages/notify/src/decide.ts": "161360ddd22b45d6",
       "packages/notify/src/pg-store.ts": "a8df19112536f70f",
       "packages/notify/src/scheduler.ts": "328c750c0c21d2b6",
-      "packages/notify/src/surface.ts": "f3ec85c4eaf20cb7",
-      "packages/db/migrations/0057_notify_capital_state_machines.sql": "5867ec5c188e1682"
+      "packages/notify/src/surface.ts": "f3ec85c4eaf20cb7"
     }
   },
   "oauth_mcp": {
