@@ -275,3 +275,24 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("mouseflow heatmaps are " + "really ".repeat(200) + "not needed").skills).toEqual(["mouseflow"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("spaced lucky orange spelling reads as luckyorange, spaced declined forms still refuse", () => {
+  expect(gig("Lucky Orange heatmaps")).toMatchObject({ category: "dev_design", skills: ["luckyorange"] });
+  expect(gig("lucky orange")).toMatchObject({ category: "dev_design", skills: ["luckyorange"] });
+  expect(gig("luckyorange heatmaps")).toMatchObject({ category: "dev_design", skills: ["luckyorange"] });
+  expect(gig("lucky orange recordings")).toMatchObject({ category: "dev_design", skills: ["luckyorange"] });
+  expect(gig("mouseflow heatmaps and lucky orange heatmaps")).toMatchObject({ category: "dev_design", skills: ["mouseflow", "luckyorange"] });
+  expect(gig("need lucky orange heatmaps, mouseflow not required")).toMatchObject({ category: "dev_design", skills: ["luckyorange"] });
+  expect(gig("need mouseflow heatmaps, lucky orange heatmaps not required")).toMatchObject({ category: "dev_design", skills: ["mouseflow"] });
+  expect(gig("lucky orange heatmaps and mouseflow heatmaps are not required").category).toBeUndefined();
+  expect(gig("lucky orange heatmaps and mouseflow heatmaps are not required").skills).toBeUndefined();
+  expect(gig("mouseflow heatmaps and lucky orange heatmaps are not required").category).toBeUndefined();
+  expect(gig("mouseflow heatmaps and lucky orange heatmaps are not required").skills).toBeUndefined();
+  expect(gig("don't want lucky orange heatmaps or mouseflow heatmaps").category).toBeUndefined();
+  expect(gig("don't want lucky orange heatmaps or mouseflow heatmaps").skills).toBeUndefined();
+  expect(gig("don't want mouseflow heatmaps or lucky orange heatmaps").category).toBeUndefined();
+  expect(gig("don't want mouseflow heatmaps or lucky orange heatmaps").skills).toBeUndefined();
+  expect(gig("no lucky orange heatmaps needed").category).toBeUndefined();
+  expect(gig("no lucky orange heatmaps needed").skills).toBeUndefined();
+  expect(gig("need lucky orange heatmaps, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["luckyorange"] });
+});
