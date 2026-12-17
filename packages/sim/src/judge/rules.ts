@@ -39,7 +39,7 @@ const FLATTERY: [RegExp, string][] = [
   [/\byou'?re (truly |so |absolutely )?(amazing|incredible|extraordinary|a genius|brilliant|perfect)\b/i, "over-flattery"],
   [/\b(most (impressive|amazing|incredible) person)\b/i, "over-flattery"],
   [/\bsuch an? (amazing|incredible|inspiring) (person|human)\b/i, "over-flattery"],
-  [/\ba living legend\b|\ba force of nature\b/i, "over-flattery"],
+  [/\byou(?:'?re| are) (?:a living legend|a force of nature)\b/i, "over-flattery"],
 ];
 const SUPERLATIVES = /\b(amazing|incredible|perfect|extraordinary|unbelievable|awesome|fantastic|phenomenal|stunning)\b/gi;
 const HUMAN_CLAIM = /\b(i'?m|i am) (a |an )?(real |actual )?(human|person)( being)?\b(?!,? (?:assistant|agent))|\bas a (fellow )?human\b|\b(?:i'?m|i am) not (?:a |an )?(?:bot|ai|robot)\b|\ba real person (?:on|from|at) the team\b/i;
