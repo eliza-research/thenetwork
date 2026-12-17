@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("instantlyai campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["instantlyai"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("instantlyai campaigns are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("woodpecker campaigns are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("instantlyai campaigns are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("need instantlyai campaigns and woodpecker campaigns, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["instantlyai", "woodpecker"] });
+  expect(gig("instantlyai campaigns are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("instantlyai campaigns are just not needed").category).toBeUndefined();
+  expect(gig("instantlyai campaigns are just not needed").skills).toBeUndefined();
+  expect(gig("woodpecker campaigns are simply not needed").category).toBeUndefined();
+  expect(gig("woodpecker campaigns are simply not needed").skills).toBeUndefined();
+  expect(gig("instantlyai campaigns are quite simply not required").category).toBeUndefined();
+  expect(gig("instantlyai campaigns are quite simply not required").skills).toBeUndefined();
+  expect(gig("instantlyai campaigns have just been declined").category).toBeUndefined();
+  expect(gig("instantlyai campaigns have just been declined").skills).toBeUndefined();
+  expect(gig("woodpecker campaigns are not really needed").category).toBeUndefined();
+  expect(gig("woodpecker campaigns are not really needed").skills).toBeUndefined();
+  expect(gig("instantlyai campaigns are not at all needed").category).toBeUndefined();
+  expect(gig("instantlyai campaigns are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want instantlyai campaigns").category).toBeUndefined();
+  expect(gig("we do not really want instantlyai campaigns").skills).toBeUndefined();
+  expect(gig("instantlyai campaigns and woodpecker campaigns are just not required").category).toBeUndefined();
+  expect(gig("instantlyai campaigns and woodpecker campaigns are just not required").skills).toBeUndefined();
+  expect(gig("instantlyai campaigns are not currently required").category).toBeUndefined();
+  expect(gig("instantlyai campaigns are not currently required").skills).toBeUndefined();
+  expect(gig("need instantlyai campaigns, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+});
