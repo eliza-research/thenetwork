@@ -208,7 +208,16 @@ function flag() {
 function undo() {
   const l = labels.pop();
   if (!l) return;
-  if (l.a) { done.delete(key(l.a, l.b, l.dim)); }
+  // A repeat answer added neither a done key nor a history entry (the original answer did),
+  // so undoing it must not delete the original pair from done or history.
+  if (l.a && !l.repeat) {
+    done.delete(key(l.a, l.b, l.dim));
+    if (!l.skip) {
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (history[i][0] === l.a && history[i][1] === l.b && history[i][2] === l.dim) { history.splice(i, 1); break; }
+      }
+    }
+  }
   persist(); $("saved").textContent = "undid the last answer (the pair is not shown again)";
 }
 function save() {
