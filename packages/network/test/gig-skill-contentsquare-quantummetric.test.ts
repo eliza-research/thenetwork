@@ -288,7 +288,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("contentsquare workflows " + filler + "not required").skills).toEqual(["contentsquare"]);
   expect(gig("we don't want contentsquare workflows, " + filler).skills).toBeUndefined();
-  expect(gig("contentsquare workflows are " + "really ".repeat(200) + "not needed").skills).toEqual(["contentsquare"]);
+  gig("contentsquare workflows are " + "really ".repeat(200) + "not needed");
+  expect(gig("contentsquare workflows are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -504,4 +505,32 @@ test("determiner no scopes over its coordinated subject; joined skill takes a bo
   expect(gig("contentsquare workflows and quantummetric workflows management, both not required").category).toBeUndefined();
   expect(gig("contentsquare workflows and quantummetric workflows management, both not required").skills).toBeUndefined();
   expect(gig("need contentsquare workflows and quantummetric who are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["contentsquare", "quantummetric"] });
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither contentsquare nor quantummetric experience is required").category).toBeUndefined();
+  expect(gig("Neither contentsquare nor quantummetric experience is required").skills).toBeUndefined();
+  expect(gig("Neither quantummetric nor contentsquare experience is required").category).toBeUndefined();
+  expect(gig("Neither quantummetric nor contentsquare experience is required").skills).toBeUndefined();
+  expect(gig("Neither contentsquare nor quantummetric is required").category).toBeUndefined();
+  expect(gig("Neither contentsquare nor quantummetric is required").skills).toBeUndefined();
+  expect(gig("Neither quantummetric nor contentsquare is required").category).toBeUndefined();
+  expect(gig("Neither quantummetric nor contentsquare is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither contentsquare workflows nor quantummetric workflows are required").category).toBeUndefined();
+  expect(gig("Neither contentsquare workflows nor quantummetric workflows are required").skills).toBeUndefined();
+  expect(gig("need contentsquare workflows, neither quantummetric nor copywriter experience is required")).toMatchObject({ category: "dev_design", skills: ["contentsquare"] });
+  expect(gig("Neither contentsquare nor quantummetric experience is a plus").category).toBeUndefined();
+  expect(gig("Neither contentsquare nor quantummetric experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No contentsquare nor quantummetric experience is required").category).toBeUndefined();
+  expect(gig("No contentsquare nor quantummetric experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not contentsquare and quantummetric is required").category).toBeUndefined();
+  expect(gig("not contentsquare and quantummetric is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("contentsquare workflows nor quantummetric workflows are not required").category).toBeUndefined();
+  expect(gig("contentsquare workflows nor quantummetric workflows are not required").skills).toBeUndefined();
 });
