@@ -48,6 +48,10 @@ export type SparklineProps = Omit<ComponentProps<"svg">, "children" | "points" |
 };
 
 /** Compact responsive SVG trend line with optional area fill and target reference line. */
+export function sparklineLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
 export function Sparkline({ points, target, tone = "chart-1", showArea = true, label = "Trend sparkline", className, ...props }: SparklineProps) {
   const width = 120;
   const height = 32;
@@ -79,7 +83,7 @@ export function Sparkline({ points, target, tone = "chart-1", showArea = true, l
   return (
     <svg
       role={decorative ? undefined : "img"}
-      aria-label={decorative ? undefined : label}
+      aria-label={decorative ? undefined : sparklineLabelOf(label) ?? "Trend sparkline"}
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       className={cn("h-8 w-full overflow-visible", className)}
