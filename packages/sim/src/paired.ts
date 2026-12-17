@@ -50,13 +50,40 @@ function mix(...parts: (string | number)[]): number {
 
 export const saltSeed = (seed: number, salt: number): number => (salt === 0 ? seed : mix("aa", seed, salt));
 
-function relabel<T>(v: T, ids: ReadonlyMap<string, string>): T {
+function relabel<T>(v: T, ids: ReadonlyMap<string, string>, seen = new WeakMap<object, unknown>()): T {
   if (typeof v === "string") return (ids.get(v) ?? v) as T;
-  if (Array.isArray(v)) return v.map(x => relabel(x, ids)) as T;
-  if (v instanceof Map) return new Map([...v].map(([k, x]) => [relabel(k, ids), relabel(x, ids)])) as T;
-  if (v instanceof Set) return new Set([...v].map(x => relabel(x, ids))) as T;
-  if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype)
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [ids.get(k) ?? k, relabel(x, ids)])) as T;
+  if (v === null || typeof v !== "object") return v;
+  // A context or result graph may share a sub-object, or even cycle back to
+  // itself. Recursing without memory overflowed the stack on a cycle and
+  // silently split one shared object into two copies, so a proposer that
+  // compared or mutated through one reference no longer saw the other.
+  // Remember each container before filling it so identity is preserved.
+  const known = seen.get(v);
+  if (known !== undefined) return known as T;
+  if (Array.isArray(v)) {
+    const out: unknown[] = [];
+    seen.set(v, out);
+    for (const x of v) out.push(relabel(x, ids, seen));
+    return out as T;
+  }
+  if (v instanceof Map) {
+    const out = new Map<unknown, unknown>();
+    seen.set(v, out);
+    for (const [k, x] of v) out.set(relabel(k, ids, seen), relabel(x, ids, seen));
+    return out as T;
+  }
+  if (v instanceof Set) {
+    const out = new Set<unknown>();
+    seen.set(v, out);
+    for (const x of v) out.add(relabel(x, ids, seen));
+    return out as T;
+  }
+  if (Object.getPrototypeOf(v) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    seen.set(v, out);
+    for (const [k, x] of Object.entries(v)) out[ids.get(k) ?? k] = relabel(x, ids, seen);
+    return out as T;
+  }
   return v;
 }
 
