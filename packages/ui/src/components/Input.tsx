@@ -7,12 +7,18 @@ export type InputProps = Omit<ComponentProps<"input">, "children"> & {
 };
 
 /** A single-line text field. Name it with a `Label` or `aria-label`. */
+const INPUT_MODES = new Set(["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]);
+
 export function inputModeOf(inputMode: string | undefined): InputProps["inputMode"] {
-  return (inputMode?.trim().toLowerCase() || undefined) as InputProps["inputMode"];
+  const normalized = inputMode?.trim().toLowerCase();
+  return normalized && INPUT_MODES.has(normalized) ? (normalized as InputProps["inputMode"]) : undefined;
 }
 
+const ENTER_KEY_HINTS = new Set(["enter", "done", "go", "next", "previous", "search", "send"]);
+
 export function inputEnterKeyHintOf(enterKeyHint: string | undefined): InputProps["enterKeyHint"] {
-  return (enterKeyHint?.trim().toLowerCase() || undefined) as InputProps["enterKeyHint"];
+  const normalized = enterKeyHint?.trim().toLowerCase();
+  return normalized && ENTER_KEY_HINTS.has(normalized) ? (normalized as InputProps["enterKeyHint"]) : undefined;
 }
 
 export function Input({ invalid = false, className, inputMode, enterKeyHint, ...props }: InputProps) {
