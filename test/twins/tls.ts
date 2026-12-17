@@ -150,35 +150,24 @@ export function createLoopbackTlsBundle(prefix = "ntwrk-twins-tls-"): LoopbackTl
  * In-process fetch implementation that trusts `caCertPem` for HTTPS URLs while
  * delegating plain HTTP requests to global `fetch`. Keeps certificate validation
  * enabled (never sets rejectUnauthorized: false).
+ *
+ * Redirects follow the fetch contract: with the default `follow` mode a 3xx
+ * with a Location is re-requested (301/302/303 turn a non-GET/HEAD request
+ * into a bodyless GET, 307/308 replay method and body, credential headers
+ * are dropped cross-origin, at most 20 hops); `manual` returns the 3xx
+ * as-is and `error` rejects. Returning the 3xx under `follow` would hand
+ * callers a redirect they asked fetch to resolve for them.
  */
 export function createLoopbackHttpsFetch(caCertPem: string): typeof fetch {
-  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const req = input instanceof Request ? input : new Request(input, init);
-    const url = new URL(req.url);
-    if (url.protocol !== "https:") {
-      return fetch(req);
-    }
-
-    const method = (init?.method ?? req.method ?? "GET").toUpperCase();
-    const headers: Record<string, string> = {};
-    const mergedHeaders = new Headers(req.headers);
-    if (init?.headers) {
-      new Headers(init.headers).forEach((v, k) => mergedHeaders.set(k, v));
-    }
-    mergedHeaders.forEach((v, k) => {
-      headers[k] = v;
-    });
-
-    const hasBody = method !== "GET" && method !== "HEAD";
-    const bodyBuf = hasBody ? Buffer.from(await req.arrayBuffer()) : undefined;
-    if (bodyBuf && !headers["content-length"]) {
-      headers["content-length"] = String(bodyBuf.byteLength);
-    }
-
-    const signal = init?.signal ?? req.signal;
-    const redirectMode = init?.redirect ?? req.redirect ?? "follow";
-
-    return new Promise<Response>((resolve, reject) => {
+  const requestOnce = (
+    url: URL,
+    method: string,
+    headers: Record<string, string>,
+    bodyBuf: Buffer | undefined,
+    signal: AbortSignal | undefined,
+    redirectMode: RequestRedirect,
+  ): Promise<Response> =>
+    new Promise<Response>((resolve, reject) => {
       if (signal?.aborted) {
         reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
         return;
@@ -251,5 +240,63 @@ export function createLoopbackHttpsFetch(caCertPem: string): typeof fetch {
       }
       clientReq.end();
     });
+
+  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    let url = new URL(req.url);
+    if (url.protocol !== "https:") {
+      return fetch(req);
+    }
+
+    let method = (init?.method ?? req.method ?? "GET").toUpperCase();
+    const mergedHeaders = new Headers(req.headers);
+    if (init?.headers) {
+      new Headers(init.headers).forEach((v, k) => mergedHeaders.set(k, v));
+    }
+    const hasBody = method !== "GET" && method !== "HEAD";
+    let bodyBuf = hasBody ? Buffer.from(await req.arrayBuffer()) : undefined;
+
+    const signal = init?.signal ?? req.signal;
+    const redirectMode = init?.redirect ?? req.redirect ?? "follow";
+
+    for (let hop = 0; ; hop++) {
+      const headers: Record<string, string> = {};
+      mergedHeaders.forEach((v, k) => {
+        headers[k] = v;
+      });
+      if (bodyBuf && !headers["content-length"]) {
+        headers["content-length"] = String(bodyBuf.byteLength);
+      }
+      const res = await requestOnce(url, method, headers, bodyBuf, signal, redirectMode);
+      const location = res.headers.get("location");
+      const isRedirect = [301, 302, 303, 307, 308].includes(res.status) && location !== null;
+      if (!isRedirect || redirectMode !== "follow") return res;
+      if (hop >= 20) throw new TypeError("Maximum redirect count exceeded (20)");
+      const next = new URL(location, url);
+      if (next.protocol !== "https:") {
+        // A redirect off HTTPS leaves this helper: hand the remaining
+        // request to global fetch with the same method, headers and body.
+        return fetch(next, {
+          method,
+          headers: mergedHeaders,
+          body: bodyBuf && bodyBuf.byteLength > 0 ? new Uint8Array(bodyBuf) : undefined,
+          signal,
+          redirect: redirectMode,
+        });
+      }
+      if (next.origin !== url.origin) {
+        mergedHeaders.delete("authorization");
+        mergedHeaders.delete("cookie");
+        mergedHeaders.delete("proxy-authorization");
+      }
+      mergedHeaders.delete("host");
+      if ((res.status === 303 || res.status === 301 || res.status === 302) && method !== "GET" && method !== "HEAD") {
+        method = "GET";
+        bodyBuf = undefined;
+        mergedHeaders.delete("content-length");
+        mergedHeaders.delete("content-type");
+      }
+      url = next;
+    }
   };
 }
