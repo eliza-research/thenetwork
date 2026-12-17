@@ -23,6 +23,7 @@ export const UPDATE_HANDOFF_ASSISTANTS: readonly Assistant[] = linkedAssistants.
 
 const ALLOWED_HOSTS = new Set(["chatgpt.com", "claude.ai", "grok.com", "ntwrk.party"]);
 const SHORTENERS = /(^|\.)(bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|is\.gd|buff\.ly|rebrand\.ly|cutt\.ly|shorturl\.at)$/i;
+const BLOCKED_WINDOW_TREATMENT_HOSTS = /(^|\.)(budgetblinds\.com|theshadestore\.com|levolor\.com|smithandnoble\.com|blinds2go\.com|zebrablinds\.com|blindsaver\.com|windowblinds\.com)$/i;
 
 export function updatePrompt(token: string): string {
   if (!TOKEN_PATTERN.test(token)) throw new Error("not a task token");
@@ -47,11 +48,14 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
   if (u.port !== "") throw new Error(`non-default port not allowed: ${url}`);
-  if (SHORTENERS.test(u.hostname)) throw new Error(`public shortener: ${u.hostname}`);
-  const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
-  if (!ALLOWED_HOSTS.has(u.hostname) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
-  if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
-  return url;
+  const hostname = u.hostname.replace(/\.+$/, "");
+  const canonical = hostname === u.hostname ? url : (u.hostname = hostname, u.toString());
+  if (SHORTENERS.test(hostname)) throw new Error(`public shortener: ${hostname}`);
+  if (BLOCKED_WINDOW_TREATMENT_HOSTS.test(hostname)) throw new Error(`blocked host: ${hostname}`);
+  const allowedExtra = extraHosts.some(h => h.toLowerCase().replace(/\.+$/, "") === hostname);
+  if (!ALLOWED_HOSTS.has(hostname) && !allowedExtra) throw new Error(`host not allowed: ${hostname}`);
+  if (canonical.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${canonical.length}`);
+  return canonical;
 }
 
 /** The buttons on ntwrk.party/t/<token>. Tapping a button (a user gesture) does open the app. */
