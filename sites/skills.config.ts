@@ -22,14 +22,18 @@ export interface SkillsConfig {
 }
 
 function origin(v: string, name: string): string {
+  // The URL parser strips surrounding whitespace, so validate and return the
+  // same trimmed value: a padded env var must not pass here and then break
+  // every link built from the returned origin.
+  const value = v.trim();
   let u: URL;
   try {
-    u = new URL(v);
+    u = new URL(value);
   } catch {
     throw new Error(`${name} must be an absolute URL (got ${JSON.stringify(v)})`);
   }
   if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") throw new Error(`${name} must use https (got ${v})`);
-  return v.replace(/\/+$/, "");
+  return value.replace(/\/+$/, "");
 }
 
 export function skillsConfig(env: Record<string, string | undefined> = process.env): SkillsConfig {
@@ -40,12 +44,12 @@ export function skillsConfig(env: Record<string, string | undefined> = process.e
       throw new Error("staging sites need an explicit isolated BACKEND_ORIGIN");
     }
   }
-  if (Object.keys(staging).length && env.MCP_URL && env.MCP_URL !== DEFAULT_MCP_URL) throw new Error("staging MCP_URL must use the configured site's /mcp endpoint");
+  if (Object.keys(staging).length && env.MCP_URL?.trim() && env.MCP_URL.trim() !== DEFAULT_MCP_URL) throw new Error("staging MCP_URL must use the configured site's /mcp endpoint");
   const BACKEND_ORIGIN = origin(env.BACKEND_ORIGIN || DEFAULT_BACKEND_ORIGIN, "BACKEND_ORIGIN");
-  const MCP_URL = env.MCP_URL || DEFAULT_MCP_URL;
+  const MCP_URL = env.MCP_URL?.trim() || DEFAULT_MCP_URL;
   if (!MCP_URL.includes("{domain}")) throw new Error(`MCP_URL must contain {domain}: each site is its own MCP server (got ${MCP_URL})`);
   origin(MCP_URL.replaceAll("{domain}", "example.com"), "MCP_URL");
-  const TEXT_LINE = env.TEXT_LINE || DEFAULT_TEXT_LINE;
+  const TEXT_LINE = env.TEXT_LINE?.trim() || DEFAULT_TEXT_LINE;
   if (!/^\+[1-9]\d{7,14}$/.test(TEXT_LINE)) throw new Error(`TEXT_LINE must be an E.164 number (got ${TEXT_LINE})`);
   return { BACKEND_ORIGIN, MCP_URL, TEXT_LINE };
 }
