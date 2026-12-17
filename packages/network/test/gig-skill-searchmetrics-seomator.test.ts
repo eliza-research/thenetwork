@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("searchmetrics audits are " + "really ".repeat(200) + "not needed").skills).toEqual(["searchmetrics"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("searchmetrics audits are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["searchmetrics"] });
+  expect(gig("seomator audits are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["seomator"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("searchmetrics audits are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["searchmetrics"] });
+  expect(gig("need searchmetrics audits and seomator audits, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["searchmetrics", "seomator"] });
+  expect(gig("searchmetrics audits are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["searchmetrics"] });
+  expect(gig("searchmetrics audits are just not needed").category).toBeUndefined();
+  expect(gig("searchmetrics audits are just not needed").skills).toBeUndefined();
+  expect(gig("seomator audits are simply not needed").category).toBeUndefined();
+  expect(gig("seomator audits are simply not needed").skills).toBeUndefined();
+  expect(gig("searchmetrics audits are quite simply not required").category).toBeUndefined();
+  expect(gig("searchmetrics audits are quite simply not required").skills).toBeUndefined();
+  expect(gig("searchmetrics audits have just been declined").category).toBeUndefined();
+  expect(gig("searchmetrics audits have just been declined").skills).toBeUndefined();
+  expect(gig("seomator audits are not really needed").category).toBeUndefined();
+  expect(gig("seomator audits are not really needed").skills).toBeUndefined();
+  expect(gig("searchmetrics audits are not at all needed").category).toBeUndefined();
+  expect(gig("searchmetrics audits are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want searchmetrics audits").category).toBeUndefined();
+  expect(gig("we do not really want searchmetrics audits").skills).toBeUndefined();
+  expect(gig("searchmetrics audits and seomator audits are just not required").category).toBeUndefined();
+  expect(gig("searchmetrics audits and seomator audits are just not required").skills).toBeUndefined();
+  expect(gig("searchmetrics audits are not currently required").category).toBeUndefined();
+  expect(gig("searchmetrics audits are not currently required").skills).toBeUndefined();
+  expect(gig("need searchmetrics audits, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["searchmetrics"] });
+});
