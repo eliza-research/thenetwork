@@ -27,9 +27,14 @@ export type LegendProps = Omit<ComponentProps<"div">, "title" | "dir"> & {
 };
 
 /** The layers of the map or graph, in a corner of the stage. It opens and closes on its title, as a `Disclosure`. */
-export function Legend({ open, onOpenChange, title = "Layers", className, children, ...props }: LegendProps) {
+export function legendLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Legend({ open, onOpenChange, title = "Layers", className, children, "aria-label": ariaLabel, ...props }: LegendProps) {
   return (
     <Disclosure
+      aria-label={legendLabelOf(ariaLabel)}
       open={open}
       onOpenChange={onOpenChange}
       summary={title}
