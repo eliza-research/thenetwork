@@ -11,6 +11,7 @@ import {
   type MemberId,
 } from "@thenetwork/core";
 import { isValidWorkVideoLink } from "../src/network.ts";
+import { readCappedText } from "../../platform/src/body.ts";
 
 export interface WorkEmailDispatchRequest {
   readonly oppId: string;
@@ -76,6 +77,20 @@ const DEFAULT_RESEND_URL = "https://api.resend.com/emails";
 const DEFAULT_VIDEO_URL = "https://api.daily.co/v1";
 const DEFAULT_WORK_EMAIL_FROM = "intros@peon.biz";
 const REQUEST_TIMEOUT_MS = 10_000;
+const PROVIDER_RESPONSE_MAX_BYTES = 16 * 1024;
+
+/** Provider answers here carry only small fields (id, url, token, error). Read at most
+ * 16 KiB; an oversized or malformed body yields {}, exactly as malformed JSON did before,
+ * so no caller buffers an unbounded provider body whole. */
+async function readProviderJson(res: Response): Promise<Record<string, unknown>> {
+  const text = await readCappedText(res, PROVIDER_RESPONSE_MAX_BYTES).catch(() => "too_large" as const);
+  if (text === "too_large" || !text) return {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+
 
 function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
@@ -237,7 +252,7 @@ export function workEmailTransportFromEnv(
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (!res.ok) return { ok: false, error: `http_${res.status}` };
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const data = await readProviderJson(res);
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
         }
@@ -308,7 +323,7 @@ export function videoMeetingTransportFromEnv(
         await tokenRes.body?.cancel().catch(() => {});
         return roomUrl;
       }
-      const tokenData = (await tokenRes.json().catch(() => ({}))) as Record<string, unknown>;
+      const tokenData = await readProviderJson(tokenRes);
       const token = typeof tokenData.token === "string" ? tokenData.token.trim() : "";
       if (!token) return roomUrl;
       const joined = attachDailyMeetingToken(roomUrl, token);
@@ -359,7 +374,7 @@ export function videoMeetingTransportFromEnv(
         });
         if (!res.ok) {
           if (dailyMode && res.status === 400) {
-            const errData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+            const errData = await readProviderJson(res);
             const info = typeof errData.info === "string" ? errData.info : "";
             if (/already exists/i.test(info)) {
               const roomName = dailyRoomName(req.oppId);
@@ -381,7 +396,7 @@ export function videoMeetingTransportFromEnv(
                 signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
               });
               if (!upd.ok) return { ok: false, error: `http_${upd.status}` };
-              const updData = (await upd.json().catch(() => ({}))) as Record<string, unknown>;
+              const updData = await readProviderJson(upd);
               const updUrl = typeof updData.url === "string" ? updData.url.trim() : "";
               if (!updUrl || !isValidWorkVideoLink(updUrl)) return { ok: false, error: "invalid_video_url" };
               const joinUrl = await withDailyMeetingToken(roomName, updUrl, nbf, exp);
@@ -390,7 +405,7 @@ export function videoMeetingTransportFromEnv(
           }
           return { ok: false, error: `http_${res.status}` };
         }
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const data = await readProviderJson(res);
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
         }
@@ -455,7 +470,7 @@ export function videoMeetingTransportFromEnv(
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         if (!res.ok) return { ok: false, error: `http_${res.status}` };
-        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const data = await readProviderJson(res);
         if (data.ok === false) {
           return { ok: false, error: typeof data.error === "string" ? data.error : "provider_rejected" };
         }

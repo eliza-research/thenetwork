@@ -491,4 +491,32 @@ describe("work-comms transports", () => {
       expect(guestRes.phone).toBe("+12125550142");
     }
   });
+
+  test("oversized provider response bodies are not buffered whole or trusted", async () => {
+    const clock = new SimClock(START_MS);
+    const pad = "x".repeat(64 * 1024);
+    const email = workEmailTransportFromEnv(
+      { PLATFORM_ENV: "production", RESEND_API_KEY: "re_live_key" },
+      clock,
+      async () => new Response(JSON.stringify({ id: "re_padded", pad }), { status: 200 }),
+    )!;
+    const sent = await email.send({
+      oppId: "opp-padded", app: "peon", candidateId: "cand_1", managerId: "mgr_1",
+      candidateEmail: "cand@example.com", managerEmail: "mgr@example.com",
+      subject: "Staff Engineer intro", at: START_MS,
+    });
+    // Same outcome as a malformed body today: accepted, but no untrusted id is kept.
+    expect(sent).toEqual({ ok: true, sentAt: START_MS });
+
+    const video = videoMeetingTransportFromEnv(
+      { PLATFORM_ENV: "production", VIDEO_MEETING_API_KEY: "video-key", VIDEO_MEETING_API_URL: "https://meetings.example.com/api" },
+      clock,
+      async () => new Response(JSON.stringify({ id: "m1", url: "https://meet.example.com/room", pad }), { status: 200 }),
+    )!;
+    const created = await video.create({
+      oppId: "opp-padded", app: "peon", candidateId: "cand_1", managerId: "mgr_1",
+      startAt: START_MS, title: "Intro call",
+    });
+    expect(created).toEqual({ ok: false, error: "invalid_video_url" });
+  });
 });
