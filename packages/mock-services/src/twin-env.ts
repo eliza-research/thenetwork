@@ -10,6 +10,7 @@ import {
   DEFAULT_CLOUD_SERVICE_SECRET,
   DEFAULT_CLOUD_STAGING_TOKEN,
 } from "./services/cloud-auth.ts";
+import { SIM_TWILIO_VERIFY } from "./services/twilio-verify.ts";
 
 export interface BuildMockServicesEnvOptions {
   cfAccessTeam?: string;
@@ -84,7 +85,6 @@ export function buildMockServicesEnv(
   return {
     SIMULATION_MODE: "1",
     NETWORK_EMULATE: "1",
-    MARKETING_EMULATE: "1",
     NETWORK_EXTERNAL_FALLBACK_LIVE: "1",
     OTP_PROVIDER: "twilio",
     PHOTO_STORAGE: "r2",
@@ -92,11 +92,8 @@ export function buildMockServicesEnv(
     JUDGE_MODEL: "gpt-6-luna",
     NETWORK_CLOUD_AUTH_MODE: "staging-local",
     PLATFORM_ENV: "dev",
-    MARKETING_ENV: "dev",
     NETWORK_ENV: "dev",
     MOCK_SERVICES_URL: base,
-    MARKETING_MOCK_BASE_URL: base,
-    MARKETING_MOCK_LLM: "1",
     NETWORK_EXTERNAL_FALLBACK: "1",
 
     // LLMs (Surplus Intelligence + OpenAI fallback + opt-in Self-Hosted OpenAI-compat)
@@ -152,9 +149,9 @@ export function buildMockServicesEnv(
     BLOOIO_PHONE_NUMBER: "+14155550100",
 
     TWILIO_VERIFY_BASE_URL: `${base}/twilio/verify`,
-    TWILIO_ACCOUNT_SID: "ACSIM0000000000000000000000000001",
-    TWILIO_AUTH_TOKEN: "sim-twilio-auth-token",
-    TWILIO_VERIFY_SERVICE_SID: "VASIM0000000000000000000000000001",
+    TWILIO_ACCOUNT_SID: SIM_TWILIO_VERIFY.accountSid,
+    TWILIO_AUTH_TOKEN: SIM_TWILIO_VERIFY.authToken,
+    TWILIO_VERIFY_SERVICE_SID: SIM_TWILIO_VERIFY.serviceSid,
     TWILIO_FROM_NUMBER: "+14155550100",
 
     // Eliza Cloud (SSO, Delivery, Calendar Free/Busy, Profile Review)
@@ -212,8 +209,6 @@ export function buildMockServicesEnv(
     RENTAHUMAN_API_BASE_URL: `${base}/ops/rentahuman/api/mcp`,
     RENTAHUMAN_API_KEY: "sim-rentahuman-api-key",
 
-    // Marketing Email, Gmail Web, Ops, Print, Video, Devices, Ads, Payouts, Outreach
-    MARKETING_GMAIL_BASE_URL: `${base}/gmail`,
     SMTP_RELAY_URL: `${base}/email/smtp/send`,
     RESEND_API_KEY: "sim-resend-api-key",
     RESEND_WEBHOOK_SECRET: "whsec_sim_resend_webhook_secret",
@@ -231,10 +226,6 @@ export function buildMockServicesEnv(
     FOUROVER_API_KEY: "sim-fourover-api-key",
     FOUROVER_PUBLIC_KEY: "sim-fourover-public-key",
     FOUROVER_PRIVATE_KEY: "sim-fourover-private-key",
-    MARKETING_WEBHOOK_SECRET: "sim-marketing-webhook-secret",
-    MARKETING_UNSUBSCRIBE_SECRET: "sim-marketing-unsubscribe-secret",
-    MARKETING_ATTRIBUTION_SECRET: "sim-marketing-attribution-secret",
-    MARKETING_ATTRIBUTION_TOKEN: "sim-marketing-attribution-token",
     APOLLO_API_KEY: "sim-apollo-api-key",
     DUB_API_KEY: "sim-dub-api-key",
     DUB_WEBHOOK_SECRET: "sim-dub-webhook-secret",
@@ -255,8 +246,6 @@ export function buildMockServicesEnv(
     X_ADS_ACCESS_TOKEN: "sim-x-ads-token",
     X_ADS_ACCOUNT_ID: "500005",
     FOUROVER_ENDPOINT: `${base}/ops/fourover/orders`,
-    MARKETING_WDA_URL: `${base}/wda`,
-    MARKETING_ADB_MOCK_URL: `${base}/wda/adb`,
 
     // Work-Comms (Work-Intro Email + Video Meetings / Daily.co)
     WORK_EMAIL_API_URL: `${base}/work-comms/work-email`,
@@ -269,7 +258,6 @@ export function buildMockServicesEnv(
     ALERT_WEBHOOK_URL: `${base}/webhooks-sink/ops/alert`,
     OPS_HEARTBEAT_URL: `${base}/webhooks-sink/ops/heartbeat`,
     BACKUP_HEARTBEAT_URL: `${base}/webhooks-sink/backup/heartbeat`,
-    MARKETING_ATTRIBUTION_URL: `${base}/webhooks-sink/marketing/attribution`,
     TELEMETRY_SINK_URL: `${base}/telemetry-sink`,
 
     // Additional Video Ops Twins (Runway / HeyGen)

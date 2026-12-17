@@ -258,7 +258,7 @@ export function createPlatformErasureBridge(
       ageAuthorityBarred: corp.ageAuthority.getRecord(normalizedId)?.barred === true,
     };
     receipts.push(receipt);
-    return receipt;
+    return { ...receipt, shreddedKeyIds: [...receipt.shreddedKeyIds] };
   };
 
   return {

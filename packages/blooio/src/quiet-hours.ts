@@ -103,7 +103,8 @@ export function isValidTimeZone(tz: string | undefined | null): tz is string {
  * (the caller must not send agent-initiated messages to someone whose local time it cannot compute).
  */
 export function resolveTimeZone(tz: string | undefined, city?: string): string | null {
-  if (isValidTimeZone(tz)) return tz;
+  const trimmed = tz?.trim();
+  if (isValidTimeZone(trimmed)) return trimmed;
   if (!city) return null;
   const normalized = city.trim().toLowerCase();
   const byCity = cityTimezone(normalized) ?? getCity(normalized)?.tz ?? CITY_TZ[normalized];

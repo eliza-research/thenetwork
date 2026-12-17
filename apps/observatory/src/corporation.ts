@@ -515,7 +515,7 @@ export class ObservatoryCorporationRuntime {
         {
           callId: "vid_sponsor_b2b_01",
           provider: "simli",
-          appId: "marketing",
+          appId: "shared",
           counterpartyName: "Cliffs Bouldering Events Team",
           counterpartyId: "b2b_cliffs_events",
           counterpartyContact: "events@cliffs.example",
@@ -796,7 +796,7 @@ export class ObservatoryCorporationRuntime {
         {
           callId: `vid_day_${dayIdx}`,
           provider: "livekit",
-          appId: "marketing",
+          appId: "shared",
           counterpartyName: `${city.toUpperCase()} Venue Operations Lead`,
           counterpartyId: `b2b_venue_lead_${dayIdx}`,
           counterpartyContact: `ops${dayIdx}@venue.example`,
