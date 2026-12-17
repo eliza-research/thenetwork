@@ -117,9 +117,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want design, need chartmogul dashboards or baremetrics dashboards")).toMatchObject({ category: "writing_ops", skills: ["chartmogul", "baremetrics"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need chartmogul dashboards, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
-  expect(gig("chartmogul dashboards are required, baremetrics dashboards are not")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
-  expect(gig("chartmogul dashboards needed, baremetrics dashboards not")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
-  expect(gig("baremetrics dashboards are required, chartmogul dashboards are not")).toMatchObject({ category: "writing_ops", skills: ["baremetrics"] });
+  expect(gig("chartmogul dashboards are required, baremetrics dashboards are not.")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
+  expect(gig("chartmogul dashboards needed, baremetrics dashboards not.")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
+  expect(gig("baremetrics dashboards are required, chartmogul dashboards are not.")).toMatchObject({ category: "writing_ops", skills: ["baremetrics"] });
   expect(gig("need chartmogul dashboards but python is not required")).toMatchObject({ category: "dev_design", skills: ["chartmogul"] });
   expect(gig("need chartmogul dashboards and baremetrics dashboards are really needed")).toMatchObject({ category: "writing_ops", skills: ["chartmogul", "baremetrics"] });
   expect(gig("not looking for chartmogul").category).toBeUndefined();
@@ -245,4 +245,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want chartmogul dashboards, " + filler).skills).toBeUndefined();
   expect(gig("chartmogul dashboards are " + "really ".repeat(200) + "not needed").skills).toEqual(["chartmogul"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need chartmogul dashboards, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
+  expect(gig("need baremetrics dashboards, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["baremetrics"] });
+  expect(gig("need chartmogul dashboards, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
+  expect(gig("chartmogul dashboards, not required to be submitted").category).toBeUndefined();
+  expect(gig("chartmogul dashboards, not required to be submitted").skills).toBeUndefined();
+  expect(gig("chartmogul dashboards, not required to be approved").category).toBeUndefined();
+  expect(gig("chartmogul dashboards, not required to be approved").skills).toBeUndefined();
+  expect(gig("need chartmogul dashboards or baremetrics dashboards, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["chartmogul", "baremetrics"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need chartmogul dashboards, not in person")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
+  expect(gig("need baremetrics dashboards, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["baremetrics"] });
+  expect(gig("chartmogul dashboards are not in demand").category).toBeUndefined();
+  expect(gig("chartmogul dashboards are not in demand").skills).toBeUndefined();
+  expect(gig("baremetrics dashboards are not in demand").category).toBeUndefined();
+  expect(gig("baremetrics dashboards are not in demand").skills).toBeUndefined();
+  expect(gig("chartmogul dashboards are required, baremetrics dashboards are not.")).toMatchObject({ category: "writing_ops", skills: ["chartmogul"] });
+  expect(gig("we don’t want chartmogul dashboards").category).toBeUndefined();
+  expect(gig("we don’t want chartmogul dashboards").skills).toBeUndefined();
+  expect(gig("we don’t want baremetrics dashboards").category).toBeUndefined();
+  expect(gig("we don’t want baremetrics dashboards").skills).toBeUndefined();
+  expect(gig("don’t want react or chartmogul dashboards").category).toBe("dev_design");
+  expect(gig("don’t want react or chartmogul dashboards").skills).toBeUndefined();
+  expect(gig("chartmogul dashboards isn’t required").category).toBeUndefined();
+  expect(gig("chartmogul dashboards isn’t required").skills).toBeUndefined();
+  expect(gig("baremetrics dashboards aren’t required").category).toBeUndefined();
+  expect(gig("baremetrics dashboards aren’t required").skills).toBeUndefined();
 });
