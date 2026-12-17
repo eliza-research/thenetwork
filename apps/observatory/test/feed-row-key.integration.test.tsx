@@ -58,8 +58,11 @@ test("FeedLine opens on Space release and Enter press, stops Space propagation, 
   store.setUI({ drawer: "feed", drawerOpen: true, focus: null });
 
   let windowSpaceCount = 0;
+  let windowSpaceUpCount = 0;
   const onWindowKey = (e: unknown) => { if ((e as { key?: string }).key === " ") windowSpaceCount++; };
+  const onWindowKeyUp = (e: unknown) => { if ((e as { key?: string }).key === " ") windowSpaceUpCount++; };
   window.addEventListener("keydown", onWindowKey);
+  window.addEventListener("keyup", onWindowKeyUp);
   try {
     await act(async () => { root.render(createElement(Drawer)); });
     expect(box.textContent).toContain("Engine finished its pass");
@@ -82,6 +85,7 @@ test("FeedLine opens on Space release and Enter press, stops Space propagation, 
       row!.dispatchEvent(new window.KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true }));
     });
     expect(store.ui.focus).toEqual({ kind: "opportunity", id: opp.id });
+    expect(windowSpaceUpCount).toBe(0);
 
     await act(async () => { store.focus(null); });
     await act(async () => {
@@ -100,6 +104,7 @@ test("FeedLine opens on Space release and Enter press, stops Space propagation, 
     expect(store.ui.focus).toBeNull();
   } finally {
     window.removeEventListener("keydown", onWindowKey);
+    window.removeEventListener("keyup", onWindowKeyUp);
     await act(async () => { root.unmount(); await sleep(40); });
     await window.happyDOM.close();
     restoreDom();
