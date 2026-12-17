@@ -13,8 +13,10 @@ export type RadioGroupItemProps = Omit<ComponentProps<typeof RadioGroupPrimitive
 };
 
 /** A choice of one option from a few, all shown at once. Name the group with a `Field` or `aria-label`; the arrow keys move between its `RadioGroupItem`s. */
-export function radioGroupFieldOf(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
+export function radioGroupFieldOf(value: string | undefined): string | undefined;
+export function radioGroupFieldOf(value: string | null | undefined): string | null | undefined;
+export function radioGroupFieldOf(value: string | null | undefined): string | null | undefined {
+  return value === null ? null : value?.trim() || undefined;
 }
 
 export function RadioGroup({ invalid = false, className, name, value, defaultValue, ...props }: RadioGroupProps) {
