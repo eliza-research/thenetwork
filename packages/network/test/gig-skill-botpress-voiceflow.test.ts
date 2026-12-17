@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need botpress bots or voiceflow flows")).toMatchObject({ category: "dev_design", skills: ["botpress", "voiceflow"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need botpress bots, and references are not required")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
-  expect(gig("botpress bots are required, voiceflow flows are not")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
-  expect(gig("botpress bots needed, voiceflow flows not")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
-  expect(gig("voiceflow flows are required, botpress bots are not")).toMatchObject({ category: "dev_design", skills: ["voiceflow"] });
+  expect(gig("botpress bots are required, voiceflow flows are not.")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
+  expect(gig("botpress bots needed, voiceflow flows not.")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
+  expect(gig("voiceflow flows are required, botpress bots are not.")).toMatchObject({ category: "dev_design", skills: ["voiceflow"] });
   expect(gig("need botpress bots but python is not required")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
   expect(gig("need botpress bots and voiceflow flows are really needed")).toMatchObject({ category: "dev_design", skills: ["botpress", "voiceflow"] });
   expect(gig("not looking for botpress").category).toBeUndefined();
@@ -244,4 +244,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want botpress bots, " + filler).skills).toBeUndefined();
   expect(gig("botpress bots are " + "really ".repeat(200) + "not needed").skills).toEqual(["botpress"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need botpress bots, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
+  expect(gig("need voiceflow flows, not required to be available on weekends")).toMatchObject({ category: "dev_design", skills: ["voiceflow"] });
+  expect(gig("need botpress bots, not required to be in the office")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
+  expect(gig("botpress bots, not required to be submitted").category).toBeUndefined();
+  expect(gig("botpress bots, not required to be submitted").skills).toBeUndefined();
+  expect(gig("botpress bots, not required to be approved").category).toBeUndefined();
+  expect(gig("botpress bots, not required to be approved").skills).toBeUndefined();
+  expect(gig("need botpress bots or voiceflow flows, both not required to be on call")).toMatchObject({ category: "dev_design", skills: ["botpress", "voiceflow"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need botpress bots, not in person")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
+  expect(gig("need voiceflow flows, not in brooklyn")).toMatchObject({ category: "dev_design", skills: ["voiceflow"] });
+  expect(gig("botpress bots are not in demand").category).toBeUndefined();
+  expect(gig("botpress bots are not in demand").skills).toBeUndefined();
+  expect(gig("voiceflow flows are not in demand").category).toBeUndefined();
+  expect(gig("voiceflow flows are not in demand").skills).toBeUndefined();
+  expect(gig("botpress bots are required, voiceflow flows are not.")).toMatchObject({ category: "dev_design", skills: ["botpress"] });
+  expect(gig("we don’t want botpress bots").category).toBeUndefined();
+  expect(gig("we don’t want botpress bots").skills).toBeUndefined();
+  expect(gig("we don’t want voiceflow flows").category).toBeUndefined();
+  expect(gig("we don’t want voiceflow flows").skills).toBeUndefined();
+  expect(gig("don’t want react or botpress bots").category).toBe("dev_design");
+  expect(gig("don’t want react or botpress bots").skills).toBeUndefined();
+  expect(gig("botpress bots isn’t required").category).toBeUndefined();
+  expect(gig("botpress bots isn’t required").skills).toBeUndefined();
+  expect(gig("voiceflow flows aren’t required").category).toBeUndefined();
+  expect(gig("voiceflow flows aren’t required").skills).toBeUndefined();
 });
