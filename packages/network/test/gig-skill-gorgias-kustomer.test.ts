@@ -117,9 +117,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want design, need gorgias tickets or kustomer tickets")).toMatchObject({ category: "writing_ops", skills: ["gorgias", "kustomer"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need gorgias tickets, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
-  expect(gig("gorgias tickets are required, kustomer tickets are not")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
-  expect(gig("gorgias tickets needed, kustomer tickets not")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
-  expect(gig("kustomer tickets are required, gorgias tickets are not")).toMatchObject({ category: "writing_ops", skills: ["kustomer"] });
+  expect(gig("gorgias tickets are required, kustomer tickets are not.")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
+  expect(gig("gorgias tickets needed, kustomer tickets not.")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
+  expect(gig("kustomer tickets are required, gorgias tickets are not.")).toMatchObject({ category: "writing_ops", skills: ["kustomer"] });
   expect(gig("need gorgias tickets but python is not required")).toMatchObject({ category: "dev_design", skills: ["gorgias"] });
   expect(gig("need gorgias tickets and kustomer tickets are really needed")).toMatchObject({ category: "writing_ops", skills: ["gorgias", "kustomer"] });
   expect(gig("not looking for gorgias").category).toBeUndefined();
@@ -245,4 +245,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want gorgias tickets, " + filler).skills).toBeUndefined();
   expect(gig("gorgias tickets are " + "really ".repeat(200) + "not needed").skills).toEqual(["gorgias"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need gorgias tickets, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
+  expect(gig("need kustomer tickets, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["kustomer"] });
+  expect(gig("need gorgias tickets, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
+  expect(gig("gorgias tickets, not required to be submitted").category).toBeUndefined();
+  expect(gig("gorgias tickets, not required to be submitted").skills).toBeUndefined();
+  expect(gig("gorgias tickets, not required to be approved").category).toBeUndefined();
+  expect(gig("gorgias tickets, not required to be approved").skills).toBeUndefined();
+  expect(gig("need gorgias tickets or kustomer tickets, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["gorgias", "kustomer"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need gorgias tickets, not in person")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
+  expect(gig("need kustomer tickets, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["kustomer"] });
+  expect(gig("gorgias tickets are not in demand").category).toBeUndefined();
+  expect(gig("gorgias tickets are not in demand").skills).toBeUndefined();
+  expect(gig("kustomer tickets are not in demand").category).toBeUndefined();
+  expect(gig("kustomer tickets are not in demand").skills).toBeUndefined();
+  expect(gig("gorgias tickets are required, kustomer tickets are not.")).toMatchObject({ category: "writing_ops", skills: ["gorgias"] });
+  expect(gig("we don’t want gorgias tickets").category).toBeUndefined();
+  expect(gig("we don’t want gorgias tickets").skills).toBeUndefined();
+  expect(gig("we don’t want kustomer tickets").category).toBeUndefined();
+  expect(gig("we don’t want kustomer tickets").skills).toBeUndefined();
+  expect(gig("don’t want react or gorgias tickets").category).toBe("dev_design");
+  expect(gig("don’t want react or gorgias tickets").skills).toBeUndefined();
+  expect(gig("gorgias tickets isn’t required").category).toBeUndefined();
+  expect(gig("gorgias tickets isn’t required").skills).toBeUndefined();
+  expect(gig("kustomer tickets aren’t required").category).toBeUndefined();
+  expect(gig("kustomer tickets aren’t required").skills).toBeUndefined();
 });
