@@ -827,14 +827,19 @@ export async function handleDiscoveryRequest(
         ? filter.city.trim()
         : url.searchParams.get("city") ?? "nyc"
     ).toLowerCase();
+    const input = variables.input && typeof variables.input === "object" && !Array.isArray(variables.input)
+      ? (variables.input as Record<string, unknown>)
+      : {};
+    const firstRaw = typeof variables.first === "number" ? variables.first : typeof input.first === "number" ? input.first : 0;
+    const meetupLimit = firstRaw > 0 ? Math.max(1, Math.min(50, Math.floor(firstRaw))) : limit;
     const l2 = getLayer2State(ctx.state);
     const meetupEvents = [...l2.events.values()]
       .filter((e) => e.site === "meetup" && (!city || e.city === city))
-      .slice(0, limit);
+      .slice(0, meetupLimit);
     const fallbackEvents =
       meetupEvents.length > 0
         ? meetupEvents
-        : Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+        : Array.from({ length: Math.min(meetupLimit, 3) }, (_, i) => ({
             id: `meetup_${ctx.state.seed}_${i + 1}`,
             city,
             title: `${city.toUpperCase()} Neighborhood Founders & Coffee Meetup #${i + 1}`,
