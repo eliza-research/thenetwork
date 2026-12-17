@@ -3,18 +3,18 @@ import { parseGigPosting } from "../src/gigs.ts";
 
 const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brooklyn, $50/hr");
 
-test("pixpa galleries and photodeck galleries read as gig skills like copywriter", () => {
-  expect(gig("pixpa")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("pixpa galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("photodeck")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("pixpa galleries and photodeck galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
-  expect(gig("need pixpa galleries but design is not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need pixpa galleries, design not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need photodeck galleries, design not required")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("need pixpa galleries, photodeck not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need photodeck galleries, pixpa not required")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("need pixpa galleries, design and photodeck are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need photodeck galleries, design and pixpa are not required")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
+test("pixpa galleries and photodeck galleries read as photography gig skills", () => {
+  expect(gig("pixpa")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("pixpa galleries")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("photodeck")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("pixpa galleries and photodeck galleries")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries but design is not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, design not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need photodeck galleries, design not required")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("need pixpa galleries, photodeck not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need photodeck galleries, pixpa not required")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("need pixpa galleries, design and photodeck are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need photodeck galleries, design and pixpa are not required")).toMatchObject({ category: "photography", skills: ["photodeck"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
@@ -98,12 +98,12 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("pixpa galleries and photodeck galleries are never required").skills).toBeUndefined();
   expect(gig("photodeck galleries and pixpa galleries are no longer required").category).toBeUndefined();
   expect(gig("photodeck galleries and pixpa galleries are no longer required").skills).toBeUndefined();
-  expect(gig("need pixpa galleries but design is not necessary")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need pixpa galleries but photodeck galleries is not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries but design is not necessary")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries but photodeck galleries is not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
   expect(gig("need React and references are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pixpa galleries and references are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries and references are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("we don't want pixpa galleries or photodeck galleries").category).toBeUndefined();
   expect(gig("we don't want pixpa galleries or photodeck galleries").skills).toBeUndefined();
   expect(gig("we don't want photodeck galleries or pixpa galleries").category).toBeUndefined();
@@ -113,15 +113,15 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want pixpa galleries or photodeck galleries or design").skills).toBeUndefined();
   expect(gig("pixpa galleries or photodeck galleries are not required").category).toBeUndefined();
   expect(gig("pixpa galleries or photodeck galleries are not required").skills).toBeUndefined();
-  expect(gig("need pixpa galleries or photodeck galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
-  expect(gig("don't want design, need pixpa galleries or photodeck galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries or photodeck galleries")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
+  expect(gig("don't want design, need pixpa galleries or photodeck galleries")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
-  expect(gig("need pixpa galleries, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("pixpa galleries are required, photodeck galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("pixpa galleries needed, photodeck galleries not.")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("photodeck galleries are required, pixpa galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
+  expect(gig("need pixpa galleries, and references are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("pixpa galleries are required, photodeck galleries are not.")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("pixpa galleries needed, photodeck galleries not.")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("photodeck galleries are required, pixpa galleries are not.")).toMatchObject({ category: "photography", skills: ["photodeck"] });
   expect(gig("need pixpa galleries but python is not required")).toMatchObject({ category: "dev_design", skills: ["pixpa"] });
-  expect(gig("need pixpa galleries and photodeck galleries are really needed")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries and photodeck galleries are really needed")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("not looking for pixpa").category).toBeUndefined();
   expect(gig("not looking for pixpa").skills).toBeUndefined();
   expect(gig("we have no need of pixpa").category).toBeUndefined();
@@ -160,10 +160,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want wordpress or photodeck galleries").skills).toBeUndefined();
   expect(gig("we don't want video or photodeck galleries").skills).toBeUndefined();
   expect(gig("we don't want photo or pixpa galleries").skills).toBeUndefined();
-  expect(gig("we want zoom or pixpa galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("we don't want zoom, need pixpa galleries or photodeck galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("we want zoom or pixpa galleries")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("we don't want zoom, need pixpa galleries or photodeck galleries")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need a pixpa specialist, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need a pixpa specialist, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("pixpa galleries, not required").category).toBeUndefined();
   expect(gig("pixpa galleries, not required").skills).toBeUndefined();
   expect(gig("pixpa galleries, not required to be submitted").category).toBeUndefined();
@@ -172,8 +172,8 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want google meet or pixpa galleries").skills).toBeUndefined();
   expect(gig("we don't want zoom or wordpress or photodeck galleries").category).toBeUndefined();
   expect(gig("we don't want zoom or wordpress or photodeck galleries").skills).toBeUndefined();
-  expect(gig("looking for wordpress or photodeck galleries")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("we don't want delays or need pixpa galleries or photodeck galleries")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("looking for wordpress or photodeck galleries")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("we don't want delays or need pixpa galleries or photodeck galleries")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("we don't want zoom calls or pixpa galleries").category).toBeUndefined();
   expect(gig("we don't want zoom calls or pixpa galleries").skills).toBeUndefined();
@@ -202,9 +202,9 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("pixpa galleries, both not required").skills).toBeUndefined();
   expect(gig("need pixpa galleries or photodeck galleries, both not required to be submitted").category).toBeUndefined();
   expect(gig("need pixpa galleries or photodeck galleries, both not required to be submitted").skills).toBeUndefined();
-  expect(gig("need pixpa galleries or photodeck galleries, both required")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
-  expect(gig("need pixpa galleries or photodeck galleries, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
-  expect(gig("need pixpa galleries or photodeck galleries, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries or photodeck galleries, both required")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries or photodeck galleries, both not required to work weekends")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries or photodeck galleries, both are not required to work weekends")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("we don't want photo or photodeck galleries").category).toBe("photography");
   expect(gig("we don't want photo or photodeck galleries").skills).toBeUndefined();
@@ -214,17 +214,17 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
 
 test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
   expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pixpa galleries, and photodeck galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need photodeck galleries, and pixpa galleries are not needed")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("need pixpa, and photodeck are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need pixpa galleries; and photodeck galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, and photodeck galleries are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need photodeck galleries, and pixpa galleries are not needed")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("need pixpa, and photodeck are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries; and photodeck galleries are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("React and Python are not required").category).toBe("dev_design");
   expect(gig("React and Python are not required").skills).toBeUndefined();
   expect(gig("pixpa galleries and photodeck galleries are not required").category).toBeUndefined();
   expect(gig("pixpa galleries and photodeck galleries are not required").skills).toBeUndefined();
-  expect(gig("pixpa galleries are needed; photodeck galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("photodeck galleries are needed; pixpa galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
+  expect(gig("pixpa galleries are needed; photodeck galleries are not.")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("photodeck galleries are needed; pixpa galleries are not.")).toMatchObject({ category: "photography", skills: ["photodeck"] });
   expect(gig("photodeck galleries are not.").category).toBeUndefined();
   expect(gig("photodeck galleries are not.").skills).toBeUndefined();
   expect(gig("pixpa is not.").category).toBeUndefined();
@@ -233,29 +233,29 @@ test("compound-subject search stops at a comma or semicolon clause break, senten
   expect(gig("photodeck galleries not.").skills).toBeUndefined();
   expect(gig("pixpa galleries and photodeck galleries are not.").category).toBeUndefined();
   expect(gig("pixpa galleries and photodeck galleries are not.").skills).toBeUndefined();
-  expect(gig("need pixpa galleries. photodeck galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries. photodeck galleries are not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("need pixpa galleries, both not required").category).toBeUndefined();
   expect(gig("need pixpa galleries, both not required").skills).toBeUndefined();
 });
 
 test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
   expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pixpa galleries, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need photodeck galleries, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("need pixpa galleries, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, not required to be on call")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need photodeck galleries, not required to be available on weekends")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("need pixpa galleries, not required to be in the office")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("pixpa galleries, not required to be submitted").category).toBeUndefined();
   expect(gig("pixpa galleries, not required to be submitted").skills).toBeUndefined();
   expect(gig("pixpa galleries, not required to be approved").category).toBeUndefined();
   expect(gig("pixpa galleries, not required to be approved").skills).toBeUndefined();
-  expect(gig("need pixpa galleries or photodeck galleries, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("need pixpa galleries or photodeck galleries, both not required to be on call")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pixpa galleries, not in person")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need photodeck galleries, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
+  expect(gig("need pixpa galleries, not in person")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need photodeck galleries, not in brooklyn")).toMatchObject({ category: "photography", skills: ["photodeck"] });
   expect(gig("pixpa galleries are not in demand").category).toBeUndefined();
   expect(gig("pixpa galleries are not in demand").skills).toBeUndefined();
   expect(gig("photodeck galleries are not in demand").category).toBeUndefined();
   expect(gig("photodeck galleries are not in demand").skills).toBeUndefined();
-  expect(gig("pixpa galleries are required, photodeck galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("pixpa galleries are required, photodeck galleries are not.")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("we don’t want pixpa galleries").category).toBeUndefined();
   expect(gig("we don’t want pixpa galleries").skills).toBeUndefined();
   expect(gig("we don’t want photodeck galleries").category).toBeUndefined();
@@ -278,12 +278,12 @@ test("long declined-form input parses without backtracking blowup", () => {
 });
 
 test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
-  expect(gig("pixpa galleries are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("photodeck galleries are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
+  expect(gig("pixpa galleries are not just needed, they are essential")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("photodeck galleries are not simply needed, they are essential")).toMatchObject({ category: "photography", skills: ["photodeck"] });
   expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("pixpa galleries are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need pixpa galleries and photodeck galleries, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
-  expect(gig("pixpa galleries are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("pixpa galleries are not just required, they are essential")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries and photodeck galleries, both are not just needed, they are essential")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
+  expect(gig("pixpa galleries are not only needed, they are essential")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("pixpa galleries are just not needed").category).toBeUndefined();
   expect(gig("pixpa galleries are just not needed").skills).toBeUndefined();
   expect(gig("photodeck galleries are simply not needed").category).toBeUndefined();
@@ -302,7 +302,7 @@ test("not just/simply needed is the not-merely construction and keeps the skill,
   expect(gig("pixpa galleries and photodeck galleries are just not required").skills).toBeUndefined();
   expect(gig("pixpa galleries are not currently required").category).toBeUndefined();
   expect(gig("pixpa galleries are not currently required").skills).toBeUndefined();
-  expect(gig("need pixpa galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pixpa"] });
 });
 
 test("a leading refusal stops at a joined skill with its own affirmative predicate, plain joined lists still refuse", () => {
@@ -330,20 +330,20 @@ test("a leading refusal stops at a joined skill with its own affirmative predica
   expect(gig("react and python are not required").category).toBe("dev_design");
   expect(gig("react and python are not required").skills).toBeUndefined();
   expect(gig("don't want zoom, need react")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("don't need zoom and pixpa galleries are required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("don't need zoom and photodeck galleries are required")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
-  expect(gig("don't need zoom, and pixpa galleries are required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("don't need pixpa galleries and photodeck galleries are required")).toMatchObject({ category: "writing_ops", skills: ["photodeck"] });
+  expect(gig("don't need zoom and pixpa galleries are required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("don't need zoom and photodeck galleries are required")).toMatchObject({ category: "photography", skills: ["photodeck"] });
+  expect(gig("don't need zoom, and pixpa galleries are required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("don't need pixpa galleries and photodeck galleries are required")).toMatchObject({ category: "photography", skills: ["photodeck"] });
   expect(gig("don't need zoom or pixpa galleries").category).toBeUndefined();
   expect(gig("don't need zoom or pixpa galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and pixpa galleries").category).toBeUndefined();
   expect(gig("don't need zoom and pixpa galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and pixpa galleries are not required").category).toBeUndefined();
   expect(gig("don't need zoom and pixpa galleries are not required").skills).toBeUndefined();
-  expect(gig("don't need zoom and pixpa galleries are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("don't need zoom and pixpa galleries are not just required, they are essential")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("pixpa galleries and photodeck galleries are not required").category).toBeUndefined();
   expect(gig("pixpa galleries and photodeck galleries are not required").skills).toBeUndefined();
-  expect(gig("need pixpa galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pixpa"] });
 });
 
 test("the noun-form declined arm refuses compound subjects and takes post-negation adverbs, like the participle form", () => {
@@ -369,21 +369,21 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("photodeck galleries is not definitely a necessity").skills).toBeUndefined();
   expect(gig("need pixpa galleries and photodeck galleries, both are not a requirement").category).toBeUndefined();
   expect(gig("need pixpa galleries and photodeck galleries, both are not a requirement").skills).toBeUndefined();
-  expect(gig("pixpa galleries and photodeck galleries are a requirement")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
-  expect(gig("pixpa galleries is a requirement")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("pixpa galleries is not just a requirement, it is essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("pixpa galleries and photodeck galleries are not just a requirement, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pixpa", "photodeck"] });
+  expect(gig("pixpa galleries and photodeck galleries are a requirement")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
+  expect(gig("pixpa galleries is a requirement")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("pixpa galleries is not just a requirement, it is essential")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("pixpa galleries and photodeck galleries are not just a requirement, they are essential")).toMatchObject({ category: "photography", skills: ["pixpa", "photodeck"] });
   expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("pixpa galleries and photodeck galleries are not required").category).toBeUndefined();
   expect(gig("pixpa galleries and photodeck galleries are not required").skills).toBeUndefined();
   expect(gig("react and python are not required").skills).toBeUndefined();
   expect(gig("We don't need Figma and React is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("don't need zoom and pixpa galleries are required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("don't need zoom and pixpa galleries are required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
   expect(gig("don't need zoom or pixpa galleries").category).toBeUndefined();
   expect(gig("don't need zoom or pixpa galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and pixpa galleries are not required").category).toBeUndefined();
   expect(gig("don't need zoom and pixpa galleries are not required").skills).toBeUndefined();
   expect(gig("need react, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pixpa galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
-  expect(gig("need pixpa galleries, photodeck not required")).toMatchObject({ category: "writing_ops", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pixpa"] });
+  expect(gig("need pixpa galleries, photodeck not required")).toMatchObject({ category: "photography", skills: ["pixpa"] });
 });
