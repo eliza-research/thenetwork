@@ -488,6 +488,67 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+// An approach, horizon, exit, seen, side, or mark phrase
+// ("inching toward 30", "their 30s on the horizon", "no longer
+// in their 20s", "hasn't seen 30 yet", "this side of 30",
+// "under the 30 mark") states no wanted bound when its segment
+// is self-referential ("i'm inching toward 30"), names a third
+// party ("my brother is facing 30"), is future ("will be
+// inching toward 30"), waives the bound ("nobody has to be
+// inching toward 30"), negates it ("not inching toward 30",
+// "hasn't seen 30" read through its own cap loop), or excludes
+// the ages it names ("don't want anyone kissing 30"); a stated
+// bound ending the segment ("over 25, inching toward 30")
+// keeps the phrase, since the bound is the wanted side of it.
+// A subject stated before a comma still governs the phrase
+// ("i'm 29, inching toward 30") unless the phrase's own
+// segment introduces a wanted frame ("i'm 29, looking for men
+// inching toward 30") or a stated bound.
+function horizonApproachExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  const seg = parts.pop() ?? "";
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  // A possessive subject names a specific third party whatever the
+  // noun ("my coworker is inching toward her 30s"), so the
+  // subject itself excludes; a possessive inside a wanted
+  // description ("someone my age inching toward their 30s") is
+  // no subject and keeps the phrase. Person nouns exclude
+  // anywhere in the segment and as bare subjects.
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
+  if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?$/.test(seg)) return true;
+  if (/\b(?:hasn'?t|haven'?t|hadn'?t|didn'?t|has not|have not|had not|did not|isn'?t|aren'?t|not|never|yet)\s+(?:yet\s+)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
+const HORIZON_ORDINAL_RX = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|eighteenth|nineteenth)";
+const HORIZON_ONES: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
+function horizonOrdinalNum(w: string): number {
+  const [a, b] = w.split(/[- ]/);
+  if (b) return (NUM_WORDS[a!] ?? NaN) + (HORIZON_ONES[b] ?? NaN);
+  return a === "eighteenth" ? 18 : a === "nineteenth" ? 19 : (NUM_WORDS[a!.replace(/ieth$/, "y")] ?? NaN);
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -511,6 +572,7 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
     let skipDecadeUntil = -1;
+    let horizonRange = false;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
       const a = decadeBounds(m[1], d), b = decadeBounds(m[2], d);
@@ -522,6 +584,50 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
+
+      // "Inching toward their early to mid 30s", "sneaking up on
+      // their 30s", "on the edge of their 30s", "kissing their
+      // 30s", "facing their 30s", and "not far off their 30s"
+      // state the ages below the span's first age, and a decade
+      // with a horizon tail ("their 30s on the horizon", "their
+      // 30s in sight", "their 30s around the corner", "their 30s
+      // coming up", "their 30s are looming") states the same
+      // cap: the decade loops read the bare decade ([30,39])
+      // and drop the phrase, admitting exactly the ages the
+      // phrase stops short of. "No longer in their 20s" and
+      // "finished with their 20s" state the ages above the
+      // span's last age the same way, and "hasn't finished with
+      // their 20s yet" caps at the span's last age; a bare "not
+      // finished with their 20s" is no exit and keeps the bare
+      // reading. Self, named-third-party, waived, negated, and
+      // excluded phrases stay unread, and unit or party tails
+      // stay unread.
+      const horizonNotDone = /\b(?:(?:hasn't|haven't|hadn't|has not|have not|had not)(?:\s+yet)?\s+finished\s+with\s+|not\s+yet\s+finished\s+with\s+|(?:has|have)\s+yet\s+to\s+finish\s+with\s+|yet\s+to\s+finish\s+with\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const horizonExit = horizonNotDone ? undefined : /\b(?:no\s+longer\s+in\s+|(?:has|have|had)\s+(?:already\s+)?finished\s+with\s+|already\s+finished\s+with\s+|finished\s+with\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const horizonApproach = horizonNotDone || horizonExit ? undefined : /\b(?:inching\s+(?:toward|towards)\s+|sneaking\s+up\s+on\s+|edging\s+(?:toward|towards)\s+|on\s+the\s+(?:edge|precipice)\s+of\s+|kissing\s+|facing\s+|not\s+far\s+off\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const horizonTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:on\s+the\s+horizon|in\s+sight|around\s+the\s+corner|coming\s+up|looming|approaching|nearing)\b/.exec(s.text.slice(m.index + m[0].length));
+      let horizonSet = false;
+      if (horizonNotDone || horizonExit || horizonApproach || horizonTail) {
+        const at = (horizonNotDone ?? horizonExit ?? horizonApproach)?.index ?? m.index;
+        const after = s.text.slice(m.index + m[0].length + (horizonTail && !horizonNotDone && !horizonExit && !horizonApproach ? horizonTail[0].length : 0));
+        if (!RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after) && !horizonApproachExcluded(s.text, at)) {
+          if (horizonNotDone) {
+            range = { value: [18, b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            horizonRange = true;
+            horizonSet = true;
+          } else if (horizonExit && !/(?:not|never)\s+$/.test(s.text.slice(0, horizonExit.index)) && b[1] + 1 <= 99) {
+            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            horizonRange = true;
+            horizonSet = true;
+          } else if ((horizonApproach || horizonTail) && a[0] > 18) {
+            range = { value: [18, a[0] - 1] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + (horizonTail ? horizonTail[0].length : 0), conf: 0.85 };
+            horizonRange = true;
+            horizonSet = true;
+          }
+        }
+        if (horizonSet) { skipDecadeUntil = m.index + m[0].length; continue; }
+        if (horizonNotDone || horizonApproach || horizonTail || (horizonExit && !/(?:not|never)\s+$/.test(s.text.slice(0, horizonExit.index)))) { skipDecadeUntil = m.index + m[0].length; continue; }
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -535,6 +641,50 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
+
+      // "Inching toward their early to mid 30s", "sneaking up on
+      // their 30s", "on the edge of their 30s", "kissing their
+      // 30s", "facing their 30s", and "not far off their 30s"
+      // state the ages below the span's first age, and a decade
+      // with a horizon tail ("their 30s on the horizon", "their
+      // 30s in sight", "their 30s around the corner", "their 30s
+      // coming up", "their 30s are looming") states the same
+      // cap: the decade loops read the bare decade ([30,39])
+      // and drop the phrase, admitting exactly the ages the
+      // phrase stops short of. "No longer in their 20s" and
+      // "finished with their 20s" state the ages above the
+      // span's last age the same way, and "hasn't finished with
+      // their 20s yet" caps at the span's last age; a bare "not
+      // finished with their 20s" is no exit and keeps the bare
+      // reading. Self, named-third-party, waived, negated, and
+      // excluded phrases stay unread, and unit or party tails
+      // stay unread.
+      const horizonNotDone = /\b(?:(?:hasn't|haven't|hadn't|has not|have not|had not)(?:\s+yet)?\s+finished\s+with\s+|not\s+yet\s+finished\s+with\s+|(?:has|have)\s+yet\s+to\s+finish\s+with\s+|yet\s+to\s+finish\s+with\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const horizonExit = horizonNotDone ? undefined : /\b(?:no\s+longer\s+in\s+|(?:has|have|had)\s+(?:already\s+)?finished\s+with\s+|already\s+finished\s+with\s+|finished\s+with\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const horizonApproach = horizonNotDone || horizonExit ? undefined : /\b(?:inching\s+(?:toward|towards)\s+|sneaking\s+up\s+on\s+|edging\s+(?:toward|towards)\s+|on\s+the\s+(?:edge|precipice)\s+of\s+|kissing\s+|facing\s+|not\s+far\s+off\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
+      const horizonTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:on\s+the\s+horizon|in\s+sight|around\s+the\s+corner|coming\s+up|looming|approaching|nearing)\b/.exec(s.text.slice(m.index + m[0].length));
+      let horizonSet = false;
+      if (horizonNotDone || horizonExit || horizonApproach || horizonTail) {
+        const at = (horizonNotDone ?? horizonExit ?? horizonApproach)?.index ?? m.index;
+        const after = s.text.slice(m.index + m[0].length + (horizonTail && !horizonNotDone && !horizonExit && !horizonApproach ? horizonTail[0].length : 0));
+        if (!RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after) && !horizonApproachExcluded(s.text, at)) {
+          if (horizonNotDone) {
+            range = { value: [18, b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            horizonRange = true;
+            horizonSet = true;
+          } else if (horizonExit && !/(?:not|never)\s+$/.test(s.text.slice(0, horizonExit.index)) && b[1] + 1 <= 99) {
+            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
+            horizonRange = true;
+            horizonSet = true;
+          } else if ((horizonApproach || horizonTail) && a[0] > 18) {
+            range = { value: [18, a[0] - 1] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + (horizonTail ? horizonTail[0].length : 0), conf: 0.85 };
+            horizonRange = true;
+            horizonSet = true;
+          }
+        }
+        if (horizonSet) continue;
+        if (horizonNotDone || horizonApproach || horizonTail || (horizonExit && !/(?:not|never)\s+$/.test(s.text.slice(0, horizonExit.index)))) continue;
+      }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
@@ -562,12 +712,82 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
+    // Approach, horizon, seen, side, and mark phrases the bound
+    // loops cannot hear: "inching toward 30", "sneaking up on
+    // 30", "edging toward 30", "on the edge of 30", "kissing
+    // 30", and "facing 30" cap below the number; "not far off
+    // their 30th birthday" and "not far off turning 30" cap
+    // below the birthday they approach (a bare "not far off
+    // 30" stays unread, since a number alone states no
+    // direction); "30 on the horizon", "30 in sight", "30
+    // around the corner", "30 is looming", and "their 30th
+    // birthday is coming up" cap below the number; "hasn't
+    // seen 30 yet" caps below it and "has seen 30" floors at
+    // it; "this side of 30", "younger side of 30", and "good
+    // side of 30" cap below it and "older side of 30" floors
+    // above it; "under the 30 mark" caps below it, "over the
+    // 30 mark" floors above it, and "approaching the 30 mark"
+    // caps below it. The stated cap or floor otherwise reads
+    // as nothing and a paired bound widens past it ("over 25,
+    // inching toward 30" reads [26,99]). Self phrases stay
+    // unread ("i'm inching toward 30"), a named third party's
+    // age states no wanted bound ("my brother is facing 30"),
+    // excluded phrases ("don't want anyone kissing 30") state
+    // no wanted bound and stay unread, and unit tails stay
+    // unread. The stricter bound wins against a stated bound,
+    // and the 18 boundary reads nothing through the adult
+    // floor.
+    const horizonTailBad = (m: RegExpExecArray): boolean => {
+      const after = s.text.slice(m.index + m[0].length);
+      return RANGE_UNIT_AFTER.test(after) || /^\s*(?:degrees?|months?|weeks?|days?|seconds?|secs?)\b/.test(after) || (/^\s*(?:years?|yrs?)\b/.test(after) && !/^\s*(?:years?|yrs?)\s+old\b/.test(after)) || /^\s*(?:party|celebration)\b/.test(after);
+    };
+    const horizonCapSet = (m: RegExpExecArray, v: number): void => {
+      if (horizonTailBad(m) || horizonApproachExcluded(s.text, m.index)) return;
+      const cap = v - 1;
+      if (cap >= 18 && cap <= 99 && (!hi || cap < hi.v)) hi = { v: cap, m };
+    };
+    const horizonLoSet = (m: RegExpExecArray, v: number): void => {
+      if (horizonTailBad(m) || horizonApproachExcluded(s.text, m.index)) return;
+      if (v > 18 && v <= 99 && (!lo || v > lo.v)) lo = { v, m };
+    };
+    for (const m of all(/\b(?:inching\s+(?:toward|towards)|sneaking\s+up\s+on|edging\s+(?:toward|towards)|on\s+the\s+(?:edge|precipice)\s+of|kissing|facing)\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(?:turning|(?:they|she|he)\s+turns?)\s+(\d{2})\b|(\d{2})\b)/, s.text)) horizonCapSet(m, Number(m[1] ?? m[2] ?? m[3]));
+    for (const m of all(new RegExp(`\\b(?:inching\\s+(?:toward|towards)|sneaking\\s+up\\s+on|edging\\s+(?:toward|towards)|on\\s+the\\s+(?:edge|precipice)\\s+of|kissing|facing)\\s+(?:(?:their|his|her|a|the)\\s+(${HORIZON_ORDINAL_RX})\\s+birthday\\b|(?:turning|(?:they|she|he)\\s+turns?)\\s+(${NUM_WORD_RX})\\b|(${NUM_WORD_RX})\\b)`), s.text)) horizonCapSet(m, m[1] ? horizonOrdinalNum(m[1]) : wordNum((m[2] ?? m[3])!));
+    for (const m of all(/\bnot\s+far\s+off\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(?:turning|(?:they|she|he)\s+turns?)\s+(\d{2})\b)/, s.text)) horizonCapSet(m, Number(m[1] ?? m[2]));
+    for (const m of all(new RegExp(`\\bnot\\s+far\\s+off\\s+(?:(?:their|his|her|a|the)\\s+(${HORIZON_ORDINAL_RX})\\s+birthday\\b|(?:turning|(?:they|she|he)\\s+turns?)\\s+(${NUM_WORD_RX})\\b)`), s.text)) horizonCapSet(m, m[1] ? horizonOrdinalNum(m[1]) : wordNum(m[2]!));
+    for (const m of all(/\b(\d{2})\s+(?:(?:is|are)\s+)?(?:on\s+the\s+horizon|in\s+sight|around\s+the\s+corner|coming\s+up|looming)\b/, s.text)) horizonCapSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(${NUM_WORD_RX})\\s+(?:(?:is|are)\\s+)?(?:on\\s+the\\s+horizon|in\\s+sight|around\\s+the\\s+corner|coming\\s+up|looming)\\b`), s.text)) horizonCapSet(m, wordNum(m[1]!));
+    for (const m of all(/\b(?:(?:their|his|her|a|the)\s+)?(\d{2})(?:st|nd|rd|th)\s+birthday\s+(?:(?:is|are)\s+)?(?:coming\s+up|around\s+the\s+corner|on\s+the\s+horizon|in\s+sight|approaching|nearing|soon)\b/, s.text)) horizonCapSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(?:(?:their|his|her|a|the)\\s+)?(${HORIZON_ORDINAL_RX})\\s+birthday\\s+(?:(?:is|are)\\s+)?(?:coming\\s+up|around\\s+the\\s+corner|on\\s+the\\s+horizon|in\\s+sight|approaching|nearing|soon)\\b`), s.text)) horizonCapSet(m, horizonOrdinalNum(m[1]!));
+    for (const m of all(/\b(?:(?:hasn't|haven't|hadn't|has not|have not|had not)(?:\s+yet)?\s+seen|(?:has|have)\s+yet\s+to\s+see|yet\s+to\s+see)\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(\d{2})\b)/, s.text)) horizonCapSet(m, Number(m[1] ?? m[2]));
+    for (const m of all(new RegExp(`\\b(?:(?:hasn't|haven't|hadn't|has not|have not|had not)(?:\\s+yet)?\\s+seen|(?:has|have)\\s+yet\\s+to\\s+see|yet\\s+to\\s+see)\\s+(?:(?:their|his|her|a|the)\\s+(${HORIZON_ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)`), s.text)) horizonCapSet(m, m[1] ? horizonOrdinalNum(m[1]) : wordNum(m[2]!));
+    for (const m of all(/\b(?:(?:has|have|had)\s+(?:already\s+)?seen|already\s+seen|seen)\s+(?:(?:their|his|her|a|the)\s+(\d{2})(?:st|nd|rd|th)\s+birthday\b|(\d{2})\b)/, s.text)) horizonLoSet(m, Number(m[1] ?? m[2]));
+    for (const m of all(new RegExp(`\\b(?:(?:has|have|had)\\s+(?:already\\s+)?seen|already\\s+seen|seen)\\s+(?:(?:their|his|her|a|the)\\s+(${HORIZON_ORDINAL_RX})\\s+birthday\\b|(${NUM_WORD_RX})\\b)`), s.text)) horizonLoSet(m, m[1] ? horizonOrdinalNum(m[1]) : wordNum(m[2]!));
+    for (const m of all(/\b(?:(?:on\s+)?this|young|younger|good)\s+side\s+of\s+(\d{2})\b/, s.text)) horizonCapSet(m, Number(m[1]));
+    for (const m of all(new RegExp(`\\b(?:(?:on\\s+)?this|young|younger|good)\\s+side\\s+of\\s+(${NUM_WORD_RX})\\b`), s.text)) horizonCapSet(m, wordNum(m[1]!));
+    for (const m of all(/\bolder\s+side\s+of\s+(\d{2})\b/, s.text)) horizonLoSet(m, Number(m[1]) + 1);
+    for (const m of all(new RegExp(`\\bolder\\s+side\\s+of\\s+(${NUM_WORD_RX})\\b`), s.text)) horizonLoSet(m, wordNum(m[1]!) + 1);
+    for (const m of all(/\b(under|below|over|above|approaching|nearing|pushing)\s+the\s+(\d{2})[-\s]mark\b/, s.text)) {
+      if (m[1] === "over" || m[1] === "above") horizonLoSet(m, Number(m[2]) + 1);
+      else horizonCapSet(m, Number(m[2]));
+    }
+    for (const m of all(new RegExp(`\\b(under|below|over|above|approaching|nearing|pushing)\\s+the\\s+(${NUM_WORD_RX})[-\\s]mark\\b`), s.text)) {
+      if (m[1] === "over" || m[1] === "above") horizonLoSet(m, wordNum(m[2]!) + 1);
+      else horizonCapSet(m, wordNum(m[2]!));
+    }
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
     if ((lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk) && !(range && range.start >= s.start && range.end <= s.start + s.text.length)) {
       const l = Math.max(18, lo?.v ?? 18), h = Math.min(99, hi?.v ?? 99);
       const first = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => a!.index - b!.index)[0]!;
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
+    } else if (horizonRange && range && (lo || hi) && (isBare || RANGE_CTX.test(s.text) || shortOk)) {
+      // A bound stated beside an approach, horizon, or exit
+      // range merges with it, keeping the stricter side
+      // ("over 25, inching toward their 30s" is [26,29], not
+      // [18,29], and "under 50, no longer in their 20s" is
+      // [30,49], not [30,99]).
+      const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
+      if (h >= l) range = { value: [l, h], start: range.start, end: range.end, conf: 0.85 };
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
