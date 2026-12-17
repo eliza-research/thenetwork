@@ -24,7 +24,7 @@ export function agentLogoAriaHiddenOf(hidden: boolean | "true" | "false" | undef
 
 export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
   const drawing = agentLogoDrawings[agent];
-  const hidden = agentLogoHiddenOf(props["aria-hidden"] as boolean | "true" | "false" | undefined);
+  const hidden = agentLogoHiddenOf(props["aria-hidden"]);
   return (
     <svg
       viewBox={drawing.viewBox}
@@ -34,7 +34,7 @@ export function AgentLogo({ agent, className, ...props }: AgentLogoProps) {
       aria-label={hidden ? undefined : agentName(agent)}
       className={cn("size-5 shrink-0", className)}
       {...props}
-      aria-hidden={agentLogoAriaHiddenOf(props["aria-hidden"] as boolean | "true" | "false" | undefined)}
+      aria-hidden={agentLogoAriaHiddenOf(props["aria-hidden"])}
     >
       {drawing.paths.map((d) => (
         <path key={d} d={d} />
