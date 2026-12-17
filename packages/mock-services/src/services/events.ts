@@ -778,13 +778,7 @@ export async function handleEventsRequest(
 
   if (path === "/events/partiful/v1/events" && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
-    const statusFilter = (url.searchParams.get("status") ?? "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    const matchesStatus =
-      statusFilter.length === 0 || statusFilter.includes("all") || statusFilter.includes("live");
-    const events = (matchesStatus ? [...l2.events.values()] : [])
+    const events = [...l2.events.values()]
       .filter((e) => e.site === "partiful")
       .filter((e) => (!city || e.city === city));
     return {
@@ -884,13 +878,7 @@ export async function handleEventsRequest(
       sf: "37.7694, -122.4862",
       la: "34.0837, -118.2702",
     };
-    const statusFilter = (url.searchParams.get("status") ?? "")
-      .split(",")
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    const matchesStatus =
-      statusFilter.length === 0 || statusFilter.includes("all") || statusFilter.includes("live");
-    const events = (matchesStatus ? [...l2.events.values()] : [])
+    const events = [...l2.events.values()]
       .filter((e) => e.site === "parks")
       .filter((e) => (!city || e.city === city))
       .map((e, i) => {
