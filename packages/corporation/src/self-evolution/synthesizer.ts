@@ -56,6 +56,8 @@ export class HumanGatedSynthesizer {
   private readonly engine: SelfEvolutionEngine;
   private readonly hostEnv: Readonly<Record<string, string | undefined>>;
   private readonly halfYearCounts = new Map<string, number>();
+  private readonly scopeApprovedProposalIds = new Set<string>();
+  private readonly releasedSlotProposalIds = new Set<string>();
 
   constructor(opts: {
     clock?: Clock;
@@ -97,6 +99,37 @@ export class HumanGatedSynthesizer {
         reason: "Unapproved proposal cannot advance past PROPOSED_MEMO (humanScopeApproved is false).",
         proposal: current,
       };
+    }
+
+    // A retry after a failed verifier gate resumes the already-approved
+    // proposal: scope approval already advanced its phase past EvoProposedMemo
+    // and already consumed its half-year slot, so neither may be charged again.
+    // Release that slot here; the charge below restores it, and the release
+    // flag keeps a validation failure from releasing it twice.
+    const recordedApproval = current.scopeApproval;
+    const resuming =
+      this.scopeApprovedProposalIds.has(proposalId) &&
+      current.state.humanScopeApproved &&
+      recordedApproval !== undefined &&
+      recordedApproval.ceoCtoApprover === input.scopeLock.ceoCtoApprover.trim() &&
+      recordedApproval.complianceApprover === input.scopeLock.complianceApprover.trim();
+    if (current.state.humanScopeApproved && !resuming) {
+      return {
+        ok: false,
+        code: "HUMAN_SCOPE_APPROVAL_REQUIRED",
+        reason: "Proposal scope is already approved under a recorded approval this synthesizer cannot resume; synthesis must continue under that approval.",
+        proposal: current,
+      };
+    }
+    if (resuming && !this.releasedSlotProposalIds.has(proposalId)) {
+      this.releasedSlotProposalIds.add(proposalId);
+      const rawKey = input.scopeLock.halfYearKey;
+      const canonical = /^(\d{4})[-\s/_]?h([12])$/i.exec(rawKey.trim());
+      const keys = new Set([rawKey, ...(canonical ? [`${canonical[1]}-H${canonical[2]}`] : [])]);
+      for (const key of keys) {
+        const count = this.halfYearCounts.get(key);
+        if (count !== undefined && count > 0) this.halfYearCounts.set(key, count - 1);
+      }
     }
 
     if (!input.memo.threatModel.phaseAComplete) {
@@ -179,8 +212,11 @@ export class HumanGatedSynthesizer {
       };
     }
 
-    // 1. Record formal human scope approval on SelfEvolutionEngine (EvoProposedMemo -> EvoScopeApproved).
-    const scopeRes = this.engine.approveHumanScope(proposalId, {
+    // 1. Record formal human scope approval on SelfEvolutionEngine (EvoProposedMemo -> EvoScopeApproved),
+    // unless this call resumes an approval recorded by an earlier attempt.
+    const scopeRes = resuming
+      ? { ok: true as const, proposal: current }
+      : this.engine.approveHumanScope(proposalId, {
       threatModelComplete: input.memo.threatModel.phaseAComplete,
       threatModelSummary: `Regulatory risks: ${input.memo.regulatoryFootprint.highRiskReasons.join("; ") || "low"}`,
       alternativeDesigns: input.memo.alternativeDesigns.map((a) => a.name),
@@ -198,11 +234,18 @@ export class HumanGatedSynthesizer {
     }
     this.halfYearCounts.set(input.scopeLock.halfYearKey, priorCount + 1);
 
-    // 2. Synthesize spec patch (EvoScopeApproved -> EvoSpecSynthesized).
-    const synRes = this.engine.synthesizeSpecPatch(proposalId, input.author.diffSummary);
+    // 2. Synthesize spec patch (EvoScopeApproved -> EvoSpecSynthesized). A resumed
+    // attempt whose patch already synthesized skips straight to the gates.
+    const synRes =
+      this.engine.getProposal(proposalId)?.state.phase === "EvoScopeApproved"
+        ? this.engine.synthesizeSpecPatch(proposalId, input.author.diffSummary)
+        : { ok: true as const, proposal: current };
     if (!synRes.ok) {
       return { ok: false, code: synRes.code, reason: synRes.reason, proposal: this.engine.getProposal(proposalId) };
     }
+
+    if (!resuming) this.scopeApprovedProposalIds.add(proposalId);
+    this.releasedSlotProposalIds.delete(proposalId);
 
     // 3. Verify all 4 formal & CI gates in scrubbed zero-privilege sandboxes (EvoSpecSynthesized -> EvoGatesPassed + Draft PR).
     const authorSandbox = scrubSandboxEnv(this.hostEnv, "author");
