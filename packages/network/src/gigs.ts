@@ -257,7 +257,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [gigHint(String.raw`amo\s*crm(?:\s+(?:pipelines?|contacts?|workflows?))?|pipeliner(?:\s+(?:pipelines?|contacts?|workflows?))?`), "dev_design"],
+  [gigHint(String.raw`amo\s*crm(?:\s+(?:pipelines?|contacts?|workflows?))?|pipeliner(?:\s+(?:pipelines?|contacts?|workflows?|specialist))`), "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
@@ -278,7 +278,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
   [gigHint(String.raw`amo\s*crm(?:\s+(?:pipelines?|contacts?|workflows?))?`), "amocrm"],
-  [gigHint(String.raw`pipeliner(?:\s+(?:pipelines?|contacts?|workflows?))?`), "pipeliner"],
+  [gigHint(String.raw`pipeliner(?:\s+(?:pipelines?|contacts?|workflows?|specialist))`), "pipeliner"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
