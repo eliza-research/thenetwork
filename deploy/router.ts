@@ -496,7 +496,8 @@ async function serveStaticAsset(req: Request, env: Env): Promise<Response> {
   const out = new Response(rewritten, res);
   // The rewritten body is not the asset the original headers describe.
   out.headers.set("content-length", String(new TextEncoder().encode(rewritten).byteLength));
-  out.headers.delete("etag"); headers.delete("content-range");
+  out.headers.delete("etag");
+  out.headers.delete("content-range");
   out.headers.delete("content-encoding");
   if (scriptUrl) {
     const csp = out.headers.get("content-security-policy");

@@ -613,6 +613,7 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
               "content-length": "9999",
               etag: "\"stale\"",
               "content-encoding": "gzip",
+              "content-range": "bytes 0-9998/9999",
             },
           }),
       },
@@ -625,9 +626,10 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(res.headers.get("content-length")).toBe(String(new TextEncoder().encode(body).byteLength));
     expect(res.headers.get("etag")).toBeNull();
     expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("content-range")).toBeNull();
   });
 
-  test("substitutes {{TURNSTILE_SCRIPT_URL}}" and widens CSP only in PLATFORM_ENV=dev with a loopback URL", async () => {
+  test("substitutes {{TURNSTILE_SCRIPT_URL}} and widens CSP only in PLATFORM_ENV=dev with a loopback URL", async () => {
     const htmlWithPlaceholder = `<!doctype html><html><head><meta name="turnstile-script-url" content="{{TURNSTILE_SCRIPT_URL}}"></head><body>ok</body></html>`;
     const makeHtmlAssets = (cspHeader?: string) => ({
       fetch: async () =>
