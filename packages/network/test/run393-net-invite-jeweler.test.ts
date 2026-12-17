@@ -5,5 +5,7 @@ describe("net-invite-jeweler", () => {
   test("net-invite-jeweler", () => {
     expect(directInviteVouch("please invite my jeweler Ana")?.relationship).toBe("friend");
     expect(directInviteVouch("please invite my friend Ana")?.relationship).toBe("friend");
+    expect(directInviteVouch("please invite my accountant Ana")).toBeUndefined();
+    expect(directInviteVouch("please invite my jeweller Ana")?.relationship).toBe("friend");
   });
 });
