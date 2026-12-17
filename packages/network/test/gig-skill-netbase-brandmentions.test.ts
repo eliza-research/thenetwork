@@ -15,8 +15,12 @@ test("netbase posts and brandmentions posts read as gig skills like copywriter",
   expect(gig("need brandmentions posts, netbase not required")).toMatchObject({ category: "writing_ops", skills: ["brandmentions"] });
   expect(gig("need netbase posts, design and brandmentions are not required")).toMatchObject({ category: "writing_ops", skills: ["netbase"] });
   expect(gig("need brandmentions posts, design and netbase are not required")).toMatchObject({ category: "writing_ops", skills: ["brandmentions"] });
-  expect(gig("brand mentions")).toMatchObject({ category: "writing_ops", skills: ["brandmentions"] });
-  expect(gig("brand mentions posts")).toMatchObject({ category: "writing_ops", skills: ["brandmentions"] });
+  expect(gig("brand mentions").category).toBeUndefined();
+  expect(gig("brand mentions").skills).toBeUndefined();
+  expect(gig("brand mentions posts").category).toBeUndefined();
+  expect(gig("brand mentions posts").skills).toBeUndefined();
+  expect(gig("track our brand mentions posts").skills).toBeUndefined();
+  expect(gig("need netbase posts, brand mentions not required")).toMatchObject({ category: "writing_ops", skills: ["netbase"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
