@@ -1730,6 +1730,13 @@ export async function handleDiscoveryRequest(
     const q = (url.searchParams.get("q") ?? "").trim();
     const effectiveQ = q || "robotics";
     const formsParam = (url.searchParams.get("forms") ?? "D").trim().toUpperCase() || "D";
+  const dateRange = (url.searchParams.get("dateRange") ?? "").trim().toLowerCase();
+  const dateBound = (value: string | null): string => {
+    const trimmed = (value ?? "").trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : "";
+  };
+  const startBound = dateRange === "custom" ? dateBound(url.searchParams.get("startdt")) : "";
+  const endBound = dateRange === "custom" ? dateBound(url.searchParams.get("enddt")) : "";
     const paging = parsePaginationWindow(url, {
       defaultLimit: Math.min(limit, 15),
       zeroIndexedPage: false,
@@ -1813,7 +1820,12 @@ export async function handleDiscoveryRequest(
       return tokens.some((tok) => hay.includes(tok));
     });
     const fullList = matched.length > 0 ? matched : basePool;
-    const hits = fullList
+    const dateFiltered = fullList.filter(
+    (f) =>
+      (!startBound || f._source.file_date >= startBound) &&
+      (!endBound || f._source.file_date <= endBound),
+  );
+  const hits = dateFiltered
       .slice(paging.offset, paging.offset + paging.limit)
       .map(({ _index, _id, _score, _source }) => ({ _index, _id, _score, _source }));
     return {
@@ -1824,7 +1836,7 @@ export async function handleDiscoveryRequest(
           timed_out: false,
           _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
           hits: {
-            total: { value: fullList.length, relation: "eq" },
+            total: { value: dateFiltered.length, relation: "eq" },
             max_score: hits[0]?._score ?? 0,
             hits,
           },
