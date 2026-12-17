@@ -30,8 +30,8 @@ export type ButtonProps = ComponentProps<"button"> &
   };
 
 /** An action a person can take. Give one without text, such as an icon, an `aria-label`. */
-export function buttonFieldOf(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
+export function buttonFieldOf<T extends string | number | readonly string[] | undefined>(value: T): T | string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : value;
 }
 
 export function Button({ variant, size, loading = false, asChild = false, type = "button", disabled, className, children, name, value, ...props }: ButtonProps) {
