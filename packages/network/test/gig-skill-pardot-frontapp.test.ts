@@ -220,3 +220,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("pardot campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["pardot"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need pardot campaigns, and frontapp inboxes are not required")).toMatchObject({ category: "writing_ops", skills: ["pardot"] });
+  expect(gig("need frontapp inboxes, and pardot campaigns are not needed")).toMatchObject({ category: "writing_ops", skills: ["frontapp"] });
+  expect(gig("need pardot, and frontapp are not required")).toMatchObject({ category: "writing_ops", skills: ["pardot"] });
+  expect(gig("need pardot campaigns; and frontapp inboxes are not required")).toMatchObject({ category: "writing_ops", skills: ["pardot"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("pardot campaigns and frontapp inboxes are not required").category).toBeUndefined();
+  expect(gig("pardot campaigns and frontapp inboxes are not required").skills).toBeUndefined();
+  expect(gig("pardot campaigns are needed; frontapp inboxes are not.")).toMatchObject({ category: "writing_ops", skills: ["pardot"] });
+  expect(gig("frontapp inboxes are needed; pardot campaigns are not.")).toMatchObject({ category: "writing_ops", skills: ["frontapp"] });
+  expect(gig("frontapp inboxes are not.").category).toBeUndefined();
+  expect(gig("frontapp inboxes are not.").skills).toBeUndefined();
+  expect(gig("pardot is not.").category).toBeUndefined();
+  expect(gig("pardot is not.").skills).toBeUndefined();
+  expect(gig("frontapp inboxes not.").category).toBeUndefined();
+  expect(gig("frontapp inboxes not.").skills).toBeUndefined();
+  expect(gig("pardot campaigns and frontapp inboxes are not.").category).toBeUndefined();
+  expect(gig("pardot campaigns and frontapp inboxes are not.").skills).toBeUndefined();
+  expect(gig("need pardot campaigns. frontapp inboxes are not required")).toMatchObject({ category: "writing_ops", skills: ["pardot"] });
+  expect(gig("need pardot campaigns, both not required").category).toBeUndefined();
+  expect(gig("need pardot campaigns, both not required").skills).toBeUndefined();
+});
