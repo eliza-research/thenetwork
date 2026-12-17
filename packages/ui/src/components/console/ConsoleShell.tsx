@@ -31,7 +31,7 @@ export type ConsoleShellProps = Omit<ComponentProps<"div">, "children"> & {
  */
 export function ConsoleShell({ view, topBar, filterBar, stage, inspector, drawer, page, loading, overlay, className, ...props }: ConsoleShellProps) {
   const workspace = view === "WorkspaceView";
-  const shownLoading = typeof loading === "string" && !loading.trim() ? undefined : loading;
+  const shownLoading = loading === false || (typeof loading === "string" && !loading.trim()) || (Array.isArray(loading) && loading.every((item) => item === false || item === null || item === undefined || (typeof item === "string" && !item.trim()))) ? undefined : loading;
   return (
     <div className={cn("flex h-dvh flex-col bg-background font-sans text-foreground", className)} {...props}>
       {topBar}
