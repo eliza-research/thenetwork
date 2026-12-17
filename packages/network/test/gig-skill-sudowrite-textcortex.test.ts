@@ -189,3 +189,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("sudowrite drafts are " + "really ".repeat(200) + "not needed").skills).toEqual(["sudowrite"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need sudowrite drafts or textcortex articles, both not required").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both not required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts and textcortex articles, both are not required").category).toBeUndefined();
+  expect(gig("need sudowrite drafts and textcortex articles, both are not required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both aren't required").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both aren't required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles both not required").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles both not required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both of them not required").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both of them not required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both skills not required").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both skills not required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both are unnecessary").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles; both not needed").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles; both not needed").skills).toBeUndefined();
+  expect(gig("sudowrite drafts, both not required").category).toBeUndefined();
+  expect(gig("sudowrite drafts, both not required").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need sudowrite drafts or textcortex articles, both required")).toMatchObject({ category: "writing_ops", skills: ["sudowrite", "textcortex"] });
+  expect(gig("need sudowrite drafts or textcortex articles, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["sudowrite", "textcortex"] });
+  expect(gig("need sudowrite drafts or textcortex articles, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["sudowrite", "textcortex"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or textcortex articles").category).toBe("photography");
+  expect(gig("we don't want photo or textcortex articles").skills).toBeUndefined();
+  expect(gig("we don't want video or sudowrite drafts").category).toBe("audio_video");
+  expect(gig("we don't want video or sudowrite drafts").skills).toBeUndefined();
+});
