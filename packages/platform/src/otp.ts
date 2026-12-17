@@ -15,6 +15,7 @@ import {
   otpSendsGlobalHour, otpSendsPerIpHour, otpSendsPerPhoneDay, otpSendsPerPhoneHour, step,
 } from "../../core/src/generated/otpLimits.ts";
 import type { AppId, AppInfo } from "./apps.ts";
+import { readCappedText } from "./body.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { otpConfigProblems, otpCredential } from "./otp-config.ts";
 import { isSyntheticPhone, keyedHash, maskPhone, safeEqual } from "./phone.ts";
@@ -94,7 +95,17 @@ export class TwilioVerifyProvider implements OtpProvider {
       body: new URLSearchParams(form).toString(),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    const body = (await res.json().catch(() => ({}))) as { status?: string; sid?: string };
+    // Only `status` and `sid` are read, so cap the body like the other
+    // provider answers: an oversized body is treated exactly like a
+    // malformed one instead of being buffered whole on the OTP auth path.
+    const raw = await readCappedText(res, 16 * 1024).catch(() => "too_large" as const);
+    let body: { status?: string; sid?: string } = {};
+    if (raw !== "too_large") {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as { status?: string; sid?: string };
+      } catch { body = {}; }
+    }
     return { ok: res.ok, status: res.status, body };
   }
   async send(e164: string, app: AppInfo) {
