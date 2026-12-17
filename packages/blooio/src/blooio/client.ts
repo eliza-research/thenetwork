@@ -91,6 +91,7 @@ export const NUMBER_BLOCK_CODES = new Set([
 ]);
 
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
+  if (code && (code === "webhook_endpoint_gone" || code === "callback_url_invalid")) return "blocked";
   if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
   if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
   if (status >= 500) return "retryable"; // includes 503 "no active number available"
