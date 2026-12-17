@@ -30,7 +30,7 @@ export function classifyMessage(body: string): MessageType {
   if (/\b(intro|introduc|want to meet|like to meet|want me to connect|join (a|us|them)|interested in joining|would you be up for|want in)\b/.test(t)) return "proposal";
   if (/\b(does .* work|what time|when are you free|which (day|time)|how about .* (at|on)|confirmed for)\b/.test(t)) return "scheduling";
   if (/^from [a-z]+:/.test(t)) return "relay";
-  if (/\b(can you make friday|can you make monday)\b/.test(t)) return "scheduling";
+  if (/\bcan you make (?:it )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?=\s*(?:[?.,!]|$)|\s+(?:at|on|with|for|to)\b)/.test(t)) return "scheduling";
   if (/\?\s*$/.test(t.trim()) || /\?/.test(t)) return "question";
   return "info";
 }
