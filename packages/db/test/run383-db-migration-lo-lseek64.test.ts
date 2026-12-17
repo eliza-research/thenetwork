@@ -20,5 +20,11 @@ describe("db-migration-lo-lseek64", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_lseek64(0, 0, 0)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select lo_lseek64('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select lo_lseek64(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select lo\\x5flseek64(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek64/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_lseek64(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_lseek64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_lseek64'); END $$", "0007_sample")).toThrow(/calls lo_lseek64/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_lseek64(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
