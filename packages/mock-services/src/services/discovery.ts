@@ -1033,9 +1033,9 @@ export async function handleDiscoveryRequest(
     const byCity = explicitCity ? byKind.filter((c) => c.city === explicitCity) : byKind;
     const basePool = byCity.length > 0 ? byCity : byKind;
     const matched = basePool.filter((c) => {
-      if (tokens.length === 0) return true;
-      const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
-      return tokens.some((t) => hay.includes(t));
+                        if (tokens.length === 0) return true;
+                        const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
+            return tokens.some((t) => hay.includes(t));
     });
     const fullList = [...(matched.length > 0 ? matched : basePool)].sort((a, b) => {
       if (isByDate) return b.createdAtMs - a.createdAtMs;
@@ -1129,7 +1129,7 @@ export async function handleDiscoveryRequest(
       .filter((t) => t.length >= 2);
     const basePool = explicitCityParam ? allUsers.filter((u) => u.city === explicitCityParam) : allUsers;
     const matched = basePool.filter((u) => {
-      const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login} ${u.name}`.toLowerCase();
+                        const hay = `${u.city} ${u.location} ${u.bio} ${u.skills.join(" ")} ${u.login} ${u.name}`.toLowerCase();
       if (!cleaned.every((t) => hay.includes(t))) return false;
       return followerBounds.every(({ op, n }) =>
         op === ">" ? u.followers > n
@@ -1226,7 +1226,14 @@ export async function handleDiscoveryRequest(
   }
 
   if (path === "/discovery/arxiv") {
-    const q = (url.searchParams.get("search_query") ?? url.searchParams.get("q") ?? "cs.AI").trim();
+    const rawSearch = url.searchParams.get("search_query") ?? url.searchParams.get("q");
+    const idList = new Set(
+      (url.searchParams.get("id_list") ?? "")
+        .split(",")
+        .map((id) => id.trim().replace(/^https?:\/\/arxiv\.org\/abs\//i, "").replace(/v\d+$/i, "").toLowerCase())
+        .filter(Boolean),
+    );
+    const q = (rawSearch ?? (idList.size > 0 ? "" : "cs.AI")).trim();
     const paging = parsePaginationWindow(url, {
       defaultLimit: Math.min(limit, 15),
       zeroIndexedPage: false,
@@ -1276,12 +1283,17 @@ export async function handleDiscoveryRequest(
     }
     const cityScoped = explicitCity ? catalog.filter((p) => p.city === explicitCity) : catalog;
     const basePool = cityScoped.length > 0 ? cityScoped : catalog;
-    const matched = basePool.filter((p) => {
-      if (tokens.length === 0) return true;
-      const hay = `${p.category} ${p.title} ${p.summary} ${p.author} ${p.institution} ${p.keywords.join(" ")}`.toLowerCase();
-      return tokens.some((tok) => hay.includes(tok));
-    });
-    const fullList = matched.length > 0 ? matched : basePool;
+    const idMatched = idList.size > 0 ? catalog.filter((p) => idList.has(p.idNum.toLowerCase())) : null;
+    const searchPool = idMatched ?? basePool;
+    const matched =
+      idMatched && !rawSearch?.trim()
+        ? searchPool
+        : searchPool.filter((p) => {
+                        if (tokens.length === 0) return true;
+                        const hay = `${p.category} ${p.title} ${p.summary} ${p.author} ${p.institution} ${p.keywords.join(" ")}`.toLowerCase();
+                        return tokens.some((tok) => hay.includes(tok));
+          });
+    const fullList = idMatched ? matched : matched.length > 0 ? matched : basePool;
     const slice = fullList.slice(paging.offset, paging.offset + paging.limit);
     const feedUpdated = new Date(nowMs).toISOString();
     const entries = slice.map((p) => {
@@ -1655,7 +1667,7 @@ export async function handleDiscoveryRequest(
     }
     if (searchTokens.length > 0) {
       const bySearch = filtered.filter((a) => {
-        const hay = `${a.display_name} ${a.city} ${a.institutionName}`.toLowerCase();
+                const hay = `${a.display_name} ${a.city} ${a.institutionName}`.toLowerCase();
         return searchTokens.some((tok) => hay.includes(tok));
       });
       if (bySearch.length > 0) filtered = bySearch;
@@ -1808,11 +1820,11 @@ export async function handleDiscoveryRequest(
     const byCity = explicitCity ? catalog.filter((f) => f.city === explicitCity) : catalog;
     const basePool = byCity.length > 0 ? byCity : catalog;
     const matched = basePool.filter((f) => {
-      if (tokens.length === 0) return true;
-      const hay = `${f.city} ${f.state} ${f.entityName} ${f._source.biz_locations.join(" ")}`.toLowerCase();
-      return tokens.some((tok) => hay.includes(tok));
-    });
-    const fullList = matched.length > 0 ? matched : basePool;
+                        if (tokens.length === 0) return true;
+                        const hay = `${f.city} ${f.state} ${f.entityName} ${f._source.biz_locations.join(" ")}`.toLowerCase();
+                        return tokens.some((tok) => hay.includes(tok));
+          });
+    const fullList = idMatched ? matched : matched.length > 0 ? matched : basePool;
     const hits = fullList
       .slice(paging.offset, paging.offset + paging.limit)
       .map(({ _index, _id, _score, _source }) => ({ _index, _id, _score, _source }));
@@ -2108,10 +2120,10 @@ export async function handleDiscoveryRequest(
     const byCity = explicitCity ? catalog.filter((s) => s.city === explicitCity) : catalog;
     const basePool = byCity.length > 0 ? byCity : catalog;
     const matched = basePool.filter((s) => {
-      if (tokens.length === 0) return true;
-      return tokens.some((tok) => s.searchText.includes(tok));
+                        if (tokens.length === 0) return true;
+            return tokens.some((tok) => s.searchText.includes(tok));
     });
-    const fullList = matched.length > 0 ? matched : basePool;
+    const fullList = idMatched ? matched : matched.length > 0 ? matched : basePool;
     const slice = fullList.slice(effectiveOffset, effectiveOffset + paging.limit);
     const nextOffset = effectiveOffset + slice.length;
     const nextPageToken = nextOffset < fullList.length ? `offset_${nextOffset}` : undefined;
