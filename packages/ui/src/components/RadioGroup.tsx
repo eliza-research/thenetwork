@@ -21,7 +21,7 @@ export function RadioGroup({ invalid = false, className, name, value, defaultVal
   return (
     <RadioGroupPrimitive.Root
       name={radioGroupFieldOf(name)}
-      value={radioGroupFieldOf(value)}
+      value={value === undefined ? undefined : radioGroupFieldOf(value) ?? value}
       defaultValue={radioGroupFieldOf(defaultValue)}
       aria-invalid={invalid || undefined}
       className={cn("group flex flex-col gap-2 aria-[orientation=horizontal]:flex-row aria-[orientation=horizontal]:gap-4", className)}
@@ -32,10 +32,11 @@ export function RadioGroup({ invalid = false, className, name, value, defaultVal
 }
 
 /** One option of a `RadioGroup`, with its name as a label. */
-export function RadioGroupItem({ className, children, ...props }: RadioGroupItemProps) {
+export function RadioGroupItem({ className, children, value, ...props }: RadioGroupItemProps) {
   return (
     <Label className="font-normal">
       <RadioGroupPrimitive.Item
+        value={radioGroupFieldOf(value) ?? value}
         className={cn(
           focusRing,
           "inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-background group-aria-invalid:border-destructive disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary",
