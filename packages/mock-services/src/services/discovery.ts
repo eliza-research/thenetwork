@@ -1864,6 +1864,10 @@ export async function handleDiscoveryRequest(
   if (path === "/discovery/propublica") {
     const q = (url.searchParams.get("q") ?? "").trim();
     const stateFilter = (url.searchParams.get("state[id]") ?? url.searchParams.get("state") ?? "").trim().toUpperCase();
+    const cCodeRaw = (url.searchParams.get("c_code[id]") ?? "").trim();
+    const cCodeFilter = /^\d+$/.test(cCodeRaw) ? Number(cCodeRaw) : null;
+    const nteeRaw = (url.searchParams.get("ntee[id]") ?? "").trim();
+    const nteeFilter = /^[1-9]$|^10$/.test(nteeRaw) ? Number(nteeRaw) : null;
     const paging = parsePaginationWindow(url, {
       defaultLimit: Math.min(limit, 15),
       zeroIndexedPage: true,
@@ -1932,6 +1936,25 @@ export async function handleDiscoveryRequest(
     if (tokens.length > 0) {
       const byQuery = filtered.filter((o) => `${o.name} ${o.city} ${o.state}`.toLowerCase().includes(tokens[0]!) || tokens.some((tok) => `${o.name} ${o.city} ${o.state}`.toLowerCase().includes(tok)));
       if (byQuery.length > 0) filtered = byQuery;
+    }
+    if (cCodeFilter !== null) {
+      filtered = filtered.filter((o) => o.subseccd === cCodeFilter);
+    }
+    if (nteeFilter !== null) {
+      const majorGroup = (code: string): number => {
+        const letter = code.charAt(0).toUpperCase();
+        if (letter === "A") return 1;
+        if (letter === "B") return 2;
+        if (letter === "C" || letter === "D") return 3;
+        if (letter >= "E" && letter <= "H") return 4;
+        if (letter >= "I" && letter <= "P") return 5;
+        if (letter === "Q") return 6;
+        if (letter >= "R" && letter <= "W") return 7;
+        if (letter === "X") return 8;
+        if (letter === "Y") return 9;
+        return 10;
+      };
+      filtered = filtered.filter((o) => majorGroup(o.ntee_code) === nteeFilter);
     }
     const organizations = filtered
       .slice(paging.offset, paging.offset + paging.limit)
