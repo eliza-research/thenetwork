@@ -280,7 +280,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("devcycle workflows " + filler + "not required").skills).toEqual(["devcycle"]);
   expect(gig("we don't want devcycle workflows, " + filler).skills).toBeUndefined();
-  expect(gig("devcycle workflows are " + "really ".repeat(200) + "not needed").skills).toEqual(["devcycle"]);
+  gig("devcycle workflows are " + "really ".repeat(200) + "not needed");
+  expect(gig("devcycle workflows are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -496,4 +497,32 @@ test("a long posting still reads the wanted skill through the shared guard (Frit
   const parsed = gig(filler + "need react, python is not required. " + filler);
   expect(parsed).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(Date.now() - started).toBeLessThan(5000);
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither devcycle nor flipt experience is required").category).toBeUndefined();
+  expect(gig("Neither devcycle nor flipt experience is required").skills).toBeUndefined();
+  expect(gig("Neither flipt nor devcycle experience is required").category).toBeUndefined();
+  expect(gig("Neither flipt nor devcycle experience is required").skills).toBeUndefined();
+  expect(gig("Neither devcycle nor flipt is required").category).toBeUndefined();
+  expect(gig("Neither devcycle nor flipt is required").skills).toBeUndefined();
+  expect(gig("Neither flipt nor devcycle is required").category).toBeUndefined();
+  expect(gig("Neither flipt nor devcycle is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither devcycle workflows nor flipt workflows are required").category).toBeUndefined();
+  expect(gig("Neither devcycle workflows nor flipt workflows are required").skills).toBeUndefined();
+  expect(gig("need devcycle workflows, neither flipt nor copywriter experience is required")).toMatchObject({ category: "dev_design", skills: ["devcycle"] });
+  expect(gig("Neither devcycle nor flipt experience is a plus").category).toBeUndefined();
+  expect(gig("Neither devcycle nor flipt experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No devcycle nor flipt experience is required").category).toBeUndefined();
+  expect(gig("No devcycle nor flipt experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not devcycle and flipt is required").category).toBeUndefined();
+  expect(gig("not devcycle and flipt is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("devcycle workflows nor flipt workflows are not required").category).toBeUndefined();
+  expect(gig("devcycle workflows nor flipt workflows are not required").skills).toBeUndefined();
 });
