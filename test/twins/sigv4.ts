@@ -87,7 +87,15 @@ function safeHexEqual(a: string, b: string): boolean {
 function parseAmzDateMs(amzDate: string): number | undefined {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(amzDate);
   if (!m) return undefined;
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  const parts = m.slice(1).map(Number);
+  const ms = Date.UTC(parts[0]!, parts[1]! - 1, parts[2]!, parts[3]!, parts[4]!, parts[5]!);
+  const d = new Date(ms);
+  // Date.UTC rolls impossible fields over (30 Feb becomes 2 Mar, 24:00 the
+  // next day), which would move a presign's expiry window; reject them.
+  const roundTrips =
+    d.getUTCFullYear() === parts[0] && d.getUTCMonth() === parts[1]! - 1 && d.getUTCDate() === parts[2] &&
+    d.getUTCHours() === parts[3] && d.getUTCMinutes() === parts[4] && d.getUTCSeconds() === parts[5];
+  return roundTrips ? ms : undefined;
 }
 
 const STREAMING_PAYLOAD_MARKERS = new Set([
@@ -245,9 +253,16 @@ function verifyQuerySigV4(
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
 
   if (expiresRaw !== null && nowMs !== undefined) {
-    const expiresSec = Number(expiresRaw);
+    // A non-finite clock must fail closed: NaN comparisons are all false, so
+    // an unchecked NaN nowMs would read every presign as unexpired. The
+    // expiry itself is whole seconds, at most the SigV4 presign maximum of
+    // seven days.
+    const expiresSec = /^\d+$/.test(expiresRaw) ? Number(expiresRaw) : Number.NaN;
     const issuedMs = parseAmzDateMs(amzDate);
-    if (!Number.isFinite(expiresSec) || expiresSec < 0 || issuedMs === undefined || nowMs > issuedMs + expiresSec * 1000) {
+    if (
+      !Number.isFinite(nowMs) || !Number.isSafeInteger(expiresSec) || expiresSec > 604_800 ||
+      issuedMs === undefined || nowMs > issuedMs + expiresSec * 1000
+    ) {
       return { ok: false, reason: "expired_presign" };
     }
   }
