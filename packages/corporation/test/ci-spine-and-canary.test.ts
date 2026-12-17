@@ -291,6 +291,56 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
     });
     expect(sameAgent).toMatchObject({ ok: false, code: "SAME_AGENT_ROLE_VIOLATION" });
 
+    // A different spelling of the Author test path is not an independent Verifier test.
+    for (const independentTestPath of [
+      "./packages/core/test/ics-repro.test.ts",
+      "packages//core/test/ics-repro.test.ts",
+      "packages/core/test/../test/ics-repro.test.ts",
+      "packages\\core\\test\\ics-repro.test.ts",
+      "/packages/core/test/ics-repro.test.ts",
+      "packages/core/test/%69cs-repro.test.ts",
+    ]) {
+      const sameTest = runner.runIncidentToDraftPr({
+        incidents: [{ spanId: "sp1b", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 28 }],
+        author: {
+          authorAgentId: "agent_author_1",
+          topic: "ics_null_fix",
+          summary: "Guard null location in ICS formatter",
+          changedPaths: ["packages/core/src/ics.ts"],
+          diffSummary: "Check location before trim",
+          reproTestPath: "packages/core/test/ics-repro.test.ts",
+        },
+        verifier: {
+          verifierAgentId: "agent_verifier_2",
+          independentTestPath,
+          independentAssertionsCount: 3,
+          gates: { check: true, specCheckGenerated: true, typecheck: true, sim: true, security: true, testIntegration: true, emulateAudit: true },
+          adversarialChecksPassed: true,
+        },
+      });
+      expect(sameTest, independentTestPath).toMatchObject({ ok: false, code: "INDEPENDENT_VERIFIER_TEST_REQUIRED" });
+    }
+
+    const emptyAuthorTest = runner.runIncidentToDraftPr({
+      incidents: [{ spanId: "sp1c", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 28 }],
+      author: {
+        authorAgentId: "agent_author_1",
+        topic: "ics_null_fix",
+        summary: "Guard null location in ICS formatter",
+        changedPaths: ["packages/core/src/ics.ts"],
+        diffSummary: "Check location before trim",
+        reproTestPath: "./",
+      },
+      verifier: {
+        verifierAgentId: "agent_verifier_2",
+        independentTestPath: "packages/core/test/ics-verifier.test.ts",
+        independentAssertionsCount: 3,
+        gates: { check: true, specCheckGenerated: true, typecheck: true, sim: true, security: true, testIntegration: true, emulateAudit: true },
+        adversarialChecksPassed: true,
+      },
+    });
+    expect(emptyAuthorTest).toMatchObject({ ok: false, code: "INDEPENDENT_VERIFIER_TEST_REQUIRED" });
+
     // Separate Author and Independent Verifier opens signed Draft PR only (never auto-merged)
     const okRun = runner.runIncidentToDraftPr({
       incidents: [{ spanId: "sp2", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 28 }],

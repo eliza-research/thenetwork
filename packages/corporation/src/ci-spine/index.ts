@@ -4,6 +4,7 @@ import {
   classifyChangeTier,
   detectPromptInjection,
   fenceUntrusted,
+  normalizeRepoPath,
   SelfEvolutionEngine,
   type AffectedPathClass,
   type EvolutionTier,
@@ -239,11 +240,19 @@ export class ZeroTrustCiSpineRunner {
         reason: `Author Agent ('${authorId}') and Independent Verifier Agent must be separate identities to prevent test overfitting.`,
       };
     }
-    if (!input.verifier.independentTestPath.trim() || input.verifier.independentTestPath.trim() === input.author.reproTestPath.trim()) {
+    const authorTestPath = normalizeRepoPath(input.author.reproTestPath);
+    const verifierTestPath = normalizeRepoPath(input.verifier.independentTestPath);
+    if (
+      !authorTestPath.normalized ||
+      authorTestPath.traversalEscape ||
+      !verifierTestPath.normalized ||
+      verifierTestPath.traversalEscape ||
+      verifierTestPath.normalized === authorTestPath.normalized
+    ) {
       return {
         ok: false,
         code: "INDEPENDENT_VERIFIER_TEST_REQUIRED",
-        reason: "Independent Verifier Agent must author its own test path distinct from the Author's repro test.",
+        reason: "Independent Verifier Agent must author its own repository test path distinct from the Author's repro test.",
       };
     }
     if (input.verifier.independentAssertionsCount < 1 || !input.verifier.adversarialChecksPassed) {
