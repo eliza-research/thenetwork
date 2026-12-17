@@ -7,9 +7,14 @@ export type InputProps = Omit<ComponentProps<"input">, "children"> & {
 };
 
 /** A single-line text field. Name it with a `Label` or `aria-label`. */
-export function Input({ invalid = false, className, ...props }: InputProps) {
+export function inputLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Input({ invalid = false, className, "aria-label": ariaLabel, ...props }: InputProps) {
   return (
     <input
+      aria-label={inputLabelOf(ariaLabel)}
       aria-invalid={invalid || undefined}
       className={cn(
         focusRing,
