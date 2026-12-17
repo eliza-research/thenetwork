@@ -275,3 +275,27 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("gotmls listings are " + "really ".repeat(200) + "not needed").skills).toEqual(["gotmls"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("spaced got mls / idx broker spellings read as skills, spaced declined forms still refuse", () => {
+  expect(gig("need idx broker listings and got mls feeds")).toMatchObject({ category: "dev_design", skills: ["gotmls", "idxbroker"] });
+  expect(gig("idx broker")).toMatchObject({ category: "dev_design", skills: ["idxbroker"] });
+  expect(gig("got mls")).toMatchObject({ category: "dev_design", skills: ["gotmls"] });
+  expect(gig("idx broker listings")).toMatchObject({ category: "dev_design", skills: ["idxbroker"] });
+  expect(gig("got mls feeds")).toMatchObject({ category: "dev_design", skills: ["gotmls"] });
+  expect(gig("idxbroker listings and gotmls feeds")).toMatchObject({ category: "dev_design", skills: ["gotmls", "idxbroker"] });
+  expect(gig("need idx broker listings, got mls feeds not required")).toMatchObject({ category: "dev_design", skills: ["idxbroker"] });
+  expect(gig("need got mls feeds, idx broker listings not required")).toMatchObject({ category: "dev_design", skills: ["gotmls"] });
+  expect(gig("idx broker listings and got mls feeds are not required").category).toBeUndefined();
+  expect(gig("idx broker listings and got mls feeds are not required").skills).toBeUndefined();
+  expect(gig("got mls feeds and idx broker listings are not required").category).toBeUndefined();
+  expect(gig("got mls feeds and idx broker listings are not required").skills).toBeUndefined();
+  expect(gig("don't want idx broker listings or got mls feeds").category).toBeUndefined();
+  expect(gig("don't want idx broker listings or got mls feeds").skills).toBeUndefined();
+  expect(gig("don't want got mls feeds or idx broker listings").category).toBeUndefined();
+  expect(gig("don't want got mls feeds or idx broker listings").skills).toBeUndefined();
+  expect(gig("no idx broker listings needed").category).toBeUndefined();
+  expect(gig("no idx broker listings needed").skills).toBeUndefined();
+  expect(gig("no got mls feeds needed").category).toBeUndefined();
+  expect(gig("no got mls feeds needed").skills).toBeUndefined();
+  expect(gig("need idx broker listings, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["idxbroker"] });
+});
