@@ -27,10 +27,10 @@ export function LegalDocument({ app, text, ...props }: LegalDocumentProps) {
       <p>{text.intro}</p>
       {text.sections.map((section, index) =>
         "sms" in section ? (
-          <SmsTerms key={section.sms.heading} app={app} text={section.sms} />
+          <SmsTerms key={`${legalHeadingOf(section.sms.heading)}-${index}`} app={app} text={{ ...section.sms, heading: legalHeadingOf(section.sms.heading) }} />
         ) : (
           <section key={`${legalHeadingOf(section.heading)}-${index}`}>
-            <h2>{legalHeadingOf(section.heading)}</h2>
+            {legalHeadingOf(section.heading) ? <h2>{legalHeadingOf(section.heading)}</h2> : null}
             {section.body}
           </section>
         ),
