@@ -195,7 +195,10 @@ function flag() {
   if (!cur) return;
   const which = prompt("Flag which photo? Type L (left) or R (right).");
   if (!which) return;
-  const id = /^r/i.test(which.trim()) ? cur.b : cur.a;
+  const side = which.trim().toLowerCase();
+  // Anything that is not an explicit side flags nothing: a typo must not flag the left photo.
+  if (side !== "l" && side !== "left" && side !== "r" && side !== "right") return;
+  const id = side.startsWith("r") ? cur.b : cur.a;
   const reason = prompt("Reason: 1 = may be under 18, 2 = not exactly one person, 3 = may not be consented, 4 = other", "1");
   const reasons = { "1": "may be under 18", "2": "not exactly one person", "3": "may not be consented", "4": "other" };
   labels.push({ flag: id, reason: reasons[(reason || "4").trim()] || "other", rater, t: new Date().toISOString() });
