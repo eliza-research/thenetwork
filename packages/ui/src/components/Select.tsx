@@ -16,6 +16,10 @@ export type SelectProps = Omit<ComponentProps<typeof SelectPrimitive.Root>, "chi
 export type SelectItemProps = ComponentProps<typeof SelectPrimitive.Item>;
 
 /** A choice of one option from a list that opens on demand. Name it with a `Field`, a `Label` or `aria-label`. */
+export function selectValueOf(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
 export function Select({
   placeholder,
   invalid = false,
@@ -26,10 +30,13 @@ export function Select({
   "aria-describedby": describedBy,
   "aria-invalid": refused,
   children,
+  value,
+  defaultValue,
+  name,
   ...props
 }: SelectProps) {
   return (
-    <SelectPrimitive.Root {...props}>
+    <SelectPrimitive.Root value={selectValueOf(value)} defaultValue={selectValueOf(defaultValue)} name={selectValueOf(name)} {...props}>
       <SelectPrimitive.Trigger
         id={id}
         aria-label={label}
@@ -63,9 +70,10 @@ export function Select({
 }
 
 /** One option of a `Select`. */
-export function SelectItem({ className, children, ...props }: SelectItemProps) {
+export function SelectItem({ className, children, value, ...props }: SelectItemProps) {
   return (
     <SelectPrimitive.Item
+      value={selectValueOf(value) ?? ""}
       className={cn(
         "relative flex cursor-default items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground",
         className,
