@@ -1,6 +1,6 @@
 // spec/sitePages.md, "Every site serves public pages and each special page has one site"
 import type { LandingLinks } from "@thenetwork/ui";
-import { type Brand, accents, appKeys, joinModes, logoMarks } from "../../../packages/core/src/generated/brandIdentity.ts";
+import { type Brand, accents, appKeys, brandFor, joinModes, logoMarks } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { type SitePage, sitePageList } from "../../../packages/core/src/generated/sitePages.ts";
 
 /** What a page needs beside the brand: the build writes it into the page, and the page script reads it back. */
@@ -106,7 +106,15 @@ export function parseBrand(value: unknown): Brand | undefined {
   if (app === undefined || joinMode === undefined || accent === undefined || logo === undefined) return undefined;
   if (name === undefined || domain === undefined || keyword === undefined || skillName === undefined) return undefined;
   if (headlineLead === undefined || headlineMark === undefined || headlineTail === undefined) return undefined;
-  return { app, name, domain, keyword, joinMode, accent, logo, headlineLead, headlineMark, headlineTail, skillName };
+  const candidate: Brand = { app, name, domain, keyword, joinMode, accent, logo, headlineLead, headlineMark, headlineTail, skillName };
+  // Each site has one brand record: the fields are not mix-and-match across
+  // brands. A record naming one app with another brand's name, domain,
+  // keyword, join mode, accent, logo or headline was never written by the
+  // prerender, so it does not read back as a brand.
+  const canonical = brandFor(app);
+  return (Object.keys(canonical) as (keyof Brand)[]).every((field) => candidate[field] === canonical[field])
+    ? candidate
+    : undefined;
 }
 
 /** The landing links that `rootAttributes` wrote, or undefined. */
