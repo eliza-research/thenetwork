@@ -672,3 +672,67 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being included in her life as depth in every phrasing", () => {
+  const included = [
+    "she invites me to everything", "she always invites me",
+    "she invites me everywhere", "she invites me to all her parties",
+    "she includes me in everything", "she always includes me",
+    "she includes me in her plans", "she includes me in all her plans",
+    "she includes me in her life", "she makes me feel included",
+    "she makes me feel like I belong", "she makes me feel welcome",
+    "she always makes me feel welcome", "I always feel welcome at her house",
+    "I feel like I belong with her", "she introduced me to her family",
+    "she introduced me to her parents", "she introduced me to her mother",
+    "she introduced me to all her friends", "she wants me to meet her family",
+    "she wants me to meet her parents", "her family treats me like family",
+    "her family treats me like one of their own", "her parents treat me like family",
+    "her family welcomed me with open arms", "I am part of her family",
+    "I feel part of her family", "she treats me like family",
+    "she treats me like one of the family", "she never leaves me out",
+    "she never excludes me", "she always makes room for me",
+    "she saves me a seat", "she saves me a seat at her table",
+    "there is always a seat for me at her table", "she brings me along everywhere",
+    "she always brings me along", "she takes me everywhere with her",
+    "I am always on her guest list", "she invites me over all the time",
+    "she has me over all the time", "her door is always open to me",
+    "I am always welcome at her house", "I am welcome at her house anytime",
+    "she includes me in family gatherings", "she invites me to family dinners",
+    "she invites me home for the holidays", "she counts me as family",
+    "she considers me family", "she makes space for me in her life",
+  ];
+  const excluded = [
+    "she never invites me", "she never invites me anywhere",
+    "she doesn't invite me anywhere", "she never includes me",
+    "she doesn't include me in her plans", "she leaves me out",
+    "she always leaves me out", "she excludes me",
+    "she excludes me from everything", "she never introduced me to her family",
+    "she has never introduced me to her parents", "she won't introduce me to her family",
+    "I have never met her family", "I have never met her parents",
+    "she never brings me along", "she never makes me feel welcome",
+    "I never feel welcome at her house", "I don't feel like I belong with her",
+    "her family treats me like a stranger", "she treats me like a stranger",
+  ];
+  const noDepth = [
+    "she invites me to a work meeting", "she invited me to a webinar",
+    "she includes me in the email thread", "she copies me on emails",
+    "she introduced me to her boss", "she introduced me to her colleagues",
+    "I am part of her team", "she is part of my book club",
+    "she saves seats for her students", "her door is always open",
+    "she makes everyone feel welcome", "she is very welcoming",
+    "she hosts dinner parties", "she invites her neighbours over",
+    "she includes directions in the email", "she brings her dog everywhere",
+    "she takes her children everywhere", "I am on the mailing list",
+    "she treats her guests like family", "her family is very welcoming",
+    "she never leaves her house", "we are friends",
+  ];
+  for (const phrase of included) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of excluded) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

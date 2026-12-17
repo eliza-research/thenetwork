@@ -101,13 +101,107 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Being included in her life is the same depth statement in every
+// phrasing, in one table instead of one pattern per phrasing: her
+// inviting me to everything, always inviting me, inviting me
+// everywhere or to all her parties, including me in everything,
+// always including me, including me in her plans, all her plans or
+// her life, making me feel included, like I belong or welcome, always
+// making me feel welcome, me always feeling welcome at her house,
+// feeling like I belong with her, her introducing me to her family,
+// parents, mother or all her friends, wanting me to meet her family
+// or parents, her family treating me like family or one of their own,
+// her parents treating me like family, her family welcoming me with
+// open arms, me being or feeling part of her family, her treating me
+// like family or one of the family, never leaving me out, never
+// excluding me, always making room for me, saving me a seat or a seat
+// at her table, there always being a seat for me at her table,
+// bringing me along everywhere, always bringing me along, taking me
+// everywhere with her, me always being on her guest list, her inviting
+// me over or having me over all the time, her door always being open
+// to me, me always being welcome at her house or welcome there
+// anytime, her including me in family gatherings, inviting me to
+// family dinners or home for the holidays, counting or considering me
+// family, and making space for me in her life all read as well depth.
+// Her never inviting me or never inviting me anywhere, not inviting me
+// anywhere, never including me, not including me in her plans, leaving
+// or always leaving me out, excluding me or excluding me from
+// everything, never introducing me to her family, never having
+// introduced me to her parents, not being willing to introduce me to
+// her family, me never having met her family or parents, her never
+// bringing me along, never making me feel welcome, me never feeling
+// welcome at her house, not feeling like I belong with her, and her
+// family or her treating me like a stranger read as somewhat. Inviting
+// me to a work meeting or a webinar, including me in an email thread,
+// copying me on emails, introducing me to a boss or colleagues, being
+// part of her team, her being part of my book club, saving seats for
+// students, her door being always open in the abstract, making
+// everyone feel welcome, being very welcoming, hosting dinner parties,
+// inviting neighbours over, including directions in an email, bringing
+// a dog or taking children everywhere, being on a mailing list,
+// treating her guests like family, her family being very welcoming,
+// and never leaving her house state no depth: the inclusion has to be
+// of me, in her life.
+const inclusionPhrase =
+  String.raw`invites?\s+me\s+to\s+(?:everything|all\s+(?:her|his|their)\s+parties)\b` +
+  String.raw`|always\s+invites?\s+me\b` +
+  String.raw`|invites?\s+me\s+everywhere\b` +
+  String.raw`|includes?\s+me\s+in\s+(?:everything|(?:all\s+)?(?:her|his|their)\s+(?:plans|life)|family\s+gatherings)\b` +
+  String.raw`|always\s+includes?\s+me\b` +
+  String.raw`|makes?\s+me\s+feel\s+(?:included|welcome|like\s+i\s+belong)\b` +
+  String.raw`|always\s+makes?\s+me\s+feel\s+welcome\b` +
+  String.raw`|always\s+feel\s+welcome\s+at\s+(?:her|his|their)\s+(?:house|home|place)\b` +
+  String.raw`|feel\s+like\s+i\s+belong\s+with\s+(?:her|him|them)\b` +
+  String.raw`|introduced\s+me\s+to\s+(?:her|his|their)\s+(?:family|parents|mother|father)\b` +
+  String.raw`|introduced\s+me\s+to\s+all\s+(?:her|his|their)\s+friends\b` +
+  String.raw`|wants?\s+me\s+to\s+meet\s+(?:her|his|their)\s+(?:family|parents)\b` +
+  String.raw`|(?:her|his|their)\s+(?:family|parents)\s+treats?\s+me\s+like\s+(?:family|one\s+of\s+their\s+own)\b` +
+  String.raw`|(?:her|his|their)\s+family\s+welcomed\s+me\s+with\s+open\s+arms\b` +
+  String.raw`|(?:am|feel)\s+part\s+of\s+(?:her|his|their)\s+family\b` +
+  String.raw`|treats?\s+me\s+like\s+(?:family|one\s+of\s+the\s+family)\b` +
+  String.raw`|never\s+(?:leaves?|excludes?)\s+me\s+out\b` +
+  String.raw`|never\s+excludes?\s+me\b` +
+  String.raw`|always\s+makes?\s+room\s+for\s+me\b` +
+  String.raw`|saves?\s+me\s+a\s+seat(?:\s+at\s+(?:her|his|their)\s+table)?\b` +
+  String.raw`|always\s+a\s+(?:seat|place)\s+for\s+me\s+at\s+(?:her|his|their)\s+table\b` +
+  String.raw`|brings?\s+me\s+along\s+everywhere\b` +
+  String.raw`|always\s+brings?\s+me\s+along\b` +
+  String.raw`|takes?\s+me\s+everywhere\s+with\s+(?:her|him|them)\b` +
+  String.raw`|always\s+on\s+(?:her|his|their)\s+guest\s+list\b` +
+  String.raw`|(?:invites?|has)\s+me\s+over\s+all\s+the\s+time\b` +
+  String.raw`|(?:her|his|their)\s+door\s+is\s+always\s+open\s+to\s+me\b` +
+  String.raw`|always\s+welcome\s+at\s+(?:her|his|their)\s+(?:house|home|place)\b` +
+  String.raw`|welcome\s+at\s+(?:her|his|their)\s+(?:house|home|place)\s+anytime\b` +
+  String.raw`|invites?\s+me\s+to\s+family\s+(?:dinners|gatherings)\b` +
+  String.raw`|invites?\s+me\s+home\s+for\s+the\s+holidays\b` +
+  String.raw`|(?:counts?|considers?)\s+me\s+(?:as\s+)?family\b` +
+  String.raw`|makes?\s+space\s+for\s+me\s+in\s+(?:her|his|their)\s+life\b`;
+const inclusionDepth = new RegExp(String.raw`\b(?:${inclusionPhrase})`, "i");
+const negatedInclusionPhrase =
+  String.raw`never\s+invites?\s+me(?:\s+anywhere)?\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+invite\s+me\s+anywhere\b` +
+  String.raw`|never\s+includes?\s+me\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+include\s+me\s+in\s+(?:her|his|their)\s+plans\b` +
+  String.raw`|(?<!never\s)(?:always\s+)?leaves?\s+me\s+out\b` +
+  String.raw`|(?<!never\s)excludes?\s+me(?:\s+from\s+everything)?\b` +
+  String.raw`|never\s+introduced\s+me\s+to\s+(?:her|his|their)\s+(?:family|parents)\b` +
+  String.raw`|(?:won['’]t|will\s+not)\s+introduce\s+me\s+to\s+(?:her|his|their)\s+family\b` +
+  String.raw`|never\s+met\s+(?:her|his|their)\s+(?:family|parents|friends)\b` +
+  String.raw`|never\s+brings?\s+me\s+along\b` +
+  String.raw`|never\s+makes?\s+me\s+feel\s+welcome\b` +
+  String.raw`|never\s+feel\s+welcome\s+at\s+(?:her|his|their)\s+(?:house|home|place)\b` +
+  String.raw`|(?:don['’]t|do\s+not)\s+feel\s+like\s+i\s+belong\s+with\s+(?:her|him|them)\b` +
+  String.raw`|treats?\s+me\s+like\s+a\s+stranger\b`;
+const negatedInclusionDepth = new RegExp(String.raw`\b(?:${negatedInclusionPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedInclusionDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [inclusionDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
