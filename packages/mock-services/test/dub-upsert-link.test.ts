@@ -16,11 +16,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await mock.close();
+  await mock.stop(true);
 });
 
 async function upsert(body: Record<string, unknown>): Promise<{ status: number; body: DubLinkBody }> {
-  const res = await fetch(`${mock.baseUrl}/ops/dub/links/upsert`, {
+  const res = await fetch(`${mock.url}/ops/dub/links/upsert`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -40,7 +40,7 @@ describe("dub link upsert", () => {
     expect(updated.body.id).toBe(created.body.id);
     expect(updated.body.externalId).toBe("campaign-1");
     expect(updated.body.tags.map((tag) => tag.name)).toEqual(["qr:upsert"]);
-    const listRes = await fetch(`${mock.baseUrl}/ops/dub/links?key=qr-upsert`);
+    const listRes = await fetch(`${mock.url}/ops/dub/links?key=qr-upsert`);
     const list = (await listRes.json()) as DubLinkBody[];
     expect(list).toHaveLength(1);
     expect(list[0]!.id).toBe(created.body.id);
@@ -48,14 +48,14 @@ describe("dub link upsert", () => {
     expect(renamed.status).toBe(200);
     expect(renamed.body.id).toBe(created.body.id);
     expect(renamed.body.key).toBe("qr-upsert-2");
-    const oldGo = await fetch(`${mock.baseUrl}/go/qr-upsert`, { redirect: "manual" });
+    const oldGo = await fetch(`${mock.url}/go/qr-upsert`, { redirect: "manual" });
     expect(oldGo.status).toBe(404);
-    const newGo = await fetch(`${mock.baseUrl}/go/qr-upsert-2`, { redirect: "manual" });
+    const newGo = await fetch(`${mock.url}/go/qr-upsert-2`, { redirect: "manual" });
     expect(newGo.status).toBe(302);
     expect(newGo.headers.get("location")).toBe(url);
     const conflict = await upsert({ key: "qr-upsert-2", url: "https://ntwrk.party/other" });
     expect(conflict.status).toBe(409);
-    const stillGo = await fetch(`${mock.baseUrl}/go/qr-upsert-2`, { redirect: "manual" });
+    const stillGo = await fetch(`${mock.url}/go/qr-upsert-2`, { redirect: "manual" });
     expect(stillGo.status).toBe(302);
     expect(stillGo.headers.get("location")).toBe(url);
     const missing = await upsert({ key: "qr-no-url" });
