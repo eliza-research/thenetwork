@@ -26,5 +26,14 @@ describe("db-migration-lo-tell64", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_tell64(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_tell64/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_tell64'); END $$", "0007_sample")).toThrow(/calls lo_tell64/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_tell64(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select lo_tell64(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select lo_', 'tell64(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT LO_TELL64(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(108::int) || 'o_tell64(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(107+1) || 'o_tell64(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\006Co_tell64\"('x')", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select lo_%s(''x'')', 'tell64'); END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'lo_tell64'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell64/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('lo_tell64', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
