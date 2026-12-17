@@ -61,9 +61,14 @@ function compileVibeShells(generated: string): Map<string, string> {
     emitted.set(`${vibePath}/${file}`, path);
   };
   const directOutput = readdirSync(output);
-  for (const source of shells.keys()) {
-    const prefix = `${basename(source, ".vibe")}.`;
-    for (const file of directOutput.filter(file => file.startsWith(prefix))) emit(file, source);
+  for (const file of directOutput) {
+    // A shell stem can contain a dot (foo.bar.vibe), so its output also
+    // matches the shorter foo. prefix: attribute each output once, to the
+    // longest matching stem, or emit() prepends a second, wrong header.
+    const source = [...shells.keys()]
+      .filter(shell => file.startsWith(`${basename(shell, ".vibe")}.`))
+      .sort((a, b) => basename(b, ".vibe").length - basename(a, ".vibe").length)[0];
+    if (source) emit(file, source);
   }
   if (existsSync(join(output, "generated"))) {
     for (const file of readdirSync(join(output, "generated"))) {
