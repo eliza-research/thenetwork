@@ -45,5 +45,16 @@ describe("db-migration-pg-last-xact-replay-timestamp", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999); END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table pg_last_xact_replay_timestamp (id int)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into pg_last_xact_replay_timestamp (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table if not exists platform.pg_last_xact_replay_timestamp (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into platform.pg_last_xact_replay_timestamp (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create index on pg_last_xact_replay_timestamp (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create unique index if not exists idx1 on platform.pg_last_xact_replay_timestamp (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references pg_last_xact_replay_timestamp (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references platform.pg_last_xact_replay_timestamp (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from pg_last_xact_replay_timestamp()", "0007_sample")).toThrow(/calls pg_last_xact_replay_timestamp/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112/1) || 'g_last_xact_replay_timestamp()'; END $$", "0007_sample")).toThrow(/calls pg_last_xact_replay_timestamp/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_last_xact_replay_timestamp()'; END $$", "0007_sample")).toThrow(/calls pg_last_xact_replay_timestamp/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_last_xact_replay_timestamp()'; END $$", "0007_sample")).toThrow(/calls pg_last_xact_replay_timestamp/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_last_xact_replay_tim'; q := q || 'estamp()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_last_xact_replay_timestamp/);
   });
 });
