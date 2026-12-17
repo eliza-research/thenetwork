@@ -56,9 +56,13 @@ const statusText: Record<GatheringPhase, string> = { GatheringDraft: "draft", Ga
  * The monthly New York gatherings of the real Network workspace: the list, the draft form and the review of a draft with one confirmation.
  * @model spec/consoleWorkspace.md
  */
-export function GatheringPanel({ view, formShown, rows, venues, saving = false, error, choice, onCreate, onChoose, onConfirm, ...props }: GatheringPanelProps) {
+export function gatheringPanelLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function GatheringPanel({ view, formShown, rows, venues, saving = false, error, choice, onCreate, onChoose, onConfirm, "aria-label": ariaLabel, ...props }: GatheringPanelProps) {
   return (
-    <InspectorSection title="Monthly NYC gatherings" {...props}>
+    <InspectorSection title="Monthly NYC gatherings" aria-label={gatheringPanelLabelOf(ariaLabel)} {...props}>
       {formShown ? (
         <Disclosure summary="Create gathering draft">
           <GatheringDraftForm venues={venues} disabled={saving} onCreate={onCreate} />
