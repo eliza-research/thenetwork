@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need tldv recordings or avoma meetings")).toMatchObject({ category: "audio_video", skills: ["tldv", "avoma"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need tldv recordings, and references are not required")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
-  expect(gig("tldv recordings are required, avoma meetings are not")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
-  expect(gig("tldv recordings needed, avoma meetings not")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
-  expect(gig("avoma meetings are required, tldv recordings are not")).toMatchObject({ category: "audio_video", skills: ["avoma"] });
+  expect(gig("tldv recordings are required, avoma meetings are not.")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
+  expect(gig("tldv recordings needed, avoma meetings not.")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
+  expect(gig("avoma meetings are required, tldv recordings are not.")).toMatchObject({ category: "audio_video", skills: ["avoma"] });
   expect(gig("need tldv recordings but python is not required")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
   expect(gig("need tldv recordings and avoma meetings are really needed")).toMatchObject({ category: "audio_video", skills: ["tldv", "avoma"] });
   expect(gig("not looking for tldv").category).toBeUndefined();
@@ -244,4 +244,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want tldv recordings, " + filler).skills).toBeUndefined();
   expect(gig("tldv recordings are " + "really ".repeat(200) + "not needed").skills).toEqual(["tldv"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need tldv recordings, not required to be on call")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
+  expect(gig("need avoma meetings, not required to be available on weekends")).toMatchObject({ category: "audio_video", skills: ["avoma"] });
+  expect(gig("need tldv recordings, not required to be in the office")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
+  expect(gig("tldv recordings, not required to be submitted").category).toBeUndefined();
+  expect(gig("tldv recordings, not required to be submitted").skills).toBeUndefined();
+  expect(gig("tldv recordings, not required to be approved").category).toBeUndefined();
+  expect(gig("tldv recordings, not required to be approved").skills).toBeUndefined();
+  expect(gig("need tldv recordings or avoma meetings, both not required to be on call")).toMatchObject({ category: "audio_video", skills: ["tldv", "avoma"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need tldv recordings, not in person")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
+  expect(gig("need avoma meetings, not in brooklyn")).toMatchObject({ category: "audio_video", skills: ["avoma"] });
+  expect(gig("tldv recordings are not in demand").category).toBeUndefined();
+  expect(gig("tldv recordings are not in demand").skills).toBeUndefined();
+  expect(gig("avoma meetings are not in demand").category).toBeUndefined();
+  expect(gig("avoma meetings are not in demand").skills).toBeUndefined();
+  expect(gig("tldv recordings are required, avoma meetings are not.")).toMatchObject({ category: "audio_video", skills: ["tldv"] });
+  expect(gig("we don’t want tldv recordings").category).toBeUndefined();
+  expect(gig("we don’t want tldv recordings").skills).toBeUndefined();
+  expect(gig("we don’t want avoma meetings").category).toBeUndefined();
+  expect(gig("we don’t want avoma meetings").skills).toBeUndefined();
+  expect(gig("don’t want react or tldv recordings").category).toBe("dev_design");
+  expect(gig("don’t want react or tldv recordings").skills).toBeUndefined();
+  expect(gig("tldv recordings isn’t required").category).toBeUndefined();
+  expect(gig("tldv recordings isn’t required").skills).toBeUndefined();
+  expect(gig("avoma meetings aren’t required").category).toBeUndefined();
+  expect(gig("avoma meetings aren’t required").skills).toBeUndefined();
 });
