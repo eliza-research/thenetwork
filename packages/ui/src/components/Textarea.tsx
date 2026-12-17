@@ -7,9 +7,15 @@ export type TextareaProps = Omit<ComponentProps<"textarea">, "children"> & {
 };
 
 /** A text field of several lines that grows with what it holds. Name it with a `Label` or `aria-label`. */
-export function Textarea({ invalid = false, className, ...props }: TextareaProps) {
+export function textareaFieldOf(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
+export function Textarea({ invalid = false, className, name, id, ...props }: TextareaProps) {
   return (
     <textarea
+      name={textareaFieldOf(name)}
+      id={textareaFieldOf(id)}
       aria-invalid={invalid || undefined}
       className={cn(
         focusRing,
