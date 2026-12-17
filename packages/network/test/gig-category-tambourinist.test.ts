@@ -1,0 +1,25 @@
+import { expect, test } from "vitest";
+import { isGigCommand, parseGigPosting } from "../src/gigs.ts";
+
+test("a tambourinist gig reads as creative like a musician gig", () => {
+  expect(parseGigPosting("post a gig: need a tambourinist in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a tambourine player in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need 2 tambourine players in Brooklyn, $50/hr").category).toBe("creative");
+  expect(parseGigPosting("post a gig: need a musician in Brooklyn, $50/hr").category).toBe("creative");
+});
+
+test("tambourinists are counted, started, and refused like other gig roles", () => {
+  expect(parseGigPosting("post a gig: need 2 tambourinists in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(parseGigPosting("post a gig: need two tambourine players in Brooklyn, $50/hr")).toMatchObject({ category: "creative", slots: 2 });
+  expect(isGigCommand("need a tambourinist in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need a tambourine player in Brooklyn, $50/hr")).toBe(true);
+  expect(isGigCommand("need 2 tambourinists in Brooklyn, $50/hr")).toBe(true);
+  expect(parseGigPosting("post a gig: need a tutor, not a tambourinist")).toMatchObject({ category: "tutoring" });
+  expect(parseGigPosting("post a gig: no tambourinists needed").category).toBeUndefined();
+  expect(parseGigPosting("post a gig: no tambourine players needed").category).toBeUndefined();
+});
+
+test("other gig categories are unchanged", () => {
+  expect(parseGigPosting("post a gig: need a bartender in Brooklyn, $50/hr").category).toBe("event_staff");
+  expect(parseGigPosting("post a gig: need a mover in Brooklyn, $50/hr").category).toBe("labor_moving");
+});
