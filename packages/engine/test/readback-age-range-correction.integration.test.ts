@@ -59,6 +59,9 @@ describe("dating onboarding ish age ranges", () => {
     expect(extractSlopProfile([base + "30-40ish" + tail]).ageRange?.value).toEqual([30, 43]);
     expect(extractSlopProfile([base + "30ish-40ish" + tail]).ageRange?.value).toEqual([27, 43]);
     expect(extractSlopProfile([base + "25 to 30ish" + tail]).ageRange?.value).toEqual([25, 33]);
+    expect(extractSlopProfile([base + "95ish to 99ish" + tail]).ageRange?.value).toEqual([92, 99]);
+    expect(extractSlopProfile([base + "90 to 99ish" + tail]).ageRange?.value).toEqual([90, 99]);
+    expect(extractSlopProfile([base + "80s to 99ish" + tail]).ageRange?.value).toEqual([80, 99]);
     expect(extractSlopProfile([base + "30 or so to 40" + tail]).ageRange?.value).toEqual([27, 40]);
     expect(extractSlopProfile([base + "30 to 40 or so" + tail]).ageRange?.value).toEqual([30, 43]);
     expect(extractSlopProfile([base + "between 30ish and 40" + tail]).ageRange?.value).toEqual([27, 40]);

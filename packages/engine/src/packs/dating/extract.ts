@@ -555,7 +555,11 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     // wins: an endpoint span only replaces a standing range it
     // overlaps or follows.
     const ishSpanSet = (m: RegExpExecArray, lo: number, hi: number): void => {
-      if (hi < lo || hi < 18 || hi > 99 || hi - lo > 60) return;
+      // A widened hi past 99 clamps at 99 like a lone ish age
+      // (Math.min(99, v + 3) below) instead of discarding the
+      // whole span: "95ish to 99ish" states [92, 99].
+      hi = Math.min(99, hi);
+      if (hi < lo || hi < 18 || hi - lo > 60) return;
       const at = s.start + m.index;
       if (range && at < range.start && at + m[0].length <= range.start) return;
       range = cand([Math.max(18, lo), hi] as [number, number], s, m, 0.85);
