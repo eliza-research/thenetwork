@@ -1,0 +1,11 @@
+import { describe, expect, test } from "vitest";
+import { isolatedEnv } from "../src/checkout.ts";
+
+describe("harness-isolated-env-harbor-password-suffix", () => {
+  test("harness-isolated-env-harbor-password-suffix", () => {
+    const env = isolatedEnv({ PATH: "/usr/bin", REGISTRYVAULT_HARBOR_PASSWORD: "x", IMAGEARCHIVE_HARBOR_PASSWORD: "x", ARTIFACTLEDGER_HARBOR_PASSWORD: "x", PROJECTDESK_HARBOR_PASSWORD: "x", REPLICATIONCABINET_HARBOR_PASSWORD: "x" }); expect(env.REGISTRYVAULT_HARBOR_PASSWORD).toBeUndefined(); expect(env.IMAGEARCHIVE_HARBOR_PASSWORD).toBeUndefined(); expect(env.ARTIFACTLEDGER_HARBOR_PASSWORD).toBeUndefined(); expect(env.PROJECTDESK_HARBOR_PASSWORD).toBeUndefined(); expect(env.REPLICATIONCABINET_HARBOR_PASSWORD).toBeUndefined();
+    expect(env.PATH).toBe("/usr/bin"); expect(env.CI).toBe("1"); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_HARBOR_PASSWORD: "x" }).NEW_VENDOR_HARBOR_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_HARBOR_PASSWORDARY: "x" }).NEW_VENDOR_HARBOR_PASSWORDARY).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD: "x" }).HARBOR_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", vendor_harbor_password: "x" }).vendor_harbor_password).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", MYHARBOR_PASSWORD: "x" }).MYHARBOR_PASSWORD).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORDS: "x" }).HARBOR_PASSWORDS).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_OLD: "x" }).HARBOR_PASSWORD_OLD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_PREV: "x" }).HARBOR_PASSWORD_PREV).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_NEW: "x" }).HARBOR_PASSWORD_NEW).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_CURRENT: "x" }).HARBOR_PASSWORD_CURRENT).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_PRIMARY: "x" }).HARBOR_PASSWORD_PRIMARY).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_ACTIVE: "x" }).HARBOR_PASSWORD_ACTIVE).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_VENDOR_PASSWORD: "x" }).HARBOR_VENDOR_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", HARBOR_PASSWORD_FILE: "x" }).HARBOR_PASSWORD_FILE).toBe("x");
+  });
+});
