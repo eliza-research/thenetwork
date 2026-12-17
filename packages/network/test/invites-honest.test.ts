@@ -672,3 +672,75 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads chosen wedding and godparent roles as depth in every phrasing", () => {
+  const roles = [
+    "she was my maid of honour", "she was my maid of honor",
+    "she's my maid of honour", "she was my matron of honour",
+    "she was my chief bridesmaid", "she was my bridesmaid",
+    "she was one of my bridesmaids", "he was my best man",
+    "he's my best man", "he was my groomsman",
+    "he was one of my groomsmen", "she was in my wedding party",
+    "he was in my wedding party", "I was her maid of honour",
+    "I was her bridesmaid", "I was one of her bridesmaids",
+    "I was his best man", "I was his groomsman",
+    "I was in her wedding party", "I was in his wedding party",
+    "I asked her to be my maid of honour", "I asked her to be my bridesmaid",
+    "I asked him to be my best man", "she asked me to be her bridesmaid",
+    "he asked me to be his best man", "she asked me to be her maid of honour",
+    "she's godmother to my daughter", "she is godmother to my son",
+    "he is godfather to my daughter", "he's godfather to my children",
+    "she is my daughter's godmother", "he is my son's godfather",
+    "she's my children's godmother", "she is godparent to my daughter",
+    "I'm godmother to her daughter", "I am godfather to his son",
+    "I'm her daughter's godmother", "I am his son's godfather",
+    "I'm godparent to her son", "we chose her as godmother",
+    "we asked her to be godmother to our son", "we asked him to be godfather to our daughter",
+    "she walked me down the aisle", "he walked me down the aisle",
+    "she gave me away at my wedding", "he gave me away",
+    "she gave a speech at my wedding", "he gave a speech at my wedding",
+    "I gave a speech at her wedding", "I gave a speech at his wedding",
+    "she gave the maid of honour speech", "he gave the best man speech",
+    "he gave the best man's speech", "she was a witness at my wedding",
+    "he was a witness at my wedding", "I was a witness at her wedding",
+    "she stood up with me at my wedding", "I stood up with her at her wedding",
+  ];
+  const notRoles = [
+    "I wasn't invited to her wedding", "I was not invited to his wedding",
+    "she didn't invite me to her wedding", "he didn't invite me to his wedding",
+    "she did not invite me to her wedding", "I didn't invite her to my wedding",
+    "I did not invite him to my wedding", "she wasn't at my wedding",
+    "he was not at my wedding", "I wasn't at her wedding",
+    "she didn't come to my wedding", "he did not come to my wedding",
+    "she missed my wedding", "he missed my wedding",
+    "I missed her wedding", "I wasn't in her wedding party",
+    "she wasn't in my wedding party", "I wasn't her bridesmaid",
+    "I wasn't his best man", "she wasn't my maid of honour",
+    "she didn't ask me to be her bridesmaid", "he didn't ask me to be his best man",
+    "I didn't ask her to be my bridesmaid",
+  ];
+  const noDepth = [
+    "she got married", "I got married",
+    "she is married", "they got married",
+    "we attended a wedding together", "we went to a wedding together",
+    "she attended my wedding", "I attended her wedding",
+    "she came to my wedding", "I went to her wedding",
+    "I bought her a wedding present", "she sent me a wedding card",
+    "her wedding is in June", "she is planning her wedding",
+    "I love weddings", "she caught the bouquet at a wedding",
+    "we watched The Godfather", "he played a godfather in the film",
+    "she was a flower girl when she was six", "she likes bridesmaid dresses",
+    "she is a wedding planner", "he photographs weddings",
+    "she is my neighbour", "we work together",
+    "we are friends",
+  ];
+  for (const phrase of roles) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notRoles) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
