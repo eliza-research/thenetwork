@@ -189,3 +189,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("similarweb reports are " + "really ".repeat(200) + "not needed").skills).toEqual(["similarweb"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need similarweb reports or kwfinder keywords, both not required").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both not required").skills).toBeUndefined();
+  expect(gig("need similarweb reports and kwfinder keywords, both are not required").category).toBeUndefined();
+  expect(gig("need similarweb reports and kwfinder keywords, both are not required").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both aren't required").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both aren't required").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords both not required").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords both not required").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both of them not required").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both of them not required").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both skills not required").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both skills not required").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both are unnecessary").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords; both not needed").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords; both not needed").skills).toBeUndefined();
+  expect(gig("similarweb reports, both not required").category).toBeUndefined();
+  expect(gig("similarweb reports, both not required").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need similarweb reports or kwfinder keywords, both required")).toMatchObject({ category: "writing_ops", skills: ["similarweb", "kwfinder"] });
+  expect(gig("need similarweb reports or kwfinder keywords, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["similarweb", "kwfinder"] });
+  expect(gig("need similarweb reports or kwfinder keywords, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["similarweb", "kwfinder"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or kwfinder keywords").category).toBe("photography");
+  expect(gig("we don't want photo or kwfinder keywords").skills).toBeUndefined();
+  expect(gig("we don't want video or similarweb reports").category).toBe("audio_video");
+  expect(gig("we don't want video or similarweb reports").skills).toBeUndefined();
+});
