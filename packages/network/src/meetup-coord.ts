@@ -765,7 +765,7 @@ export class MeetupCoordinator {
   }
 
   private validBackupForMeetup(meetup: MeetupCoordRecord, candidate: VenueRecord | undefined, nowMs: number, requireAllAges: boolean): candidate is VenueRecord {
-    if (!candidate || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
+    if (!candidate || candidate.id === meetup.activeVenueId || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
     if (requireAllAges && !isVenueAllAges(candidate)) return false;
     if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), nowMs, 60).open) return false;
     if (this.host.validateBackupVenue && !this.host.validateBackupVenue(meetup.meetupId, candidate, nowMs)) return false;
@@ -1180,8 +1180,8 @@ export class MeetupCoordinator {
 
       if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs)) {
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
-        const backup = meetup.backupVenueId ? this.host.venues.getVenue(meetup.backupVenueId) : undefined;
-        const backupNote = backup && !isNameOnlyVenueListing(backup) ? ` Backup: ${backup.name}.` : "";
+        const backup = this.resolveValidatedBackup(meetup, nowMs, false);
+        const backupNote = backup ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
         const held: MemberId[] = [];
         for (const id of this.preBriefRecipients(meetup)) {
