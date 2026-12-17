@@ -18,9 +18,14 @@ export function TabsList({ className, ...props }: TabsListProps) {
 }
 
 /** Shows the `TabsContent` of the same `value`. */
-export function TabsTrigger({ className, ...props }: TabsTriggerProps) {
+export function tabsTriggerLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TabsTrigger({ className, "aria-label": ariaLabel, ...props }: TabsTriggerProps) {
   return (
     <TabsPrimitive.Trigger
+      aria-label={tabsTriggerLabelOf(ariaLabel)}
       className={cn(
         focusRing,
         "-mb-px rounded-t-md border-b-2 border-transparent px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-primary data-[state=active]:text-foreground",
