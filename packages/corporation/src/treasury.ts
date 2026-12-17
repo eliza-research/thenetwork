@@ -389,24 +389,27 @@ export class TreasuryEngine {
     return [...this.holders.values()].map((h) => ({ ...h }));
   }
 
+  // These getters returned the live arrays: a caller could push a fabricated payout,
+  // vote, ledger entry or booking, or rewrite a stored row in place.
   getCashflowHistory(): readonly CashflowMetrics[] {
-    return this.cashflowHistory;
+    return this.cashflowHistory.map((r) => ({ ...r }));
   }
 
   getPayouts(): readonly PayoutDisbursementRecord[] {
-    return this.payouts;
+    return this.payouts.map((r) => ({ ...r }));
   }
 
   getAssemblyVotes(proposalId?: string): readonly AssemblyVoteRecord[] {
-    return proposalId ? this.assemblyVotes.filter((v) => v.proposalId === proposalId) : this.assemblyVotes;
+    const rows = proposalId ? this.assemblyVotes.filter((v) => v.proposalId === proposalId) : this.assemblyVotes;
+    return rows.map((r) => ({ ...r }));
   }
 
   getLedgerEntries(): readonly DoubleEntryLedgerItem[] {
-    return this.ledgerEntries;
+    return this.ledgerEntries.map((r) => ({ ...r }));
   }
 
   getSponsorshipBookings(): readonly SponsorshipSettlementBookingRecord[] {
-    return this.sponsorshipBookings;
+    return this.sponsorshipBookings.map((r) => ({ ...r }));
   }
 
   getAccountBalances(): TreasuryAccountBalances {
@@ -582,7 +585,7 @@ export class TreasuryEngine {
   }
 
   getAuditLog(): readonly TreasuryAuditEntry[] {
-    return this.auditLog;
+    return this.auditLog.map((r) => ({ ...r, details: { ...r.details } }));
   }
 
   private recordAudit(action: string, accepted: boolean, details: Record<string, unknown>, code?: string): void {
@@ -1158,6 +1161,11 @@ export class TreasuryEngine {
   }
 
   completeCooldown(explicitElapsedDays?: number): TreasuryResult<{ elapsedDays: number }> {
+    if (explicitElapsedDays !== undefined && !Number.isSafeInteger(Math.trunc(explicitElapsedDays))) {
+      const reason = "Elapsed cooldown days must be a finite whole number.";
+      this.recordAudit("completeRule152Cooldown", false, { elapsedDays: String(explicitElapsedDays) }, "RULE_152_COOLDOWN_INCOMPLETE");
+      return { ok: false, code: "RULE_152_COOLDOWN_INCOMPLETE", reason, state: this.getState() };
+    }
     const elapsedDays =
       explicitElapsedDays !== undefined
         ? Math.trunc(explicitElapsedDays)

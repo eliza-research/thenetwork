@@ -199,7 +199,7 @@ export class GameSource implements DataSource {
     };
     const configuredMock = opts.mockServicesUrl === false
       ? ""
-      : (opts.mockServicesUrl ?? (isDevLoopbackAllowed(process.env) ? (process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "") : ""));
+      : (opts.mockServicesUrl ?? (isDevLoopbackAllowed(process.env) ? (process.env.MOCK_SERVICES_URL ?? "") : ""));
     const resolved = configuredMock
       ? resolveDevLoopbackUrl(configuredMock, "", { ...process.env, PLATFORM_ENV: process.env.PLATFORM_ENV ?? "dev" })
       : "";
@@ -530,7 +530,7 @@ export class GameSource implements DataSource {
           spanId: sp.spanId,
           app: this.app,
           ...(sp.city ? { city: sp.city } : {}),
-          kind: sp.kind === "marketing_http" ? "outreach" : sp.kind === "chaos_shock" ? "safety" : "sim_record",
+          kind: sp.kind === "chaos_shock" ? "safety" : "sim_record",
           name: `unified.${sp.kind}`,
           startedAt: sp.ts,
           durationMs: sp.latencyMs,

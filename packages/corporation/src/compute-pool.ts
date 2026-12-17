@@ -277,6 +277,14 @@ export class ComputePoolEngine {
     }
 
     const rewardCents = Math.trunc(input.rewardCents);
+    const tokensInput = input.tokensProcessed === undefined ? undefined : Math.trunc(input.tokensProcessed);
+    if (!Number.isSafeInteger(rewardCents) || (tokensInput !== undefined && !Number.isSafeInteger(tokensInput))) {
+      return {
+        ok: false,
+        code: "BATCH_ASSIGNMENT_REJECTED",
+        reason: "Compute reward and tokensProcessed must be finite whole numbers.",
+      };
+    }
     const ev: ComputePoolEvent = {
       type: "assignWorkBatch",
       tier: input.tier,

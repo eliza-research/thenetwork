@@ -73,6 +73,12 @@ Write every change as a new numbered file in `packages/db/migrations/` (`0006_<n
 | Tests | Each Postgres test creates its own database and runs the migrations (or the baseline files) on it, then drops it. Update `packages/platform/test/db.test.ts`, which lists the expected migrations (it fails today: it stops at 0004). |
 | Staging, production | **[FOUNDER]** Run `migrate.ts` as a superuser or a `BYPASSRLS` role (forced row-level security applies to the table owner). The runner refuses non-local hosts today; a deploy needs a reviewed way to run it against Railway. |
 
+### Retire the former marketing service before migration 0134
+
+Fresh databases have no marketing schema. For an existing installation, stop outbound jobs and check whether the service sent real messages. If it did, keep the original GET and POST unsubscribe URLs and monitored STOP replies working until all issued links expire (the default was 30 days). Before shutting down the old service, confirm there are no active links or arrange separate suppression-only handling that records requests directly in Platform.
+
+Pause the old writers and workers before migration. Record the number of pending opt-outs if `marketing.pending_platform_stops` exists. Migration 0134 moves these requests into `platform.suppression` in one transaction, preserving any existing suppression. Verify the pending count is zero afterward and leave the old writers stopped. No worker retries new writes to this queue. Keep the historical tables available for erasure and backup recovery. Existing corporate video sessions retain their original owners and costs. New sessions use a current app ID or `shared`.
+
 ## 2. The read-only role
 
 `schema.sql` creates `network_observatory`, a role with no login:
@@ -428,7 +434,7 @@ The jobs and their variables are in [deploy.md](deploy.md) sections 7 and 8. Thi
 | Railway volume backup | Railway → Postgres → Backups | Daily (Railway's schedule) | Railway's retention |
 | Logical dump (`deploy/backup/backup.ts`) | The private R2 bucket `ntwrk-backups`, `<BACKUP_PREFIX>/<UTC time>/` | Daily at 07:15 UTC (cron service `backup`) | 35 days (bucket lifecycle rule) |
 
-`manifest.json` records the exact row counts for tables in `network`, `platform`, `notify`, `oauth`, and `public`. New manifests also record counts for `analytics` and `marketing` in `additionalRowCounts`. The counts and dump use the same Postgres snapshot. A restore checks both fields when present. For an older manifest it checks the five original schemas.
+`manifest.json` records the exact row counts for tables in `network`, `platform`, `notify`, `oauth`, and `public`. New manifests also record counts for `analytics` and any legacy `marketing` tables in `additionalRowCounts`. The counts and dump use the same Postgres snapshot. A restore checks both fields when present. For an older manifest it checks the five original schemas.
 
 ### 8.2 The restore drill (monthly, and before launch) **[CREDENTIALS]**
 
