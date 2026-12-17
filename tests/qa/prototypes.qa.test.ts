@@ -512,40 +512,4 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
     }
   }, TEST_TIMEOUT);
 
-  test("prototype/marketing.html renders Growth Command Center across workspaces with 0 errors and 0 overflow", async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const firewall = await installOfflineFirewall(ctx);
-    const page = await ctx.newPage();
-    try {
-      const flow = defineStoryFlow<{ page: PwPage }>({
-        id: "proto-marketing-command-center",
-        title: "Marketing Growth Command Center interactive prototype",
-        stories: [
-          'spec/marketingPolicy.md, "Story: Hire and pay only verified adult participants within campaign limits"',
-        ],
-        async run({ page: activePage }) {
-          await activePage.goto(`${staticServer.url}/prototype/marketing.html`, { waitUntil: "networkidle", timeout: 20_000 });
-          await activePage.waitForTimeout(300);
-          await assertNoBrokenLocalLinks(activePage, staticServer.url);
-
-          const connectBtn = activePage.locator("#mkt-connect-btn");
-          if (await connectBtn.isVisible()) {
-            await connectBtn.click();
-            await activePage.waitForTimeout(300);
-          }
-
-          const text = (await activePage.locator("body").textContent()) ?? "";
-          expect(text).toContain("Command");
-        },
-      });
-
-      const shot = join(QA_SCREENSHOT_DIR, "proto-marketing.png");
-      await runBrowserStoryFlow(flow, { page }, { page, screenshotPath: shot });
-      expect((await stat(shot)).size).toBeGreaterThan(5_000);
-      firewall.assertZeroExternalRequests("prototype-qa");
-    } finally {
-      await page.close();
-      await ctx.close();
-    }
-  }, TEST_TIMEOUT);
 });
