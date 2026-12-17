@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("unicheck checks are " + "really ".repeat(200) + "not needed").skills).toEqual(["unicheck"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("unicheck checks are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["unicheck"] });
+  expect(gig("copyleaks checks are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["copyleaks"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("unicheck checks are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["unicheck"] });
+  expect(gig("need unicheck checks and copyleaks checks, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["unicheck", "copyleaks"] });
+  expect(gig("unicheck checks are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["unicheck"] });
+  expect(gig("unicheck checks are just not needed").category).toBeUndefined();
+  expect(gig("unicheck checks are just not needed").skills).toBeUndefined();
+  expect(gig("copyleaks checks are simply not needed").category).toBeUndefined();
+  expect(gig("copyleaks checks are simply not needed").skills).toBeUndefined();
+  expect(gig("unicheck checks are quite simply not required").category).toBeUndefined();
+  expect(gig("unicheck checks are quite simply not required").skills).toBeUndefined();
+  expect(gig("unicheck checks have just been declined").category).toBeUndefined();
+  expect(gig("unicheck checks have just been declined").skills).toBeUndefined();
+  expect(gig("copyleaks checks are not really needed").category).toBeUndefined();
+  expect(gig("copyleaks checks are not really needed").skills).toBeUndefined();
+  expect(gig("unicheck checks are not at all needed").category).toBeUndefined();
+  expect(gig("unicheck checks are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want unicheck checks").category).toBeUndefined();
+  expect(gig("we do not really want unicheck checks").skills).toBeUndefined();
+  expect(gig("unicheck checks and copyleaks checks are just not required").category).toBeUndefined();
+  expect(gig("unicheck checks and copyleaks checks are just not required").skills).toBeUndefined();
+  expect(gig("unicheck checks are not currently required").category).toBeUndefined();
+  expect(gig("unicheck checks are not currently required").skills).toBeUndefined();
+  expect(gig("need unicheck checks, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["unicheck"] });
+});
