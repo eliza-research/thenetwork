@@ -67,6 +67,8 @@ export const VEGAN_TOKENS: ReadonlySet<string> = new Set([
 
 export const HALAL_TOKENS: ReadonlySet<string> = new Set([
   "halal",
+  "halal_events",
+  "halal_meetups",
 ]);
 
 export const KOSHER_TOKENS: ReadonlySet<string> = new Set([
