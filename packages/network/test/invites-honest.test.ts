@@ -672,3 +672,78 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads living together as depth in every phrasing", () => {
+  const living = [
+    "we live together", "we lived together",
+    "we've lived together", "we have lived together",
+    "we used to live together", "we're living together",
+    "we are living together", "we were living together",
+    "I live with her", "I live with him",
+    "I lived with her", "I've lived with her",
+    "I used to live with her", "she lives with me",
+    "he lives with me", "she lived with me",
+    "she's living with me", "she is living with me",
+    "we share a flat", "we share a house",
+    "we share an apartment", "we share a home",
+    "we shared a flat", "we shared a house",
+    "we shared an apartment", "we've shared a flat",
+    "we share a place", "we shared a place",
+    "we're sharing a flat", "we were sharing a house",
+    "we share a room", "we shared a room",
+    "she's my flatmate", "he is my housemate",
+    "she's my roommate", "we're flatmates",
+    "we are housemates", "we're roommates",
+    "we were flatmates", "we were housemates",
+    "we used to be flatmates", "we moved in together",
+    "she moved in with me", "he moved in with me",
+    "I moved in with her", "we live in the same flat",
+    "we live in the same house", "we lived in the same apartment",
+    "we live under the same roof", "we lived under one roof",
+    "we've lived under the same roof", "we cohabit",
+    "we cohabited", "we're cohabiting",
+    "we share our home",
+  ];
+  const notLiving = [
+    "we never lived together", "we've never lived together",
+    "we don't live together", "we do not live together",
+    "I never lived with her", "I've never lived with her",
+    "I don't live with her", "I wouldn't live with her",
+    "I would never live with her", "I couldn't live with her",
+    "I could never live with her", "she doesn't live with me",
+    "she never lived with me", "she wouldn't live with me",
+    "we never shared a flat", "we never shared a house",
+    "we've never shared a flat", "we don't share a flat",
+    "we were never flatmates", "we were never housemates",
+    "we've never been flatmates", "she was never my flatmate",
+    "we never moved in together", "she never moved in with me",
+    "I never moved in with her", "we live apart",
+    "we've always lived apart", "we live separately",
+    "we've never lived under the same roof", "I dread living with her",
+    "I avoid living with her", "we couldn't share a flat",
+  ];
+  const noDepth = [
+    "I live alone", "she lives alone",
+    "I live in London", "she lives in Berlin",
+    "they live together", "they lived together",
+    "I live with my parents", "I live with my sister",
+    "she lives with her sister", "he lives with his brother",
+    "I live with my dog", "she shares a flat with her sister",
+    "my flatmate is my brother", "I need a flatmate",
+    "I'm looking for a flatmate", "we are friends",
+    "she moved house last year", "I moved in last month",
+    "the flat is small", "rent is expensive",
+    "she lives nearby", "she has a nice house",
+    "I bought a house", "the house has three bedrooms",
+    "she's looking for a flat",
+  ];
+  for (const phrase of living) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notLiving) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

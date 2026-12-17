@@ -101,13 +101,98 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Living together is the same depth statement in every phrasing,
+// in one table instead of one pattern per phrasing: us living,
+// having lived, used to live, living now or having been living
+// together, me living, having lived or used to live with her or
+// him, her or him living, having lived or living now with me, us
+// sharing or having shared a flat, house, apartment, home, place
+// or room, sharing a flat now or having been sharing a house, her
+// or him being my flatmate, housemate or roommate, us being, having
+// been or used to be flatmates, housemates or roommates, us moving
+// in together, her or him moving in with me, me moving in with
+// her, us living or having lived in the same flat, house or
+// apartment, us living or having lived under the same roof or
+// under one roof, us cohabiting or having cohabited, and us
+// sharing our home all read as well depth. Us never or never
+// having lived together, not living together, me never or not
+// living or never having lived with her, not, never or not being
+// able to live with her, her not living, never having lived or not
+// being willing to live with me, us never or never having shared a
+// flat or house, not sharing a flat, never having been flatmates
+// or housemates, her never having been my flatmate, us never
+// moving in together, her never moving in with me, me never moving
+// in with her, us living apart, always having lived apart or
+// living separately, never having lived under the same roof,
+// dreading or avoiding living with her, and not being able to
+// share a flat read as somewhat. Me or her living alone, me living
+// in London, her living in Berlin, them living or having lived
+// together, me living with my parents, my sister or my dog, her
+// living with her sister, him living with his brother, her sharing
+// a flat with her sister, my flatmate being my brother, needing or
+// looking for a flatmate, her moving house last year, me moving in
+// last month, the flat being small, rent being expensive, her
+// living nearby, her having a nice house, me buying a house, the
+// house having three bedrooms, her looking for a flat, and plain
+// "we are friends" state no depth: the home has to be ours, shared.
+const livingTogetherPhrase =
+  String.raw`we\s+(?:live|lived)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+lived\s+together\b` +
+  String.raw`|we\s+used\s+to\s+live\s+together\b` +
+  String.raw`|we(?:['’]re|\s+are|\s+were)\s+living\s+together\b` +
+  String.raw`|i\s+(?:live|lived)\s+with\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+lived\s+with\s+(?:her|him)\b` +
+  String.raw`|i\s+used\s+to\s+live\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:lives|lived)\s+with\s+me\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+living\s+with\s+me\b` +
+  String.raw`|we\s+(?:share|shared)\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+shared\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b` +
+  String.raw`|we(?:['’]re|\s+are|\s+were)\s+sharing\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+my\s+(?:flatmate|housemate|roommate)\b` +
+  String.raw`|we(?:['’]re|\s+are|\s+were)\s+(?:flatmates|housemates|roommates)\b` +
+  String.raw`|we\s+used\s+to\s+be\s+(?:flatmates|housemates|roommates)\b` +
+  String.raw`|we\s+moved\s+in\s+together\b` +
+  String.raw`|(?:she|he)\s+moved\s+in\s+with\s+me\b` +
+  String.raw`|i\s+moved\s+in\s+with\s+(?:her|him)\b` +
+  String.raw`|we\s+(?:live|lived)\s+in\s+the\s+same\s+(?:flat|house|apartment|home)\b` +
+  String.raw`|we\s+(?:live|lived)\s+under\s+(?:the\s+same|one)\s+roof\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+lived\s+under\s+(?:the\s+same|one)\s+roof\b` +
+  String.raw`|we\s+(?:cohabit|cohabited)\b` +
+  String.raw`|we(?:['’]re|\s+are|\s+were)\s+cohabiting\b` +
+  String.raw`|we\s+share\s+our\s+home\b`;
+const livingTogetherDepth = new RegExp(String.raw`\b(?:${livingTogetherPhrase})`, "i");
+const negatedLivingTogetherPhrase =
+  String.raw`we\s+never\s+lived\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+lived\s+together\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+live\s+together\b` +
+  String.raw`|i\s+(?:never|don['’]t|do\s+not)\s+(?:live|lived)\s+with\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+never\s+lived\s+with\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:wouldn['’]t|would\s+never|couldn['’]t|could\s+never)\s+live\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:doesn['’]t|does\s+not|never|wouldn['’]t|would\s+never)\s+(?:lives?|lived)\s+with\s+me\b` +
+  String.raw`|we\s+never\s+shared\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+shared\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+share\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b` +
+  String.raw`|we\s+were\s+never\s+(?:flatmates|housemates|roommates)\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+been\s+(?:flatmates|housemates|roommates)\b` +
+  String.raw`|(?:she|he)\s+was\s+never\s+my\s+(?:flatmate|housemate|roommate)\b` +
+  String.raw`|we\s+never\s+moved\s+in\s+together\b` +
+  String.raw`|(?:she|he)\s+never\s+moved\s+in\s+with\s+me\b` +
+  String.raw`|i\s+never\s+moved\s+in\s+with\s+(?:her|him)\b` +
+  String.raw`|we\s+live\s+(?:apart|separately)\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+always\s+lived\s+apart\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+lived\s+under\s+(?:the\s+same|one)\s+roof\b` +
+  String.raw`|i\s+(?:dread|avoid)\s+living\s+with\s+(?:her|him)\b` +
+  String.raw`|we\s+(?:couldn['’]t|could\s+never)\s+share\s+(?:a|an)\s+(?:flat|house|apartment|home|place|room)\b`;
+const negatedLivingTogetherDepth = new RegExp(String.raw`\b(?:${negatedLivingTogetherPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedLivingTogetherDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [livingTogetherDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
