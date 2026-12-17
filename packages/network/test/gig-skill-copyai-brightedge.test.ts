@@ -225,3 +225,29 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or copyai articles").category).toBe("audio_video");
   expect(gig("we don't want video or copyai articles").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need copyai articles, and brightedge reports are not required")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("need brightedge reports, and copyai articles are not needed")).toMatchObject({ category: "writing_ops", skills: ["brightedge"] });
+  expect(gig("need copyai, and brightedge are not required")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("need copyai articles; and brightedge reports are not required")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("copyai articles and brightedge reports are not required").category).toBeUndefined();
+  expect(gig("copyai articles and brightedge reports are not required").skills).toBeUndefined();
+  expect(gig("copyai articles are needed; brightedge reports are not.")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("brightedge reports are needed; copyai articles are not.")).toMatchObject({ category: "writing_ops", skills: ["brightedge"] });
+  expect(gig("brightedge reports are not.").category).toBeUndefined();
+  expect(gig("brightedge reports are not.").skills).toBeUndefined();
+  expect(gig("copyai is not.").category).toBeUndefined();
+  expect(gig("copyai is not.").skills).toBeUndefined();
+  expect(gig("brightedge reports not.").category).toBeUndefined();
+  expect(gig("brightedge reports not.").skills).toBeUndefined();
+  expect(gig("copyai articles and brightedge reports are not.").category).toBeUndefined();
+  expect(gig("copyai articles and brightedge reports are not.").skills).toBeUndefined();
+  expect(gig("need copyai articles. brightedge reports are not required")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("need copyai articles, both not required").category).toBeUndefined();
+  expect(gig("need copyai articles, both not required").skills).toBeUndefined();
+});
