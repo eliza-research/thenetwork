@@ -207,10 +207,26 @@ const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}\s+)
 // delays or need <skill> ..." still reads the skill as wanted.
 const GIG_DECLINED_LIST_ITEM = String.raw`(?:${GIG_DECLINED_SKILL}|(?!(?:but|and|or|however|though|although|while|whereas|yet|need|needs|want|wants|looking|seeking|hire|hiring|use|using|get|have|has|prefer|prefers|require|requires|a|an|any|the)\b)[\w']+)`;
 const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|but)\b)[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,5}\s*`;
+// A leading refusal does not carry across a joined item into a skill
+// that starts its own affirmative predicate: "don't need figma and
+// react is required" and "don't need zoom and mondaycom workflows are
+// required" keep the joined skill, in category and skill detection
+// alike, while a plain joined list ("don't need figma or react",
+// "don't need zoom and mondaycom workflows") still refuses every
+// joined mention and a negated predicate ("... and react is not
+// required") still refuses. "is not just required" is the affirmative
+// "not merely" form, like the trailing guard above. The exemption
+// needs at least one joined item ({1,5} joins below), so a direct
+// refusal of the skill itself still refuses.
+const GIG_DECLINED_LIST_JOINED = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|but)\b)[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){1,5}\s*`;
+const GIG_AFFIRMATIVE_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|is|are|was|were|will|would|be|not|never|no|isn't|aren't|${GIG_DECLINED_SKILL})\b)[\w']+`;
+const GIG_AFFIRMATIVE_PREDICATE = String.raw`\s+(?:${GIG_AFFIRMATIVE_GAP_WORD}\s+){0,2}?(?:(?:is|are)\s+(?:(?:${GIG_DECLINED_ADVERBS}|also|only)\s+){0,2}?(?:needed|required|wanted|necessary|essential)|(?:(?:is|are)\s+not|isn't|aren't)\s+(?:just|simply|only)\s+(?:needed|required|wanted|necessary|essential)|(?:is|are)\s+an?\s+(?:requirement|necessity)|(?:will|would)\s+(?:also\s+)?be\s+(?:needed|required|wanted|necessary|essential)|(?:also\s+)?(?:needed|required|wanted|necessary|essential))\b`;
 const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
+const GIG_DECLINED_JOINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED}$`, "i");
+const GIG_AFFIRMATIVE_AFTER_RE = new RegExp(`^${GIG_AFFIRMATIVE_PREDICATE}`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
 function gigHint(term: string): RegExp {
-  return new RegExp(String.raw`(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b(?!${GIG_DECLINED_TAIL})`, "i");
+  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${term})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b)(?!${GIG_DECLINED_TAIL})`, "i");
 }
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
@@ -529,7 +545,9 @@ export function parseGigPosting(body: string): GigPostingDraft {
     const wanted = [...roleText.matchAll(new RegExp(rx.source, "gi"))].some(hit => {
       const before = roleText.slice(0, hit.index);
       const after = roleText.slice(hit.index + hit[0].length);
-      return !GIG_DECLINED_BEFORE_RE.test(before)
+      return (!GIG_DECLINED_BEFORE_RE.test(before)
+        || (GIG_DECLINED_JOINED_BEFORE_RE.test(before)
+          && GIG_AFFIRMATIVE_AFTER_RE.test(after)))
         && !GIG_DECLINED_AFTER_RE.test(after);
     });
     if (wanted && !skills.includes(sk)) skills.push(sk);
