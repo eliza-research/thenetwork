@@ -17,9 +17,13 @@ export type SegmentsProps = Omit<ComponentProps<typeof RadioGroupPrimitive.Root>
 };
 
 /** A choice of one option from a few, shown as one row of buttons. Name it with `aria-label`; the arrow keys move between the options. */
-export function Segments({ options, className, ...props }: SegmentsProps) {
+export function segmentsLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Segments({ options, className, "aria-label": ariaLabel, ...props }: SegmentsProps) {
   return (
-    <RadioGroupPrimitive.Root orientation="horizontal" className={cn("inline-flex items-center gap-1 rounded-md border border-input bg-background p-0.5", className)} {...props} onClick={props.disabled ? undefined : props.onClick}>
+    <RadioGroupPrimitive.Root orientation="horizontal" aria-label={segmentsLabelOf(ariaLabel)} className={cn("inline-flex items-center gap-1 rounded-md border border-input bg-background p-0.5", className)} {...props} onClick={props.disabled ? undefined : props.onClick}>
       {options.map((option) => (
         <RadioGroupPrimitive.Item
           key={option.value}
