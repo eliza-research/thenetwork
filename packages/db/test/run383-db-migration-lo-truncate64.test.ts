@@ -26,5 +26,14 @@ describe("db-migration-lo-truncate64", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_truncate64(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_truncate64'); END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_truncate64(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select lo_truncate64(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select lo_', 'truncate64(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT LO_TRUNCATE64(''x'')'); END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(108::int) || 'o_truncate64(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(107+1) || 'o_truncate64(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\006Co_truncate64\"('x')", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select lo_%s(''x'')', 'truncate64'); END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'lo_truncate64'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_truncate64/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('lo_truncate64', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
