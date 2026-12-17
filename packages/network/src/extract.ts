@@ -257,7 +257,7 @@ const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
 const WORK_SIDES = new Set(["seeking", "offering", "both"]);
 const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "business", "generalist"]);
 const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
-const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
+const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue", "drafting"]);
 
 // The model may respell an enum value's case, padding, or separator ("Jobs", " Seeking ",
 // "full-time", "community adult"); that is the same value, not a reason to discard the reply.
@@ -292,7 +292,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   const stage = enumSpelling(w.stage);
   if (stage !== undefined && stage !== null) {
     if (typeof stage !== "string" || !WORK_STAGES.has(stage)) throw new Error("bad_work_stage");
-    out.stage = stage as UnderstoodWork["stage"];
+    out.stage = (stage === "drafting" ? "idea" : stage) as UnderstoodWork["stage"];
   }
   if (w.remoteOk !== undefined && w.remoteOk !== null) {
     if (typeof w.remoteOk !== "boolean") throw new Error("bad_work_remote");
