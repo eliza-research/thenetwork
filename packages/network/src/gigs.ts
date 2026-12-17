@@ -161,6 +161,14 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // required" refuses both), and a sentence-ending period after an
 // elliptical "are not" is a clause boundary ("<skill> ... are needed;
 // <skill> ... are not." refuses only the second mention). The
+// A coordinated subject refused with a contracted future form
+// ("<skill> ... or <skill> ... won't be required") refuses both
+// joined mentions like the single-skill branch, a joined skill with
+// its own preference predicate ("don't need Figma and Python
+// experience is a plus") keeps that skill, and a title match that
+// the full clause declines ("looking for a <skill> specialist, not
+// required; need a mover") does not take category priority over
+// the work still wanted. The
 // elliptical arm only refuses the "in demand" idiom ("<skill> ...
 // are not in demand"); a mode/location negation ("need React
 // developer, not in person", "not in Brooklyn") says nothing
@@ -178,7 +186,7 @@ const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actu
 const GIG_DECLINED_POST_ADVERBS = "really|definitely|truly|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
 const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
-const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity))\b`;
+const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t|wouldn'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
 const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
 // After a comma/semicolon separator, "not required to <action>" is a
@@ -191,8 +199,8 @@ const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|decli
 // the skill). Without the comma the plain negation above still
 // applies.
 const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
-const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
-const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|vistasocial|feedhive`;
+const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|(?:(?:will|would)\s+(?:not|never)|won't|wouldn't)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
+const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|vista\s*social|feedhive`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
 // A compound subject may also be refused by a trailing "both ..." form
 // ("need <skill> ... or <skill> ..., both not required", "both are not
@@ -220,13 +228,23 @@ const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECL
 // refusal of the skill itself still refuses.
 const GIG_DECLINED_LIST_JOINED = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|but)\b)[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){1,5}\s*`;
 const GIG_AFFIRMATIVE_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|is|are|was|were|will|would|be|not|never|no|isn't|aren't|${GIG_DECLINED_SKILL})\b)[\w']+`;
-const GIG_AFFIRMATIVE_PREDICATE = String.raw`\s+(?:${GIG_AFFIRMATIVE_GAP_WORD}\s+){0,2}?(?:(?:is|are)\s+(?:(?:${GIG_DECLINED_ADVERBS}|also|only)\s+){0,2}?(?:needed|required|wanted|necessary|essential)|(?:(?:is|are)\s+not|isn't|aren't)\s+(?:just|simply|only)\s+(?:needed|required|wanted|necessary|essential)|(?:is|are)\s+an?\s+(?:requirement|necessity)|(?:will|would)\s+(?:also\s+)?be\s+(?:needed|required|wanted|necessary|essential)|(?:also\s+)?(?:needed|required|wanted|necessary|essential))\b`;
+const GIG_AFFIRMATIVE_PREDICATE = String.raw`\s+(?:${GIG_AFFIRMATIVE_GAP_WORD}\s+){0,2}?(?:(?:is|are)\s+(?:(?:${GIG_DECLINED_ADVERBS}|also|only)\s+){0,2}?(?:needed|required|wanted|necessary|essential)|(?:(?:is|are)\s+not|isn't|aren't)\s+(?:just|simply|only)\s+(?:needed|required|wanted|necessary|essential)|(?:is|are)\s+an?\s+(?:requirement|necessity)|(?:will|would)\s+(?:also\s+)?be\s+(?:needed|required|wanted|necessary|essential)|(?:also\s+)?(?:needed|required|wanted|necessary|essential)|(?:is|are|would\s+be)\s+(?:a\s+)?(?:plus|bonus))\b`;
 const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
 const GIG_DECLINED_JOINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED}$`, "i");
 const GIG_AFFIRMATIVE_AFTER_RE = new RegExp(`^${GIG_AFFIRMATIVE_PREDICATE}`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
+// The optional noun suffix in a hint term ("<brand>(?:\s+(?:galleries?|...))?")
+// must not backtrack to the bare brand when the following word merely
+// starts with a suffix ("need <brand> galleriesx" is not a <brand>
+// galleries mention): gigHint rewrites each optional suffix group so
+// it either consumes a whole suffix word or the bare brand is not
+// followed by a suffix-prefixed word. A bare brand followed by any
+// other word ("need <brand> today") still reads as the skill.
+const GIG_HINT_SUFFIX_RE = /\(\?:\\s\+\(\?:([^)]*)\)\)\?/g;
+const GIG_HINT_SUFFIX_GUARDED = String.raw`(?:\s+(?:$1)(?![\w'])|(?!\s+(?:$1)[\w']))`;
 function gigHint(term: string): RegExp {
-  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${term})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b)(?!${GIG_DECLINED_TAIL})`, "i");
+  const guarded = term.replace(GIG_HINT_SUFFIX_RE, GIG_HINT_SUFFIX_GUARDED);
+  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${guarded})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${guarded})\b)(?!${GIG_DECLINED_TAIL})`, "i");
 }
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
@@ -237,7 +255,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
   [/\b(?:writers?|(?<!\bin )writing|copywrit(?:er|ing)|editor|editing|proofread(?:er|ers|ing)?|bookkeep(?:er|ers|ing)?|assistant|data\s+entry|research\s+assistant)\b/i, "writing_ops"],
-  [gigHint(String.raw`vistasocial(?:\s+(?:posts?|accounts?|campaigns?))?|feedhive(?:\s+(?:posts?|accounts?|campaigns?))?`), "writing_ops"],
+  [gigHint(String.raw`vista\s*social(?:\s+(?:posts?|accounts?|campaigns?))?|feedhive(?:\s+(?:posts?|accounts?|campaigns?))?`), "writing_ops"],
   [/\b(?:illustrat(?:or|ion)|graphic\s+design|mural|music(?:ian)?|band|creative|stylist|floral)\b/i, "creative"],
   [/\bpainters?\b/i, "labor_moving"],
 ];
@@ -253,7 +271,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [gigHint(String.raw`vistasocial(?:\s+(?:posts?|accounts?|campaigns?))?`), "vistasocial"],
+  [gigHint(String.raw`vista\s*social(?:\s+(?:posts?|accounts?|campaigns?))?`), "vistasocial"],
   [gigHint(String.raw`feedhive(?:\s+(?:posts?|accounts?|campaigns?))?`), "feedhive"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
@@ -476,7 +494,11 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const named = primary?.[1];
   const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(roles.replace(GIG_REFUSED_MODE, ","));
   if (titleHit && titleHit[1]!.trim().length >= 2) d.title = titleHit[1]!.trim().toLowerCase();
-  const titled = d.title
+  const titleAt = d.title ? roleText.toLowerCase().indexOf(d.title) : -1;
+  const titleDeclined = titleAt >= 0
+    && (GIG_DECLINED_BEFORE_RE.test(roleText.slice(0, titleAt))
+      || GIG_DECLINED_AFTER_RE.test(roleText.slice(titleAt + d.title!.length)));
+  const titled = d.title && !titleDeclined
     ? CATEGORY_HINTS.map(([rx, cat]) => ({ cat, at: rx.exec(d.title!)?.index ?? -1 })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0]
     : undefined;
   if (titled) d.category = titled.cat;
