@@ -30,7 +30,7 @@ describe("lob postcards list", () => {
   });
 
   afterAll(async () => {
-    await mock.close();
+    await mock.stop(true);
   });
 
   test("lists created postcards newest first", async () => {
