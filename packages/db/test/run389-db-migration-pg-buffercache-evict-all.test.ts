@@ -22,5 +22,6 @@ describe("db-migration-pg-buffercache-evict-all", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_buffercache_evict_all()')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select pg_buffercache_evict_ all(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_buffercache_evict_all/);
   });
 });
