@@ -571,30 +571,26 @@ export class SelfEvolutionEngine {
       };
     }
 
-    // Math.max(0, NaN) is NaN and NaN > 0 is false, so a non-finite count read as "zero
-    // minor signals". An unknown count is not a clean count: fail closed.
-    const minorSignalCount = Number.isFinite(input.minorSignalCount ?? 0)
-      ? Math.max(0, Math.trunc(input.minorSignalCount ?? 0)) : 1;
-    if (minorSignalCount > 0) {
+    const minorSignalCount = input.minorSignalCount ?? 0;
+    if (minorSignalCount !== 0) {
       return {
         ok: false,
         code: "MINOR_SIGNALS_PROHIBITED",
-        reason: `Unmet-demand cluster contains ${minorSignalCount} minor signal(s); strictly 18+ adult signals only.`,
+        reason: "Demand requires zero minor signals.",
       };
     }
 
     const detectedPii = countSignalPiiMatches([input.topic, input.summary, ...(input.samples ?? [])]);
-    const piiFieldCount = (Number.isFinite(input.piiFieldCount ?? 0)
-      ? Math.max(0, Math.trunc(input.piiFieldCount ?? 0)) : 1) + detectedPii;
-    if (piiFieldCount > 0) {
+    const reportedPii = input.piiFieldCount ?? 0;
+    if (reportedPii !== 0 || detectedPii !== 0) {
       return {
         ok: false,
         code: "PII_IN_DEMAND_CLUSTER",
-        reason: `Unmet-demand cluster contains ${piiFieldCount} individual PII match(es); strictly zero PII allowed.`,
+        reason: "Demand requires zero reported and detected PII fields.",
       };
     }
 
-    const k = Math.trunc(input.clusterSize);
+    const k = input.clusterSize;
     if (!Number.isSafeInteger(k) || k < minClusterWantK) {
       return {
         ok: false,

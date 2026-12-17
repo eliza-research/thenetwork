@@ -292,7 +292,7 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
     expect(sameAgent).toMatchObject({ ok: false, code: "SAME_AGENT_ROLE_VIOLATION" });
 
     // Separate Author and Independent Verifier opens signed Draft PR only (never auto-merged)
-    const okRun = runner.runIncidentToDraftPr({
+    const request = {
       incidents: [{ spanId: "sp2", errorClass: "TypeError", scrubbedMessage: "Null ICS location", affectedRoute: "/ics", uniqueAdultCount: 28 }],
       author: {
         authorAgentId: "agent_author_1",
@@ -308,6 +308,19 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
         independentAssertionsCount: 4,
         gates: { check: true, specCheckGenerated: true, typecheck: true, sim: true, security: true, testIntegration: true, emulateAudit: true },
         adversarialChecksPassed: true,
+      },
+    };
+    expect(runner.runIncidentToDraftPr(request)).toMatchObject({ ok: false, code: "HUMAN_SCOPE_APPROVAL_REQUIRED" });
+    expect(runner.getEngine().listProposals()).toHaveLength(0);
+    const okRun = runner.runIncidentToDraftPr({
+      ...request,
+      scopeApproval: {
+        ceoCtoApprover: "sim_ceo",
+        complianceApprover: "sim_compliance",
+        threatModelComplete: true,
+        alternativeDesigns: ["Reject records without a location", "Use an empty location field"],
+        priorHalfYearCount: 0,
+        lockJsonDigest: "simulation-scope-receipt",
       },
     });
     expect(okRun.ok).toBe(true);
