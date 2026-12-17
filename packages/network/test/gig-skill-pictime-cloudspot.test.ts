@@ -3,18 +3,18 @@ import { parseGigPosting } from "../src/gigs.ts";
 
 const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brooklyn, $50/hr");
 
-test("pictime galleries and cloudspot galleries read as gig skills like copywriter", () => {
-  expect(gig("pictime")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("pictime galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("cloudspot")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("pictime galleries and cloudspot galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
-  expect(gig("need pictime galleries but design is not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need pictime galleries, design not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need cloudspot galleries, design not required")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("need pictime galleries, cloudspot not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need cloudspot galleries, pictime not required")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("need pictime galleries, design and cloudspot are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need cloudspot galleries, design and pictime are not required")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
+test("pictime galleries and cloudspot galleries read as photography gig skills", () => {
+  expect(gig("pictime")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("pictime galleries")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("cloudspot")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("pictime galleries and cloudspot galleries")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries but design is not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need pictime galleries, design not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need cloudspot galleries, design not required")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("need pictime galleries, cloudspot not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need cloudspot galleries, pictime not required")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("need pictime galleries, design and cloudspot are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need cloudspot galleries, design and pictime are not required")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
 });
 
 test("declined requirements and existing gig skills are unchanged", () => {
@@ -98,12 +98,12 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("pictime galleries and cloudspot galleries are never required").skills).toBeUndefined();
   expect(gig("cloudspot galleries and pictime galleries are no longer required").category).toBeUndefined();
   expect(gig("cloudspot galleries and pictime galleries are no longer required").skills).toBeUndefined();
-  expect(gig("need pictime galleries but design is not necessary")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need pictime galleries but cloudspot galleries is not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries but design is not necessary")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need pictime galleries but cloudspot galleries is not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
   expect(gig("need React and references are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pictime galleries and references are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries and references are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("we don't want pictime galleries or cloudspot galleries").category).toBeUndefined();
   expect(gig("we don't want pictime galleries or cloudspot galleries").skills).toBeUndefined();
   expect(gig("we don't want cloudspot galleries or pictime galleries").category).toBeUndefined();
@@ -113,15 +113,15 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want pictime galleries or cloudspot galleries or design").skills).toBeUndefined();
   expect(gig("pictime galleries or cloudspot galleries are not required").category).toBeUndefined();
   expect(gig("pictime galleries or cloudspot galleries are not required").skills).toBeUndefined();
-  expect(gig("need pictime galleries or cloudspot galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
-  expect(gig("don't want design, need pictime galleries or cloudspot galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries or cloudspot galleries")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
+  expect(gig("don't want design, need pictime galleries or cloudspot galleries")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
-  expect(gig("need pictime galleries, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("pictime galleries are required, cloudspot galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("pictime galleries needed, cloudspot galleries not.")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("cloudspot galleries are required, pictime galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
+  expect(gig("need pictime galleries, and references are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("pictime galleries are required, cloudspot galleries are not.")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("pictime galleries needed, cloudspot galleries not.")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("cloudspot galleries are required, pictime galleries are not.")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
   expect(gig("need pictime galleries but python is not required")).toMatchObject({ category: "dev_design", skills: ["pictime"] });
-  expect(gig("need pictime galleries and cloudspot galleries are really needed")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries and cloudspot galleries are really needed")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("not looking for pictime").category).toBeUndefined();
   expect(gig("not looking for pictime").skills).toBeUndefined();
   expect(gig("we have no need of pictime").category).toBeUndefined();
@@ -160,10 +160,10 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want wordpress or cloudspot galleries").skills).toBeUndefined();
   expect(gig("we don't want video or cloudspot galleries").skills).toBeUndefined();
   expect(gig("we don't want photo or pictime galleries").skills).toBeUndefined();
-  expect(gig("we want zoom or pictime galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("we don't want zoom, need pictime galleries or cloudspot galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("we want zoom or pictime galleries")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("we don't want zoom, need pictime galleries or cloudspot galleries")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need a pictime specialist, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need a pictime specialist, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("pictime galleries, not required").category).toBeUndefined();
   expect(gig("pictime galleries, not required").skills).toBeUndefined();
   expect(gig("pictime galleries, not required to be submitted").category).toBeUndefined();
@@ -172,8 +172,8 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("we don't want google meet or pictime galleries").skills).toBeUndefined();
   expect(gig("we don't want zoom or wordpress or cloudspot galleries").category).toBeUndefined();
   expect(gig("we don't want zoom or wordpress or cloudspot galleries").skills).toBeUndefined();
-  expect(gig("looking for wordpress or cloudspot galleries")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("we don't want delays or need pictime galleries or cloudspot galleries")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("looking for wordpress or cloudspot galleries")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("we don't want delays or need pictime galleries or cloudspot galleries")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("we don't want zoom calls or pictime galleries").category).toBeUndefined();
   expect(gig("we don't want zoom calls or pictime galleries").skills).toBeUndefined();
@@ -202,9 +202,9 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("pictime galleries, both not required").skills).toBeUndefined();
   expect(gig("need pictime galleries or cloudspot galleries, both not required to be submitted").category).toBeUndefined();
   expect(gig("need pictime galleries or cloudspot galleries, both not required to be submitted").skills).toBeUndefined();
-  expect(gig("need pictime galleries or cloudspot galleries, both required")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
-  expect(gig("need pictime galleries or cloudspot galleries, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
-  expect(gig("need pictime galleries or cloudspot galleries, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries or cloudspot galleries, both required")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries or cloudspot galleries, both not required to work weekends")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries or cloudspot galleries, both are not required to work weekends")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("we don't want photo or cloudspot galleries").category).toBe("photography");
   expect(gig("we don't want photo or cloudspot galleries").skills).toBeUndefined();
@@ -214,17 +214,17 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
 
 test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
   expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pictime galleries, and cloudspot galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need cloudspot galleries, and pictime galleries are not needed")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("need pictime, and cloudspot are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need pictime galleries; and cloudspot galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries, and cloudspot galleries are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need cloudspot galleries, and pictime galleries are not needed")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("need pictime, and cloudspot are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need pictime galleries; and cloudspot galleries are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("React and Python are not required").category).toBe("dev_design");
   expect(gig("React and Python are not required").skills).toBeUndefined();
   expect(gig("pictime galleries and cloudspot galleries are not required").category).toBeUndefined();
   expect(gig("pictime galleries and cloudspot galleries are not required").skills).toBeUndefined();
-  expect(gig("pictime galleries are needed; cloudspot galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("cloudspot galleries are needed; pictime galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
+  expect(gig("pictime galleries are needed; cloudspot galleries are not.")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("cloudspot galleries are needed; pictime galleries are not.")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
   expect(gig("cloudspot galleries are not.").category).toBeUndefined();
   expect(gig("cloudspot galleries are not.").skills).toBeUndefined();
   expect(gig("pictime is not.").category).toBeUndefined();
@@ -233,29 +233,29 @@ test("compound-subject search stops at a comma or semicolon clause break, senten
   expect(gig("cloudspot galleries not.").skills).toBeUndefined();
   expect(gig("pictime galleries and cloudspot galleries are not.").category).toBeUndefined();
   expect(gig("pictime galleries and cloudspot galleries are not.").skills).toBeUndefined();
-  expect(gig("need pictime galleries. cloudspot galleries are not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries. cloudspot galleries are not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("need pictime galleries, both not required").category).toBeUndefined();
   expect(gig("need pictime galleries, both not required").skills).toBeUndefined();
 });
 
 test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
   expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pictime galleries, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need cloudspot galleries, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("need pictime galleries, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries, not required to be on call")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need cloudspot galleries, not required to be available on weekends")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("need pictime galleries, not required to be in the office")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("pictime galleries, not required to be submitted").category).toBeUndefined();
   expect(gig("pictime galleries, not required to be submitted").skills).toBeUndefined();
   expect(gig("pictime galleries, not required to be approved").category).toBeUndefined();
   expect(gig("pictime galleries, not required to be approved").skills).toBeUndefined();
-  expect(gig("need pictime galleries or cloudspot galleries, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("need pictime galleries or cloudspot galleries, both not required to be on call")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pictime galleries, not in person")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need cloudspot galleries, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
+  expect(gig("need pictime galleries, not in person")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need cloudspot galleries, not in brooklyn")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
   expect(gig("pictime galleries are not in demand").category).toBeUndefined();
   expect(gig("pictime galleries are not in demand").skills).toBeUndefined();
   expect(gig("cloudspot galleries are not in demand").category).toBeUndefined();
   expect(gig("cloudspot galleries are not in demand").skills).toBeUndefined();
-  expect(gig("pictime galleries are required, cloudspot galleries are not.")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("pictime galleries are required, cloudspot galleries are not.")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("we don’t want pictime galleries").category).toBeUndefined();
   expect(gig("we don’t want pictime galleries").skills).toBeUndefined();
   expect(gig("we don’t want cloudspot galleries").category).toBeUndefined();
@@ -278,12 +278,12 @@ test("long declined-form input parses without backtracking blowup", () => {
 });
 
 test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
-  expect(gig("pictime galleries are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("cloudspot galleries are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
+  expect(gig("pictime galleries are not just needed, they are essential")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("cloudspot galleries are not simply needed, they are essential")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
   expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("pictime galleries are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need pictime galleries and cloudspot galleries, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
-  expect(gig("pictime galleries are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("pictime galleries are not just required, they are essential")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need pictime galleries and cloudspot galleries, both are not just needed, they are essential")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
+  expect(gig("pictime galleries are not only needed, they are essential")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("pictime galleries are just not needed").category).toBeUndefined();
   expect(gig("pictime galleries are just not needed").skills).toBeUndefined();
   expect(gig("cloudspot galleries are simply not needed").category).toBeUndefined();
@@ -302,7 +302,7 @@ test("not just/simply needed is the not-merely construction and keeps the skill,
   expect(gig("pictime galleries and cloudspot galleries are just not required").skills).toBeUndefined();
   expect(gig("pictime galleries are not currently required").category).toBeUndefined();
   expect(gig("pictime galleries are not currently required").skills).toBeUndefined();
-  expect(gig("need pictime galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pictime"] });
 });
 
 test("a leading refusal stops at a joined skill with its own affirmative predicate, plain joined lists still refuse", () => {
@@ -330,20 +330,20 @@ test("a leading refusal stops at a joined skill with its own affirmative predica
   expect(gig("react and python are not required").category).toBe("dev_design");
   expect(gig("react and python are not required").skills).toBeUndefined();
   expect(gig("don't want zoom, need react")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("don't need zoom and pictime galleries are required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("don't need zoom and cloudspot galleries are required")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
-  expect(gig("don't need zoom, and pictime galleries are required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("don't need pictime galleries and cloudspot galleries are required")).toMatchObject({ category: "writing_ops", skills: ["cloudspot"] });
+  expect(gig("don't need zoom and pictime galleries are required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("don't need zoom and cloudspot galleries are required")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
+  expect(gig("don't need zoom, and pictime galleries are required")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("don't need pictime galleries and cloudspot galleries are required")).toMatchObject({ category: "photography", skills: ["cloudspot"] });
   expect(gig("don't need zoom or pictime galleries").category).toBeUndefined();
   expect(gig("don't need zoom or pictime galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and pictime galleries").category).toBeUndefined();
   expect(gig("don't need zoom and pictime galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and pictime galleries are not required").category).toBeUndefined();
   expect(gig("don't need zoom and pictime galleries are not required").skills).toBeUndefined();
-  expect(gig("don't need zoom and pictime galleries are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("don't need zoom and pictime galleries are not just required, they are essential")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("pictime galleries and cloudspot galleries are not required").category).toBeUndefined();
   expect(gig("pictime galleries and cloudspot galleries are not required").skills).toBeUndefined();
-  expect(gig("need pictime galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pictime"] });
 });
 
 test("the noun-form declined arm refuses compound subjects and takes post-negation adverbs, like the participle form", () => {
@@ -369,21 +369,21 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("cloudspot galleries is not definitely a necessity").skills).toBeUndefined();
   expect(gig("need pictime galleries and cloudspot galleries, both are not a requirement").category).toBeUndefined();
   expect(gig("need pictime galleries and cloudspot galleries, both are not a requirement").skills).toBeUndefined();
-  expect(gig("pictime galleries and cloudspot galleries are a requirement")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
-  expect(gig("pictime galleries is a requirement")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("pictime galleries is not just a requirement, it is essential")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("pictime galleries and cloudspot galleries are not just a requirement, they are essential")).toMatchObject({ category: "writing_ops", skills: ["pictime", "cloudspot"] });
+  expect(gig("pictime galleries and cloudspot galleries are a requirement")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
+  expect(gig("pictime galleries is a requirement")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("pictime galleries is not just a requirement, it is essential")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("pictime galleries and cloudspot galleries are not just a requirement, they are essential")).toMatchObject({ category: "photography", skills: ["pictime", "cloudspot"] });
   expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(gig("pictime galleries and cloudspot galleries are not required").category).toBeUndefined();
   expect(gig("pictime galleries and cloudspot galleries are not required").skills).toBeUndefined();
   expect(gig("react and python are not required").skills).toBeUndefined();
   expect(gig("We don't need Figma and React is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("don't need zoom and pictime galleries are required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("don't need zoom and pictime galleries are required")).toMatchObject({ category: "photography", skills: ["pictime"] });
   expect(gig("don't need zoom or pictime galleries").category).toBeUndefined();
   expect(gig("don't need zoom or pictime galleries").skills).toBeUndefined();
   expect(gig("don't need zoom and pictime galleries are not required").category).toBeUndefined();
   expect(gig("don't need zoom and pictime galleries are not required").skills).toBeUndefined();
   expect(gig("need react, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
-  expect(gig("need pictime galleries, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
-  expect(gig("need pictime galleries, cloudspot not required")).toMatchObject({ category: "writing_ops", skills: ["pictime"] });
+  expect(gig("need pictime galleries, not required to work weekends")).toMatchObject({ category: "photography", skills: ["pictime"] });
+  expect(gig("need pictime galleries, cloudspot not required")).toMatchObject({ category: "photography", skills: ["pictime"] });
 });
