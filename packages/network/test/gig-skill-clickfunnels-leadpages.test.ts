@@ -219,3 +219,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("clickfunnels funnels are " + "really ".repeat(200) + "not needed").skills).toEqual(["clickfunnels"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need clickfunnels funnels, and leadpages pages are not required")).toMatchObject({ category: "dev_design", skills: ["clickfunnels"] });
+  expect(gig("need leadpages pages, and clickfunnels funnels are not needed")).toMatchObject({ category: "dev_design", skills: ["leadpages"] });
+  expect(gig("need clickfunnels, and leadpages are not required")).toMatchObject({ category: "dev_design", skills: ["clickfunnels"] });
+  expect(gig("need clickfunnels funnels; and leadpages pages are not required")).toMatchObject({ category: "dev_design", skills: ["clickfunnels"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("clickfunnels funnels and leadpages pages are not required").category).toBeUndefined();
+  expect(gig("clickfunnels funnels and leadpages pages are not required").skills).toBeUndefined();
+  expect(gig("clickfunnels funnels are needed; leadpages pages are not.")).toMatchObject({ category: "dev_design", skills: ["clickfunnels"] });
+  expect(gig("leadpages pages are needed; clickfunnels funnels are not.")).toMatchObject({ category: "dev_design", skills: ["leadpages"] });
+  expect(gig("leadpages pages are not.").category).toBeUndefined();
+  expect(gig("leadpages pages are not.").skills).toBeUndefined();
+  expect(gig("clickfunnels is not.").category).toBeUndefined();
+  expect(gig("clickfunnels is not.").skills).toBeUndefined();
+  expect(gig("leadpages pages not.").category).toBeUndefined();
+  expect(gig("leadpages pages not.").skills).toBeUndefined();
+  expect(gig("clickfunnels funnels and leadpages pages are not.").category).toBeUndefined();
+  expect(gig("clickfunnels funnels and leadpages pages are not.").skills).toBeUndefined();
+  expect(gig("need clickfunnels funnels. leadpages pages are not required")).toMatchObject({ category: "dev_design", skills: ["clickfunnels"] });
+  expect(gig("need clickfunnels funnels, both not required").category).toBeUndefined();
+  expect(gig("need clickfunnels funnels, both not required").skills).toBeUndefined();
+});
