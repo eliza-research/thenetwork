@@ -20,7 +20,11 @@ export type LinkProps = ComponentProps<"a"> &
   };
 
 /** A way to another page or place. `inline` sits in running text; `quiet` sits in navigation. For a link that looks like a button, use `Button` with `asChild`. */
-export function Link({ variant, asChild = false, className, ...props }: LinkProps) {
+export function linkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Link({ variant, asChild = false, className, "aria-label": ariaLabel, ...props }: LinkProps) {
   const Comp = asChild ? Slot : "a";
-  return <Comp className={cn(linkVariants({ variant }), className)} {...props} />;
+  return <Comp aria-label={linkLabelOf(ariaLabel)} className={cn(linkVariants({ variant }), className)} {...props} />;
 }
