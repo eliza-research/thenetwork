@@ -109,8 +109,13 @@ export const LOW_NOISE_TOKENS: ReadonlySet<string> = new Set([
   "low_noise",
   "quiet_only",
   "hearing_accessible",
+]);
+
+export const SCENT_FREE_TOKENS: ReadonlySet<string> = new Set([
   "no_perfume",
   "scent_free_venue",
+  "scent_free",
+  "fragrance_free",
 ]);
 
 export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
@@ -142,6 +147,7 @@ export interface MemberRedLines {
   readonly lowWalking: boolean;
   readonly smokeFree: boolean;
   readonly lowNoiseRequired: boolean;
+  readonly scentFreeRequired: boolean;
   readonly daytimeOnly: boolean;
   readonly womenOnly: boolean;
   readonly allAgesOnly: boolean;
@@ -164,6 +170,7 @@ const BIT_LOW_NOISE = 1 << 12;
 const BIT_DAYTIME_ONLY = 1 << 13;
 const BIT_WOMEN_ONLY = 1 << 14;
 const BIT_ALL_AGES = 1 << 15;
+const BIT_SCENT_FREE = 1 << 16;
 
 const RED_LINE_TOKEN_BITS = new Map<string, number>();
 for (const [tokens, bit] of [
@@ -183,6 +190,7 @@ for (const [tokens, bit] of [
   [DAYTIME_ONLY_TOKENS, BIT_DAYTIME_ONLY],
   [WOMEN_ONLY_TOKENS, BIT_WOMEN_ONLY],
   [ALL_AGES_TOKENS, BIT_ALL_AGES],
+  [SCENT_FREE_TOKENS, BIT_SCENT_FREE],
 ] as const) {
   for (const token of tokens) {
     RED_LINE_TOKEN_BITS.set(token, (RED_LINE_TOKEN_BITS.get(token) ?? 0) | bit);
@@ -231,6 +239,7 @@ export function extractMemberRedLines(
   const lowWalking = wheelchairNeeded || (mask & BIT_LOW_WALKING) !== 0;
   const smokeFree = (mask & BIT_SMOKE_FREE) !== 0;
   const lowNoiseRequired = (mask & BIT_LOW_NOISE) !== 0;
+  const scentFreeRequired = (mask & BIT_SCENT_FREE) !== 0;
   const daytimeOnly = (mask & BIT_DAYTIME_ONLY) !== 0;
   const womenOnly = (mask & BIT_WOMEN_ONLY) !== 0;
   const allAgesOnly = (mask & BIT_ALL_AGES) !== 0;
@@ -250,6 +259,7 @@ export function extractMemberRedLines(
     lowWalking,
     smokeFree,
     lowNoiseRequired,
+    scentFreeRequired,
     daytimeOnly,
     womenOnly,
     allAgesOnly,
