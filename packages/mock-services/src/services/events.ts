@@ -13,8 +13,8 @@ function normalizeCity(raw: string): SeedCity | "" {
   if (s === "nyc" || s.includes("new york") || s.includes("brooklyn") || s.includes("manhattan")) return "nyc";
   if (s === "sf" || s.includes("san francisco")) return "sf";
   if (s === "la" || s.includes("los angeles")) return "la";
-  if (s === "chicago" || s === "chi") return "chicago";
-  if (s === "miami" || s === "mia") return "miami";
+  if (s === "chi" || s.includes("chicago")) return "chicago";
+  if (s === "mia" || s.includes("miami")) return "miami";
   return "";
 }
 
