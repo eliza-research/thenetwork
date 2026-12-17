@@ -194,3 +194,34 @@ test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed
   expect(gig("need copyai articles, video not required")).toMatchObject({ category: "audio_video", skills: ["copyai"] });
   expect(gig("need brightedge reports, photo not required")).toMatchObject({ category: "photography", skills: ["brightedge"] });
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need copyai articles or brightedge reports, both not required").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both not required").skills).toBeUndefined();
+  expect(gig("need copyai articles and brightedge reports, both are not required").category).toBeUndefined();
+  expect(gig("need copyai articles and brightedge reports, both are not required").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both aren't required").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both aren't required").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports both not required").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports both not required").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both of them not required").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both of them not required").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both skills not required").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both skills not required").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both are unnecessary").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports; both not needed").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports; both not needed").skills).toBeUndefined();
+  expect(gig("copyai articles, both not required").category).toBeUndefined();
+  expect(gig("copyai articles, both not required").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need copyai articles or brightedge reports, both required")).toMatchObject({ category: "writing_ops", skills: ["copyai", "brightedge"] });
+  expect(gig("need copyai articles or brightedge reports, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["copyai", "brightedge"] });
+  expect(gig("need copyai articles or brightedge reports, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["copyai", "brightedge"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or brightedge reports").category).toBe("photography");
+  expect(gig("we don't want photo or brightedge reports").skills).toBeUndefined();
+  expect(gig("we don't want video or copyai articles").category).toBe("audio_video");
+  expect(gig("we don't want video or copyai articles").skills).toBeUndefined();
+});
