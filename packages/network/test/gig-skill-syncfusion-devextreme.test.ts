@@ -102,4 +102,25 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("need syncfusion components but devextreme components is not required")).toMatchObject({ category: "dev_design", skills: ["syncfusion"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
+  // grids/charts suffixes the regex already accepted, now asserted,
+  // including declined controls.
+  expect(gig("syncfusion grids")).toMatchObject({ category: "dev_design", skills: ["syncfusion"] });
+  expect(gig("syncfusion charts")).toMatchObject({ category: "dev_design", skills: ["syncfusion"] });
+  expect(gig("devextreme grids")).toMatchObject({ category: "dev_design", skills: ["devextreme"] });
+  expect(gig("devextreme charts")).toMatchObject({ category: "dev_design", skills: ["devextreme"] });
+  expect(gig("syncfusion grids not required").category).toBeUndefined();
+  expect(gig("syncfusion grids not required").skills).toBeUndefined();
+  expect(gig("declined devextreme charts").category).toBeUndefined();
+  expect(gig("declined devextreme charts").skills).toBeUndefined();
+  expect(gig("syncfusion grids and devextreme charts are not required").category).toBeUndefined();
+  expect(gig("syncfusion grids and devextreme charts are not required").skills).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("syncfusion grids " + filler + "not required").skills).toEqual(["syncfusion"]);
+  expect(gig("we don't want syncfusion grids, " + filler).skills).toBeUndefined();
+  expect(gig("syncfusion grids are " + "really ".repeat(200) + "not needed").skills).toEqual(["syncfusion"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
