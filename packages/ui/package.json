@@ -10,7 +10,7 @@
     "./console": "./src/console.ts",
     "./controls": "./src/controls.ts",
     "./site": "./src/site.ts",
-    "./site/join": "./src/api/join.ts",
+    "./site/api": "./src/api/index.ts",
     "./select.css": "./select.css",
     "./styles.css": "./styles.css"
   },

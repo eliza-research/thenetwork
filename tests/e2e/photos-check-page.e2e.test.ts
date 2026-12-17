@@ -17,8 +17,7 @@ import {
 import type { NetworkState } from "../../packages/network/src/network.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { PHOTO_CONSENT } from "../../packages/platform/src/photos.ts";
-import { photoTokenWellFormed } from "../../packages/ui/src/api/photoUpload.ts";
-import { answerPhotoCheck, type CheckProposal, loadCheckPhoto, openPhotoCheck } from "../../packages/ui/src/api/photosCheck.ts";
+import { photoTokenWellFormed, answerPhotoCheck, type CheckProposal, loadCheckPhoto, openPhotoCheck } from "@thenetwork/ui/site/api";
 import { Browser, newPhone, pgAvailable, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;

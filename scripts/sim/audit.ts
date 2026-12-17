@@ -351,7 +351,7 @@ async function sitesGates(b: Block) {
       return Response.json({ ok: true });
     }) as unknown as typeof fetch;
     try {
-      const { call } = await import("../../packages/ui/src/api/client.ts");
+      const { call } = await import("@thenetwork/ui/site/api");
       await call("POST", "/api/auth/logout");
       await call("POST", "/api/me/stop");
     } finally { globalThis.fetch = real; }

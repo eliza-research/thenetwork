@@ -10,9 +10,7 @@ import { APPS, type AppId } from "../../packages/platform/src/apps.ts";
 import { createPublicApi, type PublicApi } from "../../packages/platform/src/api.ts";
 import type { OtpProvider } from "../../packages/platform/src/otp.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
-import { apiMessages, call, platformErrors } from "../../packages/ui/src/api/client.ts";
-import { joinApp, readApp, readSession, startCode, verifyCode } from "../../packages/ui/src/api/join.ts";
-import { readLanes, saveLanes } from "../../packages/ui/src/api/lanes.ts";
+import { apiMessages, call, platformErrors, joinApp, readApp, readSession, startCode, verifyCode, readLanes, saveLanes } from "@thenetwork/ui/site/api";
 
 const HOST = "slop.date";
 const APP: AppId = "slop";

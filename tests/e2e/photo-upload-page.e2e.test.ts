@@ -19,7 +19,7 @@ import {
 } from "../../packages/core/src/generated/photoUploadPage.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { PHOTO_CONSENT } from "../../packages/platform/src/photos.ts";
-import { batchOf, type PhotoConsentShown, type PhotoRefusalShown, photoTokenWellFormed, readPhotoLink, sendPhotos } from "../../packages/ui/src/api/photoUpload.ts";
+import { batchOf, type PhotoConsentShown, type PhotoRefusalShown, photoTokenWellFormed, readPhotoLink, sendPhotos } from "@thenetwork/ui/site/api";
 import { newPhone, pgAvailable, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
 const T = 120_000;

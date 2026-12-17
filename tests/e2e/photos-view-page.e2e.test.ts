@@ -19,7 +19,7 @@ import {
   viewPhotosHeld,
 } from "../../packages/core/src/generated/photosViewPage.ts";
 import { PHOTO_CONSENT } from "../../packages/platform/src/photos.ts";
-import { loadPhotoView, openPhotoView, photoViewTokenWellFormed, reportPhotoView } from "../../packages/ui/src/api/photosView.ts";
+import { loadPhotoView, openPhotoView, photoViewTokenWellFormed, reportPhotoView } from "@thenetwork/ui/site/api";
 import { Browser, newPhone, pgAvailable, SAFETY_TOKEN, startStack, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;
