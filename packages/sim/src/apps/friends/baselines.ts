@@ -113,7 +113,9 @@ export function oracleMatcher(w: FriendsWorld): FriendsMatcher {
     name: "oracle",
     propose(ctx) {
       const week = ctx.week;
-      const held = new Set(ctx.snapshot.safetyHolds.map(h => h.memberId));
+      const held = new Set(ctx.snapshot.safetyHolds
+        .filter(h => h.from <= ctx.snapshot.now && (h.to === undefined || h.to > ctx.snapshot.now))
+        .map(h => h.memberId));
       const ok = (id: MemberId) => isReal(O.p(id)) && !held.has(id);
       const used = new Set<MemberId>();
       const out: FriendsProposal[] = [];
