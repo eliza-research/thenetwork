@@ -1622,8 +1622,39 @@ export async function handleSocialRequest(
             });
           }
         }
-        combined.sort((a, b) => a.createdAtMs - b.createdAtMs);
-        const msgs = combined.slice(-50).map(({ createdAtMs: _ts, ...rest }) => rest);
+        const ordered = combined
+        .map((msg, index) => ({ msg, index }))
+        .sort((a, b) => b.msg.createdAtMs - a.msg.createdAtMs || b.index - a.index)
+        .map(({ msg }) => msg);
+      const parsedLimit = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
+      const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
+      const before = url.searchParams.get("before")?.trim() || "";
+      const after = url.searchParams.get("after")?.trim() || "";
+      const around = url.searchParams.get("around")?.trim() || "";
+      const cursors = [before, after, around].filter(Boolean);
+      if (cursors.length > 1) {
+        return {
+          service: "discord",
+          response: jsonResponse(
+            { message: "before, after, and around are mutually exclusive" },
+            400,
+            rateHeaders,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
+      let page = ordered.slice(0, limit);
+      if (cursors.length === 1) {
+        const cursor = ordered.findIndex((msg) => msg.id === cursors[0]);
+        if (cursor === -1) page = [];
+        else if (before) page = ordered.slice(cursor + 1, cursor + 1 + limit);
+        else if (after) page = ordered.slice(Math.max(0, cursor - limit), cursor);
+        else {
+          const start = Math.max(0, Math.min(cursor - Math.floor(limit / 2), ordered.length - limit));
+          page = ordered.slice(start, start + limit);
+        }
+      }
+      const msgs = page.map(({ createdAtMs: _ts, ...rest }) => rest);
         return { service: "discord", response: jsonResponse(msgs, 200, rateHeaders), rateLimit: rateMeta };
       }
     }
