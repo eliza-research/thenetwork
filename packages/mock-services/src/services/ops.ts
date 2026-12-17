@@ -1063,7 +1063,49 @@ export async function handleOpsRequest(
     return { service: "lob", response: jsonResponse(resp, 200), responseSummary: { id } };
   }
 
-  const lobGetMatch = /^\/ops\/lob\/v1\/postcards\/([^/]+)$/.exec(path);
+  if (path === "/ops/lob/v1/postcards" && req.method === "GET") {
+  const size = url.searchParams.get("size");
+  const mailType = url.searchParams.get("mail_type");
+  const limitParam = Number(url.searchParams.get("limit") ?? "10");
+  const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(100, Math.floor(limitParam)) : 10;
+  const after = url.searchParams.get("after");
+  const before = url.searchParams.get("before");
+  const matched = [...ctx.state.opsRecords.values()]
+    .filter(
+      (rec) =>
+        rec.provider === "lob" &&
+        rec.kind === "postcard" &&
+        (size === null || rec.payload.size === size) &&
+        (mailType === null || rec.payload.mail_type === mailType),
+    )
+    .map((rec) => rec.payload)
+    .reverse();
+  const afterIndex = after === null ? -1 : matched.findIndex((item) => item.id === after);
+  const beforeIndex = before === null ? -1 : matched.findIndex((item) => item.id === before);
+  const start = afterIndex >= 0 ? afterIndex + 1 : beforeIndex >= 0 ? Math.max(0, beforeIndex - limit) : 0;
+  const end = beforeIndex >= 0 && afterIndex < 0 ? beforeIndex : start + limit;
+  const data = matched.slice(start, end);
+  const includeTotal = [...url.searchParams.getAll("include"), ...url.searchParams.getAll("include[]")].includes(
+    "total_count",
+  );
+  return {
+    service: "lob",
+    response: jsonResponse({
+      object: "list",
+      data,
+      count: data.length,
+      ...(includeTotal ? { total_count: matched.length } : {}),
+      next_url:
+        end < matched.length && data.length > 0
+          ? `/v1/postcards?limit=${limit}&after=${String(data[data.length - 1]!.id)}`
+          : null,
+      previous_url:
+        start > 0 && data.length > 0 ? `/v1/postcards?limit=${limit}&before=${String(data[0]!.id)}` : null,
+    }),
+    responseSummary: { count: data.length },
+  };
+}
+const lobGetMatch = /^\/ops\/lob\/v1\/postcards\/([^/]+)$/.exec(path);
   if (lobGetMatch && req.method === "GET") {
     const id = decodeURIComponent(lobGetMatch[1]!);
     const rec = ctx.state.opsRecords.get(id);
