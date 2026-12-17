@@ -6,7 +6,11 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("amocrm pipelines and pipeliner pipelines read as gig skills like react", () => {
   expect(gig("amocrm")).toMatchObject({ category: "dev_design", skills: ["amocrm"] });
   expect(gig("amocrm pipelines")).toMatchObject({ category: "dev_design", skills: ["amocrm"] });
-  expect(gig("pipeliner")).toMatchObject({ category: "dev_design", skills: ["pipeliner"] });
+  expect(gig("pipeliner").category).toBeUndefined();
+  expect(gig("pipeliner").skills).toBeUndefined();
+  expect(gig("need a pipeliner").skills).toBeUndefined();
+  expect(gig("pipeliner specialist")).toMatchObject({ category: "dev_design", skills: ["pipeliner"] });
+  expect(gig("pipeliner contacts")).toMatchObject({ category: "dev_design", skills: ["pipeliner"] });
   expect(gig("amocrm pipelines and pipeliner pipelines")).toMatchObject({ category: "dev_design", skills: ["amocrm", "pipeliner"] });
   expect(gig("need amocrm pipelines but python is not required")).toMatchObject({ category: "dev_design", skills: ["amocrm"] });
   expect(gig("need amocrm pipelines, python not required")).toMatchObject({ category: "dev_design", skills: ["amocrm"] });
@@ -425,7 +429,7 @@ test("relative clause who/that bounds trailing skill negation; direct declines s
   expect(gig("React is not required").category).toBe("dev_design");
   expect(gig("React is not required").skills).toBeUndefined();
   expect(gig("need amocrm specialist who is not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["amocrm"] });
-  expect(gig("need pipeliner work that is not required to be onsite")).toMatchObject({ category: "dev_design", skills: ["pipeliner"] });
+  expect(gig("need pipeliner pipelines work that is not required to be onsite")).toMatchObject({ category: "dev_design", skills: ["pipeliner"] });
   expect(gig("amocrm pipelines are not required").category).toBeUndefined();
   expect(gig("amocrm pipelines are not required").skills).toBeUndefined();
   expect(gig("pipeliner is not required").category).toBeUndefined();
