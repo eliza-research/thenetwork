@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads financial and legal trust as depth in every phrasing", () => {
+  const financialLegalTrust = [
+    "she lent me two thousand pounds", "he lent me five hundred pounds when I was short",
+    "I lent her three thousand pounds", "I lent him a thousand pounds",
+    "she lent me £2,000", "he lent me $500",
+    "she lent me her savings", "I lent her my savings",
+    "she covered my rent for three months", "he covered my rent when I lost my job",
+    "I covered her rent for two months", "she bailed me out when I could not make rent",
+    "he bailed me out of debt", "I bailed her out when she was in debt",
+    "she helped me clear my debts", "I helped him clear his debts",
+    "she co-signed my loan", "he co-signed my mortgage",
+    "I co-signed her loan", "I co-signed his mortgage",
+    "she acted as guarantor for my flat", "he is my guarantor",
+    "I was guarantor for her flat", "she guaranteed my loan",
+    "I guaranteed his loan", "we have a joint bank account",
+    "we share a joint savings account", "we opened a joint account together",
+    "we share our finances", "our finances are intertwined",
+    "she added me to her bank account", "I added her to my bank account",
+    "she has access to my bank account", "I have access to her bank account",
+    "she is the executor of my will", "he is executor of my will",
+    "I named her executor of my will", "I named him as executor of my will",
+    "she named me executor of her will", "he named me as executor of his will",
+    "she is my next of kin", "I am her next of kin",
+    "I listed her as my next of kin", "she listed me as her next of kin",
+    "he put me down as his next of kin", "she has power of attorney for me",
+    "I gave her power of attorney", "he holds power of attorney over my affairs",
+    "I hold power of attorney for her", "she is a beneficiary of my will",
+    "I left her my house in my will", "she left me her flat in her will",
+    "I am in her will", "she knows all my passwords",
+    "he knows my passwords", "I know her passwords",
+    "she gave me her passwords", "I gave him my passwords",
+    "he knows my bank PIN", "she knows my online banking login",
+  ];
+  const noFinancialLegalTrust = [
+    "she would never lend me anything", "he refused to lend me two hundred pounds",
+    "I would never lend her anything", "she never lends me anything",
+    "he never lent me a penny", "she wouldn't co-sign my loan",
+    "he refused to co-sign my mortgage", "I would never co-sign her loan",
+    "she refused to be my guarantor", "he would never act as guarantor for me",
+    "we do not share finances", "she would never share a bank account with me",
+    "I would never name her executor of my will", "she would never name me executor of her will",
+    "I would never list her as my next of kin", "she would never give me power of attorney",
+    "I would never give him power of attorney", "I would never tell her my passwords",
+    "she would never share her passwords with me", "she wouldn't bail me out",
+  ];
+  const noDepth = [
+    "she lent her sister two thousand pounds", "I lent my brother five hundred pounds",
+    "I borrowed her umbrella", "she borrowed my pen",
+    "he works in a bank", "she is a bank manager",
+    "he is my accountant", "she is my solicitor",
+    "she has a savings account", "I have a joint account with my sister",
+    "we share a calendar", "we split the dinner bill",
+    "he owes me a coffee", "she wrote her will",
+    "I made my will", "she is executor of her mother's will",
+    "he knows my address", "she forgot her password",
+    "I changed my password", "she is my landlord",
+    "I rent my flat from her", "we work together",
+    "we are friends", "she is my neighbour",
+    "she took out a mortgage",
+  ];
+  for (const phrase of financialLegalTrust) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of noFinancialLegalTrust) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
