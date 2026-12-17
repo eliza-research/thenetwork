@@ -20,5 +20,11 @@ describe("db-migration-lo-lseek", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_lseek(0, 0, 0)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select lo_lseek('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select lo_lseek(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select lo\\x5flseek(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_lseek(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_lseek'); END $$", "0007_sample")).toThrow(/calls lo_lseek/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_lseek(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });

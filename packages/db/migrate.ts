@@ -123,7 +123,7 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
-function stripSqlCommentsAndStrings(text: string): string {
+function stripSqlCommentsAndStrings(text: string, executed: Set<string> = new Set(), banned = ""): string {
   let out = "";
   let i = 0;
   while (i < text.length) {
@@ -150,7 +150,9 @@ function stripSqlCommentsAndStrings(text: string): string {
       const end = text.indexOf(dollar[0], start);
       const body = end === -1 ? text.slice(start) : text.slice(start, end);
       i = end === -1 ? text.length : end + dollar[0].length;
-      out += " " + stripSqlCommentsAndStrings(body) + " ";
+      const statement = out.slice(out.lastIndexOf(";") + 1);
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || [...executed].some(name => new RegExp(`\\b${name}\\b[^;]*:=\\s*$`, "i").test(statement));
+      out += executable ? " " + stripSqlCommentsAndStrings(body, executed, banned) + " " : " ";
       continue;
     }
     if (text[i] === '"') {
@@ -173,7 +175,17 @@ function stripSqlCommentsAndStrings(text: string): string {
       i++;
       let body = "";
       while (i < text.length) {
-        if (escaped && text[i] === "\\") { body += text[i + 1] ?? ""; i += 2; continue; }
+        if (escaped && text[i] === "\\") {
+          const hex = /^x([0-9a-fA-F]{1,2})/.exec(text.slice(i + 1));
+          const uni = /^u([0-9a-fA-F]{4})/.exec(text.slice(i + 1));
+          const bigUni = /^U([0-9a-fA-F]{8})/.exec(text.slice(i + 1));
+          const oct = /^([0-7]{1,3})/.exec(text.slice(i + 1));
+          if (hex) { body += String.fromCodePoint(parseInt(hex[1], 16)); i += 1 + hex[0].length; continue; }
+          if (uni) { body += String.fromCodePoint(parseInt(uni[1], 16)); i += 1 + uni[0].length; continue; }
+          if (bigUni) { body += String.fromCodePoint(parseInt(bigUni[1], 16)); i += 1 + bigUni[0].length; continue; }
+          if (oct) { body += String.fromCodePoint(parseInt(oct[1], 8)); i += 1 + oct[0].length; continue; }
+          body += text[i + 1] ?? ""; i += 2; continue;
+        }
         if (text[i] === "'") {
           if (text[i + 1] === "'") { body += "'"; i += 2; continue; }
           i++;
@@ -182,10 +194,15 @@ function stripSqlCommentsAndStrings(text: string): string {
         body += text[i];
         i++;
       }
-      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(out) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(out);
-      const joined = /\|\|\s*$/.test(out);
+      const tail = escaped ? out.replace(/[eE]$/, "") : out;
+      const statement = tail.slice(tail.lastIndexOf(";") + 1);
+      const assigned = [...executed].some(name => new RegExp(`\\b${name}\\b[^;]*:=`, "i").test(statement));
+      const formatArg = banned !== "" && body.trim().replace(/^"|"$/g, "").toLowerCase() === banned && (/(?<![A-Za-z0-9_])execute\b[^;]*\bformat\s*\(/i.test(statement) || (assigned && /\bformat\s*\(/i.test(statement)));
+      const executable = /(?<![A-Za-z0-9_])(?:do(?:\s+language\s+(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*))?|execute(?:\s+format\s*\()?|as)\s*$/i.test(tail) || /(?<![A-Za-z0-9_])execute\b[^;]*\|\|\s*$/i.test(tail) || assigned;
+      const joined = /\|\|\s*$/.test(tail);
+      if (executable) out = tail;
       if (executable && joined) out = out.replace(/\s*\|\|\s*$/, "");
-      out += executable ? (joined ? stripSqlCommentsAndStrings(body) : " " + stripSqlCommentsAndStrings(body) + " ") : " ";
+      out += formatArg ? ` ${banned}( ` : executable ? (joined ? stripSqlCommentsAndStrings(body, executed, banned) : " " + stripSqlCommentsAndStrings(body, executed, banned) + " ") : " ";
       continue;
     }
     out += text[i];
@@ -201,7 +218,9 @@ function decodeChrCalls(segment: string): string {
 }
 
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  const stripped = stripSqlCommentsAndStrings(text);
+  const preliminary = stripSqlCommentsAndStrings(text);
+  const executed = new Set([...preliminary.matchAll(/\bexecute\s+([A-Za-z_][A-Za-z0-9_$]*)\b/gi)].map(match => match[1].toLowerCase()).filter(name => name !== "format" && name !== "end" && name !== "begin"));
+  const stripped = stripSqlCommentsAndStrings(text, executed, "lo_lseek");
   const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
   const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
   if (/\blo_lseek\s*\(/i.test(decoded) || /lo_lseek\(/i.test(collapsed)) throw new Error(`migration ${id} calls lo_lseek and is refused before connecting`);
