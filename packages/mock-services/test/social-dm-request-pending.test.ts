@@ -33,7 +33,7 @@ describe("social DM request decision", () => {
     expect(requestId).not.toBe("");
     const accepted = await post("/social/x/dm_requests/" + requestId + "/accept", {});
     expect(accepted.status).toBe(200);
-    expect(accepted.body.status).toBe("accepted");
+    expect((accepted.body.request as { status?: string }).status).toBe("accepted");
     for (const verb of ["accept", "ignore", "block"]) {
       const again = await post("/social/x/dm_requests/" + requestId + "/" + verb, {});
       expect(again.status).toBe(409);
