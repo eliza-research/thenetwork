@@ -200,7 +200,7 @@ const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|decli
 // applies.
 const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|(?:(?:will|would)\s+(?:not|never)|won't|wouldn't)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
-const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|closecrm|teamgate`;
+const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|close\s*crm|teamgate`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
 // A compound subject may also be refused by a trailing "both ..." form
 // ("need <skill> ... or <skill> ..., both not required", "both are not
@@ -233,15 +233,28 @@ const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE}
 const GIG_DECLINED_JOINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED}$`, "i");
 const GIG_AFFIRMATIVE_AFTER_RE = new RegExp(`^${GIG_AFFIRMATIVE_PREDICATE}`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
+// The optional noun suffix in a hint term ("<brand>(?:\s+(?:galleries?|...))?")
+// must not backtrack to the bare brand when the following word merely
+// starts with a suffix ("need <brand> galleriesx" is not a <brand>
+// galleries mention): gigHint rewrites each optional suffix group so
+// it either consumes a whole suffix word or the bare brand is not
+// followed by a suffix-prefixed word. A bare brand followed by any
+// other word ("need <brand> today") still reads as the skill.
+const GIG_HINT_SUFFIX_RE = /\(\?:\\s\+\(\?:([^)]*)\)\)\?/g;
+const GIG_HINT_SUFFIX_GUARDED = String.raw`(?:\s+(?:$1)(?![\w'])|(?!\s+(?:$1)[\w']))`;
 function gigHint(term: string): RegExp {
-  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${term})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b)(?!${GIG_DECLINED_TAIL})`, "i");
+  const guarded = term.replace(GIG_HINT_SUFFIX_RE, GIG_HINT_SUFFIX_GUARDED);
+  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${guarded})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${guarded})\b)(?!${GIG_DECLINED_TAIL})`, "i");
 }
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [gigHint(String.raw`closecrm(?:\s+(?:pipelines?|workflows?|campaigns?))?|teamgate(?:\s+(?:pipelines?|contacts?|workflows?))?`), "dev_design"],
+  // CRM tooling routes to dev_design like shopify: the gig is
+  // platform setup/integration/automation work, consistent with
+  // the sibling CRM skill hints; there is no sales-ops category.
+  [gigHint(String.raw`close\s*crm(?:\s+(?:pipelines?|workflows?|campaigns?))?|teamgate(?:\s+(?:pipelines?|contacts?|workflows?))?`), "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
@@ -261,7 +274,7 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [gigHint(String.raw`closecrm(?:\s+(?:pipelines?|workflows?|campaigns?))?`), "closecrm"],
+  [gigHint(String.raw`close\s*crm(?:\s+(?:pipelines?|workflows?|campaigns?))?`), "closecrm"],
   [gigHint(String.raw`teamgate(?:\s+(?:pipelines?|contacts?|workflows?))?`), "teamgate"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
