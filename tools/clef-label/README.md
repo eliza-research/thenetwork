@@ -8,7 +8,7 @@ the page contains no network call. Labels are kept in the browser's local storag
 **Save labels file** writes them to a local file.
 
 The fitter is `pnpm run clef fit`. The method, the label budget and the full operator runbook are in
-`docs/results/2026-10-09-clef-fitting.md`.
+the [Clef fitting report](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/results/2026-10-09-clef-fitting.md).
 
 ## Consent and handling rules
 

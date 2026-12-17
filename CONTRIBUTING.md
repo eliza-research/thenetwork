@@ -86,7 +86,7 @@ Slop.cash deducts Points.
 - UI, visual, style or copy changes (section 9).
 - Refactors for preference, renames, file moves and comment edits with no bug and no measured result.
 - Speculative features, and new features without approved updates to the product specification.
-- Busywork tests: unit tests, smoke tests, coverage-only tests, tests that repeat the implementation. See [docs/tests-policy.md](docs/tests-policy.md).
+- Busywork tests: unit tests, smoke tests, coverage-only tests, tests that repeat the implementation. See [the validation layer](#6-the-validation-layer).
 - Proof that uses only mocked LLM output.
 - Defensive code for impossible conditions or highly unlikely paths without
   a reachable reproduction and an observed user or operational impact.
@@ -151,7 +151,7 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 
 - **Live sends.** `NETWORK_CHANNEL` alone makes sends real, for every app (owner decision 2026-11-22). Without it every send is dry-run. Real texts go to real people. Only the founder approves live sends.
 - **Deploys.** `NTWRK_ALLOW_DEPLOY`. `scripts/wrangler.sh` refuses a deploy without it. Only the founder approves deploys.
-- **Production secrets and operations.** `BLOOIO_API_KEY`, `BLOOIO_WEBHOOK_SECRET`, `TWILIO_*`, `TURNSTILE_*`, `PLATFORM_HASH_KEY`, `LEAK_LABEL_KEY`, `PLATFORM_PROXY_SECRET`, `PLATFORM_SESSION_SECRET`, `SERVICE_TURN_SECRET`, `MIGRATION_DATABASE_URL`, `R2_*`, `ALERT_*`, `OPS_*`, `COST_*`, `BACKUP_*`, `OBSERVATORY_CF_ACCESS_*` and the other names in [docs/deploy.md](docs/deploy.md) sections 2.3, 7 and 8. The dev scripts make safe local values where they need one.
+- **Production secrets and operations.** `BLOOIO_API_KEY`, `BLOOIO_WEBHOOK_SECRET`, `TWILIO_*`, `TURNSTILE_*`, `PLATFORM_HASH_KEY`, `LEAK_LABEL_KEY`, `PLATFORM_PROXY_SECRET`, `PLATFORM_SESSION_SECRET`, `SERVICE_TURN_SECRET`, `MIGRATION_DATABASE_URL`, `R2_*`, `ALERT_*`, `OPS_*`, `COST_*`, `BACKUP_*`, `OBSERVATORY_CF_ACCESS_*` and all other production-only variables. The dev scripts make safe local values where they need one.
 
 ## 6. The validation layer
 
@@ -161,8 +161,7 @@ checks, and open proof obligations. Verify that the running application
 meets the top-level stories and models.
 
 The suite includes formal checks, browser exploration, simulations,
-integration tests, and end-to-end tests. Follow the
-[test policy](docs/tests-policy.md). Do not add unit or smoke tests.
+integration tests, and end-to-end tests. Do not add unit or smoke tests.
 
 | Command | What it does | Needs |
 |---|---|---|
@@ -258,7 +257,8 @@ node --import tsx --env-file-if-exists=.env packages/sim/src/apps/career/cli.ts 
 node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friendship/cli.ts --seeds 5-8
 ```
 
-[docs/runbook-simulation.md](docs/runbook-simulation.md) explains the simulation. [docs/results/](docs/results/) shows the standard for a report.
+See the [simulator README](packages/sim/README.md) for the simulation setup
+and the [evidence policy](#evidence) for reporting results.
 
 ## 8. Test in real agent clients
 
@@ -382,9 +382,9 @@ Command, seed, provider and model. A maintainer must be able to do it again.
   [TypeScript conventions](AGENTS.md#typescript-best-practices) before merge.
 - Explain the cause. Describe at least two other implementations and why yours is better.
 - A bug fix adds one sim gate, scenario, corpus row, or integration or e2e case that fails before the fix. That is enough. Do not add more.
-- For measured research or simulation changes, write results to
-  `docs/results/YYYY-MM-DD-<topic>.md` with the date, command, seed, provider,
-  model, request settings and sample size.
+- For measured research or simulation changes, include the results in the
+  [PR evidence](#evidence) with the date, command, seed, provider, model,
+  request settings and sample size.
 
 ### 12.2 Evidence checklist
 

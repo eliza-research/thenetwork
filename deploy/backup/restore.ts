@@ -242,7 +242,7 @@ if (import.meta.main) {
     let dir = a.from!;
     if (tmp) { const p = await download(a.r2!, tmp); dir = tmp; line("info", "downloaded", { prefix: p }); }
     const r = await restore({ serverUrl, db: a.db, dir, keepPrivileges: a["keep-privileges"], roles: a.roles, replayFrom, sourceLost: a["source-lost"], managedPitr: a["managed-pitr"], log: (m, f) => line("warn", m, f) });
-    if (a["source-lost"]) line("warn", "source database stated lost: privacy changes after the backup were not replayed; record the lost window (docs/runbook-privacy.md section 3)", { backupAt: r.manifest.createdAt });
+    if (a["source-lost"]) line("warn", "source database stated lost: privacy changes after the backup were not replayed; record the lost window", { backupAt: r.manifest.createdAt });
     line(r.mismatches.length ? "error" : "info", "restore checked", {
       db: r.db, backupAt: r.manifest.createdAt, ...manifestCountSummary(r.manifest), mismatches: r.mismatches.length, ms: r.ms,
       ...(r.marketingCheck ? { marketingCheck: r.marketingCheck } : {}),

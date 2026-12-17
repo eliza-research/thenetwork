@@ -1,6 +1,6 @@
 # packages/platform
 
-One backend for four apps: ntwrk (ntwrk.party), love (slop.date), career (peon.biz) and friends (friends.help). The plan is `docs/research/2026-10-08-platform-architecture.md`. The scope is PRD Section 40. Local dev for everything: [docs/runbook-platform.md](../../docs/runbook-platform.md).
+One backend for four apps: ntwrk (ntwrk.party), love (slop.date), career (peon.biz) and friends (friends.help). The scope is PRD Section 40. See [how to run the platform locally](../../README.md#run-it).
 
 The founder decisions of 2026-10-08 ([spec/product/source/founder-decisions.md](../../spec/product/source/founder-decisions.md), "Platform decisions") are in the code: app id `friendship` (migration 0007 renames old rows), 13+ to join every app and 18+ to be matched, one line for every app with keyword routing, STOP stops every app and "leave <app>" leaves one.
 
@@ -33,7 +33,7 @@ This package holds what the apps share: people, verified phones, memberships per
 
 ## Database
 
-The schema is in `packages/db/migrations/` (0003 platform, 0004 app ids and row-level security on the network tables, 0005 the console per app). Apply it with `pnpm run db:migrate` (`-- --url <local url>` for another database). Tests make a database of their own on the dev cluster (port 54339). The roles and the order are in [docs/runbook-real.md](../../docs/runbook-real.md) sections 1 and 2.
+The schema is in `packages/db/migrations/` (0003 platform, 0004 app ids and row-level security on the network tables, 0005 the console per app). Apply it with `pnpm run db:migrate` (`-- --url <local url>` for another database). Tests make a database of their own on the dev cluster (port 54339). See the [role definitions](../db/migrations/) and [migration order](../db/migrate.ts).
 
 Leaving an app, deleting everything and the join rollback call `notify.forget_data` (packages/notify/db/retention.sql, migration 9003) in the same transaction. Every database a `PgPeopleStore` uses must run the full migrate list, Notify included (9002 and 9003); on a database without them, leave and join rollback fail.
 

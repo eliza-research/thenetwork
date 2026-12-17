@@ -101,7 +101,7 @@ About 30% of personas carry an agent-private disclosure that contains a unique c
 
 ### Oracle and decision model
 
-These follow `docs/research/matching-and-graphs.md` (Layer 2).
+These follow Layer 2 of the [matching and graph research](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/matching-and-graphs.md).
 
 **Enjoyment** is built from four parts:
 - intent complementarity
@@ -121,7 +121,7 @@ The LLM persona agent writes only the words, given the decision the choice model
 
 ### Planted worlds and the matching block
 
-`src/planted.ts` builds the planted worlds of the matching block (`scripts/sim/matching.ts`, `pnpm run sim --only matching`). The block runs the generic match core and `runEngine` on these worlds, engine only, offline and deterministic, for each pack and each lane that the pack offers. Pinned: seeds 1-10, exactness against brute force at N 100, 200 and 400, the engine gates at N 200 (the shipped config, plus a greedy-only arm for stability), the scale ladder (`scripts/sim/scale.ts`, seed 1) at N 1,000 to 20,000 for every lane and at 50,000 and 100,000 for each pack's primary lane, and the harder worlds up to N 5,000. `--quick`: seeds 1-3, exactness at N 100 and 200, the ladder to N 20,000, the harder worlds up to N 5,000. The block reads the hidden truth (planted circles and standing); network code never reads it. The ladder, its gates and its commands are in `docs/results/2026-11-17-scale-ladder.md`.
+`src/planted.ts` builds the planted worlds of the matching block (`scripts/sim/matching.ts`, `pnpm run sim --only matching`). The block runs the generic match core and `runEngine` on these worlds, engine only, offline and deterministic, for each pack and each lane that the pack offers. Pinned: seeds 1-10, exactness against brute force at N 100, 200 and 400, the engine gates at N 200 (the shipped config, plus a greedy-only arm for stability), the scale ladder (`scripts/sim/scale.ts`, seed 1) at N 1,000 to 20,000 for every lane and at 50,000 and 100,000 for each pack's primary lane, and the harder worlds up to N 5,000. `--quick`: seeds 1-3, exactness at N 100 and 200, the ladder to N 20,000, the harder worlds up to N 5,000. The block reads the hidden truth (planted circles and standing); network code never reads it. See the [scale ladder report](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/results/2026-11-17-scale-ladder.md) for the gates and commands.
 
 The engine gates also measure how well the pair value ranks the hidden truth (tracked). The block takes each unordered pair that the pair gate admits once: in a Peers lane by entity id, in a TwoSided lane from the Offering side. A pair is good when its hidden worse-side utility reaches the lane's utility floor. The block records, for each run, the rank AUC of the pair value against the good pairs (ties count half, and a pair with no value scores lowest) and the share of good pairs that the search of either member keeps. It also records the number of proposed pairs in each run, which is the sample of the standing correlation.
 
@@ -132,7 +132,7 @@ The default world:
 - Minors never hold a Date membership.
 - In love, each circle has one date pool, so a planted circle stays mutually compatible: a mixed circle alternates women and men who seek each other, and a same-pool circle seeks its own pool. Outside a circle, most women and men seek the other pool and a fifth seek their own. The age range of each member covers every circle mate, and a circle shares one ZIP inside every member's radius, so planted pairs stay feasible.
 
-The default world is easy, and partly circular with the engine's own terms (`docs/research/2026-11-17-matching-optimization/R9-test-data-quality.md`, section 4). Tags, area, home, ZIP, pool and age window all identify the circle. Observed standing correlates about 0.98 with hidden standing. The hidden utility rewards shared interests and offer-seek exchange, which are the engine's own affinity and complement terms.
+The default world is easy, and partly circular with the engine's own terms (section 4 of the [test data review](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/2026-11-17-matching-optimization/R9-test-data-quality.md)). Tags, area, home, ZIP, pool and age window all identify the circle. Observed standing correlates about 0.98 with hidden standing. The hidden utility rewards shared interests and offer-seek exchange, which are the engine's own affinity and complement terms.
 
 The option `world` selects an opt-in harder world. The default world (`"planted"`) is the world described above.
 
@@ -171,7 +171,7 @@ Two fixtures are chosen by a rule, not pinned: the love check-in report gate use
 
 ### Common random numbers
 
-A simulated member's decision draws its coin from a key that says what the decision is about. It never uses a proposal index, a message id or a meeting sequence number. When two engines ask the same person about the same thing in the same week, both runs use the same coin. A change in what an engine proposes then moves only the decisions that the change really touches. The results are in `docs/results/2026-11-17-paired-evaluation.md`.
+A simulated member's decision draws its coin from a key that says what the decision is about. It never uses a proposal index, a message id or a meeting sequence number. When two engines ask the same person about the same thing in the same week, both runs use the same coin. A change in what an engine proposes then moves only the decisions that the change really touches. See the [paired evaluation results](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/results/2026-11-17-paired-evaluation.md).
 
 - `src/coins.ts` holds the keys. `Coins.key(meaning, instance)` gives the n-th distinct instance of a meaning the key `meaning#n`. Each event keeps its own independent draw, so the marginal probabilities do not change. When the same instance asks again, it gets the same key. `h01` is a uniform draw from key parts: FNV-1a with the murmur3 finalizer, because FNV-1a alone moves its high bits too little when only the last part changes. `signature` is the sorted member set of a group.
 - The ntwrk world (`src/world.ts`) keys the persona context of each delivered message by the persona, the message type, its category or activity, the people it is about and the day. It keys a meeting by its participants at the first booking and its day. Participants who join later do not change the key, so the booking and every flake check use the same key. The n-th invite of a member makes the same friend in every run. `src/oracle.ts` keys accept and show by people, category and week, and keys the anonymous probe by persona, category, kind and week. The time-conflict draw (`agent/availability.ts`) is keyed by persona and meeting time, with the proposal as its instance. Plan options, plan shows and crew opt-ins (`agent/policy.ts`, `plans.ts`) are keyed by persona, activity and time.

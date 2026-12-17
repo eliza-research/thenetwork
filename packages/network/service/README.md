@@ -1,6 +1,6 @@
 # The Network service (production runtime)
 
-This folder holds the production process for the ConsentNetwork. One process runs one network per row of `platform.networks` (`ntwrk:nyc`, `love:nyc`, `career:nyc`, `friendship:nyc`; platform plan 6.1). It runs each network against Postgres, takes inbound messages from the channel gateway, serves the public API the four sites call, and gives staff a small API for review and safety. The production entry point is `deploy/backend/server.ts`, which wraps this folder ([docs/deploy.md](../../../docs/deploy.md)). `main.ts` is the standalone entry point for local runs. Local dev for the whole platform: [docs/runbook-platform.md](../../../docs/runbook-platform.md).
+This folder holds the production process for the ConsentNetwork. One process runs one network per row of `platform.networks` (`ntwrk:nyc`, `love:nyc`, `career:nyc`, `friendship:nyc`; platform plan 6.1). It runs each network against Postgres, takes inbound messages from the channel gateway, serves the public API the four sites call, and gives staff a small API for review and safety. The production entry point is `deploy/backend/server.ts`, which wraps this folder (see [deployment](../../../README.md#deployment)). `main.ts` is the standalone entry point for local runs. See [how to run the platform locally](../../../README.md#run-it).
 
 **Sends are dry-run.** The default adapter stores each message in `network.messages` with status `dry_run` and sends nothing. The configured channel alone makes sends real, for every app (`NETWORK_CHANNEL=blooio` or `eliza_cloud` with its credentials; spec/bootPolicy.md, owner decision 2026-11-22). Set it only with the founder's approval.
 
@@ -70,7 +70,7 @@ Cloud transport reuses `platform.outbound` and all its policy checks. Unknown ac
 
 ## The Eliza seam (eliza.app takeover)
 
-The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /internal/turn` for every direct message (docs/design/eliza-conversation-layer.md). The wire contract lives in `packages/core/src/svc/`. Check Eliza v4 contract parity with `pnpm run check:mirror` against the pinned checkout in `eliza.lock.json`. Do not edit `.eliza`.
+The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /internal/turn` for every direct message. The [wire contract](../../core/src/svc/contract.ts) lives in `packages/core/src/svc/`. Check Eliza v4 contract parity with `pnpm run check:mirror` against the pinned checkout in `eliza.lock.json`. Do not edit `.eliza`.
 
 **Consent has one path: the turn.** STOP, STOP ALL, START, HELP and "leave <app>" are parsed by this service inside the turn. A handled turn that changed consent carries `consent {state, scope, app, at}`: STOP is `opted_out` with scope `all` and app `null`; leave is `opted_out` with scope `app`; START is `opted_in` with scope `app`. The gateway mirrors it into its send-time fence. The old `STOP_HELP_OWNER=gateway` mode and `POST /consent/gateway` are removed: the upstream gateway (elizaOS/eliza `spike/network-plugin`, `gateway-webhook/src/network-service.ts`) never called that route, it mirrors the turn's `consent` instead.
 
@@ -83,7 +83,7 @@ The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /in
 **The one-time notice.** A person who writes on the line through a signed turn and is not a member of any Network app gets, as the first reply of that handled turn, a notice that Eliza is now The Network's agent, what it means, and how to opt out (`ELIZA_NOTICE` in `packages/network/src/copy.ts`). The normal join flow follows in the same turn. Rules:
 - The wording is **approved** by the founder (2026-10-11, `ELIZA_NOTICE_STATUS`). A change to it needs a new approval.
 - Once per number. `platform.eliza_notices` (migration 0025) keeps a keyed hash of the number (`PLATFORM_HASH_KEY`, its own domain) and the time sent, never the number. The row and the collected reply commit in one transaction.
-- It enrolls nobody. Joining still needs the age check and the opt-in; minors follow the age policy (13-17 join; never matched, except a teen friendship introduction on friends.help or in the ntwrk `Friend` lane while staff have not stopped teen introductions, docs/network.md 6.3).
+- It enrolls nobody. Joining still needs the age check and the opt-in; minors follow the [friendship age policy](../../../spec/friendIntroAge.md) (13-17 join; never matched, except a teen friendship introduction on friends.help or in the ntwrk `Friend` lane while staff have not stopped teen introductions).
 - A banned number gets no notice. An age under 13 (stated in the message, pending, or on the phone's age floor) gets only the existing kind decline, and the notice row of that number is deleted in the same turn.
 - Open turns are returned only for members of a Network app.
 
@@ -230,7 +230,14 @@ PLATFORM_ENV=dev NETWORK_DATABASE_URL=... NETWORK_SERVICE_TOKENS="admin:<t>,revi
   BLOOIO_WEBHOOK_SECRET=whsec_... node --import tsx --env-file-if-exists=.env packages/network/service/main.ts
 ```
 
-The database must have the `network` and `platform` schemas (`pnpm run db:migrate`; runbook-real 1.1). The service checks the tables at start and does not migrate. It reads the networks and the app policy (`platform.networks`, `platform.apps`) at start.
+The database must have the `network` and `platform` schemas (`pnpm run db:migrate`). The service checks the tables at start and does not migrate. It reads the networks and the app policy (`platform.networks`, `platform.apps`) at start.
+
+**Upgrade to migrations 0134 and 0135**
+
+1. Stop old backend, console and worker processes. Count the rows in `marketing.pending_platform_stops` if that table exists.
+2. Run [0134_concept_ids](../../db/migrations/0134_concept_ids.sql) and [0135_retire_marketing](../../db/migrations/0135_retire_marketing.sql) as the schema owner with `BYPASSRLS` and permission to manage console roles. Keep any existing `0134_retire_marketing` ledger entry. The runner uses the full migration ID.
+3. Verify that all pending opt-outs reached `platform.suppression` and the queue is empty. Retain historical tables for erasure and backup recovery. Keep retired marketing workers stopped.
+4. Start the services that use `love`, `career` and `friendship`. Verify that each app login can read only its own rows.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -241,7 +248,7 @@ The database must have the `network` and `platform` schemas (`pnpm run db:migrat
 | `<APP>_BLOOIO_WEBHOOK_SECRET` | none | Verifies one app's line (`/webhooks/blooio/<app>`). Without it, that path answers 503. |
 | `PLATFORM_API_PORT` | `8790` | The public API (`/api/*`) the sites call |
 | `SERVICE_TURN_SECRET` | none | Signs the Eliza seam (`/internal/*` and Cloud deliver). The turn path is on when it is set or `NETWORK_CHANNEL=eliza_cloud`; then a secret shorter than 32 characters, or one equal to a staff or console token, stops the start. Without it the signed routes answer 503. |
-| `NETWORK_ROUTE_AUTHORITY_POLICY` with `NETWORK_CLOUD_DELIVERY_ORIGIN` and `SERVICE_TURN_SECRET` | unset | Profile review runs only in the isolated staging route realm. All three values are the configuration of that realm, not a switch (owner decision 2026-11-22 removed `NETWORK_PROFILE_REVIEW_ENABLED`). An isolated route without the Cloud delivery origin is a complete realm that does not review profiles. Without explicit Network-learning consent nothing is saved. Review, reject, delete and revoke cleanup do not depend on collection permission. The service makes no extraction or Google calls. Qualification: [purpose factory](../../../docs/results/2026-10-17-profile-review-purpose-factory.md). |
+| `NETWORK_ROUTE_AUTHORITY_POLICY` with `NETWORK_CLOUD_DELIVERY_ORIGIN` and `SERVICE_TURN_SECRET` | unset | Profile review runs only in the isolated staging route realm. All three values are the configuration of that realm, not a switch (owner decision 2026-11-22 removed `NETWORK_PROFILE_REVIEW_ENABLED`). An isolated route without the Cloud delivery origin is a complete realm that does not review profiles. Without explicit Network-learning consent nothing is saved. Review, reject, delete and revoke cleanup do not depend on collection permission. The service makes no extraction or Google calls. Qualification: [purpose factory](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/results/2026-10-17-profile-review-purpose-factory.md). |
 | `STOP_HELP_OWNER`, `STOP_HELP_GATEWAY_SECRET` | retired | Ignored, with a log line. STOP, START and HELP are answered inside the signed turn (below). |
 | `PLATFORM_HASH_KEY`, `PLATFORM_SESSION_SECRET`, `PLATFORM_PROXY_SECRET` | dev keys | Phone hashes, session hashes, the site routers' signature. Required in production. `main.ts` refuses to start without them (`assertBootConfig`). |
 | `OTP_PROVIDER` | dev console | `twilio` uses Twilio Verify (needs its credentials). The dev console provider refuses production. |
@@ -302,7 +309,7 @@ Send `Authorization: Bearer <token>`. Tokens are per app: `reviewer@love:<t>` is
 | `POST /privacy/requests` | admin@* | `{ phone, operation: "export" \| "erase", scope?: "app" \| "all", app, reason }`. Opens an export or erasure request sent to help@ntwrk.party (`privacy-staff.ts`, [rule](../../../spec/accountPrivacy.md)) and texts a code to that number. An erasure covers every app. A held number answers 409 `phone_held`. Audited before and after as `privacy_request` |
 | `POST /privacy/requests/:id/confirm` | admin@* | `{ phone, personId, code, reason }`. Staff act only on the confirmed person, after the person reads back the fresh code. Runs the own export or account erasure of the member. Audited before and after as `privacy_confirm` |
 | `POST /privacy/replay` | admin@* | `{ reason }`. Runs the erasures, leaves, STOPs and bans that a restore queued (`deploy/backup/privacy-replay.ts`, [rule](../../../spec/databaseRestore.md)). The backend also runs them at start, before the first tick, and refuses to start with an open erasure or leave while the connector forget hooks are not registered. One runner claims an item for 10 minutes. Audited as `privacy_replay` |
-| `GET /safety/reports` | safety | Reports about this app's members, newest first: `{ id, kind, reporterId, subjectId, opportunityId?, at, status, source, priorReports }` (docs/admin-console.md 3.7.1) |
+| `GET /safety/reports` | safety | Reports about this app's members, newest first: `{ id, kind, reporterId, subjectId, opportunityId?, at, status, source, priorReports }` |
 | `POST /safety/hold` | safety | `{ memberId, note (5+ characters), reportId? }`: the person on every app |
 | `POST /safety/ban` | safety | `{ memberId, by: "phone" \| "person", note, reportId? }`; 409 `already_banned`, `no_person`, `no_phone` |
 | `POST /safety/dismiss` | safety | `{ reportId, note }`; 409 `unknown_report`, `already_<status>` |
@@ -643,7 +650,7 @@ node --import tsx packages/network/service/import-public-events.ts
 
 The command fetches the city dataset once and publishes the normalized scan in one transaction. The daily source expires from matching after two days without a successful refresh. The backend starts with an empty catalog on a new database. [Catalog rules](../../../spec/publicEventCatalog.md)
 
-The deployed backend refreshes the catalog itself: each tick round runs `deploy/backend/public-events.ts` as the ingest login when the last successful scan is a day old, under a database lock, and retries an hour after a failure. Staging and production do not start without `NETWORK_PUBLIC_EVENTS_DATABASE_URL` (docs/deploy.md 2.3). No separate cron service is needed; use the command above for a first import or a manual refresh.
+The deployed backend refreshes the catalog itself: each tick round runs `deploy/backend/public-events.ts` as the ingest login when the last successful scan is a day old, under a database lock, and retries an hour after a failure. Staging and production do not start without `NETWORK_PUBLIC_EVENTS_DATABASE_URL`. No separate cron service is needed; use the command above for a first import or a manual refresh.
 
 ### Isolated signed-route receiver
 

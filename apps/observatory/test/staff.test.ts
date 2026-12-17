@@ -557,7 +557,7 @@ describe("SSO and the production switch", () => {
   }, T);
 });
 
-describe("the start guard fails closed (docs/deploy.md 2.6)", () => {
+describe("the start guard fails closed", () => {
   const LOCAL = "postgres://u@localhost:54339/x", REMOTE = "postgres://u:p@db.railway.internal:5432/railway";
   test("real data without PLATFORM_ENV, or with tokens outside dev on local databases, refuses to start", async () => {
     const start = (o: Parameters<typeof createServer>[0]) => createServer({ port: 0, development: false, audit: { dir: join(dir, "audit-guard") }, lab: { dir: join(dir, "lab-guard") }, staffRolesUrl: false, peopleUrl: false, ...o })

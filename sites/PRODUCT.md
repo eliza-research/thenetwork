@@ -1,7 +1,7 @@
 # Product
 
 Status: written by a Claude agent from the founder direction of 2026-10-08 and from
-`docs/research/2026-10-08-platform-architecture.md`. The founders have not reviewed it.
+the [platform architecture plan](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/2026-10-08-platform-architecture.md). The founders have not reviewed it.
 
 ## Register
 

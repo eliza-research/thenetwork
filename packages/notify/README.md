@@ -1,6 +1,6 @@
 # @thenetwork/notify
 
-The single inbox and the notification scheduler from `docs/research/2026-10-08-entry-flows.md`, sections 4 and 5.
+The single inbox and the notification scheduler follow sections 4 and 5 of the [entry flow design](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/2026-10-08-entry-flows.md).
 
 **The flow:**
 - Every event becomes one inbox item.
@@ -44,4 +44,4 @@ The single inbox and the notification scheduler from `docs/research/2026-10-08-e
 
 ## Device test
 
-Run `node --import tsx --env-file-if-exists=.env scripts/link-test-page.ts` and follow `docs/runbook-deeplink-test.md`.
+From the repository root, run `node --import tsx --env-file-if-exists=.env packages/notify/scripts/link-test-page.ts deeplink-test.html +12125550100`. Open the page on iPhone and Android. Check that each enabled link opens the intended app with the correct text and waits for the user to send it.

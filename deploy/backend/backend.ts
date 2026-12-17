@@ -180,7 +180,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
   };
   const tickMs = ms("TICK_MS", 60_000, 1);
   const ops = opsConfigFromEnv(e, { env, build, deployed, warn: line => warnings.push(line) });
-  if (deployed && !ops.webhookUrl) warnings.push("ALERT_WEBHOOK_URL is not set: alerts are log lines only (docs/deploy.md 7.2)");
+  if (deployed && !ops.webhookUrl) warnings.push("ALERT_WEBHOOK_URL is not set: alerts are log lines only");
 
   return {
     env, deployed, databaseUrl: databaseUrl!, migrationUrl: migrationUrl ?? databaseUrl!, host, port,

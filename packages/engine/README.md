@@ -28,10 +28,10 @@ pnpm run sim --only love      # one pack (network | love | career | friendship)
 
 | Pack | App | Code | Report |
 |---|---|---|---|
-| `networkPack` | The Network | `src/packs/network/` (also holds the member vocabulary, `vocabulary.ts`) | [app packs core](../../docs/results/2026-10-08-app-packs-core.md) |
-| `lovePack` | slop.date | `src/packs/love/` | [love pack](../../docs/results/2026-10-08-love-pack.md) |
-| `careerPack` | peon.biz | `src/packs/career/` | [career pack](../../docs/results/2026-10-08-career-pack.md) |
-| `friendshipPack` | friends.help | `src/packs/friendship/` | [friends pack](../../docs/results/2026-10-08-friendship-pack.md) |
+| `networkPack` | The Network | `src/packs/network/` (also holds the member vocabulary, `vocabulary.ts`) | [app packs core](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-app-packs-core.md) |
+| `lovePack` | slop.date | `src/packs/love/` | [love pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-love-pack.md) |
+| `careerPack` | peon.biz | `src/packs/career/` | [career pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-career-pack.md) |
+| `friendshipPack` | friends.help | `src/packs/friendship/` | [friends pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md) |
 
 slop.date onboarding has one implementation: `src/packs/love/extract.ts` (`extractLoveProfile`, `loveOnboardTags`) and `src/packs/love/onboard.ts` (`applyCorrection`, `readBack`, `nextQuestion`). The service runs it as the love app's onboarding loop (`packages/network/service/packs.ts`, `AppHooks.onboarding`), and `pnpm run sim --only onboard` gates it on `evals/love-onboarding/`. Orientation policy (PRD 40.5): "bi", "pan", "queer", "both" and "a mix" leave who the member seeks unset, and the agent asks who they hope to meet. The founder may still pick the other policy (read those words as a seeking set); it is listed as a founder decision.
 
@@ -46,7 +46,7 @@ slop.date private Lovestanding has one implementation: `src/packs/love/standing.
 - The Clef question bank (`src/packs/love/clef.ts`) asks nothing about identity (gender, trans status, orientation, race, religion, disability). It asks nothing about age beyond the adult gate.
 - The rating questions ask about the person in the photo, not about what most users of an app prefer. `packages/engine/test/love-standing.integration.test.ts` checks the bank against a list of forbidden topics.
 
-Results: [love photo standing](../../docs/results/2026-11-22-love-photo-standing.md).
+Results: [love photo standing](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-11-22-love-photo-standing.md).
 
 The slop.date Lovelane's pack value is [spec/lovePackValue.md](../../spec/lovePackValue.md).
 
@@ -126,7 +126,7 @@ The code lines that the 2026-11 work added or changed have no comments (AGENTS.m
 | `src/engine.ts` | `runEngine` orchestration and run log. Seed, config hash, input hash, engine/embedding/judge model ids, funnel (member funnel, per-generator counts, rejections per filter, floors, thresholds, budget skips), every scored configuration's components, judge verdicts, empty states with the blocking reason, updated exposure debt, and `search` (the bounded-search totals from `World.match.tally()`). Pure: no `Date.now` and no `Math.random`. | 33.9-33.10, ME-004 |
 | `src/testkit.ts` | Seeded random-world generator for the conformance sim (scripts/sim/conformance.ts), independent of packages/sim. Covers canary facets, alias ids, blocks stored with aliases, minors, holds, travel, multi-home members, dealbreakers, romance prefs, risky events and intents, history and recent proposals. | 34 |
 
-### Research input adopted (docs/research/matching-and-graphs.md)
+### [Matching and graph research](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/matching-and-graphs.md)
 
 1. **Reciprocal value and parity.** A pair value is the integer harmonic mean of the two directed utilities minus a standing-gap penalty, and exists only when both utilities reach the lane floor and the private standing gap is inside the lane band (spec/pairValue.md, spec/matchLane.md). Groups use the lowest and the mean of their pair values.
 2. **No Gale-Shapley.** Generators propose overlapping candidates, then one global constrained selection runs per tick: greedy with budgets, pair reuse, time conflicts and caps. The stable-matching blocking-pair count is logged as `runLog.blockingPairs`, as a diagnostic only.
@@ -239,7 +239,7 @@ contains a minor's id, alias or name, and that the final guard never fires. A mu
 
 ## Validation
 
-The unit and property tests named in the table above were deleted on 2026-10-08 and stay deleted (no unit tests: [docs/tests-policy.md](../../docs/tests-policy.md)); they are in git history at 16cde70. `pnpm run sim` now checks the engine through the packs: the conformance rules on random and per-app worlds (minors, blocks, consent before reveal, leaks, filters and the judge), and the world gates.
+The unit and property tests named in the table above were deleted on 2026-10-08 and stay deleted (see the [test policy](../../CONTRIBUTING.md#6-the-validation-layer)); they are in git history at 16cde70. `pnpm run sim` now checks the engine through the packs: the conformance rules on random and per-app worlds (minors, blocks, consent before reveal, leaks, filters and the judge), and the world gates.
 
 ## Benchmark
 
