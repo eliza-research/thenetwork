@@ -31,5 +31,6 @@ export function buildTokenProject(directory: string, tokens = loadTokens(directo
 }
 
 export function checkTokenProject(directory: string): string[] {
-  return check(loadTokens(directory), read(join(directory, "design.md")))
+  const design = join(directory, "design.md")
+  return check(loadTokens(directory), existsSync(design) ? read(design) : undefined)
 }
