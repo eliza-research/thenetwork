@@ -8,8 +8,8 @@ export type CheckboxProps = Omit<ComponentProps<typeof CheckboxPrimitive.Root>, 
 };
 
 /** A yes-or-no choice. Name it with a `Label` or `aria-label`. */
-export function checkboxFieldOf(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
+export function checkboxFieldOf(value: string | number | readonly string[] | undefined): string | number | readonly string[] | undefined {
+  return typeof value === "string" ? value.trim() || undefined : value;
 }
 
 export function Checkbox({ invalid = false, className, name, value, ...props }: CheckboxProps) {
