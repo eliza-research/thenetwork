@@ -181,7 +181,7 @@ const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|decli
 // applies.
 const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
-const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|gotmls|idxbroker`;
+const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|got\s*mls|idx\s*broker`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
 // A compound subject may also be refused by a trailing "both ..." form
 // ("need <skill> ... or <skill> ..., both not required", "both are not
@@ -206,7 +206,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [gigHint(String.raw`gotmls(?:\s+(?:listings?|feeds?|search))?|idxbroker(?:\s+(?:listings?|feeds?|search))?`), "dev_design"],
+  [gigHint(String.raw`got\s*mls(?:\s+(?:listings?|feeds?|search))?|idx\s*broker(?:\s+(?:listings?|feeds?|search))?`), "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
@@ -226,8 +226,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [gigHint(String.raw`gotmls(?:\s+(?:listings?|feeds?|search))?`), "gotmls"],
-  [gigHint(String.raw`idxbroker(?:\s+(?:listings?|feeds?|search))?`), "idxbroker"],
+  [gigHint(String.raw`got\s*mls(?:\s+(?:listings?|feeds?|search))?`), "gotmls"],
+  [gigHint(String.raw`idx\s*broker(?:\s+(?:listings?|feeds?|search))?`), "idxbroker"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
