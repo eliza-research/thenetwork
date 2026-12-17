@@ -289,10 +289,17 @@ function verifyQuerySigV4(
   if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
   if (service !== expectedService) return { ok: false, reason: "service_mismatch" };
 
-  if (expiresRaw !== null && nowMs !== undefined) {
-    const expiresSec = Number(expiresRaw);
+  // X-Amz-Expires is a required presign parameter (integer seconds, at most
+  // seven days): without it the URL would never expire, and a fractional or
+  // over-long value is not a lifetime AWS would have issued.
+  if (expiresRaw === null) return { ok: false, reason: "malformed_auth" };
+  const expiresSec = /^\d+$/.test(expiresRaw) ? Number(expiresRaw) : Number.NaN;
+  if (!Number.isSafeInteger(expiresSec) || expiresSec > 604_800) {
+    return { ok: false, reason: "expired_presign" };
+  }
+  if (nowMs !== undefined) {
     const issuedMs = parseAmzDateMs(amzDate);
-    if (!Number.isFinite(expiresSec) || expiresSec < 0 || issuedMs === undefined || nowMs > issuedMs + expiresSec * 1000) {
+    if (issuedMs === undefined || nowMs > issuedMs + expiresSec * 1000) {
       return { ok: false, reason: "expired_presign" };
     }
   }
