@@ -429,10 +429,16 @@ export async function handleEventsRequest(
     const city = normalizeCity(url.searchParams.get("city") ?? "");
     const calendarId = url.searchParams.get("calendar_api_id") ?? "";
     const limitParam = Number(url.searchParams.get("pagination_limit") ?? "50") || 50;
+    const afterParam = url.searchParams.get("after");
+    const beforeParam = url.searchParams.get("before");
+    const afterMs = afterParam ? Date.parse(afterParam) : Number.NaN;
+    const beforeMs = beforeParam ? Date.parse(beforeParam) : Number.NaN;
     const entries = [...l2.events.values()]
       .filter((e) => e.site === "luma")
       .filter((e) => (!city || e.city === city))
       .filter((e) => (!calendarId || e.calendarId === calendarId))
+      .filter((e) => !Number.isFinite(afterMs) || e.startsAtMs > afterMs)
+      .filter((e) => !Number.isFinite(beforeMs) || e.startsAtMs < beforeMs)
       .slice(0, Math.max(1, Math.min(100, limitParam)))
       .map(toLumaEventEntry);
     return {
