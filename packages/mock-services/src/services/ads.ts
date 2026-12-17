@@ -447,7 +447,12 @@ export async function handleAdsRequest(
 
     if ((req.method === "GET" || req.method === "POST") && normSub === "/open_api/v1.3/report/integrated/get") {
       const advId = url.searchParams.get("advertiser_id")?.trim() || strField(body, "advertiser_id", "").trim();
-      const list = [...ctx.state.adCampaigns.values()]
+      const rawPage = url.searchParams.get("page") ?? (body.page !== undefined ? String(body.page) : null);
+      const rawPageSize =
+        url.searchParams.get("page_size") ?? (body.page_size !== undefined ? String(body.page_size) : null);
+      const page = Math.max(1, Math.floor(Number(rawPage)) || 1);
+      const pageSize = Math.max(1, Math.min(1000, Math.floor(Number(rawPageSize)) || 10));
+      const all = [...ctx.state.adCampaigns.values()]
         .filter((c) => c.platform === "tiktok_ads" && (!advId || c.accountId === advId))
         .map((c) => ({
           dimensions: { campaign_id: c.id },
@@ -458,7 +463,18 @@ export async function handleAdsRequest(
             conversion: String(c.conversions),
           },
         }));
-      return { service, response: jsonResponse({ code: 0, message: "OK", data: { list } }, 200, headers), rateLimit: rateMeta };
+      const list = all.slice((page - 1) * pageSize, page * pageSize);
+      const pageInfo = {
+        page,
+        page_size: pageSize,
+        total_number: all.length,
+        total_page: Math.ceil(all.length / pageSize),
+      };
+      return {
+        service,
+        response: jsonResponse({ code: 0, message: "OK", data: { list, page_info: pageInfo } }, 200, headers),
+        rateLimit: rateMeta,
+      };
     }
 
     if (req.method === "POST" && normSub === "/open_api/v1.3/event/track") {
