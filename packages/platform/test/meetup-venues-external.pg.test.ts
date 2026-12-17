@@ -7,11 +7,10 @@ import {
   fromLocal,
   type VenueRecord,
 } from "@thenetwork/core";
-import { fileAt } from "../../core/src/runtime/files.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { migrate } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const T = 120_000;
 const WED_14_SF = fromLocal(2026, 11, 18, 14, "America/Los_Angeles");
@@ -562,7 +561,7 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     expect(crossCityDupErr).toContain("external_prospect_suppressions_pkey");
   }, T);
 
-  test("platform.is_suppressed_phone_hash works before and after apps/marketing/db/schema.sql and denies EXECUTE to network_observatory*", async () => {
+  test("platform.is_suppressed_phone_hash works before and after a historical humans table and denies EXECUTE to network_observatory*", async () => {
     const futureUntil = new Date(Date.now() + 14 * DAY);
     const pastUntil = new Date(Date.now() - DAY);
 
@@ -581,8 +580,8 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
       return row!.s;
     };
 
-    // Before marketing schema exists: function must succeed without marketing.humans.
-    await sql`drop schema if exists marketing cascade`;
+    // Without a historical marketing.humans table the function must still succeed.
+    await sql`drop table if exists marketing.humans cascade`;
     const [beforeReg] = (await sql`select to_regclass('marketing.humans') as rel`) as Array<{ rel: string | null }>;
     expect(beforeReg!.rel).toBeNull();
 
@@ -592,30 +591,24 @@ describe.skipIf(!pgAvailable)("0098+0100 five-city venues, external events, matc
     expect(await checkSuppressed("ph_clean_1")).toBe(false);
     expect(await checkSuppressed("")).toBe(false);
 
-    // Apply apps/marketing/db/schema.sql and verify both tables combine cleanly.
-    const marketingSchemaSql = await fileAt(new URL("../../../apps/marketing/db/schema.sql", import.meta.url)).text();
-    await sql.unsafe(marketingSchemaSql);
-
-    const [afterReg] = (await sql`select to_regclass('marketing.humans') as rel`) as Array<{ rel: string | null }>;
-    expect(afterReg!.rel).not.toBeNull();
-
+    // A retained historical marketing.humans table combines cleanly with the platform tombstones.
+    await createLegacyContacts(sql);
     await sql`
-      insert into marketing.humans
-        (contact_key, display_name, role, source_channel, city, phone_hash, stopped, banned)
+      insert into marketing.humans (contact_key, phone_hash, stopped, banned)
       values
-        ('mkt-stopped-1', 'Stopped Human', 'community', 'other', 'nyc', 'ph_mkt_stopped_1', true,  false),
-        ('mkt-banned-1',  'Banned Human',  'community', 'other', 'nyc', 'ph_mkt_banned_1',  false, true),
-        ('mkt-clean-1',   'Clean Human',   'community', 'other', 'nyc', 'ph_mkt_clean_1',   false, false)
-      on conflict (contact_key) do nothing
+        ('historical-stopped-1', 'ph_historical_stopped_1', true,  false),
+        ('historical-banned-1',  'ph_historical_banned_1',  false, true),
+        ('historical-clean-1',   'ph_historical_clean_1',   false, false)
     `;
 
     expect(await checkSuppressed("ph_perm_1")).toBe(true);
     expect(await checkSuppressed("ph_active_1")).toBe(true);
     expect(await checkSuppressed("ph_expired_1")).toBe(false);
-    expect(await checkSuppressed("ph_mkt_stopped_1")).toBe(true);
-    expect(await checkSuppressed("ph_mkt_banned_1")).toBe(true);
-    expect(await checkSuppressed("ph_mkt_clean_1")).toBe(false);
+    expect(await checkSuppressed("ph_historical_stopped_1")).toBe(true);
+    expect(await checkSuppressed("ph_historical_banned_1")).toBe(true);
+    expect(await checkSuppressed("ph_historical_clean_1")).toBe(false);
     expect(await checkSuppressed("ph_clean_1")).toBe(false);
+    await sql`drop table marketing.humans`;
 
     // platform_service & network_service can execute (SECURITY DEFINER boolean-only), even under peon app context.
     for (const role of ["platform_service", "network_service"] as const) {

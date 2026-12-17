@@ -321,7 +321,6 @@ export class TwinFleet {
       ALERT_WEBHOOK_URL: s.webhooksSink.alertWebhookUrl,
       OPS_HEARTBEAT_URL: s.webhooksSink.opsHeartbeatUrl,
       BACKUP_HEARTBEAT_URL: s.webhooksSink.backupHeartbeatUrl,
-      MARKETING_ATTRIBUTION_URL: s.webhooksSink.marketingAttributionUrl,
       TELEMETRY_SINK_URL: s.webhooksSink.telemetrySinkUrl,
       OBSERVATORY_TILE_URL: s.webhooksSink.tileUrlTemplate,
       OBS_TILE_URL: s.webhooksSink.tileUrlTemplate,
