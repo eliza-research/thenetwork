@@ -301,7 +301,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-const EXCHANGE_SIDES = new Set(["offering", "seeking", "swap"]);
+const EXCHANGE_SIDES = new Set(["offering", "seeking", "swap", "wanting"]);
 const EXCHANGE_CATEGORIES = new Set(["housing", "items", "services", "rentals", "community_adult", "gigs"]);
 const DATING_GOALS = new Set(["long_term", "casual", "unsure"]);
 
@@ -313,7 +313,7 @@ function validateExchange(raw: unknown): UnderstoodExchange | undefined {
   const side = enumSpelling(e.side);
   if (side !== undefined && side !== null) {
     if (typeof side !== "string" || !EXCHANGE_SIDES.has(side)) throw new Error("bad_exchange_side");
-    out.side = side as UnderstoodExchange["side"];
+    out.side = (side === "wanting" ? "seeking" : side) as UnderstoodExchange["side"];
   }
   const category = enumSpelling(e.category);
   if (category !== undefined && category !== null) {
