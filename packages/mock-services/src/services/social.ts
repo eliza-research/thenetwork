@@ -541,10 +541,14 @@ export async function handleSocialRequest(
     }
     if (req.method === "GET" && subPath === "/2/tweets/search/recent") {
       const q = (url.searchParams.get("query") ?? "").toLowerCase();
+      const parsedMax = Number.parseInt(url.searchParams.get("max_results") ?? "", 10);
+      const maxResults = Number.isFinite(parsedMax) ? Math.min(100, Math.max(10, parsedMax)) : 10;
       const hits = [...ctx.state.socialPosts.values()]
-        .filter((p) => p.platform === "x" && !p.shadowbanned && (!q || p.text.toLowerCase().includes(q)))
-        .slice(-25)
-        .map((p) => ({
+        .map((p, index) => ({ p, index }))
+        .filter(({ p }) => p.platform === "x" && !p.shadowbanned && (!q || p.text.toLowerCase().includes(q)))
+        .sort((a, b) => b.p.createdAtMs - a.p.createdAtMs || b.index - a.index)
+        .slice(0, maxResults)
+        .map(({ p }) => ({
           id: p.id,
           text: p.text,
           public_metrics: { impression_count: p.impressions, like_count: p.likes, reply_count: p.replies },
