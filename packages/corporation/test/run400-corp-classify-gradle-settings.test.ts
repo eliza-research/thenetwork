@@ -7,5 +7,7 @@ describe("corp-classify-gradle-settings", () => {
     expect(classifyAffectedPaths(["gradle.properties"]).pathClass).toBe("CiOrLockfile");
     expect(classifyAffectedPaths(["docs/settings.gradle.md"]).pathClass).toBe("RoutineFeature");
     expect(classifyAffectedPaths(["src/feature.ts"]).pathClass).toBe("RoutineFeature");
+    expect(classifyAffectedPaths(["nested/dir/settings.gradle.kts"]).pathClass).toBe("CiOrLockfile");
+    expect(classifyAffectedPaths(["docs/settings.gradle.kts.md"]).pathClass).toBe("RoutineFeature");
   });
 });
