@@ -9,5 +9,9 @@ describe("plat-voip-concealed", () => {
     expect(isVoipLineType(" Concealed Number ")).toBe(true);
     expect(isVoipLineType("concealed-number")).toBe(true);
     expect(isVoipLineType("mobile")).toBe(false);
+    expect(isVoipLineType("landline")).toBe(false);
+    expect(isVoipLineType(null)).toBe(false);
+    expect(isVoipLineType(undefined)).toBe(false);
+    expect(isVoipLineType("")).toBe(false);
   });
 });
