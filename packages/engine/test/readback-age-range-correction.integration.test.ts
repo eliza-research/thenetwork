@@ -95,4 +95,15 @@ describe("dating onboarding decade-position age ranges", () => {
     expect(extractSlopProfile([base + "not closing out their 20s" + tail]).ageRange?.value).toEqual([20, 29]);
     expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
   });
+
+  it("pins the self, future, waiver, possessive-subject, and party branches of the position exclusion", () => {
+    expect(extractSlopProfile([base + "will be closing out their 20s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "doesn't have to be closing out their 20s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "no need to be closing out their 20s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "my dentist is closing out her 20s" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "closing out their 20s party" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 29, closing out their 20s, looking for men"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["I'm 29, looking for men closing out their 20s, within 10 miles"]).ageRange?.value).toEqual([26, 29]);
+    expect(extractSlopProfile([base + "closing out their early to mid 30s" + tail]).ageRange?.value).toEqual([34, 36]);
+  });
 });

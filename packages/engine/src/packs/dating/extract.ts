@@ -549,6 +549,68 @@ function positionOrdinalNum(w: string): number {
   if (b) return (NUM_WORDS[a!] ?? NaN) + (POSITION_ONES[b] ?? NaN);
   return a === "eighteenth" ? 18 : a === "nineteenth" ? 19 : (NUM_WORDS[a!.replace(/ieth$/, "y")] ?? NaN);
 }
+// "Closing out their 20s", "winding down their 30s",
+// "wrapping up their 20s", "finishing up their 30s",
+// and "in the final stretch of their 20s" state the
+// late part of the span; "in the last year of their
+// 20s" states its last age and "in the first year of
+// their 30s" its first; "in the early days of their
+// 30s" states its early part; and a decade with a
+// rearview tail ("their 20s in the rearview mirror",
+// "their 20s behind them", "their 20s in the dust",
+// "put their 20s behind them") states the ages above
+// the span's last age, as does a winding-down tail
+// ("their 20s are winding down") for the late part.
+// The decade loops read the bare decade ([20,29] for
+// every one of these) and drop the phrase, admitting
+// exactly the ages the phrase rules out. A directly
+// negated phrase ("not closing out their 20s") is no
+// position and keeps the bare reading. Self,
+// named-third-party, waived, negated, and excluded
+// phrases stay unread, and unit or party tails stay
+// unread. Both decade loops share this computation so
+// a future edit cannot make one copy drift from the
+// other: `value` is the position range when the
+// phrase states one, `at`/`end` its span in the
+// sentence, and `skip` tells the caller the phrase
+// was a position (stated or excluded) so the bare
+// decade reading must not also fire.
+function decadePositionRange(text: string, m: RegExpExecArray, a: [number, number], b: [number, number]): { value?: [number, number]; at: number; end: number; skip: boolean } {
+  const positionLastYear = /\b(?:in\s+the\s+)?(?:last|final)\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(text.slice(0, m.index));
+  const positionFirstYear = positionLastYear ? undefined : /\b(?:in\s+the\s+)?first\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(text.slice(0, m.index));
+  const positionEarlyDays = positionLastYear || positionFirstYear ? undefined : /\b(?:in\s+the\s+)?early\s+days\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(text.slice(0, m.index));
+  const positionLate = positionLastYear || positionFirstYear || positionEarlyDays ? undefined : /\b(?:in\s+the\s+(?:final|home)\s+stretch\s+of\s+|closing\s+out\s+|winding\s+down\s+|wrapping\s+up\s+|finishing\s+up\s+)(?:(?:their|his|her)\s+)?$/.exec(text.slice(0, m.index));
+  const positionPastTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/.exec(text.slice(m.index + m[0].length));
+  const positionLateTail = positionPastTail ? undefined : /^\s*(?:is|are)\s+(?:winding\s+down|closing\s+out|wrapping\s+up)\b/.exec(text.slice(m.index + m[0].length));
+  if (!(positionLastYear || positionFirstYear || positionEarlyDays || positionLate || positionPastTail || positionLateTail)) {
+    return { at: m.index, end: m.index + m[0].length, skip: false };
+  }
+  const at = (positionLastYear ?? positionFirstYear ?? positionEarlyDays ?? positionLate)?.index ?? m.index;
+  const tailLen = (positionPastTail ?? positionLateTail)?.[0].length ?? 0;
+  const after = text.slice(m.index + m[0].length + tailLen);
+  const positionNegated = /(?:not|never|n't)\s+$/.test(text.slice(0, at));
+  if (positionNegated) return { at, end: m.index + m[0].length, skip: false };
+  if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:party|celebration)\b/.test(after) || decadePositionExcluded(text, at)) {
+    return { at, end: m.index + m[0].length, skip: true };
+  }
+  const w = b[1] - a[0];
+  if (positionPastTail && b[1] + 1 <= 99) {
+    return { value: [b[1] + 1, 99], at, end: m.index + m[0].length + tailLen, skip: true };
+  }
+  if (positionLastYear) {
+    return { value: [Math.max(18, b[1]), b[1]], at, end: m.index + m[0].length, skip: true };
+  }
+  if (positionFirstYear && a[0] >= 18) {
+    return { value: [a[0], a[0]], at, end: m.index + m[0].length, skip: true };
+  }
+  if (positionEarlyDays) {
+    return { value: [Math.max(18, a[0]), a[0] + Math.ceil(w / 3)], at, end: m.index + m[0].length, skip: true };
+  }
+  if (positionLate || positionLateTail) {
+    return { value: [Math.max(18, a[0] + Math.ceil((2 * w) / 3)), b[1]], at, end: m.index + m[0].length + tailLen, skip: true };
+  }
+  return { at, end: m.index + m[0].length, skip: true };
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -585,65 +647,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
       if (negated(s.text, m.index, 2)) continue;
 
-      // "Closing out their 20s", "winding down their 30s",
-      // "wrapping up their 20s", "finishing up their 30s",
-      // and "in the final stretch of their 20s" state the
-      // late part of the span; "in the last year of their
-      // 20s" states its last age and "in the first year of
-      // their 30s" its first; "in the early days of their
-      // 30s" states its early part; and a decade with a
-      // rearview tail ("their 20s in the rearview mirror",
-      // "their 20s behind them", "their 20s in the dust",
-      // "put their 20s behind them") states the ages above
-      // the span's last age, as does a winding-down tail
-      // ("their 20s are winding down") for the late part.
-      // The decade loops read the bare decade ([20,29] for
-      // every one of these) and drop the phrase, admitting
-      // exactly the ages the phrase rules out. A directly
-      // negated phrase ("not closing out their 20s") is no
-      // position and keeps the bare reading. Self,
-      // named-third-party, waived, negated, and excluded
-      // phrases stay unread, and unit or party tails stay
-      // unread.
-      const positionLastYear = /\b(?:in\s+the\s+)?(?:last|final)\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionFirstYear = positionLastYear ? undefined : /\b(?:in\s+the\s+)?first\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionEarlyDays = positionLastYear || positionFirstYear ? undefined : /\b(?:in\s+the\s+)?early\s+days\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionLate = positionLastYear || positionFirstYear || positionEarlyDays ? undefined : /\b(?:in\s+the\s+(?:final|home)\s+stretch\s+of\s+|closing\s+out\s+|winding\s+down\s+|wrapping\s+up\s+|finishing\s+up\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionPastTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/.exec(s.text.slice(m.index + m[0].length));
-      const positionLateTail = positionPastTail ? undefined : /^\s*(?:is|are)\s+(?:winding\s+down|closing\s+out|wrapping\s+up)\b/.exec(s.text.slice(m.index + m[0].length));
-      let positionSet = false;
-      if (positionLastYear || positionFirstYear || positionEarlyDays || positionLate || positionPastTail || positionLateTail) {
-        const at = (positionLastYear ?? positionFirstYear ?? positionEarlyDays ?? positionLate)?.index ?? m.index;
-        const tailLen = (positionPastTail ?? positionLateTail)?.[0].length ?? 0;
-        const after = s.text.slice(m.index + m[0].length + tailLen);
-        const positionNegated = /(?:not|never|n't)\s+$/.test(s.text.slice(0, at));
-        if (!positionNegated && !RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after) && !decadePositionExcluded(s.text, at)) {
-          const w = b[1] - a[0];
-          if (positionPastTail && b[1] + 1 <= 99) {
-            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionLastYear) {
-            range = { value: [Math.max(18, b[1]), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionFirstYear && a[0] >= 18) {
-            range = { value: [a[0], a[0]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionEarlyDays) {
-            range = { value: [Math.max(18, a[0]), a[0] + Math.ceil(w / 3)] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionLate || positionLateTail) {
-            range = { value: [Math.max(18, a[0] + Math.ceil((2 * w) / 3)), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          }
-        }
-        if (positionSet) { skipDecadeUntil = m.index + m[0].length; continue; }
-        if (!positionNegated) { skipDecadeUntil = m.index + m[0].length; continue; }
+      const position = decadePositionRange(s.text, m, a, b);
+      if (position.value) {
+        range = { value: position.value, start: s.start + position.at, end: s.start + position.end, conf: 0.85 };
+        positionRange = true;
       }
+      if (position.skip) { skipDecadeUntil = m.index + m[0].length; continue; }
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
@@ -658,65 +667,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
 
-      // "Closing out their 20s", "winding down their 30s",
-      // "wrapping up their 20s", "finishing up their 30s",
-      // and "in the final stretch of their 20s" state the
-      // late part of the span; "in the last year of their
-      // 20s" states its last age and "in the first year of
-      // their 30s" its first; "in the early days of their
-      // 30s" states its early part; and a decade with a
-      // rearview tail ("their 20s in the rearview mirror",
-      // "their 20s behind them", "their 20s in the dust",
-      // "put their 20s behind them") states the ages above
-      // the span's last age, as does a winding-down tail
-      // ("their 20s are winding down") for the late part.
-      // The decade loops read the bare decade ([20,29] for
-      // every one of these) and drop the phrase, admitting
-      // exactly the ages the phrase rules out. A directly
-      // negated phrase ("not closing out their 20s") is no
-      // position and keeps the bare reading. Self,
-      // named-third-party, waived, negated, and excluded
-      // phrases stay unread, and unit or party tails stay
-      // unread.
-      const positionLastYear = /\b(?:in\s+the\s+)?(?:last|final)\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionFirstYear = positionLastYear ? undefined : /\b(?:in\s+the\s+)?first\s+year\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionEarlyDays = positionLastYear || positionFirstYear ? undefined : /\b(?:in\s+the\s+)?early\s+days\s+of\s+(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionLate = positionLastYear || positionFirstYear || positionEarlyDays ? undefined : /\b(?:in\s+the\s+(?:final|home)\s+stretch\s+of\s+|closing\s+out\s+|winding\s+down\s+|wrapping\s+up\s+|finishing\s+up\s+)(?:(?:their|his|her)\s+)?$/.exec(s.text.slice(0, m.index));
-      const positionPastTail = /^\s*(?:(?:is|are|was|were)\s+)?(?:in\s+the\s+rear[\s-]?view(?:\s+mirror)?|behind\s+(?:them|him|her)|in\s+the\s+dust)\b/.exec(s.text.slice(m.index + m[0].length));
-      const positionLateTail = positionPastTail ? undefined : /^\s*(?:is|are)\s+(?:winding\s+down|closing\s+out|wrapping\s+up)\b/.exec(s.text.slice(m.index + m[0].length));
-      let positionSet = false;
-      if (positionLastYear || positionFirstYear || positionEarlyDays || positionLate || positionPastTail || positionLateTail) {
-        const at = (positionLastYear ?? positionFirstYear ?? positionEarlyDays ?? positionLate)?.index ?? m.index;
-        const tailLen = (positionPastTail ?? positionLateTail)?.[0].length ?? 0;
-        const after = s.text.slice(m.index + m[0].length + tailLen);
-        const positionNegated = /(?:not|never|n't)\s+$/.test(s.text.slice(0, at));
-        if (!positionNegated && !RANGE_UNIT_AFTER.test(after) && !/^\s*(?:party|celebration)\b/.test(after) && !decadePositionExcluded(s.text, at)) {
-          const w = b[1] - a[0];
-          if (positionPastTail && b[1] + 1 <= 99) {
-            range = { value: [b[1] + 1, 99] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionLastYear) {
-            range = { value: [Math.max(18, b[1]), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionFirstYear && a[0] >= 18) {
-            range = { value: [a[0], a[0]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionEarlyDays) {
-            range = { value: [Math.max(18, a[0]), a[0] + Math.ceil(w / 3)] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          } else if (positionLate || positionLateTail) {
-            range = { value: [Math.max(18, a[0] + Math.ceil((2 * w) / 3)), b[1]] as [number, number], start: s.start + at, end: s.start + m.index + m[0].length + tailLen, conf: 0.85 };
-            positionRange = true;
-            positionSet = true;
-          }
-        }
-        if (positionSet) continue;
-        if (!positionNegated) continue;
+      const position = decadePositionRange(s.text, m, a, b);
+      if (position.value) {
+        range = { value: position.value, start: s.start + position.at, end: s.start + position.end, conf: 0.85 };
+        positionRange = true;
       }
+      if (position.skip) continue;
       range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
