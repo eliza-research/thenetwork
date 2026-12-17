@@ -40,5 +40,11 @@ describe("db-migration-pg-wal-lsn-diff", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_wal_lsn_diff(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_wal_lsn_diff/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_wal_lsn_' || 'diff'); END $$", "0007_sample")).toThrow(/calls pg_wal_lsn_diff/);
     expect(() => assertMigrationTextAllowed("insert into t values ('note: pg_wal_lsn_diff()')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(56*2) || 'g_wal_lsn_diff(16384)'; END $$", "0007_sample")).toThrow(/calls pg_wal_lsn_diff/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_wal_lsn_diff(16384)'; END $$", "0007_sample")).toThrow(/calls pg_wal_lsn_diff/);
+    expect(() => assertMigrationTextAllowed("create table pg_wal_lsn_diff (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into pg_wal_lsn_diff (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999) || 'x'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select pg_wal_lsn_diff()", "0007_sample")).toThrow(/calls pg_wal_lsn_diff/);
   });
 });
