@@ -665,7 +665,13 @@ export async function handleEventsRequest(
   if (ebOrgMatch && method === "GET") {
     const orgId = decodeURIComponent(ebOrgMatch[1]!);
     const city = normalizeCity(url.searchParams.get("city") ?? "");
-    const events = [...l2.events.values()]
+    const statusFilter = (url.searchParams.get("status") ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const matchesStatus =
+      statusFilter.length === 0 || statusFilter.includes("all") || statusFilter.includes("live");
+    const events = (matchesStatus ? [...l2.events.values()] : [])
       .filter((e) => e.site === "eventbrite")
       .filter((e) => orgId === "all" || e.orgId === orgId)
       .filter((e) => (!city || e.city === city))
@@ -677,6 +683,7 @@ export async function handleEventsRequest(
         start: { utc: new Date(e.startsAtMs).toISOString(), local: new Date(e.startsAtMs).toISOString() },
         end: { utc: new Date(e.endsAtMs).toISOString(), local: new Date(e.endsAtMs).toISOString() },
         is_free: e.priceCents === 0,
+          status: "live",
         organization_id: e.orgId ?? orgId,
         venue: {
           name: e.venueName,
@@ -771,7 +778,13 @@ export async function handleEventsRequest(
 
   if (path === "/events/partiful/v1/events" && method === "GET") {
     const city = normalizeCity(url.searchParams.get("city") ?? "");
-    const events = [...l2.events.values()]
+    const statusFilter = (url.searchParams.get("status") ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const matchesStatus =
+      statusFilter.length === 0 || statusFilter.includes("all") || statusFilter.includes("live");
+    const events = (matchesStatus ? [...l2.events.values()] : [])
       .filter((e) => e.site === "partiful")
       .filter((e) => (!city || e.city === city));
     return {
@@ -871,7 +884,13 @@ export async function handleEventsRequest(
       sf: "37.7694, -122.4862",
       la: "34.0837, -118.2702",
     };
-    const events = [...l2.events.values()]
+    const statusFilter = (url.searchParams.get("status") ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const matchesStatus =
+      statusFilter.length === 0 || statusFilter.includes("all") || statusFilter.includes("live");
+    const events = (matchesStatus ? [...l2.events.values()] : [])
       .filter((e) => e.site === "parks")
       .filter((e) => (!city || e.city === city))
       .map((e, i) => {
