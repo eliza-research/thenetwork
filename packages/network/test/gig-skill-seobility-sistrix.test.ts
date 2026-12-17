@@ -230,3 +230,29 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or seobility audits").category).toBe("audio_video");
   expect(gig("we don't want video or seobility audits").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need seobility audits, and sistrix reports are not required")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("need sistrix reports, and seobility audits are not needed")).toMatchObject({ category: "writing_ops", skills: ["sistrix"] });
+  expect(gig("need seobility, and sistrix are not required")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("need seobility audits; and sistrix reports are not required")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("seobility audits and sistrix reports are not required").category).toBeUndefined();
+  expect(gig("seobility audits and sistrix reports are not required").skills).toBeUndefined();
+  expect(gig("seobility audits are needed; sistrix reports are not.")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("sistrix reports are needed; seobility audits are not.")).toMatchObject({ category: "writing_ops", skills: ["sistrix"] });
+  expect(gig("sistrix reports are not.").category).toBeUndefined();
+  expect(gig("sistrix reports are not.").skills).toBeUndefined();
+  expect(gig("seobility is not.").category).toBeUndefined();
+  expect(gig("seobility is not.").skills).toBeUndefined();
+  expect(gig("sistrix reports not.").category).toBeUndefined();
+  expect(gig("sistrix reports not.").skills).toBeUndefined();
+  expect(gig("seobility audits and sistrix reports are not.").category).toBeUndefined();
+  expect(gig("seobility audits and sistrix reports are not.").skills).toBeUndefined();
+  expect(gig("need seobility audits. sistrix reports are not required")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("need seobility audits, both not required").category).toBeUndefined();
+  expect(gig("need seobility audits, both not required").skills).toBeUndefined();
+});
