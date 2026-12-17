@@ -93,6 +93,10 @@ export function twilioVerify(request: VerifyRequest) {
     if (customFriendlyName && state.rejectCustomFriendlyName) {
       return failure(403, 60204, "Custom friendly name is not supported for this Verify Service");
     }
+    const customCode = form.get("CustomCode")?.trim();
+    if (customCode !== undefined && !/^[A-Za-z0-9]{4,10}$/.test(customCode)) {
+      return failure(400, 60200, "Invalid parameter: CustomCode must be 4 to 10 characters");
+    }
 
     const sequence = request.nextSequence();
     const suffix = String(sequence).padStart(32, "0");
@@ -106,7 +110,7 @@ export function twilioVerify(request: VerifyRequest) {
         to,
         channel,
         ...(customFriendlyName ? { customFriendlyName } : {}),
-        code: request.nextCode(sequence),
+        code: customCode ?? request.nextCode(sequence),
         status: "pending",
         attempts: 0,
         maxAttempts: request.maxAttempts,
@@ -119,6 +123,7 @@ export function twilioVerify(request: VerifyRequest) {
       state.bySid.set(record.sid, record);
     }
     record.updatedAtMs = nowMs;
+    if (customCode) record.code = customCode;
     record.channel = channel;
     record.sends.push({ attempt_sid: `VL${suffix}`, channel, time: new Date(nowMs).toISOString() });
     return {
