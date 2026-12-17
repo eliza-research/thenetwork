@@ -401,6 +401,12 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
     );
     expect(syncRes?.status).toBe(200);
     expect(syncRes?.body.importedCount).toBe(1);
+    // $210k-$250k annual posting: role comp is annual cents (midpoint $230k),
+    // not the provider's monthly-normalized priceCents.
+    const imported = engine.listPaymentBlindRoles();
+    expect(imported).toHaveLength(1);
+    expect(imported[0]?.compMinCents).toBe(23_000_004);
+    expect(imported[0]?.compMaxCents).toBe(23_000_004);
 
     // POST /ntwrk-work/employers/billing blocks contingent placement in Phase 1A (403) and allows $499/mo SaaS (201)
     const blockPlacement = await handleNtwrkWorkPortalRequest(engine, {
