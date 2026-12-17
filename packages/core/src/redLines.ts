@@ -119,6 +119,8 @@ export const DAYTIME_ONLY_TOKENS: ReadonlySet<string> = new Set([
 
 export const WOMEN_ONLY_TOKENS: ReadonlySet<string> = new Set([
   "women_only",
+  "women_only_events",
+  "women_only_meetups",
 ]);
 
 export const ALL_AGES_TOKENS: ReadonlySet<string> = new Set([
