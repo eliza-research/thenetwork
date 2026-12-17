@@ -143,6 +143,15 @@ export class HumanGatedSynthesizer {
       };
     }
 
+    if (!input.candidateSpecPath.trim() || !input.prototypePreviewId.trim()) {
+      return {
+        ok: false,
+        code: "CANDIDATE_SPEC_REQUIRED",
+        reason: "Both candidateSpecPath and prototypePreviewId are required.",
+        proposal: current,
+      };
+    }
+
     const authorId = input.author.authorAgentId.trim();
     const verifierId = input.verifier.verifierAgentId.trim();
     if (!authorId || !verifierId) {
