@@ -34,5 +34,14 @@ describe("db-migration-pg-control-init", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_control_init()'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_control_init'))", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_control_init()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_control_init\"()", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\+000070g_control_init\"()", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_control_init()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select ' || chr(112) || 'g_control_init()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_control_init()'; END $$", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_control_init()'; END $$", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_cont' || 'rol_init'); END $$", "0007_sample")).toThrow(/calls pg_control_init/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_control_init_extra\"()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from t where note = 'select pg_control_init()'", "0007_sample")).not.toThrow();
   });
 });
