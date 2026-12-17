@@ -27,7 +27,7 @@ describe("OpenAlex sort direction", () => {
       }>;
     };
     return body.results;
-  }
+
   }
 
   it("sorts works_count ascending by default and descending with :desc", async () => {
