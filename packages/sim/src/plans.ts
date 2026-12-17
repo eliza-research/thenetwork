@@ -224,10 +224,14 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   if (/\b(none|neither|not this time|pass)\b/.test(t)) return [];
   if (/\b(both|all of (them|those)|any of (them|those)|either)\b/.test(t)) return options.map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
-  if (firstK) return options.slice(0, COUNT.indexOf(firstK[1]!)).map(o => o.key);
+  const last = /(?<!\bat )\blast\b/.test(t) && options.length ? options.length - 1 : -1;
+  if (firstK) {
+    const head = options.slice(0, COUNT.indexOf(firstK[1]!)).map((_, i) => i);
+    return [...new Set(last >= 0 ? [...head, last] : head)].sort((a, b) => a - b).map(i => options[i]!.key);
+  }
   const ords = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(t) ? i : -1)).filter(i => i >= 0 && i < options.length);
-  if (/\blast\b/.test(t) && options.length) {
-    return [...new Set([...ords, options.length - 1])].sort((a, b) => a - b).map(i => options[i]!.key);
+  if (last >= 0) {
+    return [...new Set([...ords, last])].sort((a, b) => a - b).map(i => options[i]!.key);
   }
   if (ords.length) return ords.map(i => options[i]!.key);
   const tokens = new Set(t.split(/\s+/).filter(Boolean));
