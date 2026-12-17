@@ -18,8 +18,12 @@ export function Table({ className, ...props }: TableProps) {
 }
 
 /** The name of a `Table`. */
-export function TableCaption({ className, ...props }: TableCaptionProps) {
-  return <caption className={cn("pb-2 text-left font-medium text-foreground", className)} {...props} />;
+export function tableCaptionLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TableCaption({ className, "aria-label": ariaLabel, ...props }: TableCaptionProps) {
+  return <caption aria-label={tableCaptionLabelOf(ariaLabel)} className={cn("pb-2 text-left font-medium text-foreground", className)} {...props} />;
 }
 
 /** The row of column names of a `Table`. */
