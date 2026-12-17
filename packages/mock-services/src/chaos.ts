@@ -241,8 +241,14 @@ export class ChaosEngine {
       const rng = new Rng(hash32("chaos", seed, rule.id, service, path, this.evalCounter));
       if (!rng.bool(Math.max(0, Math.min(1, rule.probability)))) continue;
       if (rule.fault.kind === "latency") {
-        const sigma = rule.fault.sigma ?? 0.25;
-        const delayMs = Math.max(1, Math.round(rng.logNormal(rule.fault.medianMs, sigma)));
+        // A non-finite median/sigma (or a median so large the log-normal draw
+        // overflows) must not leak a NaN/Infinity delayMs to the caller: the
+        // HTTP layer treats NaN as "no delay" and caps Infinity at 5s, so the
+        // armed latency fault silently does something other than configured.
+        const medianMs = Number.isFinite(rule.fault.medianMs) && rule.fault.medianMs > 0 ? rule.fault.medianMs : 1;
+        const sigma = rule.fault.sigma !== undefined && Number.isFinite(rule.fault.sigma) ? Math.abs(rule.fault.sigma) : 0.25;
+        const drawn = Math.round(rng.logNormal(medianMs, sigma));
+        const delayMs = Number.isFinite(drawn) ? Math.max(1, drawn) : 5_000;
         return { rule, delayMs };
       }
       return { rule };
