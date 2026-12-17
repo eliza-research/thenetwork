@@ -672,3 +672,67 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads patience with me as depth in every phrasing", () => {
+  const patient = [
+    "she is so patient with me", "she is always patient with me",
+    "she has always been patient with me", "she is incredibly patient with me",
+    "she is endlessly patient with me", "she shows so much patience with me",
+    "she has so much patience with me", "she has endless patience with me",
+    "she never loses patience with me", "she never loses her patience with me",
+    "she never runs out of patience with me", "she is patient with me even when I am difficult",
+    "she is patient with me when I am struggling", "she puts up with me",
+    "she puts up with all my nonsense", "she puts up with my moods",
+    "she tolerates my nonsense", "she tolerates all my quirks",
+    "she bears with me", "she bears with me through everything",
+    "she gives me time to figure things out", "she gives me space to figure things out",
+    "she never rushes me", "she never hurries me",
+    "she lets me take my time", "she lets me go at my own pace",
+    "she waits for me without complaining", "she waits patiently for me",
+    "she is patient while I learn", "she patiently helps me learn",
+    "she patiently explains things to me", "she patiently answers all my questions",
+    "she never gets annoyed with me", "she never gets frustrated with me",
+    "she never snaps at me", "she never raises her voice at me",
+    "she stays calm with me", "she keeps her cool with me",
+    "she is patient with my mistakes", "she is patient with my flaws",
+    "she is patient with my anxiety", "we are patient with each other",
+    "we have endless patience with each other", "she treats me with patience",
+    "she treats me patiently", "her patience with me never runs out",
+    "her patience with me is endless", "she has the patience of a saint with me",
+    "she is a saint for putting up with me", "she puts up with me no matter what",
+  ];
+  const impatient = [
+    "she is never patient with me", "she is not patient with me",
+    "she has no patience with me", "she loses patience with me",
+    "she always loses patience with me", "she runs out of patience with me",
+    "she is impatient with me", "she is so impatient with me",
+    "she never puts up with me", "she won't put up with me",
+    "she doesn't tolerate my quirks", "she always rushes me",
+    "she always hurries me", "she never lets me take my time",
+    "she gets annoyed with me", "she gets frustrated with me",
+    "she snaps at me", "she raises her voice at me",
+    "she has no patience for me", "she never bears with me",
+  ];
+  const noDepth = [
+    "she is a patient at the hospital", "she works with patients",
+    "patience is a virtue", "she is patient with her students",
+    "she is patient with her children", "she is patient with customers",
+    "she puts up with her boss", "she tolerates spicy food",
+    "she waits for the bus", "she patiently waits in line",
+    "she never rushes her work", "she lets her students take their time",
+    "she stays calm under pressure", "she never snaps at her colleagues",
+    "she read a book about patience", "she is patient",
+    "she has patience", "she is a patient person",
+    "she explains things patiently at work", "she answers questions at the help desk",
+    "her patience is endless", "we are friends",
+  ];
+  for (const phrase of patient) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of impatient) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

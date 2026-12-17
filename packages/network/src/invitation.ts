@@ -101,13 +101,99 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Patience with me is the same depth statement in every phrasing, in
+// one table instead of one pattern per phrasing: her being so, always,
+// incredibly or endlessly patient with me, having always been patient
+// with me, showing or having so much or endless patience with me,
+// never losing patience or her patience with me, never running out of
+// patience with me, being patient with me even when I am difficult or
+// when I am struggling, putting up with me, all my nonsense or my
+// moods, putting up with me no matter what, tolerating my nonsense or
+// all my quirks, bearing with me or bearing with me through
+// everything, giving me time or space to figure things out, never
+// rushing or hurrying me, letting me take my time or go at my own
+// pace, waiting for me without complaining, waiting patiently for me,
+// being patient while I learn, patiently helping me learn, explaining
+// things to me or answering all my questions, never getting annoyed or
+// frustrated with me, never snapping at me, never raising her voice at
+// me, staying calm with me, keeping her cool with me, being patient
+// with my mistakes, flaws or anxiety, us being patient with each
+// other or having endless patience with each other, her treating me
+// with patience or patiently, her patience with me never running out
+// or being endless, having the patience of a saint with me, and being
+// a saint for putting up with me all read as well depth. Her never
+// being patient with me, not being patient with me, having no patience
+// with or for me, losing or always losing patience with me, running
+// out of patience with me, being impatient or so impatient with me,
+// never putting up with me, not being willing to put up with me, not
+// tolerating my quirks, always rushing or hurrying me, never letting
+// me take my time, getting annoyed or frustrated with me, snapping at
+// me, raising her voice at me, and never bearing with me read as
+// somewhat. Being a patient at a hospital, working with patients,
+// patience as a virtue or in a book, being patient with students,
+// children or customers, putting up with a boss, tolerating spicy
+// food, waiting for a bus or patiently in line, never rushing work,
+// letting students take their time, staying calm under pressure, never
+// snapping at colleagues, simply being patient, having patience,
+// being a patient person, explaining things patiently at work,
+// answering questions at a help desk, and her patience being endless
+// in the abstract state no depth: the patience has to be with me.
+const patiencePhrase =
+  String.raw`(?:so\s+|always\s+|incredibly\s+|endlessly\s+)?patient\s+with\s+me\b` +
+  String.raw`|always\s+been\s+patient\s+with\s+me\b` +
+  String.raw`|(?:shows?|has)\s+(?:so\s+much|endless)\s+patience\s+with\s+me\b` +
+  String.raw`|never\s+loses?\s+(?:her\s+|his\s+|their\s+)?patience\s+with\s+me\b` +
+  String.raw`|never\s+runs?\s+out\s+of\s+patience\s+with\s+me\b` +
+  String.raw`|patient\s+with\s+me\s+(?:even\s+)?when\s+i\s+am\s+(?:difficult|struggling)\b` +
+  String.raw`|puts?\s+up\s+with\s+(?:me|all\s+my\s+nonsense|my\s+moods)\b` +
+  String.raw`|puts?\s+up\s+with\s+me\s+no\s+matter\s+what\b` +
+  String.raw`|tolerates?\s+(?:my\s+nonsense|all\s+my\s+quirks)\b` +
+  String.raw`|bears?\s+with\s+me(?:\s+through\s+everything)?\b` +
+  String.raw`|gives?\s+me\s+(?:time|space)\s+to\s+figure\s+things\s+out\b` +
+  String.raw`|never\s+(?:rushes?|hurries?)\s+me\b` +
+  String.raw`|lets?\s+me\s+(?:take\s+my\s+time|go\s+at\s+my\s+own\s+pace)\b` +
+  String.raw`|waits?\s+for\s+me\s+without\s+complaining\b` +
+  String.raw`|waits?\s+patiently\s+for\s+me\b` +
+  String.raw`|patient\s+while\s+i\s+learn\b` +
+  String.raw`|patiently\s+(?:helps?\s+me\s+learn|explains?\s+things\s+to\s+me|answers?\s+all\s+my\s+questions)\b` +
+  String.raw`|never\s+gets?\s+(?:annoyed|frustrated)\s+with\s+me\b` +
+  String.raw`|never\s+snaps?\s+at\s+me\b` +
+  String.raw`|never\s+raises?\s+(?:her|his|their)\s+voice\s+at\s+me\b` +
+  String.raw`|(?:stays?\s+calm|keeps?\s+(?:her|his|their)\s+cool)\s+with\s+me\b` +
+  String.raw`|patient\s+with\s+my\s+(?:mistakes|flaws|anxiety)\b` +
+  String.raw`|patient\s+with\s+each\s+other\b` +
+  String.raw`|endless\s+patience\s+with\s+each\s+other\b` +
+  String.raw`|treats?\s+me\s+(?:with\s+patience|patiently)\b` +
+  String.raw`|patience\s+with\s+me\s+(?:never\s+runs?\s+out|is\s+endless)\b` +
+  String.raw`|patience\s+of\s+a\s+saint\s+with\s+me\b` +
+  String.raw`|a\s+saint\s+for\s+putting\s+up\s+with\s+me\b`;
+const patienceDepth = new RegExp(String.raw`\b(?:${patiencePhrase})`, "i");
+const negatedPatiencePhrase =
+  String.raw`never\s+patient\s+with\s+me\b` +
+  String.raw`|not\s+patient\s+with\s+me\b` +
+  String.raw`|no\s+patience\s+(?:with|for)\s+me\b` +
+  String.raw`|(?<!never\s)(?:always\s+)?loses?\s+patience\s+with\s+me\b` +
+  String.raw`|(?<!never\s)runs?\s+out\s+of\s+patience\s+with\s+me\b` +
+  String.raw`|(?:so\s+)?impatient\s+with\s+me\b` +
+  String.raw`|never\s+puts?\s+up\s+with\s+me\b` +
+  String.raw`|(?:won['’]t|will\s+not)\s+put\s+up\s+with\s+me\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+tolerates?\s+my\s+quirks\b` +
+  String.raw`|always\s+(?:rushes?|hurries?)\s+me\b` +
+  String.raw`|never\s+lets?\s+me\s+take\s+my\s+time\b` +
+  String.raw`|(?<!never\s)gets?\s+(?:annoyed|frustrated)\s+with\s+me\b` +
+  String.raw`|(?<!never\s)snaps?\s+at\s+me\b` +
+  String.raw`|(?<!never\s)raises?\s+(?:her|his|their)\s+voice\s+at\s+me\b` +
+  String.raw`|never\s+bears?\s+with\s+me\b`;
+const negatedPatienceDepth = new RegExp(String.raw`\b(?:${negatedPatiencePhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedPatienceDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [patienceDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
