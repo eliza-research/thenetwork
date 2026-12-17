@@ -18,10 +18,14 @@ const notices: Readonly<Record<Exclude<FlowNoticeState, "NoNotice">, string>> = 
  * The notice above the join steps: the server cannot be reached, the session ended or the account changed.
  * @model spec/browserJoin.md
  */
-export function FlowNotice({ notice, ...props }: FlowNoticeProps) {
+export function flowNoticeLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function FlowNotice({ notice, "aria-label": ariaLabel, ...props }: FlowNoticeProps) {
   if (notice === "NoNotice") return null;
   return (
-    <Alert variant="warn" {...props}>
+    <Alert variant="warn" aria-label={flowNoticeLabelOf(ariaLabel)} {...props}>
       {notices[notice]}
     </Alert>
   );
