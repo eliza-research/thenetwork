@@ -228,7 +228,7 @@ export function ReviewActions({
         <Button variant="outline" aria-pressed={mode === "EditReview"} disabled={!modes} title="Edit what each person is told (e)" onClick={() => onToggleMode("EditReview")}>
           Edit
         </Button>
-        <Button variant="outline" aria-pressed={mode === "RerollReview"} disabled={!modes || !swaps.length} title={swaps.length ? "Swap a participant for an alternate (s)" : "Nobody can be swapped"} onClick={() => onToggleMode("RerollReview")}>
+        <Button variant="outline" aria-pressed={mode === "RerollReview"} disabled={!modes || !shownSwaps.length} title={shownSwaps.length ? "Swap a participant for an alternate (s)" : "Nobody can be swapped"} onClick={() => onToggleMode("RerollReview")}>
           Re-roll
         </Button>
         </>}
