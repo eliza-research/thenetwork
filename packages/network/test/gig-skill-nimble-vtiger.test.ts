@@ -400,3 +400,12 @@ test("contracted coordinated refusal, declined title and preference predicate (D
   expect(gig("we don't need Figma and Python").category).toBe("dev_design");
   expect(gig("we don't need Figma and Python").skills).toBeUndefined();
 });
+
+test("suffix-prefixed word does not backtrack to the bare brand; leading refusal carries across six joined items (Fritzyy)", () => {
+  expect(gig("need nimble pipelinesx").skills).toBeUndefined();
+  expect(gig("need nimble pipelinesx").category).toBeUndefined();
+  expect(gig("need vtiger pipelinesx").skills).toBeUndefined();
+  expect(gig("need nimble pipelines")).toMatchObject({ category: "dev_design", skills: ["nimble"] });
+  expect(gig("need nimble today")).toMatchObject({ category: "dev_design", skills: ["nimble"] });
+  expect(gig("don't want zoom or zoom or zoom or zoom or zoom or nimble pipelines").skills).toBeUndefined();
+});
