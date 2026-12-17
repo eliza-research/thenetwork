@@ -106,7 +106,7 @@ const individualDepths = [
   [negatedStrongDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable|devoted\s+chums)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
-  [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b|\b(?:we|they)(?:['’]re| are|['’]ve been| have been)\s+(?:very\s+|really\s+)?devoted\s+chums\b/i, "well"],
+  [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b|\b(?:we|they)(?:['’]re| are|['’]ve been| have been)\s+(?:very\s+|really\s+)?devoted\s+chums\b(?!['’])/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
 ] as const;
 
