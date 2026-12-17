@@ -116,13 +116,14 @@ async function readJson(req: Request): Promise<Record<string, any> | undefined> 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : undefined);
 const skills = (v: unknown): { skill: string; level: number }[] | undefined => {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > 12) return undefined;
+  if (!Array.isArray(v)) return undefined;
   const out: { skill: string; level: number }[] = [];
   for (const x of v) {
     const skill = typeof x === "string" ? x : x?.skill, level = typeof x === "string" ? 2 : x?.level ?? 2;
     if (typeof skill !== "string" || !/^[a-z0-9_]{1,40}$/.test(skill) || !Number.isInteger(level)) return undefined;
     out.push({ skill, level });
   }
+  if (new Set(out.map(s => s.skill)).size > 12) return undefined;
   return out;
 };
 
