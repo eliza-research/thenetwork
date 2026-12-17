@@ -219,3 +219,39 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or squadcast recordings").category).toBe("audio_video");
   expect(gig("we don't want video or squadcast recordings").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need squadcast recordings, and zencastr sessions are not required")).toMatchObject({ category: "audio_video", skills: ["squadcast"] });
+  expect(gig("need zencastr sessions, and squadcast recordings are not needed")).toMatchObject({ category: "audio_video", skills: ["zencastr"] });
+  expect(gig("need squadcast, and zencastr are not required")).toMatchObject({ category: "audio_video", skills: ["squadcast"] });
+  expect(gig("need squadcast recordings; and zencastr sessions are not required")).toMatchObject({ category: "audio_video", skills: ["squadcast"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("squadcast recordings and zencastr sessions are not required").category).toBeUndefined();
+  expect(gig("squadcast recordings and zencastr sessions are not required").skills).toBeUndefined();
+  expect(gig("squadcast recordings are needed; zencastr sessions are not.")).toMatchObject({ category: "audio_video", skills: ["squadcast"] });
+  expect(gig("zencastr sessions are needed; squadcast recordings are not.")).toMatchObject({ category: "audio_video", skills: ["zencastr"] });
+  expect(gig("zencastr sessions are not.").category).toBeUndefined();
+  expect(gig("zencastr sessions are not.").skills).toBeUndefined();
+  expect(gig("squadcast is not.").category).toBeUndefined();
+  expect(gig("squadcast is not.").skills).toBeUndefined();
+  expect(gig("zencastr sessions not.").category).toBeUndefined();
+  expect(gig("zencastr sessions not.").skills).toBeUndefined();
+  expect(gig("squadcast recordings and zencastr sessions are not.").category).toBeUndefined();
+  expect(gig("squadcast recordings and zencastr sessions are not.").skills).toBeUndefined();
+  expect(gig("need squadcast recordings. zencastr sessions are not required")).toMatchObject({ category: "audio_video", skills: ["squadcast"] });
+  expect(gig("need squadcast recordings, both not required").category).toBeUndefined();
+  expect(gig("need squadcast recordings, both not required").skills).toBeUndefined();
+});
+
+test("category and skill asymmetry for declined pre-existing skills is pinned", () => {
+  expect(gig("we don't want react or zencastr sessions").category).toBe("dev_design");
+  expect(gig("we don't want react or zencastr sessions").skills).toBeUndefined();
+  expect(gig("react not required").category).toBe("dev_design");
+  expect(gig("react not required").skills).toBeUndefined();
+  expect(gig("zencastr sessions not required").category).toBeUndefined();
+  expect(gig("zencastr sessions not required").skills).toBeUndefined();
+  expect(gig("need squadcast recordings " + "for our weekly podcast show ".repeat(100))).toMatchObject({ category: "audio_video", skills: ["squadcast"] });
+});
