@@ -103,5 +103,8 @@ export function calendarPreferenceCommand(body: string): "enabled" | "disabled" 
   if (/[?\uFF1F\u061F\u00BF\u203D\u2048\u2049]/.test(body)) return undefined;
   const command = /^\W*(?:yes,?\s+)?calendar(?:\s+(on|off))?\W*$/i.exec(body)
     ?? /^\W*(?:please\s+)?(?:yes,?\s+)?calendar\s+(on|off)(?:[,\s]+(?:please|pls|thanks|thank you)(?:\s+(?:so much|very much|a lot))?)?[.!]*$/i.exec(body);
-  return command ? command[1]?.toLowerCase() === "off" ? "disabled" : "enabled" : undefined;
+  if (command) return command[1]?.toLowerCase() === "off" ? "disabled" : "enabled";
+  const verb = /^\W*(?:please\s+)?(?:(?:turn|switch)\s+(?:the\s+|my\s+)?calendar\s+(on|off)|((?:en|dis)able)\s+(?:the\s+|my\s+)?calendar)(?:[,\s]+please)?[.!]*$/i.exec(body);
+  if (!verb) return undefined;
+  return verb[1] ? verb[1].toLowerCase() === "off" ? "disabled" : "enabled" : verb[2]!.toLowerCase() === "disable" ? "disabled" : "enabled";
 }

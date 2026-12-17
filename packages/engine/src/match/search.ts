@@ -364,6 +364,7 @@ export function mutualEdges(results: readonly { readonly profile: MatchProfile; 
   const edges = new Map<string, MatchEdge>();
   for (const { profile, result } of results) {
     for (const { profile: other, value } of result.kept) {
+      if (other.id === profile.id || !Number.isFinite(value)) continue;
       const [a, b] = compareText(profile.id, other.id) < 0 ? [profile.id, other.id] : [other.id, profile.id];
       const key = pairKey(a, b);
       if (!edges.has(key)) edges.set(key, { a, b, value, key });
