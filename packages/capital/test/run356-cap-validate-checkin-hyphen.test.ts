@@ -7,5 +7,11 @@ describe("cap-validate-checkin-hyphen", () => {
     expect(validateCapitalEvent(ev)).toBeUndefined();
     expect(ev.verifiedBy).toEqual(["checkin"]);
     expect(validateCapitalEvent({ id: "e2", t: 1000, type: "plan_attended", member: "a", planId: "p1", counterparts: ["b"], verifiedBy: ["guess"], origin: "member", publicVenue: true })).toBeDefined();
+    const broad = { id: "e3", t: 1000, type: "plan_attended", member: "a", planId: "p1", counterparts: ["b"], verifiedBy: ["check--in"], origin: "member", publicVenue: true };
+    expect(validateCapitalEvent(broad)).toContain("verifiedBy");
+    expect(broad.verifiedBy).toEqual(["check--in"]);
+    const partial = { id: "e4", t: 1000, type: "plan_attended", member: "a", planId: "p1", counterparts: ["b"], verifiedBy: ["check-in", "guess"], origin: "member", publicVenue: true };
+    expect(validateCapitalEvent(partial)).toContain("verifiedBy");
+    expect(partial.verifiedBy).toEqual(["check-in", "guess"]);
   });
 });

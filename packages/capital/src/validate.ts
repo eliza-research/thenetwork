@@ -23,13 +23,8 @@ const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const bool = (x: unknown) => typeof x === "boolean";
 const ids = (x: unknown) => Array.isArray(x) && x.every(str);
 const optIds = (x: unknown) => x === undefined || ids(x);
-const verif = (x: unknown) => Array.isArray(x) && x.every((v, i) => {
-  if (typeof v !== "string") return false;
-  const n = v.replace(/-/g, "");
-  if (!VERIFICATIONS.has(n as Verification)) return false;
-  (x as unknown[])[i] = n;
-  return true;
-});
+const verif = (x: unknown) => Array.isArray(x) && x.every(v => v === "check-in" || VERIFICATIONS.has(v as Verification));
+const verifList = (x: unknown) => Array.isArray(x) ? x.map(v => v === "check-in" ? "checkin" : v) : x;
 const age = (x: unknown) => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 150);
 
 /** Why this event is malformed, or undefined when it is well formed. Pure; never throws. */
@@ -46,9 +41,13 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null");
     case "member_activated": case "data_shared": case "help_asked":
       return need(str(e.member), "member");
-    case "value_received":
-      return need(str(e.member), "member") ?? need(ids(e.with), "with must be member ids") ?? need(optIds(e.confirmedBy), "confirmedBy")
+    case "value_received": {
+      const verifiedBy = verifList(e.verifiedBy);
+      const bad = need(str(e.member), "member") ?? need(ids(e.with), "with must be member ids") ?? need(optIds(e.confirmedBy), "confirmedBy")
         ?? need(e.verifiedBy === undefined || verif(e.verifiedBy), "verifiedBy");
+      if (!bad && e.verifiedBy !== undefined) e.verifiedBy = verifiedBy;
+      return bad;
+    }
     case "safety_flag":
       return need(str(e.member), "member") ?? need(bool(e.serious), "serious");
     case "member_removed":
@@ -59,9 +58,13 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
     case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given":
       return need(str(e.member), "member") ?? need(str(e.planId), "planId");
-    case "plan_attended":
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
+    case "plan_attended": {
+      const verifiedBy = verifList(e.verifiedBy);
+      const bad = need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
         ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(e.publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
+      if (!bad) e.verifiedBy = verifiedBy;
+      return bad;
+    }
     case "help_given":
       return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId");
     case "help_confirmed":
