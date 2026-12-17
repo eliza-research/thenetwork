@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need sonix transcripts or otterai transcripts")).toMatchObject({ category: "audio_video", skills: ["sonix", "otterai"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need sonix transcripts, and references are not required")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
-  expect(gig("sonix transcripts are required, otterai transcripts are not")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
-  expect(gig("sonix transcripts needed, otterai transcripts not")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
-  expect(gig("otterai transcripts are required, sonix transcripts are not")).toMatchObject({ category: "audio_video", skills: ["otterai"] });
+  expect(gig("sonix transcripts are required, otterai transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
+  expect(gig("sonix transcripts needed, otterai transcripts not.")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
+  expect(gig("otterai transcripts are required, sonix transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["otterai"] });
   expect(gig("need sonix transcripts but python is not required")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
   expect(gig("need sonix transcripts and otterai transcripts are really needed")).toMatchObject({ category: "audio_video", skills: ["sonix", "otterai"] });
   expect(gig("not looking for sonix").category).toBeUndefined();
@@ -244,4 +244,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want sonix transcripts, " + filler).skills).toBeUndefined();
   expect(gig("sonix transcripts are " + "really ".repeat(200) + "not needed").skills).toEqual(["sonix"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need sonix transcripts, not required to be on call")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
+  expect(gig("need otterai transcripts, not required to be available on weekends")).toMatchObject({ category: "audio_video", skills: ["otterai"] });
+  expect(gig("need sonix transcripts, not required to be in the office")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
+  expect(gig("sonix transcripts, not required to be submitted").category).toBeUndefined();
+  expect(gig("sonix transcripts, not required to be submitted").skills).toBeUndefined();
+  expect(gig("sonix transcripts, not required to be approved").category).toBeUndefined();
+  expect(gig("sonix transcripts, not required to be approved").skills).toBeUndefined();
+  expect(gig("need sonix transcripts or otterai transcripts, both not required to be on call")).toMatchObject({ category: "audio_video", skills: ["sonix", "otterai"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need sonix transcripts, not in person")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
+  expect(gig("need otterai transcripts, not in brooklyn")).toMatchObject({ category: "audio_video", skills: ["otterai"] });
+  expect(gig("sonix transcripts are not in demand").category).toBeUndefined();
+  expect(gig("sonix transcripts are not in demand").skills).toBeUndefined();
+  expect(gig("otterai transcripts are not in demand").category).toBeUndefined();
+  expect(gig("otterai transcripts are not in demand").skills).toBeUndefined();
+  expect(gig("sonix transcripts are required, otterai transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["sonix"] });
+  expect(gig("we don’t want sonix transcripts").category).toBeUndefined();
+  expect(gig("we don’t want sonix transcripts").skills).toBeUndefined();
+  expect(gig("we don’t want otterai transcripts").category).toBeUndefined();
+  expect(gig("we don’t want otterai transcripts").skills).toBeUndefined();
+  expect(gig("don’t want react or sonix transcripts").category).toBe("dev_design");
+  expect(gig("don’t want react or sonix transcripts").skills).toBeUndefined();
+  expect(gig("sonix transcripts isn’t required").category).toBeUndefined();
+  expect(gig("sonix transcripts isn’t required").skills).toBeUndefined();
+  expect(gig("otterai transcripts aren’t required").category).toBeUndefined();
+  expect(gig("otterai transcripts aren’t required").skills).toBeUndefined();
 });
