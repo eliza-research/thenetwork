@@ -482,6 +482,7 @@ const DECADE = `(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})`;
 const DECADE_PAIR_RX = new RegExp(`\\b(early|mid|late)\\s*(?:-|to|through|thru|–|and)\\s*(early|mid|late)\\s+(${DECADE_TOKEN})(?![a-z])`);
 const DECADE_RANGE_RX = new RegExp(`\\b${DECADE}(?:\\s*(?:-|to|or|and|through|thru|–)\\s*${DECADE})?(?![a-z])`);
 const NUM_DECADE_RX = new RegExp(`(?<![\\d.$])(\\d{2})\\s*(?:-|to|through|thru|–)\\s*${DECADE}(?![a-z])|\\b${DECADE}\\s*(?:-|to|through|thru|–)\\s*(\\d{2})(?![\\d']|\\s*s\\b)`);
+const MIXED_PAIR_RX = new RegExp(`(?<![\\d.$:\\/a-z])(\\d{2}|${NUM_WORD_RX})\\s*(?:-|to|thru|through|til|till|~|–|and)\\s*(\\d{2}|${NUM_WORD_RX})(?![\\d:\\/a-z]|-(?:something|somethings)\\b)`);
 const RANGE_CTX = /\b(?:their|his|her|range|ages?|aged|looking|lookin|into|date|dating|seeking|prefer|want|anyone|someone|somebody|people|folks|guys|girls|women|men|ladies|dudes|between|from|around|older|younger|nb|enbies|partner|ideally|preferably)\b/;
 const AFFIRMED_DECADE_PREFIX = /^\s*(?:yes|yeah|yep|yup|ya|ye|right|correct|exactly)[,!\s]+(?:in\s+their\s+|around\s+)?$/;
 const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you|only)\b)/;
@@ -507,6 +508,26 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       }
       if (hi < 18 || hi > 99 || hi - lo > 60) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !/^\s*(?:no,?\s*|actually,?\s*|nah,?\s*|make it\s+|change (?:it )?to\s+|more like\s+)?\d{2}\s*(?:-|to)\s*\d{2}/.test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
+      lo = Math.max(18, lo);
+      range = cand([lo, hi] as [number, number], s, m, 0.95);
+    }
+    // The mixed pair neither the digit loop nor the spelled pair can
+    // hear: "25 to thirty-five" and "thirty to 40" state the same range
+    // as "25 to 35", so they read under the same guards. Pure digit
+    // pairs keep the loop above; pure spelled pairs are #22690's.
+    for (const m of all(MIXED_PAIR_RX, s.text)) {
+      if (/^\d/.test(m[1]!) === /^\d/.test(m[2]!)) continue;
+      if (/\band\b/.test(m[0]) && !directTypoRange && !/\bbetween\s*$/.test(s.text.slice(0, m.index))) continue;
+      if (RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) continue;
+      if (negated(s.text, m.index, 2) && !/\bno,?\s*$/.test(s.text.slice(0, m.index))) continue;
+      let lo = readNumericPhrase(m[1]!), hi = readNumericPhrase(m[2]!);
+      if (!Number.isFinite(lo) || !Number.isFinite(hi)) continue;
+      if (hi < lo) {
+        if (asked !== "ageRange") continue;
+        [lo, hi] = [hi, lo];
+      }
+      if (hi < 18 || hi > 99 || hi - lo > 60) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !new RegExp(`^\\s*(?:no,?\\s*|actually,?\\s*|nah,?\\s*|make it\\s+|change (?:it )?to\\s+|more like\\s+)?(?:\\d{2}|${NUM_WORD_RX})\\s*(?:-|to)\\s*(?:\\d{2}|${NUM_WORD_RX})`).test(s.text) && !(asked === undefined && s.text.trim().split(/\s+/).length <= 4)) continue;
       lo = Math.max(18, lo);
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
