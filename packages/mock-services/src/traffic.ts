@@ -44,6 +44,11 @@ function isSecretKey(key: string): boolean {
   );
 }
 
+/** Assign as an own property: plain `out[k] = v` with k="__proto__" sets the prototype and drops the key. */
+function setOwn(out: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[truncated]";
   if (typeof value === "string") {
@@ -58,11 +63,7 @@ export function sanitizeValue(value: unknown, depth = 0): unknown {
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(0, 30)) {
-      if (isSecretKey(k)) {
-        out[k] = "[redacted]";
-      } else {
-        out[k] = sanitizeValue(v, depth + 1);
-      }
+      setOwn(out, k, isSecretKey(k) ? "[redacted]" : sanitizeValue(v, depth + 1));
     }
     return out;
   }
@@ -73,7 +74,7 @@ export function sanitizeHeaders(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of headers.entries()) {
     const lower = k.toLowerCase();
-    out[lower] = isSecretKey(lower) ? "[redacted]" : maskPii(v).slice(0, 200);
+    setOwn(out, lower, isSecretKey(lower) ? "[redacted]" : maskPii(v).slice(0, 200));
   }
   return out;
 }
