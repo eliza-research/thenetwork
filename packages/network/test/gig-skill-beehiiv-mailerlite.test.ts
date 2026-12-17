@@ -127,3 +127,30 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("beehiiv newsletters are " + "really ".repeat(200) + "not needed").skills).toEqual(["beehiiv"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("elliptical, adverb-after-negation and ordinary declined phrasings are refused", () => {
+  expect(gig("beehiiv newsletters are required, mailerlite campaigns are not")).toMatchObject({ category: "writing_ops", skills: ["beehiiv"] });
+  expect(gig("beehiiv newsletters needed, mailerlite campaigns not")).toMatchObject({ category: "writing_ops", skills: ["beehiiv"] });
+  expect(gig("mailerlite campaigns are required, beehiiv newsletters are not")).toMatchObject({ category: "writing_ops", skills: ["mailerlite"] });
+  expect(gig("need beehiiv newsletters but python is not required")).toMatchObject({ category: "dev_design", skills: ["beehiiv"] });
+  expect(gig("need beehiiv newsletters and mailerlite campaigns are really needed")).toMatchObject({ category: "writing_ops", skills: ["beehiiv", "mailerlite"] });
+  expect(gig("not looking for beehiiv").category).toBeUndefined();
+  expect(gig("not looking for beehiiv").skills).toBeUndefined();
+  expect(gig("we have no need of beehiiv").category).toBeUndefined();
+  expect(gig("we have no need of beehiiv").skills).toBeUndefined();
+  expect(gig("no longer using beehiiv").category).toBeUndefined();
+  expect(gig("no longer using beehiiv").skills).toBeUndefined();
+  expect(gig("not interested in beehiiv").category).toBeUndefined();
+  expect(gig("not interested in beehiiv").skills).toBeUndefined();
+  expect(gig("beehiiv is not a requirement").category).toBeUndefined();
+  expect(gig("beehiiv is not a requirement").skills).toBeUndefined();
+  expect(gig("not looking for mailerlite campaigns").category).toBeUndefined();
+  expect(gig("not looking for mailerlite campaigns").skills).toBeUndefined();
+  expect(gig("mailerlite is not a necessity").category).toBeUndefined();
+  expect(gig("mailerlite is not a necessity").skills).toBeUndefined();
+  expect(gig("beehiiv newsletters are not really needed").category).toBeUndefined();
+  expect(gig("beehiiv newsletters are not really needed").skills).toBeUndefined();
+  expect(gig("mailerlite campaigns isn't definitely required").category).toBeUndefined();
+  expect(gig("mailerlite campaigns isn't definitely required").skills).toBeUndefined();
+  expect(gig("react is not really required").skills).toBeUndefined();
+});
