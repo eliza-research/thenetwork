@@ -562,7 +562,49 @@ export async function handleEmailRequest(
   if (idempotencyKey) {
     const prev = ctx.state.emailIdempotency.get(idempotencyScope);
     if (prev) {
+      if (prev.inFlight) {
+        if (prev.bodyHash === bodyHash) {
+          return {
+            service: provider,
+            response: jsonResponse(
+              {
+                name: "concurrent_request",
+                message: "A request with this Idempotency-Key is already in progress",
+              },
+              409,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
+        }
+        return {
+          service: provider,
+          response: jsonResponse(
+            {
+              name: "invalid_idempotency_key",
+              message: "Idempotency-Key was already used with a different request body",
+            },
+            422,
+            headers,
+          ),
+          rateLimit: rateMeta,
+        };
+      }
       if (prev.bodyHash !== bodyHash) {
+        if (provider === "resend" && subPath === "/emails/batch") {
+          return {
+            service: provider,
+            response: jsonResponse(
+              {
+                name: "invalid_idempotency_key",
+                message: "Idempotency-Key was already used with a different request body",
+              },
+              422,
+              headers,
+            ),
+            rateLimit: rateMeta,
+          };
+        }
         return { service: provider, response: jsonResponse({ error: "idempotency_conflict" }, 409, headers), rateLimit: rateMeta };
       }
       if (provider === "sendgrid") {
@@ -604,8 +646,25 @@ export async function handleEmailRequest(
       if (Array.isArray(item.attachments) && item.attachments.length > 0) {
         return invalid("Attachments are not supported in batch emails");
       }
+      if (
+        (Array.isArray(item.to) &&
+          item.to.some(
+            (recipient) => typeof recipient !== "string" || recipient.length === 0,
+          )) ||
+        (!Array.isArray(item.to) && item.to !== undefined && typeof item.to !== "string")
+      ) {
+        return invalid("Each batch entry recipient must be a string");
+      }
+      if (
+        (Array.isArray(item.cc) && item.cc.length > 0) ||
+        (typeof item.cc === "string" && item.cc.length > 0) ||
+        (Array.isArray(item.bcc) && item.bcc.length > 0) ||
+        (typeof item.bcc === "string" && item.bcc.length > 0)
+      ) {
+        return invalid("cc and bcc are not supported in batch emails");
+      }
       const recipients = Array.isArray(item.to)
-        ? item.to.map(String).filter(Boolean)
+        ? (item.to as string[]).filter(Boolean)
         : typeof item.to === "string" && item.to
           ? [item.to]
           : [];
@@ -623,6 +682,13 @@ export async function handleEmailRequest(
     }
     const data: { id: string }[] = [];
     const webhookIds: string[] = [];
+    if (idempotencyKey) {
+      ctx.state.emailIdempotency.set(idempotencyScope, {
+        bodyHash,
+        response: {},
+        inFlight: true,
+      });
+    }
     for (const item of parsed) {
       const id = ctx.registry.nextId(ctx.state, provider.slice(0, 2));
       const msg: EmailMessageRecord = {
@@ -868,3 +934,4 @@ export async function handleEmailRequest(
     ...(outcome.webhookIds.length ? { webhookTriggered: outcome.webhookIds } : {}),
   };
 }
+      
