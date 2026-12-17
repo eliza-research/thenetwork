@@ -164,3 +164,38 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("seobility audits are " + "really ".repeat(200) + "not needed").skills).toEqual(["seobility"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed lists, and comma-separated not-required-to-action role conditions", () => {
+  expect(gig("we don't want zoom or seobility audits").category).toBeUndefined();
+  expect(gig("we don't want zoom or seobility audits").skills).toBeUndefined();
+  expect(gig("we don't want wordpress or sistrix reports").category).toBeUndefined();
+  expect(gig("we don't want wordpress or sistrix reports").skills).toBeUndefined();
+  expect(gig("we don't want video or sistrix reports").category).toBe("audio_video");
+  expect(gig("we don't want video or sistrix reports").skills).toBeUndefined();
+  expect(gig("we don't want photo or seobility audits").category).toBe("photography");
+  expect(gig("we don't want photo or seobility audits").skills).toBeUndefined();
+  expect(gig("we want zoom or seobility audits")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("we don't want zoom, need seobility audits or sistrix reports")).toMatchObject({ category: "writing_ops", skills: ["seobility", "sistrix"] });
+  expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need a seobility specialist, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["seobility"] });
+  expect(gig("seobility audits, not required").category).toBeUndefined();
+  expect(gig("seobility audits, not required").skills).toBeUndefined();
+  expect(gig("seobility audits, not required to be submitted").category).toBeUndefined();
+  expect(gig("seobility audits, not required to be submitted").skills).toBeUndefined();
+  expect(gig("we don't want google meet or seobility audits").category).toBeUndefined();
+  expect(gig("we don't want google meet or seobility audits").skills).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or sistrix reports").category).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or sistrix reports").skills).toBeUndefined();
+  expect(gig("looking for wordpress or sistrix reports")).toMatchObject({ category: "writing_ops", skills: ["sistrix"] });
+  expect(gig("we don't want delays or need seobility audits or sistrix reports")).toMatchObject({ category: "writing_ops", skills: ["seobility", "sistrix"] });
+  expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want zoom calls or seobility audits").category).toBeUndefined();
+  expect(gig("we don't want zoom calls or seobility audits").skills).toBeUndefined();
+  expect(gig("need seobility audits, video not required")).toMatchObject({ category: "audio_video", skills: ["seobility"] });
+  expect(gig("need sistrix reports, photo not required")).toMatchObject({ category: "photography", skills: ["sistrix"] });
+  expect(gig("need a react developer, not required to work weekends,")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("event staff, we don't want video or sistrix reports").category).toBe("audio_video");
+  expect(gig("event staff, we don't want video or sistrix reports").skills).toBeUndefined();
+  expect(gig("seo project; seobility audits, not required").category).toBeUndefined();
+  expect(gig("seo project; seobility audits, not required").skills).toBeUndefined();
+});
