@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateWindowBreaches, startRollout } from "./canary-controller.ts";
+import { CanaryController, evaluateWindowBreaches } from "./canary-controller.ts";
 
 const metrics = {
   error5xxRate: 0,
@@ -27,10 +27,28 @@ describe("canary fail closed", () => {
   });
 
   it("requires an integer approval count at or above the tier", () => {
-    const base = { now: 0, tier: "tier2" as const, deploy: { id: "d1", sha: "abc", deployedAt: 0 } };
+    const commitSha = "a".repeat(40);
+    const artifactDigestSha256 = "b".repeat(64);
+    const base = {
+      releaseId: "rel-1",
+      tier: "Tier2Protected" as const,
+      commitSha,
+      artifactDigestSha256,
+      provenance: {
+        slsaLevel: 3,
+        builderId: "https://github.com/actions/runner/github-hosted",
+        commitSha,
+        artifactDigestSha256,
+        sigstoreBundleHash: "c".repeat(64),
+        rekorLogIndex: 1,
+      },
+      tsOfficerApproved: true,
+    };
     for (const humanApprovals of [Number.NaN, 1.5, 1]) {
-      const result = startRollout({ ...base, humanApprovals, trustAndSafetyOfficer: true } as never);
+      const result = new CanaryController().startRollout({ ...base, humanApprovals });
       expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe("HUMAN_SIGNOFF_REQUIRED");
     }
+    expect(new CanaryController().startRollout({ ...base, humanApprovals: 2 }).ok).toBe(true);
   });
 });

@@ -163,7 +163,7 @@ export function evaluateWindowBreaches(
   thresholds: CanaryThresholds = DEFAULT_CANARY_THRESHOLDS,
 ): string[] {
   const breaches: string[] = [];
-const unreadable = (value: number | undefined, threshold: number) => !Number.isFinite(threshold) || threshold < 0 || (value === undefined || (!Number.isFinite(value) || value < 0));
+  const unreadable = (value: number | undefined, threshold: number) => !Number.isFinite(threshold) || threshold < 0 || (value === undefined || (!Number.isFinite(value) || value < 0));
   if (unreadable(metrics.error5xxRate, thresholds.maxError5xxRate)) breaches.push("unreadable_error_rate");
   if (unreadable(metrics.p95LatencyMs, thresholds.maxP95LatencyMs)) breaches.push("unreadable_p95_latency");
   if (unreadable(metrics.leakGuardAnomalies, thresholds.maxLeakGuardAnomalies)) breaches.push("unreadable_leak_guard_refusals");
