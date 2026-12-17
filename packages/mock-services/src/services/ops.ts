@@ -1227,11 +1227,58 @@ export async function handleOpsRequest(
     const id = ctx.registry.nextId(ctx.state, "hyg");
     const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
     const resp = { error: null, data: { video_id: id } };
-    ctx.state.opsRecords.set(id, { id, provider: "heygen", kind: "video", idempotencyKey, payload: { id, assetUrl }, createdAtMs: nowMs });
+    const title = strField(body, "title");
+    const folderId = strField(body, "folder_id");
+    ctx.state.opsRecords.set(id, {
+      id,
+      provider: "heygen",
+      kind: "video",
+      idempotencyKey,
+      payload: { id, assetUrl, title: title || null, folder_id: folderId || null },
+      createdAtMs: nowMs,
+    });
     saveIdem(resp);
     return { service: "heygen", response: jsonResponse(resp, 200), responseSummary: { video_id: id } };
   }
 
+  if (path === "/ops/heygen/v3/videos" && req.method === "GET") {
+    const limitParam = Number(url.searchParams.get("limit") ?? "10");
+    const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(100, Math.floor(limitParam)) : 10;
+    const token = url.searchParams.get("token");
+    const folderId = url.searchParams.get("folder_id");
+    const title = url.searchParams.get("title");
+    const matched = [...ctx.state.opsRecords.values()]
+      .filter(
+        (rec) =>
+          rec.provider === "heygen" &&
+          rec.kind === "video" &&
+          (folderId === null || rec.payload.folder_id === folderId) &&
+          (title === null ||
+            (typeof rec.payload.title === "string" &&
+              rec.payload.title.toLowerCase().includes(title.toLowerCase()))),
+      )
+      .reverse();
+    const tokenIndex = token === null ? -1 : matched.findIndex((rec) => rec.id === token);
+    const start = tokenIndex >= 0 ? tokenIndex + 1 : 0;
+    const page = matched.slice(start, start + limit);
+    const hasMore = start + page.length < matched.length;
+    return {
+      service: "heygen",
+      response: jsonResponse({
+        data: page.map((rec) => ({
+          id: rec.id,
+          status: "completed",
+          video_url: rec.payload.assetUrl,
+          duration: 5,
+          title: rec.payload.title ?? null,
+          folder_id: rec.payload.folder_id ?? null,
+        })),
+        has_more: hasMore,
+        next_token: hasMore && page.length > 0 ? page[page.length - 1]!.id : null,
+      }),
+      responseSummary: { count: page.length },
+    };
+  }
   const heygenGetMatch = /^\/ops\/heygen\/v[23]\/videos\/([^/]+)$/.exec(path);
   if ((path === "/ops/heygen/v1/video_status.get" || heygenGetMatch) && req.method === "GET") {
     const id = heygenGetMatch ? decodeURIComponent(heygenGetMatch[1]!) : (url.searchParams.get("video_id") ?? "");
