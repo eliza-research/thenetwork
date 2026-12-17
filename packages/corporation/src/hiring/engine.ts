@@ -594,6 +594,14 @@ export class HiringComplianceEngine {
     if (!brandCheck.ok) {
       return { ok: false, code: brandCheck.code, reason: brandCheck.reason, state: this.getState() };
     }
+    if (!input.candidateId.trim()) {
+      return {
+        ok: false,
+        code: "CANDIDATE_ID_REQUIRED",
+        reason: "candidateId is required to deliver a candidate AEDT notice.",
+        state: this.getState(),
+      };
+    }
 
     const ageCheck = this.ageAuthority.assertAdultSubject(
       { personId: input.candidateId, statedAge: input.candidateAge },
