@@ -684,9 +684,14 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       // A bound stated beside a life-ordinal range merges with
       // it, keeping the stricter side ("under 40, in their 30th
       // year" is [29,29] with the bound beside it, and "over
-      // 25, in their third decade" is [26,29], not [26,99]).
+      // 25, in their third decade" is [26,29], not [26,99]). A
+      // bound that contradicts the ordinal range ("under 25,
+      // in their 30th year") leaves an empty intersection, so
+      // the sentence states no trustworthy range and both
+      // readings drop, matching the bounds-only branch above,
+      // where contradictory bounds likewise read as no range.
       const l = Math.max(range.value[0], lo?.v ?? 18), h = Math.min(range.value[1], hi?.v ?? 99);
-      if (h >= l) range = { value: [l, h], start: range.start, end: range.end, conf: 0.85 };
+      range = h >= l ? { value: [l, h], start: range.start, end: range.end, conf: 0.85 } : undefined;
     }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);

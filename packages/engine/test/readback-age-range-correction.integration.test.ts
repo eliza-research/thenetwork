@@ -83,6 +83,14 @@ describe("dating onboarding life-ordinal age ranges", () => {
     expect(extractSlopProfile([base + "under 25, in their third decade" + tail]).ageRange?.value).toEqual([20, 24]);
   });
 
+  it("reads no range when a stated bound contradicts the life-ordinal range", () => {
+    expect(extractSlopProfile([base + "under 25, in their 30th year" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 40, in their third decade" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 30, in their 30th year" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "in their 30th year, under 25" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "over 40 and under 25, in their third decade" + tail]).ageRange?.value).toBeUndefined();
+  });
+
   it("leaves years and decades counted from something else, negated and not-yet phrases, and below-adult ordinals unread", () => {
     expect(extractSlopProfile([base + "in their 30th year of marriage" + tail]).ageRange?.value).toBeUndefined();
     expect(extractSlopProfile([base + "in their third decade of marriage" + tail]).ageRange?.value).toBeUndefined();
