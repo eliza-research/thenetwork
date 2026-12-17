@@ -185,6 +185,26 @@ export async function checkViewportOverflow(page: PwPage): Promise<QaOverflowFin
   return findings.filter((item) => item.kind === "document-overflow" || item.kind === "element-overflow");
 }
 
+/**
+ * Whether an overflow finding is ignored. A caller-supplied pattern with the
+ * global or sticky flag carries `lastIndex` between `test` calls, so the same
+ * selector would alternate between ignored and reported; reset it around
+ * every test so each finding is judged from the start of the selector.
+ */
+export function isIgnoredOverflowFinding(
+  finding: QaOverflowFinding,
+  ignoreOverflowPatterns?: readonly RegExp[],
+): boolean {
+  if (finding.kind === "document-overflow") return false;
+  if (finding.selector === "a.skip-link") return true;
+  return Boolean(ignoreOverflowPatterns?.some((re) => {
+    re.lastIndex = 0;
+    const matched = re.test(finding.selector);
+    re.lastIndex = 0;
+    return matched;
+  }));
+}
+
 export async function runBrowserStoryFlow<TContext>(
   flow: StoryFlow<TContext>,
   context: TContext,
@@ -215,11 +235,8 @@ export async function runBrowserStoryFlow<TContext>(
   });
   probes.detach();
 
-  const isIgnoredOverflow = (f: QaOverflowFinding): boolean => {
-    if (f.kind === "document-overflow") return false;
-    if (f.selector === "a.skip-link") return true;
-    return Boolean(options.ignoreOverflowPatterns?.some((re) => re.test(f.selector)));
-  };
+  const isIgnoredOverflow = (f: QaOverflowFinding): boolean =>
+    isIgnoredOverflowFinding(f, options.ignoreOverflowPatterns);
 
   const layoutOverflows = options.strictClippedText
     ? bundle.overflowFindings.filter((f) => !isIgnoredOverflow(f))
