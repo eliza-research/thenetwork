@@ -40,5 +40,11 @@ describe("db-migration-pg-stat-get-tuples-deleted", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_stat_get_tuples_deleted(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_deleted/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_stat_get_tuples_' || 'deleted'); END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_deleted/);
     expect(() => assertMigrationTextAllowed("insert into t values ('note: pg_stat_get_tuples_deleted()')", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(56*2) || 'g_stat_get_tuples_deleted(16384)'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_deleted/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_stat_get_tuples_deleted(16384)'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_tuples_deleted/);
+    expect(() => assertMigrationTextAllowed("create table pg_stat_get_tuples_deleted (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into pg_stat_get_tuples_deleted (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999) || 'x'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select pg_stat_get_tuples_deleted()", "0007_sample")).toThrow(/calls pg_stat_get_tuples_deleted/);
   });
 });
