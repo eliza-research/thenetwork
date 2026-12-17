@@ -117,9 +117,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want design, need lusha leads or cognism leads")).toMatchObject({ category: "writing_ops", skills: ["lusha", "cognism"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need lusha leads, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
-  expect(gig("lusha leads are required, cognism leads are not")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
-  expect(gig("lusha leads needed, cognism leads not")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
-  expect(gig("cognism leads are required, lusha leads are not")).toMatchObject({ category: "writing_ops", skills: ["cognism"] });
+  expect(gig("lusha leads are required, cognism leads are not.")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
+  expect(gig("lusha leads needed, cognism leads not.")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
+  expect(gig("cognism leads are required, lusha leads are not.")).toMatchObject({ category: "writing_ops", skills: ["cognism"] });
   expect(gig("need lusha leads but python is not required")).toMatchObject({ category: "dev_design", skills: ["lusha"] });
   expect(gig("need lusha leads and cognism leads are really needed")).toMatchObject({ category: "writing_ops", skills: ["lusha", "cognism"] });
   expect(gig("not looking for lusha").category).toBeUndefined();
@@ -245,4 +245,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want lusha leads, " + filler).skills).toBeUndefined();
   expect(gig("lusha leads are " + "really ".repeat(200) + "not needed").skills).toEqual(["lusha"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need lusha leads, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
+  expect(gig("need cognism leads, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["cognism"] });
+  expect(gig("need lusha leads, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
+  expect(gig("lusha leads, not required to be submitted").category).toBeUndefined();
+  expect(gig("lusha leads, not required to be submitted").skills).toBeUndefined();
+  expect(gig("lusha leads, not required to be approved").category).toBeUndefined();
+  expect(gig("lusha leads, not required to be approved").skills).toBeUndefined();
+  expect(gig("need lusha leads or cognism leads, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["lusha", "cognism"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need lusha leads, not in person")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
+  expect(gig("need cognism leads, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["cognism"] });
+  expect(gig("lusha leads are not in demand").category).toBeUndefined();
+  expect(gig("lusha leads are not in demand").skills).toBeUndefined();
+  expect(gig("cognism leads are not in demand").category).toBeUndefined();
+  expect(gig("cognism leads are not in demand").skills).toBeUndefined();
+  expect(gig("lusha leads are required, cognism leads are not.")).toMatchObject({ category: "writing_ops", skills: ["lusha"] });
+  expect(gig("we don’t want lusha leads").category).toBeUndefined();
+  expect(gig("we don’t want lusha leads").skills).toBeUndefined();
+  expect(gig("we don’t want cognism leads").category).toBeUndefined();
+  expect(gig("we don’t want cognism leads").skills).toBeUndefined();
+  expect(gig("don’t want react or lusha leads").category).toBe("dev_design");
+  expect(gig("don’t want react or lusha leads").skills).toBeUndefined();
+  expect(gig("lusha leads isn’t required").category).toBeUndefined();
+  expect(gig("lusha leads isn’t required").skills).toBeUndefined();
+  expect(gig("cognism leads aren’t required").category).toBeUndefined();
+  expect(gig("cognism leads aren’t required").skills).toBeUndefined();
 });
