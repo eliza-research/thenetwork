@@ -33,7 +33,14 @@ export function handleTilesRequest(
   if (req.method !== "GET" && req.method !== "HEAD") {
     return {
       service: "tiles",
-      response: new Response("Method Not Allowed", { status: 405 }),
+      response: new Response("Method Not Allowed", {
+        status: 405,
+        headers: {
+          allow: "GET, HEAD",
+          "content-type": "text/plain; charset=utf-8",
+          "access-control-allow-origin": "*",
+        },
+      }),
     };
   }
   const z = Number.parseInt(m[1]!, 10);
