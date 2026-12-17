@@ -1168,9 +1168,60 @@ export async function handleOpsRequest(
     const id = ctx.registry.nextId(ctx.state, "kling");
     const assetUrl = storeStubMediaMp4(ctx, `${id}.mp4`);
     const resp = { code: 0, message: "SUCCEED", data: { task_id: id, task_status: "submitted" } };
-    ctx.state.opsRecords.set(id, { id, provider: "kling", kind: "video", idempotencyKey, payload: { ...resp, assetUrl }, createdAtMs: nowMs });
+    const taskType = path.endsWith("/text2video") ? "text2video" : "image2video";
+    ctx.state.opsRecords.set(id, {
+      id,
+      provider: "kling",
+      kind: "video",
+      idempotencyKey,
+      payload: { ...resp, assetUrl, taskType },
+      createdAtMs: nowMs,
+    });
     saveIdem(resp);
     return { service: "kling", response: jsonResponse(resp, 200), responseSummary: { task_id: id } };
+  }
+  if (
+    (path === "/ops/kling/v1/videos/text2video" || path === "/ops/kling/v1/videos/image2video") &&
+    req.method === "GET"
+  ) {
+    const taskType = path.endsWith("/text2video") ? "text2video" : "image2video";
+    const pageNumParam = Number(url.searchParams.get("pageNum") ?? "1");
+    const pageNum = Number.isFinite(pageNumParam) && pageNumParam > 0 ? Math.floor(pageNumParam) : 1;
+    const pageSizeParam = Number(url.searchParams.get("pageSize") ?? "30");
+    const pageSize =
+      Number.isFinite(pageSizeParam) && pageSizeParam > 0 ? Math.min(500, Math.floor(pageSizeParam)) : 30;
+    const matched = [...ctx.state.opsRecords.values()]
+      .filter((rec) => rec.provider === "kling" && rec.kind === "video" && rec.payload.taskType === taskType)
+      .reverse();
+    const start = (pageNum - 1) * pageSize;
+    const page = matched.slice(start, start + pageSize);
+    return {
+      service: "kling",
+      response: jsonResponse({
+        code: 0,
+        message: "SUCCEED",
+        data: page.map((rec) => ({
+          task_id: rec.id,
+          task_status: "succeed",
+          task_status_msg: "",
+          created_at: rec.createdAtMs,
+          updated_at: rec.createdAtMs,
+          task_result: {
+            videos: [
+              {
+                id: rec.id,
+                url:
+                  typeof rec.payload.assetUrl === "string"
+                    ? rec.payload.assetUrl
+                    : `${ctx.baseUrl}/s3/sim-media/${rec.id}.mp4`,
+                duration: "5",
+              },
+            ],
+          },
+        })),
+      }),
+      responseSummary: { count: page.length },
+    };
   }
 
   const klingGetMatch = /^\/ops\/kling\/v1\/videos\/(?:text2video|image2video)\/([^/]+)$/.exec(path);
