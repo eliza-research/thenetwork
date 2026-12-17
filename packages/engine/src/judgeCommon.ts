@@ -443,7 +443,7 @@ export function boundaryRelevance(boundaries: string[], cfg: { category: string;
     const b = raw.toLowerCase();
     if (/\bgroups?\b.*\b(one[- ]on[- ]one|1:1|one[- ]to[- ]one)\b|\b(one[- ]on[- ]one|1:1|one[- ]to[- ]one)\b/.test(b) && cfg.attendingCount === 2 && !cfg.directTie) out.add("format");
     if (/network/.test(b) && (cfg.category === "professional" || cfg.category === "growth")) out.add("category");
-    if (/\b(romantic|romance|dating|set ?ups?)\b/.test(b) && cfg.category === "romance") out.add("category");
+    if (/\b(romantic|romance|dating|set ?ups?|petting)\b/.test(b) && cfg.category === "romance") out.add("category");
     if (/\b(work|career|job)\b/.test(b) && /network/.test(b) === false && (cfg.category === "professional" || cfg.category === "growth")) out.add("topic");
   }
   return [...out].sort();
