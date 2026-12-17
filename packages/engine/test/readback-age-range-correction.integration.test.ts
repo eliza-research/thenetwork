@@ -48,3 +48,24 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled bare age-range answers", () => {
+  it("reads a spelled or mixed bare pair as the range it states, like its digit twin", () => {
+    expect(extractSlopProfile([{ text: "twenty-five thirty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "twenty five thirty five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "25 thirty-five", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "twenty-five 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "thirty forty", asked: "ageRange" }]).ageRange?.value).toEqual([30, 40]);
+    expect(extractSlopProfile([{ text: "fifteen twenty", asked: "ageRange" }]).ageRange?.value).toEqual([18, 20]);
+  });
+
+  it("keeps digit pairs, reversals, units, and answers to other questions unchanged", () => {
+    expect(extractSlopProfile([{ text: "25 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([{ text: "thirty-five twenty-five", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "ten fifteen", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "twenty-five thirty-five miles", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "twenty-five", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([{ text: "twenty-five thirty-five", asked: "distance" }]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["twenty-five thirty-five"]).ageRange?.value).toBeUndefined();
+  });
+});

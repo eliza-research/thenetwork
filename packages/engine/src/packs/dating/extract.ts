@@ -574,6 +574,17 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     if (asked === "ageRange" && !range) {
       const m = /^\s*(\d{2})\s+(\d{2})\s*$/.exec(s.text);
       if (m && Number(m[2]) >= Number(m[1]) && Number(m[2]) >= 18) range = cand([Math.max(18, Number(m[1])), Number(m[2])] as [number, number], s, m, 0.9);
+      // The spelled and mixed twins of the bare pair above: a whole
+      // answer of two numbers states the same range spelled out
+      // ("twenty-five thirty-five", "25 thirty-five") as in digits, so
+      // it reads under the same guards. Pure digit pairs keep the
+      // branch above.
+      const w = new RegExp(`^\\s*(\\d{2}|${NUM_WORD_RX})\\s+(\\d{2}|${NUM_WORD_RX})\\s*$`).exec(s.text);
+      if (!range && w && (!/^\d/.test(w[1]!) || !/^\d/.test(w[2]!))) {
+        const lo = /^\d/.test(w[1]!) ? Number(w[1]) : wordNum(w[1]!);
+        const hi = /^\d/.test(w[2]!) ? Number(w[2]) : wordNum(w[2]!);
+        if (Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo && hi >= 18) range = cand([Math.max(18, lo), hi] as [number, number], s, w, 0.9);
+      }
     }
   }
   if (rel && !range && selfAge !== undefined && selfAge >= 18) range = { ...rel, value: [Math.max(18, selfAge - rel.value), selfAge + rel.value], conf: 0.8 };
