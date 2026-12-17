@@ -25,6 +25,8 @@ export type ModeIndicatorProps = Omit<ComponentProps<"div">, "children"> & {
  * Which world the console shows: a dashed ring for the simulated world, a solid square for real data.
  * @model spec/consoleNavigation.md
  */
+export function modeIndicatorLabelOf(label: string | undefined, fallback: string): string;
+export function modeIndicatorLabelOf(label: string | undefined, fallback: string | undefined): string | undefined;
 export function modeIndicatorLabelOf(label: string | undefined, fallback: string | undefined): string | undefined {
   return label?.trim() || fallback;
 }
