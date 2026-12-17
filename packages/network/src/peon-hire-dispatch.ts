@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { isBusinessDomain, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { hireEvidenceCurrent } from "../../core/src/generated/peonHireDispatch.ts";
+import { hireEvidenceCurrent } from "@thenetwork/core/rules/peonHireDispatch";
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import {
   hasBusinessTagPrefix, isBusinessGigDetails, isBusinessGigSearchDetails, isBusinessJobDetails, isBusinessSearchDetails, isBusinessTagExact, SAFETY, stripBusinessTag, T,
   type BusinessTagKey,
-} from "../../engine/src/packs/peon/schema.ts";
+} from "../../engine/src/packs/business/schema.ts";
 import { isSeatId, postingIdOf } from "./jobs.ts";
 import { gigPostingIdOf, isGigSeatId } from "../../engine/src/packs/business/seats.ts";
 

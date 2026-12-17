@@ -3,7 +3,7 @@ import { attention } from "@thenetwork/engine";
 import {
   friendPlanEarliestCommon, friendPlanHasWindow, friendPlanOfferSlotAllowed, friendPlanProbeDeliveryPrefix, friendPlanReplyChoice,
   friendPlanReviewedWindowsValid, type FriendsPlanWindow,
-} from "../../core/src/generated/friendsPlanTimeChoice.ts";
+} from "@thenetwork/core/rules/friendsPlanTimeChoice";
 import { parseProbeReply } from "./classify.ts";
 
 const KEYS = ["a", "b", "c"] as const;

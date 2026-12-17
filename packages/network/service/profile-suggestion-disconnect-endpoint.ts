@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { PROFILE_REVIEW_DISCONNECT_PATH, parseProfileReviewDisconnectRequest, parseProfileReviewDisconnectProof,
-  type ProfileReviewDisconnectRequest, type ProfileReviewDisconnectProof } from "../../core/src/svc/profile-review-disconnect.ts";
+  type ProfileReviewDisconnectRequest, type ProfileReviewDisconnectProof } from "@thenetwork/core/svc/profile-review-disconnect";
 import type { SuggestionOwner } from "./profile-suggestions.ts";
 
 export type SuggestionRevokedOwnerResolver = (request: ProfileReviewDisconnectRequest, requestSha256: string) => Promise<ProfileReviewDisconnectProof | null>;

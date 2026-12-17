@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../packages/db/test/pg.ts";
 import { createBackend, jsonLogger, loadConfig } from "../../deploy/backend/backend.ts";
 import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../deploy/backend/ops.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";

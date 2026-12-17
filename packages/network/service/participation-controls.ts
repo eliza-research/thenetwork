@@ -3,10 +3,10 @@ import {
   changeParticipationCategory, controlRomanceOptIn, pauseUntilWeekdayDaysAhead,
   participationCategoryAllowed, participationControlAllowed, participationControlState,
   quietHoursCommandComplete, quietHoursEmpty, quietHoursOffHour,
-} from "../../core/src/generated/participationControls.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { canMatchInApp } from "../../platform/src/age.ts";
+} from "@thenetwork/core/rules/participationControls";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { canMatchInApp } from "@thenetwork/platform/age";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
 type ParticipationCommand = { kind: "mode"; pause: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }

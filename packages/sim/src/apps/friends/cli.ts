@@ -2,7 +2,7 @@
 // No LLM calls.
 //   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/apps/friends/cli.ts --seeds 1-4 --n 400 --weeks 8 [--only pack,random,greedy,oracle] [--json out.json]
 import { simulationNumber, simulationSeeds } from "../../input.ts";
-import { writePath } from "../../../../core/src/runtime/files.ts";
+import { writePath } from "@thenetwork/core/runtime/files";
 import { friendsArms } from "./arms.ts";
 import { historicalGates, officialGates, printGates, trackedMetrics } from "./gates.ts";
 import { friendsMetrics, type FriendsMetrics } from "./metrics.ts";

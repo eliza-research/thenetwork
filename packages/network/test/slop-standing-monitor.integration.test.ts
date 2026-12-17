@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import { HOUR, type MemberId } from "@thenetwork/core";
 import { buildWorld, localEmbed, resolveConfig } from "@thenetwork/engine";
-import { appearanceFacet } from "@thenetwork/engine/src/packs/slop/appearance.ts";
+import { appearanceFacet } from "@thenetwork/engine/src/packs/dating/appearance.ts";
 import { biasAlerts, biasReport } from "../service/bias.ts";
 import { appWiring } from "../service/packs.ts";
 import { Mini, type Spec } from "./mini.ts";

@@ -7,11 +7,11 @@
 // --quick: seed 13, 4 weeks; only the safety gates block.
 import { canBeMatched, DAY, type Facet, type Member, type Presence } from "../../packages/core/src/index.ts";
 import { runEngine } from "../../packages/engine/src/engine.ts";
-import { JOB_INTENT, T } from "../../packages/engine/src/packs/peon/schema.ts";
-import { isSeatId, peonSeatCapacity, peonSeats, seatIdOf } from "../../packages/engine/src/packs/peon/seats.ts";
+import { JOB_INTENT, T } from "../../packages/engine/src/packs/business/schema.ts";
+import { isSeatId, peonSeatCapacity, peonSeats, seatIdOf } from "../../packages/engine/src/packs/business/seats.ts";
 import type { EngineInput, InteractionRecord } from "../../packages/engine/src/types.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../../packages/engine/src/packs/peon/index.ts";
-import { peonTestWorld } from "../../packages/engine/src/packs/peon/testkit.ts";
+import { PEON_ENGINE_CONFIG, peonPack } from "../../packages/engine/src/packs/business/index.ts";
+import { peonTestWorld } from "../../packages/engine/src/packs/business/testkit.ts";
 import { ARMS } from "../../packages/sim/src/apps/peon/arms.ts";
 import { keywordMatcher, packMatcher } from "../../packages/sim/src/apps/peon/baselines.ts";
 import { officialGates, trackedGates } from "../../packages/sim/src/apps/peon/gates.ts";

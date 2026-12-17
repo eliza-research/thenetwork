@@ -359,7 +359,7 @@ describe("production host map", () => {
 
 test("the join flow sends no code and opens no cloud sign-in during mode discovery, then uses text codes on otp or a 404, and the cloud sign-in on cloud", async () => {
   const machine = await import("../../core/src/generated/browserJoin.ts");
-  const { readAuthLookup, startCloud, startCode } = await import("../../ui/src/api/join.ts");
+  const { readAuthLookup, startCloud, startCode } = await import("@thenetwork/ui/site/join");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
   const realFetch = globalThis.fetch;
   const send = (page: import("../../core/src/generated/browserJoin.ts").JoinPage, event: import("../../core/src/generated/browserJoin.ts").Event) => {

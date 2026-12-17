@@ -13,7 +13,7 @@ import { devLoopbackUrl, resolveDevLoopbackUrl } from "../../core/src/dev-loopba
 import {
   initial, otpBucketAllows, otpChallengeMaxAttempts, otpChecksPerIpHour, otpChecksPerPhoneHour, otpGapLeft, otpLifetimeMs, otpPhoneHourAllows, otpSendDecision, otpSendGapMs, otpStartCounts,
   otpSendsGlobalHour, otpSendsPerIpHour, otpSendsPerPhoneDay, otpSendsPerPhoneHour, step,
-} from "../../core/src/generated/otpLimits.ts";
+} from "@thenetwork/core/rules/otpLimits";
 import type { AppId, AppInfo } from "./apps.ts";
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { otpConfigProblems, otpCredential } from "./otp-config.ts";

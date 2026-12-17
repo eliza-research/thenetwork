@@ -1,11 +1,11 @@
 import type { MemberId } from "@thenetwork/core";
-import { laneLimits } from "../../../../core/src/generated/matchLane.ts";
+import { laneLimits } from "@thenetwork/core/rules/matchLane";
 import { resolveConfig, type EngineConfigInput } from "@thenetwork/engine/src/config.ts";
 import { canonicalInput, type EngineResult } from "@thenetwork/engine/src/engine.ts";
 import { localEmbed } from "@thenetwork/engine/src/embed.ts";
 import type { AppPack } from "@thenetwork/engine/src/pack.ts";
-import { jobOf, sides } from "@thenetwork/engine/src/packs/peon/profile.ts";
-import { slateCap } from "@thenetwork/engine/src/packs/peon/selection.ts";
+import { jobOf, sides } from "@thenetwork/engine/src/packs/business/profile.ts";
+import { slateCap } from "@thenetwork/engine/src/packs/business/selection.ts";
 import type { EngineInput } from "@thenetwork/engine/src/types.ts";
 import { World } from "@thenetwork/engine/src/world.ts";
 

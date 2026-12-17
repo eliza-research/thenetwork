@@ -1,4 +1,4 @@
-import { ntwrkBrand, peonBrand, slopBrand, friendsBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { ntwrkBrand, peonBrand, slopBrand, friendsBrand } from "@thenetwork/core/rules/brandIdentity";
 import { privacyFor } from "../content/legal/index.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import { LegalDocument } from "./LegalDocument.tsx";

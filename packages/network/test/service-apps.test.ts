@@ -18,7 +18,7 @@ import { CloudChannelAdapter } from "../service/cloud-channel.ts";
 import { NetworkService, WEBHOOK_PATH, type NetworkRuntime, type ServiceOptions } from "../service/service.ts";
 import { brandOf, copyFor, styleViolations } from "../src/copy.ts";
 import type { NetworkState } from "../src/network.ts";
-import { SLOP_ONBOARD_QUESTIONS } from "../../engine/src/packs/slop/index.ts";
+import { SLOP_ONBOARD_QUESTIONS } from "../../engine/src/packs/dating/index.ts";
 import { START } from "./mini.ts";
 
 const T = 300_000;

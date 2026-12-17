@@ -4,8 +4,8 @@
 import { expect, test } from "vitest";
 import { DAY, type Facet } from "@thenetwork/core";
 import { runEngine } from "../src/engine.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/peon/index.ts";
-import { JOB_INTENT, T } from "../src/packs/peon/schema.ts";
+import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
+import { JOB_INTENT, T } from "../src/packs/business/schema.ts";
 import { randomWorld } from "../src/testkit.ts";
 import type { EngineInput } from "../src/types.ts";
 

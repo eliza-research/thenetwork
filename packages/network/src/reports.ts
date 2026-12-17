@@ -4,7 +4,7 @@
 // others 24 hours.
 import { classifyYesNo, type MemberId } from "@thenetwork/core";
 import { ADULT_AGE, isMinor, quoteStillOpen, validAge } from "@thenetwork/core";
-import { acceptsMinorReportEvidence, acceptsReportEvidence } from "../../core/src/generated/safetyCase.ts";
+import { acceptsMinorReportEvidence, acceptsReportEvidence } from "@thenetwork/core/rules/safetyCase";
 
 export type ReportKind = "harassment" | "lying" | "no_show" | "unsafe" | "scam" | "minor" | "older_than_stated" | "self_promotion" | "other";
 export type ReportStatus = "open" | "held" | "banned" | "dismissed";

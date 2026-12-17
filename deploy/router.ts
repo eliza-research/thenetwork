@@ -22,7 +22,7 @@
 // but the signature. Without PLATFORM_PROXY_SECRET the Worker forwards nothing (503).
 
 import { isProxyHeader, signProxyHeaders, signedPath } from "../packages/platform/src/proxy.ts";
-import { readCapped } from "../packages/platform/src/body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import { updateHandoffPrefix } from "../packages/core/src/generated/agentEntry.ts";
 import type { AppKey } from "../packages/core/src/generated/brandIdentity.ts";
 import { answerFor, isRetiredRoute, type PathKind, type RequestMethod, retiredJoinPaths, retiredSettingsPaths, routeFor, type SiteRoute, updateHandoffAssetPath } from "../packages/core/src/generated/sitePages.ts";

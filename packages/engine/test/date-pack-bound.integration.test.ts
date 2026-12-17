@@ -8,12 +8,12 @@ import { localEmbed } from "../src/embed.ts";
 import { bruteForceCandidates } from "../src/match/mod.ts";
 import { sharesTag } from "../src/match/pair.ts";
 import type { AppPack } from "../src/pack.ts";
-import { BODY_TYPES as BODY } from "../src/packs/slop/appearance.ts";
-import { slopPack, SLOP_ENGINE_DEFAULTS } from "../src/packs/slop/index.ts";
-import { SLOP_DEFAULT_OPTIONS } from "../src/packs/slop/options.ts";
-import { datePackBound, datePackClassCap, datePackClassKey } from "../src/packs/slop/packBound.ts";
-import { SLOTS, slopProfiles, type SlopProfile } from "../src/packs/slop/profile.ts";
-import { DATE_TYPE_WEIGHT, datePackCheapOf, datePackValue } from "../src/packs/slop/score.ts";
+import { BODY_TYPES as BODY } from "../src/packs/dating/appearance.ts";
+import { slopPack, SLOP_ENGINE_DEFAULTS } from "../src/packs/dating/index.ts";
+import { SLOP_DEFAULT_OPTIONS } from "../src/packs/dating/options.ts";
+import { datePackBound, datePackClassCap, datePackClassKey } from "../src/packs/dating/packBound.ts";
+import { SLOTS, slopProfiles, type SlopProfile } from "../src/packs/dating/profile.ts";
+import { DATE_TYPE_WEIGHT, datePackCheapOf, datePackValue } from "../src/packs/dating/score.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import { World } from "../src/world.ts";
 

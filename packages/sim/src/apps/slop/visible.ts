@@ -4,8 +4,8 @@ import { canBeMatched, type Facet, type MemberId } from "@thenetwork/core";
 import { distanceBucket, zipInfo, zipMiles, CITY_ANCHOR_ZIP, type DistanceBucket, type SlopCity } from "./geo.ts";
 import { SLOTS, TASTE_DIMS, type DateActivity, type Dealbreaker, type Goal, type LocationScope, type MatchGender, type Slot } from "./persona.ts";
 import type { SlopSnapshot } from "./snapshot.ts";
-import { mutuallyOpen, type DatingStatement } from "../../../../core/src/generated/mutualOpenness.ts";
-import { datingFactsOf, datingStatementOf } from "@thenetwork/engine/src/packs/slop/profile.ts";
+import { mutuallyOpen, type DatingStatement } from "@thenetwork/core/rules/mutualOpenness";
+import { datingFactsOf, datingStatementOf } from "@thenetwork/engine/src/packs/dating/profile.ts";
 
 export interface VisibleProfile {
   id: MemberId; name: string; age: number; matchable: boolean; paused: boolean;

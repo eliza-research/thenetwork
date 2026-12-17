@@ -7,7 +7,7 @@
 //    update reads "The Network"), never a login code.
 //  - Our own domain only; public shorteners are filtered by carriers.
 
-import { linkedAssistants, type LinkedAssistant, updateHandoffPrefix, updateLinkTemplate, updatePromptLead } from "../../core/src/generated/agentEntry.ts";
+import { linkedAssistants, type LinkedAssistant, updateHandoffPrefix, updateLinkTemplate, updatePromptLead } from "@thenetwork/core/rules/agentEntry";
 import { TOKEN_PATTERN } from "./reference.ts";
 import type { Assistant } from "./types.ts";
 

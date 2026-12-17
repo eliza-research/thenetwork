@@ -20,11 +20,11 @@ import { memberQualityBandOf, memberReason, memberVampireTierOf, pairLeagueAndVa
 import { exposureFloor } from "../../packages/engine/src/policy.ts";
 import { computeComponents } from "../../packages/engine/src/scoring.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
-import { makeSlopPack, SLOP_ENGINE_CONFIG } from "../../packages/engine/src/packs/slop/index.ts";
-import { UNRATED_PREDICTIVE_DATE_STANDING } from "../../packages/engine/src/packs/slop/standing.ts";
-import { friendsPack } from "../../packages/engine/src/packs/friends/index.ts";
-import { peonPack, PEON_ENGINE_CONFIG } from "../../packages/engine/src/packs/peon/index.ts";
-import { peonVectors } from "../../packages/engine/src/packs/peon/match.ts";
+import { makeSlopPack, SLOP_ENGINE_CONFIG } from "../../packages/engine/src/packs/dating/index.ts";
+import { UNRATED_PREDICTIVE_DATE_STANDING } from "../../packages/engine/src/packs/dating/standing.ts";
+import { friendsPack } from "../../packages/engine/src/packs/friendship/index.ts";
+import { peonPack, PEON_ENGINE_CONFIG } from "../../packages/engine/src/packs/business/index.ts";
+import { peonVectors } from "../../packages/engine/src/packs/business/match.ts";
 import {
   bilateralValueCompensates, lawAestheticWalledToDateOnly, lawMinorsNeverLeagueGated,
   lawPeonFirewallZeroesProtectedAxes, lawQuietHighStatusNotPenalized, leaguePairAllowed,
@@ -36,7 +36,7 @@ import type { RunRecord } from "../../packages/core/src/index.ts";
 import { computeMetrics } from "../../packages/sim/src/judge/metrics.ts";
 import type { PersonaAgent } from "../../packages/sim/src/agent/types.ts";
 import { INTERESTS, PolicyPersonaAgent, StubNetwork, World, evaluateExpectations, loadScenario, runScenario as runSimScenario, runScenarioPassK, runWorld, scenarioWorldOptions, type Scenario } from "../../packages/sim/src/index.ts";
-import { friendFactory, nycPersonas, runArm, runScenario, SCENARIOS, type ArmResult } from "../../packages/network/harness/index.ts";
+import { friendFactory, nycPersonas, runArm, runScenario, SCENARIOS, type ArmResult } from "../../packages/sim/harness/index.ts";
 import { allowedAt, ConsentNetwork, holdEveryItem, NY, OUTREACH, reviewTicket, SIM_REVIEW_JUDGE, simulatedReviewJudge, VENUES, type NetworkOptions } from "../../packages/network/src/index.ts";
 import { simulatedStaffAction } from "../../packages/core/src/generated/automatedReview.ts";
 import { Projector } from "../../apps/observatory/src/projector.ts";

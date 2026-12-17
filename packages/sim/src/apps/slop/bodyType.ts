@@ -7,7 +7,7 @@
 // desirability and of every other trait, so it encodes no body-size hierarchy; that is a modelling
 // choice, not a claim about real people (docs, iteration 4). Deterministic per persona id.
 import type { MemberId } from "@thenetwork/core";
-import { BODY_TYPES, type BodyType } from "@thenetwork/engine/src/packs/slop/appearance.ts";
+import { BODY_TYPES, type BodyType } from "@thenetwork/engine/src/packs/dating/appearance.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 
 export interface BodyTypeModel { prefShare: number; weight: number; statedShare: number; raterAccuracy: number }

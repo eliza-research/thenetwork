@@ -15,8 +15,8 @@ import { resolveConfig, type EngineConfigInput } from "@thenetwork/engine/src/co
 import { localEmbed } from "@thenetwork/engine/src/embed.ts";
 import { runEngine } from "@thenetwork/engine/src/engine.ts";
 import type { AppPack } from "@thenetwork/engine/src/pack.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "@thenetwork/engine/src/packs/peon/index.ts";
-import { candidates, jobs, type CandidateProfile, type JobProfile } from "@thenetwork/engine/src/packs/peon/profile.ts";
+import { PEON_ENGINE_CONFIG, peonPack } from "@thenetwork/engine/src/packs/business/index.ts";
+import { candidates, jobs, type CandidateProfile, type JobProfile } from "@thenetwork/engine/src/packs/business/profile.ts";
 import { pairKey, World } from "@thenetwork/engine/src/world.ts";
 import { hash32 } from "@thenetwork/core";
 import { u01 } from "./oracle.ts";

@@ -8,15 +8,15 @@
 // The rules were rebuilt against hand-written corpora (test/fixtures), not the simulator's own
 // sentences (audit 2026-10-08, network-consent-1, -2, -8, -9, -10, matching-e2e-1, -M1).
 import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITIES, CITY_IDS, NOT_DISTANT_BIRTHDAY, SHARED_DOUBLE_NEGATIVE_RE, SHARED_NO_WAY_MISS_RE, SPANISH_MONTHS, ageBeforeConjunction, agePartEvidenceOf, extractTagsDeterministic, findNeighborhood, getCity, localParts, normalizeReplyText, opposesRepeat, quoteOpenByLength, quoteStillOpen, canJoin, directAgreementIdiom, isMinor, birthKeyOfParts, normalizeAgeInitialism, ownYouthCue, parseReply, readParticipationWithdrawal, relayMinorAge, seedVenuesForCity, unquotedOwnAgeEvidence, validAge, type Category, type City, type CityId, type StructuredTagRecord, type TagLaneContext } from "@thenetwork/core";
-import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "../../core/src/generated/memberAge.ts";
+import { ageOnDay, birthKeyUsable, precedingBirthdayAge } from "@thenetwork/core/rules/memberAge";
 import { absenceAboutDifferentPerson, attendanceAbsences, otherAgeStated } from "./reports.ts";
 import { hasOrElseThreat } from "../../core/src/abuse.ts";
 import type { TimeOption } from "@thenetwork/core";
-import { clarifiedBroadTimeChoiceAllowed, historicalProbeTimeClause, mayRetryCounter, neitherQualifierRefusal, pickedTimes, probeExclusionAlternative, probeGroupIncludes, probeOrdinalIndex, unboundProbeTimeNeedsClarification, untimedProbeTimeRejectionNeedsClarification, yesBooksRefusedRemainder } from "../../core/src/generated/probeReply.ts";
-import { safetyRequestMayResolveTarget } from "../../core/src/generated/safetyCase.ts";
-import { profileSkillMayLearn } from "../../core/src/generated/profileSkillLearning.ts";
-import { numericDateAmbiguous } from "../../core/src/generated/textEnrollment.ts";
-import { contactExtractionRisk } from "../../core/src/generated/trustLevel.ts";
+import { clarifiedBroadTimeChoiceAllowed, historicalProbeTimeClause, mayRetryCounter, neitherQualifierRefusal, pickedTimes, probeExclusionAlternative, probeGroupIncludes, probeOrdinalIndex, unboundProbeTimeNeedsClarification, untimedProbeTimeRejectionNeedsClarification, yesBooksRefusedRemainder } from "@thenetwork/core/rules/probeReply";
+import { safetyRequestMayResolveTarget } from "@thenetwork/core/rules/safetyCase";
+import { profileSkillMayLearn } from "@thenetwork/core/rules/profileSkillLearning";
+import { numericDateAmbiguous } from "@thenetwork/core/rules/textEnrollment";
+import { contactExtractionRisk } from "@thenetwork/core/rules/trustLevel";
 import { ALL_DESIRES, allDesireById, DESIRES, INTERESTS, SKILLS } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { allNeighborhoods, NEIGHBORHOODS, SF_NEIGHBORHOODS, VENUES } from "./geo.ts";
 

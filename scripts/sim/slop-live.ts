@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { DAY, HOUR, localParts, type MemberId, type RunRecord } from "../../packages/core/src/index.ts";
 import { Mini } from "../../packages/network/test/mini.ts";
-import { planFromInput, slopProfiles, SLOP_ASK_QUESTIONS, SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/slop/index.ts";
+import { planFromInput, slopProfiles, SLOP_ASK_QUESTIONS, SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/dating/index.ts";
 import { findLeaks } from "../../packages/core/src/guard.ts";
 import { computeMetrics } from "../../packages/sim/src/judge/metrics.ts";
 import { PolicyPersonaAgent, World, generatePersonas, type Persona } from "../../packages/sim/src/index.ts";

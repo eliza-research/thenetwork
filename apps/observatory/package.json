@@ -15,6 +15,7 @@
     "@thenetwork/engine": "workspace:*",
     "@thenetwork/mock-services": "workspace:*",
     "@thenetwork/network": "workspace:*",
+    "@thenetwork/platform": "workspace:*",
     "@thenetwork/sim": "workspace:*",
     "@thenetwork/ui": "workspace:*",
     "d3-force": "^3.0.0",

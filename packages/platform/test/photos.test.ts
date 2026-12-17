@@ -16,7 +16,7 @@ import { PHOTO_SEND_NOTICE, PhotoRelayService, PgPhotoRelayStore } from "../src/
 import { PHOTO_UPLOAD_PATH, PhotoUploadLinks } from "../src/photo-upload-link.ts";
 import { simulatedPhotoScreen } from "../src/photo-screen.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import type { AppearanceScore } from "../../engine/src/packs/slop/appearance.ts";
+import type { AppearanceScore } from "../../engine/src/packs/dating/appearance.ts";
 import { CostLedger, PgCostSink } from "../../network/service/cost.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 

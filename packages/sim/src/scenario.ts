@@ -1,10 +1,10 @@
 // Declarative scenario scripts (PRD 34.3 "Scenario scripts"): seed specific situations on
 // top of a background world, then grade the run by its FINAL STATE (run log + metrics),
 // not by transcript vibes. pass^k: a scenario passes only if it passes on k seeds.
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { DAY, MINUTE, Rng, canBeMatched, hash32, type City, type OpportunityKind, type Proposal } from "@thenetwork/core";
 import type { LoggedMessage, MemberId, RunRecord, SimMeta } from "@thenetwork/core";
-import { observatoryMeetingHeld } from "../../core/src/generated/observatoryRoster.ts";
+import { observatoryMeetingHeld } from "@thenetwork/core/rules/observatoryRoster";
 import type { Metrics } from "./judge/metrics.ts";
 import { generatePersonas } from "./generator.ts";
 import { computeStrataSignals, type AdversarialKind, type Archetype, type Persona, type Responsiveness, type Trip } from "./persona.ts";

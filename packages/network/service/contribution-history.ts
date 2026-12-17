@@ -2,10 +2,10 @@ import { CITY_TZ } from "@thenetwork/core";
 import { CapitalLedger, type CapitalEvent, type EarnCategory } from "../../capital/src/index.ts";
 import {
   contributionHistoryAllowed, contributionHistoryEntryVisible, contributionHistoryPageSize,
-} from "../../core/src/generated/contributionHistory.ts";
+} from "@thenetwork/core/rules/contributionHistory";
 import { sortCapitalEventsForReplay } from "../src/capital.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
 const descriptions: Record<EarnCategory, string> = {

@@ -24,7 +24,7 @@ import { defaultLLM, endpointsFor, HOUR, LLMBudget, Rng } from "../../packages/c
 import {
   applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
   type OnboardField, type SlopOnboarding, type SlopReader,
-} from "../../packages/engine/src/packs/slop/index.ts";
+} from "../../packages/engine/src/packs/dating/index.ts";
 import { nextOnboardingPrompt, SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/dating/onboard.ts";
 import { SLOP_READBACK, slopOnboarding } from "../../packages/network/service/packs.ts";
 import { agesStated } from "../../packages/network/src/classify.ts";

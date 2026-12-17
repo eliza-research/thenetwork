@@ -15,21 +15,21 @@
 //    to someone is refused, the consent history and the age floor move with the person, and the old
 //    number's sessions end. The phone_changes row (keyed hashes only) is the audit record.
 import { randomUUID } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { resolveCity } from "../../core/src/cities.ts";
 import { isCity, LAUNCH_CITIES, type City, type MemberWorkModes } from "../../core/src/types.ts";
 import { DAY } from "../../core/src/clock.ts";
 import {
   hasScopedMembership, initial as accountPrivacyInitial, step as stepPrivacy, verifiedPrivacyOwnerMatches,
-} from "../../core/src/generated/accountPrivacy.ts";
+} from "@thenetwork/core/rules/accountPrivacy";
 import {
   initial as phoneChangeInitial, phoneChangesPerDay, phoneChangeLifetimeMs, phoneChangeWindowMs, step as stepPhoneChange, type PhoneChangeFailure,
-} from "../../core/src/generated/phoneChange.ts";
-import { declineEndsUnboundAccess, joinAgeFieldsValid, joinConsentEvidenceAllowed, joinFailureForgetsMembership, profileJoinAge, signupAccountViewMatches, step as stepEnrollment, typedJoinEntry, type Enrollment } from "../../core/src/generated/siteEnrollment.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { sessionRowLive } from "../../core/src/generated/webSession.ts";
-import { adultAge, verifiedBrowserBirthMayBeKept } from "../../core/src/generated/memberAge.ts";
-import { canEnableDomain } from "../../core/src/generated/memberDomains.ts";
+} from "@thenetwork/core/rules/phoneChange";
+import { declineEndsUnboundAccess, joinAgeFieldsValid, joinConsentEvidenceAllowed, joinFailureForgetsMembership, profileJoinAge, signupAccountViewMatches, step as stepEnrollment, typedJoinEntry, type Enrollment } from "@thenetwork/core/rules/siteEnrollment";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { sessionRowLive } from "@thenetwork/core/rules/webSession";
+import { adultAge, verifiedBrowserBirthMayBeKept } from "@thenetwork/core/rules/memberAge";
+import { canEnableDomain } from "@thenetwork/core/rules/memberDomains";
 import { canJoin, MIN_MEMBER_AGE, validAge } from "../../core/src/policy.ts";
 import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC } from "../../core/src/tags/ontology.ts";
 import { type AgeReading, type AgeRecord, ageRecordOf, canJoinApp, effectiveAgeAt, joinAgeCheck, joinBirthDateUsable, lowestAge, readingAge, signupEligibilityAt, type TeenBarReason } from "./age.ts";

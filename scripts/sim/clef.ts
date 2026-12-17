@@ -23,13 +23,12 @@ import { spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../packages/engine/src/packs/slop/clef.ts";
-import { DEFAULT_CLEF_WEIGHTS, loadClefWeights } from "../../packages/engine/src/packs/slop/clefWeights.ts";
-import { auditRatings, type AuditMember } from "../../packages/engine/src/packs/slop/clef-fit/audit.ts";
-import { planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../../packages/engine/src/packs/slop/clef-fit/features.ts";
-import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel } from "../../packages/engine/src/packs/slop/clef-fit/fit.ts";
+import { applyHead, CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../packages/engine/src/packs/dating/clef.ts";
+import { DEFAULT_CLEF_WEIGHTS, loadClefWeights } from "../../packages/engine/src/packs/dating/clefWeights.ts";
+import { auditRatings, type AuditMember } from "../../packages/engine/src/packs/dating/clef-fit/audit.ts";
+import { planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../../packages/engine/src/packs/dating/clef-fit/features.ts";
+import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel } from "../../packages/engine/src/packs/dating/clef-fit/fit.ts";
 import { labelCurve, synthAnswers, synthFit, synthLabels, synthPhotos } from "../../packages/sim/src/apps/slop/clefSynth.ts";
-import { applyHead } from "../../packages/engine/src/packs/slop/clef.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export const CLEF_PINNED = { seed: 1, perCity: 250, labels: 2000 };

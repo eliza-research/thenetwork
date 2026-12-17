@@ -55,7 +55,7 @@ Key operational guarantees:
 | Engine | `packages/engine` | engine-v1, called by the Network once a day |
 | Judge | `packages/sim/src/judge` | Counts invariant violations, canary leaks, minor contacts and other metrics from run records |
 
-The Network never reads hidden truth. Only `packages/sim`, the oracle, the judge and `packages/network/harness` read it.
+The Network receives a public snapshot. The simulator keeps hidden preferences for its oracle, judges and experiments.
 
 No step in this runbook calls an LLM unless it says so. The persona agents use the deterministic policy, and the Network calls the engine without an LLM, so the engine judges do not run.
 
@@ -137,7 +137,7 @@ Space plays or pauses. `n` steps one hour, `d` one day. `/` searches, `?` shows 
 ### 3.1 Compare the three Networks
 
 ```bash
-node --import tsx --env-file-if-exists=.env packages/network/harness/experiment.ts --days 21 --seed 1
+node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --days 21 --seed 1
 ```
 
 It runs three arms on the 250 NYC members and prints one JSON object on stdout:
@@ -175,7 +175,7 @@ The metrics are defined in the results doc, section 2. Every arm also reports `j
 
 ### 3.2 The simulation lab (background runs)
 
-The Lab tab in the Observatory runs the same three arms in the background: one child process of `packages/network/harness/experiment.ts` per seed, so the numbers are the ones section 3.1 gives, with the judge counts (invariant violations, canary leaks, minor contacts). It needs the analyst or admin role, and it is off on a real-only server.
+The Lab tab in the Observatory runs the same three arms in the background: one child process of `packages/sim/harness/experiment.ts` per seed, so the numbers are the ones section 3.1 gives, with the judge counts (invariant violations, canary leaks, minor contacts). It needs the analyst or admin role, and it is off on a real-only server.
 
 1. Open the Lab tab in the app you want (the run records its app).
 2. Pick the arms, 1-5 seeds and 1-60 days.
@@ -189,7 +189,7 @@ To start a Slop run, send `POST /api/lab/run?app=slop` with `{"arms":["consent"]
 One seed without the UI is the same command the lab runs:
 
 ```bash
-node --import tsx packages/network/harness/experiment.ts --app slop --only consent --days 1 --seed 1
+node --import tsx packages/sim/harness/experiment.ts --app slop --only consent --days 1 --seed 1
 ```
 
 It prints the experiment JSON (indented) with a `judge` object per arm. On 2026-10-07 the 1-day consent run gave `{"invariants":0,"byRule":{},"canaryLeaks":0,"minorContacts":0}` in about 1 second.
@@ -214,16 +214,16 @@ The CLI runs only the `StubNetwork`. Use the harness (3.1, section 4) or the lab
 
 ### 3.5 Per-app runs in code
 
-`harness/experiment.ts` has no `--app` flag. Pass the app as a Network option instead (`NetworkOptions.app`, [network.md](network.md) 1.3). Write a script outside the repository (for example in your scratch folder):
+The experiment CLI takes `--app`. When you call `runArm` directly, set `network.app` to select the same pack.
 
 ```ts
-import { runArm } from "/path/to/repo/packages/network/harness/experiment.ts";
+import { runArm } from "/path/to/repo/packages/sim/harness/experiment.ts";
 const r = await runArm("consent", { days: 2, seed: 1, network: { app: "friends" } });
 console.log(JSON.stringify({ arm: r.arm, judge: r.judge }));
 process.exit(0);
 ```
 
-Checked on 2026-10-08 (2 days, seed 1): `{"arm":"consent","judge":{"invariants":0,"byRule":{},"canaryLeaks":0,"minorContacts":0}}`. The app changes the copy and the join age only. It runs the NYC world and The Network's engine.
+Checked on 2026-10-08 (2 days, seed 1): `{"arm":"consent","judge":{"invariants":0,"byRule":{},"canaryLeaks":0,"minorContacts":0}}`. The current harness runs the selected app’s pack on the shared NYC population.
 
 Per-app simulated worlds now live in `packages/sim/src/apps` and run directly through `pnpm run sim --only slop`, `peon`, `friends`, `peon-seats`, `exchange`, `fallback`, `pipeline-slop`, `five-city`, `journeys`, and `full-app`. Cross-app leak checks run in `pnpm run sim --only audit` and `packages/network/test/crossapp.test.ts`.
 
@@ -240,8 +240,8 @@ the scenario also schedules an explicit message at the same time. The
 time-aware stub cancels a proposal when it has no usable start in its window.
 
 ```bash
-node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts                 # all scenarios
-node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts under_13_join   # one scenario
+node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts                 # all scenarios
+node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts under_13_join   # one scenario
 ```
 
 Output: `PASS <id>` or `FAIL <id>`, then each check.
@@ -273,12 +273,12 @@ Every scenario uses seed 7 and the simulated review judge (`simulatedReviewJudge
 
 ### 4.1 Add a scenario
 
-1. Open `packages/network/harness/scenarios.ts`.
+1. Open `packages/sim/harness/scenarios.ts`.
 2. Add an object to `SCENARIOS` with `id`, `title`, `description` and `days`.
 3. Write `setup(personas, start)`. Pick the cast with the helpers (`adults()`, `nth()`). Return the member ids and the scripted actions (`say(id, text)` at `at(start, day, hourNy)`).
 4. To script a member's first message, return `joinText`. To make invitees bad actors, return `badInvitees: true`.
 5. Write `check(ctx)`. Return one check for each thing that must be true. Use the run records (`ctx.records`), the Network (`ctx.net`) and the cast (`ctx.ids`).
-6. Run it alone: `node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts <id>`.
+6. Run it alone: `node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts <id>`.
 7. Run the network tests (section 8). The new scenario runs there and shows as a level in the Observatory with no other change.
 
 A bug fix needs one scenario or test that fails before the fix and passes after it (CONTRIBUTING.md 3.4). One is enough.
@@ -409,7 +409,7 @@ Do this when the Network, the engine, the oracle, the personas or the dataset ch
 1. Run the three arms for seeds 1-3, then the consent arm with the time-aware simulator. Use new file names; do not overwrite the files an earlier results doc cites.
 
    ```bash
-   E=packages/network/harness/experiment.ts
+   E=packages/sim/harness/experiment.ts
    for s in 1 2 3; do node --import tsx --env-file-if-exists=.env $E --days 21 --seed $s > docs/results/network/arms-21d-<topic>-seed$s.json; done
    for s in 1 2 3; do node --import tsx --env-file-if-exists=.env $E --days 21 --seed $s --only consent --time-aware > docs/results/network/consent-time-aware-21d-<topic>-seed$s.json; done
    ```
@@ -417,7 +417,7 @@ Do this when the Network, the engine, the oracle, the personas or the dataset ch
 2. Run the sensitivity runs and the long run (seed 1):
 
    ```bash
-   E=packages/network/harness/experiment.ts
+   E=packages/sim/harness/experiment.ts
    node --import tsx --env-file-if-exists=.env $E --days 21 --seed 1 --only consent --primed-identity 0.90 > docs/results/network/sensitivity-identity-0.90.json
    node --import tsx --env-file-if-exists=.env $E --days 21 --seed 1 --only consent --primed-identity 0.98 > docs/results/network/sensitivity-identity-0.98.json
    node --import tsx --env-file-if-exists=.env $E --days 21 --seed 1 --only consent --primed-met 0.9 --primed-partial 0.75 > docs/results/network/sensitivity-ask-lower.json

@@ -13,7 +13,7 @@ import { relayKindAllowed, teenFriendMaxAge } from "../../core/src/generated/fri
 import { ageOnDay } from "../../core/src/generated/memberAge.ts";
 import { pendingSwapWithdrawn, privateRelayRequestAllowed, relayBlockNotice, relayClassifierReading, relayClassifierReads, relayConsentStale, relayVerdict, type RelayBlockNotice } from "../../core/src/generated/relayDecision.ts";
 import { relayEnvelopeTextAllowed, relayIsIndirectQuestion } from "../../core/src/generated/relayRequestAddress.ts";
-import { AGE_BIRTHDAY_AFTER_AGE, AGE_DISTANT_BIRTHDAY_AFTER_AGE, canBeMatched, hasOrElseThreat, labelHash, latestDayKeyOf, LeakGuard, normalizeAgeInitialism, OR_ELSE_THREAT, relayMinorAge, relayMinorEstimate, textVariants, type MemberId, type Owned } from "@thenetwork/core";
+import { AGE_BIRTHDAY_AFTER_AGE, AGE_DISTANT_BIRTHDAY_AFTER_AGE, canBeMatched, hasOrElseThreat, labelHash, latestDayKeyOf, LeakGuard, OR_ELSE_THREAT, relayAgeVariants, relayMinorAge, relayMinorEstimate, textVariants, type MemberId, type Owned } from "@thenetwork/core";
 
 const RELAY_POLICY_VERSION = "relay-1.0.0";
 
@@ -232,12 +232,6 @@ export function spelledPhone(text: string): boolean {
 
 const OTHER_PERSON_AGE = /\b(?:my|our|his|her|their)\s+\d{1,2}\s*-?\s*(?:yo|y\/o|years?[- ]old)(?=\s+(?:son|sons|daughter|daughters|kid|kids|child|children|baby|twins|boy|girl|brother|brothers|sister|sisters|bro|sis|niece|nieces|nephew|nephews|cousin|cousins|friend|friends|stepson|stepdaughter|grandson|granddaughter|student|students)\b|\s+(?:will|is|was|has|had|can|could|would|wants|needs|says|said|might|gets|got|goes|went|comes|came|loves|likes|thinks|does|did|isnt|isn't|wasnt|wasn't|doesnt|doesn't|wont|won't|cant|can't)\b|\s*[.,!?;:]|\s*$)/gi;
 
-function relayAgeVariants(normalized: string, vs: string[]): string[] {
-  const lower = normalized.toLowerCase();
-  const ageText = normalizeAgeInitialism(lower);
-  return ageText === lower ? vs : textVariants(ageText);
-}
-
 function relayMinorSigns(text: string, variants: string[]): boolean {
   return relayMinorAge(text, true) !== undefined || relayMinorEstimate(text) || variants.some(v => MINOR_SIGNAL.test(v));
 }
@@ -253,7 +247,7 @@ export function classifyRelayText(text: string): { codes: string[]; minorSignal:
 
 export function relaySenderMinorSign(text: string): boolean {
   const normalized = text.replace(/[’‘`´]/g, "'");
-  return relayMinorSigns(text, relayAgeVariants(normalized, textVariants(normalized)).map(v => v.replace(OTHER_PERSON_AGE, " ")));
+  return relayMinorSigns(text, relayAgeVariants(normalized).map(v => v.replace(OTHER_PERSON_AGE, " ")));
 }
 
 export function isOpaquePhotoId(id: unknown): id is string {

@@ -10,10 +10,10 @@ import { ADULT_AGE, DAY, type MemberId } from "@thenetwork/core";
 import {
   biasDateHeld, biasEveryMs, biasMemberEligible, biasOpportunityInWindow, biasOpportunityReached,
   biasPairMetAgain, biasProductionGroupMinimum, biasSinglePair, biasWindowMs,
-} from "../../core/src/generated/weeklyBias.ts";
-import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/slop/biasMonitor.ts";
-import { parseAppearance } from "../../engine/src/packs/slop/appearance.ts";
-import type { DateStandingValidity } from "../../engine/src/packs/slop/standing.ts";
+} from "@thenetwork/core/rules/weeklyBias";
+import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/dating/biasMonitor.ts";
+import { parseAppearance } from "../../engine/src/packs/dating/appearance.ts";
+import type { DateStandingValidity } from "../../engine/src/packs/dating/standing.ts";
 
 export const BIAS_WINDOW_MS = biasWindowMs;
 export const BIAS_EVERY_MS = biasEveryMs;

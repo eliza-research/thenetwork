@@ -25,7 +25,7 @@ import { parseJoinText } from "../../packages/network/service/service.ts";
 import { phoneChangeLinkRequest } from "../../packages/network/service/phone-change-link.ts";
 import { travelPresenceCommand } from "../../packages/network/service/travel-presence.ts";
 import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
-import { outputLeaks } from "../../packages/mcp/src/leaks.ts";
+import { outputLeaks } from "@thenetwork/core/model-output";
 import { packetSuspect, parseReviewJudgeReply, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
 import { resolveConfig } from "../../packages/engine/src/config.ts";
 import { riskTerms } from "../../packages/engine/src/filters.ts";

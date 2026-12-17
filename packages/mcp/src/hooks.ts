@@ -2,10 +2,10 @@ import type { Accounts, AppInfo, BlockedDomain, DomainId, JoinError, JoinInput, 
 import { canJoinApp, effectiveAgeAt, normalizePhone, resolveConsent, signupAccountView } from "@thenetwork/platform";
 import type { PhotoAccessState } from "@thenetwork/platform/src/photo-relay.ts";
 import type { McpAppId } from "./apps.ts";
-import { connectorMembershipStatus, type MemberStatus } from "../../core/src/generated/connectorTools.ts";
-import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
+import { connectorMembershipStatus, type MemberStatus } from "@thenetwork/core/rules/connectorTools";
+import type { MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { canBeMatched } from "../../core/src/policy.ts";
-import type { CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
+import type { CloudGrantAuthority } from "@thenetwork/core/svc/network-delegation";
 import type { ExchangeCategory, ExchangeMode, ExchangeSide } from "../../core/src/exchange.ts";
 import type { ExternalRecFeedbackAction } from "../../core/src/externalRecs.ts";
 import { getTagNode, isProtectedCulturalFacet, TAG_FACET_TO_SPEC, type StructuredTagRecord } from "../../core/src/tags/ontology.ts";

@@ -3,9 +3,9 @@ import { expect, test } from "vitest";
 import { defaultCadence, itemGate, type MemberAttention } from "../src/attention.ts";
 import type { AppPack } from "../src/pack.ts";
 import { networkPack } from "../src/packs/network/index.ts";
-import { peonSeats, seatOwnerOf } from "../src/packs/peon/seats.ts";
-import { peonTestWorld } from "../src/packs/peon/testkit.ts";
-import { slopPack } from "../src/packs/slop/index.ts";
+import { peonSeats, seatOwnerOf } from "../src/packs/business/seats.ts";
+import { peonTestWorld } from "../src/packs/business/testkit.ts";
+import { slopPack } from "../src/packs/dating/index.ts";
 import type { AttentionItem } from "../src/types.ts";
 
 const NOW = Date.UTC(2026, 9, 12, 12);

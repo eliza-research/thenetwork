@@ -33,7 +33,7 @@ import {
   teenPairAllowed,
   teenPlaceAllowed,
   teenRosterSizeAllowed,
-} from "../../../core/src/generated/friendIntroAge.ts";
+} from "@thenetwork/core/rules/friendIntroAge";
 import {
   bilateralValueCompensates,
   confirmBeforeCommitRequired,
@@ -55,12 +55,12 @@ import {
   vampireTier,
   vampireWeeklyCap,
   type LeagueAxisProfile,
-} from "../../../core/src/generated/qualityAndLeague.ts";
+} from "@thenetwork/core/rules/qualityAndLeague";
 import { packetSuspect } from "../../../engine/src/reviewJudge.ts";
-import { ConsentNetwork } from "../../../network/src/index.ts";
-import { brandOf, copyFor, timezoneLabel } from "../../../network/src/copy.ts";
-import { parseNaturalReschedule } from "../../../network/src/rescheduling.ts";
-import { APPS } from "../../../platform/src/apps.ts";
+import { ConsentNetwork } from "@thenetwork/network";
+import { brandOf, copyFor, timezoneLabel } from "@thenetwork/network/copy";
+import { parseNaturalReschedule } from "@thenetwork/network/rescheduling";
+import { APPS } from "@thenetwork/platform/apps";
 import { styled } from "../agent/policy.ts";
 import { generatePersonas } from "../generator.ts";
 import { JOURNEY_STYLES } from "../taxonomy.ts";

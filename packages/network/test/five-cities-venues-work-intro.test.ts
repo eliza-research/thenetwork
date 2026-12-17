@@ -22,8 +22,8 @@ import {
   PEON_ENGINE_CONFIG,
   type SlopProfile,
 } from "@thenetwork/engine";
-import { extractSlopProfile } from "../../engine/src/packs/slop/extract.ts";
-import { SIM_HOME_ZIPS, ZIPS } from "../../engine/src/packs/slop/zips.ts";
+import { extractSlopProfile } from "../../engine/src/packs/dating/extract.ts";
+import { SIM_HOME_ZIPS, ZIPS } from "../../engine/src/packs/dating/zips.ts";
 import { isValidWorkVideoLink } from "../src/network.ts";
 import { fetchMediaCapped } from "../service/photoIntake.ts";
 import {

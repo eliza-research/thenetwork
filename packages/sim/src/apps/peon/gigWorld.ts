@@ -13,7 +13,7 @@ import {
   cofounderFactsFit,
   cofounderIntentDetails,
   cofounderIntentObjective,
-} from "../../../../core/src/generated/cofounderIntent.ts";
+} from "@thenetwork/core/rules/cofounderIntent";
 import { runEngine } from "../../../../engine/src/engine.ts";
 import { businessCofounderFactsOf } from "../../../../engine/src/packs/business/cofounder.ts";
 import { PEON_ENGINE_CONFIG, peonPack } from "../../../../engine/src/packs/business/index.ts";

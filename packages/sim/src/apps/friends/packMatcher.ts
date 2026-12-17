@@ -1,6 +1,6 @@
 // friendsPack in the simulator: the snapshot becomes an engine World with friendsPack, availability
 // evidence comes from what the Network knows (stated free slots, this week's check-in, attended and
-// accepted times), and the pack's weekly planner (packs/friends/planner.ts, built on the shared plans
+// accepted times), and the pack's weekly planner (packs/friendship/planner.ts, built on the shared plans
 // planner) returns crew sessions, crew offers, "same table again" repeats and new plans, which map
 // one-to-one onto harness proposals. Reads only the snapshot.
 import type { City, MemberId } from "@thenetwork/core";
@@ -14,7 +14,7 @@ import { localParts } from "@thenetwork/core";
 import {
   DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, SLOT_TIME, friendsInfo, friendsPack, hoodForCity, planFriendsWeek,
   type FriendsPlan, type FriendsPolicy,
-} from "@thenetwork/engine/src/packs/friends/index.ts";
+} from "@thenetwork/engine/src/packs/friendship/index.ts";
 import type { PlanEvidence } from "@thenetwork/engine/src/plans.ts";
 import type { PlansConfig } from "@thenetwork/engine/src/config.ts";
 import type { EngineInput } from "@thenetwork/engine/src/types.ts";

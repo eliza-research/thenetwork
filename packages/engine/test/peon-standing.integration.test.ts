@@ -3,8 +3,8 @@ import { DAY, type MemberId } from "@thenetwork/core";
 import { noPairValue } from "../../core/src/generated/pairValue.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/peon/index.ts";
-import { JOB_INTENT, SEARCH_INTENT, T } from "../src/packs/peon/schema.ts";
+import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
+import { JOB_INTENT, SEARCH_INTENT, T } from "../src/packs/business/schema.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 

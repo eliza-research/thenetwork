@@ -69,7 +69,7 @@ The prompt is `Read https://<domain>/SKILL.md and follow it.` with no version qu
 (spec/landingEntry.md) is the agent list (ChatGPT, Claude, Grok, Muse, Gemini, Perplexity, Cursor, OpenClaw,
 Hermes), and the `AgentRow` component draws it. The row shows logos only; the name is the accessible name and the hover label.
 A tile with a link opens the agent; Muse has no link, copies the prompt and says where to paste it, and
-shows only with the page script. `packages/ui/src/hooks/useLanding.ts` tells a phone from a desktop: Cursor shows on a
+shows only with the page script. `apps/site/src/useLanding.ts` detects the device. Cursor shows on a
 desktop only. The Messages entry ("Use in iMessage") is not in the agent row. It opens Messages to the shared line
 (`TEXT_LINE`, default in `skills.config.ts`) with the body `join <keyword>`. On a phone or a Mac the page
 waits 1.5 s for Messages and then shows the number and the message; on another desktop it shows them at once.

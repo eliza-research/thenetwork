@@ -3,7 +3,7 @@ import { DAY, localParts } from "@thenetwork/core";
 import { candidateSlots, chooseTimeOptions } from "../../engine/src/attention.ts";
 import { resolveAttention, resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
-import { DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, friendsPack, planFriendsWeek } from "../../engine/src/packs/friends/index.ts";
+import { DEFAULT_FRIENDS_POLICY, FRIENDS_PLANS, friendsPack, planFriendsWeek } from "../../engine/src/packs/friendship/index.ts";
 import { World } from "../../engine/src/world.ts";
 import { engineInputOf, evidenceOf, friendsPackMatcher } from "../src/apps/friends/packMatcher.ts";
 import { NYC_TZ } from "../src/apps/friends/persona.ts";

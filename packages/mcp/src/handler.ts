@@ -2,39 +2,39 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 import { createHmac } from "node:crypto";
 import { devShortcutsAllowed, INVALID_BIRTHDATE_MESSAGE, ipBucket, parseJoin, type Env } from "@thenetwork/platform";
 import { verifyProxyHeaders } from "@thenetwork/platform/src/proxy.ts";
-import { readCappedText } from "@thenetwork/platform/src/body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 import {
   browserEntryMayResume, browserFormOf, browserSignupAppAllowed, browserSignupConsentAllowed,
   browserSignupJoinAllowed, browserSignupMemberAllowed, browserSignupOpenAllowed, browserSignupOwnerBindingAllowed,
   initial as browserInitial, mayCompareBrowserDigest, sessionMatchesConsent, step as stepBrowser, storedPageOf,
-} from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { requestIsLive } from "../../core/src/generated/oauthGrantIssuance.ts";
+} from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { requestIsLive } from "@thenetwork/core/rules/oauthGrantIssuance";
 import {
   type AuthPage, type AuthView, type CalendarDate, type Reply as PageReply, canApprove, canCancelRequest, canChangePhone, canLeaveSignup, canOpenPage, canOpenSignup, canResendCode, canRetryConnection, canReturnFromCloud,
   ageOnDate, birthdateAccepted, calendarDateOfDay, canSolveCheck, canSubmitCode, canSubmitPhone, canSubmitSignup, checkFor, codeSendFailureReply, initial as pageInitial,
   openSignup, signupAdultDate, signupClockDay, solveCheck, storedStepView,
-} from "../../core/src/generated/authorizationPages.ts";
+} from "@thenetwork/core/rules/authorizationPages";
 import { issueConnectorGrant } from "../../core/src/vibe/oauthGrantIssuanceShell.js";
 import {
   type TokenAuthority, type TokenFlow, type TokenReason, accessTokenAuthority, canReadAuthority, canReadCodeBinding, canReadRefreshBinding,
   canRecordRotation, codeCanBeConsumed, initial as tokenInitial, step as stepToken, tokenRevocation,
-} from "../../core/src/generated/oauthTokenLifecycle.ts";
+} from "@thenetwork/core/rules/oauthTokenLifecycle";
 import {
   browserGrantVisibility, browserOwnsLiveGrant, browserRemovalProofMatches, consentsPageReadsSession, grantCardNamesItsApp, removalConfirmationEndsAt,
   removalFormMayRevoke, removalListRetry, type RemoveReply,
-} from "../../core/src/generated/connectedAssistants.ts";
+} from "@thenetwork/core/rules/connectedAssistants";
 import {
   configuredHostServes, connectorAddressCeilingMinute, connectorAnonymousPerAddressMinute, connectorLimitKey, connectorRegisterBucket,
   connectorRegisterLimit, connectorRequestsPerGrantMinute, connectorTokenAddressCeilingMinute,
   connectorTokenPerGrantMinute, grantServesApp, hostBindsApp, profileDailyCap, profileLimitReached, type RegisterBucket, siteOffersOpenAi,
-} from "../../core/src/generated/connectorTools.ts";
-import { assistantGrantCounts, projectAssistantActivity } from "../../core/src/generated/notificationDelivery.ts";
-import { signupDraftAfterAgeRecorded, signupDraftAfterSignup, signupDraftAppEnabled, signupDraftClaimRoute, signupDraftRefusedRoute } from "../../core/src/generated/mcpSignupDraft.ts";
+} from "@thenetwork/core/rules/connectorTools";
+import { assistantGrantCounts, projectAssistantActivity } from "@thenetwork/core/rules/notificationDelivery";
+import { signupDraftAfterAgeRecorded, signupDraftAfterSignup, signupDraftAppEnabled, signupDraftClaimRoute, signupDraftRefusedRoute } from "@thenetwork/core/rules/mcpSignupDraft";
 import { confirmHandoff, grantHandoff, offerHandoff } from "./signup-handoff.ts";
 import { appAtPath, connectorApp, connectorSurface, defaultApps, defaultHostMap, domainsOn, isDomainId, mcpPath, type DomainId, type McpApp, type McpAppId, type Surface } from "./apps.ts";
 import type { AssistantKind, BrowserSignup, PlatformHooks, SignedIn } from "./hooks.ts";
 import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPrefill } from "./pages.ts";
-import { UNNAMED_HUB_APP_PREFIX } from "../../ui/src/components/ConnectedAssistantsView.tsx";
+import { UNNAMED_HUB_APP_PREFIX } from "@thenetwork/ui/auth";
 import { DEFAULT_SCOPES, FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore, samePendingAuthPage, type AssistantGrantCandidate, type AuthCode, type AuthRequest, type ClientAuthMethod, type Grant, type BrowserGrantRemoval, type OAuthClient, type OAuthStore, type Scope, SCOPES, scopesOn, type Token } from "./store.ts";
 import { callTool, canCallTool, checkArgs, checkGrantOwner, connectionOf, TOOL_NAMES, TOOL_SCOPE, tokenCovers, type ToolName, toolDefs, toolInstructions } from "./tools.ts";
 import { cookieValue, isLoopbackHost, json, pkceS256, randomId, randomToken, readForm, readJson, safeEqual, sha256hex, validChallenge, validVerifier } from "./util.ts";

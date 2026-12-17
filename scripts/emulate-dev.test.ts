@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "../packages/mock-services/src/index.ts";
-import { pgAvailable } from "../packages/platform/test/pg.ts";
+import { pgAvailable } from "../packages/db/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,

@@ -148,6 +148,9 @@ importers:
 
   .:
     dependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:packages/core
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -182,9 +185,9 @@ importers:
       '@eslint/js':
         specifier: 'catalog:'
         version: 10.0.1(eslint@10.15.0(jiti@2.7.0))
-      '@thenetwork/eliza-harness':
+      '@thenetwork/ui':
         specifier: workspace:*
-        version: link:packages/eliza-harness
+        version: link:packages/ui
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
@@ -254,6 +257,9 @@ importers:
       '@thenetwork/network':
         specifier: workspace:*
         version: link:../../packages/network
+      '@thenetwork/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
       '@thenetwork/sim':
         specifier: workspace:*
         version: link:../../packages/sim
@@ -300,9 +306,15 @@ importers:
 
   apps/site:
     dependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@thenetwork/design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       '@thenetwork/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -381,8 +393,10 @@ importers:
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.5
-
-  packages/eliza-harness: {}
+    devDependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/engine:
     dependencies:
@@ -395,9 +409,15 @@ importers:
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
       '@thenetwork/design-system':
         specifier: workspace:*
         version: link:../design-system
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
       '@thenetwork/platform':
         specifier: workspace:*
         version: link:../platform
@@ -432,15 +452,24 @@ importers:
 
   packages/network:
     dependencies:
+      '@thenetwork/blooio':
+        specifier: workspace:*
+        version: link:../blooio
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../engine
-      '@thenetwork/sim':
+      '@thenetwork/mcp':
         specifier: workspace:*
-        version: link:../sim
+        version: link:../mcp
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
+      '@thenetwork/platform':
+        specifier: workspace:*
+        version: link:../platform
       effect:
         specifier: 4.1.1
         version: 4.1.1
@@ -452,7 +481,14 @@ importers:
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
 
-  packages/notify: {}
+  packages/notify:
+    dependencies:
+      '@thenetwork/blooio':
+        specifier: workspace:*
+        version: link:../blooio
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/platform:
     dependencies:
@@ -462,15 +498,37 @@ importers:
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
+      '@thenetwork/engine':
+        specifier: workspace:*
+        version: link:../engine
+    devDependencies:
+      '@thenetwork/ui':
+        specifier: workspace:*
+        version: link:../ui
 
   packages/sim:
     dependencies:
+      '@thenetwork/blooio':
+        specifier: workspace:*
+        version: link:../blooio
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../engine
+      '@thenetwork/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@thenetwork/network':
+        specifier: workspace:*
+        version: link:../network
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
+      '@thenetwork/platform':
+        specifier: workspace:*
+        version: link:../platform
 
   packages/ui:
     dependencies:
@@ -507,6 +565,9 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: 'catalog:'
         version: 1.4.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
       '@thenetwork/design-system':
         specifier: workspace:*
         version: link:../design-system

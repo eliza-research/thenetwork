@@ -1,5 +1,5 @@
-import type { ChannelAdapter } from "../../../blooio/src/types.ts";
-import { outputLeaks } from "../../../mcp/src/leaks.ts";
+import type { ChannelAdapter } from "@thenetwork/blooio/types";
+import { outputLeaks } from "@thenetwork/core/model-output";
 import type {
   AdapterSendRequest,
   AdapterSendResponse,

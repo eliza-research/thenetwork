@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "node packages/eliza-harness/src/cli.ts --link && node packages/design-system/build.ts build && node --import tsx packages/mcp/src/pages/build-css.ts",
-    "eliza": "pnpm --filter @thenetwork/eliza-harness eliza",
-    "eliza:pin": "node packages/eliza-harness/src/cli.ts --pin",
+    "prepare": "node scripts/eliza/cli.ts --link && node packages/design-system/build.ts build && node --import tsx packages/mcp/src/pages/build-css.ts",
+    "eliza": "node scripts/eliza/cli.ts",
+    "eliza:pin": "node scripts/eliza/cli.ts --pin",
     "spec:setup": "cd tools/vibestack && corepack pnpm@10.24.0 install --frozen-lockfile --ignore-scripts",
     "gen": "node scripts/vibestack.ts gen",
     "check": "node scripts/vibestack.ts check",
@@ -80,7 +80,7 @@
     "@elizaos/plugin-network": "link:.eliza/packages/plugin-network",
     "@eslint-react/eslint-plugin": "catalog:",
     "@eslint/js": "catalog:",
-    "@thenetwork/eliza-harness": "workspace:*",
+    "@thenetwork/ui": "workspace:*",
     "@types/node": "26.6.6",
     "@types/ws": "8.18.2",
     "ajv": "8.20.0",
@@ -109,6 +109,7 @@
     }
   },
   "dependencies": {
+    "@thenetwork/core": "workspace:*",
     "tsx": "4.23.15"
   }
 }

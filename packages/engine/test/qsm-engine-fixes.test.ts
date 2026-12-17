@@ -5,12 +5,12 @@ import {
   type EngineInput,
 } from "../src/index.ts";
 import { slopWorld } from "../../../scripts/sim/slop.ts";
-import { slopOnboardTags, extractSlopProfile } from "../src/packs/slop/extract.ts";
-import { SLOP_ONBOARD_QUESTIONS } from "../src/packs/slop/onboard.ts";
-import { SLOP_ASK_QUESTIONS } from "../src/packs/slop/copy.ts";
-import { missingFields, slopHardPairCurrent } from "../src/packs/slop/rules.ts";
-import { SLOP_DEFAULT_OPTIONS } from "../src/packs/slop/options.ts";
-import { slopProfiles } from "../src/packs/slop/profile.ts";
+import { slopOnboardTags, extractSlopProfile } from "../src/packs/dating/extract.ts";
+import { SLOP_ONBOARD_QUESTIONS } from "../src/packs/dating/onboard.ts";
+import { SLOP_ASK_QUESTIONS } from "../src/packs/dating/copy.ts";
+import { missingFields, slopHardPairCurrent } from "../src/packs/dating/rules.ts";
+import { SLOP_DEFAULT_OPTIONS } from "../src/packs/dating/options.ts";
+import { slopProfiles } from "../src/packs/dating/profile.ts";
 
 const NOW = Date.UTC(2026, 9, 12, 14);
 const COMPS = {

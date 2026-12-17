@@ -3,7 +3,7 @@
 // free slots and tolerance, energy, holds and feedback. Unknown fields are undefined.
 import type { MemberId } from "@thenetwork/core";
 import { canBeMatched } from "@thenetwork/core";
-import { DEFAULT_TOLERANCE, FT, hoodForCity } from "@thenetwork/engine/src/packs/friends/index.ts";
+import { DEFAULT_TOLERANCE, FT, hoodForCity } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { SLOTS, planActivitiesFor, type FriendsSlot } from "./persona.ts";
 import type { FriendsSnapshot } from "./snapshot.ts";
 

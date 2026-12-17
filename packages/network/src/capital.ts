@@ -6,7 +6,7 @@
 // packages/capital is imported by relative path, as packages/capital imports core and engine,
 // so that no workspace dependency or lockfile change is added.
 import type { MemberId } from "@thenetwork/core";
-import { contributionEventReplayPriority } from "../../core/src/generated/contributionHistory.ts";
+import { contributionEventReplayPriority } from "@thenetwork/core/rules/contributionHistory";
 import { CapitalLedger, detectGaming, effortOverlay, organizingReach, resolveCapital, vouchCapacity, type CapitalConfigInput, type CapitalEvent, type CapitalEventInput, type GamingFlag, type NetworkEffort, type OrganizingReach } from "../../capital/src/index.ts";
 
 export type { CapitalEvent, CapitalEventInput, GamingFlag, NetworkEffort, OrganizingReach };

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, HOUR, type City, type Presence } from "@thenetwork/core";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
-import { friendsPack } from "../src/packs/friends/index.ts";
+import { friendsPack } from "../src/packs/friendship/index.ts";
 import { networkPack } from "../src/packs/network/index.ts";
 import { computeComponents } from "../src/scoring.ts";
 import { randomWorld } from "../src/testkit.ts";

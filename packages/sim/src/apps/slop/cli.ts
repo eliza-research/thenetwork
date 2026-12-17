@@ -1,7 +1,7 @@
 // Run the slop.date baselines over seeds and print the table used in
 // docs/results/2026-10-08-slop-world.md. No LLM calls.
 //   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/apps/slop/cli.ts --seeds 1-8 --per-city 300 --weeks 4 [--only random,greedy,oracle] [--json out.json]
-import { writePath } from "../../../../core/src/runtime/files.ts";
+import { writePath } from "@thenetwork/core/runtime/files";
 import { simulationSeeds } from "../../input.ts";
 import { BASELINES } from "./baselines.ts";
 import { slopMetrics, type SlopMetrics } from "./metrics.ts";

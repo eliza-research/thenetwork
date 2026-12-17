@@ -10,7 +10,7 @@ runs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ steps.at.outputs.dir }}
-        key: eliza-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'eliza.lock.json', 'packages/eliza-harness/package.json', 'packages/eliza-harness/src/**') }}
+        key: eliza-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'eliza.lock.json', 'scripts/eliza/**') }}
     - shell: bash
       run: pnpm eliza
     - if: steps.restore.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')

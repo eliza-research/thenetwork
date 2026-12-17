@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { fileAt } from "../../core/src/runtime/files.ts";
-import { friendFactory } from "../../network/harness/growth.ts";
+import { friendFactory } from "../harness/growth.ts";
 import { ConsentNetwork } from "../../network/src/network.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { scenarioWorldOptions } from "../src/scenario.ts";

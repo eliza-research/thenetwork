@@ -29,12 +29,12 @@ import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { SET_STATE_PATH, TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
 import { Browser, connectMcp, REDIRECT, VERIFIER, newPhone, pgAvailable, rpc, signIn, startStack, toolData, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
-import { slopProfiles, type SlopProfile } from "../../packages/engine/src/packs/slop/profile.ts";
-import { mutualMarkets, makeSlopPack, SLOP_ENGINE_DEFAULTS } from "../../packages/engine/src/packs/slop/index.ts";
-import { cellMiles, cellOfZip, zipForArea } from "../../packages/engine/src/packs/slop/zips.ts";
+import { slopProfiles, type SlopProfile } from "../../packages/engine/src/packs/dating/profile.ts";
+import { mutualMarkets, makeSlopPack, SLOP_ENGINE_DEFAULTS } from "../../packages/engine/src/packs/dating/index.ts";
+import { cellMiles, cellOfZip, zipForArea } from "../../packages/engine/src/packs/dating/zips.ts";
 import { World } from "../../packages/engine/src/world.ts";
-import { extractSlopProfile, slopOnboardTags, validateSlopReading } from "../../packages/engine/src/packs/slop/extract.ts";
-import { readBack, applyCorrection } from "../../packages/engine/src/packs/slop/onboard.ts";
+import { extractSlopProfile, slopOnboardTags, validateSlopReading } from "../../packages/engine/src/packs/dating/extract.ts";
+import { readBack, applyCorrection } from "../../packages/engine/src/packs/dating/onboard.ts";
 import { appWiring } from "../../packages/network/service/packs.ts";
 
 const T = 180_000;

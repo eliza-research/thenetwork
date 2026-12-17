@@ -1,6 +1,6 @@
 // Build the engine snapshot for peon.biz from what the agent KNOWS: the stated profile from
 // onboarding and job intake, the agent's own cues, and what the Network recorded (interactions,
-// interview feedback, holds, blocks). The tag schema is the pack's (engine packs/peon/schema.ts).
+// interview feedback, holds, blocks). The tag schema is the pack's (engine packs/business/schema.ts).
 //
 // Never in a snapshot: sealed attributes (sex, race / ethnicity, age, disability, caregiver), true
 // skill levels, true pay floor, interest / retention propensities, adversary labels, canaries in
@@ -8,7 +8,7 @@
 // stated age for declared minors. Proxies the agent may know (zip, graduation year, gaps) are
 // agent_private `peon:proxy:*` facts that the pack never reads; Member.name is the person's name.
 import { DAY, canBeMatched, type Edge, type Facet, type Intent, type Member, type MemberId, type Presence, type Proposal } from "@thenetwork/core";
-import { JOB_INTENT, SAFETY, SEARCH_INTENT, T } from "@thenetwork/engine/src/packs/peon/schema.ts";
+import { JOB_INTENT, SAFETY, SEARCH_INTENT, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import type { EngineInput, FeedbackRecord, InteractionRecord, SafetyHold } from "@thenetwork/engine/src/types.ts";
 import type { Candidate, Job, PeonPopulation } from "./persona.ts";
 import { FAMILY } from "./skills.ts";

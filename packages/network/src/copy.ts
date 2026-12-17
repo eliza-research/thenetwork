@@ -6,7 +6,7 @@ import {
   formatTopOneVenueSuggestion, SMS_MAX_CHARS, styleViolations, type Category, type CityId, type StyleViolationOptions,
   type TopOneVenueSuggestionOptions,
 } from "@thenetwork/core";
-import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
+import type { MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 
 export {
   SMS_MAX_CHARS, styleViolations, formatTopOneVenueSuggestion, formatCrowdExpectation, formatBackupVenuePivot,

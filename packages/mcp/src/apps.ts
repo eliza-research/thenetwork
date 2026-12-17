@@ -1,11 +1,11 @@
 // The public facts about each app that the MCP server may tell an agent (app_info, start_signup).
 // Nothing here is about a person. The join mode and the ages come from the platform registry
 // (packages/platform/src/apps.ts) when it has the app, so the server and the sites cannot drift.
-import { APPS as PLATFORM_APPS, DOMAIN_IDS, isDomainId, PAGES_PROJECT, SUPPORT_EMAIL, type DomainId } from "@thenetwork/platform";
+import { APPS as PLATFORM_APPS, DOMAIN_IDS, isDomainId, localSiteHostMap, siteHostAliases, SUPPORT_EMAIL, type DomainId } from "@thenetwork/platform/apps";
 import { APP_IDS as MCP_APP_IDS, isAppId as isMcpAppId, LAUNCH_CITIES, type AppId as McpAppId, type CityId } from "../../core/src/types.ts";
-import { type AppId as ConnectorApp, type Surface as ConnectorSurface, appListed, appOffered, hostBindsApp } from "../../core/src/generated/connectorTools.ts";
-import { appEndpointPath, appOpenAiEndpointPath } from "../../core/src/generated/agentEntry.ts";
-import { teenFriendApp } from "../../core/src/generated/matchLane.ts";
+import { type AppId as ConnectorApp, type Surface as ConnectorSurface, appListed, appOffered, hostBindsApp } from "@thenetwork/core/rules/connectorTools";
+import { appEndpointPath, appOpenAiEndpointPath } from "@thenetwork/core/rules/agentEntry";
+import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
 
 export { DOMAIN_IDS, isDomainId, MCP_APP_IDS, isMcpAppId, type DomainId, type McpAppId };
 
@@ -39,11 +39,12 @@ const TEEN_FRIEND_RULE = "Matching is for adults 18 or older, except friendship 
 export const DATING_AGE_RULE = "Nobody under 18 is matched for dates or work on this app. Matching is 18+ only, except friendship for ages 13–17.";
 export const WORK_AGE_RULE = "Nobody under 18 is matched for work on this app. Matching is 18+ only, except friendship for ages 13–17.";
 
-function app(id: McpAppId, name: string, domain: string, what: string, keyword: string | null, extra: { adultsOnly?: string[]; smsTerms?: boolean }): McpApp {
+function app(id: McpAppId, what: string, extra: { adultsOnly?: string[]; smsTerms?: boolean } = {}): McpApp {
   const p = PLATFORM_APPS[id];
+  const domain = p.domain;
   const site = `https://${domain}`;
   return {
-    id, name, domain, what, keyword,
+    id, name: id === "ntwrk" ? p.name : domain, domain, what, keyword: id === "ntwrk" ? null : id,
     joinMode: p.joinMode,
     ages: { join: p.minJoinAge, match: p.minMatchAge },
     adultsOnly: [teenFriendApp(id) ? TEEN_FRIEND_RULE : DATING_AGE_RULE, ...(extra.adultsOnly ?? [])],
@@ -61,12 +62,12 @@ function app(id: McpAppId, name: string, domain: string, what: string, keyword: 
 /** The default registry: the four apps, all powered by The Network. */
 export function defaultApps(): Record<McpAppId, McpApp> {
   return {
-    ntwrk: app("ntwrk", "The Network", "ntwrk.party", "The home of every app below: an agent you text that helps with people, plans and events you ask for.", null, { smsTerms: false }),
-    slop: app("slop", "slop.date", "slop.date", "Dating by text message. A matchmaker suggests one person now and then, and nobody is introduced unless both say yes.", "slop", {
+    ntwrk: app("ntwrk", "The home of every app below: an agent you text that helps with people, plans and events you ask for.", { smsTerms: false }),
+    slop: app("slop", "Dating by text message. A matchmaker suggests one person now and then, and nobody is introduced unless both say yes.", {
       adultsOnly: ["Photos and any rating of looks are for adults (18+) only; the stated age counts (no ID check). They are never asked of, stored for or shown to anyone under 18."],
     }),
-    peon: app("peon", "peon.biz", "peon.biz", "Work and hiring by text message. It introduces people looking for work to people hiring, and a person makes every decision.", "peon", {}),
-    friends: app("friends", "friends.help", "friends.help", "Friends and plans in NYC, SF, LA, Chicago and Miami by text message, in small groups at public places.", "friends", {}),
+    peon: app("peon", "Work and hiring by text message. It introduces people looking for work to people hiring, and a person makes every decision."),
+    friends: app("friends", "Friends and plans in NYC, SF, LA, Chicago and Miami by text message, in small groups at public places."),
   };
 }
 
@@ -82,19 +83,10 @@ export const domainsOn = (surface: Surface, host: McpAppId): DomainId[] =>
 
 /** The default Host header map: each domain, its www name and its Pages name. Dev ports are added by the caller. */
 export function defaultHostMap(apps: Record<McpAppId, McpApp>): Record<string, McpAppId> {
-  const out: Record<string, McpAppId> = {};
-  for (const a of Object.values(apps)) {
-    out[a.domain] = a.id; out[`www.${a.domain}`] = a.id;
-    // The site's Cloudflare Pages production name (founder decision 8) serves the same app.
-    const project = (PAGES_PROJECT as Record<string, string | undefined>)[a.id];
-    if (project) out[`${project}.pages.dev`] = a.id;
-  }
-  return out;
+  return Object.fromEntries(Object.values(apps).flatMap(app => siteHostAliases(app).map(host => [host, app.id])));
 }
 
-/** Local dev: the site ports 5101-5104 in the order the sites use (scripts/sites-dev.ts). */
-export const devHostMap = (): Record<string, McpAppId> =>
-  Object.fromEntries(MCP_APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]]));
+export { localSiteHostMap as devHostMap };
 
 export function mcpPath(host: McpAppId, app: McpAppId, surface: Surface): string | undefined {
   if (!hostBindsApp(connectorApp[host], connectorApp[app])) return undefined;

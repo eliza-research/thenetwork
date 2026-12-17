@@ -1,6 +1,6 @@
 import { CITY_TZ, fromLocal, type City } from "@thenetwork/core";
 import { expect, test } from "vitest";
-import { SLOTS, slopProfiles, type Slot } from "../src/packs/slop/profile.ts";
+import { SLOTS, slopProfiles, type Slot } from "../src/packs/dating/profile.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 
 test.each<[City, number, number, number, Slot]>([

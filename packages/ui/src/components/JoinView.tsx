@@ -1,6 +1,6 @@
 // spec/browserJoin.md, "The page shows the step that the current session allows"
 import { type ComponentProps, type ReactNode, useCallback, useRef } from "react";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import {
   agentReturnShown,
   birthdateErrorShown,
@@ -11,7 +11,7 @@ import {
   phoneFormWaiting,
   showsCloudButton,
   showsNumberForm,
-} from "../../../core/src/generated/browserJoin.ts";
+} from "@thenetwork/core/rules/browserJoin";
 import { apiMessages } from "../api/client.ts";
 import type { JoinController } from "../hooks/useJoin.ts";
 import { cn } from "../lib/cn.ts";

@@ -19,12 +19,12 @@
 //   fact        slop:occupation (shareable value)
 //   fact        safety:<signal> (agent_private, inferred: cues the agent observed in chat)
 //   Intent      category "romance", details "goal: <goal>"; Presence areas ["zip:<zip>"]
-import { slopSimulationFeedbackReceived } from "../../../../core/src/generated/slopSimulationFeedback.ts";
+import { slopSimulationFeedbackReceived } from "@thenetwork/core/rules/slopSimulationFeedback";
 import { DAY, canBeMatched, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type Presence, type WorldSnapshot } from "@thenetwork/core";
 import type { FeedbackRecord, InteractionRecord, SafetyHold } from "@thenetwork/engine/src/types.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { zipInfo, type SlopCity } from "./geo.ts";
-import { appearanceFacet, canRatePhotos } from "@thenetwork/engine/src/packs/slop/appearance.ts";
+import { appearanceFacet, canRatePhotos } from "@thenetwork/engine/src/packs/dating/appearance.ts";
 import { TASTE_DIMS, type RichnessTier, type SlopPersona } from "./persona.ts";
 import { bodyPref, bodyPrefStated, ratedBodyType, type BodyTypeModel } from "./bodyType.ts";
 

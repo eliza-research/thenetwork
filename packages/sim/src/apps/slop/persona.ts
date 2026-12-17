@@ -8,8 +8,8 @@ import { FIRST_NAMES, LAST_NAMES, INTERESTS } from "../../taxonomy.ts";
 import type { RichnessTier } from "../../sources.ts";
 import { CITY_ANCHOR_ZIP, SLOP_DEFAULT_CITIES, zipInfo, zipsIn, type SlopCity } from "./geo.ts";
 import { plantLatent, type PlantedMark, type PlantedSpec } from "../../planted.ts";
-import type { DatingStatement } from "../../../../core/src/generated/mutualOpenness.ts";
-import { datingStatementOf } from "@thenetwork/engine/src/packs/slop/profile.ts";
+import type { DatingStatement } from "@thenetwork/core/rules/mutualOpenness";
+import { datingStatementOf } from "@thenetwork/engine/src/packs/dating/profile.ts";
 
 export type { RichnessTier };
 

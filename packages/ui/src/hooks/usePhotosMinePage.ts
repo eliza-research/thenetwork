@@ -14,7 +14,7 @@ import {
   type PhotoTile,
   photoTileFor,
   step,
-} from "../../../core/src/generated/photosMinePage.ts";
+} from "@thenetwork/core/rules/photosMinePage";
 import { type HoldingPhoto, holdingImage, holdingsTokenWellFormed, openHoldings, takeBackShare } from "../api/photosMine.ts";
 import { takeLinkFragment } from "../lib/stepLink.ts";
 

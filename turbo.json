@@ -67,6 +67,7 @@
         "scripts/quint-check.ts",
         "scripts/quint-ci-plan.ts",
         "scripts/check-contract-mirror.ts",
+        "scripts/eliza/**/*.ts",
         "scripts/live-test/**/*.ts",
         "scripts/test-browser-agents.ts",
         "tsconfig.json",
@@ -160,7 +161,7 @@
       "inputs": [
         "scripts/check-contract-mirror.ts",
         "eliza.lock.json",
-        "packages/eliza-harness/**",
+        "scripts/eliza/**",
         "packages/core/src/**"
       ],
       "outputs": []

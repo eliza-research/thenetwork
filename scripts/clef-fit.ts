@@ -24,11 +24,11 @@ import { spawnProcessSync } from "../packages/core/src/runtime/process.ts";
 import { appendFile, mkdir, readdir, stat } from "node:fs/promises";
 import { hash32, cloudflareAiToken } from "../packages/core/src/index.ts";
 import { join, relative, sep } from "node:path";
-import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
-import { loadClefWeights, type ClefWeights } from "../packages/engine/src/packs/slop/clefWeights.ts";
-import { auditRatings, formatAudit, type AuditMember } from "../packages/engine/src/packs/slop/clef-fit/audit.ts";
-import { estimateCost, planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../packages/engine/src/packs/slop/clef-fit/features.ts";
-import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResiduals, parseLabel, type LabelledPair, type PhotoFlag } from "../packages/engine/src/packs/slop/clef-fit/fit.ts";
+import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "../packages/engine/src/packs/dating/clef.ts";
+import { loadClefWeights, type ClefWeights } from "../packages/engine/src/packs/dating/clefWeights.ts";
+import { auditRatings, formatAudit, type AuditMember } from "../packages/engine/src/packs/dating/clef-fit/audit.ts";
+import { estimateCost, planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../packages/engine/src/packs/dating/clef-fit/features.ts";
+import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResiduals, parseLabel, type LabelledPair, type PhotoFlag } from "../packages/engine/src/packs/dating/clef-fit/fit.ts";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];

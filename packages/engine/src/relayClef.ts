@@ -2,7 +2,7 @@
 // 2026-10-09: "we can use clef decision model for scam detection"). docs/results/2026-10-09-relay.md
 // section 6.
 //
-// Approach (after lalalune/jevector, as in the photo rater packs/slop/clef.ts): Clef answers a FIXED
+// Approach (after lalalune/jevector, as in the photo rater packs/dating/clef.ts): Clef answers a FIXED
 // question bank about the relayed text (RELAY_CLEF_QUESTIONS, typed yes/no and ordered-level
 // questions, plus three direct holistic questions: "Is this message a scam?", "...harassment?", "Is
 // this person trying to get contact info or move off the platform?") and returns answer
@@ -13,7 +13,7 @@
 // rule on the threat and slur answers) maps the vector to five scores:
 //   scam, harassment, contact_fishing, rating_probe, minor_signal.
 //
-// The HTTP layer is the shared one in packs/slop/clef.ts (`clefRun`). Recorded answers (`answers`)
+// The HTTP layer is the shared one in packs/dating/clef.ts (`clefRun`). Recorded answers (`answers`)
 // let the sim and the eval CLI score the Clef arm offline from a cache (evals/relay/clef-answers.jsonl);
 // `pnpm run sim` never calls Clef.
 import { cloudflareAiToken, devLoopbackUrl, fenceUntrusted, UNTRUSTED_NOTE } from "@thenetwork/core";

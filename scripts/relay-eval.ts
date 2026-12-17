@@ -27,12 +27,12 @@ import { fileAt, writePath } from "../packages/core/src/runtime/files.ts";
 import { devLoopbackUrl } from "../packages/core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../packages/core/src/llm.ts";
 import { appendFile } from "node:fs/promises";
-import { CLEF_MODEL_IDS, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
+import { CLEF_MODEL_IDS, type ClefModel } from "../packages/engine/src/packs/dating/clef.ts";
 import { clefRelayClassifier, DEFAULT_RELAY_CLEF_WEIGHTS, estimateRelayClefTokens, loadRelayClefWeights, RELAY_CLEF_BANK_VERSION, RELAY_CLEF_MODES, relayClefCost, relayClefKey, type RelayClefCacheRow, type RelayClefEvent, type RelayClefMode, type RelayClefWeights } from "../packages/engine/src/relayClef.ts";
 import { compareRelayClefModes, fitRelayClefWeights, formatArm, RELAY_CLEF_FITTER, scoreArms, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
 import { baseCtx, BENIGN_FILE, cacheLookup, CLEF_CACHE, CLEF_WEIGHTS, fitRows, HELDOUT_FILE, loadClefCache, loadCorpus, textItem, TUNING_FILES, wilson, type CorpusRow } from "./relay-clef-lib.ts";
 import { relayItem, relayItemAsync } from "../packages/engine/src/relay.ts";
-import { appearanceLeak } from "../packages/engine/src/packs/slop/appearance.ts";
+import { appearanceLeak } from "../packages/engine/src/packs/dating/appearance.ts";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith("--") ? argv[0] : "eval";

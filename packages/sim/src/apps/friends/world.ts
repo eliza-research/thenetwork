@@ -1,11 +1,11 @@
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
-import { ageOnDay } from "../../../../core/src/generated/memberAge.ts";
-import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "../../../../core/src/generated/friendIntroAge.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
 import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
 import { activityAllAges, activityById, venueAllAges } from "@thenetwork/engine/src/packs/network/activities.ts";
-import { SLOT_TIME, cityVenues, hood, hoodForCity, nycVenues } from "@thenetwork/engine/src/packs/friends/index.ts";
+import { SLOT_TIME, cityVenues, hood, hoodForCity, nycVenues } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { Coins, signature } from "../../coins.ts";
 import { ageSideOrUnknown, teenMinutesAllowed, teenShape, teenWindowAllowed } from "../../teen.ts";

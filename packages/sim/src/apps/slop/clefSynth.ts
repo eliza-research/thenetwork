@@ -15,12 +15,11 @@
 //             `raterBias` lowers group B's truth by that many SDs in the raters' eyes.
 //   split     25% of photos are held out entirely (never in a label); the ranking check is Kendall's tau
 //             between the fitted, calibrated score and the hidden truth on those unseen photos.
-import { CLEF_FEATURES, CLEF_QUESTIONS, applyHead, type ClefAnswer } from "@thenetwork/engine/src/packs/slop/clef.ts";
-import type { ClefWeights } from "@thenetwork/engine/src/packs/slop/clefWeights.ts";
-import { DEFAULT_CLEF_WEIGHTS } from "@thenetwork/engine/src/packs/slop/clefWeights.ts";
-import { DIMS, fitClefWeights, kendallTau, type Dim, type FitReport, type LabelledPair } from "@thenetwork/engine/src/packs/slop/clef-fit/fit.ts";
+import { CLEF_FEATURES, CLEF_QUESTIONS, applyHead, type ClefAnswer } from "@thenetwork/engine/src/packs/dating/clef.ts";
+import { DEFAULT_CLEF_WEIGHTS, type ClefWeights } from "@thenetwork/engine/src/packs/dating/clefWeights.ts";
+import { DIMS, fitClefWeights, kendallTau, type Dim, type FitReport, type LabelledPair } from "@thenetwork/engine/src/packs/dating/clef-fit/fit.ts";
 import { Rng, hash32 } from "@thenetwork/core";
-import { BODY_TYPES } from "@thenetwork/engine/src/packs/slop/appearance.ts";
+import { BODY_TYPES } from "@thenetwork/engine/src/packs/dating/appearance.ts";
 import { trueBodyType } from "./bodyType.ts";
 import { isSafe } from "./oracle.ts";
 import { generateSlopPersonas } from "./persona.ts";

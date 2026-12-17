@@ -4,7 +4,7 @@ import { pairValueScale } from "../../core/src/generated/pairValue.ts";
 import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAndLeague.ts";
 import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
-import { slopHorizontalCompatibility } from "./packs/slop/score.ts";
+import { slopHorizontalCompatibility } from "./packs/dating/score.ts";
 import { statusFirewalledLane, worldStatusPairMultipliers } from "./status.ts";
 import type { Candidate, JudgeVerdict } from "./types.ts";
 import { pairKey, provenanceWeight, type World } from "./world.ts";

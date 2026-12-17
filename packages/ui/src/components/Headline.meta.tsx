@@ -1,4 +1,4 @@
-import { ntwrkBrand, slopBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { ntwrkBrand, slopBrand } from "@thenetwork/core/rules/brandIdentity";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { HeadlineProps } from "./Headline.tsx";
 

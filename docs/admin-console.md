@@ -98,7 +98,7 @@ Every opportunity, member requests included, gets one recorded approval before t
 
 #### 3.3.1 Per-app Member 360 panels
 
-Status: built on 2026-10-08 (`src/appProfile.ts`, `GET /api/member/:id/app`, the "Dating (slop)" and "Hiring (peon)" sections of the member panel). The app packs keep app data in facet tags (`packages/engine/src/packs/slop/profile.ts`, `packs/peon/schema.ts`). The console reads the same tags.
+Status: built on 2026-10-08 (`src/appProfile.ts`, `GET /api/member/:id/app`, the "Dating (slop)" and "Hiring (peon)" sections of the member panel). The app packs keep app data in facet tags (`packages/engine/src/packs/dating/profile.ts`, `packs/business/schema.ts`). The console reads the same tags.
 
 - **slop (dating).**
   - Dating preferences (`romance:*`, `slop:*`, `verify:*`, `safety:*` tags) are hidden by default, in the member detail and in the panel. The panel says how many there are. They show only while a safety or admin reveal for that member is active (`POST /api/reveal`, a typed reason, audited).
@@ -239,7 +239,7 @@ How to test locally: run `pnpm run observatory:db`, then the console in real mod
 - **SHOULD**: start long runs in the background and watch progress; compare two runs side by side; show judge results.
 - **LATER**: 2,000-persona load runs from the console.
 - **Data**: the simulator (`packages/sim`), run logs (`packages/core/src/runlog.ts`), `report.ts` output.
-- **Status: built.** Game mode does the MUST list: seeds, sizes, engine choice, scenario levels, the truth lens (safety or admin, per staff member, audited: section 4.1), take over a persona, scoring against the oracle, and the judge counts in the Safety tab. The Lab tab (analyst) starts background runs of the experiment arms (`push_baseline`, `push_v2`, `consent`; 1-5 seeds; 1-60 days), at most 2 child processes of `packages/network/harness/experiment.ts` at a time. It shows everyone-yes, accept, meetings, judge invariants, canary leaks and minor contacts per arm and seed. Results are saved under `runs/lab`. The Runs tab compares two runs. 2,000-persona runs are LATER.
+- **Status: built.** Game mode does the MUST list: seeds, sizes, engine choice, scenario levels, the truth lens (safety or admin, per staff member, audited: section 4.1), take over a persona, scoring against the oracle, and the judge counts in the Safety tab. The Lab tab (analyst) starts background runs of the experiment arms (`push_baseline`, `push_v2`, `consent`; 1-5 seeds; 1-60 days), at most 2 child processes of `packages/sim/harness/experiment.ts` at a time. It shows everyone-yes, accept, meetings, judge invariants, canary leaks and minor contacts per arm and seed. Results are saved under `runs/lab`. The Runs tab compares two runs. 2,000-persona runs are LATER.
 
 ## 4. Roles and access
 
@@ -376,7 +376,7 @@ Status: **Built** (done in code, with tests), **Partial** (some of it is done; t
 | 9 | Health alerts: review SLA, job backlog, send failures, matcher heartbeat, invariant violations, daily LLM spend. | Metrics and health | obs, ops | MUST | Partial | LLM spend is missing (no usage records). |
 | 10 | Admin-only "proactive matching on in NYC" switch, logged. | Configuration | network, obs | MUST | Built | In the Network, in game mode, and in real mode through the service API (`POST /matching`, admin). |
 | 11 | Production deployment: SSO proxy, read replica, read-only login, game controls off. | All | ops | MUST | Partial | `OBSERVATORY_REAL_ONLY=1` turns game mode off. The console deployment is in [deploy.md](deploy.md) section 2.6. |
-| 12 | Simulation lab: background runs, run comparison, judge and canary results in the UI. | Simulation lab | obs | SHOULD | Built | The lab runs `packages/network/harness/experiment.ts`, which reports the judge counts. |
+| 12 | Simulation lab: background runs, run comparison, judge and canary results in the UI. | Simulation lab | obs | SHOULD | Built | The lab runs `packages/sim/harness/experiment.ts`, which reports the judge counts. |
 | 13 | `requests` table and a per-request list in both modes. | Requests and demand | schema, network, obs | SHOULD | Built | - |
 | 14 | PRD 28.2 scorecard from the event log. | Metrics | obs | SHOULD | Partial | The worthwhile-interruption line is a proxy. |
 | 15 | Pipeline ageing, review column, per-opportunity event history. | Pipeline | obs | SHOULD | Built | - |

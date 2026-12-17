@@ -6,12 +6,8 @@ import { captureConsole, createBackend, ensureServiceLogin, ipOf, jsonLogger, lo
 const log = jsonLogger(undefined, { svc: "backend" });
 captureConsole(log);
 const { RealClock } = await import("../../packages/core/src/clock.ts");
-const { BlooioClient } = await import("../../packages/blooio/src/blooio/client.ts");
-const { BlooioAdapter: ProviderAdapter } = await import("../../packages/blooio/src/adapters/blooio-adapter.ts");
-const { resolveSenderLine } = await import("../../packages/blooio/src/line.ts");
 const { migrate } = await import("../../packages/db/migrate.ts");
-const { CloudChannelAdapter } = await import("../../packages/network/service/cloud-channel.ts");
-const { BlooioAdapter } = await import("../../packages/network/service/channel.ts");
+const { channelFactory } = await import("../../packages/network/service/channel-factory.ts");
 const { NetworkService, webhookSecretsFromEnv } = await import("../../packages/network/service/service.ts");
 const { createServiceMcp } = await import("../../packages/network/service/serve.ts");
 const { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } = await import("./ops.ts");
@@ -68,11 +64,7 @@ async function main() {
     network: { seed: Number(process.env.NETWORK_SEED ?? 1) },
     publicApi: { hostMap: c.hostMap, ipOf, trustForwardedHost: false },
     log: s => log.info(s),
-    adapter: c.channel === "eliza_cloud" ? (_net,rt)=>new CloudChannelAdapter({clock,from:resolveSenderLine(),app:rt.app.id,city:rt.city,env:process.env,
-      origin:process.env.NETWORK_CLOUD_DELIVERY_ORIGIN!,secret:process.env.SERVICE_TURN_SECRET!}) : c.channel === "blooio" ? (_net, rt) => {
-      const from = resolveSenderLine();
-      return new BlooioAdapter({ provider: new ProviderAdapter(new BlooioClient({ apiKey: process.env.BLOOIO_API_KEY!, env: process.env }), from), clock, from, app: rt.app.id, city: rt.city });
-    } : undefined,
+    adapter: channelFactory(c.channel, clock, process.env),
   });
   const mcp = await createServiceMcp(svc, { databaseUrl: c.databaseUrl, proxySecret: c.proxySecret, log: s => log.info(s), migrate: !c.deployed });
   log.info("mcp", { enabled: !!mcp });

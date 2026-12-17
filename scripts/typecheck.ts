@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "..");
 const TURBO = join(ROOT, "tools/vibestack/node_modules/.bin/turbo");
 
-const ready = spawnSync(process.execPath, [join(ROOT, "packages/eliza-harness/src/cli.ts"), "--ready"], {
+const ready = spawnSync(process.execPath, [join(ROOT, "scripts/eliza/cli.ts"), "--ready"], {
   cwd: ROOT,
   stdio: "inherit",
 });

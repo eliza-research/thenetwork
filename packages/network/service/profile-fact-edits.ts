@@ -3,10 +3,10 @@ import {
   profileFactEditClearsDerived, profileFactEditDisablesSourceReplay, profileFactEditDraftCurrent, profileFactEditMayApply,
   profileFactEditMayCancel, profileFactEditMayRead, profileFactEditMayStage, profileFactEditOperationAllowed, profileFactEditTtlMs,
   type ProfileFactEditOperation,
-} from "../../core/src/generated/profileFactEdit.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+} from "@thenetwork/core/rules/profileFactEdit";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppId, FacetKind, PrivacyScope, Provenance } from "../../core/src/types.ts";
-import { keyedHash } from "../../platform/src/phone.ts";
+import { keyedHash } from "@thenetwork/platform/phone";
 import { extractProfile } from "../src/classify.ts";
 import { MEMBER_FACT_PAGE_SIZE, MEMBER_FACT_VALUE_LIMIT, type MemberFactChange, type MemberFactView } from "./member-fact-command.ts";
 

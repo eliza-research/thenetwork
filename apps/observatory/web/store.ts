@@ -15,7 +15,7 @@ import { APP_IDS, DOMAIN_IDS, DOMAIN_LABELS, isCity, isDomainId, type City, type
 import { NEIGHBORHOOD, SF_NEIGHBORHOOD } from "@thenetwork/network/geo";
 import type { ConsoleApp } from "../src/apps.ts";
 import type { CorporationOverview } from "../src/corporation.ts";
-import type { DrawerSize } from "@thenetwork/ui";
+import type { DrawerSize } from "@thenetwork/ui/console";
 import type {
   AnomalyAlert, CohortMatrix, FunnelResult, OutreachHeatmap, SafetyInvariantCounters, SliceQuery, SliceResult, TimeSeriesPoint,
 } from "../../../packages/core/src/analytics/types.ts";

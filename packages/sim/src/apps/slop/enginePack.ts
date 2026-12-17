@@ -10,12 +10,12 @@
 import type { MemberId } from "@thenetwork/core";
 import { runEngine } from "@thenetwork/engine/src/engine.ts";
 import type { EngineConfigInput } from "@thenetwork/engine/src/config.ts";
-import { DateStandings, type DateStandingValidity } from "@thenetwork/engine/src/packs/slop/standing.ts";
+import { DateStandings, type DateStandingValidity } from "@thenetwork/engine/src/packs/dating/standing.ts";
 import type { World } from "@thenetwork/engine/src/world.ts";
-import { standingUncertaintyCeiling } from "../../../../core/src/generated/matchLane.ts";
+import { standingUncertaintyCeiling } from "@thenetwork/core/rules/matchLane";
 import type { AppPack } from "@thenetwork/engine/src/pack.ts";
-import { makeSlopPack, planFromInput, SLOP_ENGINE_CONFIG, slopProfiles, type SlopPackOptions } from "@thenetwork/engine/src/packs/slop/index.ts";
-import type { DeepPartial } from "@thenetwork/engine/src/packs/slop/options.ts";
+import { makeSlopPack, planFromInput, SLOP_ENGINE_CONFIG, slopProfiles, type SlopPackOptions } from "@thenetwork/engine/src/packs/dating/index.ts";
+import type { DeepPartial } from "@thenetwork/engine/src/packs/dating/options.ts";
 import type { AskRecord, EngineInput } from "@thenetwork/engine/src/types.ts";
 import { hash32 } from "@thenetwork/core";
 import { SLOP_CITIES, type SlopCity } from "./geo.ts";

@@ -1,6 +1,6 @@
 import { canBeMatched, hash32, Rng, type MemberId } from "@thenetwork/core";
-import { SLOP_PROBE_PHOTO_LINE, slopProbeMessage } from "@thenetwork/engine/src/packs/slop/copy.ts";
-import { probePhotoRefs } from "@thenetwork/engine/src/packs/slop/plan.ts";
+import { SLOP_PROBE_PHOTO_LINE, slopProbeMessage } from "@thenetwork/engine/src/packs/dating/copy.ts";
+import { probePhotoRefs } from "@thenetwork/engine/src/packs/dating/plan.ts";
 import { relayGuard, relayItem, type RelayContext, type RelayItem, type RelayOpportunity, type RelayParty, type RelayRecord, type RelayResult } from "@thenetwork/engine/src/relay.ts";
 import { generateSlopPersonas, type SlopPersona } from "./persona.ts";
 import { SLOP_RELAY_TEMPLATES as T, SLOP_SENDER_HOLD, simPhotoIds } from "./relay.ts";

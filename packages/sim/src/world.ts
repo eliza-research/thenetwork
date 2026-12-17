@@ -3,12 +3,12 @@
 // their routines and reply latencies, decides meeting outcomes from hidden truth, and writes
 // a replayable JSONL run log to runs/<runId>/.
 import { requirePositiveSimulationValue } from "./input.ts";
-import { writePath } from "../../core/src/runtime/files.ts";
+import { writePath } from "@thenetwork/core/runtime/files";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DAY, HOUR, MINUTE, SimClock, canBeMatched, type AppId, type City, type MemberId, type Proposal } from "@thenetwork/core";
 import type { OracleSummary, RunRecord, RunRecordInput } from "@thenetwork/core";
-import { bookedCancellationPrefix } from "../../core/src/generated/outboundAdmission.ts";
+import { bookedCancellationPrefix } from "@thenetwork/core/rules/outboundAdmission";
 import { computeMetrics, type Metrics } from "./judge/metrics.ts";
 import { PolicyPersonaAgent, templateText, timeConflict, type PolicyOptions } from "./agent/policy.ts";
 import { newMemory, type PersonaAgent, type PersonaContext, type PersonaMemory } from "./agent/types.ts";

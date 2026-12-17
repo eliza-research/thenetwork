@@ -9,7 +9,7 @@ import {
   type QualitySignals,
   type VampireTelemetry,
 } from "@thenetwork/core";
-import type { LeagueAxisProfile } from "../../../core/src/generated/qualityAndLeague.ts";
+import type { LeagueAxisProfile } from "@thenetwork/core/rules/qualityAndLeague";
 import { birthKeyForAgeOn } from "../generator.ts";
 import type { StratumArchetype } from "../persona.ts";
 import {

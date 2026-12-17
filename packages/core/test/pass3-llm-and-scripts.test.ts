@@ -41,8 +41,8 @@ import { JudgeCache, passMessages } from "../../engine/src/judgeCommon.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { buildWorld } from "../../engine/src/world.ts";
 import { buildDeepContext } from "../../engine/src/packs/network/judgeContext.ts";
-import { extractSlopProfile, extractSlopProfileLLM } from "../../engine/src/packs/slop/extract.ts";
-import { WorkersAIClefRater } from "../../engine/src/packs/slop/clef.ts";
+import { extractSlopProfile, extractSlopProfileLLM } from "../../engine/src/packs/dating/extract.ts";
+import { WorkersAIClefRater } from "../../engine/src/packs/dating/clef.ts";
 import { clefRelayClassifierFromEnv, estimateRelayClefTokens } from "../../engine/src/relayClef.ts";
 import type { Candidate, EngineInput } from "../../engine/src/types.ts";
 

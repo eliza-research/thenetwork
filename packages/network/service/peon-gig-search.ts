@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { canBeMatched, isBusinessDomain } from "@thenetwork/core";
-import { peonSearchAreas, peonSearchModes, peonSearchOwner } from "../../core/src/generated/peonCandidateSearch.ts";
-import { gigDraftTtlMs, gigRateAllowed, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import { peonSearchAreas, peonSearchModes, peonSearchOwner } from "@thenetwork/core/rules/peonCandidateSearch";
+import { gigDraftTtlMs, gigRateAllowed, type GigRateUnit } from "@thenetwork/core/rules/peonGig";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   GIG_CATEGORIES,
   GIG_SEARCH_INTENT,
@@ -10,7 +10,7 @@ import {
   type GigCategory,
   type GigRateUnitSlug,
 } from "../../engine/src/packs/business/schema.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { detectGigScam, parseNaturalGigIntent } from "../src/gigs.ts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";

@@ -100,7 +100,7 @@ Do not break these. `pnpm run sim` checks them in every simulated run.
 - Network code reads time only from `Clock` (`packages/core`). No `Date.now()`, no `new Date()` without an argument, no `Math.random()`. Randomness comes from the seeded RNG.
 - Network code never reads hidden persona truth (`Persona.hidden`, the oracle, `hidden_truth.jsonl`). Only `packages/sim` and the judges that run inside the simulator can read it.
 - Every opportunity, whatever its origin, gets one recorded approval before any member is contacted: the review judge (`gpt-6-luna`, strict rubric when the roster has a minor) or, for an item the judge holds, a named staff member. A held item expires unsent at its deadline. Simulator runs use a deterministic stand-in judge; say so. (Owner decisions D15 to D17 of 2026-11-22, [automated review](spec/automatedReview.md): no staff reviewer reads an approved introduction. The judge holds an item it flags, is unsure about or cannot run on; staff approve only a held item, reject any open item and can stop an approved item before its reveal through the staff API, `/review`. The simulator's `StubNetwork` has no review.)
-- Every outbound message must go through the leak check. **Status:** the ConsentNetwork send path and the Blooio outbound queue run the leak guard (`packages/core/src/guard.ts`) on every message; the MCP server withholds any inbox update that fails its output gate (`packages/mcp/src/leaks.ts`). The simulator's `StubNetwork` (the push baseline) has no leak check.
+- Every outbound message must go through the leak check. **Status:** the ConsentNetwork send path and the Blooio outbound queue run the leak guard (`packages/core/src/guard.ts`) on every message; the MCP server withholds any inbox update that fails its output gate (`packages/core/src/model-output-guard.ts`). The simulator's `StubNetwork` (the push baseline) has no leak check.
 - Age policy (`packages/core/src/policy.ts`; [memberAge](spec/memberAge.md), [friendIntroAge](spec/friendIntroAge.md), [matchLane](spec/matchLane.md); owner decision 2026-11-22):
   - Under 13 cannot join. The agent declines kindly. A verified browser refusal keeps only the numeric age floor under the enrollment rule.
   - Age comes from the stored birth date at the Clock day. The youngest reading wins.
@@ -163,8 +163,8 @@ pnpm --filter @thenetwork/ui run test:browser
 pnpm run lint:ui
 
 # The ConsentNetwork on the NYC world (docs/runbook-simulation.md)
-node --import tsx --env-file-if-exists=.env packages/network/harness/experiment.ts --days 21 --seed 1
-node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts [scenario_id]
+node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --days 21 --seed 1
+node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts [scenario_id]
 
 # The simulated world and its scenarios (pass^k)
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 150 --days 30 --mode discrete --seed 1 --network stub --engine ./packages/sim/src/engineAdapter.ts

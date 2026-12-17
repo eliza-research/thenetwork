@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import type { Clock } from "@thenetwork/core";
-import { channelExpressConsentAllows } from "../../../core/src/generated/channelTransport.ts";
-import { refusalStopsLine } from "../../../core/src/generated/carrierConsent.ts";
-import type { SQL } from "../../../core/src/runtime/postgres.ts";
-import { detectKeyword, optOutPhrase } from "../../../platform/src/consent.ts";
-import { normalizeAddress } from "../../../blooio/src/phone.ts";
+import { channelExpressConsentAllows } from "@thenetwork/core/rules/channelTransport";
+import { refusalStopsLine } from "@thenetwork/core/rules/carrierConsent";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { detectKeyword, optOutPhrase } from "@thenetwork/platform/consent";
+import { normalizeAddress } from "@thenetwork/blooio/phone";
 import {
   TRANSPORT_CHANNELS,
   type BrandAppId,

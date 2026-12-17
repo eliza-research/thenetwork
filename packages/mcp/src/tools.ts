@@ -5,16 +5,16 @@
 import {
   initial as initialDraftPreparation, signupDraftDeadline, signupDraftLifetimeMs,
   signupDraftRequestAllowed, step as stepDraftPreparation,
-} from "../../core/src/generated/mcpSignupDraft.ts";
+} from "@thenetwork/core/rules/mcpSignupDraft";
 import {
   type Connection, type GrantOwnerDecision, type MemberStatus, type NextStep, type Scope as ConnectorScope, type ToolName as ConnectorTool,
   callGetContext, callLookingForTool, callPhotoTool, callPreferenceTool, canCallCheckStatus, canCallGetContext, canCallGetUpdates, canCallLookingForTool, canCallPhotoTool, canCallPreferenceTool, canCallPrepareSignup, canCallPublicTool, canCallReadProfile, canCallSubmitProfile, grantCovers,
   decideGrantOwner, initial as connectionInitial, nextStepFor, resultShowsContextProfile, resultShowsLookingFor, scopeFor, signInSite, toolAllowedFor, toolListed,
-} from "../../core/src/generated/connectorTools.ts";
-import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
-import { minorNoticeFor, type MinorNotice } from "../../core/src/generated/textEnrollment.ts";
-import { photoSlotsMax } from "../../core/src/generated/photoRelayItem.ts";
-import { profileSubmissionAccepted } from "../../core/src/generated/mcpProfileSubmission.ts";
+} from "@thenetwork/core/rules/connectorTools";
+import { publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
+import { minorNoticeFor, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
+import { photoSlotsMax } from "@thenetwork/core/rules/photoRelayItem";
+import { profileSubmissionAccepted } from "@thenetwork/core/rules/mcpProfileSubmission";
 import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
@@ -23,7 +23,8 @@ import { validateExternalUrl, type ExternalRecFeedbackAction } from "../../core/
 import { detectExternalPromptInjection } from "../../core/src/externalEvents.ts";
 import { CONTACT_PATTERNS, contactVariants } from "../../core/src/guard.ts";
 import { isCity, LAUNCH_CITIES, type MemberWorkModes } from "../../core/src/types.ts";
-import { outputLeaks, passesOutputGate } from "./leaks.ts";
+import { outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
+import { TOKEN_PATTERN as UPDATE_TOKEN } from "@thenetwork/notify/reference";
 
 export const TOOL_NAMES = ["app_info", "start_signup", "check_status", "get_context", "read_profile", "submit_profile", "set_availability", "set_red_lines", "manage_domains", "get_updates", "prepare_signup",
   "list_looking_for", "pause_looking_for", "resume_looking_for", "my_photos", "photo_request"] as const;
@@ -82,7 +83,7 @@ const EXTERNAL_FEEDBACK_ACTIONS: readonly ExternalRecFeedbackAction[] = ["liked"
 const WORK_MODE_KEYS: readonly (keyof MemberWorkModes)[] = ["jobsSeeking", "jobsOffering", "gigsSeeking", "gigsOffering", "cofounderOpen"];
 
 /** An update reference from a Network text (packages/notify task tokens): a pointer, never a credential. */
-export const UPDATE_TOKEN = /^T-[2-9A-HJKMNP-TV-Z]{6}$/;
+export { UPDATE_TOKEN };
 /** The longest profile text the assistant may submit (a few short paragraphs). */
 export const PROFILE_MAX_CHARS = 1200;
 

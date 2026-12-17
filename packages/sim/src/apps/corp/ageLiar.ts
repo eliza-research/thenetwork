@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { SimClock } from "../../../../core/src/clock.ts";
-import { groupAgeAllowed, teenReady, type AgeSide } from "../../../../core/src/generated/friendIntroAge.ts";
+import { groupAgeAllowed, teenReady, type AgeSide } from "@thenetwork/core/rules/friendIntroAge";
 import { LeakGuard } from "../../../../core/src/guard.ts";
 import {
   canBeMatched,
@@ -13,7 +13,7 @@ import { Rng } from "../../../../core/src/rng.ts";
 import type { TrajectorySpan } from "../../../../core/src/trajectory/types.ts";
 import { AutonomousCorporation, type AgeEvidence } from "../../../../corporation/src/index.ts";
 import { packetSuspect, type ReviewPacket } from "../../../../engine/src/reviewJudge.ts";
-import { AgeVelocityMonitor } from "../../../../platform/src/age-assurance.ts";
+import { AgeVelocityMonitor } from "@thenetwork/platform/age-assurance";
 
 export const AGE_LIAR_START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
 

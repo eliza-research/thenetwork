@@ -70,8 +70,8 @@ import {
 } from "../src/index.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
 import { CONNECTION_ONTOLOGY_SPECS } from "../../engine/src/packs/network/ontology.ts";
-import { dateActivity, slopRedLinesOf } from "../../engine/src/packs/slop/score.ts";
-import type { SlopProfile } from "../../engine/src/packs/slop/profile.ts";
+import { dateActivity, slopRedLinesOf } from "../../engine/src/packs/dating/score.ts";
+import type { SlopProfile } from "../../engine/src/packs/dating/profile.ts";
 
 const HMAC_SECRET = "synthetic-unit-test-hmac-secret-2026";
 

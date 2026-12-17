@@ -2,8 +2,8 @@ import { createCipheriv, createSecretKey, hkdfSync, randomBytes } from "node:cry
 import {
   seedInvitationBatchDecision, seedInvitationBatchReplayLive, seedInvitationBatchSizeAllowed, seedInvitationCitySupported,
   seedInvitationExpiresAt, seedInvitationMayDecline, seedInvitationMayRedeem, seedInvitationRecipientCurrent,
-} from "../../core/src/generated/seedInvitation.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+} from "@thenetwork/core/rules/seedInvitation";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import type { AppId } from "./apps.ts";
 import { InvitationUnavailable } from "./invite-links.ts";
 import { keyedHash, normalizePhone } from "./phone.ts";

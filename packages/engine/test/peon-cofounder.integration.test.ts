@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DAY, type Facet, type Intent, type Member } from "@thenetwork/core";
 import { cofounderIntentDetails, cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { runEngine } from "../src/engine.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/peon/index.ts";
-import { JOB_INTENT, SEARCH_INTENT, T } from "../src/packs/peon/schema.ts";
+import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
+import { JOB_INTENT, SEARCH_INTENT, T } from "../src/packs/business/schema.ts";
 import type { EngineInput } from "../src/types.ts";
 
 const now = Date.UTC(2026, 10, 16, 16);

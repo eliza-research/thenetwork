@@ -8,7 +8,7 @@ import {
   homeHelpAddressCheck,
   homeHelpLinkWellFormed,
   homeHelpRevisionAccepted,
-} from "../../../core/src/generated/homeHelpPage.ts";
+} from "@thenetwork/core/rules/homeHelpPage";
 import { stepCall, type StepAnswer } from "./stepPages.ts";
 
 /** The plan and the revision that a home-help link names. */

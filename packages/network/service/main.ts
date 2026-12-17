@@ -1,17 +1,12 @@
 #!/usr/bin/env -S node --import=tsx
 import { RealClock } from "@thenetwork/core";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { serviceLoginProblem } from "../../../deploy/backend/backend.ts";
-import { BlooioClient } from "../../blooio/src/blooio/client.ts";
-import { BlooioAdapter as ProviderAdapter } from "../../blooio/src/adapters/blooio-adapter.ts";
-import { resolveSenderLine } from "../../blooio/src/line.ts";
-import { assertBootConfig, isProduction } from "../../platform/src/env.ts";
-import { photoRaterFromEnv } from "../../platform/src/photos.ts";
-import { CloudChannelAdapter } from "./cloud-channel.ts";
-import { BlooioAdapter } from "./channel.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { channelFactory } from "./channel-factory.ts";
+import { assertBootConfig, isProduction } from "@thenetwork/platform/env";
+import { photoRaterFromEnv } from "@thenetwork/platform/photos";
 import { serveService, startTicks } from "./serve.ts";
-import { backendWebhookServed, declaredEnvironment, deployedEnvironment, lineAndStaffProblems, lineAndStaffRefused, photoStorageSetup } from "../../core/src/generated/bootPolicy.ts";
-import { configuredChannel, lineAndStaffFacts, lineAndStaffMessages, workersAiProblem } from "./line-staff-boot.ts";
+import { backendWebhookServed, declaredEnvironment, deployedEnvironment, lineAndStaffProblems, lineAndStaffRefused, photoStorageSetup } from "@thenetwork/core/rules/bootPolicy";
+import { configuredChannel, lineAndStaffFacts, lineAndStaffMessages, serviceLoginProblem, workersAiProblem } from "./line-staff-boot.ts";
 import { NetworkService, webhookSecretsFromEnv } from "./service.ts";
 
 function arg(name: string): string | undefined {
@@ -48,8 +43,6 @@ async function main() {
     } finally { await sql.close(); }
   }
   const clock = new RealClock();
-  const blooio = channel === "blooio";
-  const cloud = channel === "eliza_cloud";
   const host = arg("--host") ?? process.env.NETWORK_SERVICE_HOST ?? "127.0.0.1";
   const local = host === "127.0.0.1" || host === "localhost";
   const svc = await NetworkService.fromDatabase({
@@ -58,11 +51,7 @@ async function main() {
     auditUrl: process.env.NETWORK_SERVICE_AUDIT_DATABASE_URL,
     network: { seed: Number(process.env.NETWORK_SEED ?? 1) },
     publicApi: { trustForwardedHost: local && env === "dev" },
-    adapter: cloud ? (_net,rt)=>new CloudChannelAdapter({clock,from:resolveSenderLine(),app:rt.app.id,city:rt.city,env:process.env,
-      origin:process.env.NETWORK_CLOUD_DELIVERY_ORIGIN!,secret:process.env.SERVICE_TURN_SECRET!}) : blooio ? (_net, rt) => {
-      const from = resolveSenderLine();
-      return new BlooioAdapter({ provider: new ProviderAdapter(new BlooioClient({ apiKey: process.env.BLOOIO_API_KEY!, env: process.env }), from), clock, from, app: rt.app.id, city: rt.city });
-    } : undefined,
+    adapter: channelFactory(channel, clock, process.env),
   });
   await svc.start();
   for (const rt of svc.runtimes.values()) {

@@ -31,7 +31,7 @@ import type { TimeOption } from "../src/classify.ts";
 import { WATCH } from "../src/trust.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
-import { friendsInfo, friendsPack } from "../../engine/src/packs/friends/index.ts";
+import { friendsInfo, friendsPack } from "../../engine/src/packs/friendship/index.ts";
 import { World } from "../../engine/src/world.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 

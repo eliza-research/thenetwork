@@ -1,6 +1,6 @@
 import { expect, within } from "storybook/test";
-import { friendsBrand, ntwrkBrand } from "../../../core/src/generated/brandIdentity.ts";
-import { messagesEntryLabel } from "../../../core/src/generated/landingEntry.ts";
+import { friendsBrand, ntwrkBrand } from "@thenetwork/core/rules/brandIdentity";
+import { messagesEntryLabel } from "@thenetwork/core/rules/landingEntry";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { MessagesButtonProps } from "./MessagesButton.tsx";

@@ -23,7 +23,7 @@
 import { canBeMatched, type MemberId } from "@thenetwork/core";
 import { extractiveGroupDrag } from "../../strata-shared.ts";
 import { activityById } from "@thenetwork/engine/src/packs/network/activities.ts";
-import { hood, hoodForCity, transitMinutes, transitMinutesInCity } from "@thenetwork/engine/src/packs/friends/index.ts";
+import { hood, hoodForCity, transitMinutes, transitMinutesInCity } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { h01 } from "../../coins.ts";
 import { friendsStatedOpen, hoodOf, type AdversaryKind, type FriendsPersona } from "./persona.ts";
 

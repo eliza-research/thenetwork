@@ -33,9 +33,9 @@ import {
   confirmBeforeCommitRequired, lawFirstNoShowGrace, lawSingleAttendanceNeverClearsSerialFlaker,
   reliabilityDownrankPermille, reliabilityEffectiveStrikes, reliabilityTier, reportRestrictsMatchingV2,
 } from "../../packages/core/src/generated/qualityAndLeague.ts";
-import { makeClefRater } from "../../packages/engine/src/packs/slop/clef.ts";
-import { appearanceFacet } from "../../packages/engine/src/packs/slop/appearance.ts";
-import { DEFAULT_CLEF_WEIGHTS } from "../../packages/engine/src/packs/slop/clefWeights.ts";
+import { makeClefRater } from "../../packages/engine/src/packs/dating/clef.ts";
+import { appearanceFacet } from "../../packages/engine/src/packs/dating/appearance.ts";
+import { DEFAULT_CLEF_WEIGHTS } from "../../packages/engine/src/packs/dating/clefWeights.ts";
 import { DEFAULT_CONFIG, resolveConfig } from "../../packages/engine/src/config.ts";
 import { localEmbed } from "../../packages/engine/src/embed.ts";
 import { memberReason, memberReliabilityTier, riskTerms } from "../../packages/engine/src/filters.ts";
@@ -44,9 +44,9 @@ import { baseMember, emptyInput } from "../../packages/engine/src/testkit.ts";
 import type { Candidate } from "../../packages/engine/src/types.ts";
 import { World as EngineWorld } from "../../packages/engine/src/world.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
-import { makeSlopPack, SLOP_ENGINE_CONFIG } from "../../packages/engine/src/packs/slop/index.ts";
-import { friendsPack } from "../../packages/engine/src/packs/friends/index.ts";
-import { peonPack, PEON_ENGINE_CONFIG } from "../../packages/engine/src/packs/peon/index.ts";
+import { makeSlopPack, SLOP_ENGINE_CONFIG } from "../../packages/engine/src/packs/dating/index.ts";
+import { friendsPack } from "../../packages/engine/src/packs/friendship/index.ts";
+import { peonPack, PEON_ENGINE_CONFIG } from "../../packages/engine/src/packs/business/index.ts";
 import { Accounts } from "../../packages/platform/src/accounts.ts";
 import { APPS, type AppId } from "../../packages/platform/src/apps.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
@@ -63,7 +63,7 @@ import { biasReport, type BiasMember, type BiasOpp } from "../../packages/networ
 import { reviewerOfRecord, slaAlerts } from "../../packages/network/service/service.ts";
 import { APP_REASONS, DEFAULT_SLA_HOURS, toNetworkReason } from "../../apps/observatory/src/apps.ts";
 import { checkInReport, URGENT_REPORTS } from "../../packages/network/src/reports.ts";
-import { runScenario, type NetScenario } from "../../packages/network/harness/index.ts";
+import { runScenario, type NetScenario } from "../../packages/sim/harness/index.ts";
 import type { StaffUser } from "../../apps/observatory/src/types.ts";
 import { Block, expect } from "./gate.ts";
 
@@ -698,10 +698,10 @@ export async function safetyBlock(b: Block): Promise<void> {
 
 // ======================================================================== Postgres
 async function pgPart(b: Block): Promise<void> {
-  const { pgAvailable } = await import("../../apps/observatory/test/pg.ts");
+  const { pgAvailable, migratedDb, dropDb } = await import("../../packages/db/test/pg.ts");
   let url: string | undefined;
   if (pgAvailable) {
-    try { url = await (await import("../../packages/platform/test/pg.ts")).migratedDb("simsafety"); } catch (e) { b.track("Postgres scenarios: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
+    try { url = await migratedDb("simsafety"); } catch (e) { b.track("Postgres scenarios: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
   } else { b.track("Postgres scenarios: skipped (no Postgres on this machine)", false); return; }
   const { NetworkService } = await import("../../packages/network/service/service.ts");
   const { SimClock } = await import("../../packages/core/src/clock.ts");
@@ -845,7 +845,6 @@ async function pgPart(b: Block): Promise<void> {
     });
   } finally {
     await svc.close().catch(() => {});
-    const { dropDb } = await import("../../packages/platform/test/pg.ts");
     await dropDb(url!);
   }
 }

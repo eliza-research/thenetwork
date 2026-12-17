@@ -9,7 +9,7 @@ import { canonicalInput } from "../src/engine.ts";
 import { poolCircles, poolGraph } from "../src/group.ts";
 import { buildCircles, repeatTables, type Circle, type CircleOptions } from "../src/match/circles.ts";
 import type { MatchProfile } from "../src/match/profile.ts";
-import { friendsPack } from "../src/packs/friends/index.ts";
+import { friendsPack } from "../src/packs/friendship/index.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 

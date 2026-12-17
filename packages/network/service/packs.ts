@@ -41,7 +41,7 @@ import { isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
 import { stripBusinessTag } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { AppId } from "@thenetwork/platform/apps";
 
 /** What one app's network gets: its pack, the engine config the pack was tuned with, plans config and hooks. */
 export interface AppWiring {
@@ -106,7 +106,7 @@ export function zipForArea(area: string | undefined, city: City = "nyc"): string
   return best?.zip;
 }
 
-// ---- onboarding: the engine's loop (AGENTS.md "Clef ratings (2026-10-09)"; engine packs/slop/onboard.ts)
+// ---- onboarding: the engine's loop (AGENTS.md "Clef ratings (2026-10-09)"; engine packs/dating/onboard.ts)
 // Every answer -> extractSlopProfile (applyCorrection after a read-back) -> slopOnboardTags, then the
 // next message: the read-back once every hard field is set and not yet confirmed, else nextQuestion.
 // Rules only, no model. Orientation follows PRD 40.5: "bi", "pan", "queer", "both" and "a mix" leave

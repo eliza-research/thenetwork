@@ -1,6 +1,6 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial, type LanesPage } from "../../../core/src/generated/lanesPage.ts";
-import { signInStart, type StepSignIn } from "../../../core/src/generated/oneStepPage.ts";
+import { initial, type LanesPage } from "@thenetwork/core/rules/lanesPage";
+import { signInStart, type StepSignIn } from "@thenetwork/core/rules/oneStepPage";
 import type { ComponentMeta } from "../lib/meta.ts";
 import { MINOR_LANE_NOTE } from "./LanePicker.tsx";
 import type { LanesPageViewProps } from "./LanesPageView.tsx";

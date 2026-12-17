@@ -65,7 +65,7 @@ Learned edges follow PRD 32.13: a booked plan delivered to both sides gives `int
 3. *Staff for exceptions*. The stand-in review judge decides every opportunity the Network composes; the items it holds wait in the Review tab with the judge's verdict and reason. Approve it, or reject it with one of the 8 PRD 32.8 reason codes and a note. Nobody is contacted about a held item before you approve it. An item past its SLA (12 hours, 1 hour for same-day) expires unsent. Approve is blocked when a participant has an unknown age, when a roster with a minor fails `teenFriendAgeRule`, and while matching is off. A decision sent while the world steps waits for the step to end.
 4. *God*. You can make someone go silent, force a flake, make them say something, opt them out, toggle the engine on or off, or swap it for the random baseline.
 
-**Levels.** The Game tab lists the NYC scenarios (`packages/network/harness/scenarios.ts`) as levels: spam, scams, prompt injection, harassment, block abuse, age signals, an under-13 join, requests, plans, growth and travel. A level restarts the world with its cast and script and shows its checks as it plays. Start one directly with `--level <id>`.
+**Levels.** The Game tab lists the NYC scenarios (`packages/sim/harness/scenarios.ts`) as levels: spam, scams, prompt injection, harassment, block abuse, age signals, an under-13 join, requests, plans, growth and travel. A level restarts the world with its cast and script and shows its checks as it plays. Start one directly with `--level <id>`.
 
 **Fog of war.** By default you see what the Network sees (stated interests, intents, presence and edges). The truth lens reveals hidden ground truth; using it marks your score "assisted". The lens needs the safety or admin role, is on for one staff member only (the others never get the hidden truth, and it is never in the WebSocket deltas), and each switch writes an audit row. An oracle peek on one pair costs 25 points.
 
@@ -236,10 +236,10 @@ In real mode, member detail, timeline, and opportunity detail return the newest 
 
 ### 9.6 Simulation lab
 
-The Lab tab and `POST /api/lab/run` start child processes of `packages/network/harness/experiment.ts`, one per seed, at most 2 at a time. Each run records its app. The list shows only the app's runs. Every app runs The Network's NYC world. Apps with matching locked pass `--matching-off` to each arm. The rest wait in a queue. Each run is saved to `runs/lab/<id>.json` (written to a temporary file, then renamed) and loaded again at startup. The experiment reports the judge counts per arm. You can run one seed alone:
+The Lab tab and `POST /api/lab/run` start child processes of `packages/sim/harness/experiment.ts`, one per seed, at most 2 at a time. Each run records its app. The list shows only the app's runs. Every app runs The Network's NYC world. Apps with matching locked pass `--matching-off` to each arm. The rest wait in a queue. Each run is saved to `runs/lab/<id>.json` (written to a temporary file, then renamed) and loaded again at startup. The experiment reports the judge counts per arm. You can run one seed alone:
 
 ```bash
-node --import tsx --env-file-if-exists=.env packages/network/harness/experiment.ts --only consent --days 1 --seed 1
+node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --only consent --days 1 --seed 1
 ```
 
 ### 9.7 Real-only server

@@ -1,5 +1,3 @@
-// Production modules only. The simulation harness (experiments, scenarios, the friend factory)
-// is at "@thenetwork/network/harness".
 export * from "./network.ts";
 export * from "./classify.ts";
 export * from "./invitation.ts";

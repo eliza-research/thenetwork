@@ -19,10 +19,10 @@ import { DAY, HOUR, SimClock, type Facet, type Intent, type Member, type MemberI
 import { resolveConfig } from "../../packages/engine/src/config.ts";
 import { localEmbed } from "../../packages/engine/src/embed.ts";
 import { runEngine } from "../../packages/engine/src/engine.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../../packages/engine/src/packs/peon/index.ts";
-import { historyOf, jobOf } from "../../packages/engine/src/packs/peon/profile.ts";
-import { slateCap } from "../../packages/engine/src/packs/peon/selection.ts";
-import { peonSeatCapacity, peonSeats, seatIdOf, isGigSeatId, gigSeatIdOf } from "../../packages/engine/src/packs/peon/seats.ts";
+import { PEON_ENGINE_CONFIG, peonPack } from "../../packages/engine/src/packs/business/index.ts";
+import { historyOf, jobOf } from "../../packages/engine/src/packs/business/profile.ts";
+import { slateCap } from "../../packages/engine/src/packs/business/selection.ts";
+import { peonSeatCapacity, peonSeats, seatIdOf, isGigSeatId, gigSeatIdOf } from "../../packages/engine/src/packs/business/seats.ts";
 import { gigFacts, parseGigPosting, type GigPosting } from "../../packages/network/src/gigs.ts";
 import { World } from "../../packages/engine/src/world.ts";
 import { ConsentNetwork, type NetworkOptions } from "../../packages/network/src/network.ts";

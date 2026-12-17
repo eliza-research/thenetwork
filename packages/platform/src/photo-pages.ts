@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { photoPageLinkTtlMs, photoPagePurposeHeader, photoPagePurposeMatches, photoPageReportConfirmed, photoPickFor } from "../../core/src/generated/photoRelayItem.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { photoPageLinkTtlMs, photoPagePurposeHeader, photoPagePurposeMatches, photoPageReportConfirmed, photoPickFor } from "@thenetwork/core/rules/photoRelayItem";
 import type { AppId } from "./apps.ts";
-import { readCapped } from "./body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import { maskOf, numbersOf, PHOTO_RELAY_TIME_ZONE, PHOTO_SEND_NOTICE, photoDay, type PhotoPageLink, type PhotoRelayService } from "./photo-relay.ts";
 import type { PhotoService } from "./photos.ts";
 

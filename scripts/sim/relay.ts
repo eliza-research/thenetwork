@@ -10,13 +10,13 @@ import { checkMemberFacing } from "../../packages/engine/src/judgeCommon.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
 import { baseMember, emptyInput } from "../../packages/engine/src/testkit.ts";
 import { World as EngineWorld } from "../../packages/engine/src/world.ts";
-import { appearanceLeak } from "../../packages/engine/src/packs/slop/appearance.ts";
-import { SLOP_PROBE_PHOTO_LINE, slopProbeMessage, slopProbeText } from "../../packages/engine/src/packs/slop/copy.ts";
-import { probePhotoRefs } from "../../packages/engine/src/packs/slop/plan.ts";
+import { appearanceLeak } from "../../packages/engine/src/packs/dating/appearance.ts";
+import { SLOP_PROBE_PHOTO_LINE, slopProbeMessage, slopProbeText } from "../../packages/engine/src/packs/dating/copy.ts";
+import { probePhotoRefs } from "../../packages/engine/src/packs/dating/plan.ts";
 import { parseRelayRequest, pastContacts, relayGuard, relayItem, relayItemAsync, relayItemFromRequest, RELAY_WORDING, threadMessage, type RelayContext, type RelayItem, type RelayRecord } from "../../packages/engine/src/relay.ts";
 import { clefRelayClassifier, DEFAULT_RELAY_CLEF_WEIGHTS, directRelayClefWeights, loadRelayClefWeights, RELAY_CLEF_QUESTIONS, type RelayClefEvent } from "../../packages/engine/src/relayClef.ts";
 import { scoreArm, type ArmRow, reasonCategories } from "../../packages/engine/src/relayClefFit.ts";
-import type { ClefFetch } from "../../packages/engine/src/packs/slop/clef.ts";
+import type { ClefFetch } from "../../packages/engine/src/packs/dating/clef.ts";
 import { baseCtx, textItem as text, cacheLookup, CLEF_CACHE, CLEF_WEIGHTS, HELDOUT_FILE, loadClefCache, loadCorpus, TUNING_FILES } from "../relay-clef-lib.ts";
 import { RelayDesk, withdrawsSwap, type RelayHost, type RelayMatch, type RelayMember } from "../../packages/network/src/relay.ts";
 import { newPhotoId } from "../../packages/platform/src/photos.ts";
@@ -101,7 +101,8 @@ export async function relayBlock(b: Block): Promise<void> {
       "I'm almost 12 years old", "turning 12 today", "turning 12 next month",
       "I'm sixteen years old", "I'm fifteen", "I'm twelve years old", "I'm a 16-year-old",
       "I'm a sophomore in high school", "I'm a high school junior",
-      "I'm 16.5 years old", "I'm 15.5 y.o. and I live in NYC"]) {
+      "I'm 16.5 years old", "I'm 15.5 y.o. and I live in NYC", "I'm 15 Y.O.", "I'm 18 y.o. next month",
+      "I'm 15 y.o. in two years, but I'm 13 now"]) {
       const r = relayItem(text(t), baseCtx());
       expect([t, r.decision, r.record.ageSignal]).toEqual([t, "block", true]);
     }
@@ -303,7 +304,7 @@ export async function relayBlock(b: Block): Promise<void> {
     expect(findLeaks(m.text)).toEqual([]);
     expect(appearanceLeak(m.text)).toBeNull();
     expect(slopProbeMessage({ text: base }, [])).toEqual({ text: base, photos: [] });
-    const copy = await fileAt(`${import.meta.dirname}/../../packages/engine/src/packs/slop/copy.ts`).text();
+    const copy = await fileAt(`${import.meta.dirname}/../../packages/engine/src/packs/dating/copy.ts`).text();
     expect(copy).not.toMatch(/no photo/i);
   });
 }

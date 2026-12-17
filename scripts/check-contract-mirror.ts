@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pinProblems, prepared } from "@thenetwork/eliza-harness";
+import { pinProblems, prepared } from "./eliza/checkout.ts";
 import { RELAY_PATH, SET_STATE_PATH, UPDATES_PATH } from "../packages/core/src/svc/contract.ts";
 import {
   SVC_ID_HEADER,

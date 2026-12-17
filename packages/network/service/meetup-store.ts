@@ -44,7 +44,7 @@ import {
   externalEventMaxHeadcount,
   externalEventT24Hours,
   isSanctionedExternalEventSource,
-} from "../../core/src/generated/externalEventBridge.ts";
+} from "@thenetwork/core/rules/externalEventBridge";
 import {
   canInviteExternalProspectToNetwork,
   canReadExternalProspectInApp,
@@ -55,10 +55,10 @@ import {
   prospectCacheTtlDays,
   prospectExpirySuppressionDays,
   type InviteExternalProspectInput,
-} from "../../core/src/generated/externalMatchmaker.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { venueProviderIds } from "../../platform/src/venue-store.ts";
+} from "@thenetwork/core/rules/externalMatchmaker";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { venueProviderIds } from "@thenetwork/platform/venue-store";
 import { lumaContactEligible } from "./luma-rsvp-review.ts";
 
 export type ExternalEventDbPlatform = "luma" | "meetup" | "partiful" | "internal";

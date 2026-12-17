@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { Window } from "happy-dom";
-import { ZIPS } from "../../../packages/engine/src/packs/slop/zips.ts";
+import { ZIPS } from "../../../packages/engine/src/packs/dating/zips.ts";
 import { CITY_CENTER, km, memberPoint } from "@thenetwork/network/geo";
 import type { ObsMember } from "../src/types.ts";
 import { installDom } from "./dom.ts";

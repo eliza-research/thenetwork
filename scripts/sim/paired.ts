@@ -44,7 +44,7 @@ async function child(block: Block, seeds: number[], salt: number, opts: Record<s
       process.stderr.write(`  slop seed ${seed} done\n`);
     }
   } else {
-    const { runArm } = await load("packages/network/harness/experiment.ts");
+    const { runArm } = await load("packages/sim/harness/experiment.ts");
     for (const seed of seeds) {
       let events: string[] = [];
       const r = await runArm("consent", { days: ARMS.network.days, seed, network: { ...opts, ...(salt ? { seed: seed + 1000 * salt } : {}) },

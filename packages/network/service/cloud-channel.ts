@@ -1,11 +1,11 @@
 /** The existing persisted line policy queue, with Cloud as the canonical transport owner. */
 import {isDevLoopbackAllowed, isLoopbackHostname} from "@thenetwork/core";
-import {ChannelSendError, type SendReceipt, type SendRequest} from "../../blooio/src/types.ts";
-import {readCappedText} from "../../platform/src/body.ts";
-import {normalizePhone} from "../../platform/src/phone.ts";
-import {cloudDeliveryReceiptAllowed, cloudDispatchMayRetry, cloudLookupConfirmsAbsence, cloudReceiptTimeAllowed} from "../../core/src/generated/cloudDeliveryReceipt.ts";
-import {DELIVER_PATH, NETWORK_APP_IDS, type DeliverRequest, type NetworkAppId} from "../../core/src/svc/contract.ts";
-import {SVC_MAX_SKEW_S, svcSign} from "../../core/src/svc/svc-auth.ts";
+import {ChannelSendError, type SendReceipt, type SendRequest} from "@thenetwork/blooio/types";
+import {readCappedText} from "@thenetwork/core/body";
+import {normalizePhone} from "@thenetwork/platform/phone";
+import {cloudDeliveryReceiptAllowed, cloudDispatchMayRetry, cloudLookupConfirmsAbsence, cloudReceiptTimeAllowed} from "@thenetwork/core/rules/cloudDeliveryReceipt";
+import {DELIVER_PATH, NETWORK_APP_IDS, type DeliverRequest, type NetworkAppId} from "@thenetwork/core/svc/contract";
+import {SVC_MAX_SKEW_S, svcSign} from "@thenetwork/core/svc/svc-auth";
 import {BlooioAdapter, type BlooioAdapterOptions} from "./channel.ts";
 
 /**

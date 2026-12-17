@@ -8,7 +8,7 @@ import {
   withinQuietHours, type OutreachBudget, type ParticipationState,
 } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "@thenetwork/engine";
-import { reengagementSilenceMs, unansweredInviteLimit, unansweredInviteWaitMs } from "../../core/src/generated/outreachPolicy.ts";
+import { reengagementSilenceMs, unansweredInviteLimit, unansweredInviteWaitMs } from "@thenetwork/core/rules/outreachPolicy";
 
 export const NY = "America/New_York";
 

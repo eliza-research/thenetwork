@@ -4,7 +4,7 @@
 import { fileAt } from "../packages/core/src/runtime/files.ts";
 import { join } from "node:path";
 import { relayItem, type RelayContext, type RelayItem } from "../packages/engine/src/relay.ts";
-import { clefFeatureRow, type ClefModel, type ClefResult } from "../packages/engine/src/packs/slop/clef.ts";
+import { clefFeatureRow, type ClefModel, type ClefResult } from "../packages/engine/src/packs/dating/clef.ts";
 import { RELAY_CLEF_BANK_VERSION, RELAY_CLEF_QUESTIONS, relayClefKey, type RelayClefCacheRow } from "../packages/engine/src/relayClef.ts";
 import { reasonCategories, type RelayClass, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
 

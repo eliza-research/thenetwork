@@ -2,9 +2,9 @@
 // Each ablation changes one pack slot or harness setting.
 import { laneLimits } from "@thenetwork/core/src/generated/matchLane.ts";
 import type { AppPack } from "@thenetwork/engine/src/pack.ts";
-import { peonPack } from "@thenetwork/engine/src/packs/peon/index.ts";
-import { sides } from "@thenetwork/engine/src/packs/peon/profile.ts";
-import { SAFETY, T } from "@thenetwork/engine/src/packs/peon/schema.ts";
+import { peonPack } from "@thenetwork/engine/src/packs/business/index.ts";
+import { sides } from "@thenetwork/engine/src/packs/business/profile.ts";
+import { SAFETY, T } from "@thenetwork/engine/src/packs/business/schema.ts";
 import { greedyPopular, keywordMatcher, keywordMatcherN, oracleMatcher, packMatcher } from "./baselines.ts";
 import type { PeonSnapshot } from "./snapshot.ts";
 import { CAND_CAP, type Intro, type PeonMatcher, type PeonWorld } from "./world.ts";

@@ -11,7 +11,7 @@ import {
   venueCostFitsTier,
   World,
 } from "../src/index.ts";
-import { friendsPack } from "../src/packs/friends/index.ts";
+import { friendsPack } from "../src/packs/friendship/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 
 function makeIntent(id: string, memberId: string, objective: string, category: Intent["category"], createdAt: number): Intent {

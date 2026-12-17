@@ -1,5 +1,5 @@
 // Per-app Member 360 panels (admin-console 3.3.1). The app packs keep app data in facet tags
-// (packages/engine/src/packs/slop/profile.ts and packs/peon/schema.ts), so the console reads the
+// (packages/engine/src/packs/dating/profile.ts and packs/business/schema.ts), so the console reads the
 // same tags from the member's facets. Rules:
 //  - slop dating preferences are hidden by default: they show only while a safety or admin reveal
 //    for that member is active (POST /api/reveal, audited). Until then the panel says how many there are.
@@ -14,7 +14,7 @@ import type { AppProfile360, BusinessProfile360, DatingPrefs, DatingProfile360, 
 
 /** A score or rating of a person by its name (older rows and other raters). */
 const SCORE = /(^|[:_.])(desirability|attractiveness|attractive|attraction|hotness|looks|beauty|rating|ratings|elo|score|scores)([:_.=]|$)/i;
-/** The engine's photo rating tags (appearanceFacet in packages/engine/src/packs/slop/appearance.ts: appearance:face=..., appearance:overall=...). */
+/** The engine's photo rating tags (appearanceFacet in packages/engine/src/packs/dating/appearance.ts: appearance:face=..., appearance:overall=...). */
 const APPEARANCE = /^appearance:/i;
 /**
  * A machine rating of the person: an agent_private facet written by a rater (the service stores the

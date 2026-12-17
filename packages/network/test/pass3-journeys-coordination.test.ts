@@ -17,7 +17,7 @@ import {
   type Proposal,
 } from "@thenetwork/core";
 import { friendsKit } from "@thenetwork/engine";
-import { outputLeaks } from "../../mcp/src/leaks.ts";
+import { outputLeaks } from "@thenetwork/core/model-output";
 import { APPS } from "../../platform/src/apps.ts";
 import {
   ConsentNetwork,

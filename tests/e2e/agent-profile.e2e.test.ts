@@ -5,8 +5,8 @@
 // spec/siteEnrollment.md, "The approved profile reaches onboarding and its stated age counts"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { HARD_FIELDS } from "../../packages/engine/src/packs/slop/extract.ts";
-import { SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/slop/onboard.ts";
+import { HARD_FIELDS } from "../../packages/engine/src/packs/dating/extract.ts";
+import { SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/dating/onboard.ts";
 import { NTWRK_BRAND, copyFor } from "../../packages/network/src/copy.ts";
 import type { AppId } from "../../packages/platform/src/apps.ts";
 import { connectMcp, newPhone, pgAvailable, rpc, startStack, webJoin, type Stack } from "./harness.ts";

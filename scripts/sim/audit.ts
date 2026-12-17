@@ -23,7 +23,7 @@ import { appEndpointPath, appOpenAiEndpointPath } from "../../packages/core/src/
 import { INTERESTS } from "../../packages/engine/src/packs/network/vocabulary.ts";
 import { pairKey } from "../../packages/engine/src/world.ts";
 import { PolicyPersonaAgent, World } from "../../packages/sim/src/index.ts";
-import { friendFactory, nycPersonas } from "../../packages/network/harness/index.ts";
+import { friendFactory, nycPersonas } from "../../packages/sim/harness/index.ts";
 import { ConsentNetwork, simulatedReviewJudge } from "../../packages/network/src/index.ts";
 import { planLedger } from "../../packages/network/src/plans.ts";
 import { Trust } from "../../packages/network/src/trust.ts";
@@ -384,9 +384,8 @@ async function deployGuard(b: Block) {
 
 // ---------------------------------------------------------------- the console's WebSockets (observatory-6)
 async function consoleSockets(b: Block) {
-  const { pgAvailable } = await import("../../apps/observatory/test/pg.ts");
-  if (!pgAvailable) { b.track("observatory-6: skipped (no Postgres on this machine)", false); return; }
-  const pg = await import("../../packages/platform/test/pg.ts");
+  const pg = await import("../../packages/db/test/pg.ts");
+  if (!pg.pgAvailable) { b.track("observatory-6: skipped (no Postgres on this machine)", false); return; }
   let url: string;
   try { url = await pg.migratedDb("simaudit"); } catch (e) { b.track("observatory-6: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
   const { createServer, WS_FORBIDDEN } = await import("../../apps/observatory/src/server.ts");
@@ -424,9 +423,8 @@ async function consoleSockets(b: Block) {
 
 // ---------------------------------------------------------------- the service under its own login (network-service-M1)
 async function serviceLogin(b: Block) {
-  const { pgAvailable } = await import("../../apps/observatory/test/pg.ts");
-  if (!pgAvailable) { b.track("network-service-M1: skipped (no Postgres on this machine)", false); return; }
-  const pg = await import("../../packages/platform/test/pg.ts");
+  const pg = await import("../../packages/db/test/pg.ts");
+  if (!pg.pgAvailable) { b.track("network-service-M1: skipped (no Postgres on this machine)", false); return; }
   const { DEV_PG_PORT } = await import("../../packages/db/dev-pg.ts");
   const { SQL } = await import("../../packages/core/src/runtime/postgres.ts");
   const { MINUTE, SimClock } = await import("../../packages/core/src/index.ts");

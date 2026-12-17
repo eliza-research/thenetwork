@@ -1,9 +1,9 @@
 import { DAY, type Facet } from "@thenetwork/core";
 import { describe, expect, test } from "vitest";
 import { localEmbed } from "../src/embed.ts";
-import { appearanceFacet, type AppearanceScore } from "../src/packs/slop/appearance.ts";
-import { CLEF_QUESTIONS, CLEF_STATE, WorkersAIClefRater, type ClefFetch } from "../src/packs/slop/clef.ts";
-import { slopPack, SLOP_ENGINE_DEFAULTS } from "../src/packs/slop/index.ts";
+import { appearanceFacet, type AppearanceScore } from "../src/packs/dating/appearance.ts";
+import { CLEF_QUESTIONS, CLEF_STATE, WorkersAIClefRater, type ClefFetch } from "../src/packs/dating/clef.ts";
+import { slopPack, SLOP_ENGINE_DEFAULTS } from "../src/packs/dating/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { InteractionRecord } from "../src/types.ts";
 import { World } from "../src/world.ts";

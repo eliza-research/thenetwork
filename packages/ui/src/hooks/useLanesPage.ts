@@ -7,7 +7,7 @@ import {
   initial,
   type LanesPage,
   step,
-} from "../../../core/src/generated/lanesPage.ts";
+} from "@thenetwork/core/rules/lanesPage";
 import { isProtectedCulturalFacet, TAG_BY_ID, TAG_FACET_TO_SPEC } from "../../../core/src/tags/ontology.ts";
 import { DEFAULT_MEMBER_WORK_MODES, DOMAIN_IDS, type DomainId, type MemberWorkModes } from "../../../core/src/types.ts";
 import { readLanes, saveLanes } from "../api/lanes.ts";

@@ -3,11 +3,11 @@ import { DAY, EngineRng as Rng, HOUR, type MemberId, type Preferences } from "@t
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
 import { runEngine } from "../../engine/src/engine.ts";
-import { friendsPack } from "../../engine/src/packs/friends/index.ts";
-import { activityPartner, sameTableAgain } from "../../engine/src/packs/friends/generators.ts";
+import { friendsPack } from "../../engine/src/packs/friendship/index.ts";
+import { activityPartner, sameTableAgain } from "../../engine/src/packs/friendship/generators.ts";
 import type { EngineInput } from "../../engine/src/types.ts";
 import { World } from "../../engine/src/world.ts";
-import { DEFAULT_FRIENDS_POLICY, planFriendsWeek } from "../../engine/src/packs/friends/planner.ts";
+import { DEFAULT_FRIENDS_POLICY, planFriendsWeek } from "../../engine/src/packs/friendship/planner.ts";
 import type { PlanEvidence } from "../../engine/src/plans.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { Mini, START } from "./mini.ts";

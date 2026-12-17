@@ -16,13 +16,13 @@
 //                    Every write goes through the Network (ConsentNetwork.applyPosting) in a unit of work, so
 //                    the same checks run as for a text (an adult, active, opted-in peon member) and a closed
 //                    posting ends its open seat items at once. Each call writes network.staff_audit.
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { isBusinessDomain, isCity, listCities, resolveCity, type Facet, type Intent, type MemberId } from "@thenetwork/core";
 import { GIG_INTENT, peonCompanyKey, type BusinessJobType, type GigCategory, type GigRateUnitSlug, type GigTurnaround } from "../../engine/src/packs/business/schema.ts";
 import { gigFacts, gigFromFacts, gigProblem, type GigPosting } from "../src/gigs.ts";
 import { postingFacts, postingFromFacts, postingProblem, type JobPosting } from "../src/jobs.ts";
-import type { AuditEntry, StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import type { AuditEntry, StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import { readCappedText } from "@thenetwork/core/body";
 import type { NetworkRuntime } from "./runtime.ts";
 
 const ID = /^[A-Za-z0-9_.:-]{1,200}$/;

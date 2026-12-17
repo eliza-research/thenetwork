@@ -3,7 +3,7 @@ import {
 } from "../../core/src/generated/automatedReview.ts";
 import { canBeMatched, fenceUntrusted, foldedVariants, LLMError, matchFolded, plainVariants, UNTRUSTED_NOTE, type ChatMessage, type LLM } from "@thenetwork/core";
 import { sha256, stableStringify } from "./hash.ts";
-import { NEVER_ASKS, SEAT_RELAY_OPTION } from "./packs/peon/copy.ts";
+import { NEVER_ASKS, SEAT_RELAY_OPTION } from "./packs/business/copy.ts";
 
 export const REVIEW_JUDGE_REVIEWER = "review_judge";
 export const SIM_REVIEW_JUDGE = "sim_review_judge";

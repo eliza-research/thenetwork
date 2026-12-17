@@ -5,14 +5,14 @@
 import { requireSimulationCount } from "../../input.ts";
 import type { City, MemberId } from "@thenetwork/core";
 import { ACTIVITIES, activityAllAges, type ActivityType } from "@thenetwork/engine/src/packs/network/activities.ts";
-import { FRIENDS_EXCLUDED_ACTIVITIES, FRIENDS_SLOTS, NEIGHBORHOODS, cityNeighborhoods, hoodForCity, type FriendsSlot, type Neighborhood } from "@thenetwork/engine/src/packs/friends/index.ts";
+import { FRIENDS_EXCLUDED_ACTIVITIES, FRIENDS_SLOTS, NEIGHBORHOODS, cityNeighborhoods, hoodForCity, type FriendsSlot, type Neighborhood } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { Rng, canBeMatched, clamp01, earliestDayKeyOf, fromLocal, hash32 } from "@thenetwork/core";
 import { birthKeyForAgeOn } from "../../generator.ts";
 import { FIRST_NAMES, LAST_NAMES } from "../../taxonomy.ts";
 import type { RichnessTier } from "../../sources.ts";
 import { plantLatent, type PlantedMark, type PlantedSpec } from "../../planted.ts";
-import { friendsMutuallyOpen, type FriendStatement } from "../../../../core/src/generated/mutualOpenness.ts";
-import { teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
+import { friendsMutuallyOpen, type FriendStatement } from "@thenetwork/core/rules/mutualOpenness";
+import { teenFriendMaxAge } from "@thenetwork/core/rules/friendIntroAge";
 
 export type { RichnessTier };
 export const FRIEND_ACTIVITIES = ACTIVITIES.filter(a => !FRIENDS_EXCLUDED_ACTIVITIES.has(a.id));

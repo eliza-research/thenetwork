@@ -17,7 +17,7 @@ import {
   type RawExternalCandidate,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,

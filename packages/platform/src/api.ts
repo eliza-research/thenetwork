@@ -13,17 +13,17 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // Mount it in any serveHttp fetch:
 //   const api = createPublicApi({ store, otp, turnstile });
 //   serveHttp({ fetch: async (req, server) => (await api.fetch(req, server)) ?? new Response("not found", { status: 404 }) });
-import { NETWORK_SITES, NETWORK_FRESH_PERSON_SITES, type CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
-import { initial as enrollmentInitial, signupAccountViewMatches, step as stepEnrollment } from "../../core/src/generated/siteEnrollment.ts";
-import { calendarInvitePath } from "../../core/src/generated/calendarInvite.ts";
-import { phoneChangeRetryAfterSeconds, signInAfterMove } from "../../core/src/generated/phoneChange.ts";
-import { cloudJoinPrefillCanRead, fragmentAgeAccepted, fragmentNameMax } from "../../core/src/generated/browserJoin.ts";
-import { callbackFailureCode, cloudIdentityTimesValid, cloudIssuedAtWithinSkew, cloudSessionStartedAt, failedCallbackReturnsToPage, liveBeforeDeadline, type CallbackPage } from "../../core/src/generated/cloudSignIn.ts";
+import { NETWORK_SITES, NETWORK_FRESH_PERSON_SITES, type CloudGrantAuthority } from "@thenetwork/core/svc/network-delegation";
+import { initial as enrollmentInitial, signupAccountViewMatches, step as stepEnrollment } from "@thenetwork/core/rules/siteEnrollment";
+import { calendarInvitePath } from "@thenetwork/core/rules/calendarInvite";
+import { phoneChangeRetryAfterSeconds, signInAfterMove } from "@thenetwork/core/rules/phoneChange";
+import { cloudJoinPrefillCanRead, fragmentAgeAccepted, fragmentNameMax } from "@thenetwork/core/rules/browserJoin";
+import { callbackFailureCode, cloudIdentityTimesValid, cloudIssuedAtWithinSkew, cloudSessionStartedAt, failedCallbackReturnsToPage, liveBeforeDeadline, type CallbackPage } from "@thenetwork/core/rules/cloudSignIn";
 import { completeCloudSignIn } from "../../core/src/vibe/cloudSignInShell.js";
 import {
   type AuthorityCheck, type CloudResponse, canCheckGrantDelegation, canCheckGrantOwner, canFinishCloudCheck, cloudCachePublication,
   grantExpiresAt, grantResourceMatches, initial as authorityInitial, step as stepAuthority,
-} from "../../core/src/generated/cloudAuthority.ts";
+} from "@thenetwork/core/rules/cloudAuthority";
 import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopback.ts";
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
@@ -34,7 +34,7 @@ import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMem
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { devOtpCodeFromEnv, type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
 import { maskPhone, normalizePhone } from "./phone.ts";
-import { readCappedText } from "./body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 import { resolveConsent } from "./consent.ts";
 import { verifyProxyHeaders } from "./proxy.ts";
 import { SessionService, SESSION_TTL_MS, tokenHash, signupAccountView } from "./sessions.ts";

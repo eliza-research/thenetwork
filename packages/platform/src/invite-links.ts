@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { memberInviteWindowMs } from "@thenetwork/core/rules/memberInvitation";
 import type { AppId } from "./apps.ts";
 import { keyedHash } from "./phone.ts";
 

@@ -16,17 +16,17 @@
 import type { AppId, Category, City, Facet, Intent, Member, MemberId, Presence } from "@thenetwork/core";
 import { CITY_IDS, DAY, Rng, canBeMatched, getCity, hash32 } from "@thenetwork/core";
 import type { EngineInput } from "@thenetwork/engine/src/types.ts";
-import { NEIGHBORHOODS as FRIENDS_NEIGHBORHOODS } from "@thenetwork/engine/src/packs/friends/geo.ts";
-import { FRIENDS_SLOTS, FT, VERIFY_PASS } from "@thenetwork/engine/src/packs/friends/info.ts";
-import { FRIENDS_ACTIVITY_TAGS } from "@thenetwork/engine/src/packs/friends/vectors.ts";
-import { appearanceFacet } from "@thenetwork/engine/src/packs/slop/appearance.ts";
-import { SLOTS as DATE_SLOTS, datingFactsOf, datingStatementOf } from "@thenetwork/engine/src/packs/slop/profile.ts";
-import { ZIPS } from "@thenetwork/engine/src/packs/slop/zips.ts";
+import { NEIGHBORHOODS as FRIENDS_NEIGHBORHOODS } from "@thenetwork/engine/src/packs/friendship/geo.ts";
+import { FRIENDS_SLOTS, FT, VERIFY_PASS } from "@thenetwork/engine/src/packs/friendship/info.ts";
+import { FRIENDS_ACTIVITY_TAGS } from "@thenetwork/engine/src/packs/friendship/vectors.ts";
+import { appearanceFacet } from "@thenetwork/engine/src/packs/dating/appearance.ts";
+import { SLOTS as DATE_SLOTS, datingFactsOf, datingStatementOf } from "@thenetwork/engine/src/packs/dating/profile.ts";
+import { ZIPS } from "@thenetwork/engine/src/packs/dating/zips.ts";
 import {
   cofounderIntentDetails, cofounderIntentObjective, unstatedCofounderFacts, type CofounderCommitment, type CofounderFacts, type CofounderIdea, type CofounderImportance, type CofounderRole,
-} from "../../core/src/generated/cofounderIntent.ts";
-import { laneOffered } from "../../core/src/generated/matchLane.ts";
-import type { DatingStatement, FriendStatement, StatedGender } from "../../core/src/generated/mutualOpenness.ts";
+} from "@thenetwork/core/rules/cofounderIntent";
+import { laneOffered } from "@thenetwork/core/rules/matchLane";
+import type { DatingStatement, FriendStatement, StatedGender } from "@thenetwork/core/rules/mutualOpenness";
 import { FIRST_NAMES, NEIGHBORHOODS } from "./taxonomy.ts";
 import { plantedPeonHire } from "./planted-peon.ts";
 

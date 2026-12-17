@@ -25,7 +25,7 @@ import { GIG_INTENT, GIG_SEARCH_INTENT, T } from "../src/packs/business/schema.t
 import type { CandidateProfile, JobProfile } from "../src/packs/business/profile.ts";
 import { DATING_ENGINE_CONFIG, makeDatingPack, slopProfiles } from "../src/packs/dating/index.ts";
 import { datingTransitFrictionMultiplier, statedDealbreaker } from "../src/packs/dating/score.ts";
-import { friendsPack } from "../src/packs/friends/index.ts";
+import { friendsPack } from "../src/packs/friendship/index.ts";
 import { networkPack } from "../src/packs/network/index.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";

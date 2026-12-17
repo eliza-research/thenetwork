@@ -22,7 +22,7 @@ import { SLOTS, SLOT_DAY, generateSlopPersonas, type DateActivity, type SlopGenO
 import { SLOP_WORLD_START, buildSlopSnapshot, reviewDecision, type PlatformModel, type SlopAskField, type SlopNetworkState, type SlopSnapshot, type VerificationModel } from "./snapshot.ts";
 import { visibleProfiles, type VisibleProfile } from "./visible.ts";
 import type { BodyTypeModel } from "./bodyType.ts";
-import { probePhotoRefs } from "@thenetwork/engine/src/packs/slop/plan.ts";
+import { probePhotoRefs } from "@thenetwork/engine/src/packs/dating/plan.ts";
 import { emptyRelayStats, relayExchange, relayRole, simPhotoConsent, simPhotoIds, type RelaySimStats } from "./relay.ts";
 
 /** One date proposal from a matcher. `options`: slot indices into SLOTS (2-3). */

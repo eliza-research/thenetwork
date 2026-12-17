@@ -7,7 +7,7 @@ import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
-import {CLEF_PRICE_PER_M_INPUT} from "../../engine/src/packs/slop/clef.ts";
+import {CLEF_PRICE_PER_M_INPUT} from "../../engine/src/packs/dating/clef.ts";
 import {
   CostLedger,
   MINOR_COGS_LOAD_MULTIPLIER,

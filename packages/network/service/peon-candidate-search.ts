@@ -4,10 +4,10 @@ import {
   peonSearchAreas, peonSearchConfirmable, peonSearchDraftMs, peonSearchHorizonDays, peonSearchJobTypeAllowed, peonSearchModes, peonSearchOwner,
   peonSearchRoles, peonSearchSkillAllowed, peonSearchSkills, peonSearchStartAllowed, peonSearchTermsAllowed,
   peonSearchTurnCurrent,
-} from "../../core/src/generated/peonCandidateSearch.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { peonCompanyKey, SEARCH_INTENT, T } from "../../engine/src/packs/peon/schema.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+} from "@thenetwork/core/rules/peonCandidateSearch";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { peonCompanyKey, SEARCH_INTENT, T } from "../../engine/src/packs/business/schema.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 

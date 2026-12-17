@@ -2,12 +2,12 @@ import { createCipheriv, createDecipheriv, createSecretKey, hkdfSync, randomByte
 import {
   expectedInviteChallengeCanReplay, expectedInviteChallengeLive, expectedInviteLive, expectedInviteMayAccept, expectedInviteMayDecline,
   expectedInviteMayDispatch, expectedInviteMayStage,
-} from "../../core/src/generated/expectedMemberInvitation.ts";
-import { memberInviteDraftMs, memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { APPS, type AppInfo } from "../../platform/src/apps.ts";
-import { memberInvitationHash } from "../../platform/src/invite-links.ts";
-import { keyedHash, normalizePhone } from "../../platform/src/phone.ts";
+} from "@thenetwork/core/rules/expectedMemberInvitation";
+import { memberInviteDraftMs, memberInviteWindowMs } from "@thenetwork/core/rules/memberInvitation";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { APPS, type AppInfo } from "@thenetwork/platform/apps";
+import { memberInvitationHash } from "@thenetwork/platform/invite-links";
+import { keyedHash, normalizePhone } from "@thenetwork/platform/phone";
 import { isMemberInvitationLink } from "../src/invitation.ts";
 
 type AppId = AppInfo["id"];

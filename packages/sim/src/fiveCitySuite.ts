@@ -32,12 +32,12 @@ import {
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, teenPlaceAllowed, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
-import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
+import { groupAgeAllowed, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { appearanceLeak } from "../../engine/src/packs/dating/appearance.ts";
 import { relayItem, type RelayContext, type RelayItem } from "../../engine/src/relay.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
-import { PEON_ENGINE_CONFIG } from "../../engine/src/packs/peon/index.ts";
-import { peonSeats } from "../../engine/src/packs/peon/seats.ts";
+import { PEON_ENGINE_CONFIG } from "../../engine/src/packs/business/index.ts";
+import { peonSeats } from "../../engine/src/packs/business/seats.ts";
 import {
   MeetupCoordinator,
   VenueManager,
@@ -45,11 +45,11 @@ import {
   meetingSpot,
   seedVenueToGeoVenue,
   type MeetupCoordHost,
-} from "../../network/src/index.ts";
-import { postingFacts, type JobPosting } from "../../network/src/jobs.ts";
-import { appWiring } from "../../network/service/packs.ts";
-import { APPS } from "../../platform/src/apps.ts";
-import { detectKeyword, leaveTarget } from "../../platform/src/consent.ts";
+} from "@thenetwork/network";
+import { postingFacts, type JobPosting } from "@thenetwork/network/jobs";
+import { appWiring } from "@thenetwork/network/service/packs";
+import { APPS } from "@thenetwork/platform/apps";
+import { detectKeyword, leaveTarget } from "@thenetwork/platform/consent";
 import { friendsOutboundLog } from "./apps/friends/metrics.ts";
 import { runFriendsWorldAsync } from "./apps/friends/world.ts";
 import { friendsTeenMatcher } from "./apps/friends/packMatcher.ts";

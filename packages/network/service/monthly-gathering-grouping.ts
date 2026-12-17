@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import { monthlyGatheringStaffAllowed } from "../../core/src/generated/monthlyGathering.ts";
-import { gatheringGroupingApprovalCurrent, gatheringGroupingCanSeat, gatheringGroupingReviewAllowed, gatheringGroupingSizeAllowed } from "../../core/src/generated/monthlyGatheringGrouping.ts";
-import { gatheringRsvpRosterAllowed } from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import { monthlyGatheringStaffAllowed } from "@thenetwork/core/rules/monthlyGathering";
+import { gatheringGroupingApprovalCurrent, gatheringGroupingCanSeat, gatheringGroupingReviewAllowed, gatheringGroupingSizeAllowed } from "@thenetwork/core/rules/monthlyGatheringGrouping";
+import { gatheringRsvpRosterAllowed } from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
+import { readCappedText } from "@thenetwork/core/body";
 import { gatheringRsvpRoster, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
 
 export interface GatheringGroupingEvidence {

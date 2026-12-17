@@ -6,8 +6,8 @@ import {
   selectFailoverChannel,
   senderPoolsIsolated,
   type TransportChannel,
-} from "../../../core/src/generated/channelTransport.ts";
-import { withinQuietHours } from "../../../core/src/generated/quietHours.ts";
+} from "@thenetwork/core/rules/channelTransport";
+import { withinQuietHours } from "@thenetwork/core/rules/quietHours";
 import type { CostKind, CostLedger } from "../../service/cost.ts";
 import { isBlooioDisabled } from "./adapters.ts";
 

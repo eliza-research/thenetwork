@@ -13,7 +13,7 @@ import {
   Alert, BrandMark, Button, Checkbox, ConsoleShell, DataCell, DataTable, FilterBar, FilterBarFocus, Input, Label, Legend, LegendItem, ModeIndicator, Popover, PopoverContent,
   PopoverTrigger, ProposeTray, SearchBox, Segments, Select, SelectItem, SignInNotice, SimControlBar, Spinner, TableRow, Toast, Toaster, TopBar,
   type DataColumn, type FilterBarItem, type SimResponseMode, type SimSpeed,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import { ntwrkBrand } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
   backShown, canOpenPerson, canTypeQuery, type ConsoleNav, conversationSearchShown, filterApplies, type HitGroups, hitGroups, modeSwitchShown, onAppPage, searchShown, tabNow, viewFor,

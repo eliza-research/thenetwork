@@ -1,5 +1,5 @@
 // spec/sitePages.md, "Every page links the privacy policy and the terms in its footer"
-import type { AppKey } from "../../../../core/src/generated/brandIdentity.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 import type { LegalText } from "./types.ts";
 import { friendsPrivacy } from "./friendsPrivacy.tsx";
 import { friendsTerms } from "./friendsTerms.tsx";

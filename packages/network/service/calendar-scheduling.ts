@@ -1,16 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDevLoopbackAllowed, isLoopbackHostname, type MemberId } from "@thenetwork/core";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import {
   CALENDAR_SCHEDULING_MAX_BODY, calendarOwnerProof, calendarOwnerRequest, calendarReplyObservation, type CalendarOwnerRequest, type CalendarPreloadRequest,
   type CalendarSchedulingObservation, type CalendarSchedulingOwner,
-} from "../../core/src/svc/calendar-scheduling.ts";
+} from "@thenetwork/core/svc/calendar-scheduling";
 import {
   calendarAuthorityLifetimeMs, calendarCoverageMaxMs, calendarDirectTurnReadsBooked, calendarOwnerPath, calendarPreloadPath,
   calendarPreloadSeatAllowed, calendarReschedulePreloadAllowed, calendarSchedulingPurpose,
-} from "../../core/src/generated/calendarFreeBusy.ts";
-import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+} from "@thenetwork/core/rules/calendarFreeBusy";
+import { rescheduleDraftCurrent } from "@thenetwork/core/rules/meetingReschedule";
 import { reviewApproved, storedCalendarOwnerOptedIn, type NetworkState } from "../src/network.ts";
 import { parseNamedRescheduleRequest, rescheduleMemberRef, sameRescheduleRoster, type RescheduleCommand } from "../src/rescheduling.ts";
 

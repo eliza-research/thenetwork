@@ -1,6 +1,6 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { peerContactSeatStatuses, peerContactTypes, queuedPeerContactPolicy } from "../../core/src/generated/outboundAdmission.ts";
-import { friendsVerifyPasses } from "../../core/src/generated/friendIntroAge.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { peerContactSeatStatuses, peerContactTypes, queuedPeerContactPolicy } from "@thenetwork/core/rules/outboundAdmission";
+import { friendsVerifyPasses } from "@thenetwork/core/rules/friendIntroAge";
 import { storedTeenStatus } from "./teen-roster.ts";
 
 function peerRosters(tx: SQL, app: string, recipient: string, ids: string[]) {

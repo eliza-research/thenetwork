@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { humanVectorOf } from "../src/humanVector.ts";
-import { hood } from "../src/packs/friends/geo.ts";
+import { hood } from "../src/packs/friendship/geo.ts";
 import {
   buildDeepContext,
   buildPassContext,
@@ -22,7 +22,7 @@ import {
   WorkersAIClefRater,
   type ClefAnswer,
   type ClefFetch,
-} from "../src/packs/slop/clef.ts";
+} from "../src/packs/dating/clef.ts";
 import {
   extractSlopProfile,
   extractSlopProfileLLM,
@@ -30,7 +30,7 @@ import {
   slopReaderPrompt,
   validateSlopReading,
   type SlopReader,
-} from "../src/packs/slop/extract.ts";
+} from "../src/packs/dating/extract.ts";
 import { ageRangesOverlap, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { Candidate } from "../src/types.ts";

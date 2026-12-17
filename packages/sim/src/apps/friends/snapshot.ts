@@ -18,17 +18,17 @@
 //   fact            safety:<cue>                         agent_private, inferred
 //   Intent          category "social", "meet people nearby to do things with"
 import { CITY_TZ, DAY, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type Presence, type WorldSnapshot } from "@thenetwork/core";
-import { ageOnDay } from "../../../../core/src/generated/memberAge.ts";
-import { teenFriendCandidate, teenPartnerAge, teenReady } from "../../../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp } from "../../../../core/src/generated/matchLane.ts";
-import { teenFacetAllowed, teenIntrosStoredOn } from "../../../../core/src/generated/teenIntroSwitch.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { teenFriendCandidate, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
+import { teenFacetAllowed, teenIntrosStoredOn } from "@thenetwork/core/rules/teenIntroSwitch";
 import type { FeedbackRecord, InteractionRecord, SafetyHold } from "@thenetwork/engine/src/types.ts";
 import { activityById } from "@thenetwork/engine/src/packs/network/activities.ts";
 import type { Crew, PlanOutcomeRecord } from "@thenetwork/engine/src/plans.ts";
 import { fromLocal } from "@thenetwork/core";
 import { Rng, hash32 } from "@thenetwork/core";
-import { SLOT_TIME } from "@thenetwork/engine/src/packs/friends/index.ts";
-import { verifyTag } from "@thenetwork/engine/src/packs/friends/info.ts";
+import { SLOT_TIME } from "@thenetwork/engine/src/packs/friendship/index.ts";
+import { verifyTag } from "@thenetwork/engine/src/packs/friendship/info.ts";
 import { h01 } from "../../coins.ts";
 import { FRIENDS_WORLD_DATE, FRIENDS_WORLD_START, NYC_TZ, SLOTS, hoodOf, type FriendsPersona, type FriendsSlot, type RichnessTier } from "./persona.ts";
 

@@ -3,12 +3,12 @@
 //
 // Privacy rule (research grounding, "location privacy"): the Network stores a zip centroid (or H3
 // cells), never an address or a GPS fix, and shows a bucketed distance only. The table is slopPack's
-// (packages/engine/src/packs/slop/zips.ts: US Census 2020 ZCTA gazetteer internal points for NYC's
+// (packages/engine/src/packs/dating/zips.ts: US Census 2020 ZCTA gazetteer internal points for NYC's
 // five boroughs, San Francisco and Greater Los Angeles; source and coverage documented there), so
 // the world and the engine always agree. Personas draw their home zip from SIM_HOME_ZIPS (the
 // original 53-zip table), which keeps seeded worlds unchanged as the lookup table grows.
 import { getCity, type City } from "@thenetwork/core";
-import { SIM_HOME_ZIPS, ZIPS as ENGINE_ZIPS } from "@thenetwork/engine/src/packs/slop/zips.ts";
+import { SIM_HOME_ZIPS, ZIPS as ENGINE_ZIPS } from "@thenetwork/engine/src/packs/dating/zips.ts";
 
 export type SlopCity = City;
 export const SLOP_CITIES: readonly SlopCity[] = ["sf", "nyc", "la", "chicago", "miami"];

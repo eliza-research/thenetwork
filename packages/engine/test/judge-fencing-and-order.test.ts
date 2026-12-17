@@ -9,10 +9,10 @@ import { passMessages } from "../src/judgeCommon.ts";
 import { buildDeepMessages, parseDeepVerdict, RUBRIC_KEYS } from "../src/judgeDeep.ts";
 import { parseScreenVerdict, screenMessages } from "../src/judgeScreen.ts";
 import { buildPublicView, screenConfigOf } from "../src/packs/network/judgeContext.ts";
-import { peonLeadBits } from "../src/packs/peon/copy.ts";
-import { PEON_JUDGE_SYSTEM } from "../src/packs/peon/judge.ts";
-import { extractSlopProfile, extractSlopProfileLLM, slopReaderPrompt } from "../src/packs/slop/extract.ts";
-import { SLOP_JUDGE_SYSTEM } from "../src/packs/slop/judge.ts";
+import { peonLeadBits } from "../src/packs/business/copy.ts";
+import { PEON_JUDGE_SYSTEM } from "../src/packs/business/judge.ts";
+import { extractSlopProfile, extractSlopProfileLLM, slopReaderPrompt } from "../src/packs/dating/extract.ts";
+import { SLOP_JUDGE_SYSTEM } from "../src/packs/dating/judge.ts";
 import { classifyRelayText } from "../src/relay.ts";
 import {
   DEFAULT_RELAY_CLEF_WEIGHTS,
