@@ -1245,6 +1245,14 @@ export async function handleOpsRequest(
     };
   }
 
+    if (path === "/ops/heygen/v2/avatars" && req.method === "GET") {
+      const avatars = [
+        { avatar_id: "heygen_avatar_anna", avatar_name: "Anna", gender: "female", preview_image_url: `${ctx.baseUrl}/s3/sim-media/heygen-avatar-anna.png`, preview_video_url: `${ctx.baseUrl}/s3/sim-media/heygen-avatar-anna.mp4`, premium: false, type: "public", tags: [], default_voice_id: null },
+        { avatar_id: "heygen_avatar_josh", avatar_name: "Josh", gender: "male", preview_image_url: `${ctx.baseUrl}/s3/sim-media/heygen-avatar-josh.png`, preview_video_url: `${ctx.baseUrl}/s3/sim-media/heygen-avatar-josh.mp4`, premium: false, type: "public", tags: [], default_voice_id: null },
+        { avatar_id: "heygen_avatar_mia", avatar_name: "Mia", gender: "female", preview_image_url: `${ctx.baseUrl}/s3/sim-media/heygen-avatar-mia.png`, preview_video_url: `${ctx.baseUrl}/s3/sim-media/heygen-avatar-mia.mp4`, premium: false, type: "public", tags: [], default_voice_id: null },
+      ];
+      return { service: "heygen", response: jsonResponse({ error: null, data: { avatars, talking_photos: [] } }, 200), responseSummary: { count: avatars.length } };
+    }
   if (path === "/ops/tremendous/api/v2/orders" && req.method === "POST") {
     const rewardObj =
       body.reward && typeof body.reward === "object" && !Array.isArray(body.reward)
