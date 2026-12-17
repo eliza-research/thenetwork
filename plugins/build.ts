@@ -146,7 +146,13 @@ export function build(): Map<string, string> {
 }
 
 if (import.meta.main) {
-  const check = process.argv.includes("--check");
+  const args = process.argv.slice(2);
+  // A mistyped flag (e.g. --chek) must not fall through to write mode and rewrite the snapshots.
+  if (args.length > 1 || args.some(a => a !== "--check")) {
+    console.error("usage: plugins/build.ts [--check]");
+    process.exit(1);
+  }
+  const check = args.includes("--check");
   const files = build();
   const stale: string[] = [];
   for (const [rel, text] of files) {
