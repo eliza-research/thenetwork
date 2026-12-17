@@ -27,6 +27,12 @@ describe("learnSendProfile fractional quiet start", () => {
     expect(p.learned.weekday).toBe(false);
   });
 
+  test("quiet start 19:59:30 leaves under minOpenHours, evening slot is not learned", () => {
+    const p = learnSendProfile(replies, TZ, NOW, [19 + 59.5 / 60, 9]);
+    expect(p.weekday).not.toBe(17);
+    expect(p.learned.weekday).toBe(false);
+  });
+
   test("quiet start 19:00 leaves 2 open hours, evening slot is not learned", () => {
     const p = learnSendProfile(replies, TZ, NOW, [19, 9]);
     expect(p.weekday).not.toBe(17);
