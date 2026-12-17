@@ -41,10 +41,15 @@ export type CaseCardProps = Omit<ComponentProps<"div">, "children" | "dir"> & {
  * One safety case: its head opens the evidence, and a safety viewer lifts the hold or closes the case with a note.
  * @model spec/consoleWorkspace.md
  */
-export function CaseCard({ row, name, level, urgent = false, meta, due, events, timeline, actionsShown, note, onNoteChange, canLift, canClose, onLift, onClose, onToggle, ...props }: CaseCardProps) {
+export function caseCardLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function CaseCard({ row, name, level, urgent = false, meta, due, events, timeline, actionsShown, note, onNoteChange, canLift, canClose, onLift, onClose, onToggle, "aria-label": ariaLabel, ...props }: CaseCardProps) {
   const closed = row.status === "CaseRowClosed";
   return (
     <DisclosureCard
+      aria-label={caseCardLabelOf(ariaLabel)}
       open={row.expanded}
       onOpenChange={onToggle}
       summary={
