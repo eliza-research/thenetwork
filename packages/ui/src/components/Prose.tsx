@@ -8,10 +8,15 @@ export function proseLabelOf(label: string | undefined): string | undefined {
   return label?.trim() || undefined;
 }
 
-export function Prose({ className, "aria-label": ariaLabel, ...props }: ProseProps) {
+export function proseRoleOf(label: string | undefined, role: ComponentProps<"div">["role"]): ComponentProps<"div">["role"] {
+  return role ?? (proseLabelOf(label) ? "region" : undefined);
+}
+
+export function Prose({ className, role, "aria-label": ariaLabel, ...props }: ProseProps) {
   return (
     <div
       aria-label={proseLabelOf(ariaLabel)}
+      role={proseRoleOf(ariaLabel, role)}
       className={cn(
         "max-w-2xl font-sans text-base leading-7 text-foreground",
         "[&_h1]:text-3xl [&_h1]:font-semibold [&_h1]:tracking-tight",
