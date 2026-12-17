@@ -60,10 +60,13 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId");
     case "help_confirmed":
       return need(str(e.helpId), "helpId") ?? need(str(e.recipient), "recipient") ?? need(bool(e.useful), "useful");
-    case "organized":
-      if (typeof e.recurring === "string" && /^(true|false)$/i.test(e.recurring.trim())) e.recurring = e.recurring.trim().toLowerCase() === "true";
-      return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
+    case "organized": {
+      const recurring = typeof e.recurring === "string" && /^(true|false)$/i.test(e.recurring.trim()) ? e.recurring.trim().toLowerCase() === "true" : e.recurring;
+      const bad = need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(recurring), "recurring")
         ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
+      if (!bad) e.recurring = recurring;
+      return bad;
+    }
     case "need_answered":
       return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
