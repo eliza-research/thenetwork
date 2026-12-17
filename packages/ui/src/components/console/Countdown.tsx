@@ -38,11 +38,15 @@ export type CountdownProps = Omit<ComponentProps<"time">, "children"> & {
  * The time left to a deadline. The generated `countdownMark` gives the color and `countdownText` gives the words.
  * @model spec/consolePanels.md
  */
-export function Countdown({ deadline, now, prefix = "", what = "Review deadline", deadlineLabel, overdue = false, className, ...props }: CountdownProps) {
+export function countdownLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function Countdown({ deadline, now, prefix = "", what = "Review deadline", deadlineLabel, overdue = false, className, "aria-label": ariaLabel, ...props }: CountdownProps) {
   const left = deadline - now;
   const text = countdownText(overdue, left);
   return (
-    <time dateTime={new Date(deadline).toISOString()} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
+    <time dateTime={new Date(deadline).toISOString()} aria-label={countdownLabelOf(ariaLabel)} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
       {text === "CountdownOverdue" ? "overdue" : text === "CountdownDueNow" ? "Due now" : `${prefix}${formatDuration(left)}`}
     </time>
   );
