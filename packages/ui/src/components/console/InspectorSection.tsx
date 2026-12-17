@@ -9,10 +9,14 @@ export type InspectorSectionProps = Omit<ComponentProps<"section">, "title"> & {
 };
 
 /** One named group of facts in the inspector or in a drawer panel. */
-export function InspectorSection({ title, action, className, children, ...props }: InspectorSectionProps) {
+export function inspectorSectionLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function InspectorSection({ title, action, className, children, "aria-label": ariaLabel, ...props }: InspectorSectionProps) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={cn("flex min-w-0 flex-col gap-2", className)} {...props}>
+    <section aria-label={inspectorSectionLabelOf(ariaLabel)} aria-labelledby={id} className={cn("flex min-w-0 flex-col gap-2", className)} {...props}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={id} className="text-sm font-semibold text-foreground">
           {title}
