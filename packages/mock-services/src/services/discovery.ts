@@ -1139,7 +1139,17 @@ export async function handleDiscoveryRequest(
         : u.followers === n,
       );
     });
-    const chosen = matched.slice(paging.offset, paging.offset + paging.limit);
+    const sortParam = (url.searchParams.get("sort") ?? "").trim().toLowerCase();
+    const orderParam = (url.searchParams.get("order") ?? "").trim().toLowerCase();
+    const sorted =
+      sortParam === "followers" || sortParam === "repositories"
+        ? [...matched].sort((a, b) => {
+            const diff =
+              sortParam === "followers" ? a.followers - b.followers : a.public_repos - b.public_repos;
+            return orderParam === "asc" ? diff : -diff;
+          })
+        : matched;
+    const chosen = sorted.slice(paging.offset, paging.offset + paging.limit);
     const items = chosen.map((u) => ({
       login: u.login,
       id: u.id,
