@@ -70,7 +70,7 @@ function validateManifestFiles(manifest: Manifest): string[] {
 function managedPitrUrl(raw: string): string {
   const url = URL.parse(raw);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || !url.hostname || /[,%]/.test(url.hostname) ||
-      url.pathname.length <= 1 || url.searchParams.has("host") || url.searchParams.has("port")) {
+      url.pathname.length <= 1 || ["host", "port", "database"].some(name => url.searchParams.has(name))) {
     throw new Error("managed point-in-time recovery requires one host, port and database per URL without endpoint overrides");
   }
   if (!url.port) url.port = "5432";
