@@ -210,7 +210,7 @@ export class CapitalLedger {
       case "member_removed": {
         const m = this.members.get(ev.member);
         if (!m) break;
-        m.removed = true;
+        if (ev.reason !== "suspended") m.removed = true;
         // The window runs to the confirmed abuse, so a slow removal process does not save the stake.
         const withinWindow = Math.min(m.abuseAt ?? ev.t, ev.t) - m.joinedAt <= c.vouch.stakeWindowDays * DAY;
         const v = m.vouchedBy;
