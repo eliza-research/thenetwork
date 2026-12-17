@@ -219,3 +219,43 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or fastly assets").category).toBe("audio_video");
   expect(gig("we don't want video or fastly assets").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need fastly assets, and tawkto widgets are not required")).toMatchObject({ category: "dev_design", skills: ["fastly"] });
+  expect(gig("need tawkto widgets, and fastly assets are not needed")).toMatchObject({ category: "dev_design", skills: ["tawkto"] });
+  expect(gig("need fastly, and tawkto are not required")).toMatchObject({ category: "dev_design", skills: ["fastly"] });
+  expect(gig("need fastly assets; and tawkto widgets are not required")).toMatchObject({ category: "dev_design", skills: ["fastly"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("fastly assets and tawkto widgets are not required").category).toBeUndefined();
+  expect(gig("fastly assets and tawkto widgets are not required").skills).toBeUndefined();
+  expect(gig("fastly assets are needed; tawkto widgets are not.")).toMatchObject({ category: "dev_design", skills: ["fastly"] });
+  expect(gig("tawkto widgets are needed; fastly assets are not.")).toMatchObject({ category: "dev_design", skills: ["tawkto"] });
+  expect(gig("tawkto widgets are not.").category).toBeUndefined();
+  expect(gig("tawkto widgets are not.").skills).toBeUndefined();
+  expect(gig("fastly is not.").category).toBeUndefined();
+  expect(gig("fastly is not.").skills).toBeUndefined();
+  expect(gig("tawkto widgets not.").category).toBeUndefined();
+  expect(gig("tawkto widgets not.").skills).toBeUndefined();
+  expect(gig("fastly assets and tawkto widgets are not.").category).toBeUndefined();
+  expect(gig("fastly assets and tawkto widgets are not.").skills).toBeUndefined();
+  expect(gig("need fastly assets. tawkto widgets are not required")).toMatchObject({ category: "dev_design", skills: ["fastly"] });
+  expect(gig("need fastly assets, both not required").category).toBeUndefined();
+  expect(gig("need fastly assets, both not required").skills).toBeUndefined();
+});
+
+test("dotted tawk.to spelling reads as the tawkto dev_design skill", () => {
+  expect(gig("need a tawk.to widget")).toMatchObject({ category: "dev_design", skills: ["tawkto"] });
+  expect(gig("tawk.to chats")).toMatchObject({ category: "dev_design", skills: ["tawkto"] });
+  expect(gig("tawk.to inboxes")).toMatchObject({ category: "dev_design", skills: ["tawkto"] });
+  expect(gig("need a tawk.to widget, fastly not required")).toMatchObject({ category: "dev_design", skills: ["tawkto"] });
+  expect(gig("tawk.to widget not required").category).toBeUndefined();
+  expect(gig("tawk.to widget not required").skills).toBeUndefined();
+  expect(gig("we don't want tawk.to widgets").category).toBeUndefined();
+  expect(gig("we don't want tawk.to widgets").skills).toBeUndefined();
+  expect(gig("need fastly assets, and tawk.to widgets are not required")).toMatchObject({ category: "dev_design", skills: ["fastly"] });
+  expect(gig("don't want fastly or tawk.to widgets").category).toBeUndefined();
+  expect(gig("don't want fastly or tawk.to widgets").skills).toBeUndefined();
+});
