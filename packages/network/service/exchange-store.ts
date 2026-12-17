@@ -1183,6 +1183,24 @@ export async function handleExchangeStaff(
       });
       return { kind: "not_found" as const };
     }
+    if (action === "remove" && existing.status !== "active") {
+      // Restore always returns a removed item to "active", so removing a
+      // non-active item (draft/paused/matched/fulfilled/closed/expired)
+      // would let a later restore publish a listing that was never active
+      // or that the member already closed. Only active listings can be
+      // safety-removed.
+      await deps.writeAudit(tx, {
+        ...baseAudit,
+        at: now,
+        action: "moderate_exchange_item",
+        targetType: "case",
+        targetId: id,
+        reason,
+        ok: false,
+        detail: { decision },
+      });
+      return { kind: "conflict" as const, error: "not_active" };
+    }
     if (action === "restore") {
       if (existing.status !== "removed_safety" || existing.expires_at.getTime() <= now) {
         const error = existing.status !== "removed_safety" ? "not_removed_safety" : "expired";
@@ -1356,6 +1374,7 @@ export async function handleExchangeStaff(
           update network.exchange_items
           set status = ${nextStatus}, updated_at = ${new Date(now)}
           where app_id = 'ntwrk' and id = ${id}::uuid
+            and status = 'active'
           returning *
         `;
     await deps.writeAudit(tx, {
