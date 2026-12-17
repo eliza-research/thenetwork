@@ -200,14 +200,29 @@ export async function assertBucketPrivate(o: { prefix: string; env?: Record<stri
   const endpoint = (env.BACKUP_R2_ENDPOINT ?? `https://${env.BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com`).replace(/\/+$/, "");
   const key = `${o.prefix.replace(/\/+$/, "")}/privacy-probe-${randomBytes(6).toString("hex")}.txt`;
   await bucket.write(key, "privacy probe: this object must not be readable without credentials", { type: "text/plain" });
+  // The probe must GET the exact object just written: a query or fragment on a base, or a
+  // reserved character (#, ?, space) in the prefix, must not turn the URL into a different
+  // object whose 404 would be read as "private".
+  const probeUrl = (base: string, path: string): string => {
+    let u: URL;
+    try {
+      u = new URL(base);
+    } catch {
+      throw new Error("bucket privacy check failed: a probe base is not a valid URL; nothing was uploaded");
+    }
+    u.search = "";
+    u.hash = "";
+    u.pathname = `${u.pathname.replace(/\/+$/, "")}/${path.split("/").map(encodeURIComponent).join("/")}`;
+    return u.toString();
+  };
   try {
     const probes: Array<{ url: string; s3Endpoint: boolean }> = [
-      { url: `${endpoint}/${env.BACKUP_R2_BUCKET}/${key}`, s3Endpoint: true },
+      { url: probeUrl(endpoint, `${env.BACKUP_R2_BUCKET}/${key}`), s3Endpoint: true },
       ...(env.BACKUP_PUBLIC_PROBE_URLS ?? "")
         .split(",")
-        .map(x => x.trim().replace(/\/+$/, ""))
+        .map(x => x.trim())
         .filter(Boolean)
-        .map(b => ({ url: `${b}/${key}`, s3Endpoint: false })),
+        .map(b => ({ url: probeUrl(b, key), s3Endpoint: false })),
     ];
     for (const { url, s3Endpoint } of probes) {
       let status: number;
