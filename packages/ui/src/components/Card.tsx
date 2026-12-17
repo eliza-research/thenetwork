@@ -19,7 +19,7 @@ export function cardFooterLabelOf(label: string | undefined): string | undefined
   return label?.trim() || undefined;
 }
 
-export function cardFooterRoleOf(label: string | undefined, role: string | undefined, labelledBy?: string | undefined): string | undefined {
+export function cardFooterRoleOf(label: string | undefined, role: string | undefined, labelledBy?: string): string | undefined {
   return role?.trim() ? role : (cardFooterLabelOf(label) || cardFooterLabelOf(labelledBy) ? "region" : undefined);
 }
 
