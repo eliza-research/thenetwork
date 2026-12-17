@@ -3,19 +3,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  BufferedTrajectoryWriter,
   DAY,
   DEFAULT_MODEL,
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_SURPLUS_BASE_URL,
   EngineRng,
   HOUR,
-  MemoryTrajectoryBlobStore,
-  MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore,
-  PgTrajectoryKeyRing,
   SimClock,
-  deriveMasterKek,
   endpointsFor,
   frontierJudgeLLM,
   isFrontierProvider,
@@ -25,13 +19,21 @@ import {
   priceFor,
   resolveLlmBaseUrl,
   seedVenuesForCity,
-  trajectoryTombstoneHash,
-  unwrapDek,
-  wrapDek,
   type MemberId,
   type ResponseInfo,
   type VenueRecord,
 } from "../src/index.ts";
+import {
+  BufferedTrajectoryWriter,
+  MemoryTrajectoryBlobStore,
+  MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore,
+  PgTrajectoryKeyRing,
+  deriveMasterKek,
+  trajectoryTombstoneHash,
+  unwrapDek,
+  wrapDek,
+} from "../src/trajectory/index.ts";
 import { migrations } from "../../db/migrate.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";

@@ -8,7 +8,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { SQL } from "../src/runtime/postgres.ts";
 import {
   AnalyticsEngine,
-  BufferedTrajectoryWriter,
   classifyChurnReason,
   computeUnfulfilledDemandRatio,
   DAY,
@@ -20,24 +19,27 @@ import {
   HOUR,
   INTENT_TAXONOMY,
   K_ANONYMITY_FLOOR,
-  LocalFsTrajectoryBlobStore,
   MemoryHotCache,
-  MemoryTrajectoryBlobStore,
-  MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore,
   MINUTE,
-  PgTrajectoryManifestStore,
-  R2TrajectoryBlobStore,
   resolveDesireLane,
   SimClock,
   summarizeIntentDemand,
-  trajectoryBlobStoreFromEnv,
   type FunnelEvent,
   type MemberLifecycleRecord,
   type OutreachTelemetryRecord,
+} from "../src/index.ts";
+import {
+  BufferedTrajectoryWriter,
+  LocalFsTrajectoryBlobStore,
+  MemoryTrajectoryBlobStore,
+  MemoryTrajectoryKeyRing,
+  MemoryTrajectoryManifestStore,
+  PgTrajectoryManifestStore,
+  R2TrajectoryBlobStore,
+  trajectoryBlobStoreFromEnv,
   type TrajectoryManifestRow,
   type TrajectorySpan,
-} from "../src/index.ts";
+} from "../src/trajectory/index.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { migrate, migrations } from "../../db/migrate.ts";
 import { pgAvailable } from "../../platform/test/pg.ts";

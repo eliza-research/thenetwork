@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { HOUR, type Category, type RunRecord } from "@thenetwork/core";
-import { World } from "@thenetwork/sim";
+import { World } from "../../sim/src/world.ts";
 import { nycPersonas, runArm, summarize } from "../../sim/harness/experiment.ts";
 import { ConsentNetwork } from "../src/network.ts";
 
