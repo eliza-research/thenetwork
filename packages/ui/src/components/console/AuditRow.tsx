@@ -71,9 +71,14 @@ export type AuditQueryProps = Omit<ComponentProps<"form">, "children" | "onSubmi
 };
 
 /** The actor and target fields of the audit log, and its Load button. */
-export function AuditQuery({ phase, canLoad, actor, onActorChange, target, onTargetChange, onLoad, className, ...props }: AuditQueryProps) {
+export function auditQueryLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function AuditQuery({ phase, canLoad, actor, onActorChange, target, onTargetChange, onLoad, className, "aria-label": ariaLabel, ...props }: AuditQueryProps) {
   return (
     <form
+      aria-label={auditQueryLabelOf(ariaLabel)}
       className={cn("flex flex-wrap items-center gap-2", className)}
       onSubmit={(event) => {
         event.preventDefault();
