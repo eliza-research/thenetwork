@@ -37,6 +37,16 @@ export type RevealControlProps = Omit<ComponentProps<"div">, "children"> & {
  * The reveal of one member's names and own words: a Reveal button, a form with a logged reason and a length, and the time left with End.
  * @model spec/consoleWorkspace.md
  */
+export function revealMinutesLeftOf(minutesLeft: number | undefined): string {
+  if (minutesLeft === undefined) return "";
+  return !Number.isFinite(minutesLeft) || minutesLeft <= 0 ? "expired" : `${Math.ceil(minutesLeft)}m left`;
+}
+
+export function revealReasonOf(grantedReason: string | undefined): string | undefined {
+  const reason = grantedReason?.trim();
+  return reason ? `Revealed: ${reason}` : undefined;
+}
+
 export function RevealControl({
   reveal,
   canStart,
@@ -63,9 +73,9 @@ export function RevealControl({
     );
   if (reveal.phase === "RevealGranted")
     return (
-      <div className={cn("flex items-center gap-2 text-sm", className)} title={grantedReason ? `Revealed: ${grantedReason}` : undefined} {...props}>
+      <div className={cn("flex items-center gap-2 text-sm", className)} title={revealReasonOf(grantedReason)} {...props}>
         <StatusMark tone="warn" label="Revealed" showLabel />
-        <span className="text-muted-foreground tabular-nums">{minutesLeft === undefined ? "" : minutesLeft <= 0 ? "expired" : `${minutesLeft}m left`}</span>
+        <span className="text-muted-foreground tabular-nums">{revealMinutesLeftOf(minutesLeft)}</span>
         <Button variant="outline" size="sm" title="End the reveal now (logged)" onClick={onEnd}>
           End
         </Button>
