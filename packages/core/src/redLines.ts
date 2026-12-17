@@ -71,6 +71,8 @@ export const HALAL_TOKENS: ReadonlySet<string> = new Set([
 
 export const KOSHER_TOKENS: ReadonlySet<string> = new Set([
   "kosher",
+  "keeps_kosher",
+  "kosher_diet",
 ]);
 
 export const GLUTEN_FREE_TOKENS: ReadonlySet<string> = new Set([
