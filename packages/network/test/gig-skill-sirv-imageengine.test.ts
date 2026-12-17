@@ -188,3 +188,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("sirv images are " + "really ".repeat(200) + "not needed").skills).toEqual(["sirv"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need sirv images or imageengine assets, both not required").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both not required").skills).toBeUndefined();
+  expect(gig("need sirv images and imageengine assets, both are not required").category).toBeUndefined();
+  expect(gig("need sirv images and imageengine assets, both are not required").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both aren't required").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both aren't required").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets both not required").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets both not required").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both of them not required").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both of them not required").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both skills not required").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both skills not required").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both are unnecessary").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets; both not needed").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets; both not needed").skills).toBeUndefined();
+  expect(gig("sirv images, both not required").category).toBeUndefined();
+  expect(gig("sirv images, both not required").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need sirv images or imageengine assets, both required")).toMatchObject({ category: "dev_design", skills: ["sirv", "imageengine"] });
+  expect(gig("need sirv images or imageengine assets, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["sirv", "imageengine"] });
+  expect(gig("need sirv images or imageengine assets, both are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["sirv", "imageengine"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or imageengine assets").category).toBe("photography");
+  expect(gig("we don't want photo or imageengine assets").skills).toBeUndefined();
+  expect(gig("we don't want video or sirv images").category).toBe("audio_video");
+  expect(gig("we don't want video or sirv images").skills).toBeUndefined();
+});
