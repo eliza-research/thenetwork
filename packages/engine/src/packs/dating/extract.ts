@@ -557,6 +557,19 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (negated(s.text, m.index, 2)) continue;
       range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
     }
+    // Spelled twin of the digit approx frame above: "around thirty", "thirty or so" read as the same +-3 range.
+    if (!range) for (const m of all(new RegExp(`(?<![a-z])(?:around|about|roughly|approximately|approx\\.?|close to)\\s+(${NUM_WORD_RX})(?![a-z]|-(?:something|somethings)\\b)|(?<![a-z])(${NUM_WORD_RX})\\s*(?:ish|or so)\\b`), s.text)) {
+      const v = wordNum(m[1] ?? m[2]!);
+      if (!Number.isFinite(v) || v < 18 || v > 99) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:years? old|yrs? old|yo|y\/o)\b/.test(after)) continue;
+      const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+      if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
+      if (!isBare && !RANGE_CTX.test(s.text)) continue;
+      if (negated(s.text, m.index, 2)) continue;
+      range = cand([Math.max(18, v - 3), Math.min(99, v + 3)] as [number, number], s, m, 0.8);
+    }
     let lo: { v: number; m: RegExpExecArray } | undefined, hi: { v: number; m: RegExpExecArray } | undefined;
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[1]), m };
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
