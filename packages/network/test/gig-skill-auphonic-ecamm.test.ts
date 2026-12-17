@@ -219,3 +219,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("auphonic recordings are " + "really ".repeat(200) + "not needed").skills).toEqual(["auphonic"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need auphonic recordings, and ecamm streams are not required")).toMatchObject({ category: "audio_video", skills: ["auphonic"] });
+  expect(gig("need ecamm streams, and auphonic recordings are not needed")).toMatchObject({ category: "audio_video", skills: ["ecamm"] });
+  expect(gig("need auphonic, and ecamm are not required")).toMatchObject({ category: "audio_video", skills: ["auphonic"] });
+  expect(gig("need auphonic recordings; and ecamm streams are not required")).toMatchObject({ category: "audio_video", skills: ["auphonic"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("auphonic recordings and ecamm streams are not required").category).toBeUndefined();
+  expect(gig("auphonic recordings and ecamm streams are not required").skills).toBeUndefined();
+  expect(gig("auphonic recordings are needed; ecamm streams are not.")).toMatchObject({ category: "audio_video", skills: ["auphonic"] });
+  expect(gig("ecamm streams are needed; auphonic recordings are not.")).toMatchObject({ category: "audio_video", skills: ["ecamm"] });
+  expect(gig("ecamm streams are not.").category).toBeUndefined();
+  expect(gig("ecamm streams are not.").skills).toBeUndefined();
+  expect(gig("auphonic is not.").category).toBeUndefined();
+  expect(gig("auphonic is not.").skills).toBeUndefined();
+  expect(gig("ecamm streams not.").category).toBeUndefined();
+  expect(gig("ecamm streams not.").skills).toBeUndefined();
+  expect(gig("auphonic recordings and ecamm streams are not.").category).toBeUndefined();
+  expect(gig("auphonic recordings and ecamm streams are not.").skills).toBeUndefined();
+  expect(gig("need auphonic recordings. ecamm streams are not required")).toMatchObject({ category: "audio_video", skills: ["auphonic"] });
+  expect(gig("need auphonic recordings, both not required").category).toBeUndefined();
+  expect(gig("need auphonic recordings, both not required").skills).toBeUndefined();
+});
