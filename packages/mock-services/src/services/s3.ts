@@ -416,6 +416,15 @@ export async function handleS3Request(
   }
 
   if (req.method === "DELETE" && uploadId && key) {
+    // Abort names one upload, like UploadPart/Complete above: an unknown
+    // uploadId is NoSuchUpload, and an uploadId issued for another
+    // bucket/key must not be deleted by naming it under this key --
+    // otherwise a stray abort kills a different object's in-flight
+    // upload while reporting success for an upload that never existed here.
+    const mpu = ctx.state.s3Multiparts.get(uploadId);
+    if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
+      return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
+    }
     ctx.state.s3Multiparts.delete(uploadId);
     return { service: "s3", response: new Response(null, { status: 204 }), requestSummary: { bucket, key, uploadId, action: "abort_multipart" } };
   }
