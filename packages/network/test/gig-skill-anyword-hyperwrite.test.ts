@@ -220,3 +220,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("anyword drafts are " + "really ".repeat(200) + "not needed").skills).toEqual(["anyword"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need anyword drafts, and hyperwrite articles are not required")).toMatchObject({ category: "writing_ops", skills: ["anyword"] });
+  expect(gig("need hyperwrite articles, and anyword drafts are not needed")).toMatchObject({ category: "writing_ops", skills: ["hyperwrite"] });
+  expect(gig("need anyword, and hyperwrite are not required")).toMatchObject({ category: "writing_ops", skills: ["anyword"] });
+  expect(gig("need anyword drafts; and hyperwrite articles are not required")).toMatchObject({ category: "writing_ops", skills: ["anyword"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("anyword drafts and hyperwrite articles are not required").category).toBeUndefined();
+  expect(gig("anyword drafts and hyperwrite articles are not required").skills).toBeUndefined();
+  expect(gig("anyword drafts are needed; hyperwrite articles are not.")).toMatchObject({ category: "writing_ops", skills: ["anyword"] });
+  expect(gig("hyperwrite articles are needed; anyword drafts are not.")).toMatchObject({ category: "writing_ops", skills: ["hyperwrite"] });
+  expect(gig("hyperwrite articles are not.").category).toBeUndefined();
+  expect(gig("hyperwrite articles are not.").skills).toBeUndefined();
+  expect(gig("anyword is not.").category).toBeUndefined();
+  expect(gig("anyword is not.").skills).toBeUndefined();
+  expect(gig("hyperwrite articles not.").category).toBeUndefined();
+  expect(gig("hyperwrite articles not.").skills).toBeUndefined();
+  expect(gig("anyword drafts and hyperwrite articles are not.").category).toBeUndefined();
+  expect(gig("anyword drafts and hyperwrite articles are not.").skills).toBeUndefined();
+  expect(gig("need anyword drafts. hyperwrite articles are not required")).toMatchObject({ category: "writing_ops", skills: ["anyword"] });
+  expect(gig("need anyword drafts, both not required").category).toBeUndefined();
+  expect(gig("need anyword drafts, both not required").skills).toBeUndefined();
+});
