@@ -34,10 +34,15 @@ export type ReviewCardProps = Omit<ComponentProps<"div">, "title" | "children" |
  * One opportunity in the review queue. The open card shows its people and the decision actions; a card being rejected has a red edge.
  * @model spec/staffReview.md
  */
-export function ReviewCard({ ctl, selected, title, meta, score, due, onSelect, className, children, ...props }: ReviewCardProps) {
+export function reviewCardLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function ReviewCard({ ctl, selected, title, meta, score, due, onSelect, className, children, "aria-label": ariaLabel, ...props }: ReviewCardProps) {
   const rejecting = selected && ctl.mode === "RejectReview";
   return (
     <DisclosureCard
+      aria-label={reviewCardLabelOf(ariaLabel)}
       open={selected}
       onOpenChange={(open) => {
         if (open) onSelect();
