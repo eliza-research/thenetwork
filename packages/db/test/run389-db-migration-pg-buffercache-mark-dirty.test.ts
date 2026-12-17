@@ -22,5 +22,6 @@ describe("db-migration-pg-buffercache-mark-dirty", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_buffercache_mark_dirty('t')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select pg_buffercache_mark_ dirty(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_buffercache_mark_dirty/);
   });
 });

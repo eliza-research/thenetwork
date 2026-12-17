@@ -205,7 +205,7 @@ const DENIED_MIGRATION_FUNCTIONS = ["pg_buffercache_mark_dirty"];
 export function assertMigrationTextAllowed(text: string, id: string): void {
   const stripped = stripSqlCommentsAndStrings(text);
   const decoded = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment));
-  const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ));
+  const collapsed = stripped.replace(/\bexecute\b[^;]*/gi, segment => decodeChrCalls(segment).replace(/\s+/g, ""));
   for (const denied of DENIED_MIGRATION_FUNCTIONS) {
     if (new RegExp(`\\b${denied}\\s*\\(`, "i").test(decoded) || new RegExp(`${denied}\\(`, "i").test(collapsed)) throw new Error(`migration ${id} calls ${denied} and is refused before connecting`);
   }
