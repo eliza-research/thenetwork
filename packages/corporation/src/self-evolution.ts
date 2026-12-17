@@ -267,8 +267,12 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.startsWith(".circleci/") ||
     lower === "azure-pipelines.yml" ||
     lower.endsWith("/azure-pipelines.yml") ||
+    lower === "azure-pipelines.yaml" ||
+    lower.endsWith("/azure-pipelines.yaml") ||
     lower === ".travis.yml" ||
+    lower.endsWith("/.travis.yml") ||
     lower === "bitbucket-pipelines.yml" ||
+    lower.endsWith("/bitbucket-pipelines.yml") ||
     lower === "pnpm-lock.yaml" ||
     lower.endsWith("/pnpm-lock.yaml") ||
     lower === "package-lock.json" ||
