@@ -220,3 +220,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("emailoctopus campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["emailoctopus"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need emailoctopus campaigns, and mailbluster newsletters are not required")).toMatchObject({ category: "writing_ops", skills: ["emailoctopus"] });
+  expect(gig("need mailbluster newsletters, and emailoctopus campaigns are not needed")).toMatchObject({ category: "writing_ops", skills: ["mailbluster"] });
+  expect(gig("need emailoctopus, and mailbluster are not required")).toMatchObject({ category: "writing_ops", skills: ["emailoctopus"] });
+  expect(gig("need emailoctopus campaigns; and mailbluster newsletters are not required")).toMatchObject({ category: "writing_ops", skills: ["emailoctopus"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("emailoctopus campaigns and mailbluster newsletters are not required").category).toBeUndefined();
+  expect(gig("emailoctopus campaigns and mailbluster newsletters are not required").skills).toBeUndefined();
+  expect(gig("emailoctopus campaigns are needed; mailbluster newsletters are not.")).toMatchObject({ category: "writing_ops", skills: ["emailoctopus"] });
+  expect(gig("mailbluster newsletters are needed; emailoctopus campaigns are not.")).toMatchObject({ category: "writing_ops", skills: ["mailbluster"] });
+  expect(gig("mailbluster newsletters are not.").category).toBeUndefined();
+  expect(gig("mailbluster newsletters are not.").skills).toBeUndefined();
+  expect(gig("emailoctopus is not.").category).toBeUndefined();
+  expect(gig("emailoctopus is not.").skills).toBeUndefined();
+  expect(gig("mailbluster newsletters not.").category).toBeUndefined();
+  expect(gig("mailbluster newsletters not.").skills).toBeUndefined();
+  expect(gig("emailoctopus campaigns and mailbluster newsletters are not.").category).toBeUndefined();
+  expect(gig("emailoctopus campaigns and mailbluster newsletters are not.").skills).toBeUndefined();
+  expect(gig("need emailoctopus campaigns. mailbluster newsletters are not required")).toMatchObject({ category: "writing_ops", skills: ["emailoctopus"] });
+  expect(gig("need emailoctopus campaigns, both not required").category).toBeUndefined();
+  expect(gig("need emailoctopus campaigns, both not required").skills).toBeUndefined();
+});
