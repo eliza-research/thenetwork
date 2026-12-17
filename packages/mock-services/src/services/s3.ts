@@ -342,6 +342,55 @@ export async function handleS3Request(
   const uploadId = url.searchParams.get("uploadId");
   const partNumberRaw = url.searchParams.get("partNumber");
 
+  if (req.method === "GET" && uploadId && key) {
+    const mpu = ctx.state.s3Multiparts.get(uploadId);
+    if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
+      return { service: "s3", response: s3XmlError("NoSuchUpload", "The specified upload does not exist.", url.pathname, 404) };
+    }
+    const partNumberMarker = Math.max(
+      0,
+      Number.parseInt(url.searchParams.get("part-number-marker") ?? "0", 10) || 0,
+    );
+    const maxPartsRaw = Number.parseInt(url.searchParams.get("max-parts") ?? "1000", 10);
+    const maxParts = Math.min(1000, Math.max(1, Number.isNaN(maxPartsRaw) ? 1000 : maxPartsRaw));
+    const sortedParts = [...mpu.parts.entries()]
+      .filter(([partNumber]) => partNumber > partNumberMarker)
+      .sort((a, b) => a[0] - b[0]);
+    const page = sortedParts.slice(0, maxParts);
+    const isTruncated = sortedParts.length > page.length;
+    const nextPartNumberMarker = isTruncated ? page[page.length - 1]![0] : undefined;
+    const partsXml = page
+      .map(
+        ([partNumber, part]) =>
+          "<Part><PartNumber>" +
+          partNumber +
+          "</PartNumber><LastModified>" +
+          new Date(mpu.initiatedAtMs).toISOString() +
+          "</LastModified><ETag>" +
+          escapeXml(part.etag) +
+          "</ETag><Size>" +
+          part.body.byteLength +
+          "</Size></Part>",
+      )
+      .join("");
+    const xml =
+      '<?xml version="1.0" encoding="UTF-8"?>\n<ListPartsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01">' +
+      "<Bucket>" + escapeXml(bucket) + "</Bucket>" +
+      "<Key>" + escapeXml(key) + "</Key>" +
+      "<UploadId>" + escapeXml(uploadId) + "</UploadId>" +
+      "<PartNumberMarker>" + partNumberMarker + "</PartNumberMarker>" +
+      (isTruncated ? "<NextPartNumberMarker>" + nextPartNumberMarker + "</NextPartNumberMarker>" : "") +
+      "<MaxParts>" + maxParts + "</MaxParts>" +
+      "<IsTruncated>" + (isTruncated ? "true" : "false") + "</IsTruncated>" +
+      partsXml +
+      "</ListPartsResult>";
+    return {
+      service: "s3",
+      response: new Response(xml, { status: 200, headers: { "content-type": "application/xml; charset=utf-8" } }),
+      requestSummary: { bucket, key, uploadId, action: "list_parts", partNumberMarker, maxParts },
+      responseSummary: { partCount: page.length, isTruncated },
+    };
+  }
   if (req.method === "PUT" && uploadId && partNumberRaw && key) {
     const mpu = ctx.state.s3Multiparts.get(uploadId);
     if (!mpu || mpu.bucket !== bucket || mpu.key !== key) {
