@@ -117,8 +117,8 @@ const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
 const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX})`;
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected))\b`;
-const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|chakraui|radixui)\b)[\w']+`;
-const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?and\s+[\w']+(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:and\s+[\w']+(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
+const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|chakraui|radixui|chakra|radix)\b)[\w']+`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?and\s+(?:chakra\s+ui|radix\s+ui|[\w']+)(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:and\s+(?:chakra\s+ui|radix\s+ui|[\w']+)(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
 const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})(?:\s+(?:a|an|any|the))?\s*$`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
 function gigHint(term: string): RegExp {
@@ -129,7 +129,7 @@ const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
   [/\b(?:photo(?:graph(?:er|y)|shoot)?|headshots?|portraits?)\b/i, "photography"],
   [/\b(?:video(?:graph(?:er|y))?|filming|sound\s+tech|audio|podcast|dj\b|livestream|av\s+tech)\b/i, "audio_video"],
   [/\b(?:react|typescript|javascript|python|shopify|figma|web\s+dev|frontend|backend|ui\/ux|landing\s+page|developer|designer|freelance\s+dev)\b/i, "dev_design"],
-  [gigHint(String.raw`chakraui(?:\s+(?:components?|themes?|hooks?))?|radixui(?:\s+(?:components?|themes?|primitives?))?`), "dev_design"],
+  [gigHint(String.raw`chakra\s*ui(?:\s+(?:components?|themes?|hooks?))?|radix\s*ui(?:\s+(?:components?|themes?|primitives?))?`), "dev_design"],
   [/\b(?:mov(?:er|ers|ing)|furniture|haul(?:ing)?|assembly|ikea|handyman|painting|heavy\s+lifting|labor)\b/i, "labor_moving"],
   [/\b(?:bartend(?:er|ing)?|cater(?:er|ing)?|coat\s+check|event\s+staff|server|waitstaff|hostess(?:es)?|waiters?|waitress(?:es)?|brand\s+ambassador|check[- ]in\s+staff)\b/i, "event_staff"],
   [/\b(?:tutor(?:ing)?|math\s+tutor|sat\s+prep|guitar\s+lesson|piano\s+lesson|spanish\s+tutor|coach(?:ing)?)\b/i, "tutoring"],
@@ -149,8 +149,8 @@ const SKILL_HINTS: readonly [RegExp, string][] = [
   [/\bbartend(?:er|ing)?\b/i, "bartending"],
   [/\btutor(?:ing)?\b/i, "tutoring"],
   [/\bcopywrit(?:er|ing)\b/i, "copywriting"],
-  [gigHint(String.raw`chakraui(?:\s+(?:components?|themes?|hooks?))?`), "chakraui"],
-  [gigHint(String.raw`radixui(?:\s+(?:components?|themes?|primitives?))?`), "radixui"],
+  [gigHint(String.raw`chakra\s*ui(?:\s+(?:components?|themes?|hooks?))?`), "chakraui"],
+  [gigHint(String.raw`radix\s*ui(?:\s+(?:components?|themes?|primitives?))?`), "radixui"],
   [/\bdesign(?:er)?\b/i, "design"],
 ];
 
