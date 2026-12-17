@@ -384,10 +384,51 @@ export async function handleStripeRequest(
 
   if (subPath === "/payment_intents" && req.method === "GET") {
       const customerFilter = url.searchParams.get("customer")?.trim() || "";
-      const data = [...st.paymentIntents.values()].filter((pi) => !customerFilter || pi.customer === customerFilter);
-    return {
-      service: "stripe",
-      response: jsonResponse({ object: "list", data, has_more: false }, 200, headers),
+      const filtered = [...st.paymentIntents.values()].filter((pi) => !customerFilter || pi.customer === customerFilter);
+            const limitParam = Number(url.searchParams.get("limit") ?? "100") || 100;
+            const limit = Math.max(1, Math.min(100, Math.floor(limitParam)));
+            const startingAfter = url.searchParams.get("starting_after")?.trim() || "";
+            const endingBefore = url.searchParams.get("ending_before")?.trim() || "";
+            let startIndex = 0;
+            let endIndex = filtered.length;
+            if (startingAfter) {
+              const cursorIndex = filtered.findIndex((pi) => pi.id === startingAfter);
+              if (cursorIndex < 0) {
+                return {
+                  service: "stripe",
+                  response: jsonResponse(
+                    { error: { type: "invalid_request_error", code: "resource_missing", message: "No such payment_intent: '" + startingAfter + "'" } },
+                    400,
+                    headers,
+                  ),
+                  rateLimit: rateMeta,
+                };
+              }
+              startIndex = cursorIndex + 1;
+            }
+            if (endingBefore) {
+              const cursorIndex = filtered.findIndex((pi) => pi.id === endingBefore);
+              if (cursorIndex < 0) {
+                return {
+                  service: "stripe",
+                  response: jsonResponse(
+                    { error: { type: "invalid_request_error", code: "resource_missing", message: "No such payment_intent: '" + endingBefore + "'" } },
+                    400,
+                    headers,
+                  ),
+                  rateLimit: rateMeta,
+                };
+              }
+              endIndex = cursorIndex;
+            }
+            const backward = Boolean(endingBefore && !startingAfter);
+            const pageStart = backward ? Math.max(startIndex, endIndex - limit) : startIndex;
+            const pageEnd = backward ? endIndex : Math.min(endIndex, startIndex + limit);
+            const data = filtered.slice(pageStart, Math.max(pageStart, pageEnd));
+            const hasMore = backward ? pageStart > 0 : pageEnd < filtered.length;
+            return {
+              service: "stripe",
+          response: jsonResponse({ object: "list", data, has_more: hasMore }, 200, headers),
       rateLimit: rateMeta,
     };
   }
