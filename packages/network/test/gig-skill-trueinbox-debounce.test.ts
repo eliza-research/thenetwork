@@ -6,7 +6,7 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("trueinbox emails and debounce emails read as gig skills like copywriter", () => {
   expect(gig("trueinbox")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
   expect(gig("trueinbox emails")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
-  expect(gig("debounce")).toMatchObject({ category: "writing_ops", skills: ["debounce"] });
+  expect(gig("debounce").skills).toBeUndefined();
   expect(gig("trueinbox emails and debounce emails")).toMatchObject({ category: "writing_ops", skills: ["trueinbox", "debounce"] });
   expect(gig("need trueinbox emails but design is not required")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
   expect(gig("need trueinbox emails, design not required")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
@@ -275,4 +275,23 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want trueinbox emails, " + filler).skills).toBeUndefined();
   expect(gig("trueinbox emails are " + "really ".repeat(200) + "not needed").skills).toEqual(["trueinbox"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("bare debounce is the common programming verb, the brand reading requires an email/list/check qualifier", () => {
+  expect(gig("debounce the search input").category).toBeUndefined();
+  expect(gig("debounce the search input").skills).toBeUndefined();
+  expect(gig("debounce").category).toBeUndefined();
+  expect(gig("debounce").skills).toBeUndefined();
+  expect(gig("debounce emails")).toMatchObject({ category: "writing_ops", skills: ["debounce"] });
+  expect(gig("debounce lists")).toMatchObject({ category: "writing_ops", skills: ["debounce"] });
+  expect(gig("debounce checks")).toMatchObject({ category: "writing_ops", skills: ["debounce"] });
+  expect(gig("trueinbox")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
+  expect(gig("trueinbox emails")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
+  expect(gig("need trueinbox emails and debounce emails")).toMatchObject({ category: "writing_ops", skills: ["trueinbox", "debounce"] });
+  expect(gig("debounce the search input, need trueinbox emails")).toMatchObject({ category: "writing_ops", skills: ["trueinbox"] });
+  expect(gig("debounce emails not required").category).toBeUndefined();
+  expect(gig("debounce emails not required").skills).toBeUndefined();
+  expect(gig("we don't want trueinbox or debounce emails").category).toBeUndefined();
+  expect(gig("we don't want trueinbox or debounce emails").skills).toBeUndefined();
+  expect(gig("need debounce emails, design not required")).toMatchObject({ category: "writing_ops", skills: ["debounce"] });
 });
