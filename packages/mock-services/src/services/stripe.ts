@@ -486,9 +486,16 @@ export async function handleStripeRequest(
 
   if (subPath === "/payouts") {
     if (req.method === "GET") {
+      const statusFilter = url.searchParams.get("status")?.trim() || "";
+      const destinationFilter = url.searchParams.get("destination")?.trim() || "";
+      const data = [...st.payouts.values()].filter(
+        (payout) =>
+          (!statusFilter || payout.status === statusFilter) &&
+          (!destinationFilter || payout.destination === destinationFilter),
+      );
       return {
         service: "stripe",
-        response: jsonResponse({ object: "list", data: [...st.payouts.values()], has_more: false }, 200, headers),
+        response: jsonResponse({ object: "list", data, has_more: false }, 200, headers),
         rateLimit: rateMeta,
       };
     }
