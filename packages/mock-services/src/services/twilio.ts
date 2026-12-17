@@ -184,22 +184,23 @@ export async function triggerTwilioInboundSms(
 ): Promise<{ messageSid: string; optOut: boolean; deliveries: number }> {
   const nowMs = ctx.registry.clock.now();
   const sid = ctx.registry.nextId(ctx.state, "SM");
-  const to = input.to ?? "+14155550100";
+  const from = input.from.trim();
+  const to = input.to?.trim() || "+14155550100";
   const accountSid = input.accountSid ?? "ACmock";
   const keyword = classifyTwilioKeyword(input.body);
   const optOut = keyword === "opt_out";
   const optIn = keyword === "opt_in";
   if (optOut) {
-    ctx.state.twilioOptedOut.add(input.from);
+    ctx.state.twilioOptedOut.add(from);
   } else if (optIn) {
-    ctx.state.twilioOptedOut.delete(input.from);
+    ctx.state.twilioOptedOut.delete(from);
   }
 
   ctx.state.twilioMessages.push({
     sid,
     account_sid: accountSid,
     to,
-    from: input.from,
+    from,
     body: input.body,
     direction: "inbound",
     status: "received",
@@ -210,7 +211,7 @@ export async function triggerTwilioInboundSms(
   const params: Record<string, string> = {
     MessageSid: sid,
     AccountSid: accountSid,
-    From: input.from,
+    From: from,
     To: to,
     Body: input.body,
     NumMedia: "0",
@@ -452,8 +453,8 @@ export async function handleTwilioRequest(
       }
     }
     const form = await parseFormBody(req);
-    const to = form.To ?? "";
-    const from = form.From ?? "";
+    const to = form.To?.trim();
+    const from = form.From?.trim();
     const bodyText = form.Body ?? "";
     if (!to || !from) {
       return { service: "twilio", response: jsonResponse({ code: 21211, message: "To and From are required" }, 400, headers), rateLimit: rateMeta };
