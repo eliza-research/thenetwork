@@ -15,9 +15,13 @@ export type PageShellProps = ComponentProps<"div"> & {
  * The frame of a secondary site page: the skip link, the header mark that links to the landing page, the main content and the footer with the privacy policy and the terms.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
-export function PageShell({ brand, className, children, ...props }: PageShellProps) {
+export function pageShellLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function PageShell({ brand, className, children, "aria-label": ariaLabel, ...props }: PageShellProps) {
   return (
-    <div className={cn("mx-auto flex min-h-dvh w-full max-w-3xl flex-col bg-background px-4 text-foreground sm:px-6", className)} {...props}>
+    <div aria-label={pageShellLabelOf(ariaLabel)} className={cn("mx-auto flex min-h-dvh w-full max-w-3xl flex-col bg-background px-4 text-foreground sm:px-6", className)} {...props}>
       <SkipLink>Skip to content</SkipLink>
       <header className="py-6">
         <Wordmark brand={brand} />
