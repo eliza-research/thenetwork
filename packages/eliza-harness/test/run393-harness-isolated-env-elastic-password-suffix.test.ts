@@ -1,0 +1,11 @@
+import { describe, expect, test } from "vitest";
+import { isolatedEnv } from "../src/checkout.ts";
+
+describe("harness-isolated-env-elastic-password-suffix", () => {
+  test("harness-isolated-env-elastic-password-suffix", () => {
+    const env = isolatedEnv({ PATH: "/usr/bin", LUCENEVAULT_ELASTIC_PASSWORD: "x", SHARDARCHIVE_ELASTIC_PASSWORD: "x", CLUSTERLEDGER_ELASTIC_PASSWORD: "x", SEARCHDESK_ELASTIC_PASSWORD: "x", MAPPINGCABINET_ELASTIC_PASSWORD: "x" }); expect(env.LUCENEVAULT_ELASTIC_PASSWORD).toBeUndefined(); expect(env.SHARDARCHIVE_ELASTIC_PASSWORD).toBeUndefined(); expect(env.CLUSTERLEDGER_ELASTIC_PASSWORD).toBeUndefined(); expect(env.SEARCHDESK_ELASTIC_PASSWORD).toBeUndefined(); expect(env.MAPPINGCABINET_ELASTIC_PASSWORD).toBeUndefined();
+    expect(env.PATH).toBe("/usr/bin"); expect(env.CI).toBe("1"); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_ELASTIC_PASSWORD: "x" }).NEW_VENDOR_ELASTIC_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_ELASTIC_PASSWORDARY: "x" }).NEW_VENDOR_ELASTIC_PASSWORDARY).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD: "x" }).ELASTIC_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", vendor_elastic_password: "x" }).vendor_elastic_password).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", MYELASTIC_PASSWORD: "x" }).MYELASTIC_PASSWORD).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORDS: "x" }).ELASTIC_PASSWORDS).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_OLD: "x" }).ELASTIC_PASSWORD_OLD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_PREV: "x" }).ELASTIC_PASSWORD_PREV).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_NEW: "x" }).ELASTIC_PASSWORD_NEW).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_CURRENT: "x" }).ELASTIC_PASSWORD_CURRENT).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_PRIMARY: "x" }).ELASTIC_PASSWORD_PRIMARY).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_ACTIVE: "x" }).ELASTIC_PASSWORD_ACTIVE).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_VENDOR_PASSWORD: "x" }).ELASTIC_VENDOR_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", ELASTIC_PASSWORD_FILE: "x" }).ELASTIC_PASSWORD_FILE).toBe("x");
+  });
+});
