@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -215,6 +215,12 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
     ], { cwd: dir, env: { ...env, PRECOMPUTE_EXIT: exitCode } });
 
     mkdirSync(cache, { recursive: true });
+    // A restored cache can hold a directory or a link named like a receipt;
+    // neither is a usable receipt, and neither may abort publishing the
+    // valid ones.
+    mkdirSync(join(cache, `action-${"b".repeat(24)}.json.gz`));
+    writeFileSync(join(dir, "victim.txt"), "do not touch");
+    symlinkSync(join(dir, "victim.txt"), join(cache, `action-${"c".repeat(24)}.json.gz`));
     const timeout = precompute("124");
     expect(timeout.exitCode, timeout.stderr.toString()).toBe(0);
     expect(timeout.stdout.toString()).toContain("Publishing completed receipts");
@@ -223,6 +229,7 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
     const restore = spawnProcessSync(["python3", "scripts/formal-shard-artifacts.py", "--shard", "2", "4", "restore", artifact], { cwd: dir, env });
     expect(restore.exitCode, restore.stderr.toString()).toBe(0);
     expect(readdirSync(cache)).toEqual([receipt]);
+    expect(readFileSync(join(dir, "victim.txt"), "utf8")).toBe("do not touch");
     expect(readFileSync(join(cache, receipt))).toEqual(completed);
 
     rmSync(artifact, { recursive: true });
