@@ -12,5 +12,7 @@ describe("cap-view-plural-curriculum-memorandum", () => {
     expect(whatYouBuilt([entry("e10", "New York"), entry("e11", "New York")])).toContain("2 New Yorks");
     expect(whatYouBuilt([entry("e12", "university")])).toContain("a university");
     expect(whatYouBuilt([entry("e13", "apple")])).toContain("an apple");
+    expect(whatYouBuilt([entry("e14", "stratum"), entry("e15", "stratum")])).toContain("2 strata");
+    expect(whatYouBuilt([entry("e16", "bacterium"), entry("e17", "bacterium")])).toContain("2 bacteria");
   });
 });
