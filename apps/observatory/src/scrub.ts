@@ -3,7 +3,8 @@
 // facets are withheld. OBSERVATORY_REVEAL_PII=1 turns scrubbing off (local, dev databases only).
 // The masks are the leak guard's contact patterns (core guard.ts) plus what a staff screen must not
 // show although the guard does not stop it in a member's own words: card numbers, US social security
-// numbers, phone numbers spelled out in words, and handles named with their app ("insta: maya.r").
+// numbers, phone numbers spelled out in words or with letter O/l/i standing in for digits, and
+// handles named with their app ("insta: maya.r").
 import { CONTACT_PATTERNS, type Facet } from "@thenetwork/core";
 
 const MASK_LABEL: Record<string, string> = { email_spelled: "email", street_address: "address", url: "link" };
@@ -16,6 +17,13 @@ const spelledPhone = (run: string) => {
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
 const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
+/** A phone-shaped run (3-3-4, or grouped 3-4) is a letter-digit phone only when a letter O/l/i
+ * stands in for a digit and at least four real digits remain: "212-555-O1O2", "555-O1O2".
+ * The leak guard reads these as phones (core guard.ts contactVariants), so the console must not
+ * show them whole; a plain digit run is left to the guard's own phone patterns below. */
+const letterDigitPhone = (run: string) => /[OoIl]/.test(run) && (run.match(/\d/g)?.length ?? 0) >= 4;
+const LD = "[0-9OoIl]";
+const LD_SEP = "(?:[ \\t]*[-.\\/_][ \\t]*|\\s+)";
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",
@@ -26,6 +34,8 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
   { re: /\b(?:\+?\d{1,3}[·•・])?\d{3}[·•・](?:\d{3}[·•・])?\d{4}\b/g, label: "[phone]" },
+  // A phone with letter O/l/i for digits: "212-555-O1O2", "2l2-555-0102", "+1 (212) 555-O1O2", "555-O1O2".
+  { re: new RegExp(`(?<![0-9A-Za-z])(?:\\+?1${LD_SEP}?)?\\(?${LD}{3}\\)?${LD_SEP}?${LD}{3}${LD_SEP}?${LD}{4}(?![0-9A-Za-z])|(?<![0-9A-Za-z])${LD}{3}${LD_SEP}${LD}{4}(?![0-9A-Za-z])`, "g"), label: "[phone]", when: letterDigitPhone },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
