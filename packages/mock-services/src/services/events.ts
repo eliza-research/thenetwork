@@ -665,7 +665,22 @@ export async function handleEventsRequest(
   if (ebOrgMatch && method === "GET") {
     const orgId = decodeURIComponent(ebOrgMatch[1]!);
     const city = normalizeCity(url.searchParams.get("city") ?? "");
-    const events = [...l2.events.values()]
+    const pageSizeRaw = Number.parseInt(url.searchParams.get("page_size") ?? "", 10);
+    const pageSize = Number.isFinite(pageSizeRaw) ? Math.min(50, Math.max(1, pageSizeRaw)) : 50;
+    let page = Number.parseInt(url.searchParams.get("page") ?? "", 10);
+    if (!Number.isFinite(page) || page < 1) page = 1;
+    const continuationParam = url.searchParams.get("continuation");
+    if (continuationParam) {
+      try {
+        const decoded = JSON.parse(Buffer.from(continuationParam, "base64url").toString("utf8")) as {
+          page?: unknown;
+        };
+        if (typeof decoded.page === "number" && decoded.page >= 1) page = Math.floor(decoded.page);
+      } catch {
+        // Ignore an invalid continuation token and serve the requested page.
+      }
+    }
+    const allEvents = [...l2.events.values()]
       .filter((e) => e.site === "eventbrite")
       .filter((e) => orgId === "all" || e.orgId === orgId)
       .filter((e) => (!city || e.city === city))
@@ -686,11 +701,20 @@ export async function handleEventsRequest(
     return {
       service: "events",
       response: jsonResponse({
-        pagination: { object_count: events.length, page_number: 1, page_size: 50, page_count: 1, has_more_items: false },
-        events,
+        pagination: {
+        object_count: allEvents.length,
+        page_number: page,
+        page_size: pageSize,
+        page_count: Math.max(1, Math.ceil(allEvents.length / pageSize)),
+        ...(page * pageSize < allEvents.length
+          ? { continuation: Buffer.from(JSON.stringify({ page: page + 1 })).toString("base64url") }
+          : {}),
+        has_more_items: page * pageSize < allEvents.length,
+      },
+      events: allEvents.slice((page - 1) * pageSize, page * pageSize),
       }),
       requestSummary: { site: "eventbrite", op: "org_events", orgId },
-      responseSummary: { count: events.length },
+      responseSummary: { count: allEvents.length },
     };
   }
   if (ebOrgMatch && method === "POST") {
