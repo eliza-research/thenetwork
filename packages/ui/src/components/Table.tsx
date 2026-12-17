@@ -33,8 +33,12 @@ export function TableBody({ className, ...props }: TableSectionProps) {
 }
 
 /** One record of a `Table`. */
-export function TableRow({ className, ...props }: TableRowProps) {
-  return <tr className={cn("border-b border-border", className)} {...props} />;
+export function tableRowLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TableRow({ className, "aria-label": ariaLabel, ...props }: TableRowProps) {
+  return <tr aria-label={tableRowLabelOf(ariaLabel)} className={cn("border-b border-border", className)} {...props} />;
 }
 
 /** The name of a column, or of a row with `scope="row"`. */
