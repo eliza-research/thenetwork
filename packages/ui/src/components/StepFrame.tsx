@@ -12,9 +12,13 @@ export type StepFrameProps = Omit<ComponentProps<"section">, "title"> & {
 };
 
 /** The frame of one step of a flow: one heading and the body below it. The heading is the focus target when the step changes. */
-export function StepFrame({ title, className, children, loading = false, onClick, ...props }: StepFrameProps) {
+export function stepFrameLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function StepFrame({ title, className, children, loading = false, onClick, "aria-label": ariaLabel, ...props }: StepFrameProps) {
   return (
-    <section className={cn("flex flex-col gap-4", className)} onClick={loading ? undefined : onClick} {...props}>
+    <section aria-label={stepFrameLabelOf(ariaLabel)} className={cn("flex flex-col gap-4", className)} onClick={loading ? undefined : onClick} {...props}>
       <h1 tabIndex={-1} className="text-2xl font-semibold text-foreground outline-none">
         {title}
       </h1>
