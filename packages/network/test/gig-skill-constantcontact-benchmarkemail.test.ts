@@ -413,3 +413,12 @@ test("contracted coordinated refusal, declined title and preference predicate (D
   expect(gig("we don't need Figma and Python").category).toBe("dev_design");
   expect(gig("we don't need Figma and Python").skills).toBeUndefined();
 });
+
+test("suffix-prefixed word does not backtrack to the bare brand; leading refusal carries across six joined items (Fritzyy)", () => {
+  expect(gig("need constantcontact campaignsx").skills).toBeUndefined();
+  expect(gig("need constantcontact campaignsx").category).toBeUndefined();
+  expect(gig("need benchmarkemail campaignsx").skills).toBeUndefined();
+  expect(gig("need constantcontact campaigns")).toMatchObject({ category: "writing_ops", skills: ["constantcontact"] });
+  expect(gig("need constantcontact today")).toMatchObject({ category: "writing_ops", skills: ["constantcontact"] });
+  expect(gig("don't want zoom or zoom or zoom or zoom or zoom or constantcontact campaigns").skills).toBeUndefined();
+});
