@@ -53,6 +53,14 @@ export type ProposeTrayProps = Omit<ComponentProps<"div">, "children"> & {
  * The tray of the simulated world: the picked members and the proposal for them.
  * @model spec/consoleWorkspace.md
  */
+export function proposeTrayLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function proposeTrayRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (proposeTrayLabelOf(label) ? "region" : undefined);
+}
+
 export function ProposeTray({
   phase,
   picks,
@@ -74,10 +82,12 @@ export function ProposeTray({
   onRemove,
   peek,
   className,
+  "aria-label": ariaLabel,
+  role,
   ...props
 }: ProposeTrayProps) {
   return (
-    <div className={cn("flex flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg", className)} {...props}>
+    <div aria-label={proposeTrayLabelOf(ariaLabel)} role={proposeTrayRoleOf(ariaLabel, role)} className={cn("flex flex-col gap-3 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg", className)} {...props}>
       <ul aria-label="Picked members" className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {picks.map((pick) => (
           <li key={pick.id} className="flex items-center gap-1">
