@@ -672,3 +672,57 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads repairing a conflict as depth in every phrasing", () => {
+  const repaired = [
+    "we always make up after a fight", "we always make up after an argument",
+    "we made up after our fight", "we made up after our argument",
+    "we've had our fights but we always make up", "we patched things up",
+    "we patched things up after our fight", "we worked through our differences",
+    "we worked through our fight", "we worked through our conflict",
+    "we resolved our differences", "we resolved our conflict",
+    "we talked it through and made up", "we talked through our disagreement",
+    "we cleared the air between us", "she forgave me",
+    "he forgave me", "they forgave me",
+    "she forgave me for everything", "we forgave each other",
+    "we always forgive each other", "we apologized to each other",
+    "she apologized to me and we moved on", "she accepted my apology",
+    "we never stay mad at each other", "we never stay angry at each other",
+    "we can't stay mad at each other", "we got past our argument",
+    "we moved past our fight", "we put our differences aside",
+    "we buried the hatchet", "we reconciled after our fight",
+    "we reconciled with each other", "we sorted out our differences",
+    "we made peace after our fight", "we made peace with each other",
+    "our friendship survived our biggest fight", "we came out stronger after our fight",
+    "we don't hold grudges against each other", "we never hold grudges",
+    "we hugged it out",
+  ];
+  const unrepaired = [
+    "we never made up", "we never patched things up",
+    "we never reconciled", "she never forgave me",
+    "she won't forgive me", "she refuses to forgive me",
+    "we haven't spoken since our fight", "we haven't talked since the argument",
+    "we stopped talking after our fight", "we never resolved our differences",
+    "we couldn't work through our differences", "we hold grudges against each other",
+  ];
+  const noDepth = [
+    "she made up a story", "she wears makeup",
+    "she forgave the loan", "she patched the roof",
+    "she cleared the air vent", "she resolved the ticket",
+    "we worked through our homework", "we worked through the problem set",
+    "she apologized to the teacher", "she accepted my application",
+    "we buried the treasure", "she reconciled the accounts",
+    "we made peace signs", "she sorted out our files",
+    "we talked through our presentation", "she holds a grudge against her boss",
+    "she stayed mad at the traffic", "we are friends",
+  ];
+  for (const phrase of repaired) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of unrepaired) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

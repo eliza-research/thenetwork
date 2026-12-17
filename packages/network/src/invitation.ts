@@ -101,13 +101,75 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Repairing a conflict is the same depth statement in every phrasing, in
+// one table instead of one pattern per phrasing: always making up after a
+// fight or argument, making up after our fight, having had our fights but
+// always making up, patching things up, working through or resolving our
+// differences, fight or conflict, talking it through and making up,
+// talking through our disagreement, clearing the air between us, her
+// forgiving me, forgiving each other, apologizing to each other or her
+// apologizing and us moving on, her accepting my apology, never staying
+// mad or angry at each other, getting or moving past our argument or
+// fight, putting our differences aside, burying the hatchet, reconciling
+// after our fight or with each other, sorting out our differences, making
+// peace after our fight or with each other, a friendship surviving its
+// biggest fight, coming out stronger after our fight, not holding grudges
+// against each other, and hugging it out all read as well depth. Never
+// making up, patching things up or reconciling, her never forgiving me or
+// refusing to, not having spoken since our fight, stopping talking after
+// it, never resolving our differences, being unable to work through them,
+// and holding grudges against each other read as somewhat. Making up a
+// story, wearing makeup, forgiving a loan, patching a roof, clearing an
+// air vent, resolving a ticket, working through homework, apologizing to
+// a teacher, accepting an application, burying treasure, reconciling
+// accounts, making peace signs, sorting out files, talking through a
+// presentation, holding a grudge against a boss and staying mad at
+// traffic state no depth.
+const repairPhrase =
+  String.raw`always\s+make\s+up(?:\s+after\s+an?\s+(?:fight|argument))?` +
+  String.raw`|made\s+up\s+after\s+(?:our|the)\s+(?:fight|argument)` +
+  String.raw`|patched\s+things\s+up(?:\s+after\s+(?:our|the)\s+(?:fight|argument))?` +
+  String.raw`|(?:worked|work)\s+through\s+our\s+(?:differences|fight|argument|conflict|disagreement)` +
+  String.raw`|resolved\s+our\s+(?:differences|conflict|fight|argument)` +
+  String.raw`|talked\s+it\s+through\s+and\s+made\s+up` +
+  String.raw`|talked\s+through\s+our\s+(?:disagreement|differences|fight|argument)` +
+  String.raw`|cleared\s+the\s+air\s+between\s+us` +
+  String.raw`|(?:she|he|they)\s+forgave\s+me\b` +
+  String.raw`|forgave\s+each\s+other|always\s+forgive\s+each\s+other` +
+  String.raw`|apologized\s+to\s+each\s+other` +
+  String.raw`|(?:she|he|they)\s+apologized\s+to\s+me\s+and\s+we\s+moved\s+on` +
+  String.raw`|(?:she|he|they)\s+accepted\s+my\s+apology` +
+  String.raw`|never\s+stay\s+(?:mad|angry)\s+at\s+each\s+other` +
+  String.raw`|can['’]t\s+stay\s+(?:mad|angry)\s+at\s+each\s+other` +
+  String.raw`|(?:got|moved)\s+past\s+(?:our|the)\s+(?:fight|argument)` +
+  String.raw`|put\s+our\s+differences\s+aside|buried\s+the\s+hatchet` +
+  String.raw`|reconciled\s+(?:after\s+(?:our|the)\s+(?:fight|argument)|with\s+each\s+other)` +
+  String.raw`|sorted\s+out\s+our\s+differences` +
+  String.raw`|made\s+peace\s+(?:after\s+(?:our|the)\s+(?:fight|argument)|with\s+each\s+other)` +
+  String.raw`|friendship\s+survived\s+(?:our|its|the)\s+(?:biggest\s+)?(?:fight|argument)` +
+  String.raw`|came\s+out\s+stronger\s+after\s+(?:our|the)\s+(?:fight|argument)` +
+  String.raw`|(?:don['’]t|do\s+not|never)\s+hold\s+grudges(?:\s+against\s+each\s+other)?` +
+  String.raw`|hugged\s+it\s+out`;
+const repairDepth = new RegExp(String.raw`\b(?:${repairPhrase})\b`, "i");
+const negatedRepairPhrase =
+  String.raw`never\s+(?:made\s+up|patched\s+things\s+up|reconciled)` +
+  String.raw`|(?:she|he|they)\s+never\s+forgave\s+me` +
+  String.raw`|(?:she|he|they)\s+(?:won['’]t|refuses\s+to|refused\s+to)\s+forgive\s+me` +
+  String.raw`|haven['’]t\s+(?:spoken|talked)\s+since\s+(?:our|the)\s+(?:fight|argument)` +
+  String.raw`|stopped\s+talking\s+after\s+(?:our|the)\s+(?:fight|argument)` +
+  String.raw`|never\s+resolved\s+our\s+(?:differences|conflict)` +
+  String.raw`|couldn['’]t\s+work\s+through\s+our\s+(?:differences|conflict)` +
+  String.raw`|(?<!don['’]t\s)(?<!do\snot\s)(?<!never\s)hold\s+grudges\s+against\s+each\s+other`;
+const negatedRepairDepth = new RegExp(String.raw`\b(?:${negatedRepairPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedRepairDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [repairDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
