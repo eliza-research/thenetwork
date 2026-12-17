@@ -11,7 +11,7 @@ export function kpiGridLabelOf(label: string | undefined): string | undefined {
   return label?.trim() || undefined;
 }
 
-export function kpiGridRoleOf(label: string | undefined, role: string | undefined, labelledBy?: string | undefined): string | undefined {
+export function kpiGridRoleOf(label: string | undefined, role: string | undefined, labelledBy?: string): string | undefined {
   return role?.trim() ? role : (kpiGridLabelOf(label) || kpiGridLabelOf(labelledBy) ? "region" : undefined);
 }
 
