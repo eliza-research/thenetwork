@@ -275,3 +275,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("driftcom chatbots are " + "really ".repeat(200) + "not needed").skills).toEqual(["driftcom"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("driftcom chatbots are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["driftcom"] });
+  expect(gig("deskpro chatbots are not simply needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["deskpro"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("driftcom chatbots are not just required, they are essential")).toMatchObject({ category: "dev_design", skills: ["driftcom"] });
+  expect(gig("need driftcom chatbots and deskpro chatbots, both are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["driftcom", "deskpro"] });
+  expect(gig("driftcom chatbots are not only needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["driftcom"] });
+  expect(gig("driftcom chatbots are just not needed").category).toBeUndefined();
+  expect(gig("driftcom chatbots are just not needed").skills).toBeUndefined();
+  expect(gig("deskpro chatbots are simply not needed").category).toBeUndefined();
+  expect(gig("deskpro chatbots are simply not needed").skills).toBeUndefined();
+  expect(gig("driftcom chatbots are quite simply not required").category).toBeUndefined();
+  expect(gig("driftcom chatbots are quite simply not required").skills).toBeUndefined();
+  expect(gig("driftcom chatbots have just been declined").category).toBeUndefined();
+  expect(gig("driftcom chatbots have just been declined").skills).toBeUndefined();
+  expect(gig("deskpro chatbots are not really needed").category).toBeUndefined();
+  expect(gig("deskpro chatbots are not really needed").skills).toBeUndefined();
+  expect(gig("driftcom chatbots are not at all needed").category).toBeUndefined();
+  expect(gig("driftcom chatbots are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want driftcom chatbots").category).toBeUndefined();
+  expect(gig("we do not really want driftcom chatbots").skills).toBeUndefined();
+  expect(gig("driftcom chatbots and deskpro chatbots are just not required").category).toBeUndefined();
+  expect(gig("driftcom chatbots and deskpro chatbots are just not required").skills).toBeUndefined();
+  expect(gig("driftcom chatbots are not currently required").category).toBeUndefined();
+  expect(gig("driftcom chatbots are not currently required").skills).toBeUndefined();
+  expect(gig("need driftcom chatbots, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["driftcom"] });
+});
