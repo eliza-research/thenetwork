@@ -84,7 +84,12 @@ function safeHexEqual(a: string, b: string): boolean {
 function parseAmzDateMs(amzDate: string): number | undefined {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(amzDate);
   if (!m) return undefined;
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
+  const d = new Date(ms);
+  const roundTrips = d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1
+    && d.getUTCDate() === Number(m[3]) && d.getUTCHours() === Number(m[4])
+    && d.getUTCMinutes() === Number(m[5]) && d.getUTCSeconds() === Number(m[6]);
+  return roundTrips ? ms : undefined;
 }
 
 const STREAMING_PAYLOAD_MARKERS = new Set([
@@ -217,6 +222,11 @@ function verifyHeaderSigV4(
 
   const amzDate = req.headers.get("x-amz-date");
   if (!amzDate) return { ok: false, reason: "missing_amz_date" };
+  // The credential scope date is the day the request was signed: it must be the
+  // x-amz-date day, and that date must be a real calendar date.
+  if (parseAmzDateMs(amzDate) === undefined || amzDate.slice(0, 8) !== date) {
+    return { ok: false, reason: "malformed_auth" };
+  }
 
   const payloadHeader = req.headers.get("x-amz-content-sha256") ?? "";
   if (!payloadHeader) return { ok: false, reason: "payload_hash_mismatch" };
@@ -284,6 +294,9 @@ function verifyQuerySigV4(
   if (!credMatch) return { ok: false, reason: "malformed_auth" };
 
   const [, accessKeyId, date, region, service] = credMatch as unknown as [string, string, string, string, string];
+  if (parseAmzDateMs(amzDate) === undefined || amzDate.slice(0, 8) !== date) {
+    return { ok: false, reason: "malformed_auth" };
+  }
   const cred = credList.find((c) => c.accessKeyId === accessKeyId);
   if (!cred) return { ok: false, reason: "unknown_access_key" };
   if (!regionMatches(region, expectedRegion)) return { ok: false, reason: "region_mismatch" };
