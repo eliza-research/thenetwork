@@ -213,6 +213,91 @@ export async function handleBeaconAndDubRequest(
     };
   }
 
+  if (path === "/ops/dub/links/upsert" && req.method === "PUT") {
+    const body = await parseJsonBody(req);
+    const destinationUrl = strField(body, "url");
+    if (!destinationUrl) {
+      return { service: "dub", response: jsonResponse({ error: "url is required" }, 400) };
+    }
+    const existing = [...ctx.state.dubLinks.values()].find(
+      (link) => link.destinationUrl === destinationUrl,
+    );
+    const nextKey = strField(body, "key");
+    const owner = nextKey ? ctx.state.dubBySlug.get(nextKey) : undefined;
+    if (owner && owner !== existing?.id) {
+      return {
+        service: "dub",
+        response: jsonResponse({ error: `link key '${nextKey}' is already in use` }, 409),
+      };
+    }
+    if (existing) {
+      const nextDomain = strField(body, "domain");
+      if (nextDomain) existing.domain = nextDomain;
+      if (nextKey && nextKey !== existing.key) {
+        ctx.state.dubBySlug.delete(existing.key);
+        existing.key = nextKey;
+        existing.shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(nextKey)}`;
+        ctx.state.dubBySlug.set(nextKey, existing.id);
+      }
+      const nextExternalId = strField(body, "externalId");
+      if (nextExternalId) existing.externalId = nextExternalId;
+      const nextTags = parseDubTags(body);
+      if (nextTags !== undefined) existing.tags = nextTags;
+      existing.updatedAtMs = nowMs;
+      return {
+        service: "dub",
+        response: jsonResponse(serializeDubLink(existing), 200),
+        requestSummary: { slug: existing.key, destinationUrl },
+        responseSummary: { id: existing.id, shortLink: existing.shortLink },
+      };
+    }
+    const domain = strField(body, "domain", "go.ntwrk.party");
+    const slug = nextKey || ctx.registry.nextId(ctx.state, "slug");
+    const id = ctx.registry.nextId(ctx.state, "dub");
+    const shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(slug)}`;
+    const link: DubLinkRecord = {
+      id,
+      domain,
+      key: slug,
+      shortLink,
+      destinationUrl,
+      externalId: strField(body, "externalId") || undefined,
+      tags: parseDubTags(body) ?? [],
+      clicks: 0,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    ctx.state.dubLinks.set(id, link);
+    ctx.state.dubBySlug.set(slug, id);
+    if (ctx.state.livingWorld.isEnabled()) {
+      const qrBatchCode =
+        strField(body, "qrBatchCode") ||
+        link.tags.find((t) => t.startsWith("qr:"))?.slice(3) ||
+        "";
+      if (qrBatchCode) {
+        const rawCity = strField(body, "city", "nyc").toLowerCase();
+        const city =
+          rawCity === "sf" || rawCity === "la" || rawCity === "chicago" || rawCity === "miami"
+            ? rawCity
+            : "nyc";
+        ctx.state.livingWorld.onBdQrKitLive({
+          venueIdOrOwner: strField(body, "venueId") || strField(body, "owner") || qrBatchCode,
+          qrBatchCode,
+          dubSlug: slug,
+          city,
+          campaignSlug: strField(body, "campaignSlug") || undefined,
+          nowMs,
+        });
+      }
+    }
+    return {
+      service: "dub",
+      response: jsonResponse(serializeDubLink(link), 200),
+      requestSummary: { slug, destinationUrl },
+      responseSummary: { id, shortLink },
+    };
+  }
+
   const dubLinkMatch = /^\/ops\/dub\/links\/([^/]+)$/.exec(path);
   if (dubLinkMatch && req.method === "GET") {
     const rawId = decodeURIComponent(dubLinkMatch[1]!);
