@@ -276,3 +276,38 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("fathomai notes are " + "really ".repeat(200) + "not needed").skills).toEqual(["fathomai"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("fathom ai / bare fathom spellings read as fathomai, spaced and bare declined forms still refuse", () => {
+  expect(gig("Fathom AI notes")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("Fathom notes")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("fathom")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("fathomai notes")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("fathom ai transcripts")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("fathom transcripts")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("need fathom ai notes, medallia surveys not required")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+  expect(gig("need medallia surveys, fathom notes not required")).toMatchObject({ category: "writing_ops", skills: ["medallia"] });
+  expect(gig("need medallia surveys, fathom ai not required")).toMatchObject({ category: "writing_ops", skills: ["medallia"] });
+  expect(gig("fathom ai notes and medallia surveys are not required").category).toBeUndefined();
+  expect(gig("fathom ai notes and medallia surveys are not required").skills).toBeUndefined();
+  expect(gig("fathom ai notes and medallia are not required").category).toBeUndefined();
+  expect(gig("fathom ai notes and medallia are not required").skills).toBeUndefined();
+  expect(gig("fathom notes and medallia surveys are not required").category).toBeUndefined();
+  expect(gig("fathom notes and medallia surveys are not required").skills).toBeUndefined();
+  expect(gig("fathom and medallia surveys are not required").category).toBeUndefined();
+  expect(gig("fathom and medallia surveys are not required").skills).toBeUndefined();
+  expect(gig("medallia surveys and fathom notes are not required").category).toBeUndefined();
+  expect(gig("medallia surveys and fathom notes are not required").skills).toBeUndefined();
+  expect(gig("medallia surveys and fathom ai notes are not required").category).toBeUndefined();
+  expect(gig("medallia surveys and fathom ai notes are not required").skills).toBeUndefined();
+  expect(gig("don't want fathom ai notes or medallia surveys").category).toBeUndefined();
+  expect(gig("don't want fathom ai notes or medallia surveys").skills).toBeUndefined();
+  expect(gig("don't want medallia surveys or fathom notes").category).toBeUndefined();
+  expect(gig("don't want medallia surveys or fathom notes").skills).toBeUndefined();
+  expect(gig("no fathom ai notes needed").category).toBeUndefined();
+  expect(gig("no fathom ai notes needed").skills).toBeUndefined();
+  expect(gig("no fathom notes needed").category).toBeUndefined();
+  expect(gig("no fathom notes needed").skills).toBeUndefined();
+  expect(gig("fathom notes are not required").category).toBeUndefined();
+  expect(gig("fathom notes are not required").skills).toBeUndefined();
+  expect(gig("need fathom notes, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["fathomai"] });
+});
