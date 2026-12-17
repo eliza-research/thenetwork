@@ -109,7 +109,12 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // a pre-existing skill mention ("we don't want react", "react never
 // needed") -- that wider false-negative surface is intentional and
 // consistent: a declined requirement is not a wanted skill, whichever
-// skill it names.
+// skill it names. A leading refusal also carries across a joined list
+// of recognized skills ("we don't want reactadmin dashboards or
+// filamentphp panels" refuses both), and a trailing plural refusal
+// only suppresses a compound subject when the joined mention is a
+// recognized skill ("need React and references are not required"
+// keeps React).
 const GIG_DECLINED_BEFORE = String.raw`no need for|no longer (?:need|want|use|require)|never (?:use|need|want|require)|don'?t (?:need|want|use|require)|do not (?:need|want|use|require)|doesn'?t (?:need|want|use|require)|does not (?:need|want|use|require)|didn'?t (?:need|want|use|require)|did not (?:need|want|use|require)|won'?t (?:need|want|use|require)|will not (?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently";
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
@@ -117,12 +122,14 @@ const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
 const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX})`;
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected))\b`;
-const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|reactadmin|filamentphp)\b)[\w']+`;
-const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?and\s+[\w']+(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:and\s+[\w']+(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
-const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})(?:\s+(?:a|an|any|the))?\s*$`, "i");
+const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|reactadmin|filamentphp`;
+const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
+const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,2}\s*`;
+const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
 function gigHint(term: string): RegExp {
-  return new RegExp(String.raw`(?<!\b(?:${GIG_DECLINED_BEFORE})(?:\s+(?:a|an|any|the))?\s*)\b(?:${term})\b(?!${GIG_DECLINED_TAIL})`, "i");
+  return new RegExp(String.raw`(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b(?!${GIG_DECLINED_TAIL})`, "i");
 }
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
