@@ -134,7 +134,6 @@ describe("backup encryption and the bucket check", () => {
       "packages/mcp/db/oauth.sql",
       "packages/notify/db/schema.sql",
       "packages/notify/db/retention.sql",
-      "apps/marketing/db/schema.sql",
     ];
     for (const entry of [...copiedDirs, ...crossPkgSql]) {
       expect(unignored).toContain(entry);
@@ -154,7 +153,7 @@ describe("backup encryption and the bucket check", () => {
       expect(coveredBy(rel, stage1Copies), `${rel} missing from Dockerfile stage 1`).toBe(true);
       expect(coveredBy(rel, stage2Copies), `${rel} missing from Dockerfile stage 2`).toBe(true);
     }
-    for (const pattern of ["packages/blooio/**", "packages/platform/**", "packages/db/**", "apps/marketing/db/schema.sql"]) {
+    for (const pattern of ["packages/blooio/**", "packages/platform/**", "packages/db/**"]) {
       expect(railwayToml).toContain(pattern);
     }
     expect(resolveBackupHeartbeatUrl("https://hc-ping.com/abc-123")).toBe("https://hc-ping.com/abc-123");

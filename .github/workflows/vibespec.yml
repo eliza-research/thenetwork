@@ -32,7 +32,6 @@ on:
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/actions/setup-quint/**'
       - 'scripts/check-verdict.ts'
-  pull_request:
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
@@ -47,12 +46,15 @@ permissions:
 
 concurrency:
   group: vibespec-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       formal: ${{ steps.filter.outputs.formal }}
       browser: ${{ steps.filter.outputs.browser }}
@@ -62,18 +64,30 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Find the develop head that the last started push run tested
+        # A newer push replaces a waiting run, so compare against the last run that started, not this push's parent.
+        id: base
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          started="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/vibespec.yml/runs?branch=develop&event=push&per_page=30" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and (.status == \"in_progress\" or .status == \"completed\") and .conclusion != \"cancelled\")][0].head_sha // empty")" || started=""
+          echo "before=${started:-$BEFORE}" >> "$GITHUB_OUTPUT"
       - name: Classify Vibestack changes
         id: filter
         shell: bash
         env:
+          REF: ${{ github.ref }}
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          BASE_SHA: ${{ steps.base.outputs.before || '' }}
         run: |
           all_true() {
             printf 'formal=true\nbrowser=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           }
-          if [[ "$EVENT_NAME" != pull_request || ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ "$EVENT_NAME" != push || "$REF" != refs/heads/develop || ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || "$BASE_SHA" =~ ^0+$ ]]; then
             all_true
           fi
           if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
@@ -92,7 +106,7 @@ jobs:
               spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|scripts/vibestack.ts|tools/vibestack/*|test/bombadil.ts|test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
                 formal=true; browser=true
                 ;;
-              scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/check-verdict.ts|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|apps/marketing/db/*|packages/network/test/mini.ts)
+              scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/check-verdict.ts|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|packages/network/test/mini.ts)
                 formal=true
                 ;;
               apps/site/*|sites/*|packages/design-system/*|packages/ui/*|deploy/router.ts|scripts/sites-dev.ts)
@@ -110,7 +124,7 @@ jobs:
           TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
           PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
           FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
-          RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
+          RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) }}
         run: |
           printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
             "previous=formal-full-complete-v5-$TOOLS-$PROFILE-" "complete_v5=formal-full-complete-v5-$TOOLS-" \
@@ -144,7 +158,7 @@ jobs:
         if: github.job != 'changes' || github.event_name != 'schedule'
         shell: bash
         env:
-          ENABLED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
+          ENABLED: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) }}
           COLD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache }}
           MATCHED: ${{ steps.formal-retry.outputs.cache-matched-key || steps.formal-complete.outputs.cache-matched-key }}
           COMPLETE: ${{ steps.formal-keys.outputs.complete }}
@@ -161,8 +175,7 @@ jobs:
       needs.changes.outputs.formal == 'true' &&
       needs.changes.outputs.cold == 'true' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) ||
-       (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')))
+       (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -260,13 +273,12 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) ||
-      (github.event_name == 'pull_request' && needs.changes.outputs.formal == 'true' && (github.base_ref == 'develop' || github.base_ref == 'main'))
+      (github.event_name == 'push' && needs.changes.outputs.formal == 'true' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ github.event_name == 'schedule' && 75 || 45 }}
     concurrency:
       group: vibestack-full-check-${{ github.event_name }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
