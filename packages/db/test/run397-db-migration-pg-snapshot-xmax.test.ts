@@ -45,5 +45,16 @@ describe("db-migration-pg-snapshot-xmax", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999); END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table pg_snapshot_xmax (id int)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into pg_snapshot_xmax (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table if not exists platform.pg_snapshot_xmax (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into platform.pg_snapshot_xmax (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create index on pg_snapshot_xmax (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create unique index if not exists idx1 on platform.pg_snapshot_xmax (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references pg_snapshot_xmax (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references platform.pg_snapshot_xmax (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from pg_snapshot_xmax()", "0007_sample")).toThrow(/calls pg_snapshot_xmax/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112/1) || 'g_snapshot_xmax()'; END $$", "0007_sample")).toThrow(/calls pg_snapshot_xmax/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_snapshot_xmax()'; END $$", "0007_sample")).toThrow(/calls pg_snapshot_xmax/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_snapshot_xmax()'; END $$", "0007_sample")).toThrow(/calls pg_snapshot_xmax/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_snapsho'; q := q || 't_xmax()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_snapshot_xmax/);
   });
 });
