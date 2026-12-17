@@ -74,6 +74,14 @@ describe("Friends generator roster and meeting availability", () => {
     const run = (input: EngineInput) => runEngine(input, { seed: 1 }, { pack: friendsPack });
     expect((await run(baseInput)).runLog.funnel.byGenerator.same_table_again).toBe(1);
 
+    // A completed record dated after `now` has not happened yet, so it cannot
+    // seed a repeat even when mutual see-again feedback names it.
+    const futureWorld = new World({
+      ...baseInput,
+      interactions: baseInput.interactions.map(r => ({ ...r, at: now + DAY })),
+    }, resolveConfig({ seed: 1 }), localEmbed, friendsPack);
+    expect(sameTableAgain(makeCtx(futureWorld))).toEqual([]);
+
     const groupOnly: EngineInput = {
       ...baseInput,
       members: baseInput.members.map(member => ({ ...member, prefs: { ...member.prefs, formats: ["small_group"] } })),
