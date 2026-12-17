@@ -1206,28 +1206,30 @@ export class TreasuryEngine {
       let simCash = cash;
       let simMau = mau;
       let runwayMonths: number | null = null;
-      for (let m = 1; m <= 12; m += 1) {
+      let projectedCash12mCents = cash;
+      for (let m = 1; m <= 120; m += 1) {
         if (m > 1) {
           simMau = Math.max(0, Math.round(simMau * (1 + monthlyMauGrowthPct / 100)));
         }
         const net = simMau * unitMargin - Math.trunc(input.fixedMonthlyBurnCents);
         simCash += net;
-        if (simCash <= 0 && runwayMonths === null) {
-          runwayMonths = m;
+        if (simCash <= 0 && runwayMonths === null) runwayMonths = m;
+        if (m === 12) projectedCash12mCents = simCash;
+        if (m < 12) continue;
+        if (runwayMonths !== null || (net >= 0 && monthlyMauGrowthPct * unitMargin >= 0)) break;
+        if (m === 120 || monthlyMauGrowthPct === 0 || simMau === 0 || unitMargin === 0) {
+          if (net < 0) runwayMonths = m + Math.ceil(simCash / -net);
+          break;
         }
-      }
-
-      if (runwayMonths === null && month1Net < 0) {
-        runwayMonths = Math.max(1, Math.floor(cash / Math.abs(month1Net)));
       }
 
       return {
         label,
         monthlyMauGrowthPct,
         monthlyNetCents: month1Net,
-        selfSustaining: month1Net >= 0 && simCash > 0,
-        runwayMonths: month1Net >= 0 && simCash > 0 ? null : runwayMonths,
-        projectedCash12mCents: simCash,
+        selfSustaining: runwayMonths === null,
+        runwayMonths,
+        projectedCash12mCents,
       };
     };
 
