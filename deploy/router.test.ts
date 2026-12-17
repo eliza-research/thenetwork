@@ -599,6 +599,36 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     ]);
   });
 
+  test("rewritten HTML does not keep the original content-length, etag or content-encoding", async () => {
+    const htmlWithPlaceholder = `<!doctype html><html><head><meta name="turnstile-script-url" content="{{TURNSTILE_SCRIPT_URL}}"></head><body>ok</body></html>`;
+    const baseCsp = "default-src 'self'; script-src 'self'";
+    const { run } = setup({
+      ASSETS: {
+        fetch: async () =>
+          new Response(htmlWithPlaceholder, {
+            status: 200,
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "content-security-policy": baseCsp,
+              "content-length": "9999",
+              etag: "\"stale\"",
+              "content-encoding": "gzip",
+              "content-range": "bytes 0-9998/9999",
+            },
+          }),
+      },
+      PLATFORM_ENV: "dev",
+      TURNSTILE_SCRIPT_URL: "http://127.0.0.1:5173/turnstile/v0/api.js",
+    });
+    const res = await run("/");
+    const body = await res.text();
+    expect(body).toContain("http://127.0.0.1:5173/turnstile/v0/api.js");
+    expect(res.headers.get("content-length")).toBe(String(new TextEncoder().encode(body).byteLength));
+    expect(res.headers.get("etag")).toBeNull();
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("content-range")).toBeNull();
+  });
+
   test("substitutes {{TURNSTILE_SCRIPT_URL}} and widens CSP only in PLATFORM_ENV=dev with a loopback URL", async () => {
     const htmlWithPlaceholder = `<!doctype html><html><head><meta name="turnstile-script-url" content="{{TURNSTILE_SCRIPT_URL}}"></head><body>ok</body></html>`;
     const makeHtmlAssets = (cspHeader?: string) => ({
