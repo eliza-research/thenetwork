@@ -672,3 +672,67 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads kindness toward me as depth in every phrasing", () => {
+  const kind = [
+    "she is so kind to me", "she is always kind to me",
+    "she has always been kind to me", "he is kind to me",
+    "they are kind to me", "she treats me with kindness",
+    "she shows me kindness", "her kindness toward me",
+    "she genuinely cares about me", "she really cares about me",
+    "she cares deeply about me", "she cares about me deeply",
+    "she cares for me", "she has always cared about me",
+    "I know she cares about me", "she shows how much she cares",
+    "she looks out for me", "she looks after me",
+    "she takes care of me", "she always takes care of me",
+    "she is thoughtful toward me", "she does thoughtful things for me",
+    "she is considerate of my feelings", "she is always considerate toward me",
+    "she is compassionate toward me", "she shows me compassion",
+    "she is empathetic toward me", "she shows empathy for me",
+    "she empathizes with me", "she comforts me when I'm down",
+    "she comforts me when I am upset", "she makes me feel cared for",
+    "I feel cared for by her", "she is warm toward me",
+    "she is such a caring friend", "she would give me the shirt off her back",
+    "she is generous with her time", "she is generous toward me",
+    "she shares what she has with me", "she puts me before herself",
+    "she goes out of her way for me", "she goes above and beyond for me",
+    "she does kind things for me", "her small acts of kindness",
+    "she treats me like I matter", "she is gentle with me",
+    "she is always patient with me", "she never loses patience with me",
+    "she shows me affection", "we are affectionate with each other",
+  ];
+  const unkind = [
+    "she is unkind to me", "she treats me unkindly",
+    "she is not kind to me", "she doesn't care about me",
+    "she does not care about me", "she never cares how I feel",
+    "she doesn't care how I feel", "she is indifferent to me",
+    "she is cold toward me", "she shows me no kindness",
+    "she never shows me kindness", "she is inconsiderate of my feelings",
+    "she never considers my feelings", "she never thinks of anyone but herself",
+    "she shows no empathy for me", "she never comforts me",
+    "she is always impatient with me", "she loses patience with me",
+    "she is harsh with me", "she is mean to me",
+  ];
+  const noDepth = [
+    "she is kind to animals", "she is kind to strangers",
+    "she is kind to everyone", "she cares about the environment",
+    "she cares about her job", "she takes care of her dog",
+    "she takes care of her garden", "she is a kind person",
+    "she is a thoughtful person", "she is a generous donor",
+    "she donates to charity", "she comforts her patients",
+    "she is a compassionate nurse", "she is an empathetic therapist",
+    "kindness is important", "she read a book about kindness",
+    "her heart is healthy", "she wears a warm coat",
+    "she waited patiently", "she looks after her houseplants",
+    "she shares an office with me", "we are friends",
+  ];
+  for (const phrase of kind) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of unkind) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

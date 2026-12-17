@@ -101,13 +101,102 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Kindness and care directed at me are the same depth statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// her being so or always kind to me, treating or showing me kindness,
+// her kindness toward me, genuinely, really or deeply caring about me,
+// caring for me, always having cared about me, me knowing she cares,
+// her showing how much she cares, looking out for or after me, taking
+// care of me, being thoughtful toward me, doing thoughtful things for
+// me, being considerate of my feelings or toward me, being
+// compassionate toward me, showing me compassion, being empathetic
+// toward me, showing empathy for me, empathizing with me, comforting
+// me when I am down or upset, making me feel cared for, me feeling
+// cared for by her, being warm toward me, being such a caring friend,
+// giving me the shirt off her back, being generous with her time or
+// toward me, sharing what she has with me, putting me before herself,
+// going out of her way or above and beyond for me, doing kind things
+// for me, her small acts of kindness, treating me like I matter, being
+// gentle with me, always being patient with me, never losing patience
+// with me, showing me affection and us being affectionate with each
+// other all read as well depth. Her being unkind to me, treating me
+// unkindly, not being kind to me, not caring about me or how I feel,
+// never caring how I feel, being indifferent to me or cold toward me,
+// showing me no kindness or never showing me kindness, being
+// inconsiderate of my feelings, never considering my feelings, never
+// thinking of anyone but herself, showing no empathy for me, never
+// comforting me, always being impatient with me, losing patience with
+// me, and being harsh or mean to me read as somewhat. Being kind to
+// animals, strangers or everyone, caring about the environment or her
+// job, taking care of her dog or garden, merely being a kind or
+// thoughtful person, being a generous donor, donating to charity,
+// comforting her patients, being a compassionate nurse or an empathetic
+// therapist, kindness in the abstract or in a book, a healthy heart, a
+// warm coat, waiting patiently, looking after houseplants and sharing
+// an office with me state no depth: the kindness has to be toward me.
+const kindnessPhrase =
+  String.raw`(?:so\s+|always\s+)?kind\s+to\s+me\b` +
+  String.raw`|always\s+been\s+kind\s+to\s+me\b` +
+  String.raw`|treats?\s+me\s+with\s+kindness\b|shows?\s+me\s+kindness\b` +
+  String.raw`|kindness\s+toward\s+me\b` +
+  String.raw`|(?:genuinely|really)\s+cares?\s+about\s+me\b` +
+  String.raw`|cares?\s+deeply\s+about\s+me\b|cares?\s+about\s+me\s+deeply\b` +
+  String.raw`|cares?\s+for\s+me\b|always\s+cared\s+about\s+me\b` +
+  String.raw`|know\s+(?:she|he|they)\s+cares?\s+about\s+me\b` +
+  String.raw`|shows?\s+how\s+much\s+(?:she|he|they)\s+cares?\b` +
+  String.raw`|looks?\s+(?:out\s+for|after)\s+me\b` +
+  String.raw`|(?:always\s+)?takes?\s+care\s+of\s+me\b` +
+  String.raw`|thoughtful\s+toward\s+me\b|thoughtful\s+things\s+for\s+me\b` +
+  String.raw`|considerate\s+of\s+my\s+feelings\b` +
+  String.raw`|(?:always\s+)?considerate\s+toward\s+me\b` +
+  String.raw`|compassionate\s+toward\s+me\b|shows?\s+me\s+compassion\b` +
+  String.raw`|empathetic\s+toward\s+me\b|shows?\s+empathy\s+for\s+me\b` +
+  String.raw`|empathizes?\s+with\s+me\b` +
+  String.raw`|comforts?\s+me\s+when\s+i(?:['’]m|\s+am)\s+(?:down|upset)\b` +
+  String.raw`|makes?\s+me\s+feel\s+cared\s+for\b` +
+  String.raw`|feel\s+cared\s+for\s+by\s+(?:her|him|them)\b` +
+  String.raw`|warm\s+toward\s+me\b|such\s+a\s+caring\s+friend\b` +
+  String.raw`|shirt\s+off\s+(?:her|his|their)\s+back\b` +
+  String.raw`|generous\s+with\s+(?:her|his|their)\s+time\b` +
+  String.raw`|generous\s+toward\s+me\b` +
+  String.raw`|shares?\s+what\s+(?:she|he|they)\s+has\s+with\s+me\b` +
+  String.raw`|puts?\s+me\s+before\s+(?:herself|himself|themselves)\b` +
+  String.raw`|goes?\s+out\s+of\s+(?:her|his|their)\s+way\s+for\s+me\b` +
+  String.raw`|goes?\s+above\s+and\s+beyond\s+for\s+me\b` +
+  String.raw`|kind\s+things\s+for\s+me\b|acts\s+of\s+kindness\b` +
+  String.raw`|treats?\s+me\s+like\s+i\s+matter\b` +
+  String.raw`|gentle\s+with\s+me\b` +
+  String.raw`|always\s+patient\s+with\s+me\b` +
+  String.raw`|never\s+loses?\s+patience\s+with\s+me\b` +
+  String.raw`|shows?\s+me\s+affection\b` +
+  String.raw`|affectionate\s+with\s+each\s+other\b`;
+const kindnessDepth = new RegExp(String.raw`\b(?:${kindnessPhrase})`, "i");
+const negatedKindnessPhrase =
+  String.raw`unkind\s+to\s+me\b|treats?\s+me\s+unkindly\b` +
+  String.raw`|not\s+kind\s+to\s+me\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+cares?\s+(?:about\s+me|how\s+i\s+feel)\b` +
+  String.raw`|never\s+cares?\s+how\s+i\s+feel\b` +
+  String.raw`|indifferent\s+to\s+me\b|cold\s+toward\s+me\b` +
+  String.raw`|shows?\s+me\s+no\s+kindness\b` +
+  String.raw`|never\s+shows?\s+me\s+kindness\b` +
+  String.raw`|inconsiderate\s+of\s+my\s+feelings\b` +
+  String.raw`|never\s+considers?\s+my\s+feelings\b` +
+  String.raw`|never\s+thinks?\s+of\s+anyone\s+but\s+(?:herself|himself|themselves)\b` +
+  String.raw`|shows?\s+no\s+empathy\s+for\s+me\b` +
+  String.raw`|never\s+comforts?\s+me\b` +
+  String.raw`|(?:always\s+)?impatient\s+with\s+me\b` +
+  String.raw`|(?:she|he|they)\s+loses?\s+patience\s+with\s+me\b` +
+  String.raw`|(?:harsh|mean)\s+(?:with|to)\s+me\b`;
+const negatedKindnessDepth = new RegExp(String.raw`\b(?:${negatedKindnessPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedKindnessDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [kindnessDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
