@@ -233,8 +233,18 @@ const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE}
 const GIG_DECLINED_JOINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED}$`, "i");
 const GIG_AFFIRMATIVE_AFTER_RE = new RegExp(`^${GIG_AFFIRMATIVE_PREDICATE}`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
+// The optional noun suffix in a hint term ("<brand>(?:\s+(?:galleries?|...))?")
+// must not backtrack to the bare brand when the following word merely
+// starts with a suffix ("need <brand> galleriesx" is not a <brand>
+// galleries mention): gigHint rewrites each optional suffix group so
+// it either consumes a whole suffix word or the bare brand is not
+// followed by a suffix-prefixed word. A bare brand followed by any
+// other word ("need <brand> today") still reads as the skill.
+const GIG_HINT_SUFFIX_RE = /\(\?:\\s\+\(\?:([^)]*)\)\)\?/g;
+const GIG_HINT_SUFFIX_GUARDED = String.raw`(?:\s+(?:$1)(?![\w'])|(?!\s+(?:$1)[\w']))`;
 function gigHint(term: string): RegExp {
-  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${term})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${term})\b)(?!${GIG_DECLINED_TAIL})`, "i");
+  const guarded = term.replace(GIG_HINT_SUFFIX_RE, GIG_HINT_SUFFIX_GUARDED);
+  return new RegExp(String.raw`(?:(?<=\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST_JOINED})\b(?:${guarded})\b(?=${GIG_AFFIRMATIVE_PREDICATE})|(?<!\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST})\b(?:${guarded})\b)(?!${GIG_DECLINED_TAIL})`, "i");
 }
 
 const CATEGORY_HINTS: readonly [RegExp, GigCategory][] = [
