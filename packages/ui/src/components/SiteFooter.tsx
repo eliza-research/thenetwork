@@ -15,9 +15,13 @@ export type SiteFooterProps = Omit<ComponentProps<"footer">, "children"> & {
  * The footer of every site page: the privacy policy and the terms.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
-export function SiteFooter({ pages = footerLinks, origin = "", className, ...props }: SiteFooterProps) {
+export function siteFooterLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function SiteFooter({ pages = footerLinks, origin = "", className, "aria-label": ariaLabel, ...props }: SiteFooterProps) {
   return (
-    <footer className={cn("flex flex-wrap gap-x-5 gap-y-1.5 pt-5 pb-7 text-sm", className)} {...props}>
+    <footer aria-label={siteFooterLabelOf(ariaLabel)} className={cn("flex flex-wrap gap-x-5 gap-y-1.5 pt-5 pb-7 text-sm", className)} {...props}>
       {pages.map((page) => {
         const link = sitePageLinks[page];
         return link ? (
