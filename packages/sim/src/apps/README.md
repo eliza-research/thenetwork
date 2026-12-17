@@ -7,13 +7,13 @@ Simulated worlds for the apps on The Network's shared matching engine, one folde
   (`buildLoveSnapshot`, read back with `visibleProfiles`), the oracle (`LoveOracle`, soft labels
   over chemistry), the persona behaviour model, the probe-first booked-plan harness
   (`runLoveWorld`), metrics and baselines (random, greedy-by-desirability, oracle-optimal).
-  Model, calibration, snapshot mapping and baseline numbers: `docs/results/2026-10-08-love-world.md`.
+  Model, calibration, snapshot mapping and baseline numbers: [love world report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-love-world.md).
   The slop.date AppPack runs here through the real engine (`enginePack.ts loveEngineMatcher`,
   async: `runLoveWorldAsync`); `packEval.ts` compares it with the baselines and checks the launch
-  gates: `docs/results/2026-10-08-love-pack.md`.
+  gates: [love pack report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-love-pack.md).
 - `career/`: peon.biz (hiring). Candidates, companies and jobs with hidden truth and a sealed store,
   the application-flow harness, the adverse-impact audit, `officialGates`:
-  `docs/results/2026-10-08-career-pack.md`. `yardstick.ts` is an offline yardstick for the career
+  [career pack report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-career-pack.md). `yardstick.ts` is an offline yardstick for the career
   selector. It never runs in the engine path and never changes a proposal. Each week the engine-backed
   matcher (`packMatcher`) records a `CareerMarket`: the eligible Hire pairs that the engine scored, the
   value that the greedy order uses for each pair (the score times 1,000, rounded), and the room of each
@@ -28,9 +28,9 @@ Simulated worlds for the apps on The Network's shared matching engine, one folde
   matchers record no market. `marketMeasures` sums the weeks of one run, and `trackedGates`
   (`gates.ts`) prints the tracked measures: the role-level gap of backed pairs, the greedy share of the
   optimum, proposals over room, and the load of candidates and seats. Each tracked measure has a
-  target, and the targets never block. Results: `docs/results/2026-11-22-career-level-gap-and-yardstick.md`.
+  target, and the targets never block. Results: [career level gap and yardstick](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-11-22-career-level-gap-and-yardstick.md).
 - `friendship/`: friends.help (NYC friendship). Personas, meetups, crews, `officialGates` and tracked
-  metrics: `docs/results/2026-10-08-friendship-pack.md`.
+  metrics: [friendship pack report](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md).
 
   The friends harness runs weekly rounds over about 400 New Yorkers. Week 0 of every friends run starts on Monday 2026-10-12, New York time (`FRIENDSHIP_WORLD_START` in `friendship/persona.ts`). Each week:
   1. Members answer the optional check-in ("what's your week like?"). The answers are stated windows.

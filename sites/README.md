@@ -11,7 +11,7 @@ Pages project identities and official plugin snapshots stay unchanged. A staging
 Four public sites share one backend, one admin panel and one database (PRD 40, AGENTS.md
 "Platform decisions"). Each site is its own brand (founder direction, 2026-10-10): no app site names The Network or another
 app, and the ntwrk.party landing page names no app. The no-keyword text entry asks a person what they want (friends, dating, work).
-Local dev for the sites and the backend together: [docs/runbook-platform.md](../docs/runbook-platform.md).
+See [how to run the sites and backend locally](../README.md#run-it).
 
 The specs own what the sites show and do. Read them before you change a page:
 [brand identity](../spec/brandIdentity.md), [landing entry](../spec/landingEntry.md),
@@ -75,7 +75,7 @@ desktop only. The Messages entry ("Use in iMessage") is not in the agent row. It
 waits 1.5 s for Messages and then shows the number and the message; on another desktop it shows them at once.
 The page is black and white with one accent per site (spec/brandIdentity.md); the components in `packages/ui` have the layout, and the font (Host Grotesk, OFL)
 is `apps/site/public/fonts/`. The agent logos are in `packages/ui/src/brand/agentLogos.ts` (from
-@lobehub/icons-static-svg, MIT; the Messages logo from simple-icons). Link behaviour: [docs/research/2026-10-10-agent-deep-links.md](../docs/research/2026-10-10-agent-deep-links.md).
+@lobehub/icons-static-svg, MIT; the Messages logo from simple-icons). See the [agent link research](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/2026-10-10-agent-deep-links.md).
 The pages work without JavaScript (links open the agent; the prompt stays selectable). The peon.biz
 join page needs it and says so in `<noscript>`.
 
@@ -137,5 +137,5 @@ from `main` behind the `production` GitHub environment (`.github/workflows/deplo
 hand, deploys need founder approval and go through `scripts/wrangler.sh` with `NTWRK_ALLOW_DEPLOY=1`.
 All four projects are in the ntwrk.party Cloudflare account (its id is `CLOUDFLARE_ACCOUNT_ID`, from
 the environment or the CI variable). Each answers on `<project>.pages.dev`, which the backend accepts as that app's host; slop.date
-and friends.help DNS (another account) point there. Details: [docs/deploy.md](../docs/deploy.md).
+and friends.help DNS (another account) point there. See [deployment](../README.md#deployment).
 

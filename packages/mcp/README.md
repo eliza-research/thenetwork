@@ -78,7 +78,7 @@ Its Turnstile checks use that hostname. Unconfigured apps retain their existing 
 
 Use the same mapping in the backend and site build. Staging site builds also need
 an explicit isolated backend origin and mappings for their linked apps.
-See [the deployment guide](../../docs/deploy.md#isolated-staging-site-authorities).
+See the [staging build settings](../../sites/README.md#app-sites).
 No deployment, credentials or phone provider is enabled by this setting.
 The normal account, age, consent and OAuth checks remain in force.
 The public Love OpenAI plugin remains unavailable.

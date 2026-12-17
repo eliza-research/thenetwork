@@ -1,6 +1,4 @@
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   buildLumaCreateEventRequest,
@@ -16,11 +14,16 @@ import {
   type NetworkCoreBridge,
   type PlatformStopForwardInput,
 } from "../src/network-bridge.ts";
-import { PLATFORM_PLAYBOOKS } from "../src/platform-playbooks.ts";
+import {
+  evaluatePlatformHealth,
+  evaluateReportRisk,
+  EXTENDED_OUTREACH_PLATFORMS,
+  getPlatformPlaybook,
+} from "../src/platform-playbooks.ts";
 import { createMarketingServer } from "../src/server.ts";
 import { MemoryMarketingStore } from "../src/store.ts";
 
-describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and playbook docs", () => {
+describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and outreach limits", () => {
   const fixedNow = Date.parse("2026-11-29T15:00:00.000Z");
   const clock = { now: () => fixedNow };
 
@@ -274,14 +277,35 @@ describe("Issue #854 Section 2 parity, reverse STOP sync, rate limiting, and pla
     }
   });
 
-  test("APOLLO-AND-OUTREACH-PLAYBOOK.md table aligns with PLATFORM_PLAYBOOKS caps and modes", () => {
-    const docPath = resolve(import.meta.dirname, "../../../docs/marketing/APOLLO-AND-OUTREACH-PLAYBOOK.md");
-    const doc = readFileSync(docPath, "utf8");
-    for (const spec of Object.values(PLATFORM_PLAYBOOKS)) {
-      const coldDm = spec.coldDmAllowed ? "Yes" : "No";
-      const categoryLabel = `${spec.category.slice(0, 1).toUpperCase()}${spec.category.slice(1)}`;
-      const rowPrefix = `| \`${spec.platform}\` | ${categoryLabel} | \`${spec.executionMode}\` | ${spec.dailyOutboundCap} | ${coldDm} | Yes | ${spec.maxFirstTouchWords} |`;
-      expect(doc).toContain(rowPrefix);
-    }
+  // Approved category, execution mode, daily cap, cold DMs and first-touch word limit.
+  const limits = {
+    reddit: ["social", "agent_draft_human_approve", 5, false, 90],
+    x: ["social", "agent_draft_human_approve", 12, false, 55],
+    linkedin: ["social", "human_assisted", 2, true, 60],
+    tinder: ["love", "human_operated", 8, true, 55],
+    bumble: ["love", "human_operated", 8, true, 55],
+    hinge: ["love", "human_operated", 8, true, 45],
+    meetup: ["events", "official_api", 3, false, 75],
+    eventbrite: ["events", "human_assisted", 2, false, 75],
+    luma: ["events", "official_api", 4, false, 75],
+    partiful: ["events", "human_assisted", 2, false, 75],
+    instagram: ["social", "agent_draft_human_approve", 8, false, 55],
+    tiktok: ["social", "agent_draft_human_approve", 10, false, 45],
+    discord: ["social", "human_assisted", 5, false, 65],
+    hn: ["social", "agent_draft_human_approve", 4, false, 80],
+    github: ["social", "human_assisted", 4, false, 70],
+  } as const;
+
+  test.each(EXTENDED_OUTREACH_PLATFORMS)("%s enforces its outreach limits", (platform) => {
+    const [category, executionMode, dailyCap, coldDmAllowed, maxWords] = limits[platform];
+    expect(getPlatformPlaybook(platform)).toMatchObject({ platform, category, executionMode, coldDmAllowed });
+    expect(evaluatePlatformHealth(platform, [], fixedNow).effectiveDailyCap).toBe(dailyCap);
+
+    const flags = (text: string) => evaluateReportRisk({ platform, text, isFirstTouch: true }).flags;
+    const atLimit = "hi ".repeat(maxWords).trim();
+    const wordLimit = expect.stringMatching(/^exceeds_word_limit/);
+    expect(flags(atLimit)).not.toContainEqual(wordLimit);
+    expect(flags(`${atLimit} again`)).toContainEqual(wordLimit);
+    expect(flags("See https://example.com")).toContain("unsolicited_url_or_brand_spam");
   });
 });

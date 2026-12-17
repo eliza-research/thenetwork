@@ -474,6 +474,7 @@ describe("LT-MKT-03 Marketing objection qualification", () => {
     const recordedAt = new Date("2026-12-03T00:00:00Z");
     const id = caseDef.id;
     const notes = MARKETING_OBJECTION_LIVE_EVIDENCE;
+    expect(notes).toMatch(/^https:\/\/github\.com\/eliza-research\/thenetwork\/blob\/[a-f0-9]{40}\//);
     const digest = "1f96d077f0a8f42a4303af0a43d3d3e2cdff22100510dc2ddb8df338c615687a";
     expect(caseDef.phase).toBe(3);
     recordCaseResult(state, { ...caseDef, phase: 1, probeKey: "marketing_live_probe" }, {
@@ -500,6 +501,10 @@ describe("LT-MKT-03 Marketing objection qualification", () => {
     expect(() => markManualCase(state, caseDef, "pass", "Model passed locally")).toThrow("matching reviewed live evidence");
     expect(markManualCase(state, caseDef, "pass", notes).status).toBe("manual_passed");
     expect(effectiveCheckpointStatus(state.cases[id])).toBe("manual_passed");
+    expect(effectiveCheckpointStatus({
+      ...state.cases[id]!,
+      manualNotes: "docs/results/2026-11-30-marketing-objection-handoff.md#live-surplus-run",
+    })).toBe("manual_passed");
 
     const otherRun = writeCaseLog(dir, readCaseLog(logFile)!, "another-run");
     writeFileSync(logFile, "{");

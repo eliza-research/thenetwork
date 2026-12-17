@@ -1,4 +1,4 @@
-// Shared domain types for @thenetwork/marketing matching docs/marketing/PRD.md
+// Shared domain types for @thenetwork/marketing
 // and the PostgreSQL marketing.* schema (Pass 2 canonical source of truth).
 
 import { type AppId as NetworkAppId } from "../../../packages/core/src/types.ts";
