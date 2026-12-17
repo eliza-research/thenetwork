@@ -286,12 +286,13 @@ export class CapitalLedger {
       case "feedback_given": {
         const p = this.plans.get(planKey(ev.member, ev.planId));
         if (!p || !p.attendedEntry || p.feedback || this.reversed.has(p.attendedEntry.id)) break;
-        p.feedback = true;
         // No counterparts: feedback must not speed up the pair decay for the next real meeting.
         // Its own category (capital-7): as "attendance" it sped up the attendance decay, so giving
         // feedback lowered total NC. Feedback inherits the attendance's anti-gaming multiplier, so
         // repeat staged plans can't farm it, and it is reversed with the attendance (`basis`).
-        this.credit(ev.member, "feedback", c.credit.feedback * p.attendedEntry.multiplier, ev, [], [], "gave feedback", out, { planId: ev.planId, basis: p.attendedEntry.id });
+        // The slot is spent only when the credit is written: a member who cannot earn right now
+        // (age unknown or corrected to a minor after attending) has not used their one feedback.
+        if (this.credit(ev.member, "feedback", c.credit.feedback * p.attendedEntry.multiplier, ev, [], [], "gave feedback", out, { planId: ev.planId, basis: p.attendedEntry.id })) p.feedback = true;
         break;
       }
       case "help_given": {
