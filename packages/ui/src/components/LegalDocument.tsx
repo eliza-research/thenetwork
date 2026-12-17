@@ -1,4 +1,5 @@
 // spec/brandIdentity.md, "Every site uses the same parts, and only peon.biz adds the browser join flow"
+import type { ReactNode } from "react";
 import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 import type { LegalText } from "../content/legal/types.ts";
 import { Prose, type ProseProps } from "./Prose.tsx";
@@ -15,8 +16,8 @@ export type LegalDocumentProps = ProseProps & {
  * A privacy policy or the terms of one site: the title, the effective date, the opening paragraph and the sections. The text messaging section of the terms comes from `SmsTerms`.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
-export function legalTextOf(text: string): string {
-  return text.trim();
+export function legalTextOf(text: ReactNode): ReactNode {
+  return typeof text === "string" ? text.trim() : text;
 }
 
 export function LegalDocument({ app, text, ...props }: LegalDocumentProps) {
