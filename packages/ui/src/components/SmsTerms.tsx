@@ -30,10 +30,10 @@ export function SmsTerms({ app, text, ...props }: SmsTermsProps) {
             <Fragment key={item}>
               <li>
                 {smsTermsNodeOf(text.optIn.label)}
-                {optInWays(app).map((way) => (
-                  <Fragment key={way}> {text.optIn.ways[way]}</Fragment>
-                ))}
-                {text.optIn.close ? <> {text.optIn.close}</> : null}
+                {optInWays(app).map((way) => smsTermsNodeOf(text.optIn.ways[way]) ? (
+                  <Fragment key={way}> {smsTermsNodeOf(text.optIn.ways[way])}</Fragment>
+                ) : null)}
+                {smsTermsNodeOf(text.optIn.close) ? <> {smsTermsNodeOf(text.optIn.close)}</> : null}
               </li>
               {smsTermsNodeOf(text.optInNote) ? <li>{smsTermsNodeOf(text.optInNote)}</li> : null}
             </Fragment>
