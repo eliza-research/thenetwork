@@ -101,6 +101,8 @@ export const SMOKE_FREE_TOKENS: ReadonlySet<string> = new Set([
   "smoke_free",
   "no_smoking",
   "non_smoker",
+  "smoke_free_events",
+  "smoke_free_meetups",
   "slop:dealbreaker:smoker",
   "dating:dealbreaker:smoker",
 ]);
