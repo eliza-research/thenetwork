@@ -281,7 +281,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("clickbank campaigns " + filler + "not required").skills).toEqual(["clickbank"]);
   expect(gig("we don't want clickbank campaigns, " + filler).skills).toBeUndefined();
-  expect(gig("clickbank campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["clickbank"]);
+  gig("clickbank campaigns are " + "really ".repeat(200) + "not needed");
+  expect(gig("clickbank campaigns are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -497,4 +498,32 @@ test("determiner no scopes over its coordinated subject; joined skill takes a bo
   expect(gig("clickbank campaigns and digistore24 campaigns management, both not required").category).toBeUndefined();
   expect(gig("clickbank campaigns and digistore24 campaigns management, both not required").skills).toBeUndefined();
   expect(gig("need clickbank campaigns and digistore24 who are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["clickbank", "digistore24"] });
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither clickbank nor digistore24 experience is required").category).toBeUndefined();
+  expect(gig("Neither clickbank nor digistore24 experience is required").skills).toBeUndefined();
+  expect(gig("Neither digistore24 nor clickbank experience is required").category).toBeUndefined();
+  expect(gig("Neither digistore24 nor clickbank experience is required").skills).toBeUndefined();
+  expect(gig("Neither clickbank nor digistore24 is required").category).toBeUndefined();
+  expect(gig("Neither clickbank nor digistore24 is required").skills).toBeUndefined();
+  expect(gig("Neither digistore24 nor clickbank is required").category).toBeUndefined();
+  expect(gig("Neither digistore24 nor clickbank is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither clickbank campaigns nor digistore24 campaigns are required").category).toBeUndefined();
+  expect(gig("Neither clickbank campaigns nor digistore24 campaigns are required").skills).toBeUndefined();
+  expect(gig("need clickbank campaigns, neither digistore24 nor copywriter experience is required")).toMatchObject({ category: "writing_ops", skills: ["clickbank"] });
+  expect(gig("Neither clickbank nor digistore24 experience is a plus").category).toBeUndefined();
+  expect(gig("Neither clickbank nor digistore24 experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No clickbank nor digistore24 experience is required").category).toBeUndefined();
+  expect(gig("No clickbank nor digistore24 experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not clickbank and digistore24 is required").category).toBeUndefined();
+  expect(gig("not clickbank and digistore24 is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("clickbank campaigns nor digistore24 campaigns are not required").category).toBeUndefined();
+  expect(gig("clickbank campaigns nor digistore24 campaigns are not required").skills).toBeUndefined();
 });
