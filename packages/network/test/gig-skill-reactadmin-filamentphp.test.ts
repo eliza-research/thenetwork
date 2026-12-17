@@ -102,6 +102,23 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("need reactadmin dashboards but filamentphp panels is not required")).toMatchObject({ category: "dev_design", skills: ["reactadmin"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
+  // A trailing plural refusal only suppresses a compound subject when the
+  // joined mention is a recognized skill; "references" is a separate clause.
+  expect(gig("need React and references are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need reactadmin dashboards and references are not required")).toMatchObject({ category: "dev_design", skills: ["reactadmin"] });
+  expect(gig("need reactadmin dashboards, and references are not required")).toMatchObject({ category: "dev_design", skills: ["reactadmin"] });
+  expect(gig("need React and python are not required").skills).toBeUndefined();
+  // A leading refusal carries across the whole joined skill list.
+  expect(gig("we don't want ReactAdmin dashboards or FilamentPHP panels").category).toBeUndefined();
+  expect(gig("we don't want ReactAdmin dashboards or FilamentPHP panels").skills).toBeUndefined();
+  expect(gig("we don't want FilamentPHP panels or ReactAdmin dashboards").category).toBeUndefined();
+  expect(gig("we don't want FilamentPHP panels or ReactAdmin dashboards").skills).toBeUndefined();
+  expect(gig("we don't want python or react").skills).toBeUndefined();
+  expect(gig("we don't want reactadmin dashboards or filamentphp panels or python").skills).toBeUndefined();
+  expect(gig("reactadmin dashboards or filamentphp panels are not required").category).toBeUndefined();
+  expect(gig("reactadmin dashboards or filamentphp panels are not required").skills).toBeUndefined();
+  expect(gig("need reactadmin dashboards or filamentphp panels")).toMatchObject({ category: "dev_design", skills: ["reactadmin", "filamentphp"] });
+  expect(gig("don't want python, need reactadmin dashboards or filamentphp panels")).toMatchObject({ category: "dev_design", skills: ["reactadmin", "filamentphp"] });
 });
 
 test("long declined-form input parses without backtracking blowup", () => {
