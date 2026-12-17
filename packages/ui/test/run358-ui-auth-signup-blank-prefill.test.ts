@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
+import { AuthSignupView } from "../src/components/AuthSignupView.tsx";
 
 describe("ui-auth-signup-blank-prefill", () => {
   test("ui-auth-signup-blank-prefill", () => {
-    { const source = readFileSync(new URL("../src/components/AuthSignupView.tsx", import.meta.url), "utf8"); expect(source).toContain("const prefilled = !!prefilledName;"); }
-    { expect(source).toContain("signupConsentStartsTicked"); }
+    const blank = JSON.stringify(AuthSignupView({ rid: "r1", consent: { text: "Text me", version: "v1" }, requiresInvitation: false, signupView: "s1", prefill: { firstName: " " } } as never));
+    expect(blank).toContain("\"defaultChecked\":false");
+    expect(blank).not.toContain("\"defaultValue\":\" \"");
+    const named = JSON.stringify(AuthSignupView({ rid: "r1", consent: { text: "Text me", version: "v1" }, requiresInvitation: false, signupView: "s1", prefill: { firstName: " Maya " } } as never));
+    expect(named).toContain("\"defaultValue\":\"Maya\"");
   });
 });
