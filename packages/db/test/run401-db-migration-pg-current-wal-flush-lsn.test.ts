@@ -56,5 +56,8 @@ describe("db-migration-pg-current-wal-flush-lsn", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_current_wal_flush_lsn()'; END $$", "0007_sample")).toThrow(/calls pg_current_wal_flush_lsn/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_current_wal_flush_lsn()'; END $$", "0007_sample")).toThrow(/calls pg_current_wal_flush_lsn/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_current_wal_flu'; q := q || 'sh_lsn()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_current_wal_flush_lsn/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select reverse(')(nsl_hsulf_law_tnerruc_gp')", "0007_sample")).toThrow(/calls pg_current_wal_flush_lsn/);
   });
 });
