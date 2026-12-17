@@ -28,6 +28,7 @@ const SENSITIVE_PHRASE_VOCAB = [
   "eating disorder", "self harm", "trying to conceive", "in recovery", "laid off",
   "chronic illness", "sex work", "sex worker", "domestic violence", "sexual assault",
   "mental health", "hiv positive", "on probation", "on parole",
+  "panic attacks", "social anxiety", "panic-attacks", "social-anxiety", "panic_attacks", "social_anxiety",
 ];
 
 const OWN_APP_URL_TOKEN =
