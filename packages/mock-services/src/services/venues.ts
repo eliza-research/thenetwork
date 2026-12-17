@@ -1224,6 +1224,15 @@ export async function handleVenuesRequest(
         ? new Set(categoriesParam.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean))
         : null;
       const term = url.searchParams.get("term")?.trim().toLowerCase() ?? "";
+      const priceParam = url.searchParams.get("price")?.trim();
+      const priceLevels = priceParam
+        ? new Set(
+            priceParam
+              .split(",")
+              .map((p) => Number(p.trim()))
+              .filter((p) => Number.isInteger(p) && p >= 1 && p <= 4),
+          )
+        : null;
 
       const matched = [...vs.venuesByYelpId.values()]
         .map((v) => ({
@@ -1243,6 +1252,7 @@ export async function handleVenuesRequest(
             const hay = `${v.displayName} ${v.neighborhood} ${v.formattedAddress} ${v.yelpCategories.map((c) => c.title).join(" ")}`.toLowerCase();
             if (!hay.includes(term)) return false;
           }
+          if (priceLevels && priceLevels.size > 0 && !priceLevels.has(v.yelpPrice.length)) return false;
           return true;
         });
       const total = matched.length;
