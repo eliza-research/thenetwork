@@ -1,3 +1,4 @@
+import { distanceMeters, googleSearchCircle, invalidGoogleCircle, invalidYelpCoordinates, unknownYelpVenue, yelpSearchParams, yelpVenueQuery } from "../../../packages/mock-services/src/services/venue-search.ts";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
   createTwinServer,
@@ -251,16 +252,6 @@ function defaultYelpBusinesses(): YelpBusinessRecord[] {
   ];
 }
 
-function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6_371_000 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 function copyNestedField(
   source: Record<string, unknown>,
   target: Record<string, unknown>,
@@ -388,6 +379,8 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         } catch {
           return jsonResponse({ error: { code: 400, message: "Invalid JSON", status: "INVALID_ARGUMENT" } }, 400);
         }
+        const circle = googleSearchCircle(body?.locationRestriction);
+        if (!circle || !circle.radius) return jsonResponse(invalidGoogleCircle, 400);
         const maxCount =
           typeof body.maxResultCount === "number" && Number.isFinite(body.maxResultCount)
             ? Math.max(1, Math.min(20, Math.floor(body.maxResultCount)))
@@ -398,25 +391,10 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         const excludedTypes = Array.isArray(body.excludedTypes)
           ? body.excludedTypes.filter((t): t is string => typeof t === "string" && t.trim().length > 0).map((t) => t.trim())
           : [];
-        const circle =
-          body.locationRestriction &&
-          typeof body.locationRestriction === "object" &&
-          (body.locationRestriction as { circle?: unknown }).circle &&
-          typeof (body.locationRestriction as { circle?: unknown }).circle === "object"
-            ? ((body.locationRestriction as { circle: { center?: { latitude?: unknown; longitude?: unknown }; radius?: unknown } }).circle)
-            : undefined;
-        const centerLat = typeof circle?.center?.latitude === "number" && Number.isFinite(circle.center.latitude) ? circle.center.latitude : undefined;
-        const centerLng = typeof circle?.center?.longitude === "number" && Number.isFinite(circle.center.longitude) ? circle.center.longitude : undefined;
-        const radiusMeters = typeof circle?.radius === "number" && Number.isFinite(circle.radius) && circle.radius > 0 ? circle.radius : undefined;
-
         const filtered = [...st.googlePlaces.values()].filter((p) => {
           if (includedTypes.length > 0 && !p.types.some((t) => includedTypes.includes(t))) return false;
           if (excludedTypes.length > 0 && p.types.some((t) => excludedTypes.includes(t))) return false;
-          if (centerLat !== undefined && centerLng !== undefined && radiusMeters !== undefined) {
-            const dist = haversineMeters(centerLat, centerLng, p.location.latitude, p.location.longitude);
-            if (dist > radiusMeters) return false;
-          }
-          return true;
+          return distanceMeters(circle, p.location.latitude, p.location.longitude) <= circle.radius;
         });
         const projected = filtered
           .slice(0, maxCount)
@@ -431,6 +409,9 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         } catch {
           return jsonResponse({ error: { code: 400, message: "Invalid JSON", status: "INVALID_ARGUMENT" } }, 400);
         }
+        if (!body || typeof body !== "object") return jsonResponse(invalidGoogleCircle, 400);
+        const bias = googleSearchCircle(body.locationBias);
+        if (bias === null) return jsonResponse(invalidGoogleCircle, 400);
         const textQuery = typeof body.textQuery === "string" ? body.textQuery.trim().toLowerCase() : "";
         const maxCount =
           typeof body.pageSize === "number" && Number.isFinite(body.pageSize)
@@ -569,17 +550,17 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         }
         const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : "";
         const args = rpc.params?.arguments ?? {};
-        if (toolName === "yelp_agent") {
-          const queryStr = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+        const { search, matches } = yelpVenueQuery(args);
+        if (toolName === "yelp_agent" && search !== undefined) {
           const chatId = typeof args.chat_id === "string" && args.chat_id.trim() ? args.chat_id.trim() : "yelp_chat_twin_1";
           const allBiz = [...st.yelpBusinesses.values()];
-          const matched = queryStr
+          const matched = search
             ? allBiz.filter((b) => {
                 const hay = `${b.name} ${b.location.address1} ${b.categories.map((c) => `${c.alias} ${c.title}`).join(" ")}`.toLowerCase();
-                return queryStr.split(/\s+/).some((w) => w.length >= 2 && hay.includes(w));
+                return search.split(/\s+/).some((w) => w.length >= 2 && hay.includes(w));
               })
             : allBiz;
-          const businesses = (matched.length > 0 ? matched : allBiz).map(({ hours: _hours, ...rest }) => rest);
+          const businesses = matched.map(({ hours: _hours, ...rest }) => rest);
           const agentPayload = {
             chat_id: chatId,
             text: businesses.length > 0 ? `Top match: ${businesses[0]!.name} (${businesses[0]!.rating ?? 4.5} stars).` : "No matching venues found.",
@@ -598,13 +579,18 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
             sessionHeaders,
           );
         }
-        if (toolName !== "yelp_venue_tiebreak") {
+        if (toolName !== "yelp_venue_tiebreak" && toolName !== "yelp_agent") {
           return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: { code: -32601, message: "Unknown tool" } }, 200, sessionHeaders);
         }
         const yelpId = typeof args.yelpId === "string" ? args.yelpId : "";
         const venueId = typeof args.venueId === "string" ? args.venueId : "";
         const override = st.yelpMcpSignals.get(yelpId) ?? st.yelpMcpSignals.get(venueId);
-        const biz = yelpId ? st.yelpBusinesses.get(yelpId) : undefined;
+        const biz = st.yelpBusinesses.get(yelpId) ??
+          st.yelpBusinesses.get(venueId.replace(/^yelp-/, "")) ??
+          [...st.yelpBusinesses.values()].find(b => matches(b.name, b.location.city));
+        if (!override && !biz) {
+          return jsonResponse({ jsonrpc: "2.0", id: rpc.id ?? null, error: unknownYelpVenue }, 200, sessionHeaders);
+        }
         const aliases = (biz?.categories ?? []).map((c) => c.alias.toLowerCase());
         const inferredAlcohol = aliases.some((a) => a.includes("bar") || a.includes("brewer") || a.includes("cocktail"));
         const payload: YelpMcpSignalsRecord = {
@@ -633,15 +619,9 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
       }
 
       if (req.method === "GET" && url.pathname === "/v3/businesses/search") {
-        const limitRaw = Number(url.searchParams.get("limit") ?? "20");
-        const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(50, Math.floor(limitRaw)) : 20;
-        const latRaw = url.searchParams.get("latitude");
-        const lngRaw = url.searchParams.get("longitude");
-        const radiusRaw = url.searchParams.get("radius");
-        const lat = latRaw !== null ? Number(latRaw) : undefined;
-        const lng = lngRaw !== null ? Number(lngRaw) : undefined;
-        const radius = radiusRaw !== null ? Number(radiusRaw) : undefined;
-        const hasGeo = lat !== undefined && lng !== undefined && Number.isFinite(lat) && Number.isFinite(lng);
+        const search = yelpSearchParams(url.searchParams);
+        if (!search) return jsonResponse(invalidYelpCoordinates, 400);
+        const { center, radius, limit, offset } = search;
         const categoriesParam = (url.searchParams.get("categories") ?? "")
           .split(",")
           .map((c) => c.trim().toLowerCase())
@@ -649,10 +629,7 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         const term = (url.searchParams.get("term") ?? "").trim().toLowerCase();
 
         const filtered = [...st.yelpBusinesses.values()].filter((biz) => {
-          if (hasGeo && radius !== undefined && Number.isFinite(radius) && radius > 0) {
-            const dist = haversineMeters(lat!, lng!, biz.coordinates.latitude, biz.coordinates.longitude);
-            if (dist > radius) return false;
-          }
+          if (center && distanceMeters(center, biz.coordinates.latitude, biz.coordinates.longitude) > radius) return false;
           if (categoriesParam.length > 0) {
             const bizAliases = biz.categories.map((c) => c.alias.toLowerCase());
             if (!bizAliases.some((a) => categoriesParam.includes(a))) return false;
@@ -665,23 +642,20 @@ export async function createVenuesTwin(opts: VenuesTwinOptions = {}): Promise<Ve
         });
 
         // Official Yelp Fusion /v3/businesses/search NEVER returns `hours` (only /v3/businesses/{id} does).
-        const list = filtered.slice(0, limit).map((biz) => {
+        const list = filtered.slice(offset, offset + limit).map((biz) => {
           const { hours: _hours, ...searchBiz } = biz;
-          const distance = hasGeo
-            ? Math.round(haversineMeters(lat!, lng!, biz.coordinates.latitude, biz.coordinates.longitude) * 100) / 100
+          const distance = center
+            ? Math.round(distanceMeters(center, biz.coordinates.latitude, biz.coordinates.longitude) * 100) / 100
             : searchBiz.distance;
           return {
             ...searchBiz,
             ...(distance !== undefined ? { distance } : {}),
           };
         });
-        const center = hasGeo
-          ? { latitude: lat!, longitude: lng! }
-          : { latitude: 40.73, longitude: -74.0 };
         return jsonResponse({
           businesses: list,
           total: filtered.length,
-          region: { center },
+          region: { center: center ?? filtered[0]?.coordinates ?? { latitude: 40.73, longitude: -74.0 } },
         });
       }
 

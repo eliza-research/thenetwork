@@ -5,7 +5,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export function normalizePhone(input: unknown): string | undefined {
   if (typeof input !== "string" || input.length > 40) return undefined;
   if (/[^0-9+().\-\s]/.test(input)) return undefined;
-  const plus = input.trim().startsWith("+");
+  const trimmed = input.trim();
+  if (trimmed.includes("+") && !/^\+[^+]*$/.test(trimmed)) return undefined;
+  const plus = trimmed.startsWith("+");
   let d = input.replace(/\D/g, "");
   if (plus && !d.startsWith("1")) return undefined; // another country code
   if (d.length === 11 && d.startsWith("1")) d = d.slice(1);

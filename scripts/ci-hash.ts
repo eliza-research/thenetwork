@@ -31,7 +31,6 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   meetup: ["evals"],
   clef: ["evals", "scripts/clef-fit.ts"],
   "five-city": ["evals"],
-  marketing: ["evals"],
   journeys: ["evals"],
   capital: ["data/synthetic"],
   safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "evals"],
@@ -39,7 +38,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-slop": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   audit: ["packages/db", "packages/network/db", "packages/platform/db", "data/synthetic", "sites", "apps/site", "packages/design-system", "deploy"],
-  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "apps/marketing/db", "sites", "apps/site", "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", "test/twins", "deploy"],
+  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "sites", "apps/site", "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", "test/twins", "deploy"],
 };
 
 const QUINT_SHARED_FILES = [
@@ -230,7 +229,6 @@ export function quintShardHash(models: readonly string[], root = process.cwd()):
 const BROWSER_TEST_DIRS = [
   "tests/e2e",
   "tests/qa",
-  "apps/marketing/test",
   "packages/mock-services/test",
   "sites/test",
   "test",

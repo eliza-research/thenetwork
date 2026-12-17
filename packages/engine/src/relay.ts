@@ -364,7 +364,12 @@ export function relayItem(item: RelayItem, ctx: RelayContext): RelayResult {
     }
   }
 
-  const mine = (ctx.history ?? []).filter(h => h.opportunityId === op.id && h.from === item.from && h.itemId !== item.id);
+  const seenHistory = new Set<string>();
+  const mine = (ctx.history ?? []).filter(h => {
+    if (h.opportunityId !== op.id || h.from !== item.from || h.itemId === item.id || seenHistory.has(h.itemId)) return false;
+    seenHistory.add(h.itemId);
+    return true;
+  });
   if (mine.filter(h => item.at - h.at >= 0 && item.at - h.at < L.burst.windowMs).length >= L.burst.n) reasons.add("rate:burst");
   if (mine.filter(h => item.at - h.at >= 0 && item.at - h.at < 86_400_000).length >= (teenPair ? L.teenDaily : L.daily)) reasons.add("rate:daily");
   if (item.kind === "photo" && mine.filter(h => h.kind === "photo" && h.decision === "pass" && item.at - h.at >= 0 && item.at - h.at < 86_400_000).length >= L.photosDaily) reasons.add("rate:photos");
