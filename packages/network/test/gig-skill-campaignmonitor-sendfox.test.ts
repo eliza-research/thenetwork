@@ -399,3 +399,17 @@ test("contracted coordinated refusal, declined title and preference predicate (D
   expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience would be a bonus").skills).toEqual(["python"]);
   expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python").skills).toBeUndefined();
 });
+
+test("suffix-prefixed word does not backtrack to the bare brand; leading refusal carries across six joined items (Fritzyy)", () => {
+  expect(gig("need campaignmonitor campaignsx").skills).toBeUndefined();
+  expect(gig("need campaignmonitor campaignsx").category).toBeUndefined();
+  expect(gig("need sendfox campaignsx").skills).toBeUndefined();
+  expect(gig("need campaignmonitor campaigns")).toMatchObject({ category: "writing_ops", skills: ["campaignmonitor"] });
+  expect(gig("need campaignmonitor today")).toMatchObject({ category: "writing_ops", skills: ["campaignmonitor"] });
+  expect(gig("don't want zoom or zoom or zoom or zoom or zoom or campaignmonitor campaigns").skills).toBeUndefined();
+  expect(gig("need Campaign Monitor campaigns")).toMatchObject({ category: "writing_ops", skills: ["campaignmonitor"] });
+  expect(gig("don't want Campaign Monitor campaigns, need sendfox campaigns")).toMatchObject({ category: "writing_ops", skills: ["sendfox"] });
+  expect(gig("Campaign Monitor campaigns or sendfox campaigns won't be required").skills).toBeUndefined();
+  expect(gig("sendfox campaigns or Campaign Monitor campaigns won't be required").skills).toBeUndefined();
+  expect(gig("don't want sendfox campaigns or Campaign Monitor campaigns").skills).toBeUndefined();
+});
