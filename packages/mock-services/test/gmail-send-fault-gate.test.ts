@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
-import { createMockGmailClient, type MockGmailClient } from "../src/services/gmail-web.ts";
+import { createMockGmailClient, type MockGmailClient } from "@vibestack/thenetwork/services/gmail-web.ts";
 
 describe("Gmail twin send fault gate", () => {
   let mock: MockServicesServer;

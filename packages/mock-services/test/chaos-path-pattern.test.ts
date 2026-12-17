@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChaosEngine } from "../src/chaos.ts";
+import { ChaosEngine } from "@vibestack/thenetwork/chaos.ts";
 
 describe("ChaosEngine pathPattern matching", () => {
   it("matches the exact path and sub-paths, but not sibling routes sharing a prefix", () => {

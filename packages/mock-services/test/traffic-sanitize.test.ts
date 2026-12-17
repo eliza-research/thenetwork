@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeHeaders, sanitizeValue } from "../src/traffic.ts";
+import { sanitizeHeaders, sanitizeValue } from "@vibestack/thenetwork/traffic.ts";
 
 describe("traffic log secret redaction", () => {
   it("redacts api-key header spellings, not only x-api-key", () => {

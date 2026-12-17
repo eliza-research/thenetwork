@@ -28,7 +28,7 @@ import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import type { McpHandler } from "../../mcp/src/index.ts";
 import { startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
-import { createTwinFetch, isLoopbackUrl, TwinExternalLeakError } from "../../mock-services/src/twin-fetch.ts";
+import { createTwinFetch, isLoopbackUrl, TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 import { BlooioAdapter } from "../../network/service/channel.ts";
 import { CloudChannelAdapter } from "../../network/service/cloud-channel.ts";
 import type { SupplyGapPocketSignal } from "../../network/service/fallback.ts";

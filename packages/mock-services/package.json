@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
-  "description": "Standalone and embeddable stateful external HTTP mock services for The Network simulation and integration testing.",
+  "description": "Compatibility entry point and integration tests for the Vibestack Network emulators.",
   "dependencies": {
     "@thenetwork/core": "workspace:*",
     "@thenetwork/blooio": "workspace:*"

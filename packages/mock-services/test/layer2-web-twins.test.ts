@@ -4,13 +4,13 @@ import { HOUR, SimClock, foursquareOsSeedCatalog, fromLocal } from "@thenetwork/
 import { NETWORK_LOGIN_PATH, networkTarget } from "../../core/src/svc/network-delegation.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { productionCloudDelegation } from "../../platform/src/cloud-delegation.ts";
-import { DEFAULT_CLOUD_SERVICE_SECRET, DEFAULT_CLOUD_STAGING_TOKEN } from "../src/services/cloud-auth.ts";
+import { DEFAULT_CLOUD_SERVICE_SECRET, DEFAULT_CLOUD_STAGING_TOKEN } from "@vibestack/thenetwork/services/cloud-auth.ts";
 import {
   GooglePlacesNewVenueProvider,
   YelpMcpVenueProvider,
   checkVenueLiveOpenStatus,
 } from "../../platform/src/index.ts";
-import { isAllowedInternalBrowserUrl } from "../src/browser-agent.ts";
+import { isAllowedInternalBrowserUrl } from "@vibestack/thenetwork/browser-agent.ts";
 import {
   TwinExternalLeakError,
   createTwinFetch,

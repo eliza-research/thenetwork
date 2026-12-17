@@ -7,8 +7,8 @@ import {
   createTwinFetch,
   rewriteUrlToTwin,
   TwinExternalLeakError,
-} from "../src/twin-fetch.ts";
-import { configureTwilioVerify, getLastTwilioOtp } from "../src/services/twilio.ts";
+} from "@vibestack/thenetwork/twin-fetch.ts";
+import { configureTwilioVerify, getLastTwilioOtp } from "@vibestack/thenetwork/services/twilio.ts";
 
 const TWILIO_TEST_BASIC = `Basic ${Buffer.from("AC_PARITY_01:parity-secret-token").toString("base64")}`;
 

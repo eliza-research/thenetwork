@@ -1,15 +1,4 @@
 #!/usr/bin/env -S node --import=tsx
-// One-Command Local Emulation Mode (`pnpm run emulate:dev`).
-//
-// Boots the ENTIRE application stack locally against a shared dev Postgres (:54339 or OBSERVATORY_PG_PORT) and
-// a single zero-egress loopback Digital Twins gateway (`bootSimulationMode`) with the
-// Living External World Engine enabled (`mode: "realtime"`):
-//   - MockServicesServer (+ root-mounted R2 & Eliza Cloud + strict TwinFetch + guardNodeHttp)
-//   - NetworkService + Platform Public API + MCP + Staff API (Blooio/Twilio/Turnstile/R2/LLM twins)
-//   - Observatory (real mode attached to the same Postgres, Staff API, and MockServicesServer)
-//   - Optional 4 app Sites (ntwrk, slop, peon, friends) unless `--no-sites` or `--smoke`
-//
-// Refuses to start in staging/production environments.
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,11 +22,10 @@ import { clefRelayClassifierFromEnv } from "../packages/engine/src/relayClef.ts"
 import { modelReviewJudge } from "../packages/engine/src/reviewJudge.ts";
 import type { McpHandler } from "../packages/mcp/src/index.ts";
 import {
-  bootSimulationMode,
+  installTwinFetch,
   TwinExternalLeakError,
-  type SimulationModeRuntime,
 } from "../packages/mock-services/src/index.ts";
-import { configureTwilioVerify } from "../packages/mock-services/src/services/twilio.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import { BlooioAdapter } from "../packages/network/service/channel.ts";
 import { createServiceMcp } from "../packages/network/service/serve.ts";
 import {
@@ -156,7 +144,8 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     await applySchema(dbUrl);
   }
 
-  let simMode: SimulationModeRuntime | null = null;
+  let simMode: EmulatorProcess | null = null;
+  let guard: ReturnType<typeof installTwinFetch> | undefined;
   let pingSql: SQL | null = null;
   let svc: NetworkService | null = null;
   let mcp: McpHandler | undefined;
@@ -188,6 +177,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     }
     await (mcp as unknown as { store?: { close?: () => Promise<void> } } | undefined)?.store?.close?.().catch(() => {});
     await svc?.close().catch(() => {});
+    guard?.restore();
     await simMode?.stop(true).catch(() => {});
     await pingSql?.close().catch(() => {});
     if (dropOnStop && dbUrl) {
@@ -210,15 +200,13 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
         ? Math.round(opts.timeScale)
         : EMULATE_DEFAULT_TIME_SCALE,
     );
-    simMode = await bootSimulationMode({
-      hostname: HOST,
+    const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld && !smoke ? scale : 1)));
+    simMode = await startEmulatorProcess({
+      verifyTtlMs: twilioVerifyTtlMs,
       port: smoke ? 0 : (opts.mockPort ?? parseEmulatePort(process.env.MOCK_SERVICES_PORT, EMULATE_DEFAULT_PORTS.mock)),
       seed,
-      clock,
+      realtime: !smoke,
       startMs: clock.now(),
-      installGlobalFetch: true,
-      guardNodeHttp: true,
-      rootListeners: true,
       livingWorld: withLivingWorld
         ? {
             enabled: true,
@@ -231,10 +219,8 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
         : { enabled: false },
     });
 
-    const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld && !smoke ? scale : 1)));
-    configureTwilioVerify(simMode.mock.registry.session("default"), { verifyTtlMs: twilioVerifyTtlMs });
-
-    const seedRes = await fetch(`${simMode.mock.url}/_mock/seed`, {
+    guard = installTwinFetch({ mockBaseUrl: simMode.url, strict: true, guardNodeHttp: true, env: simMode.env });
+    const seedRes = await fetch(`${simMode.url}/_mock/seed`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ reset: false, profile: "default", cities: ["nyc", "sf", "la", "chicago", "miami"] }),
@@ -396,7 +382,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     ];
     await Promise.all(
       backendWebhookTargets.map((reg) =>
-        fetch(`${simMode!.mock.url}/_mock/webhooks/register`, {
+        fetch(`${simMode!.url}/_mock/webhooks/register`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ ...reg, events: ["*"], active: true }),
@@ -411,7 +397,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       mode: "real",
       token: adminToken,
       clock,
-      mockServicesUrl: simMode.mock.url,
+      mockServicesUrl: simMode.url,
       real: {
         url: dbUrl,
         service: { url: staffOrigin, token: adminToken },
@@ -419,7 +405,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     });
 
     const handle: EmulateDevHandle = {
-      mockUrl: simMode.mock.url,
+      mockUrl: simMode.url,
       backendOrigin,
       staffOrigin,
       observatoryUrl: observatory.openUrl,
@@ -438,13 +424,13 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
 
       const [healthRes, worldStatusRes, obsStateRes] = await Promise.all([
         fetch(`${backendOrigin}/healthz`),
-        fetch(`${simMode.mock.url}/_mock/world/status`),
+        fetch(`${simMode.url}/_mock/world/status`),
         fetch(`${observatory.url}/api/state`, {
           headers: { authorization: `Bearer ${adminToken}` },
         }),
       ]);
       const worldStatus = (await worldStatusRes.json()) as { enabled?: boolean; totalPeople?: number };
-      const tickRes = await fetch(`${simMode.mock.url}/_mock/world/tick`, {
+      const tickRes = await fetch(`${simMode.url}/_mock/world/tick`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ advanceMs: 60_000 }),
@@ -481,7 +467,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     if (withLivingWorld) {
       worldTimer = setInterval(() => {
         if (worldTicksStopped || worldTickInFlight) return;
-        worldTickInFlight = fetch(`${simMode!.mock.url}/_mock/world/tick`, {
+        worldTickInFlight = fetch(`${simMode!.url}/_mock/world/tick`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ advanceMs: tickIntervalMs * scale }),
@@ -517,7 +503,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
         [
           "",
           "emulate:dev is up (Local Emulation Mode — Living External World ON, strict zero-egress)",
-          `  mock-services  ${simMode.mock.url}  (control: ${simMode.mock.url}/_mock/world/status)`,
+          `  mock-services  ${simMode.url}  (control: ${simMode.url}/_mock/world/status)`,
           `  backend        ${backendOrigin}  (/api/*, /mcp, /oauth/*, /webhooks/*, /healthz)`,
           `  staff API      ${staffOrigin}`,
           `  observatory    ${observatory.openUrl}`,

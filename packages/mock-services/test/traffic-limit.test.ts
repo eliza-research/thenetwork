@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TrafficLog } from "../src/traffic.ts";
+import { TrafficLog } from "@vibestack/thenetwork/traffic.ts";
 
 function seed(log: TrafficLog, count: number): void {
   for (let i = 0; i < count; i += 1) {

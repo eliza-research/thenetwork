@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -19,12 +18,10 @@ import { clefRelayClassifierFromEnv } from "../../packages/engine/src/relayClef.
 import { modelReviewJudge } from "../../packages/engine/src/reviewJudge.ts";
 import type { McpHandler } from "../../packages/mcp/src/index.ts";
 import {
-  bootSimulationMode,
   installTwinFetch,
   type SeedCity,
-  type SimulationModeRuntime,
 } from "../../packages/mock-services/src/index.ts";
-import { configureTwilioVerify } from "../../packages/mock-services/src/services/twilio.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import { BlooioAdapter } from "../../packages/network/service/channel.ts";
 import { createServiceMcp } from "../../packages/network/service/serve.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
@@ -198,7 +195,7 @@ export interface EmulateStackHandle {
   readonly sites: Readonly<Partial<Record<AppId, EmulateSiteHandle>>>;
   readonly tokens: EmulateStackTokens;
   readonly env: Readonly<Record<string, string>>;
-  readonly simMode: SimulationModeRuntime;
+  readonly simMode: EmulatorProcess;
   readonly svc: NetworkService;
   readonly observatory: ObservatoryServer | null;
   readonly fallbacks: readonly FallbackInfo[];
@@ -355,15 +352,13 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     cleanupSteps.push(() => restoreManagedEnv());
 
     const mockPort = opts.mockPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.MOCK_SERVICES_PORT, EMULATE_DEFAULT_PORTS.mock));
-    const simMode = await bootSimulationMode({
-      hostname: HOST,
+    const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld ? timeScale : 1)));
+    const simMode = await startEmulatorProcess({
+      verifyTtlMs: twilioVerifyTtlMs,
       port: mockPort,
       seed,
-      clock,
+      realtime: clock instanceof RealClock,
       startMs: clock.now(),
-      rootListeners: true,
-      installGlobalFetch: false,
-      applyProcessEnv: false,
       livingWorld: withLivingWorld
         ? {
             enabled: true,
@@ -377,11 +372,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     });
     cleanupSteps.push(() => simMode.stop(true));
 
-    // Scale Twilio Verify OTP TTL by timeScale when Living World is active so humans still get
-    // 10 real wall-clock minutes to read & enter OTPs while simulated time ticks faster.
-    const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld ? timeScale : 1)));
-    configureTwilioVerify(simMode.mock.registry.session("default"), { verifyTtlMs: twilioVerifyTtlMs });
-
     const stackEnv: Record<string, string> = {
       ...simMode.env,
       MOCK_TWILIO_VERIFY_TTL_MS: String(twilioVerifyTtlMs),
@@ -390,7 +380,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       NETWORK_ENV: "dev",
       NETWORK_EMULATE: "1",
       SIMULATION_MODE: "1",
-      MOCK_SERVICES_URL: simMode.mock.url,
+      MOCK_SERVICES_URL: simMode.url,
       PLATFORM_PROXY_SECRET: tokens.proxySecret,
       PLATFORM_HASH_KEY: DEFAULT_HASH_KEY,
       OTP_PROVIDER: "twilio",
@@ -413,19 +403,20 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     }
 
     const twinFetch = installTwinFetch({
-      mockBaseUrl: simMode.mock.url,
+      mockBaseUrl: simMode.url,
       strict: true,
       guardNodeHttp: true,
       env: stackEnv,
     });
     cleanupSteps.push(() => twinFetch.restore());
 
-    await fetch(`${simMode.mock.url}/_mock/seed`, {
+    const seeded = await fetch(`${simMode.url}/_mock/seed`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ reset: false, profile: "default", cities }),
     });
 
+    if (!seeded.ok) throw new Error(`Vibestack seed failed (${seeded.status})`);
     let dbUrl: string;
     let ownsDb = false;
     if (opts.dbUrl) {
@@ -584,13 +575,19 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
 
     const sites: Partial<Record<AppId, EmulateSiteHandle>> = {};
     const devOrigins: Record<string, string> = {};
-    const sitesDir = join(REPO, "sites");
     if (withSites) {
+      const runDir = ephemeral ? mkdtempSync(join(tmpdir(), "emulate-sites-")) : undefined;
+      if (runDir) cleanupSteps.push(() => rmSync(runDir, { recursive: true, force: true }));
       for (const s of SITES) {
-        const outdir = join(sitesDir, s.domain, "dist");
-        const indexPath = join(outdir, "index.html");
-        if (!opts.reuseBuiltSites || !existsSync(indexPath)) {
-          const buildRes = await buildSite(s, outdir, { ...stackEnv, TURNSTILE_SITE_KEY: "" });
+        const dist = join(REPO, "sites", s.domain, "dist");
+        const phone = join(dist, "phone.html");
+        const html = opts.reuseBuiltSites && existsSync(phone) ? readFileSync(phone, "utf8") : "";
+        const reusable = html.includes(`<meta name="turnstile-sitekey" content="${stackEnv.TURNSTILE_SITE_KEY}">`)
+          && html.includes(`<meta name="turnstile-script-url" content="${stackEnv.TURNSTILE_SCRIPT_URL}">`)
+          && existsSync(join(dist, "index.html"));
+        const outdir = runDir && !reusable ? join(runDir, s.domain) : dist;
+        if (!reusable) {
+          const buildRes = await buildSite(s, outdir, stackEnv);
           if (!buildRes.ok) {
             throw new Error(`Site build failed for ${s.domain}: ${buildRes.logs.join("; ")}`);
           }
@@ -649,7 +646,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       );
     }
 
-    await registerStackWebhooks(simMode.mock.url, {
+    await registerStackWebhooks(simMode.url, {
       apiUrl,
       env: stackEnv,
     });
@@ -674,7 +671,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
         token: tokens.observatory,
         clock,
         tileUrl: "/api/tiles/{z}/{x}/{y}.svg",
-        mockServicesUrl: simMode.mock.url,
+        mockServicesUrl: simMode.url,
         ...(obsTmpDir ? { audit: { dir: join(obsTmpDir, "audit") }, lab: { dir: join(obsTmpDir, "lab") } } : {}),
         real: {
           url: dbUrl,
@@ -691,7 +688,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       let worldTickInFlight: Promise<void> | null = null;
       let worldTimer: ReturnType<typeof setInterval> | null = setInterval(() => {
         if (worldTicksStopped || worldTickInFlight) return;
-        worldTickInFlight = fetch(`${simMode.mock.url}/_mock/world/tick`, {
+        worldTickInFlight = fetch(`${simMode.url}/_mock/world/tick`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ advanceMs: tickMs * timeScale }),
@@ -720,7 +717,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       clock,
       seed,
       dbUrl,
-      mockUrl: simMode.mock.url,
+      mockUrl: simMode.url,
       r2Endpoint: simMode.r2Endpoint,
       cloudOrigin: simMode.cloudOrigin,
       apiUrl,

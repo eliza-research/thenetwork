@@ -7,8 +7,8 @@ import {
   type PlaywrightLocatorLike,
   type PlaywrightPageLike,
   type PlaywrightResponseLike,
-} from "../src/browser-agent.ts";
-import { TwinExternalLeakError } from "../src/twin-fetch.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
+import { TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 
 function makeLocator(): PlaywrightLocatorLike {
   const loc: PlaywrightLocatorLike = {

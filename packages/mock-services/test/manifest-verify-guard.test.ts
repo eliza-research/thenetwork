@@ -15,7 +15,7 @@ import {
   resolveManifestStatus,
   type EmulatorEntry,
 } from "../../../tools/vibestack/vibestack/emulate/registry.ts";
-import { handleCfAccessRequest } from "../src/services/cf-access.ts";
+import { handleCfAccessRequest } from "@vibestack/thenetwork/services/cf-access.ts";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
 const VERIFIED_AT = "2026-12-01T00:00:00.000Z";
@@ -246,8 +246,9 @@ describe("committed emulators/manifest.json verification integrity", () => {
   it("tracks cf-access only through its canonical owner files", () => {
     const cfAccess = loadManifest(REPO_ROOT).entries.find((e) => e.service === "cf-access")!;
     expect(cfAccess.files).toEqual([
-      "packages/mock-services/src/services/cf-access.ts",
-      "test/twins/services/cf-access.ts",
+      "node_modules/@vibestack/thenetwork/services/cf-access.ts",
+      "node_modules/@vibestack/thenetwork/twins/services/cf-access.ts",
+      "node_modules/@vibestack/thenetwork/captures/cf-access/certs.json",
     ]);
   });
 });
@@ -270,9 +271,9 @@ describe("/_mock/cf-access/* has one canonical owner", () => {
   });
 
   it("ops.ts no longer defines any cf-access keyring, minting, or control routes", () => {
-    const opsSource = readFileSync(path.join(REPO_ROOT, "packages/mock-services/src/services/ops.ts"), "utf8");
+    const opsSource = readFileSync(path.join(REPO_ROOT, "node_modules/@vibestack/thenetwork/services/ops.ts"), "utf8");
     expect(opsSource).not.toMatch(/cf-access|CfAccess/);
-    const cfSource = readFileSync(path.join(REPO_ROOT, "packages/mock-services/src/services/cf-access.ts"), "utf8");
+    const cfSource = readFileSync(path.join(REPO_ROOT, "node_modules/@vibestack/thenetwork/services/cf-access.ts"), "utf8");
     for (const route of ["config", "rotate", "mint"]) {
       expect(cfSource.split(`"/_mock/cf-access/${route}"`).length - 1, route).toBe(1);
     }

@@ -226,15 +226,11 @@ test("emulators/manifest.json passes readManifest, manifestStatus, and auditExte
   expect(status.entries.length).toBeGreaterThanOrEqual(30);
 
   const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
-  const twinFiles = readdirSync(path.join(repoRoot, "test/twins/services"))
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => `test/twins/services/${f}`);
-  const mockFiles = readdirSync(path.join(repoRoot, "packages/mock-services/src/services"))
-    .filter((f) => f.endsWith(".ts"))
-    .map((f) => `packages/mock-services/src/services/${f}`);
-
-  for (const file of [...twinFiles, ...mockFiles]) {
-    expect(registeredFiles.has(file)).toBe(true);
+  for (const directory of ["services", "twins/services"]) {
+    const services = `node_modules/@vibestack/thenetwork/${directory}`;
+    const sources = readdirSync(path.join(repoRoot, services)).filter((file) => file.endsWith(".ts"));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const file of sources) expect(registeredFiles).toContain(`${services}/${file}`);
   }
   for (const entry of status.entries) {
     expect(entry.missingFiles).toEqual([]);
@@ -327,6 +323,29 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     await fleet.reset();
     expect(fleet.webhooksSink.opsHeartbeats).toHaveLength(0);
     expect(fleet.traffic()).toHaveLength(0);
+  });
+
+  test("Vibestack fleet callbacks stay on loopback and do not forward signed payloads across redirects", async () => {
+    const sink = await createTwinServer({
+      service: "local-callback",
+      clock,
+      handler: ({ url }) => url.pathname === "/redirect"
+        ? Response.redirect(`${url.origin}/unexpected`, 307)
+        : new Response(null, { status: 204 }),
+    });
+    const payload = { type: "message.received", data: { text: "Hello" } };
+    try {
+      expect((await fleet.blooio.emitWebhook(sink.origin, payload)).status).toBe(204);
+      await expect(fleet.luma.emitWebhook(`${sink.origin}/redirect`, payload)).rejects.toThrow();
+      await expect(fleet.tls.fetch(`${sink.origin}/redirect`)).rejects.toThrow();
+      expect(sink.records().map(({ path }) => path)).toEqual(["/", "/redirect", "/redirect"]);
+      await expect(fleet.blooio.emitWebhook("https://example.invalid/", {
+        ...payload,
+        fetchImpl: async () => { throw new Error("unexpected network call"); },
+      })).rejects.toThrow(/loopback/i);
+    } finally {
+      await sink.stop();
+    }
   });
 
   test("Blooio v4 twin via BlooioClient, BlooioAdapter, BlooioOtpProvider, webhooks, and dev loopback media fetch", async () => {

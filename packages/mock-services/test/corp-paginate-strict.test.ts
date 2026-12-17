@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { paginateCorpList } from "../src/corp-helpers.ts";
+import { paginateCorpList } from "@vibestack/thenetwork/corp-helpers.ts";
 
 const items = Array.from({ length: 10 }, (_, i) => i);
 const page = (qs: string) => paginateCorpList(items, new URL(`http://mock/x?${qs}`));

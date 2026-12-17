@@ -1,6 +1,6 @@
 # Privacy-Preserving Age-Assurance Architecture Evaluation
 
-This document evaluates privacy-preserving age-assurance mechanisms for Issue #1684 (`packages/platform/src/age-assurance.ts` and `packages/mock-services/src/services/age-assurance.ts`).
+This document evaluates privacy-preserving age-assurance mechanisms for Issue #1684 (`packages/platform/src/age-assurance.ts` and `@vibestack/thenetwork/services/age-assurance.ts`).
 
 ## 1. Zero Overclaiming Disclosure
 
@@ -28,7 +28,7 @@ This document evaluates privacy-preserving age-assurance mechanisms for Issue #1
 
 ## 3. Hard Technical Boundaries
 
-Implemented in `packages/platform/src/age-assurance.ts` and emulated in `packages/mock-services/src/services/age-assurance.ts`:
+Implemented in `packages/platform/src/age-assurance.ts` and emulated in `@vibestack/thenetwork/services/age-assurance.ts`:
 
 - **Zero Raw ID / Biometric Retention (`assertZeroBiometricRetention`):** Any payload containing government ID scans, selfies, base64 images, or facial embeddings is rejected with `BIOMETRIC_OR_RAW_ID_PROHIBITED` before storage or forwarding.
 - **Signed Short-Lived Tokens:** Tokens carry only `tokenId`, `provider`, `method`, `subjectHash` (SHA-256), `ageBand` (`under_13 | minor_13_17 | adult_18_plus`), `assuranceLevel`, `issuedAtMs`, `expiresAtMs`, `nonce`, and HMAC-SHA256 `signature`. Single-use nonces prevent replay; expiry uses `Clock` only.

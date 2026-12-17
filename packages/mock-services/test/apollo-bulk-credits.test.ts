@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ChaosEngine } from "../src/chaos.ts";
-import type { ServiceContext } from "../src/http-helpers.ts";
-import { handleApolloRequest } from "../src/services/apollo.ts";
-import { MockStateRegistry } from "../src/state.ts";
+import { ChaosEngine } from "@vibestack/thenetwork/chaos.ts";
+import type { ServiceContext } from "@vibestack/thenetwork/http-helpers.ts";
+import { handleApolloRequest } from "@vibestack/thenetwork/services/apollo.ts";
+import { MockStateRegistry } from "@vibestack/thenetwork/state.ts";
 
 async function bulkMatch(creditsUsed: number, body: Record<string, unknown>) {
   const registry = new MockStateRegistry({ seed: 42 });

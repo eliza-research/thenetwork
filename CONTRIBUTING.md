@@ -177,7 +177,7 @@ integration tests, and end-to-end tests. Follow the
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim --with-capital` | Adds the slow network-capital block. | |
 | `pnpm run sim:full` | Full-App Simulation Mode: boots the platform, network, and MCP stack against loopback Digital Twins. | Dev Postgres |
-| `pnpm run mocks:dev` | Run the local loopback Digital Twins server (`packages/mock-services`). | |
+| `pnpm run mocks:dev` | Run the [shared Vibestack emulators](docs/runbook-simulation.md#run-an-agent-against-the-provider) on loopback. | |
 | `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
 | `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
 | `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |

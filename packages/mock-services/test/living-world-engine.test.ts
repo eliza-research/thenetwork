@@ -24,8 +24,8 @@ import {
   type ExternalWorldPerson,
   type WorldTickSummary,
   type WorldWebhookEmission,
-} from "../src/world/index.ts";
-import { buildSeedPersonas } from "../src/seeds/personas.ts";
+} from "@vibestack/thenetwork/world/index.ts";
+import { buildSeedPersonas } from "@vibestack/thenetwork/seeds/personas.ts";
 
 const START_MS = Date.UTC(2026, 10, 2, 16, 0, 0); // Monday Nov 2, 2026 11:00 AM NYC / 08:00 AM SF
 
@@ -912,8 +912,8 @@ describe("Living External World Engine — Wave 1A", () => {
     expect(runA).toBe(runB);
   });
 
-  it("contains ZERO Date.now(), zero-arg new Date(), or Math.random() in packages/mock-services/src/world/**", () => {
-    const worldDir = resolve(import.meta.dirname, "../src/world");
+  it("contains ZERO Date.now(), zero-arg new Date(), or Math.random() in node_modules/@vibestack/thenetwork/world/**", () => {
+    const worldDir = resolve(import.meta.dirname, "../../../node_modules/@vibestack/thenetwork/world");
     for (const file of ["types.ts", "population.ts", "engine.ts", "index.ts"]) {
       const src = readFileSync(resolve(worldDir, file), "utf8");
       expect(src, `${file} must not call Date.now()`).not.toMatch(/\bDate\.now\s*\(/);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChaosEngine, type ChaosRule } from "../src/chaos.ts";
+import { ChaosEngine, type ChaosRule } from "@vibestack/thenetwork/chaos.ts";
 
 const rule = (partial: Partial<ChaosRule> & Pick<ChaosRule, "id" | "fault">): ChaosRule => ({
   service: "x",

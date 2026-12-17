@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ChaosEngine, type ChaosRule } from "../src/chaos.ts";
+import { ChaosEngine, type ChaosRule } from "@vibestack/thenetwork/chaos.ts";
 const rule = (): ChaosRule => ({
   id: "r1", service: "*", probability: 1, enabled: true,
   fault: { kind: "account_lock", accounts: ["alice"] },

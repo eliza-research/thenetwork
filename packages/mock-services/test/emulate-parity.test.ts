@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveDevLoopbackUrl, SimClock } from "@thenetwork/core";
-import { DEFAULT_CLOUD_STAGING_TOKEN } from "../src/services/cloud-auth.ts";
+import { DEFAULT_CLOUD_STAGING_TOKEN } from "@vibestack/thenetwork/services/cloud-auth.ts";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { auditThenetworkExternalServices, REPO_ROOT } from "../../../scripts/vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../platform/src/external-recs/events.ts";
@@ -256,6 +256,17 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
   const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
     entry.capturesDir ? [{ ...entry, capturesDir: entry.capturesDir }] : [],
   );
+  it("uses the complete shared capture catalog and checks each saved file for drift", () => {
+    const routes = JSON.parse(readFileSync(new URL(import.meta.resolve("@vibestack/thenetwork/capture-routes.json")), "utf8"));
+    expect(Object.fromEntries(captures.map(entry => [entry.service, entry.verifiedEndpoints]))).toEqual(routes);
+    for (const entry of captures) {
+      expect(entry.capturesDir).toBe(`node_modules/@vibestack/thenetwork/captures/${entry.service}`);
+      const files = readdirSync(path.join(REPO_ROOT, entry.capturesDir)).filter(name => name.endsWith(".json"));
+      expect(files.length).toBeGreaterThan(0);
+      for (const file of files) expect(entry.files).toContain(`${entry.capturesDir}/${file}`);
+    }
+  });
+
   it.each(captures)("replays the saved $service provider contract on loopback", async entry => {
     const dir = path.join(REPO_ROOT, entry.capturesDir);
     const files = readdirSync(dir).filter(file => file.endsWith(".json"));
@@ -272,7 +283,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         if (!route?.startsWith("/")) throw new Error(`Invalid saved route for ${entry.service}`);
         const targets = [
           { origin: mock.url, route: route.replace(":accountId", "test-account") },
-          ...(entry.files.some(file => file.startsWith("test/twins/services/"))
+          ...(entry.files.some(file => file.startsWith("node_modules/@vibestack/thenetwork/twins/services/"))
             ? [standaloneTarget(standalone, entry.service, route, capture)] : []),
         ];
         for (const target of targets) {

@@ -8,7 +8,61 @@ Every command below was originally recorded on 2026-10-07 and updated through 20
 
 ## 0. Full-App Operational Simulation & Local Emulated Stack (`sim:full`, `sim:full-app`, `emulate:dev`)
 
-The canonical end-to-end simulation boots real Postgres (`packages/db/dev-pg.ts`), Backend, `NetworkService`, and MCP (`createServiceMcp`) against loopback Digital Twins (`packages/mock-services/`, 75 registered services, 23 with saved provider captures under `emulators/captures/*`, zero external egress, and optional HTTPS/TLS mode via `startMockServices({ tls: true })`):
+The Network runs its backend, MCP, four app sites and Postgres locally.
+[Vibestack Emulators](https://github.com/lalalune/vibestack-emulators/tree/83343d0bdf1fae06eda607eabc66b90a1db695c0/emulators/thenetwork)
+supplies all 75 registered service contracts, the browser sites and the simulated population.
+The root dev dependency pins the provider to a Git commit. A frozen install also links
+the existing Vibestack toolkit in `tools/vibestack`. No sibling checkout is required.
+
+### Run an agent against the provider
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run mocks:dev --port 4900 --seed 42 --json
+```
+
+Read the JSON line from the provider. Give the agent the returned `env` map in a clean
+test environment. The map has synthetic credentials and the three loopback origins.
+If you start a separate Network platform, also set `NETWORK_CLOUD_AUTH_SITE_ORIGIN`
+to your app's loopback origin. The local stack commands set this for you.
+The CLI uses wall time for Cloud and R2 signatures. Programmatic tests can set
+`startMs` for a fixed clock.
+Use `--port 0` for an available port. Open the returned `catalog` URL
+(`/_mock/catalog`) for the API paths and 25 website entry points.
+For example, join the origin with `/web/linkedin/jobs`, `/web/events/luma`,
+`/web/dating/hinge/discover`, `/web/exchange/craigslist` or `/gmail`.
+Use the same `x-vibestack-namespace` header or `vibestack-ns` cookie for the browser and API.
+Inspect `GET /__control/requests` and send `POST /__control/reset` with that namespace
+between journeys. Stop the server with Ctrl+C.
+
+`pnpm run test:browser-agents` starts a separate provider process for each suite.
+`pnpm run dev:emulate` starts one for the entire local stack. Both paths use
+the emulator's network guards. External clients need their own egress controls.
+The simulation harnesses that need clock objects and event listeners use the same
+package in process. The server still exposes real HTTP endpoints. For TLS tests,
+use `startMockServices({ tls: true })`.
+
+### Check the contracts
+
+```bash
+pnpm run spec:emulate audit --json
+pnpm run spec:emulate status --json
+pnpm exec vitest run --project integration packages/mock-services/test/emulate-parity.test.ts test/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts
+```
+
+The shared package owns the minimized provider captures under `captures/<service>`
+and the route list in `capture-routes.json`. The Network manifest points to the
+installed files. The replay checks use saved shapes on loopback. They do not
+contact live providers. The 52 services without captures remain unverified.
+
+Keep new captures local until you check their headers, URLs and bodies for secrets and
+personal data. The default `spec:emulate capture` output directory is ignored by Git.
+Update the sanitized fixtures and routes in the shared repository, run its Network
+contract tests and regenerate its manifest. Pin that revision in this repository,
+install it, and replay the saved contracts before updating verified hashes.
+Do not edit the installed package.
+
+### Run the full simulation
 
 ```bash
 # Fast end-to-end full-app simulation (both --quick and -- --quick work identically)
@@ -34,10 +88,10 @@ The traffic report counts requests from the start of the run. It includes the de
 
 Key operational guarantees:
 - **Zero-setup fresh checkout:** `pnpm install` (`prepare`) builds design tokens and `connector.css`, and `packages/mcp/src/pages/styles.ts` lazily builds `connector.css` in local dev/test while remaining strictly fail-closed in `PLATFORM_ENV=staging|production`.
-- **External citizens** use the service simulators in `packages/mock-services/src/world/` and the driver in `packages/sim/src/externalCitizens.ts`. Set the population with `--citizens`. The four journeys cover event RSVPs, dating by SMS, recruiting by work email and video, and gig payouts.
+- **External citizens** use the service simulators in `@vibestack/thenetwork/world/` and the driver in `packages/sim/src/externalCitizens.ts`. Set the population with `--citizens`. The four journeys cover event RSVPs, dating by SMS, recruiting by work email and video, and gig payouts.
 - **Single-player cold-start & autonomous recruiting:** `buildMockServicesEnv()` sets `NETWORK_EXTERNAL_FALLBACK=1` and `NETWORK_EXTERNAL_FALLBACK_LIVE=1` so `proactiveColdStartFallbackTick()` fires organically. `SimulatedExternalProvider` fails closed in staging/production unless live external providers are explicitly enabled. `ExternalMatchmakerRunner` (`packages/network/service/external-matchmaker-runner.ts`, feature-flagged by `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS=1`) executes adult-only, STOP-fenced external recruiting across `dating`, `upwork`, `ycombinator`, `exchange`, and `linkedin` twins, complementing the dev `POST /matchmakers/tickets/:id/scout` endpoint and `external_prospect_conversion` auto-proposal on join.
 - **Offline Mock LLM fake AI users & judges:** `defaultLLM({ env })`, `judgeLLM({ env })`, and `recommenderLLM({ env })` accept isolated `env` overrides; `DualResponseEngine`, `LLMPersonaAgent`, and `ExternalWorldDriver` receive persona-aware JSON (`{"text", "decision", "worthwhile"}`) from Mock LLM, while mock `reviewJudge` and 3-pass `engineJudge` inspect fenced packets for safety/red-line violations.
-- **Live-verified & paginated multi-city discovery twins:** The 8 discovery twins (`arxiv`, `clinicaltrials`, `github`, `hn-algolia`, `openalex`, `propublica`, `sec`, `youtube`) in `packages/mock-services/src/services/discovery.ts` preserve all 23 live-captured wire contracts (`emulators/captures/*`) while serving parameterized, city/query-aware, paginated fixtures across all 5 launch cities (`nyc`, `sf`, `la`, `chicago`, `miami`) plus `austin`.
+- **Live-verified & paginated multi-city discovery twins:** The 8 discovery twins (`arxiv`, `clinicaltrials`, `github`, `hn-algolia`, `openalex`, `propublica`, `sec`, `youtube`) in `@vibestack/thenetwork/services/discovery.ts` serve parameterized, city/query-aware, paginated fixtures across all 5 launch cities (`nyc`, `sf`, `la`, `chicago`, `miami`) plus `austin`.
 - **Offline evals & strict CI checks:**
   - `pnpm run journey-eval -- --offline` (15/15 blocking gates; runs in CI `fast` parallel job).
   - `pnpm run review-eval` warns clearly on stderr when offline cache answers are missing; pass `--strict` (`node --import tsx scripts/review-eval.ts --strict`) to fail closed (`exit 1`) on unanswered packets or missing required cases.

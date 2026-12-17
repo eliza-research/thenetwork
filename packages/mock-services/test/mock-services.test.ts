@@ -17,7 +17,7 @@ import { SimClock, verifyLumaWebhookSignature } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ObjectStore } from "../../core/src/runtime/object-store.ts";
 import { buildMockServicesEnv, signSvixPayload, startMockServices, type MockServicesServer } from "../src/index.ts";
-import { configureTwilioVerify, getLastTwilioOtp } from "../src/services/twilio.ts";
+import { configureTwilioVerify, getLastTwilioOtp } from "@vibestack/thenetwork/services/twilio.ts";
 
 describe("packages/mock-services external HTTP contracts", () => {
   let mock: MockServicesServer;
@@ -667,7 +667,7 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(status.exists).toBe(true);
     expect(status.summary.stale).toBe(0);
 
-    const serviceDir = "packages/mock-services/src/services";
+    const serviceDir = "node_modules/@vibestack/thenetwork/services";
     const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files)
       .filter((file) => file.startsWith(`${serviceDir}/`) && file.endsWith(".ts")));
     const serviceFiles = readdirSync(path.join(repoRoot, serviceDir))

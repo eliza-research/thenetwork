@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { SimClock, type MemberId } from "@thenetwork/core";
 import { serveHttp } from "../../core/src/runtime/http.ts";
-import { createTwinFetch } from "../../mock-services/src/twin-fetch.ts";
+import { createTwinFetch } from "@vibestack/thenetwork/twin-fetch.ts";
 import {
   DatingTwinAdapter,
   ExchangeTwinAdapter,

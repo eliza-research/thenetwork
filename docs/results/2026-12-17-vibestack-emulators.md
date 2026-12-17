@@ -1,0 +1,80 @@
+# Agent tests with Vibestack Emulators
+
+The Network was the only place that could run this set of external services.
+The shared [provider](https://github.com/lalalune/vibestack-emulators/tree/83343d0bdf1fae06eda607eabc66b90a1db695c0/emulators/thenetwork)
+now serves the API, browser sites and synthetic people together. See the
+[run instructions](../runbook-simulation.md#run-an-agent-against-the-provider).
+
+## Scope and design
+
+A browser agent and a service client need to see the same action. For example,
+a job application in the browser must appear in the API for the same session.
+One provider process owns that state. It gives the caller the API, R2 and Cloud
+origins. The CLI supplies test credentials. The four Network sites and backend
+still run the application code. Simulations that use object references for
+clocks, events or people load the same provider package in process.
+
+We considered two alternatives. Assigning each route to an independent server
+would require a separate way to share people, messages, fault rules and time.
+Keeping a second copy of the implementations in The Network would require
+updating the same behavior and capture files in two repositories.
+
+## Coverage
+
+The baseline is The Network at `56812089f`. The measurements use the same
+`pnpm run spec:emulate audit --json` and `pnpm run spec:emulate status --json`
+commands before and after the move.
+
+| Check | Before | After |
+| --- | ---: | ---: |
+| Application files scanned | 952 | 952 |
+| External services found without an emulator | 0 | 0 |
+| Contracts registered | 75 | 75 |
+| Services with saved provider captures | 23 | 23 |
+| Contracts without saved verification | 52 | 52 |
+| Stale contracts | 0 | 0 |
+| Bytes in the 23 captures | 10,462,200 | 197,356 |
+
+The original saved responses included personal contact fields and provider
+metadata. The shared fixtures retain the original response shapes and the
+four Eventbrite listings used by the date test. They replace or remove
+unneeded values. The Network hashes the installed fixtures with their service
+implementations. New captures stay local until reviewed. This measures
+agreement with the historical shapes. It does not establish current live provider behavior.
+
+## Reproduction
+
+Use Node 26 and pnpm 10.24.0. Install the locked dependencies and start the
+development Postgres on port 54339. Use a clean test environment.
+
+```sh
+pnpm run mocks:dev --port 0 --seed 42 --json
+```
+
+Open the returned catalog. Each of the 25 paths served an HTML document with
+HTTP status 200 and no redirects. Stop the provider before the following runs.
+
+```sh
+pnpm run typecheck:root
+pnpm run test:browser-agents --maxWorkers=1
+REQUIRE_PG=1 pnpm exec vitest run --project e2e tests/e2e/full-local-emulation.e2e.test.ts --maxWorkers=1
+REQUIRE_PG=1 pnpm exec vitest run --project integration packages/mock-services/test/ test/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts scripts/emulate-dev.test.ts apps/observatory/test/emulate-control-plane.integration.test.ts packages/sim/test/full-app-traffic.integration.test.ts --maxWorkers=2 --no-isolate --testTimeout=180000 --hookTimeout=300000
+```
+
+The root type check passed. The integration run passed 294 checks in 61 files.
+The six browser suites passed 19 checks. All three local stack checks passed with
+the default timeouts. The provider repository passed 30 checks across its
+registry, Network process and saved captures. Use `pnpm exec vitest run test/thenetwork.test.ts test/thenetwork-captures.test.ts test/registry.test.vibe --maxWorkers=1 --testTimeout=90000` there.
+
+The browser driver uses Playwright 1.65.0 and Chromium. Its hand-written
+journeys use seeds 101, 202, 303, 404, 505 and 606. The local stack uses seed 7.
+It checks a separate process, the four sites' challenge script and policy,
+an outreach journey, phone verification and an underage refusal. An earlier
+run found that cached pages could reference the previous emulator port.
+The stack now checks the active widget URL and site key before reusing a page.
+
+The shared provider checks 27 routes against 23 saved captures with seed 42.
+The Network also checks the standalone service implementations where available.
+The simulated people and responses are generated from fixtures. These are
+deterministic contract and integration checks. No live model calls, customer
+data, production delivery or statistical quality comparisons were used.

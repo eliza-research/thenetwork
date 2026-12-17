@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SlidingWindowRateLimiter } from "../src/chaos.ts";
+import { SlidingWindowRateLimiter } from "@vibestack/thenetwork/chaos.ts";
 
 describe("SlidingWindowRateLimiter non-finite config", () => {
   it("a NaN window still enforces the limit", () => {

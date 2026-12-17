@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TrafficLog } from "../src/traffic.ts";
+import { TrafficLog } from "@vibestack/thenetwork/traffic.ts";
 
 const input = {
   simTimeMs: 1, sessionId: "s1", service: "stripe" as const, method: "GET",

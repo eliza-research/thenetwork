@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import { SimClock } from "../../core/src/clock.ts";
 import { DELIVER_PATH } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { bootSimulationMode } from "../src/sim-mode.ts";
-import type { MockTrafficEntry } from "../src/traffic.ts";
+import { bootSimulationMode } from "@vibestack/thenetwork/sim-mode.ts";
+import type { MockTrafficEntry } from "@vibestack/thenetwork/traffic.ts";
 
 test("dedicated R2 and Cloud origins report each handled request without private traffic details", async () => {
   const clock = new SimClock(Date.UTC(2026, 10, 15, 16));

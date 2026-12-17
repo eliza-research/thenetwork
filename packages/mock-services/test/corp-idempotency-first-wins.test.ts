@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { beginCorpIdempotency } from "../src/corp-helpers.ts";
+import { beginCorpIdempotency } from "@vibestack/thenetwork/corp-helpers.ts";
 
 describe("corp idempotency first save wins", () => {
   test("a racing second save cannot overwrite the stored response", async () => {
