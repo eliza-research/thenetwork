@@ -23,11 +23,15 @@ const tile = cn(
  * One agent as a logo only. The hover label is the agent's name; the accessible name says what the tile does ("Open in ChatGPT", "Copy the prompt for Muse").
  * @model spec/landingEntry.md
  */
-export function AgentTile({ agent, href, onChoose, className, ...props }: AgentTileProps) {
+export function agentTileLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function AgentTile({ agent, href, onChoose, className, "aria-label": ariaLabel, ...props }: AgentTileProps) {
   const name = agentName(agent);
   const logo = <AgentLogo agent={agent} aria-hidden className="size-5" />;
   const choose = () => onChoose?.(agent);
-  const label = `${tileLabelLead(agent)}${name}`;
+  const label = agentTileLabelOf(ariaLabel) ?? `${tileLabelLead(agent)}${name}`;
   return (
     <Tooltip content={name} side="bottom">
       {tileKindFor(agent) === "CopyOnly" || href === undefined ? (
