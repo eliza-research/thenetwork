@@ -56,5 +56,11 @@ describe("db-migration-pg-snapshot-blocking-pids", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_snapshot_blocking_pids()'; END $$", "0007_sample")).toThrow(/calls pg_snapshot_blocking_pids/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_snapshot_blocking_pids()'; END $$", "0007_sample")).toThrow(/calls pg_snapshot_blocking_pids/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_snapshot_blockin'; q := q || 'g_pids()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_snapshot_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("drop function pg_snapshot_blocking_pids(int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("drop function if exists platform.pg_snapshot_blocking_pids(int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("grant execute on function pg_snapshot_blocking_pids(int) to app", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("revoke execute on function pg_snapshot_blocking_pids(int) from app", "0007_sample")).not.toThrow();
   });
 });
