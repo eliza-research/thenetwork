@@ -114,17 +114,32 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // both joined mentions), and a trailing plural refusal only suppresses a
 // compound subject when the joined mention is a recognized skill
 // ("need React and references are not required" keeps React).
-const GIG_DECLINED_BEFORE = String.raw`no need for|no longer (?:need|want|use|require)|never (?:use|need|want|require)|don'?t (?:need|want|use|require)|do not (?:need|want|use|require)|doesn'?t (?:need|want|use|require)|does not (?:need|want|use|require)|didn'?t (?:need|want|use|require)|did not (?:need|want|use|require)|won'?t (?:need|want|use|require)|will not (?:need|want|use|require)|no|not|never|without|declined|rejected`;
-const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently";
+// Intensifiers may also sit between the negation and the participle
+// ("are not really needed"), ordinary declined phrasings refuse like
+// "don't want" ("not looking for ...", "no need of ...", "no longer
+// using ...", "not interested in ...", "... is not a requirement"),
+// and an elliptical clause-final copula-plus-not with the participle
+// elided from a parallel clause ("<skill> ... are required, <skill>
+// ... are not") refuses the second mention without crossing into it.
+// The adverb slot also accepts "currently" and the phrase "at all"
+// ("are not currently required", "are not at all needed", "aren't
+// really needed") and sits between do/does/did/will-not (or its
+// contraction) and the verb in the leading forms ("we do not really
+// want ..."). A leading refusal carries across a joined list of up to
+// six recognized skills (the list joins are bounded at {0,5}), so
+// "don't want <skill> or <skill> or design or react" refuses the last
+// joined mention too.
+const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
+const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
-const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:needed|required|wanted|necessary))\b`;
+const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
-const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX})`;
-const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected))\b`;
+const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
+const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
 const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|omnisend|mailjet`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
 const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
-const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,2}\s*`;
+const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,5}\s*`;
 const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
 function gigHint(term: string): RegExp {
