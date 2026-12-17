@@ -30,6 +30,11 @@ export type ButtonProps = ComponentProps<"button"> &
   };
 
 /** An action a person can take. Give one without text, such as an icon, an `aria-label`. */
+export function buttonTypeOf(type: string | undefined): "button" | "submit" | "reset" {
+  const trimmed = type?.trim().toLowerCase();
+  return trimmed === "submit" || trimmed === "reset" ? trimmed : "button";
+}
+
 export function Button({ variant, size, loading = false, asChild = false, type = "button", disabled, className, children, ...props }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
   const off = disabled || loading;
@@ -40,8 +45,8 @@ export function Button({ variant, size, loading = false, asChild = false, type =
   const state = asChild
     ? off && { "aria-disabled": true, tabIndex: -1, onClickCapture: refuse }
     : loading && !disabled
-      ? { type, "aria-disabled": true, onClickCapture: refuse }
-      : { type, disabled };
+      ? { type: buttonTypeOf(type), "aria-disabled": true, onClickCapture: refuse }
+      : { type: buttonTypeOf(type), disabled };
   return (
     <Comp aria-busy={loading || undefined} className={cn(buttonVariants({ variant, size }), className)} {...props} {...state}>
       {loading && <Spinner size="sm" aria-hidden />}
