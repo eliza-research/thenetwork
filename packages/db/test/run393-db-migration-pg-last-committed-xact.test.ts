@@ -34,5 +34,14 @@ describe("db-migration-pg-last-committed-xact", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select my_pg_last_committed_xact()'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into t values (format('select %s()', 'pg_last_committed_xact'))", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('insert into t values (%L)', 'pg_last_committed_xact()'); END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_last_committed_xact\"()", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\+000070g_last_committed_xact\"()", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select pg_last_committed_xact()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE q text := 'select ' || chr(112) || 'g_last_committed_xact()'; BEGIN EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112+0) || 'g_last_committed_xact()'; END $$", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(0x70) || 'g_last_committed_xact()'; END $$", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s()', 'pg_last_com' || 'mitted_xact'); END $$", "0007_sample")).toThrow(/calls pg_last_committed_xact/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_last_committed_xact_extra\"()", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from t where note = 'select pg_last_committed_xact()'", "0007_sample")).not.toThrow();
   });
 });
