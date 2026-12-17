@@ -173,7 +173,7 @@ export function isolatedEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Pro
       key.startsWith("npm_lifecycle_") ||
       key.startsWith("npm_package_") ||
       key.startsWith("npm_config_") ||
-      /(^|_)LDAP_PASSWORD$/i.test(key)
+      /(^|_)LDAP(_[A-Z0-9]+)*_PASSWORD$/i.test(key)
     ) {
       continue;
     }
