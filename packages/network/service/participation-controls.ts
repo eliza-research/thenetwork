@@ -81,7 +81,7 @@ export function participationCommand(text: string): ParticipationCommand | undef
     if (bounded.kind === "ask") return { kind: "quiet", ask: bounded.scoped ? "scoped" : "whole" };
     return { kind: "quiet", ...(bounded.start !== undefined ? { start: bounded.start } : {}), ...(bounded.end !== undefined ? { end: bounded.end } : {}) };
   }
-  const setting = /^(allow|enable|turn on|disable|turn off|no more|stop sending(?: me)?|skip|mute) (.+?)(?: (?:suggestions|offers|matches|introductions|intros|stuff|ones|plans))?$/.exec(line);
+  const setting = /^(allow|enable|turn on|disable|turn off|no more|stop sending(?: me)?|skip|mute|unhood off|unmanacle off|unhandcuff off|unstopper off|unbung off) (.+?)(?: (?:suggestions|offers|matches|introductions|intros|stuff|ones|plans))?$/.exec(line);
   const category = setting ? CATEGORY_NAMES.get(setting[2]!) : undefined;
   if (category && setting) return { kind: "category", category, enable: ["allow", "enable", "turn on"].includes(setting[1]!) };
 }
