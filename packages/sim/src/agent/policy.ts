@@ -529,7 +529,8 @@ export function firstPerson(fact: string): string {
     .replace(/(^|, )(solder)s\b(?!\s+(?:are|were|is|was)\b)/g, "$1$2")
     .replace(/(^|, )(weld)s\b(?!\s+(?:are|were|is|was)\b)/g, "$1$2")
     .replace(/^(is|I'm)\b[^.]*?\band (solder)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
-    .replace(/^(is|I'm)\b[^.]*?\band (weld)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb);
+    .replace(/^(is|I'm)\b[^.]*?\band (weld)s\b/, (m, _lead: string, verb: string) => m.slice(0, m.length - verb.length - 1) + verb)
+    .replace(/^(solder|weld) and (solder|weld)s\b(?!\s+(?:are|were|is|was)\b)/, "$1 and $2");
 }
 
 export function styled(p: Persona, text: string, rng: Rng, positive = true): string {
