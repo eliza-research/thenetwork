@@ -158,8 +158,13 @@ export function toTransport(p: unknown): Transport | undefined {
   return typeof p === "string" && TRANSPORTS.has(p) ? (p as Transport) : undefined;
 }
 const STATUSES = new Set(["queued", "sent", "delivered", "read", "failed"]);
+const STATUS_ALIASES: Record<string, DeliveryStatus> = { "transmitting": "sent", "relaying": "sent" };
+export function isKnownStatus(s: unknown): boolean {
+  return typeof s === "string" && (STATUSES.has(s) || Object.hasOwn(STATUS_ALIASES, s));
+}
 export function toStatus(s: unknown, fallback: DeliveryStatus = "queued"): DeliveryStatus {
-  return typeof s === "string" && STATUSES.has(s) ? (s as DeliveryStatus) : fallback;
+  if (typeof s !== "string") return fallback;
+  return STATUSES.has(s) ? (s as DeliveryStatus) : Object.hasOwn(STATUS_ALIASES, s) ? STATUS_ALIASES[s]! : fallback;
 }
 
 export class BlooioClient {
@@ -273,7 +278,7 @@ export class BlooioClient {
     const rawId = typeof r.id === "string" && r.id.trim() ? r.id : typeof r.message_id === "string" && r.message_id.trim() ? r.message_id : undefined;
     const id = rawId?.trim();
     if (!id) throw new ChannelSendError("Blooio accepted send without a message id", "retryable", res.status);
-    if (this.requireKnownSendStatus && (typeof r.status !== "string" || !STATUSES.has(r.status))) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
+    if (this.requireKnownSendStatus && !isKnownStatus(r.status)) throw new ChannelSendError("Blooio accepted send without a known status", "retryable", res.status);
     return {
       providerMessageId: id,
       chatId: typeof r.chat_id === "string" && r.chat_id.trim() ? r.chat_id.trim() : chatId ?? undefined,
