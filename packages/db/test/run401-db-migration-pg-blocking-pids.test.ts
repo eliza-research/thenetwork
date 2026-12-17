@@ -56,5 +56,8 @@ describe("db-migration-pg-blocking-pids", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_blocking_pids()'; END $$", "0007_sample")).toThrow(/calls pg_blocking_pids/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_blocking_pids()'; END $$", "0007_sample")).toThrow(/calls pg_blocking_pids/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_blockin'; q := q || 'g_pids()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select pg_current_wal_insert_lsn()", "0007_sample")).toThrow(/calls pg_current_wal_insert_lsn/);
+    expect(() => assertMigrationTextAllowed("select reverse(')(sdip_gnikcolb_gp')", "0007_sample")).toThrow(/calls pg_blocking_pids/);
   });
 });
