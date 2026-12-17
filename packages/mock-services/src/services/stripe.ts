@@ -456,8 +456,8 @@ export async function handleStripeRequest(
       const piId = strField(body, "payment_intent");
       const pi = piId ? st.paymentIntents.get(piId) : undefined;
       const alreadyRefunded = [...st.refunds.values()].filter((r) => r.payment_intent === piId).reduce((n, r) => n + (typeof r.amount === "number" ? r.amount : 0), 0);
-    const unrefunded = (typeof pi?.amount === "number" ? pi.amount : 0) - alreadyRefunded;
-    const amount = body.amount === undefined ? unrefunded : numField(body, "amount");
+      const unrefunded = (typeof pi?.amount === "number" ? pi.amount : 0) - alreadyRefunded;
+      const amount = body.amount === undefined ? unrefunded : numField(body, "amount");
       const refundCurrency = strField(body, "currency");
       if (!pi || pi.status !== "succeeded" || !Number.isInteger(amount) || amount <= 0 || amount > unrefunded || (refundCurrency !== undefined && refundCurrency !== pi.currency)) {
         return { service: "stripe", response: jsonResponse({ error: { type: "invalid_request_error", message: "Refund amount exceeds the unrefunded amount of a succeeded payment intent." } }, 400, headers), rateLimit: rateMeta };
