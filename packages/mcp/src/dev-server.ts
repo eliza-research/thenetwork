@@ -13,6 +13,7 @@ if (!devShortcutsAllowed()) throw new Error("dev-server.ts runs only with PLATFO
 const { values: a } = parseArgs({ options: { port: { type: "string", default: "4849" }, app: { type: "string", default: "ntwrk" } } });
 if (!isMcpAppId(a.app)) throw new Error("--app must be ntwrk, slop, peon or friends");
 const app: McpAppId = a.app;
+if (!/^\d+$/.test(a.port) || Number(a.port) < 1 || Number(a.port) > 65535) throw new Error("--port must be an integer between 1 and 65535");
 const port = Number(a.port);
 const local = `http://127.0.0.1:${port}`;
 const people = new MemoryPeopleStore();
