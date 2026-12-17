@@ -42,8 +42,12 @@ export function MemberLink(props: MemberLinkProps) {
 }
 
 /** An opportunity name, such as "Maya + Jon", that opens the opportunity. */
-export function OpportunityLink(props: MemberLinkProps) {
-  return <SubjectLink subject="OpportunitySubject" {...props} />;
+export function opportunityLinkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function OpportunityLink({ "aria-label": ariaLabel, ...props }: MemberLinkProps) {
+  return <SubjectLink subject="OpportunitySubject" aria-label={opportunityLinkLabelOf(ariaLabel)} {...props} />;
 }
 
 /** A neighborhood name that opens the neighborhood. */
