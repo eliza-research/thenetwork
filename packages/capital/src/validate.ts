@@ -45,9 +45,12 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
         ?? need(e.verifiedBy === undefined || verif(e.verifiedBy), "verifiedBy");
     case "safety_flag":
       return need(str(e.member), "member") ?? need(bool(e.serious), "serious");
-    case "member_removed":
-      if (typeof e.reason === "string") e.reason = e.reason.trim().toLowerCase().replace(/[\s-]+/g, "_");
-      return need(str(e.member), "member") ?? need(REMOVAL.has(e.reason as string), "reason");
+    case "member_removed": {
+      const reason = typeof e.reason === "string" ? e.reason.trim().toLowerCase().replace(/[ -]/g, "_") : e.reason;
+      const bad = need(str(e.member), "member") ?? need(REMOVAL.has(reason as string), "reason");
+      if (!bad) e.reason = reason;
+      return bad;
+    }
     case "abuse_confirmed":
       return need(str(e.member), "member") ?? need(ABUSE.has(e.kind as string), "kind");
     case "plan_accepted":
