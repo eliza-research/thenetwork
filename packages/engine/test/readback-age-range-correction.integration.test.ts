@@ -72,4 +72,13 @@ describe("dating onboarding spelled exactly/only exact age range", () => {
     expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
     expect(extractSlopProfile([base + "around 30" + tail]).ageRange?.value).toEqual([27, 33]);
   });
+
+  it("does not create an age preference from a count noun, and keeps a spelled floor open-ended", () => {
+    expect(extractSlopProfile(["I have exactly thirty photos, and I'm looking for men."]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "exactly thirty photos" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["Looking for men exactly thirty or older."]).ageRange?.value).toEqual([30, 99]);
+    expect(extractSlopProfile(["Looking for men exactly 30 or older."]).ageRange?.value).toEqual([30, 99]);
+    expect(extractSlopProfile([base + "at least thirty" + tail]).ageRange?.value).toEqual([30, 99]);
+    expect(extractSlopProfile([base + "exactly thirty-five years old" + tail]).ageRange?.value).toEqual([35, 35]);
+  });
 });

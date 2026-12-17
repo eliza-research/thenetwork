@@ -560,6 +560,10 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
     let lo: { v: number; m: RegExpExecArray } | undefined, hi: { v: number; m: RegExpExecArray } | undefined;
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:\+|and (?:up|older|over|above)|or older)(?![\d])/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[1]), m };
     for (const m of all(/(?<!\b(?:no one|nobody|noone|not|no) )\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) lo = { v: Number(m[2]) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0), m };
+    // Spelled floors state the same open end as their digit twins:
+    // "exactly thirty or older" is [30, 99], never the exact [30, 30].
+    for (const m of all(new RegExp(`(?<![a-z])(${NUM_WORD_RX})\\s*(?:\\+|and (?:up|older|over|above)|or older)(?![a-z])`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) { const v = wordNum(m[1]!); if (v >= 18 && v <= 99) lo = { v, m }; }
+    for (const m of all(new RegExp(`(?<!\\b(?:no one|nobody|noone|not|no) )\\b(over|older than|at least|no younger than|nobody under|no one under|noone under|not under|minimum|min)\\s+(${NUM_WORD_RX})(?![a-z])`), s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) { const v = wordNum(m[2]!) + (/^(?:over|older than)$/.test(m[1]!) ? 1 : 0); if (v >= 18 && v <= 99) lo = { v, m }; }
     for (const m of all(/\b(under|younger than|no older than|max|up to|nobody over|no one over|noone over|not over|below)\s+(\d{2})\b/, s.text)) if (!RANGE_UNIT_AFTER.test(s.text.slice(m.index + m[0].length))) hi = { v: Number(m[2]) - (/^(?:under|younger than|below)$/.test(m[1]!) ? 1 : 0), m };
     for (const m of all(/(?<![\d.$])(\d{2})\s*(?:max|tops|at most|or younger)\b/, s.text)) hi = { v: Number(m[1]), m };
     const shortOk = (asked === undefined || asked === "ageRange") && s.text.trim().split(/\s+/).length <= 4 && !/\b(?:mi|miles?|km|max|tops|blocks|min|mins)\b/.test(s.text);
@@ -585,6 +589,12 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       if (!(v >= 18 && v <= 99)) continue;
       const after = s.text.slice(m.index + m[0].length);
       if (RANGE_UNIT_AFTER.test(after)) continue;
+      // An exact spelled age needs a tail an age can take (end of the
+      // reply, punctuation, a conjunction, an age unit, or a profile
+      // word); a count noun after the number ("exactly thirty
+      // photos") states no partner age, however dating-shaped the
+      // rest of the sentence is.
+      if (!/^\s*(?:$|[,!?:)\/&]|but\b|so\b|and\b|or\b|only\b|lol\b|lmao\b|haha\b|btw\b|tho\b|here\b|please\b|thanks\b|thank you\b|turning\b|years?\b|yrs?\b|yo\b|y\/o\b|f\b|m\b|nb\b|female\b|male\b|woman\b|man\b|guy\b|girl\b|gal\b|dude\b|looking\b|lookin\b|lf\b|from\b|in\b|living\b|with\b|straight\b|gay\b|bi\b|queer\b|single\b|trans\b|nonbinary\b|\()/.test(after)) continue;
       if (/^\s*[-\u2013]/.test(after) || new RegExp(`^\\s*(?:to|thru|through|til|till|~)\\s*(?:\\d{2}|${NUM_WORD_RX})(?![a-z])`).test(after)) continue;
       const before = s.text.slice(Math.max(0, m.index - 32), m.index);
       const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
