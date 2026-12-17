@@ -488,6 +488,62 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+
+// "Two years into their 30s" states age 32 and "in the third
+// year of her 40s" states age 42, but the decade loops read
+// only the decade token and admit the whole decade. The
+// offsets below keep the exact age each phrase states: N
+// years into a decade is the age N past its start, and the
+// Nth year of a decade is the age N - 1 past its start. The
+// first and last years of a decade stay with their own
+// reader, so the offsets stop at the ninth year. Self,
+// named-third-party, future, waived, negated, and excluded
+// phrases stay with the plain decade read.
+const DECADE_OFFSET_HEAD = "(?:(a|one|two|three|four|five|six|seven|eight|nine|[1-9])\\s+years?\\s+into|(second|third|fourth|fifth|sixth|seventh|eighth|ninth|2nd|3rd|4th|5th|6th|7th|8th|9th)\\s+year\\s+(?:of|in)|year\\s+(two|three|four|five|six|seven|eight|nine)\\s+(?:of|in))";
+const DECADE_OFFSET_RX = new RegExp(`\\b${DECADE_OFFSET_HEAD}\\s+(?:their|his|her)\\s+(${DECADE_TOKEN})(?![a-z])`);
+const DECADE_ORDINAL: Record<string, number> = { second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9 };
+function decadeOffsetAge(m: RegExpExecArray): number {
+  const d = decadeOf(m[4]!);
+  if (m[1]) return d + (m[1] === "a" ? 1 : /^\d$/.test(m[1]) ? Number(m[1]) : NUM_WORDS[m[1]]!);
+  if (m[2]) return d + (/^\d/.test(m[2]) ? Number(m[2][0]) : DECADE_ORDINAL[m[2]]!) - 1;
+  return d + NUM_WORDS[m[3]!]! - 1;
+}
+function decadeOffsetExcluded(s: string, at: number): boolean {
+  const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
+  // The offset starts at its number or ordinal, so the segment
+  // ends with the phrase's own "in the" lead-in; drop it so
+  // subject checks see the phrase subject.
+  const seg = (parts.pop() ?? "").replace(/\s+in\s+the\s*$|\s+the\s*$|\s+in\s*$/, " ");
+  if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*(?:in\s*)?$/.test(seg)) return true;
+  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*(?:is\s+|was\s+|'s\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*(?:is\s+|was\s+|'s\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\b(?:will|would|shall|'ll)\s+(?:be\s+|enter\s+|reach\s+|start\s+|begin\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\babout\s+to\s+(?:enter|reach|start|begin)\s*$/.test(seg)) return true;
+  if (/(?:\byet\s+to\b|\bhasn'?t\b|\bhaven'?t\b|\bhadn'?t\b|\bnot\s+yet\b)/.test(seg)) return true;
+  if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?(?:be\s+)?(?:in\s*)?$/.test(seg)) return true;
+  if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
+  if (negated(s, at, 4) || /\b(?:nobody|no one|noone|none)\b/.test(seg) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(seg) || /\b(?:(?:doesn'?t|does not|don'?t|do not|didn'?t|did not)\s+(?:have|need)\s+to\s+(?:be\s+)?|need\s+not\s+be\s+|no\s+need\s+to\s+be\s+|not\s+required\s+to\s+be\s+|never\s+required\s+to\s+be\s+)(?:in\s*)?$/.test(seg)) return true;
+  const wantedFrame = /\b(?:looking|seeking|want|wants|dating|date|meet|into|prefer|prefers|women|men|woman|man|girls?|guys?|ladies|someone|anyone|somebody|they|she|he|them|partner|people|folks)\b/;
+  if (wantedFrame.test(seg)) return false;
+  const subjectExcluded = (prev: string): boolean =>
+    /\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve)\b/.test(prev)
+    || /\b(?:i|we)\s+(?:am|are|was|were)\b/.test(prev)
+    || /\b(?:my|our|his|her|their)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(prev)
+    || /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+(?:is|was|has|'s)|\s*$)/.test(prev)
+    || /\b(?:will|would|shall|'ll)\b/.test(prev)
+    || /\b(?:nobody|no one|noone|none)\b/.test(prev)
+    || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
+  for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
+    const prev = parts[i] ?? "";
+    if (subjectExcluded(prev)) return true;
+    if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
+    if (wantedFrame.test(prev)) return false;
+    if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;
+    return false;
+  }
+  return false;
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -544,6 +600,55 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const v = m[1] ? [Number(m[1]), decadeBounds(m[2], decadeOf(m[3]!))[1]] : [decadeBounds(m[4], decadeOf(m[5]!))[0], Number(m[6])];
       if (v[1]! < v[0]! || v[1]! < 18 || v[1]! > 99) continue;
       range = cand([Math.max(18, v[0]!), v[1]!] as [number, number], s, m, 0.85);
+    }
+    // Decade offsets: "two years into their 30s" states age
+    // 32 and "in the third year of her 40s" states age 42;
+    // the decade loops above read only the decade token, so
+    // each offset refines that same mention to the exact age
+    // it states. A later age mention in the sentence still
+    // wins, and excluded phrases keep the plain decade read.
+    for (const m of all(DECADE_OFFSET_RX, s.text)) {
+      if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
+      if (negated(s.text, m.index, 4)) continue;
+      if (/^\s*(?:degrees?|temperature|mph|miles?|km|dollars|bucks|%|percent|points?|marathon|race|run|music|party|celebration|themed|era)\b/.test(s.text.slice(m.index + m[0].length))) continue;
+      if (decadeOffsetExcluded(s.text, m.index)) continue;
+      const age = decadeOffsetAge(m);
+      if (age < 18 || age > 99) continue;
+      const b: [number, number] = [age, age];
+      const frameStart = s.start + m.index, frameEnd = frameStart + m[0].length;
+      // A span whose first leg the decade loops could not join
+      // ("late 20s to two years into their 30s", "25 to the
+      // third year of their 30s") still states its floor in
+      // the text before the offset.
+      const beforeOffset = s.text.slice(0, m.index);
+      const offsetLeg = new RegExp(`\\b${DECADE_OFFSET_HEAD}\\s+(?:their|his|her)\\s+(${DECADE_TOKEN})(?![a-z])\\s*(?:-|to|or|and|through|thru|–)\\s+(?:in\\s+the\\s+)?$`).exec(beforeOffset);
+      const decadeLeg = offsetLeg ? null : new RegExp(`\\b(?:(early|mid|late)[\\s-]*)?(${DECADE_TOKEN})(?![a-z])\\s*(?:-|to|or|and|through|thru|–)\\s+(?:in\\s+the\\s+|the\\s+)?$`).exec(beforeOffset);
+      const numLeg = offsetLeg || decadeLeg ? null : /(?<![\d.$])(\d{2})(?![\d])\s*(?:-|to|or|and|through|thru|–)\s+(?:in\s+the\s+|the\s+)?$/.exec(beforeOffset);
+      const legLo = offsetLeg ? decadeOffsetAge(offsetLeg)
+        : decadeLeg ? decadeBounds(decadeLeg[1], decadeOf(decadeLeg[2]!))[0]
+        : numLeg ? Number(numLeg[1]) : undefined;
+      const legStart = offsetLeg ? s.start + offsetLeg.index : decadeLeg ? s.start + decadeLeg.index : numLeg ? s.start + numLeg.index : frameStart;
+      if (range && range.start > frameEnd) {
+        // The standing range is the next offset's decade token
+        // ("two years into their 20s to three years into their
+        // 30s"): this offset is the span's first leg and the
+        // next offset refines the span.
+        if (new RegExp(`^\\s*(?:-|to|or|and|through|thru|–)\\s+(?:in\\s+the\\s+)?${DECADE_OFFSET_HEAD}\\s+(?:their|his|her)\\s+$`).test(s.text.slice(m.index + m[0].length, range.start - s.start))) {
+          range = cand([b[0], b[1]] as [number, number], s, m, 0.85);
+        }
+        continue;
+      }
+      if (range && range.start >= frameStart && range.end > frameEnd) {
+        if (b[0] > range.value[1]) continue;
+        range = { value: [b[0], range.value[1]], start: range.start, end: range.end, conf: 0.85 };
+      } else if (range && range.start < frameStart && range.end <= frameEnd && (range.end >= frameStart || /^\s*(?:-|to|or|and|through|thru|–)\s+(?:in\s+the\s+)?$/.test(s.text.slice(range.end - s.start, m.index)))) {
+        if (b[1] < range.value[0]) continue;
+        range = { value: [range.value[0], b[1]], start: range.start, end: frameEnd, conf: 0.85 };
+      } else if (legLo !== undefined && legLo >= 18 && legLo <= b[1]) {
+        range = { value: [legLo, b[1]], start: legStart, end: frameEnd, conf: 0.85 };
+      } else {
+        range = cand([b[0], b[1]] as [number, number], s, m, 0.85);
+      }
     }
     if (!range) for (const m of all(/(?<![\d.$])(?:around|about|roughly|approximately|approx\.?|close to)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s*(?:ish|or so)\b/, s.text)) {
       const v = Number(m[1] ?? m[2]);
