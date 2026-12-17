@@ -49,29 +49,53 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(REMOVAL.has(e.reason as string), "reason");
     case "abuse_confirmed":
       return need(str(e.member), "member") ?? need(ABUSE.has(e.kind as string), "kind");
-    case "plan_accepted":
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
-    case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given":
-      if (typeof e.planId === "string") e.planId = e.planId.trim();
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId");
-    case "plan_attended":
-      return need(str(e.member), "member") ?? need(str(e.planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
+    case "plan_accepted": {
+      const member = typeof e.member === "string" ? e.member.trim() : e.member;
+      const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
+      const bad = need(str(member), "member") ?? need(str(planId), "planId") ?? need(KINDS.has(e.kind as string), "kind") ?? need(num(e.startsAt), "startsAt must be a finite number");
+      if (!bad) { e.member = member; e.planId = planId; }
+      return bad;
+    }
+    case "plan_confirmed": case "plan_cancelled": case "plan_no_show": case "plan_ghosted": case "feedback_given": {
+      const member = typeof e.member === "string" ? e.member.trim() : e.member;
+      const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
+      const bad = need(str(member), "member") ?? need(str(planId), "planId");
+      if (!bad) { e.member = member; e.planId = planId; }
+      return bad;
+    }
+    case "plan_attended": {
+      const member = typeof e.member === "string" ? e.member.trim() : e.member;
+      const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
+      const bad = need(str(member), "member") ?? need(str(planId), "planId") ?? need(ids(e.counterparts), "counterparts") ?? need(verif(e.verifiedBy), "verifiedBy")
         ?? need(ORIGINS.has(e.origin as string), "origin") ?? need(bool(e.publicVenue), "publicVenue") ?? need(optIds(e.confirmers), "confirmers");
+      if (!bad) { e.member = member; e.planId = planId; }
+      return bad;
+    }
     case "help_given":
       return need(str(e.helper), "helper") ?? need(str(e.recipient), "recipient") ?? need(str(e.helpId), "helpId");
     case "help_confirmed":
       return need(str(e.helpId), "helpId") ?? need(str(e.recipient), "recipient") ?? need(bool(e.useful), "useful");
-    case "organized":
-      return need(str(e.organizer), "organizer") ?? need(str(e.planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
+    case "organized": {
+      const organizer = typeof e.organizer === "string" ? e.organizer.trim() : e.organizer;
+      const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
+      const bad = need(str(organizer), "organizer") ?? need(str(planId), "planId") ?? need(bool(e.publicVenue), "publicVenue") ?? need(bool(e.recurring), "recurring")
         ?? need(ids(e.attendees), "attendees") ?? need(typeof e.label === "string", "label");
+      if (!bad) { e.organizer = organizer; e.planId = planId; }
+      return bad;
+    }
     case "need_answered":
       return need(str(e.member), "member") ?? need(str(e.needId), "needId") ?? need(str(e.confirmedBy), "confirmedBy") ?? need(e.label === undefined || typeof e.label === "string", "label");
     case "review_completed":
       return need(str(e.member), "member") ?? need(typeof e.items === "number" && Number.isInteger(e.items) && e.items >= 0, "items must be an integer, 0 or more");
     case "fraud_confirmed":
       return need(ids(e.members) && (e.members as unknown[]).length > 0, "members must be a non-empty list of member ids");
-    case "declined":
-      return need(str(e.member), "member") ?? need(e.planId === undefined || str(e.planId), "planId");
+    case "declined": {
+      const member = typeof e.member === "string" ? e.member.trim() : e.member;
+      const planId = typeof e.planId === "string" ? e.planId.trim() : e.planId;
+      const bad = need(str(member), "member") ?? need(e.planId === undefined || str(planId), "planId");
+      if (!bad) { e.member = member; if (e.planId !== undefined) e.planId = planId; }
+      return bad;
+    }
     case "state_changed":
       return need(str(e.member), "member") ?? need(STATES.has(e.state as string), "state");
     default:
