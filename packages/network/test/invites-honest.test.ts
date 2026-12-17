@@ -672,3 +672,73 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads missing her as depth in every phrasing", () => {
+  const missing = [
+    "I miss her so much", "I miss her a lot",
+    "I miss her terribly", "I miss her every day",
+    "I really miss her", "I miss him so much",
+    "I miss them so much", "I miss her when she's away",
+    "I miss her when she's not here", "I miss her already",
+    "I already miss her", "I miss spending time with her",
+    "I miss talking to her", "I miss her laugh",
+    "I miss her company", "I miss seeing her",
+    "I miss hanging out with her", "I miss her presence",
+    "I've missed her so much", "I have missed her a lot",
+    "we miss each other so much", "she misses me and I miss her",
+    "I think about her all the time", "I think about her every day",
+    "she's always on my mind", "she is always on my mind",
+    "I can't stop thinking about her", "I can't wait to see her",
+    "I cannot wait to see her", "I can't wait to see her again",
+    "I'm counting down the days until I see her", "counting the days until I see her",
+    "I'm so excited to see her", "I am excited to see her again",
+    "I'm really looking forward to seeing her", "I look forward to seeing her every time",
+    "I wish she was here", "I wish she were here",
+    "I wish he was here", "I long to see her",
+    "I'm longing to see her", "I miss her voice",
+    "I miss our conversations", "I miss our talks",
+    "I miss being around her", "I miss having her around",
+    "I miss her like crazy", "I miss her more every day",
+  ];
+  const notMissing = [
+    "I don't miss her", "I do not miss her",
+    "I don't miss him at all", "I never miss her",
+    "I hardly miss her", "I barely miss her",
+    "I don't miss her at all", "I never think about her",
+    "I hardly ever think about her", "I don't think about her much",
+    "she's never on my mind", "she is never on my mind",
+    "I can't say I miss her", "I wouldn't say I miss her",
+    "I'm not looking forward to seeing her", "I am not excited to see her",
+    "I'm not excited to see her", "I dread seeing her",
+    "I dread seeing him", "I don't look forward to seeing her",
+    "I never look forward to seeing her", "I don't miss spending time with her",
+    "I don't miss talking to her", "I don't miss her company",
+    "I don't miss seeing her", "we don't miss each other",
+    "I don't miss her when she's away", "I don't wish she was here",
+    "I'm not counting down the days until I see her", "I don't long to see her",
+  ];
+  const noDepth = [
+    "I missed her call", "I missed her message",
+    "I miss the bus every day", "I missed the train",
+    "she misses her sister", "she misses her hometown",
+    "I miss my hometown", "I miss my old job",
+    "I missed the deadline", "don't miss her presentation",
+    "I can't wait for the holiday", "I'm looking forward to the weekend",
+    "I'm excited about the project", "I'm excited to see the film",
+    "I think about her proposal often", "the deadline is on my mind",
+    "I wish it was Friday", "counting down the days until the holiday",
+    "I missed her point", "they miss each other",
+    "she can't wait to see her sister", "he is excited to see his brother",
+    "I'm looking forward to seeing the results", "I miss the old office",
+    "we are friends",
+  ];
+  for (const phrase of missing) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notMissing) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

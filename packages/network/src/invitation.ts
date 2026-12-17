@@ -101,13 +101,97 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Missing her and longing to see her are the same depth statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// me missing her so much, a lot, terribly, every day, already, like
+// crazy or more every day, really missing her, missing him or them so
+// much, missing her when she is away or not here, already missing
+// her, missing spending time with her, talking to her, seeing her,
+// hanging out with her, being around her or having her around,
+// missing her laugh, company, presence or voice, missing our
+// conversations or talks, having missed her so much or a lot, us
+// missing each other so much, her missing me and me missing her, me
+// thinking about her all the time or every day, her always being on
+// my mind, me not being able to stop thinking about her, not being
+// able to wait to see her or to see her again, counting down the
+// days or counting the days until I see her, being so excited or
+// excited to see her again, really looking forward to seeing her,
+// looking forward to seeing her every time, wishing she or he was
+// here or she were here, and longing to see her all
+// read as well depth. Me not missing her, him at all or her at all,
+// never, hardly or barely missing her, never or hardly ever thinking
+// about her, not thinking about her much, her never being on my
+// mind, not being able to say or not saying I miss her, not looking
+// forward to seeing her, not being excited to see her, dreading
+// seeing her or him, never looking forward to seeing her, not
+// missing spending time with her, talking to her, seeing her or her
+// company, us not missing each other, not missing her when she is
+// away, not wishing she was here, not counting down the days until
+// I see her, and not longing to see her read as somewhat. Missing
+// her call, message or point, missing or having missed the bus, the
+// train, the deadline, my hometown, my old job or the old office, her
+// missing her sister or her hometown, not missing her presentation,
+// not being able to wait for the holiday, looking forward to the
+// weekend or to seeing the results, being excited about the project
+// or to see the film, thinking about her proposal, the deadline being
+// on my mind, wishing it was Friday, counting down the days until
+// the holiday, them missing each other, her not being able to wait to
+// see her sister, him being excited to see his brother, and plain
+// "we are friends" state no depth: the missing has to be mine, of
+// her.
+const missingHerPhrase =
+  String.raw`i\s+(?:really\s+)?miss\s+(?:her|him|them)\s+(?:so\s+much|a\s+lot|terribly|every\s+day|already|like\s+crazy|more\s+every\s+day)\b` +
+  String.raw`|i\s+really\s+miss\s+(?:her|him|them)\b` +
+  String.raw`|i\s+miss\s+(?:her|him)\s+when\s+(?:she|he)(?:['’]s|\s+is)\s+(?:away|not\s+here)\b` +
+  String.raw`|i\s+already\s+miss\s+(?:her|him|them)\b` +
+  String.raw`|i\s+miss\s+(?:spending\s+time\s+with\s+her|talking\s+to\s+her|seeing\s+her|hanging\s+out\s+with\s+her|being\s+around\s+her|having\s+her\s+around)\b` +
+  String.raw`|i\s+miss\s+her\s+(?:laugh|company|presence|voice)\b` +
+  String.raw`|i\s+miss\s+our\s+(?:conversations|talks)\b` +
+  String.raw`|i(?:['’]ve|\s+have)\s+missed\s+(?:her|him|them)\s+(?:so\s+much|a\s+lot)\b` +
+  String.raw`|we\s+miss\s+each\s+other\s+so\s+much\b` +
+  String.raw`|she\s+misses\s+me\s+and\s+i\s+miss\s+her\b` +
+  String.raw`|i\s+think\s+about\s+(?:her|him)\s+(?:all\s+the\s+time|every\s+day)\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+always\s+on\s+my\s+mind\b` +
+  String.raw`|i\s+can(?:['’]t|not)\s+stop\s+thinking\s+about\s+(?:her|him)\b` +
+  String.raw`|i\s+can(?:['’]t|not)\s+wait\s+to\s+see\s+(?:her|him)(?:\s+again)?\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+counting\s+down\s+the\s+days\s+until\s+i\s+see\s+(?:her|him)\b` +
+  String.raw`|counting\s+the\s+days\s+until\s+i\s+see\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+(?:so\s+|really\s+)?excited\s+to\s+see\s+(?:her|him)(?:\s+again)?\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+really\s+looking\s+forward\s+to\s+seeing\s+(?:her|him)\b` +
+  String.raw`|i\s+look\s+forward\s+to\s+seeing\s+(?:her|him)\s+every\s+time\b` +
+  String.raw`|i\s+wish\s+(?:she|he)\s+(?:was|were)\s+here\b` +
+  String.raw`|i\s+long\s+to\s+see\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+longing\s+to\s+see\s+(?:her|him)\b`;
+const missingHerDepth = new RegExp(String.raw`\b(?:${missingHerPhrase})`, "i");
+const negatedMissingHerPhrase =
+  String.raw`i\s+(?:don['’]t|do\s+not)\s+miss\s+(?:her|him|them)(?:\s+at\s+all)?\b` +
+  String.raw`|i\s+(?:never|hardly|barely)\s+miss\s+(?:her|him)\b` +
+  String.raw`|i\s+never\s+think\s+about\s+(?:her|him)\b` +
+  String.raw`|i\s+hardly\s+ever\s+think\s+about\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+think\s+about\s+(?:her|him)\s+much\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+never\s+on\s+my\s+mind\b` +
+  String.raw`|i\s+can(?:['’]t|not)\s+say\s+i\s+miss\s+(?:her|him)\b` +
+  String.raw`|i\s+wouldn['’]t\s+say\s+i\s+miss\s+(?:her|him)\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+not\s+(?:looking\s+forward\s+to\s+seeing|excited\s+to\s+see)\s+(?:her|him)\b` +
+  String.raw`|i\s+dread\s+seeing\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not|never)\s+look\s+forward\s+to\s+seeing\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+miss\s+(?:spending\s+time\s+with\s+her|talking\s+to\s+her|seeing\s+her)\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+miss\s+her\s+company\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not)\s+miss\s+each\s+other\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+miss\s+(?:her|him)\s+when\s+(?:she|he)(?:['’]s|\s+is)\s+away\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+wish\s+(?:she|he)\s+was\s+here\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+not\s+counting\s+down\s+the\s+days\s+until\s+i\s+see\s+(?:her|him)\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+long\s+to\s+see\s+(?:her|him)\b`;
+const negatedMissingHerDepth = new RegExp(String.raw`\b(?:${negatedMissingHerPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedMissingHerDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [missingHerDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
