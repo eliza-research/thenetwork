@@ -569,6 +569,19 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const last = [lo?.m, hi?.m].filter(Boolean).sort((a, b) => b!.index - a!.index)[0]!;
       if (h >= l && h >= 18) range = { value: [l, h], start: s.start + first.index, end: s.start + last.index + last[0].length, conf: 0.85 };
     }
+    // An exact age: "exactly 30", "only 30", "must be 40", "30 only" (the forms EXACT_SINGLE_AGE_PREF admits).
+    if (!range) for (const m of all(/(?<![\d.$])(?:exactly|only|strictly|must be|specifically)\s+(\d{2})\b|(?<![\d.$])(\d{2})\s+only\b/, s.text)) {
+      const v = Number(m[1] ?? m[2]);
+      if (v < 18 || v > 99) continue;
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after)) continue;
+      const before = s.text.slice(Math.max(0, m.index - 32), m.index);
+      const cop = /(?:\b(?:i'?m|im|i am|he'?s|she'?s|it'?s|they'?re|we'?re|you'?re|is|are|am|was|were)|'s)\s*$/i.exec(before);
+      if (cop && !/\b(?:someone|somebody|anyone|who|that|whom)\s*$/i.test(before.slice(0, cop.index))) continue;
+      if (!isBare && !RANGE_CTX.test(s.text) && !shortOk) continue;
+      if (negated(s.text, m.index, 2)) continue;
+      range = cand([v, v] as [number, number], s, m, 0.9);
+    }
     for (const m of all(/(?:\+\/-|plus or minus|give or take|within)?\s*(\d{1,2})\s*(?:years?|yrs?)\s*(?:either way|older or younger|younger or older|of my age|up or down|\+\/-|of me|in either direction)/, s.text)) rel = cand(Number(m[1]), s, m, 0.8);
     for (const m of all(/(?:around|about|roughly|close to)\s+my age\b|\bmy age\s*(?:or so|ish|give or take)\b/, s.text)) rel = cand(3, s, m, 0.75);
     if (asked === "ageRange" && !range) {

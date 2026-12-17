@@ -48,3 +48,30 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractSlopProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding exact age range", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads an exact age as the single-age range it states", () => {
+    expect(extractSlopProfile([base + "exactly 35" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([base + "who are exactly 35" + tail]).ageRange?.value).toEqual([35, 35]);
+    expect(extractSlopProfile([base + "only 28" + tail]).ageRange?.value).toEqual([28, 28]);
+    expect(extractSlopProfile([base + "must be 40" + tail]).ageRange?.value).toEqual([40, 40]);
+    expect(extractSlopProfile([base + "specifically 32" + tail]).ageRange?.value).toEqual([32, 32]);
+    expect(extractSlopProfile([base + "strictly 25" + tail]).ageRange?.value).toEqual([25, 25]);
+    expect(extractSlopProfile([base + "35 only" + tail]).ageRange?.value).toEqual([35, 35]);
+  });
+
+  it("keeps self statements, units, negations, and wider readings unchanged", () => {
+    expect(extractSlopProfile(["i'm exactly 30"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile(["i am only 30"]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "exactly 30 miles away" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "not exactly 35" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "exactly 17" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractSlopProfile([base + "25-35" + tail]).ageRange?.value).toEqual([25, 35]);
+    expect(extractSlopProfile([base + "in their 30s" + tail]).ageRange?.value).toEqual([30, 39]);
+    expect(extractSlopProfile([base + "around 30" + tail]).ageRange?.value).toEqual([27, 33]);
+    expect(extractSlopProfile([base + "30 years old" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
