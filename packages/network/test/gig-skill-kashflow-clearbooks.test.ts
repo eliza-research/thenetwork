@@ -127,3 +127,30 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("kashflow invoices are " + "really ".repeat(200) + "not needed").skills).toEqual(["kashflow"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("elliptical, adverb-after-negation and ordinary declined phrasings are refused", () => {
+  expect(gig("kashflow invoices are required, clearbooks ledgers are not")).toMatchObject({ category: "writing_ops", skills: ["kashflow"] });
+  expect(gig("kashflow invoices needed, clearbooks ledgers not")).toMatchObject({ category: "writing_ops", skills: ["kashflow"] });
+  expect(gig("clearbooks ledgers are required, kashflow invoices are not")).toMatchObject({ category: "writing_ops", skills: ["clearbooks"] });
+  expect(gig("need kashflow invoices but python is not required")).toMatchObject({ category: "dev_design", skills: ["kashflow"] });
+  expect(gig("need kashflow invoices and clearbooks ledgers are really needed")).toMatchObject({ category: "writing_ops", skills: ["kashflow", "clearbooks"] });
+  expect(gig("not looking for kashflow").category).toBeUndefined();
+  expect(gig("not looking for kashflow").skills).toBeUndefined();
+  expect(gig("we have no need of kashflow").category).toBeUndefined();
+  expect(gig("we have no need of kashflow").skills).toBeUndefined();
+  expect(gig("no longer using kashflow").category).toBeUndefined();
+  expect(gig("no longer using kashflow").skills).toBeUndefined();
+  expect(gig("not interested in kashflow").category).toBeUndefined();
+  expect(gig("not interested in kashflow").skills).toBeUndefined();
+  expect(gig("kashflow is not a requirement").category).toBeUndefined();
+  expect(gig("kashflow is not a requirement").skills).toBeUndefined();
+  expect(gig("not looking for clearbooks ledgers").category).toBeUndefined();
+  expect(gig("not looking for clearbooks ledgers").skills).toBeUndefined();
+  expect(gig("clearbooks is not a necessity").category).toBeUndefined();
+  expect(gig("clearbooks is not a necessity").skills).toBeUndefined();
+  expect(gig("kashflow invoices are not really needed").category).toBeUndefined();
+  expect(gig("kashflow invoices are not really needed").skills).toBeUndefined();
+  expect(gig("clearbooks ledgers isn't definitely required").category).toBeUndefined();
+  expect(gig("clearbooks ledgers isn't definitely required").skills).toBeUndefined();
+  expect(gig("react is not really required").skills).toBeUndefined();
+});
