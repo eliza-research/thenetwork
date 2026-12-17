@@ -227,7 +227,11 @@ export function parsePlanPicks(text: string, options: readonly { key: string }[]
   if (negPick) {
     const rest = t.slice(negPick.index + negPick[0].length);
     const override = /\bthe first (two|three|four|five)\b/.exec(rest);
-    return override ? options.slice(0, COUNT.indexOf(override[1]!)).map(o => o.key) : [];
+    if (override) return options.slice(0, COUNT.indexOf(override[1]!)).map(o => o.key);
+    const restOrds = ORD.map((w, i) => (new RegExp(`\\b${w}\\b`).test(rest) ? i : -1)).filter(i => i >= 0 && i < options.length);
+    if (restOrds.length) return restOrds.map(i => options[i]!.key);
+    const restTokens = new Set(rest.split(/\s+/).filter(Boolean));
+    return options.filter(o => restTokens.has(o.key.toLowerCase())).map(o => o.key);
   }
   if (/\bthe first couple\b/.test(t)) return options.slice(0, 2).map(o => o.key);
   const firstK = /\bthe first (two|three|four|five)\b/.exec(t);
