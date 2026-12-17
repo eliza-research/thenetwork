@@ -541,11 +541,34 @@ export async function handleWorkCommsRequest(
   const isDailyRoomsRoot = sub === "/v1/rooms" || sub === "/video/v1/rooms" || sub === "/rooms";
   if (isDailyRoomsRoot) {
     if (req.method === "GET") {
-      const data = [...wc.dailyRooms.values()].map(serializeDailyRoom);
+      const rooms = [...wc.dailyRooms.values()].sort(
+        (a, b) => b.createdAtMs - a.createdAtMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+      );
+      const limitRaw = Number(url.searchParams.get("limit") ?? "100");
+      const limit = Number.isFinite(limitRaw)
+        ? Math.max(1, Math.min(100, Math.floor(limitRaw)))
+        : 100;
+      const startingAfter = (url.searchParams.get("starting_after") ?? "").trim();
+      const endingBefore = (url.searchParams.get("ending_before") ?? "").trim();
+      let window = rooms;
+      if (startingAfter) {
+        const idx = rooms.findIndex((room) => room.id === startingAfter);
+        if (idx >= 0) window = rooms.slice(idx + 1);
+      }
+      let page: DailyRoomRecord[];
+      if (endingBefore === "OLDEST") {
+        page = window.slice(-limit);
+      } else if (endingBefore) {
+        const idx = window.findIndex((room) => room.id === endingBefore);
+        page = idx >= 0 ? window.slice(Math.max(0, idx - limit), idx) : window.slice(0, limit);
+      } else {
+        page = window.slice(0, limit);
+      }
+      const data = page.map(serializeDailyRoom);
       return {
         service: "work_comms",
-        response: jsonResponse({ total_count: data.length, data }),
-        responseSummary: { total_count: data.length },
+        response: jsonResponse({ total_count: rooms.length, data }),
+        responseSummary: { total_count: rooms.length, count: data.length },
       };
     }
     if (req.method === "POST") {
