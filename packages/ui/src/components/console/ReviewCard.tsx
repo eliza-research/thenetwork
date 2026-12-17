@@ -74,9 +74,17 @@ export type ReviewPersonProps = Omit<ComponentProps<"div">, "children"> & {
 };
 
 /** One participant on an open review card. */
-export function ReviewPerson({ name, place, flags = [], wants, told, className, ...props }: ReviewPersonProps) {
+export function reviewPersonLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function reviewPersonRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (reviewPersonLabelOf(label) ? "region" : undefined);
+}
+
+export function ReviewPerson({ name, place, flags = [], wants, told, className, "aria-label": ariaLabel, role, ...props }: ReviewPersonProps) {
   return (
-    <div className={cn("flex flex-col gap-1 text-sm", className)} {...props}>
+    <div aria-label={reviewPersonLabelOf(ariaLabel)} role={reviewPersonRoleOf(ariaLabel, role)} className={cn("flex flex-col gap-1 text-sm", className)} {...props}>
       <div className="flex flex-wrap items-center gap-2">
         {name}
         {place ? <span className="text-muted-foreground">{place}</span> : null}
