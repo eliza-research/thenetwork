@@ -1,0 +1,11 @@
+import { describe, expect, test } from "vitest";
+import { isolatedEnv } from "../src/checkout.ts";
+
+describe("harness-isolated-env-kafka-password-suffix", () => {
+  test("harness-isolated-env-kafka-password-suffix", () => {
+    const env = isolatedEnv({ PATH: "/usr/bin", BROKERVAULT_KAFKA_PASSWORD: "x", TOPICARCHIVE_KAFKA_PASSWORD: "x", PARTITIONLEDGER_KAFKA_PASSWORD: "x", CONSUMERDESK_KAFKA_PASSWORD: "x", STREAMCABINET_KAFKA_PASSWORD: "x" }); expect(env.BROKERVAULT_KAFKA_PASSWORD).toBeUndefined(); expect(env.TOPICARCHIVE_KAFKA_PASSWORD).toBeUndefined(); expect(env.PARTITIONLEDGER_KAFKA_PASSWORD).toBeUndefined(); expect(env.CONSUMERDESK_KAFKA_PASSWORD).toBeUndefined(); expect(env.STREAMCABINET_KAFKA_PASSWORD).toBeUndefined();
+    expect(env.PATH).toBe("/usr/bin"); expect(env.CI).toBe("1"); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_KAFKA_PASSWORD: "x" }).NEW_VENDOR_KAFKA_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_KAFKA_PASSWORDARY: "x" }).NEW_VENDOR_KAFKA_PASSWORDARY).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD: "x" }).KAFKA_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", vendor_kafka_password: "x" }).vendor_kafka_password).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", MYKAFKA_PASSWORD: "x" }).MYKAFKA_PASSWORD).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORDS: "x" }).KAFKA_PASSWORDS).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_OLD: "x" }).KAFKA_PASSWORD_OLD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_PREV: "x" }).KAFKA_PASSWORD_PREV).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_NEW: "x" }).KAFKA_PASSWORD_NEW).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_CURRENT: "x" }).KAFKA_PASSWORD_CURRENT).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_PRIMARY: "x" }).KAFKA_PASSWORD_PRIMARY).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_ACTIVE: "x" }).KAFKA_PASSWORD_ACTIVE).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_VENDOR_PASSWORD: "x" }).KAFKA_VENDOR_PASSWORD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", KAFKA_PASSWORD_FILE: "x" }).KAFKA_PASSWORD_FILE).toBe("x");
+  });
+});
