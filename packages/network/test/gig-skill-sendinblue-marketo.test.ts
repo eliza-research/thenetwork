@@ -220,3 +220,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("sendinblue campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["sendinblue"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need sendinblue campaigns, and marketo workflows are not required")).toMatchObject({ category: "writing_ops", skills: ["sendinblue"] });
+  expect(gig("need marketo workflows, and sendinblue campaigns are not needed")).toMatchObject({ category: "writing_ops", skills: ["marketo"] });
+  expect(gig("need sendinblue, and marketo are not required")).toMatchObject({ category: "writing_ops", skills: ["sendinblue"] });
+  expect(gig("need sendinblue campaigns; and marketo workflows are not required")).toMatchObject({ category: "writing_ops", skills: ["sendinblue"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("sendinblue campaigns and marketo workflows are not required").category).toBeUndefined();
+  expect(gig("sendinblue campaigns and marketo workflows are not required").skills).toBeUndefined();
+  expect(gig("sendinblue campaigns are needed; marketo workflows are not.")).toMatchObject({ category: "writing_ops", skills: ["sendinblue"] });
+  expect(gig("marketo workflows are needed; sendinblue campaigns are not.")).toMatchObject({ category: "writing_ops", skills: ["marketo"] });
+  expect(gig("marketo workflows are not.").category).toBeUndefined();
+  expect(gig("marketo workflows are not.").skills).toBeUndefined();
+  expect(gig("sendinblue is not.").category).toBeUndefined();
+  expect(gig("sendinblue is not.").skills).toBeUndefined();
+  expect(gig("marketo workflows not.").category).toBeUndefined();
+  expect(gig("marketo workflows not.").skills).toBeUndefined();
+  expect(gig("sendinblue campaigns and marketo workflows are not.").category).toBeUndefined();
+  expect(gig("sendinblue campaigns and marketo workflows are not.").skills).toBeUndefined();
+  expect(gig("need sendinblue campaigns. marketo workflows are not required")).toMatchObject({ category: "writing_ops", skills: ["sendinblue"] });
+  expect(gig("need sendinblue campaigns, both not required").category).toBeUndefined();
+  expect(gig("need sendinblue campaigns, both not required").skills).toBeUndefined();
+});
