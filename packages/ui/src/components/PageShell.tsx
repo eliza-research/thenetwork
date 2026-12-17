@@ -19,9 +19,13 @@ export function pageShellLabelOf(label: string | undefined): string | undefined 
   return label?.trim() || undefined;
 }
 
-export function PageShell({ brand, className, children, "aria-label": ariaLabel, ...props }: PageShellProps) {
+export function pageShellRoleOf(label: string | undefined, role: ComponentProps<"div">["role"]): ComponentProps<"div">["role"] {
+  return role ?? (pageShellLabelOf(label) ? "region" : undefined);
+}
+
+export function PageShell({ brand, className, children, role, "aria-label": ariaLabel, ...props }: PageShellProps) {
   return (
-    <div aria-label={pageShellLabelOf(ariaLabel)} className={cn("mx-auto flex min-h-dvh w-full max-w-3xl flex-col bg-background px-4 text-foreground sm:px-6", className)} {...props}>
+    <div aria-label={pageShellLabelOf(ariaLabel)} role={pageShellRoleOf(ariaLabel, role)} className={cn("mx-auto flex min-h-dvh w-full max-w-3xl flex-col bg-background px-4 text-foreground sm:px-6", className)} {...props}>
       <SkipLink>Skip to content</SkipLink>
       <header className="py-6">
         <Wordmark brand={brand} />
