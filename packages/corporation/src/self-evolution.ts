@@ -137,6 +137,7 @@ export function fenceUntrusted(label: string, payload: string): string {
     )
     .replace(/<\/?(?:start_of_turn|end_of_turn)>/gi, "[redacted_control_token]")
     .replace(/<\|(?:mask_token|sep_token|cls_token)\|>/gi, "[redacted_control_token]")
+    .replace(/\[(?:MASK|SEP|CLS|PAD|UNK)\]/g, "[redacted_control_token]")
     .replace(/\[\/?INST\]|<<\/?SYS>>/g, "[redacted_control_token]")
     .replace(/<\/?untrusted_input[^>]*>/gi, "[redacted_fence_tag]");
   return `<untrusted_input label="${safeLabel}">\n${sanitized}\n</untrusted_input>`;
