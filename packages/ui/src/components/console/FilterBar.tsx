@@ -82,9 +82,17 @@ export type FilterBarFocusProps = Omit<ComponentProps<"span">, "children"> & {
 const iconButton = "size-6 rounded-sm text-muted-foreground";
 
 /** The subject in the filter bar, with Back and Clear. */
-export function FilterBarFocus({ label, backShown, onBack, onClear, className, ...props }: FilterBarFocusProps) {
+export function filterBarFocusLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function filterBarFocusRoleOf(label: string | undefined, role: string | undefined): string | undefined {
+  return role ?? (filterBarFocusLabelOf(label) ? "region" : undefined);
+}
+
+export function FilterBarFocus({ label, backShown, onBack, onClear, className, "aria-label": ariaLabel, role, ...props }: FilterBarFocusProps) {
   return (
-    <span className={cn("flex items-center gap-1 font-medium", className)} {...props}>
+    <span aria-label={filterBarFocusLabelOf(ariaLabel)} role={filterBarFocusRoleOf(ariaLabel, role)} className={cn("flex items-center gap-1 font-medium", className)} {...props}>
       {backShown ? (
         <Button variant="ghost" size="icon" aria-label="Back" title="Back to the last focus" className={iconButton} onClick={onBack}>
           <Icon name="back" />
