@@ -1,0 +1,11 @@
+import { describe, expect, test } from "vitest";
+import { isolatedEnv } from "../src/checkout.ts";
+
+describe("harness-isolated-env-cloudflare-token-suffix", () => {
+  test("harness-isolated-env-cloudflare-token-suffix", () => {
+    const env = isolatedEnv({ PATH: "/usr/bin", EDGEVAULT_CLOUDFLARE_TOKEN: "x", ZONEARCHIVE_CLOUDFLARE_TOKEN: "x", WORKERLEDGER_CLOUDFLARE_TOKEN: "x", CDNDESK_CLOUDFLARE_TOKEN: "x", DNSCABINET_CLOUDFLARE_TOKEN: "x" }); expect(env.EDGEVAULT_CLOUDFLARE_TOKEN).toBeUndefined(); expect(env.ZONEARCHIVE_CLOUDFLARE_TOKEN).toBeUndefined(); expect(env.WORKERLEDGER_CLOUDFLARE_TOKEN).toBeUndefined(); expect(env.CDNDESK_CLOUDFLARE_TOKEN).toBeUndefined(); expect(env.DNSCABINET_CLOUDFLARE_TOKEN).toBeUndefined();
+    expect(env.PATH).toBe("/usr/bin"); expect(env.CI).toBe("1"); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_CLOUDFLARE_TOKEN: "x" }).NEW_VENDOR_CLOUDFLARE_TOKEN).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", NEW_VENDOR_CLOUDFLARE_TOKENARY: "x" }).NEW_VENDOR_CLOUDFLARE_TOKENARY).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN: "x" }).CLOUDFLARE_TOKEN).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", vendor_cloudflare_token: "x" }).vendor_cloudflare_token).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", MYCLOUDFLARE_TOKEN: "x" }).MYCLOUDFLARE_TOKEN).toBe("x");
+    expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKENS: "x" }).CLOUDFLARE_TOKENS).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_OLD: "x" }).CLOUDFLARE_TOKEN_OLD).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_PREV: "x" }).CLOUDFLARE_TOKEN_PREV).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_NEW: "x" }).CLOUDFLARE_TOKEN_NEW).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_CURRENT: "x" }).CLOUDFLARE_TOKEN_CURRENT).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_PRIMARY: "x" }).CLOUDFLARE_TOKEN_PRIMARY).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_ACTIVE: "x" }).CLOUDFLARE_TOKEN_ACTIVE).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_VENDOR_TOKEN: "x" }).CLOUDFLARE_VENDOR_TOKEN).toBeUndefined(); expect(isolatedEnv({ PATH: "/usr/bin", CLOUDFLARE_TOKEN_FILE: "x" }).CLOUDFLARE_TOKEN_FILE).toBe("x");
+  });
+});
