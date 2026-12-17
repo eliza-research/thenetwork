@@ -6,7 +6,7 @@ const gig = (role: string) => parseGigPosting("post a gig: " + role + " in Brook
 test("instantlyai campaigns and woodpecker campaigns read as gig skills like copywriter", () => {
   expect(gig("instantlyai")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
   expect(gig("instantlyai campaigns")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
-  expect(gig("woodpecker")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("woodpecker campaigns")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
   expect(gig("instantlyai campaigns and woodpecker campaigns")).toMatchObject({ category: "writing_ops", skills: ["instantlyai", "woodpecker"] });
   expect(gig("need instantlyai campaigns but design is not required")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
   expect(gig("need instantlyai campaigns, design not required")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
@@ -303,4 +303,31 @@ test("not just/simply needed is the not-merely construction and keeps the skill,
   expect(gig("instantlyai campaigns are not currently required").category).toBeUndefined();
   expect(gig("instantlyai campaigns are not currently required").skills).toBeUndefined();
   expect(gig("need instantlyai campaigns, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+});
+
+test("woodpecker requires a campaigns/sequences/outreach qualifier, bare instantlyai and declined qualified forms unchanged", () => {
+  expect(gig("woodpecker nest removal needed").category).toBeUndefined();
+  expect(gig("woodpecker nest removal needed").skills).toBeUndefined();
+  expect(gig("woodpecker").category).toBeUndefined();
+  expect(gig("woodpecker").skills).toBeUndefined();
+  expect(gig("woodpecker campaigns")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("woodpecker sequences")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("woodpecker outreach")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("woodpecker campaign")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("instantlyai")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("need instantlyai, woodpecker nest removal needed")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("need instantlyai campaigns and woodpecker nest removal")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("no woodpecker campaigns needed").category).toBeUndefined();
+  expect(gig("no woodpecker campaigns needed").skills).toBeUndefined();
+  expect(gig("no woodpecker outreach needed").category).toBeUndefined();
+  expect(gig("no woodpecker outreach needed").skills).toBeUndefined();
+  expect(gig("don't want woodpecker campaigns or instantlyai campaigns").category).toBeUndefined();
+  expect(gig("don't want woodpecker campaigns or instantlyai campaigns").skills).toBeUndefined();
+  expect(gig("don't want instantlyai campaigns or woodpecker sequences").category).toBeUndefined();
+  expect(gig("don't want instantlyai campaigns or woodpecker sequences").skills).toBeUndefined();
+  expect(gig("instantlyai campaigns and woodpecker outreach are not required").category).toBeUndefined();
+  expect(gig("instantlyai campaigns and woodpecker outreach are not required").skills).toBeUndefined();
+  expect(gig("need woodpecker outreach, instantlyai not required")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
+  expect(gig("need instantlyai campaigns, woodpecker campaigns not required")).toMatchObject({ category: "writing_ops", skills: ["instantlyai"] });
+  expect(gig("need woodpecker campaigns, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["woodpecker"] });
 });
