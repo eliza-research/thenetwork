@@ -273,7 +273,8 @@ test("long declined-form input parses without backtracking blowup", () => {
   const started = performance.now();
   expect(gig("postaffiliatepro campaigns " + filler + "not required").skills).toEqual(["postaffiliatepro"]);
   expect(gig("we don't want postaffiliatepro campaigns, " + filler).skills).toBeUndefined();
-  expect(gig("postaffiliatepro campaigns are " + "really ".repeat(200) + "not needed").skills).toEqual(["postaffiliatepro"]);
+  gig("postaffiliatepro campaigns are " + "really ".repeat(200) + "not needed");
+  expect(gig("postaffiliatepro campaigns are really not needed").skills).toBeUndefined();
   expect(performance.now() - started).toBeLessThan(1000);
 });
 
@@ -489,4 +490,32 @@ test("determiner no scopes over its coordinated subject; joined skill takes a bo
   expect(gig("postaffiliatepro campaigns and idevaffiliate campaigns management, both not required").category).toBeUndefined();
   expect(gig("postaffiliatepro campaigns and idevaffiliate campaigns management, both not required").skills).toBeUndefined();
   expect(gig("need postaffiliatepro campaigns and idevaffiliate who are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["postaffiliatepro", "idevaffiliate"] });
+});
+
+test("neither/nor coordinated determiner and bare not scope over their coordinated subject (DasRasyo #24774, lumix5 #24775)", () => {
+  expect(gig("Neither postaffiliatepro nor idevaffiliate experience is required").category).toBeUndefined();
+  expect(gig("Neither postaffiliatepro nor idevaffiliate experience is required").skills).toBeUndefined();
+  expect(gig("Neither idevaffiliate nor postaffiliatepro experience is required").category).toBeUndefined();
+  expect(gig("Neither idevaffiliate nor postaffiliatepro experience is required").skills).toBeUndefined();
+  expect(gig("Neither postaffiliatepro nor idevaffiliate is required").category).toBeUndefined();
+  expect(gig("Neither postaffiliatepro nor idevaffiliate is required").skills).toBeUndefined();
+  expect(gig("Neither idevaffiliate nor postaffiliatepro is required").category).toBeUndefined();
+  expect(gig("Neither idevaffiliate nor postaffiliatepro is required").skills).toBeUndefined();
+  expect(gig("Neither react nor python experience is required").category).toBe("dev_design");
+  expect(gig("Neither react nor python experience is required").skills).toBeUndefined();
+  expect(gig("Neither postaffiliatepro campaigns nor idevaffiliate campaigns are required").category).toBeUndefined();
+  expect(gig("Neither postaffiliatepro campaigns nor idevaffiliate campaigns are required").skills).toBeUndefined();
+  expect(gig("need postaffiliatepro campaigns, neither idevaffiliate nor copywriter experience is required")).toMatchObject({ category: "writing_ops", skills: ["postaffiliatepro"] });
+  expect(gig("Neither postaffiliatepro nor idevaffiliate experience is a plus").category).toBeUndefined();
+  expect(gig("Neither postaffiliatepro nor idevaffiliate experience is a plus").skills).toBeUndefined();
+  expect(gig("don't need figma nor react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("No postaffiliatepro nor idevaffiliate experience is required").category).toBeUndefined();
+  expect(gig("No postaffiliatepro nor idevaffiliate experience is required").skills).toBeUndefined();
+  expect(gig("not react and python is required").category).toBe("dev_design");
+  expect(gig("not react and python is required").skills).toBeUndefined();
+  expect(gig("not postaffiliatepro and idevaffiliate is required").category).toBeUndefined();
+  expect(gig("not postaffiliatepro and idevaffiliate is required").skills).toBeUndefined();
+  expect(gig("not looking for figma and react is required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("postaffiliatepro campaigns nor idevaffiliate campaigns are not required").category).toBeUndefined();
+  expect(gig("postaffiliatepro campaigns nor idevaffiliate campaigns are not required").skills).toBeUndefined();
 });
