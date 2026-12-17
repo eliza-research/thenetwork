@@ -20,5 +20,11 @@ describe("db-migration-pg-logical-emit-message", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select pg_logical_emit_message(true, 'p', 'x')')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select pg_logical_emit_message('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg_logical_emit_message(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select pg\\x5flogical_emit_message(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_logical_emit_message(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_logical_emit_message'); END $$", "0007_sample")).toThrow(/calls pg_logical_emit_message/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_logical_emit_message(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
