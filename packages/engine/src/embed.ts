@@ -5,7 +5,7 @@ export const EMBED_DIM = 256;
 
 const STOP = new Set(("a an the and or of to in on for with at by from is are was be been i me my we our you your " +
   "it its this that these those who what want wants like likes love loves into about some someone people just also even " +
-  "person get got have has do does just more most also very really can could would will need needs").split(" "));
+  "person get got have has do does more most very really can could would will need needs").split(" "));
 
 const NEGATION_CUES = new Set([
   "no", "not", "never", "non", "none", "neither", "nor", "without", "against", "anti",
