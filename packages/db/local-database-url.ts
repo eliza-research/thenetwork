@@ -1,8 +1,3 @@
-// The effective host(s) of a Postgres connection URL. libpq-style URLs let a
-// `host` query parameter override the authority host, the last `host` parameter
-// wins, and its value may be a comma-separated list with per-host ports. A
-// local-only guard that reads only the authority hostname therefore passes
-// `postgres://localhost/db?host=db.example.com`, which connects remotely.
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
 function stripPort(host: string): string {
@@ -27,10 +22,12 @@ function decodeHost(host: string): string {
 export function databaseUrlHosts(url: string): string[] {
   let parsed: URL;
   try {
-    parsed = new URL(url.includes("@/") ? url.replace("@/", "@localhost/") : url);
+    parsed = new URL(url);
   } catch {
     return [];
   }
+  if (!parsed.hostname) return [];
+  if (parsed.searchParams.has("hostaddr")) return [];
   const hostParams = parsed.searchParams.getAll("host");
   const lastHost = hostParams.at(-1);
   if (lastHost !== undefined && lastHost.trim() !== "") {
@@ -39,7 +36,6 @@ export function databaseUrlHosts(url: string): string[] {
       .map((host) => stripPort(decodeHost(host)))
       .filter((host) => host !== "");
   }
-  if (!parsed.hostname) return [];
   return parsed.hostname
     .split(",")
     .map((host) => stripPort(decodeHost(host)))
