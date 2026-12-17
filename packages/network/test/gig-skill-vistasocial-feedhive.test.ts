@@ -387,3 +387,29 @@ test("the noun-form declined arm refuses compound subjects and takes post-negati
   expect(gig("need vistasocial posts, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["vistasocial"] });
   expect(gig("need vistasocial posts, feedhive not required")).toMatchObject({ category: "writing_ops", skills: ["vistasocial"] });
 });
+
+test("contracted coordinated refusal, declined title and preference predicate (DasRasyo #23667)", () => {
+  expect(gig("vistasocial posts or feedhive posts won't be required").skills).toBeUndefined();
+  expect(gig("vistasocial posts or feedhive posts won't be required").category).toBeUndefined();
+  expect(gig("vistasocial posts or feedhive posts wouldn't be needed").skills).toBeUndefined();
+  expect(gig("looking for a vistasocial specialist, not required; need a mover")).toMatchObject({ category: "labor_moving" });
+  expect(gig("looking for a vistasocial specialist, not required; need a mover").skills).toBeUndefined();
+  expect(gig("need a vistasocial specialist, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["vistasocial"] });
+  expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience is a plus").skills).toEqual(["python"]);
+  expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience would be a bonus").skills).toEqual(["python"]);
+  expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python").skills).toBeUndefined();
+});
+
+test("suffix-prefixed word does not backtrack to the bare brand; leading refusal carries across six joined items (Fritzyy)", () => {
+  expect(gig("need vistasocial postsx").skills).toBeUndefined();
+  expect(gig("need vistasocial postsx").category).toBeUndefined();
+  expect(gig("need feedhive postsx").skills).toBeUndefined();
+  expect(gig("need vistasocial posts")).toMatchObject({ category: "writing_ops", skills: ["vistasocial"] });
+  expect(gig("need vistasocial today")).toMatchObject({ category: "writing_ops", skills: ["vistasocial"] });
+  expect(gig("don't want zoom or zoom or zoom or zoom or zoom or vistasocial posts").skills).toBeUndefined();
+  expect(gig("need Vista Social posts")).toMatchObject({ category: "writing_ops", skills: ["vistasocial"] });
+  expect(gig("don't want Vista Social posts, need feedhive posts")).toMatchObject({ category: "writing_ops", skills: ["feedhive"] });
+  expect(gig("Vista Social posts or feedhive posts won't be required").skills).toBeUndefined();
+  expect(gig("feedhive posts or Vista Social posts won't be required").skills).toBeUndefined();
+  expect(gig("don't want feedhive posts or Vista Social posts").skills).toBeUndefined();
+});
