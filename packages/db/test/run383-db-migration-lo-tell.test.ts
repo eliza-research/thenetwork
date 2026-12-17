@@ -20,5 +20,11 @@ describe("db-migration-lo-tell", () => {
     expect(() => assertMigrationTextAllowed("insert into t values ('select lo_tell(0)')", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN RAISE NOTICE 'x'; END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table t (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into t values ($$select lo_tell('x')$$)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select lo_tell(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE E'select lo\\x5ftell(''x'')'; END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_tell(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'lo_tell'); END $$", "0007_sample")).toThrow(/calls lo_tell/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select lo_tell(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
   });
 });
