@@ -219,3 +219,29 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or sirv images").category).toBe("audio_video");
   expect(gig("we don't want video or sirv images").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need sirv images, and imageengine assets are not required")).toMatchObject({ category: "dev_design", skills: ["sirv"] });
+  expect(gig("need imageengine assets, and sirv images are not needed")).toMatchObject({ category: "dev_design", skills: ["imageengine"] });
+  expect(gig("need sirv, and imageengine are not required")).toMatchObject({ category: "dev_design", skills: ["sirv"] });
+  expect(gig("need sirv images; and imageengine assets are not required")).toMatchObject({ category: "dev_design", skills: ["sirv"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("sirv images and imageengine assets are not required").category).toBeUndefined();
+  expect(gig("sirv images and imageengine assets are not required").skills).toBeUndefined();
+  expect(gig("sirv images are needed; imageengine assets are not.")).toMatchObject({ category: "dev_design", skills: ["sirv"] });
+  expect(gig("imageengine assets are needed; sirv images are not.")).toMatchObject({ category: "dev_design", skills: ["imageengine"] });
+  expect(gig("imageengine assets are not.").category).toBeUndefined();
+  expect(gig("imageengine assets are not.").skills).toBeUndefined();
+  expect(gig("sirv is not.").category).toBeUndefined();
+  expect(gig("sirv is not.").skills).toBeUndefined();
+  expect(gig("imageengine assets not.").category).toBeUndefined();
+  expect(gig("imageengine assets not.").skills).toBeUndefined();
+  expect(gig("sirv images and imageengine assets are not.").category).toBeUndefined();
+  expect(gig("sirv images and imageengine assets are not.").skills).toBeUndefined();
+  expect(gig("need sirv images. imageengine assets are not required")).toMatchObject({ category: "dev_design", skills: ["sirv"] });
+  expect(gig("need sirv images, both not required").category).toBeUndefined();
+  expect(gig("need sirv images, both not required").skills).toBeUndefined();
+});
