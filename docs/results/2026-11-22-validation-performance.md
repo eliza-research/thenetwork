@@ -4,17 +4,17 @@ Baseline code is `f662eda0` on `vibestack`. The hosted reference is [CI run 4505
 
 | Hosted job | Duration |
 | --- | ---: |
-| Slop matching | 26m 32s |
-| Friends matching | 15m 42s |
+| Love matching | 26m 32s |
+| Friendship matching | 15m 42s |
 | Offline core | 14m 36s |
 | Integration and end to end | 6m 18s |
-| Peon matching | 5m 22s |
+| Career matching | 5m 22s |
 | Network matching | 1m 00s |
 | UI | 42s |
 
-The Slop 100,000-member case took 25m 28s on its own. Candidate search accounted for 688.738s of that case. The profile builder examined every presence row for every member. A one-pass index now groups eligible trip cities by canonical member. The generated travel window checks still set the start and end bounds. The profile omits the home city and records each other city once.
+The Love 100,000-member case took 25m 28s on its own. Candidate search accounted for 688.738s of that case. The profile builder examined every presence row for every member. A one-pass index now groups eligible trip cities by canonical member. The generated travel window checks still set the start and end bounds. The profile omits the home city and records each other city once.
 
-The first hosted run of the matching changes passed all four pinned packs. With the packs still on separate runners, Slop fell from 26m 32s to 10m 09s and Friends fell from 15m 42s to 8m 55s. Their pinned scale cases, pair-check limits, and blocking gates still ran. [Hosted comparison run](https://github.com/eliza-research/thenetwork/actions/runs/45062887809).
+The first hosted run of the matching changes passed all four pinned packs. With the packs still on separate runners, Love fell from 26m 32s to 10m 09s and Friendship fell from 15m 42s to 8m 55s. Their pinned scale cases, pair-check limits, and blocking gates still ran. [Hosted comparison run](https://github.com/eliza-research/thenetwork/actions/runs/45062887809).
 
 ## Paired local measurements
 
@@ -24,8 +24,8 @@ Node 26.13.0 on arm64 macOS. The machine ran multiple concurrent validation sess
 | --- | ---: | ---: | --- |
 | Slop profile build, planted Date seed `matching-1`, 2,000 members | 259 ms CPU | 123 ms CPU | Median of 3 runs per implementation |
 | Slop profile build, same seed, 10,000 members | 2,336 ms CPU | 384 ms CPU | Median of 3 runs per implementation |
-| Friends pair value, planted Friend seed `matching-1`, 38,809 ordered pairs | 32.7 ms CPU | 20.6 ms CPU | Median of 6 runs per implementation |
-| Slop pair value, planted Date seed `matching-1`, 38,809 ordered pairs | 71.1 ms CPU | 68.6 ms CPU | Median of 6 runs per implementation |
+| Friendship pair value, planted Friend seed `matching-1`, 38,809 ordered pairs | 32.7 ms CPU | 20.6 ms CPU | Median of 6 runs per implementation |
+| Love pair value, planted Date seed `matching-1`, 38,809 ordered pairs | 71.1 ms CPU | 68.6 ms CPU | Median of 6 runs per implementation |
 | Network matching input, seed 1, 250 members and 3,000 stored facets | 7.69 ms CPU | 1.21 ms CPU | Median of 5 runs per implementation |
 | Network matching input, seed 1, 1,000 members and 12,000 stored facets | 53.85 ms CPU | 2.40 ms CPU | Median of 5 runs per implementation |
 | Network engine run and fingerprints, seed 1, 1,000 members | 125.50 ms CPU | 90.61 ms CPU | Median of 5 runs per implementation |
@@ -50,14 +50,14 @@ The generated check compares 232 current artifacts in both cache states. On GitH
 - Reuse only content-keyed generation inputs across GitHub runs. The generator and VibeLang compiler still compare outputs against the current checkout. Obsolete PR runs of the Vibestack workflow are canceled.
 - Share one unprivileged checkout and package install between Pages typecheck and build. The production job keeps its branch, environment, and deploy conditions. Bombadil uses the full Chromium build and the browser job omits the separate headless-shell binary.
 
-The matching changes preserve the decisions in [candidate search](../../spec/candidateSearch.md), [pair value](../../spec/pairValue.md), [travel presence](../../spec/travelPresence.md) and [dating radius](../../spec/datingRadius.md). The [candidate pool model](../../spec/models/candidate_pool.md) consumes the same ordered candidates. The existing generated decisions stay in the serving path.
+The matching changes preserve the decisions in [candidate search](../../spec/candidateSearch.md), [pair value](../../spec/pairValue.md), [travel presence](../../spec/travelPresence.md) and [dating radius](../../spec/loveRadius.md). The [candidate pool model](../../spec/models/candidate_pool.md) consumes the same ordered candidates. The existing generated decisions stay in the serving path.
 
 ## Postgres integration settings
 
 The GitHub integration job uses four workers on its four-vCPU runner. The local
 Vitest default stays at two. The hosted four-worker run completed 998
 integration tests in 254.26s and 53 end-to-end tests in 20.21s. The paired
-two-worker integration sample ran in 304.25s and had one Peon intent-list
+two-worker integration sample ran in 304.25s and had one Career intent-list
 assertion fail after an earlier two-worker run of the same revision passed
 all 998 cases. Both runner jobs reported Intel Xeon 6975P-C CPUs. The timing
 comparison is directional because the pass counts differ and the runner

@@ -356,7 +356,7 @@ export async function recordContactOptOut(
     return { suppression, cancelledCount, platformSuppression };
   });
 }
-const VALID_BRAND_APPS = new Set<BrandAppId>(["slop", "peon", "friends", "ntwrk"]);
+const VALID_BRAND_APPS = new Set<BrandAppId>(["love", "career", "friendship", "ntwrk"]);
 const SIGNED_DEAL_STAGES = new Set<BdDeal["stage"]>([
   "contracted",
   "kit_shipped",
@@ -394,12 +394,12 @@ export function buildBdVenueCandidate(
   deal: BdDeal,
   opts: BdVenueCandidateOptions = {},
 ): BdVenueCandidate | null {
-  if (deal.vertical === "peon") return null;
+  if (deal.vertical === "career") return null;
   if (!SIGNED_DEAL_STAGES.has(deal.stage)) return null;
   if (!deal.phoneCallbackVerified || !deal.contractHash || !deal.contractHash.trim()) {
     return null;
   }
-  const vertical: BrandAppId = deal.vertical === "all" ? "friends" : deal.vertical;
+  const vertical: BrandAppId = deal.vertical === "all" ? "friendship" : deal.vertical;
   const cityCode = deal.city.trim().toLowerCase();
   if (!cityCode || !deal.venueName.trim()) return null;
   const citySpec = getCity(cityCode);
@@ -430,7 +430,7 @@ export function buildBdVenueCandidate(
     isAlcoholCentric,
     alcoholOptional: !isBarOnly,
     groupScore: 70,
-    dateScore: 70,
+    loveScore: 70,
     personaPriors: {},
     source: "marketing_bd_partner",
     contactEmail: deal.contactEmail,
@@ -1534,7 +1534,7 @@ export interface RegisterHostedEventCoreInput {
   status?: "pending_review" | "approved" | "published";
 }
 
-export interface DogfoodPeonRoleInput {
+export interface DogfoodCareerRoleInput {
   kind?: "job" | "gig";
   ownerId: string;
   title: string;
@@ -1691,7 +1691,7 @@ export async function syncVerifiedBdVenueToCore(
       isAlcoholCentric: candidate.isAlcoholCentric,
       alcoholOptional: candidate.alcoholOptional,
       groupScore: candidate.groupScore,
-      dateScore: candidate.dateScore,
+      loveScore: candidate.loveScore,
       source: candidate.source,
       status: "active",
     },
@@ -1748,20 +1748,20 @@ export async function registerHostedEventInCore(
   );
 }
 
-export async function postDogfoodPeonRole(
-  input: DogfoodPeonRoleInput,
+export async function postDogfoodCareerRole(
+  input: DogfoodCareerRoleInput,
   opts: CoreBridgeHttpOptions = {},
 ): Promise<CoreBridgeHttpResult<{ posting?: Record<string, unknown>; gig?: Record<string, unknown> }>> {
   const kind = input.kind ?? "gig";
   const city = input.city.trim().toLowerCase();
   if (!input.ownerId.trim() || !input.title.trim() || !city) {
-    return { ok: false, status: 400, error: "invalid_dogfood_peon_role" };
+    return { ok: false, status: 400, error: "invalid_dogfood_career_role" };
   }
   if (kind === "job") {
     const must = [...new Set([...(input.skills ?? ["growth_ops"]), "official_network_role"])].slice(0, 8);
     return callCoreServiceJson<{ posting?: Record<string, unknown> }>(
       "POST",
-      "/apps/peon/postings",
+      "/apps/career/postings",
       {
         managerId: input.ownerId,
         title: input.title,
@@ -1782,7 +1782,7 @@ export async function postDogfoodPeonRole(
   const skills = [...new Set([...(input.skills ?? ["field_marketing"]), "official_network_role"])].slice(0, 8);
   return callCoreServiceJson<{ gig?: Record<string, unknown> }>(
     "POST",
-    "/apps/peon/gigs",
+    "/apps/career/gigs",
     {
       ownerId: input.ownerId,
       title: input.title,

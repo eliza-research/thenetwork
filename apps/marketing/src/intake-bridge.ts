@@ -1,9 +1,9 @@
 // Out-of-Network -> In-Network Quality Intake Bridge for @thenetwork/marketing (Node 26).
 //
-// Screens out slop, low-effort replies, prompt injection, cold sellers, and minors using a
+// Screens out low-effort replies, prompt injection, cold sellers, and minors using a
 // deterministic 4x25 rubric, then promotes only verified 18+ high-signal candidates (>= 70)
 // AFTER concrete value has been delivered and an explicit positive signal received — once only,
-// with strict slop != peon air-gap, contact_fence, suppression, queue-pressure throttling, and
+// with strict love != career air-gap, contact_fence, suppression, queue-pressure throttling, and
 // LeakGuard enforcement.
 
 import { createHash } from "node:crypto";
@@ -18,7 +18,7 @@ import type { LeakGuard } from "../../../packages/core/src/guard.ts";
 import { relayMinorEstimate } from "../../../packages/core/src/policy.ts";
 import { parseOptOut } from "../../../packages/core/src/replies.ts";
 import { getCityConfig } from "./cities.ts";
-import { BRAND_DOMAINS, isDatingIntakeSource, marketingLeakAllowlist } from "./constants.ts";
+import { BRAND_DOMAINS, isLoveIntakeSource, marketingLeakAllowlist } from "./constants.ts";
 import {
   checkContactEmailFence,
   checkLinkedHumanContactFence,
@@ -511,9 +511,9 @@ export class IntakeBridge {
       };
     }
 
-    // Hard brand air-gap: dating external prospects (Tinder/Bumble/Hinge) can NEVER flow into peon.biz.
+    // Hard brand air-gap: love external prospects (Tinder/Bumble/Hinge) can NEVER flow into peon.biz.
     if (
-      isDatingIntakeSource(candidate.sourcePlatform) &&
+      isLoveIntakeSource(candidate.sourcePlatform) &&
       !isAppAllowedToReadExternalProspects(candidate.targetAppId)
     ) {
       return {
@@ -606,7 +606,7 @@ export class IntakeBridge {
     })();
     const greeting = input.recipientName?.trim() ? `Hey ${input.recipientName.trim()}, ` : "";
     const signOff = input.senderName?.trim() ? ` — ${input.senderName.trim()}` : "";
-    const includeSkillInCopy = input.includeAgentSkillUrl ?? candidate.targetAppId === "peon";
+    const includeSkillInCopy = input.includeAgentSkillUrl ?? candidate.targetAppId === "career";
     const agentTail = includeSkillInCopy ? ` (or point your agent to ${skillUrl})` : "";
     let inviteText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${cityLabel} intros, you can join anytime at ${entryUrl}${agentTail}. No pressure either way${signOff}.`;
     let dualOnboardingText = `${greeting}glad that intro worked out. Since you asked how to stay in the loop for future ${cityLabel} intros, you can join anytime at ${entryUrl} (or point your agent to ${skillUrl}). No pressure either way${signOff}.`;
@@ -659,7 +659,7 @@ export class IntakeBridge {
   }
 
   async scoreLumaRsvpCandidate(input: LumaRsvpWarmCaptureInput): Promise<IntakeScoreResult> {
-    const targetAppId: BrandAppId = input.targetAppId ?? "friends";
+    const targetAppId: BrandAppId = input.targetAppId ?? "friendship";
     const noteText = input.rsvpNote?.trim();
     const replyOrBioText = noteText
       ? `${noteText} (Confirmed for ${input.eventTitle} in ${input.city})`
@@ -669,7 +669,7 @@ export class IntakeBridge {
       campaignId: input.campaignId ?? null,
       city: input.city,
       targetAppId,
-      desireLane: input.desireLane ?? (targetAppId === "friends" ? "ideal_friends" : "elite_serendipity"),
+      desireLane: input.desireLane ?? (targetAppId === "friendship" ? "ideal_friends" : "elite_serendipity"),
       sourcePlatform: input.sourcePlatform ?? "luma",
       contactIdentifier: input.contactIdentifier,
       identifierKind: idKind,

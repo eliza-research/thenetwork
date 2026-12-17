@@ -22,7 +22,7 @@ export type ProbeKey =
   | "venue_pivot_acceptance"
   | "nyc_pair_acceptance"
   | "review_eval_live"
-  | "friends_signed_plan_acceptance"
+  | "friendship_signed_plan_acceptance"
   | "relay_clef_qualification"
   | "photo_rating_checklist"
   | "photo_screen_live"
@@ -67,7 +67,7 @@ export const PROBE_KEYS: readonly ProbeKey[] = [
   "venue_pivot_acceptance",
   "nyc_pair_acceptance",
   "review_eval_live",
-  "friends_signed_plan_acceptance",
+  "friendship_signed_plan_acceptance",
   "relay_clef_qualification",
   "photo_rating_checklist",
   "photo_screen_live",

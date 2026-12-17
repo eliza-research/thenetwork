@@ -1,25 +1,25 @@
 import {
-  APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP, isBusinessDomain, isDatingDomain, isDomainId, isFriendshipDomain, toDomainId,
+  APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type DomainId,
 } from "@thenetwork/core";
 import { APP_IDS, APPS, isAppId, type AppId } from "../../../packages/platform/src/apps.ts";
 import { REVIEW_REASONS, type ReviewReason } from "./types.ts";
 
 export {
-  APP_IDS, APP_TO_DOMAIN, APPS, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP, isAppId, isBusinessDomain, isDatingDomain,
+  APP_IDS, APP_TO_DOMAIN, APPS, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP, isAppId, isCareerDomain, isLoveDomain,
   isDomainId, isFriendshipDomain, toDomainId, type AppId, type DomainId,
 };
 
 export function inferDomain(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
-  if (input.app === "slop" || input.category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
-  if (input.app === "peon" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
+  if (input.app === "love" || input.category === "romance" || /^love_/i.test(input.generator ?? "")) return "love";
+  if (input.app === "career" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:career_|work_)/i.test(input.generator ?? "")) return "career";
   return "friendship";
 }
 
 export function domainAppsFor(domain: DomainId): readonly AppId[] {
-  if (domain === "dating") return ["slop"];
-  if (domain === "business") return ["peon"];
-  return ["friends", "ntwrk"];
+  if (domain === "love") return ["love"];
+  if (domain === "career") return ["career"];
+  return ["friendship", "ntwrk"];
 }
 
 /** A role grant's app: one app, or every app ("*"). */
@@ -40,13 +40,13 @@ const PRD: Record<ReviewReason, string> = {
 };
 const prd = (code: ReviewReason): AppReason => ({ code, label: PRD[code], base: code });
 
-/** Reason codes per app, in key order (1-8 in the review queue). ntwrk and friends keep the PRD 32.8 list. */
+/** Reason codes per app, in key order (1-8 in the review queue). ntwrk and friendship keep the PRD 32.8 list. */
 export const APP_REASONS: Record<AppId, AppReason[]> = Object.fromEntries(APP_IDS.map(a => [a, REVIEW_REASONS.map(prd)])) as Record<AppId, AppReason[]>;
-APP_REASONS.slop = [
+APP_REASONS.love = [
   prd("weak_reason"), { code: "preference_mismatch", label: "Preference mismatch", base: "weak_reason" },
   { code: "safety_concern", label: "Safety concern", base: "safety" }, prd("privacy_risk"), prd("wrong_timing"), prd("tone"), prd("duplicate"), prd("other"),
 ];
-APP_REASONS.peon = [
+APP_REASONS.career = [
   prd("weak_reason"), { code: "not_qualified", label: "Not qualified", base: "weak_reason" },
   { code: "role_closed", label: "Role closed", base: "wrong_timing" }, prd("privacy_risk"), prd("capacity_concern"), prd("tone"), prd("duplicate"), prd("other"),
 ];
@@ -66,11 +66,11 @@ export function toNetworkReason(app: AppId, code: string, note?: string): { reas
 
 /**
  * Review SLA per app in hours: how long an item may wait before the console counts an SLA miss (the
- * Network's own deadline still expires items unsent). Defaults are founder decisions: slop 6 h (a
- * dating introduction goes stale fast), peon 24 h (hiring reviewers check a role), the others 12 h.
- * OBSERVATORY_REVIEW_SLA_HOURS="slop:6,peon:24" overrides them.
+ * Network's own deadline still expires items unsent). Defaults are founder decisions: love 6 h (a
+ * love introduction goes stale fast), career 24 h (hiring reviewers check a role), the others 12 h.
+ * OBSERVATORY_REVIEW_SLA_HOURS="love:6,career:24" overrides them.
  */
-export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "slop" ? 6 : a === "peon" ? 24 : 12])) as Record<AppId, number>;
+export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "love" ? 6 : a === "career" ? 24 : 12])) as Record<AppId, number>;
 export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Record<AppId, number> {
   const out = { ...DEFAULT_SLA_HOURS };
   for (const part of (spec ?? "").split(",").map(x => x.trim()).filter(Boolean)) {
@@ -83,15 +83,15 @@ export function slaHours(spec = process.env.OBSERVATORY_REVIEW_SLA_HOURS): Recor
 }
 
 /**
- * Apps whose membership is private to the app (PRD 40.3 "Cross-app privacy": dating membership and
- * dating data are never visible to the other apps or their default admin views). The cross-app person
+ * Apps whose membership is private to the app (PRD 40.3 "Cross-app privacy": love membership and
+ * love data are never visible to the other apps or their default admin views). The cross-app person
  * view leaves them out of its summary; they show only in their own app's views, or after a typed
  * reason opens their panel (audited).
  */
-export const PRIVATE_APPS: ReadonlySet<string> = new Set(["slop"]);
+export const PRIVATE_APPS: ReadonlySet<string> = new Set(["love"]);
 export const isPrivateApp = (app: string) => PRIVATE_APPS.has(app);
 
-/** The app's short banner name: "SLOP", "NTWRK". */
+/** The app's short banner name: "LOVE", "NTWRK". */
 export const appBanner = (app: AppId) => app.toUpperCase();
 
 /** Public facts the console shows about an app (the switcher, the banner, the review queue). */
@@ -106,5 +106,5 @@ export function consoleApps(sla = slaHours()): ConsoleApp[] {
   }));
 }
 
-/** "OBSERVATORY_DATABASE_URL_SLOP": the app's read login (a member of network_observatory_<app>). */
+/** "OBSERVATORY_DATABASE_URL_LOVE": the app's read login (a member of network_observatory_<app>). */
 export const appUrlEnv = (app: AppId) => `OBSERVATORY_DATABASE_URL_${app.toUpperCase()}`;

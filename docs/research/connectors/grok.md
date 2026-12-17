@@ -17,7 +17,7 @@ Source quality: claims marked **[official]** come from docs.x.ai, x.ai, docs.x.c
 | Surface | What it is | Extension mechanism | How a user gets The Network | Directory / listing | Auth to our server |
 |---|---|---|---|---|---|
 | **Grok consumer** (grok.com, iOS, Android, Tesla in-car) | Chat assistant | **Connectors**: a curated catalog plus **Custom (Bring Your Own MCP)** connectors | grok.com/connectors, then New Connector, then Custom, then paste MCP URL and complete auth. On iOS/Android: Settings, then Connectors. [official: docs.x.ai/grok/connectors; x.ai/news/grok-connectors, 2026-05-06] | Curated catalog. **No public submission form found.** [3p] | OAuth (PKCE). DCR or a pasted static Client ID. See Section 3. |
-| **Grok Business / Enterprise** | Team workspace | The same connectors, but **a team admin must provision** each connector in console.x.ai (needs "Team Read-Write") before members can use it. Custom MCP is added under "Other". [official: docs.x.ai/grok/connector-management] | The admin adds it, then members connect it | n/a (per-org) | Same as consumer |
+| **Grok Career / Enterprise** | Team workspace | The same connectors, but **a team admin must provision** each connector in console.x.ai (needs "Team Read-Write") before members can use it. Custom MCP is added under "Other". [official: docs.x.ai/grok/connector-management] | The admin adds it, then members connect it | n/a (per-org) | Same as consumer |
 | **Grok Bot** (launched in beta 2026-08-11; macOS, Windows, Linux, iOS, Android, Tesla since 2026-09-22) | Persistent cloud-VM agents ("teammates") that run on Cursor infrastructure | **Plugins from the Cursor Marketplace** (skills plus MCP), plus custom MCP connectors added in-app | Marketplace in the sidebar, then Add, then browser auth. Or Settings, then Plugins, then Add custom connector. [official: docs.x.ai/grok-bot/computer-and-apps; 3p: poster.ly, scrapeless] | **Cursor Marketplace**: submit at cursor.com/marketplace/publish, with manual review. [official: cursor.com/docs/reference/plugins] | OAuth (static CLIENT_ID plus PKCE is supported; redirect `https://www.cursor.com/agents/mcp/oauth/callback`) or headers/secrets |
 | **Grok Build** (coding CLI) | Terminal coding agent | Plugins from **github.com/xai-org/plugin-marketplace** (PR-based) | `/marketplace` in the CLI | Open PR to the catalog repo. Requires a SHA-pinned remote source and code-owner review. [official: github.com/xai-org/plugin-marketplace] | Browser OAuth flow; tokens stored locally [3p: ismcpgoodyet.com] |
 | **xAI API** (Responses API / xAI SDK / Speech-to-Speech) | Developer API | **Remote MCP tools**: `server_url`, `server_label`, `allowed_tools`, `authorization`, `headers` | Not end-user-facing. Only relevant if we build our own Grok-powered client. | None | A bearer token we supply per request (no OAuth dance) [official: docs.x.ai remote-mcp-tools] |
@@ -101,7 +101,7 @@ One remote MCP server serves every surface. The differences are packaging and OA
 | Surface | Flow | Client registration | Redirect URI(s) to allowlist | Notes |
 |---|---|---|---|---|
 | grok.com custom connector | OAuth 2.x Authorization Code + PKCE | Reports conflict. One says Grok does **DCR** (POSTs `/register` with `client_name: "Grok"`, `token_endpoint_auth_method: "none"`) [3p: [unraid #390, 2026-09-06](https://github.com/dinglebear-ai/unraid/issues/390)]. Others say the form takes a **pasted Client ID / (optional) Secret / Authorization / Token endpoints / Scopes** [3p: [OpenMSP PR #15, 2026-09-21](https://github.com/tavbuilds/OpenMSP/pull/15); pearmcp]. Likely both are supported (metadata discovery with DCR, plus manual entry). | Reported as both `https://grok.com/connectors-oauth-exchange-code/` [3p: [pearmcp](https://pearmcp.com/guides/grok)] and `https://grok.com/connectors/oauth/callback` [3p: unraid #390]. Allowlist **both**, plus the `www.grok.com` variants. Confirm by observing the real request. | Static bearer tokens are reported **not** usable in the grok.com form [3p: OpenMSP PR]. The official docs only say "complete any required authentication". |
-| Grok Business/Enterprise | Same, but provisioned by admin in console.x.ai | Same | Same | Microsoft-style admin-consent flows exist for some catalog connectors |
+| Grok Career/Enterprise | Same, but provisioned by admin in console.x.ai | Same | Same | Microsoft-style admin-consent flows exist for some catalog connectors |
 | Grok Bot / Cursor | OAuth + PKCE (static `CLIENT_ID` + `scopes` supported since 2026-08-18) or headers | DCR, **or** static client (CLIENT_ID; CLIENT_SECRET optional), with scopes from `/.well-known/oauth-authorization-server` | `https://www.cursor.com/agents/mcp/oauth/callback` (web/agent); `http://localhost:8787/callback` (Cursor desktop) [official: [cursor.com/docs/mcp](https://cursor.com/docs/mcp)] | Fixed by Cursor staff on 2026-08-18 ([forum](https://forum.cursor.com/t/grok-bot-custom-mcp-needs-static-oauth-client-id-blocks-oracle-netsuite/168121)). Tokens stay in Cursor's backend, not on the Bot VM. The marketplace guidance (3p) says to advertise DCR, CIMD and PKCE S256 so installs need no API key. |
 | Grok Build | Browser OAuth from the CLI | DCR / metadata discovery | Loopback | [3p: ismcpgoodyet] |
 | xAI API | Bearer token we mint (`authorization` field) | n/a | n/a | Use only for tests and our own clients |
@@ -130,7 +130,7 @@ One remote MCP server serves every surface. The differences are packaging and OA
 | **Cursor Marketplace, which Grok Bot reads** | Submit a public repo at cursor.com/marketplace/publish. Checklist: valid manifest, unique kebab-case name, description, valid skill frontmatter, relative paths, committed logo, README, local testing done. ([cursor.com/docs/reference/plugins](https://cursor.com/docs/reference/plugins)) | Manual. Anysphere/Cursor verifies **publisher identity and business legitimacy** and reviews code. It "may approve or reject any application for any reason" and gives no reasons. Plugins must be open source. **Every update is re-reviewed.** ([Publisher Terms](https://cursor.com/marketplace-publisher-terms); [marketplace security](https://cursor.com/help/security-and-privacy/marketplace-security)) | About 1 week typical; no SLA; no status page; decision by email [3p: [Cursor forum](https://forum.cursor.com/t/how-long-does-it-take-to-review-a-plugin-for-the-marketplace/158887)] | Free |
 | **Cursor Team Marketplace** (private) | Org admins add plugins for their org (Teams: 1 marketplace; Enterprise: unlimited). Install modes are Default Off, Default On or Required. ([cursor.com/docs/plugins](https://cursor.com/docs/plugins)) | Org admin | Immediate | n/a |
 | **Grok Build marketplace** | PR to github.com/xai-org/plugin-marketplace (`external_plugins/`), SHA-pinned | CI plus code-owner review | Unknown | Free |
-| **Grok Business/Enterprise** | Customer admin adds a custom MCP in console.x.ai | Customer | Immediate | n/a |
+| **Grok Career/Enterprise** | Customer admin adds a custom MCP in console.x.ai | Customer | Immediate | n/a |
 
 How users discover and enable The Network:
 - grok.com: grok.com/connectors (or the + button in the composer, then Connectors, then + Add connector). On mobile: Settings, then Connectors. Once connected, Grok discovers the tools and offers them in the next chat. [official: [x.ai/news/grok-connectors](https://x.ai/news/grok-connectors)]
@@ -145,7 +145,7 @@ How users discover and enable The Network:
 - **Acceptable Use Policy (effective 2026-06-26 per secondary reporting; x.ai/legal returned 403).** It prohibits privacy violations, using others' personal information without permission, sexualization of real people, non-consensual intimate imagery and anything involving minors. [3p summaries: [jlellis.net](https://jlellis.net/blog/privacy-and-content-safety-in-grok-what-lawyers-need-to-know/), [academy.techpresso.co](https://academy.techpresso.co/prompts/grok-nsfw-prompts)]
   - Risk: `network.share_context` sends host-known profile data to us. Make it **member-initiated and member-approved**. Never send third-party personal data, such as the member's contacts, without that person's consent.
   - Risk: tool results must never return other members' PII (GW-001). Opportunity cards should carry only cleared, minimal attributes.
-- **Dating, romance or adult framing.** Grok has adult "spicy" modes and companions, but SpaceXAI is under global scrutiny for sexual deepfakes:
+- **Love, romance or adult framing.** Grok has adult "spicy" modes and companions, but SpaceXAI is under global scrutiny for sexual deepfakes:
   - Indonesia and Malaysia blocked Grok in January 2026, and the Philippines followed; all lifted within weeks. ([CNN 2026-01-12](https://www.cnn.com/2026/01/12/business/indonesia-malaysia-grok-elon-musk-intl-hnk); [eastasiaforum 2026-05-19](https://eastasiaforum.org/2026/05/19/southeast-asias-grok-bans-were-too-little-too-late/))
   - The EU opened a DSA investigation into X/Grok in January 2026. ([The Register 2026-01-26](https://www.theregister.com/2026/01/26/ec_open_new_investigation_into/))
 
@@ -195,7 +195,7 @@ How users discover and enable The Network:
 
    Run against grok-4.7 (and grok-4.3 for cost). Cost is token-only.
 5. **In-product grok.com:** use a test Grok account on the eligible plan. Add a Custom connector pointing at staging, sign in as a seeded test member, and run the scripted conversation set on web, iOS, and Android. Then verify disconnect and revoke, and confirm revocation on our side removes access (GW-005).
-6. **Grok Business:** use a test org, provision the connector as admin in console.x.ai, and confirm members see it.
+6. **Grok Career:** use a test org, provision the connector as admin in console.x.ai, and confirm members see it.
 7. **Grok Bot:**
    - Install the plugin locally in Cursor (`~/.cursor/plugins/local/the-network`) to validate the manifest and skill.
    - In Grok Bot, add a custom connector (Settings, then Plugins, then Add custom connector, or ask a Bot to add it and confirm the approval card). Run the OAuth flow via `https://www.cursor.com/agents/mcp/oauth/callback`.
@@ -227,7 +227,7 @@ How users discover and enable The Network:
 - [ ] Verify which plan tiers can add custom connectors
 - [ ] Publish an "Add The Network to Grok" help page (URL, Client ID if needed, screenshots, plan note)
 - [ ] Test on web, iOS, Android (and Tesla if relevant)
-- [ ] Business development outreach to SpaceXAI for catalog listing (partnerships or sales contact)
+- [ ] Career development outreach to SpaceXAI for catalog listing (partnerships or sales contact)
 
 **Grok Bot (Cursor Marketplace)**
 - [ ] Public repo: `.cursor-plugin/plugin.json` (or root `plugin.json`), url-only `mcp.json`, `skills/the-network/SKILL.md`, committed logo, README, license
@@ -240,7 +240,7 @@ How users discover and enable The Network:
 - [ ] Never match X identities to members without express opt-in
 
 **Policy**
-- [ ] Non-dating positioning in all Grok and Cursor listing copy
+- [ ] Non-love positioning in all Grok and Cursor listing copy
 - [ ] Server-side filters for sexual or romantic requests, third-party PII, and special-category data in `share_context`
 - [ ] Region gating server-side; monitor EU DSA developments
 
@@ -265,7 +265,7 @@ How users discover and enable The Network:
 
 Official (SpaceXAI / xAI)
 - Grok Connectors docs: https://docs.x.ai/grok/connectors (accessed 2026-10-05)
-- Connector Management (Business/Enterprise): https://docs.x.ai/grok/connector-management (accessed 2026-10-05)
+- Connector Management (Career/Enterprise): https://docs.x.ai/grok/connector-management (accessed 2026-10-05)
 - Custom MCP tunneling: https://docs.x.ai/grok/connectors/custom-mcp-tunneling (accessed 2026-10-05)
 - Gmail & Google Calendar connector: https://docs.x.ai/grok/connectors/gmail-google-calendar (accessed 2026-10-05)
 - Connectors launch announcement: https://x.ai/news/grok-connectors (published 2026-05-06)

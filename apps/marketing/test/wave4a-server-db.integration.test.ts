@@ -110,7 +110,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
               },
               {
                 city: "sf",
-                appId: "slop",
+                appId: "love",
                 matchingEnabled: true,
                 activeAdultBucket: 3,
                 openReviewCount: 0,
@@ -181,10 +181,10 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
       demand: 13,
       suppressed: false,
     });
-    const sfCell = body.supplyDemandCells.find((c) => c.city === "sf" && c.lane === "slop");
+    const sfCell = body.supplyDemandCells.find((c) => c.city === "sf" && c.lane === "love");
     expect(sfCell).toEqual({
       city: "sf",
-      lane: "slop",
+      lane: "love",
       supply: null,
       demand: null,
       suppressed: true,
@@ -205,7 +205,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
         campaignId,
         city: "nyc",
         venueName: "Wave4A Espresso Bar",
-        vertical: "friends",
+        vertical: "friendship",
         businessPhone: "+12125550144",
       }),
     });
@@ -305,7 +305,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
     // Nested Luma data.event_api_id & data.api_id
     const lumaRaw = JSON.stringify({
       type: "guest.registered",
-      data: { api_id: "gst_w4a_1", event_api_id: "evt_w4a_1", city: "nyc", appId: "friends" },
+      data: { api_id: "gst_w4a_1", event_api_id: "evt_w4a_1", city: "nyc", appId: "friendship" },
     });
     const lumaRes = await fetch(`${server.url}/api/webhooks/luma`, {
       method: "POST",
@@ -726,7 +726,7 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
     const sfConsumer = await intake.scoreAndRecordCandidate({
       campaignId,
       city: "sf",
-      targetAppId: "friends",
+      targetAppId: "friendship",
       sourcePlatform: "luma",
       contactIdentifier: "sf-consumer-w4a@example.com",
       statedAge: 28,
@@ -747,10 +747,10 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
     expect(promotedConsumer.inviteText).not.toContain(" SF ");
     expect(promotedConsumer.inviteText).not.toContain("SKILL.md");
 
-    const peonCandidate = await intake.scoreAndRecordCandidate({
+    const careerCandidate = await intake.scoreAndRecordCandidate({
       campaignId,
       city: "la",
-      targetAppId: "peon",
+      targetAppId: "career",
       sourcePlatform: "linkedin",
       contactIdentifier: "la-builder-w4a@example.com",
       statedAge: 31,
@@ -763,12 +763,12 @@ describe("Wave 4A Marketing Server, Persistence, Webhooks, Adapters & Copy Hygie
       valueDelivered: true,
       explicitPositiveSignal: true,
     });
-    const promotedPeon = await intake.promoteCandidate(peonCandidate.candidate!.id, {
+    const promotedCareer = await intake.promoteCandidate(careerCandidate.candidate!.id, {
       recipientName: "Sam",
     });
-    expect(promotedPeon.allowed).toBe(true);
-    expect(promotedPeon.inviteText).toContain("Los Angeles");
-    expect(promotedPeon.inviteText).toContain("SKILL.md");
+    expect(promotedCareer.allowed).toBe(true);
+    expect(promotedCareer.inviteText).toContain("Los Angeles");
+    expect(promotedCareer.inviteText).toContain("SKILL.md");
 
     // Copy hygiene: platform-playbooks removes "The Operator", "18+", and "zero strings"
     for (const platform of CANONICAL_OUTREACH_PLATFORMS) {

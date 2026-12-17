@@ -289,13 +289,13 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
     };
     const makeQ = (network?: string, checks: AppChecks = { live: () => true }) => new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends", network, checks,
+      sql, clock, provider, line: LINE, app: "friendship", network, checks,
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
     });
 
-    const nyc = makeQ("friends:nyc");
-    const sf = makeQ("friends:sf");
+    const nyc = makeQ("friendship:nyc");
+    const sf = makeQ("friendship:sf");
     const legacy = makeQ(undefined);
 
     await nyc.enqueue(sql, [{ id: "m-nyc", to: "+12125550101", kind: "transactional", text: "NYC update", timeZone: NY }]);
@@ -303,15 +303,15 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await legacy.enqueue(sql, [{ id: "m-null", to: "+12125550103", kind: "transactional", text: "Legacy row", timeZone: NY }]);
     await sf.recordCollected(sql, [{ id: "c-sf", memberId: "mem-sf", to: "+12125550104", kind: "reply", text: "SF reply" }]);
 
-    expect(state.rows.get("m-nyc")?.network_id).toBe("friends:nyc");
-    expect(state.rows.get("m-sf")?.network_id).toBe("friends:sf");
+    expect(state.rows.get("m-nyc")?.network_id).toBe("friendship:nyc");
+    expect(state.rows.get("m-sf")?.network_id).toBe("friendship:sf");
     expect("network_id" in state.rows.get("m-null")!).toBe(false);
-    expect(state.rows.get("c-sf")?.network_id).toBe("friends:sf");
+    expect(state.rows.get("c-sf")?.network_id).toBe("friendship:sf");
 
-    // sf drain backfills null network_id to friends:nyc (so sf does NOT drain m-null or m-nyc!) and sends only m-sf.
+    // sf drain backfills null network_id to friendship:nyc (so sf does NOT drain m-null or m-nyc!) and sends only m-sf.
     await sf.drain();
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:m-sf"]);
-    expect(state.rows.get("m-null")?.network_id).toBe("friends:nyc");
+    expect(state.rows.get("m-null")?.network_id).toBe("friendship:nyc");
     expect(state.rows.get("m-nyc")?.status).toBe("pending");
 
     await nyc.drain();
@@ -331,8 +331,8 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(isAgentInitiated("safety")).toBe(true);
 
     const addr = "+12125550111";
-    state.members.set("friends|m1", {
-      id: "m1", app_id: "friends", person_id: "p1", account_status: "paused", safety_held: true,
+    state.members.set("friendship|m1", {
+      id: "m1", app_id: "friendship", person_id: "p1", account_status: "paused", safety_held: true,
       opted_out: false, quiet_hours: [21, 9], time_zone: NY,
     });
     // Exhaust unanswered streak AND saturate line daily cap & new chats cap via earlier row.
@@ -341,7 +341,7 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       first_outbound_at: new Date(clock.now() - 10_000), last_outbound_at: new Date(clock.now() - 10_000), last_inbound_at: null,
     });
     await sql`insert into platform.outbound ${(sql as any)({
-      id: "prior-line-1", app_id: "friends", member_id: "m0", line: LINE, to_address: "+12125550199",
+      id: "prior-line-1", app_id: "friendship", member_id: "m0", line: LINE, to_address: "+12125550199",
       kind: "proactive", body: "Earlier proactive", media_urls: [], fingerprint: "fp0", opportunity_id: null,
       time_zone: NY, status: "sent", next_attempt_at: new Date(clock.now()), created_at: new Date(clock.now()),
       updated_at: new Date(clock.now()), ended_at: null,
@@ -352,7 +352,7 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     let optedOut = false;
     let capTook = 0;
     const q = new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends",
+      sql, clock, provider, line: LINE, app: "friendship",
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       perLinePerDay: 1, newChatsPerLinePerDay: 1, perRecipientPerHour: 2, maxUnanswered: 3,
       checks: {
@@ -415,12 +415,12 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       kind: "sim",
       async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
     };
-    state.members.set("friends|m1", {
-      id: "m1", app_id: "friends", person_id: "p1", account_status: "active", safety_held: false,
+    state.members.set("friendship|m1", {
+      id: "m1", app_id: "friendship", person_id: "p1", account_status: "active", safety_held: false,
       opted_out: false, quiet_hours: [20.5, 10.5], time_zone: NY,
     });
     const q = new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends",
+      sql, clock, provider, line: LINE, app: "friendship",
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
       checks: { live: () => true },
@@ -449,7 +449,7 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       },
     };
     const q = new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends",
+      sql, clock, provider, line: LINE, app: "friendship",
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
       checks: { live: () => true },

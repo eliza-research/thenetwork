@@ -22,7 +22,7 @@ import {
 import {
   buildCityAmbassadorOnboardingPacket,
   buildNetworkExchangeOpsTask,
-  buildPeonInternalOpsPosting,
+  buildCareerInternalOpsPosting,
   buildWorkerToMemberIntakeCandidate,
   CrowdsourcingEngine,
   parseShiftEstimatedHours,
@@ -79,12 +79,12 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     expect(matchesDesireKeyword("yc w26 startup founder", "yc")).toBe(true);
     expect(matchesDesireKeyword("seed stage vc fund", "vc")).toBe(true);
 
-    const nycFriends = inferDesireLanesFromText("just moved to nyc looking for a run club");
-    expect(nycFriends.primaryDesireLane).toBe("sport_wellness_crew");
-    expect(nycFriends.desireLanes).not.toContain("cofounder_venture");
+    const nycFriendship = inferDesireLanesFromText("just moved to nyc looking for a run club");
+    expect(nycFriendship.primaryDesireLane).toBe("sport_wellness_crew");
+    expect(nycFriendship.desireLanes).not.toContain("cofounder_venture");
 
     const sixNewLanes = [
-      "peon_gigs",
+      "career_gigs",
       "local_items_exchange",
       "local_services",
       "local_rentals_share",
@@ -96,7 +96,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       expect(spec).toBeDefined();
       expect(spec?.minPaidMarketingAge).toBe(18);
     }
-    expect(canShareDesireData("soulmate_dating", "peon_gigs")).toBe(false);
+    expect(canShareDesireData("soulmate_dating", "career_gigs")).toBe(false);
     expect(canShareDesireData("soulmate_dating", "local_services")).toBe(false);
 
     const supplyHiring = classifyDesireAndSide("We are hiring a founding engineer for our stealth startup");
@@ -142,7 +142,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     expect(hnHiring).toHaveLength(2);
     expect(hnHiring[0]?.intentSignal?.kind).toBe("hiring_role");
     expect(hnHiring[1]?.intentSignal?.kind).toBe("seeking_role");
-    expect(hnHiring[0]?.vertical).toBe("peon");
+    expect(hnHiring[0]?.vertical).toBe("career");
 
     const redditAll = parseRedditFeed(
       {
@@ -215,11 +215,11 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       nowIso,
       "nyc",
     );
-    expect(meetupWork[0]?.vertical).toBe("peon");
+    expect(meetupWork[0]?.vertical).toBe("career");
 
     const deficits: SupplyDeficitSignal[] = [
       {
-        appId: "peon",
+        appId: "career",
         city: "nyc",
         domain: "peon.biz",
         desireLane: "cofounder_venture",
@@ -231,7 +231,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
         urgencyScore: 0.9,
       },
       {
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         domain: "friends.help",
         desireLane: "ideal_friends",
@@ -360,7 +360,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
   test("4. vip-engine wires k>=5 supplyDeficits into scoreVipProspect and buildAndValidateVipInvite without fabricating peer claims", () => {
     const deficits: SupplyDeficitSignal[] = [
       {
-        appId: "peon",
+        appId: "career",
         city: "nyc",
         domain: "peon.biz",
         desireLane: "cofounder_venture",
@@ -404,31 +404,31 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     const store = new MemoryMarketingStore({ clock });
     const seeded = await seedCityLaunch(store, "nyc");
 
-    const slopBaf = buildBringAFriendQrBatchPlan({
+    const loveBaf = buildBringAFriendQrBatchPlan({
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       campaignId: seeded.campaign.id,
       sequenceNumber: 1,
     });
-    expect(slopBaf.loopKind).toBe("nominate_one_friend");
-    expect(slopBaf.destinationUrl).toContain("slop.date");
-    expect(slopBaf.destinationUrl).not.toContain("peon.biz");
+    expect(loveBaf.loopKind).toBe("nominate_one_friend");
+    expect(loveBaf.destinationUrl).toContain("slop.date");
+    expect(loveBaf.destinationUrl).not.toContain("peon.biz");
 
-    const friendsBaf = buildBringAFriendQrBatchPlan({
+    const friendshipBaf = buildBringAFriendQrBatchPlan({
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       campaignId: seeded.campaign.id,
       sequenceNumber: 2,
     });
-    expect(friendsBaf.loopKind).toBe("three_plus_three_table");
-    expect(friendsBaf.destinationUrl).toContain("friends.help");
+    expect(friendshipBaf.loopKind).toBe("three_plus_three_table");
+    expect(friendshipBaf.destinationUrl).toContain("friends.help");
 
     const deal = await store.createBdDeal({
       campaignId: seeded.campaign.id,
       city: "nyc",
       desireLane: "soulmate_dating",
       venueName: "Balthazar SoHo",
-      vertical: "slop",
+      vertical: "love",
       stage: "contracted",
       offeredCents: 10_000,
     });
@@ -462,7 +462,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       city: "nyc",
       desireLane: "soulmate_dating",
       venueName: "Balthazar SoHo",
-      vertical: "slop",
+      vertical: "love",
       stage: "kit_shipped",
       offeredCents: 10_000,
       notes: "kit shipped [audit_due:next-week]",
@@ -493,7 +493,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       city: "nyc",
       desireLane: "soulmate_dating",
       venueName: "Long Notes Bar",
-      vertical: "slop",
+      vertical: "love",
       stage: "contracted",
       offeredCents: 10_000,
       notes: "x".repeat(2000),
@@ -577,31 +577,31 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
       task: blockedNoW9.task,
       human: worker,
       proof: blockedNoW9.proof,
-      targetApp: "peon",
+      targetApp: "career",
     });
     expect(reverse.eligible).toBe(true);
-    expect(reverse.candidate?.appId).toBe("peon");
+    expect(reverse.candidate?.appId).toBe("career");
     expect(reverse.candidate?.valueDelivered).toBe(true);
 
-    const peonPost = buildPeonInternalOpsPosting({
+    const careerPost = buildCareerInternalOpsPosting({
       city: "sf",
       role: "flyer_captain",
       hourlyRateUsd: 35,
       shiftHours: 4,
       existingActiveOpsTasksInCity: 1,
     });
-    expect(peonPost.allowed).toBe(true);
-    expect(peonPost.requiresW2Agency).toBe(true);
-    expect(peonPost.disclosure).toContain("The Network (official)");
+    expect(careerPost.allowed).toBe(true);
+    expect(careerPost.requiresW2Agency).toBe(true);
+    expect(careerPost.disclosure).toContain("The Network (official)");
 
-    const peonCapped = buildPeonInternalOpsPosting({
+    const careerCapped = buildCareerInternalOpsPosting({
       city: "nyc",
       role: "event_host",
       hourlyRateUsd: 40,
       shiftHours: 3,
       existingActiveOpsTasksInCity: 3,
     });
-    expect(peonCapped.allowed).toBe(false);
+    expect(careerCapped.allowed).toBe(false);
 
     const exchangeTask = buildNetworkExchangeOpsTask({
       city: "nyc",
@@ -614,7 +614,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
 
     const amb = buildCityAmbassadorOnboardingPacket({
       city: "sf",
-      appId: "friends",
+      appId: "friendship",
       campaignId: seeded.campaign.id,
       sequenceNumber: 4,
     });
@@ -705,7 +705,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
         id: "attr-exp-1",
         campaignId: seeded.campaign.id,
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         armId: targetArm.id,
         taskId: null,
         qrBatchCode: null,
@@ -723,7 +723,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
         id: "attr-t2-1",
         campaignId: seeded.campaign.id,
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         armId: targetArm.id,
         taskId: null,
         qrBatchCode: null,
@@ -994,7 +994,7 @@ describe("Wave 2 Track 1 — GTM & Marketing Engine Growth Upgrades", () => {
     const rsvp = await scoreLumaRsvpCandidate(bridge, {
       campaignId: seeded.campaign.id,
       city: "nyc",
-      targetAppId: "friends",
+      targetAppId: "friendship",
       contactIdentifier: "maya.rsvp@acme.com",
       statedAge: 29,
       eventTitle: "SoHo Thursday 3+3 Supper Club",

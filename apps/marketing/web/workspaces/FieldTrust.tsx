@@ -70,9 +70,9 @@ const taskStatuses = [
 const proofKinds = ["street_shift", "creator_video", "event_checkin", "print_receipt", "oss_pr_merge"];
 const humanRoles = ["applicant", "street_worker", "creator", "agency", "venue", "vip"];
 const humanChannels = ["gmail_local", "email", "craigslist", "rentahuman", "x", "instagram", "tiktok", "venue"];
-const datingIntakeSources = new Set(["tinder", "bumble", "hinge"]);
+const loveIntakeSources = new Set(["tinder", "bumble", "hinge"]);
 const intakePlatforms = ["reddit", "x", "instagram", "tiktok", "discord", "linkedin", "luma", "meetup", "tinder", "bumble", "hinge"];
-const intakeApps = ["ntwrk", "slop", "peon", "friends"];
+const intakeApps = ["ntwrk", "love", "career", "friendship"];
 
 function extractOpsClickwrapUrls(text: string | undefined): string[] {
   if (!text) return [];
@@ -1124,12 +1124,12 @@ export function FieldTrustWorkspace() {
                 empty={intakeCandidates.length === 0 ? "No intake candidates scored yet." : undefined}
               >
                 {intakeCandidates.map((cand) => {
-                  const isDatingSource = datingIntakeSources.has(cand.sourcePlatform.toLowerCase());
+                  const isLoveSource = loveIntakeSources.has(cand.sourcePlatform.toLowerCase());
                   return (
                     <TableRow key={cand.id}>
                       <DataCell>
                         <div className="font-medium text-foreground">{`${humanize(cand.sourcePlatform)} · ${cand.city.toUpperCase()}`}</div>
-                        {isDatingSource ? (
+                        {isLoveSource ? (
                           <StatusMark tone="primary" label="Dating provenance" showLabel />
                         ) : null}
                       </DataCell>

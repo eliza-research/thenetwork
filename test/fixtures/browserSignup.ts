@@ -1,4 +1,4 @@
-// Serve the Peon signup and connector pages through the production handlers on a local site.
+// Serve the Career signup and connector pages through the production handlers on a local site.
 import { resolve } from "node:path";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { createMcpHandler, type McpHandler } from "../../packages/mcp/src/handler.ts";
@@ -10,10 +10,10 @@ import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
 import { buildSite, site } from "../../sites/sites.ts";
 
-const peon = site("peon");
-if (!peon) throw new Error("Peon site is missing");
+const career = site("career");
+if (!career) throw new Error("Career site is missing");
 const outdir = resolve("built");
-const built = await buildSite(peon, outdir, { PLATFORM_ENV: "dev" });
+const built = await buildSite(career, outdir, { PLATFORM_ENV: "dev" });
 if (!built.ok) throw new Error(built.logs.join("\n"));
 
 let session: string | undefined;
@@ -21,7 +21,7 @@ let platform: PublicApi | undefined;
 let oauth: McpHandler | undefined;
 let authorization: URLSearchParams | undefined;
 const verifier = "browser-fixture-verifier-".repeat(3);
-const state = "browser-fixture-peon";
+const state = "browser-fixture-career";
 const server = await serveHttp({
   hostname: "127.0.0.1",
   port: 0,
@@ -48,17 +48,17 @@ const server = await serveHttp({
     return (await platform?.fetch(request)) ?? (await oauth?.fetch(request)) ?? new Response("Not found", { status: 404 });
   },
 });
-const browser = await serveSite(peon, { port: 0, apiOrigin: server.url.origin, outdir, proxySecret: "" });
+const browser = await serveSite(career, { port: 0, apiOrigin: server.url.origin, outdir, proxySecret: "" });
 const stop = async () => { await Promise.all([browser.stop(true), server.stop(true)]); };
 process.once("SIGTERM", () => { void stop(); });
 process.once("SIGINT", () => { void stop(); });
 
 try {
-  // Obtain a fresh Peon session before the browser starts. The provider never sends a text.
+  // Obtain a fresh Career session before the browser starts. The provider never sends a text.
   const phone = "+12125550142";
   const code = "246810";
   const store = new MemoryPeopleStore();
-  const hostMap = { [peon.domain]: "peon", [browser.url.host]: "peon" } as const;
+  const hostMap = { [career.domain]: "career", [browser.url.host]: "career" } as const;
   platform = createPublicApi({
     store,
     otp: { name: "explore", async send(e164) {
@@ -98,10 +98,10 @@ try {
   if (!started.ok) throw new Error(`Fixture OTP start failed (${started.status})`);
   await started.body?.cancel();
   const verified = await otp("verify", { phone, code });
-  session = verified.headers.getSetCookie().find(cookie => cookie.startsWith("sid_peon="));
+  session = verified.headers.getSetCookie().find(cookie => cookie.startsWith("sid_career="));
   await verified.body?.cancel();
   if (!verified.ok || !session) throw new Error(`Fixture OTP verification failed (${verified.status})`);
-  console.log(`Peon signup at ${new URL("/api/explore/start", browser.url)}`);
+  console.log(`Career signup at ${new URL("/api/explore/start", browser.url)}`);
 } catch (error) {
   await stop();
   throw error;

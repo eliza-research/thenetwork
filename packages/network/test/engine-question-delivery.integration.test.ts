@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, SimClock } from "@thenetwork/core";
 import type { EngineAsk } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -15,8 +15,8 @@ test.skipIf(!pgAvailable)("a queued profiling question reaches only the member w
   const url = await migratedDb("engine_question_delivery");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
-  const runtimeId = "friends:nyc";
+  const app = APPS.friendship;
+  const runtimeId = "friendship:nyc";
   const secret = "synthetic-engine-question-delivery";
   const people = [{ name: "Alex", e164: "+12125550801" }, { name: "Drew", e164: "+12125550802" }];
   const calls: SendRequest[] = [];
@@ -57,7 +57,7 @@ test.skipIf(!pgAvailable)("a queued profiling question reaches only the member w
     for (const row of staged) expect(await adapter.queue.statusOf(row.id)).toBe("retry_scheduled");
 
     clock.advance(HOUR);
-    const inbound: TurnRequest = { app: app.id, channel: "blooio", transport: "imessage", from: people[0]!.e164,
+    const inbound: TurnRequest = { app: publicAppId(app.id), channel: "blooio", transport: "imessage", from: people[0]!.e164,
       to: null, messageId: "after-engine-question", text: "I would like to try birdwatching.", receivedAt: clock.now() };
     const body = JSON.stringify(inbound);
     const signed = await svcSign(secret, { id: inbound.messageId, path: TURN_PATH, method: "POST", body, nowS: Math.floor(clock.now() / 1000) });

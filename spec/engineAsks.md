@@ -1,6 +1,6 @@
 # Matching information questions
 
-The [matching engine flow model](models/matching_engine.md) follows questions for missing matching information. The engine collects suggestions from the current app pack before it selects proposals. Slop owns dating preference questions under the [matching lane rules](matchLane.md). The shell supplies stored question history, profile facts, market membership, and existing eligibility checks. When Slop selects both compatibility questions, the shell adds the basics question before the type question. The service applies its own admission rules when it sends questions.
+The [matching engine flow model](models/matching_engine.md) follows questions for missing matching information. The engine collects suggestions from the current app pack before it selects proposals. Love owns dating preference questions under the [matching lane rules](matchLane.md). The shell supplies stored question history, profile facts, market membership, and existing eligibility checks. When Love selects both compatibility questions, the shell adds the basics question before the type question. The service applies its own admission rules when it sends questions.
 
 ## Story: Ask for the information needed to find a match
 
@@ -46,25 +46,25 @@ pure def sometimesPublishesQuestions(s: AskRun): bool =
   s.phase == QuestionsPublished and countReservedQuestions(s, "a") > 0
 ```
 
-### Slop finishes required questions before proposing optional ones
+### Love finishes required questions before proposing optional ones
 
 Consider an adult profile with dating opt-in that is active and clear of holds. Ask about missing matching fields, seven days apart per question, while their individual ask count remains below the configured positive cap. Zero disables that cap. The optional questions become eligible after the required fields are complete.
 
 ```quint
-type SlopQuestionTrack = RequiredQuestions | OptionalQuestions
+type LoveQuestionTrack = RequiredQuestions | OptionalQuestions
 pure val requiredQuestionWaitMs = 604800000
 
-pure def slopQuestionSubject(adult: bool, optedIn: bool, paused: bool, held: bool): bool =
+pure def loveQuestionSubject(adult: bool, optedIn: bool, paused: bool, held: bool): bool =
   adult and optedIn and not(paused) and not(held)
 
-pure def slopQuestionTrack(missingFields: bool): SlopQuestionTrack =
+pure def loveQuestionTrack(missingFields: bool): LoveQuestionTrack =
   if (missingFields) RequiredQuestions else OptionalQuestions
 
 pure def requiredQuestionDue(elapsedMs: int, asked: int, cap: int): bool =
   elapsedMs >= requiredQuestionWaitMs and not(cap > 0 and asked >= cap)
 ```
 
-### Slop can offer a wider radius or ask about compatibility
+### Love can offer a wider radius or ask about compatibility
 
 Offer a wider dating radius once when widening is enabled, the member's pool is small enough, and the current radius is narrower than the offered radius. With compatibility questions enabled, consider each question for its own missing information. Each question waits 21 days before it can be repeated. The type question also needs its own switch.
 

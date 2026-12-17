@@ -11,15 +11,15 @@ Citation key: **[opened]** means I read the abstract or the publisher or index p
 
 1. **Most of the 438 to 472 checks per profile at 100k do no useful work.** In `search.ts` (lines 190 to 211), once the posting walk is spent (`walkSpent`), the loop keeps checking touched candidates in bound order until the heap is empty or the 600-check budget is used up. This continues after the highest remaining bound is already below the k-th kept value, when no further check can change the kept list. In the Friend lane the pack supplies no pack value, so a touched candidate's bound is its exact value except for the pair gate. So for Friend, almost every check after about the first `searchLimit` (12) checks is wasted. A stop rule ("no touched candidate can still enter") should cut Friend checks from 472 to about 15 to 40 per profile and Date checks by a large factor. The kept lists do not change. The fix is one condition in the spec plus shell code. It is the cheapest proposal here and should be done first.
 2. **At 100k, the touch limit, not the check budget, is what blocks exactness.** The touch limit is `searchTouchesPerCheck x budget = 8 x 600 = 4,800` posting entries. The Friend window is most of the city (the segment partner list allows any neighborhood in which some tolerance class can reach the member). It holds tens of thousands of members. Each of the about 8 interest tags of a member has a posting range of about 0.19 x W. So the walk is spent before even one tag range closes, `open` never falls, and the untouched bound stays near full value. A larger check budget cannot make these searches exact. Only a smaller window, a different index for the affinity term, or a looser stop (epsilon-exact) can.
-3. **The pair gate is not in the bound, so checks are spent on infeasible pairs.** A Date check runs `pairValueOf`, which runs `eligiblePair` (orientation both ways, age ranges both ways, stated dealbreakers both ways). The search orders candidates by a bound that ignores all of these. From the simulator's generator (`packages/sim/src/apps/slop/persona.ts`), mutual age feasibility is about 45 to 55% for a member at the age mode and about 10% for a 45-year-old. The Date segment encodes only the *partner's* gender (`own = is|cell`, partners = `seeks x cells`). So a gay man's window is every man in the market, and only about 15% of those men seek men (gay 9%, bisexual 5%, pansexual 1% of men). The figure is about 20% for a lesbian. About 80 to 86% of a minority-orientation member's window, and of the checks spent on it, can never become a pair.
+3. **The pair gate is not in the bound, so checks are spent on infeasible pairs.** A Date check runs `pairValueOf`, which runs `eligiblePair` (orientation both ways, age ranges both ways, stated dealbreakers both ways). The search orders candidates by a bound that ignores all of these. From the simulator's generator (`packages/sim/src/apps/love/persona.ts`), mutual age feasibility is about 45 to 55% for a member at the age mode and about 10% for a 45-year-old. The Lovesegment encodes only the *partner's* gender (`own = is|cell`, partners = `seeks x cells`). So a gay man's window is every man in the market, and only about 15% of those men seek men (gay 9%, bisexual 5%, pansexual 1% of men). The figure is about 20% for a lesbian. About 80 to 86% of a minority-orientation member's window, and of the checks spent on it, can never become a pair.
 4. **Proposal: compile dealbreakers into per-profile "mutual acceptance masks".** For each hard dimension d, a profile has an `own[d]` bit set (what I am) and an `accepts[d]` bit set (what I accept). A pair is feasible only when, for every d, `accepts_a[d] & own_b[d] != 0` and `accepts_b[d] & own_a[d] != 0`. This is one AND per dimension. It is easy to prove in Dafny and is checked at touch time, before any bound or check. Gender and orientation, trans status and openness, age year buckets, dealbreaker values, work mode, commute area, work authorization, credentials, pay bucket and friendship gender preference all fit. The obligation is the same as for segments today: the masks must be a superset of the pack's pair rules. The matching block counts any pair that the masks refuse and the pack rules admit, and requires none.
-5. **The pack term at full value makes Date untagged partners always "possible".** Date weights are complement 3, affinity 2, closeness 0 (slop has no traits) and pack 3. A candidate with no shared tag has the bound 3 x 1000 / 8 = 375. That is at or above the 350 floor, so the untouched bound never drops below the floor and the walk must cover the whole window. A per-member pack ceiling (`packCap(a)`, partner-independent) of 933 or less removes this. In `score.ts`, every member with an unknown goal (factor 0.85) or a few unknown lifestyle fields (0.97 each) already has a ceiling below 934 when that member has no learned, type or body boost.
+5. **The pack term at full value makes Date untagged partners always "possible".** Date weights are complement 3, affinity 2, closeness 0 (love has no traits) and pack 3. A candidate with no shared tag has the bound 3 x 1000 / 8 = 375. That is at or above the 350 floor, so the untouched bound never drops below the floor and the walk must cover the whole window. A per-member pack ceiling (`packCap(a)`, partner-independent) of 933 or less removes this. In `score.ts`, every member with an unknown goal (factor 0.85) or a few unknown lifestyle fields (0.97 each) already has a ceiling below 934 when that member has no learned, type or body boost.
 6. **Uniform, dense tags defeat WAND and MaxScore.** These methods prune because rare, high-weight terms decide the top-k, so common terms become "non-essential". The friends simulator has 42 activity tags, each held by about 19% of members, with equal weights in `coverageValue`. No term is non-essential. A top-12 member shares about 6 of their 8 tags (my estimate from a binomial(8, 0.19) tail over W of about 30,000). An unseen candidate must share at least 5 of 8 to compete, so 4 full posting ranges (about 0.76 x W touches) must be walked. That is above the touch limit. Three ways out:
    - (a) k-gram postings (tag pairs or triples), the set-similarity-join "prefix filter" idea. This is exact, costs about 7x the posting memory for triples, and needs about 4k touches at W = 30k.
    - (b) A 64-bit interest bitmask with a popcount scan. This is exact and linear in W with a tiny constant: brute force on the window, still O(N x W) overall.
    - (c) Rarity-weighted (IDF) coverage. This improves quality and makes MaxScore effective on real, Zipf-shaped tag data. The simulator's flat tag frequencies hide this, which is a data-quality finding.
 7. **An honest "epsilon-exact" closing phase.** Close when every kept value is greater than `unseenBound - eps` (integers; eps of about 30 to 50 on the 0..1000 scale). This is Fagin's theta-approximation of TA in additive, integer form. Measured simulation noise (a neutral tie-break moved pooled meetings from 174 to 132) is far larger than a 3 to 5% value slack. So exact top-k beyond eps buys nothing measurable. The guarantee stays provable and is reported.
-8. **For quality, not only speed.** Pre-filtering moves the check budget from infeasible to feasible partners. That matters most for small pools (minority orientations, older members, rare job families), the groups that a budgeted search serves worst. The tracked slop "lowest group against overall" fell from 0.506 to 0.324 in the migration. I did not confirm which group it is (`packEval.ts fairnessRatios` keys). Measure whether it is an orientation or age group before claiming a link.
+8. **For quality, not only speed.** Pre-filtering moves the check budget from infeasible to feasible partners. That matters most for small pools (minority orientations, older members, rare job families), the groups that a budgeted search serves worst. The tracked love "lowest group against overall" fell from 0.506 to 0.324 in the migration. I did not confirm which group it is (`packEval.ts fairnessRatios` keys). Measure whether it is an orientation or age group before claiming a link.
 
 ---
 
@@ -46,8 +46,8 @@ Citation key: **[opened]** means I read the abstract or the publisher or index p
 | Lane | Weights c/a/cl/p | Traits | Pack value | Standing | Segment | Floor |
 |---|---|---|---|---|---|---|
 | Friend (friends) | 1/6/2/1 | lat km, lng km, weekend lean, energy (costs 50, 50, 1, 250) | none, so the pack weight is 0 and touched bounds are exact apart from the gate | constant 50, uncertainty 0, band 100, so the window is every reached segment | home neighborhood with tolerance class; partners = any (neighborhood, class) that the transit rule could admit | 150 |
-| Date (slop) | 3/2/0/3 | none | `datePackValue`: a product of float factors, rounded | Clef appearance; band 15 + u + 20 | `own = is|cell`, partners = `seeks x reachable cells` | 350 |
-| Hire (peon) | 6/1/0/1 | none | payFit and payHeadroom | role level; band 15 | **none** | 400 |
+| Date (love) | 3/2/0/3 | none | `lovePackValue`: a product of float factors, rounded | Clef appearance; band 15 + u + 20 | `own = is|cell`, partners = `seeks x reachable cells` | 350 |
+| Hire (career) | 6/1/0/1 | none | payFit and payHeadroom | role level; band 15 | **none** | 400 |
 
 ## 2. Diagnosis: why Friend and Date budget out at 100k
 
@@ -91,7 +91,7 @@ For touched candidates, the slack is `3/8 x (1000 - P)` inside each utility. Wit
 
 ### D6. Small items
 - `windowSpans` loops over every segment of the block. With composite segments (pool x cell, possibly x age band), the cost becomes O(#segments) per query. Use a `Map<segment, span>` and iterate over the member's partner list.
-- **peon Hire has no segment.** Mode, area, pay, authorization and credentials are all checked at check time (D3 again), and the family tag posting acts as an implicit segment.
+- **career Hire has no segment.** Mode, area, pay, authorization and credentials are all checked at check time (D3 again), and the family tag posting acts as an implicit segment.
 
 ---
 
@@ -143,13 +143,13 @@ For touched candidates, the slack is `3/8 x (1000 - P)` inside each utility. Wit
   - Cells are grouped along the Hilbert curve for locality, and a query reads the shards that cover its radius.
   - Part 2 reports that the geosharded index handles about 20x more computations.
   - This is our cell segment plus a partner cover.
-- H3 (hexagonal; `gridDisk(k)` gives k-ring covers) and S2 (`RegionCoverer`) [unverified, from memory]. Our slop cells (`CELL_DEG = 0.01`, about 0.7 mi) are finer than needed for a 5 to 25 mi radius. A two-level cover (coarse cells fully inside the radius need no distance test; edge cells need the test) would cut the length of the partner list.
+- H3 (hexagonal; `gridDisk(k)` gives k-ring covers) and S2 (`RegionCoverer`) [unverified, from memory]. Our love cells (`CELL_DEG = 0.01`, about 0.7 mi) are finer than needed for a 5 to 25 mi radius. A two-level cover (coarse cells fully inside the radius need no distance test; edge cells need the test) would cut the length of the partner list.
 
-### 3.6 Dating and job matching practice on hard filters
+### 3.6 Love and job matching practice on hard filters
 - **Bruch, Feinberg and Lee**, "Extracting multistage screening rules from online dating activity data", PNAS 113(38) 2016, 10530-10535, DOI 10.1073/pnas.1522494113 [opened abstract via search; the PMC full text was behind a CAPTCHA]. Users apply noncompensatory **screeners ("deal breakers") that encode acceptability cutoffs**, then a compensatory stage. The model was fit on 1.1M browsing and writing decisions. This supports our design: a hard pre-filter stage, then a value. It also implies that the filter stage should be modelled per member and **both ways**. I did not get the paper's numeric screening shares, so I cite none.
-- **Pizzato, Rej, Chung, Koprinska and Kay**, "RECON: a reciprocal recommender for online dating", RecSys 2010, 207-214 [opened summary]. Reciprocity raised top-10 success from about 26% to about 45%. This supports the harmonic two-sided value and the both-ways filters.
-- **Job matching.** I found no primary LinkedIn engineering source on Galene hard filters in this session. A recruiter-search study (pin.com, 2026; vendor data, low reliability) reports that titles are "required" in about 95% and location in about 91% of searches, and that requiring one skill doubles zero-result searches (7.7% to 14.8%). This is a caution: hard filters that members state loosely (skills, exact titles) cause empty results, so in peon they belong in the value, not the mask. [summary, vendor]
-- **Orientation base rates.** Gallup 2024 (published Feb 2025) reports 9.3% of US adults identify as LGBTQ+: bisexual 5.2%, gay 2.0%, lesbian 1.4%, transgender 1.3%. Among Gen Z the rate is 23%. https://news.gallup.com/poll/656708/lgbtq-identification-rises.aspx [summary; subgroup numbers via secondary reports]. The simulator's shares (men: gay 9%, bi 5%; women: lesbian 6%, bi 11%; trans 3% of men and of women) are higher than the US base rate but plausible for a dating-app population in NYC, SF and LA. **The gap between pool sizes (about 15 to 20x) is what makes window pre-filtering a fairness issue, not only a speed issue.**
+- **Pizzato, Rej, Chung, Koprinska and Kay**, "RECON: a reciprocal recommender for online love", RecSys 2010, 207-214 [opened summary]. Reciprocity raised top-10 success from about 26% to about 45%. This supports the harmonic two-sided value and the both-ways filters.
+- **Job matching.** I found no primary LinkedIn engineering source on Galene hard filters in this session. A recruiter-search study (pin.com, 2026; vendor data, low reliability) reports that titles are "required" in about 95% and location in about 91% of searches, and that requiring one skill doubles zero-result searches (7.7% to 14.8%). This is a caution: hard filters that members state loosely (skills, exact titles) cause empty results, so in career they belong in the value, not the mask. [summary, vendor]
+- **Orientation base rates.** Gallup 2024 (published Feb 2025) reports 9.3% of US adults identify as LGBTQ+: bisexual 5.2%, gay 2.0%, lesbian 1.4%, transgender 1.3%. Among Gen Z the rate is 23%. https://news.gallup.com/poll/656708/lgbtq-identification-rises.aspx [summary; subgroup numbers via secondary reports]. The simulator's shares (men: gay 9%, bi 5%; women: lesbian 6%, bi 11%; trans 3% of men and of women) are higher than the US base rate but plausible for a love-app population in NYC, SF and LA. **The gap between pool sizes (about 15 to 20x) is what makes window pre-filtering a fairness issue, not only a speed issue.**
 
 ### 3.7 Postgres (production state)
 - **B-tree composite index** on `(market, lane, side, segment, class, standing)`. This mirrors the in-memory block order, so a range scan returns one span.
@@ -167,7 +167,7 @@ For touched candidates, the slack is `3/8 x (1000 - P)` inside each utility. Wit
 ### 4.1 The structure
 For each lane, the pack declares D hard dimensions. Each dimension d has at most 32 values (one `int32`), or 64 values as two words, and one of those values is `unknown`. A profile carries:
 - `own[d]`: the bit set of what this member is. Usually one bit. It is `unknown` when the member has not stated it.
-- `accepts[d]`: the bit set of partner values this member accepts. Whether a member who states no dealbreaker accepts `unknown` is a pack decision that must match the rule: slop's "unknown values never count as a hit" means that `unknown` is always accepted.
+- `accepts[d]`: the bit set of partner values this member accepts. Whether a member who states no dealbreaker accepts `unknown` is a pack decision that must match the rule: love's "unknown values never count as a hit" means that `unknown` is always accepted.
 
 ```
 maskReaches(a, b)      = forall d: (a.accepts[d] & b.own[d]) != 0
@@ -187,7 +187,7 @@ This is integer bitwise arithmetic only, so it is easy to state in Quint and pro
 | **Date: age year bucket** | 1-year bucket 18..81 (64 bits) | the range mask `[lo, hi]` | yes | `ageRangeReason` | about 0.5 at the mode, about 0.1 at 45 |
 | **Date: dealbreaker values** | one dimension per value family (smoking, drinking, has kids, wants kids, religion importance, politics) | complement of the hit values when a dealbreaker is stated, else all | yes | `statedDealbreaker` | about 0.85 (the simulator states 85% of real dealbreakers) |
 | **Date: goal (optional, soft today)** | casual, long_term, unsure | all | not hard | `compatEstimate` (factor 0.6) | none as a mask; use it as a pack class (P5) |
-| **Friend: gender preference (new)** | woman, man, nonbinary | the "friends with" set | yes | none today | depends on the product |
+| **Friend: gender preference (new)** | woman, man, nonbinary | the "friendship with" set | yes | none today | depends on the product |
 | **Friend: age band (optional)** | 5-year band | the member's comfort range | yes | none (minors are already excluded) | |
 | **Hire: role family** | candidate's sought family / job family | | yes | candidate membership per family | strong; better as a **segment** |
 | **Hire: work mode** | the job's mode | the candidate's modes | one-sided (the candidate accepts the job) | `locationOk` | about 1/3 to 2/3 |
@@ -195,7 +195,7 @@ This is integer bitwise arithmetic only, so it is easy to state in Quint and pro
 | **Hire: authorization** | job sponsors (y/n) | the candidate needs a sponsor (accept y) or not (accept both) | one-sided | `workAuthOk` | |
 | **Hire: credential** | the candidate's credentials | the job requires credential c (`accepts = {has c}`) | one-sided | `credential_required` | |
 | **Hire: pay** | the job's payMax bucket | buckets at or above the candidate's floor bucket | one-sided, superset | `pay_below_floor` | the bucket test is a superset of `payMax >= floor` |
-| **Cofounder (new)** | commitment (full-time now, later), stage, location | accepted set | yes | `peonCofounderPair` | |
+| **Cofounder (new)** | commitment (full-time now, later), stage, location | accepted set | yes | `careerCofounderPair` | |
 
 A one-sided dimension is the case where the other side accepts everything.
 
@@ -243,7 +243,7 @@ Each proposal states what changes, why, what can go wrong, how to measure it, ef
   - `PackVectors.masks?(w, entity): { own: number[]; accepts: number[] }`, stored on `MatchProfile`.
   - In `visit`: `if (!maskPairAllowed(profile, other)) continue;` before computing the bound.
   - `eligiblePair` also runs `maskPairAllowed` first, so the gate is unchanged in meaning because the masks are a superset.
-  - Packs: slop (gender, trans, age, dealbreakers), peon (mode, area, auth, cred, pay bucket), friends (gender preference).
+  - Packs: love (gender, trans, age, dealbreakers), career (mode, area, auth, cred, pay bucket), friends (gender preference).
 - **Why.** Section 2 D3: 60 to 94% of Date checks, and most minority-orientation checks, are gate refusals. Post-filtering on a selective predicate is the recall cliff that pgvector's iterative scan and ACORN address (3.3). Bruch et al. (2016) show that real dating behaviour starts with exactly this screening stage.
   - Date checks: on top of P1, I estimate a further cut of 2 to 5x.
   - Quality: the budget goes to feasible partners, so budgeted searches keep better lists. The effect is largest for small pools.
@@ -254,13 +254,13 @@ Each proposal states what changes, why, what can go wrong, how to measure it, ef
 - **Measure.**
   - Share of checks that return `noPairValue`: before about 60%+ for Date (estimate), target below 10%.
   - Checks per profile; exact share.
-  - Per-group (orientation, age band) kept-list fill and dates per member-month in the slop block. Find which group "lowest group" is first.
+  - Per-group (orientation, age band) kept-list fill and dates per member-month in the love block. Find which group "lowest group" is first.
   - The oracle agreement gate.
 - **Exactness.** Preserved. A refused pair has no value, so dropping it does not change the oracle list. The proof is the new law `lawMaskBoundSound`: `not maskPairAllowed implies pairValueOf = noPairValue`, which follows from the obligation and the gate order.
 
-### P3. Fix the Date segment to encode mutual orientation, and index segments by map. Priority 3. Effort S.
+### P3. Fix the Lovesegment to encode mutual orientation, and index segments by map. Priority 3. Effort S.
 - **What changes.**
-  - In `dateSegmentOf`: `own = is|seeksSet|cell`. The partners are `{ g|S|c : g in a.seeks, a.is in S, c reachable }`. With 3 genders, there are 7 seek sets.
+  - In `loveSegmentOf`: `own = is|seeksSet|cell`. The partners are `{ g|S|c : g in a.seeks, a.is in S, c reachable }`. With 3 genders, there are 7 seek sets.
   - In `windowSpans`: iterate over the member's partner list through a `Map<segment, SegmentSpan>`, not over every block segment.
 - **Why.** Window size for a gay man falls from all men to men who seek men: about 0.15x (85% fewer window entries and touches). For a lesbian it is 0.20x. For straight members it is 0.94x, so little changes. Cost per query becomes O(|partners|), not O(#segments).
 - **What could go wrong.**
@@ -287,16 +287,16 @@ Each proposal states what changes, why, what can go wrong, how to measure it, ef
   - `packCap(w, a): int`, an upper bound on `packValue(w, a, b)` over all b.
   - `packClass(w, b): small int` (at most 16) and `packClassCap(w, a, class): int`, an upper bound on `packValue(w, a, b)` for all b in that class.
   - The block sorts by `(segment, class, standing)`. Each `(segment, class)` span is a sub-block. The untouched bound becomes the maximum over open sub-blocks of the sub-block bound (block-max over a categorical key). The touched bound uses `packClassCap(a, class(b))` in place of 1000.
-  - **slop:** `class(b)` = goal (4 values) x whether the lifestyle fields are known (2 bits).
+  - **love:** `class(b)` = goal (4 values) x whether the lifestyle fields are known (2 bits).
   - `cap(a, class)` is `1000 x (goal factor) x (unknown-field factors) x boostCap(a)`. Here `boostCap(a) = exp(0.1 x 2) x exp(maxLearned(a)) x bodyCap(a)`, computed from a's own history, clamped to 1000 and rounded *up*.
-  - **peon:** class = the payMax bucket gives an exact upper bound on `payHeadroom`. For seats, the candidate's floor bucket bounds `payFit`.
+  - **career:** class = the payMax bucket gives an exact upper bound on `payHeadroom`. For seats, the candidate's floor bucket bounds `payFit`.
 - **Why.** Section 2 D4.
   - A member with cap(a) of 933 or less makes untagged partners impossible: the untouched bound with no open tag becomes at most 349, below the 350 floor. So the walk never needs the whole window.
   - Per class: for a long-term seeker, casual partners have pack value at most about 600 x boostCap and lose the `goal:long_term` complement hit. The whole casual sub-block bound falls by about 3/8 x 400 + 3/8 x 1000/|seeks|, about 150 to 200 points, which is often below the k-th value. So whole sub-blocks are skipped (the Ding and Suel block-max effect).
   - Expected touched-bound slack: from 110-190 to about 40-80 points. I estimate Date checks after P1 and P2 fall by a further 2 to 3x. Measure the bound-slack histogram.
 - **What could go wrong.**
-  - **Float factors.** `datePackValue` uses `Math.exp` and `cos`, so the cap must be computed with directed rounding (round up) and a margin. Otherwise floating-point error can make it unsound.
-  - **Better:** make the slop pack value integer (factors as permille tables), so that the cap is exact and provable. That is a larger change.
+  - **Float factors.** `lovePackValue` uses `Math.exp` and `cos`, so the cap must be computed with directed rounding (round up) and a margin. Otherwise floating-point error can make it unsound.
+  - **Better:** make the love pack value integer (factors as permille tables), so that the cap is exact and provable. That is a larger change.
   - **Sorting by class splits standing ranges**, so the window becomes `#classes x #segments` spans. Keep the class count small.
   - A pack can lie. The runtime counter (P11) catches it.
 - **Measure.** The distribution of bound minus value on checked pairs (slack), checks per profile, exact share, and the count of sub-blocks skipped.
@@ -347,8 +347,8 @@ Each proposal states what changes, why, what can go wrong, how to measure it, ef
 - **Measure.** AUC against hidden good pairs on Zipf worlds; touches per profile; friends V14 and repeat gates.
 - **Exactness.** Preserved. The bound uses the weighted coverage of open tags, which is monotone, so the same law applies with weights.
 
-### P9. Peon: family segment plus masks plus pay-ordered sub-blocks. Priority 4 (with P2). Effort S to M.
-- **What changes.** The peon segment is `family:<f>` with partners `{family:f}`. Masks for mode, area, auth, cred and pay bucket. Pack class = payMax bucket (P5).
+### P9. Career: family segment plus masks plus pay-ordered sub-blocks. Priority 4 (with P2). Effort S to M.
+- **What changes.** The career segment is `family:<f>` with partners `{family:f}`. Masks for mode, area, auth, cred and pay bucket. Pack class = payMax bucket (P5).
 - **Why.** Hire is 70% exact with 265 checks per profile at 100k. The family posting is an implicit segment, but all hard rules run at check time. Expect Hire to become nearly all exact with checks near `limit + small`.
 - **What could go wrong.** A candidate with several families already has one membership per family, which is consistent. A remote job is in several markets, which is consistent.
 - **Measure.** Hire exact share, checks per profile, and the interviews-per-hire gate.
@@ -448,9 +448,9 @@ Quint models to compare and stamp: `candidateSearch`, `matchLane`, `pairValue`, 
 ## 10. Open questions
 
 1. The friends simulator's interest frequencies are flat (42 tags at about 19%). Should the simulator draw Zipf-shaped interests so that quality and pruning results carry over to real data?
-2. Which group is the slop "lowest group" (0.506 to 0.324)? If it is an orientation or age group, P2 and P3 are a fairness fix, not only a speed fix.
+2. Which group is the love "lowest group" (0.506 to 0.324)? If it is an orientation or age group, P2 and P3 are a fairness fix, not only a speed fix.
 3. Trans status and openness: should `unstated` be accepted by members who are not open? This is a founder and safety decision with disclosure risk on both sides.
 4. Friend: should geography count more in the value, or be a hard lane rule (for example, transit minutes at most the minimum of the two tolerances), so that Friend searches become local and bounded? The literature and the repository's own Hall (2018) reference say that friendship forms nearby. Today closeness has weight 2/9, and the segment rule is the permissive sum of tolerances.
 5. Is an additive slack of about 40 acceptable as the product meaning of "best candidates"? It needs a decision in `matchLane.md`.
-6. Should `datePackValue` move to integer permille factor tables, so that pack caps (P5) are provable and not float-margined?
-7. Friendship gender preference and age comfort range on friends.help, and cofounder commitment and stage on peon: are these in MVP scope (PRD 28.3 and 40)? The repository rules forbid inventing scope.
+6. Should `lovePackValue` move to integer permille factor tables, so that pack caps (P5) are provable and not float-margined?
+7. Friendship gender preference and age comfort range on friends.help, and cofounder commitment and stage on career: are these in MVP scope (PRD 28.3 and 40)? The repository rules forbid inventing scope.

@@ -1,4 +1,4 @@
-import { CLEF_MODEL_IDS, clefFeatureRow, type ClefQuestion, type ClefResult } from "../../packages/engine/src/packs/dating/clef.ts";
+import { CLEF_MODEL_IDS, clefFeatureRow, type ClefQuestion, type ClefResult } from "../../packages/engine/src/packs/love/clef.ts";
 import { relayItemAsync } from "../../packages/engine/src/relay.ts";
 import {
   clefRelayClassifierFromEnv, estimateRelayClefTokens, loadRelayClefWeights,

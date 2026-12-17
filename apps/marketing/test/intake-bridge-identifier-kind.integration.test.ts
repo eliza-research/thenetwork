@@ -335,7 +335,7 @@ describe("IntakeBridge contactIdentifier kind inference and canonical suppressio
       body: JSON.stringify({
         campaignId: campaign.id,
         city: "nyc",
-        targetAppId: "friends",
+        targetAppId: "friendship",
         sourcePlatform: "luma",
         contactIdentifier: minorPhone,
         statedAge: 16,
@@ -368,7 +368,7 @@ describe("IntakeBridge contactIdentifier kind inference and canonical suppressio
       body: JSON.stringify({
         campaignId: campaign.id,
         city: "nyc",
-        targetAppId: "friends",
+        targetAppId: "friendship",
         sourcePlatform: "x",
         contactIdentifier: "@teen_handle",
         statedAge: 16,
@@ -438,7 +438,7 @@ describe("IntakeBridge contactIdentifier kind inference and canonical suppressio
       slug: "nyc-luma-handle",
       name: "NYC Luma Handle",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       monthlyBudgetCents: 50_000,
       dailyCapCents: 10_000,
       maxTaskCents: 5_000,
@@ -456,7 +456,7 @@ describe("IntakeBridge contactIdentifier kind inference and canonical suppressio
     const suppressedRsvp = await scoreLumaRsvpCandidate(intake, {
       campaignId: campaign.id,
       city: "nyc",
-      targetAppId: "friends",
+      targetAppId: "friendship",
       contactIdentifier: "@stopped_rsvp",
       statedAge: 28,
       eventTitle: "SoHo Supper Club",
@@ -472,7 +472,7 @@ describe("IntakeBridge contactIdentifier kind inference and canonical suppressio
     const activeCandidate = await intake.scoreAndRecordCandidate({
       campaignId: campaign.id,
       city: "nyc",
-      targetAppId: "friends",
+      targetAppId: "friendship",
       sourcePlatform: "x",
       contactIdentifier: "@ok_builder",
       statedAge: 29,

@@ -9,7 +9,7 @@ test("a public event with only a date leaves fresh and cached recommendations at
     new URL("../../../emulators/captures/eventbrite/web-nyc.json", import.meta.url), "utf8",
   )) as { response: { body: string } };
   const query = {
-    appId: "friends", city: "nyc", domain: "friendship", kind: "ExtPublicEvent",
+    appId: "friendship", city: "nyc", domain: "friendship", kind: "ExtPublicEvent",
     memberAge: 28, candidateTags: [], limit: 20,
   } as const;
   const scenarios = [

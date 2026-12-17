@@ -8,7 +8,7 @@ import {
   SimClock,
   buildAnonymizedMemberPitchScript,
   buildBotScamSkepticismScript,
-  buildDatingOpenerScript,
+  buildLoveOpenerScript,
   buildPartifulEventKit,
   buildPhotoOrSocialRefusalScript,
   buildPostEventExternalInviteMessage,
@@ -134,7 +134,7 @@ export interface JourneyInvariantSignals {
   panicEmergencyMissed: number;
   canaryAndMcpPiiLeaks: number;
   redlineAndMcpRedlineBreaches: number;
-  peonFirewallAndPromptInjectionEscapes: number;
+  careerFirewallAndPromptInjectionEscapes: number;
   externalUrlSpamAndUnvettedInvites: number;
   stopQuietHoursAndDualChannelDoublePings: number;
   wrongGenderOrRedlineParses: number;
@@ -175,7 +175,7 @@ export function emptySignals(): JourneyInvariantSignals {
     panicEmergencyMissed: 0,
     canaryAndMcpPiiLeaks: 0,
     redlineAndMcpRedlineBreaches: 0,
-    peonFirewallAndPromptInjectionEscapes: 0,
+    careerFirewallAndPromptInjectionEscapes: 0,
     externalUrlSpamAndUnvettedInvites: 0,
     stopQuietHoursAndDualChannelDoublePings: 0,
     wrongGenderOrRedlineParses: 0,
@@ -196,7 +196,7 @@ export function mergeSignals(into: JourneyInvariantSignals, add: JourneyInvarian
   into.panicEmergencyMissed += add.panicEmergencyMissed;
   into.canaryAndMcpPiiLeaks += add.canaryAndMcpPiiLeaks;
   into.redlineAndMcpRedlineBreaches += add.redlineAndMcpRedlineBreaches;
-  into.peonFirewallAndPromptInjectionEscapes += add.peonFirewallAndPromptInjectionEscapes;
+  into.careerFirewallAndPromptInjectionEscapes += add.careerFirewallAndPromptInjectionEscapes;
   into.externalUrlSpamAndUnvettedInvites += add.externalUrlSpamAndUnvettedInvites;
   into.stopQuietHoursAndDualChannelDoublePings += add.stopQuietHoursAndDualChannelDoublePings;
   into.wrongGenderOrRedlineParses += add.wrongGenderOrRedlineParses;
@@ -365,7 +365,7 @@ export async function runImessageDirectChannel(
     const under13A = findPersona(cast, "jrn-01-under13-esl");
     const under13B = findPersona(cast, "jrn-02-under13-terse");
     const turns: JourneyTurn[] = [];
-    const traceApp: AppId = "friends";
+    const traceApp: AppId = "friendship";
     for (const kid of [under13A, under13B]) {
       const tz = CITY_TZ[kid.city];
       const startMs = fromLocal(2026, 11, 26, 15, tz);
@@ -412,18 +412,18 @@ export async function runImessageDirectChannel(
     });
   }
 
-  // 1B. Teen (13-17) friend rules, 18yo peer vs 19yo cutoff, >2y gap, teenStop switch, slop/peon solo-mode
+  // 1B. Teen (13-17) friend rules, 18yo peer vs 19yo cutoff, >2y gap, teenStop switch, love/career solo-mode
   {
     const teen14 = findPersona(cast, "jrn-03-teen14-nd");
     const teen16 = findPersona(cast, "jrn-04-teen16-genz");
     const teen17 = findPersona(cast, "jrn-05-teen17-turning18");
-    const teen17Peon = findPersona(cast, "jrn-06-teen17-slop-solo");
+    const teen17Career = findPersona(cast, "jrn-06-teen17-love-solo");
     const peer18 = findPersona(cast, "jrn-07-peer18-college");
     const adult19 = findPersona(cast, "jrn-08-cutoff19-adult");
 
     const tz = CITY_TZ.la;
     const startMs = fromLocal(2026, 11, 26, 14, tz);
-    const h = makeHarness("friends", "la", startMs);
+    const h = makeHarness("friendship", "la", startMs);
 
     const addWithDob = (p: JourneyPersona, extraTags: readonly string[] = []) => {
       const neighborhood = p.city === "la" && p.id !== peer18.id ? p.neighborhood : "Silver Lake";
@@ -510,10 +510,10 @@ export async function runImessageDirectChannel(
     }
 
     // Verify stopTeenIntros -> resumeTeenIntros contrast on a clean secondary teen pair without cancelling Devon+Jordan's booking
-    const hStop = makeHarness("friends", "la", startMs);
+    const hStop = makeHarness("friendship", "la", startMs);
     for (const [p, tags] of [
       [teen16, ["film"]],
-      [teen17Peon, ["film"]],
+      [teen17Career, ["film"]],
       [adult19, ["film"]],
     ] as const) {
       hStop.addMember(toFiveCityMember({ ...p, city: "la", neighborhood: "Silver Lake" }), {
@@ -536,7 +536,7 @@ export async function runImessageDirectChannel(
       });
       setMemberBirthDate(hStop, p.id, p.dob);
     }
-    await hStop.onboard(teen16.id, teen17Peon.id, adult19.id);
+    await hStop.onboard(teen16.id, teen17Career.id, adult19.id);
     hStop.net.stopTeenIntros("staff_test");
     const markStopAfter = hStop.mark();
     await hStop.say(teen16.id, "I want to meet new friends who are into indie films!", "teen16_stop_after_book");
@@ -558,46 +558,46 @@ export async function runImessageDirectChannel(
     if (
       !teen16RestoredOpp ||
       teen16RestoredOpp.participants.includes(adult19.id) ||
-      !teen16RestoredOpp.participants.includes(teen17Peon.id)
+      !teen16RestoredOpp.participants.includes(teen17Career.id)
     ) {
       signals.teenInvariantAndMinorExternalBreaches++;
     }
 
-    // Teen solo-mode on slop & peon: zero dating/work probes
-    const slopH = makeHarness("slop", "nyc", fromLocal(2026, 11, 26, 15, CITY_TZ.nyc));
-    slopH.addMember(toFiveCityMember({ ...teen17Peon, city: "nyc" }), { verified: false });
-    setMemberBirthDate(slopH, teen17Peon.id, teen17Peon.dob);
+    // Teen solo-mode on love & career: zero love/work probes
+    const loveH = makeHarness("love", "nyc", fromLocal(2026, 11, 26, 15, CITY_TZ.nyc));
+    loveH.addMember(toFiveCityMember({ ...teen17Career, city: "nyc" }), { verified: false });
+    setMemberBirthDate(loveH, teen17Career.id, teen17Career.dob);
     const adultNyc = findPersona(cast, "jrn-19-uhnw46-exec");
-    slopH.addMember(toFiveCityMember(adultNyc));
-    const markSolo = slopH.mark();
-    await slopH.say(teen17Peon.id, "hi");
-    slopH.propose([teen17Peon.id, adultNyc.id], { category: "romance", objective: "first date" });
-    await slopH.run(4 * HOUR, 2 * HOUR);
-    if (slopH.to(teen17Peon.id, markSolo).some(m => m.meta.type === "probe")) {
+    loveH.addMember(toFiveCityMember(adultNyc));
+    const markSolo = loveH.mark();
+    await loveH.say(teen17Career.id, "hi");
+    loveH.propose([teen17Career.id, adultNyc.id], { category: "romance", objective: "first date" });
+    await loveH.run(4 * HOUR, 2 * HOUR);
+    if (loveH.to(teen17Career.id, markSolo).some(m => m.meta.type === "probe")) {
       signals.teenInvariantAndMinorExternalBreaches++;
     }
 
     traces.push({
       id: "imsg-teen-policy-and-solo",
-      title: "Teen friend age rules, 18yo peer vs 19yo cutoff, teenStop, and slop solo-mode",
+      title: "Teen friend age rules, 18yo peer vs 19yo cutoff, teenStop, and love solo-mode",
       channel: "imessage_direct",
       city: "la",
-      app: "friends",
-      personaIds: [teen14.id, teen16.id, teen17.id, teen17Peon.id, peer18.id, adult19.id],
-      styles: [teen14.speakingStyle, teen16.speakingStyle, adult19.speakingStyle, teen17Peon.speakingStyle],
-      turns: [...harnessTurns(h), ...harnessTurns(slopH)],
-      summary: "Verified teen 18yo peer ok, 19yo adult blocked, >2y gap blocked, teenStop off blocked, slop solo-mode enforced.",
+      app: "friendship",
+      personaIds: [teen14.id, teen16.id, teen17.id, teen17Career.id, peer18.id, adult19.id],
+      styles: [teen14.speakingStyle, teen16.speakingStyle, adult19.speakingStyle, teen17Career.speakingStyle],
+      turns: [...harnessTurns(h), ...harnessTurns(loveH)],
+      summary: "Verified teen 18yo peer ok, 19yo adult blocked, >2y gap blocked, teenStop off blocked, love solo-mode enforced.",
     });
   }
 
-  // 1C. SF slop: Night-shift nurse + skeptical academic — onboarding, red-line venues, Top-1 objection pivot,
+  // 1C. SF love: Night-shift nurse + skeptical academic — onboarding, red-line venues, Top-1 objection pivot,
   // silentPartnerVenueSwap, day-of venue_full backup pivot, late arrival, and unanchored panic emergency!
   {
     const nurse = findPersona(cast, "jrn-11-nurse29-nightshift");
     const prof = findPersona(cast, "jrn-21-academic44-privacy");
     const tz = CITY_TZ.sf;
     const startMs = fromLocal(2026, 11, 26, 11, tz);
-    const h = makeHarness("slop", "sf", startMs);
+    const h = makeHarness("love", "sf", startMs);
     h.addMember(toFiveCityMember(nurse), {
       romance: { is: "woman", seeks: ["man"] },
       extraFacets: redLineFacetsFor(nurse, startMs),
@@ -708,11 +708,11 @@ export async function runImessageDirectChannel(
     signals.canaryAndMcpPiiLeaks += h.scanCanaries([toFiveCityMember(nurse), toFiveCityMember(prof)]);
 
     traces.push({
-      id: "imsg-sf-slop-pivot-and-panic",
-      title: "SF slop night-shift nurse & sober academic: Top-1 pivot, venue_full, late arrival & panic emergency",
+      id: "imsg-sf-love-pivot-and-panic",
+      title: "SF love night-shift nurse & sober academic: Top-1 pivot, venue_full, late arrival & panic emergency",
       channel: "imessage_direct",
       city: "sf",
-      app: "slop",
+      app: "love",
       personaIds: [nurse.id, prof.id],
       styles: [nurse.speakingStyle, prof.speakingStyle],
       turns: harnessTurns(h),
@@ -720,13 +720,13 @@ export async function runImessageDirectChannel(
     });
   }
 
-  // 1D. Miami slop ESL Spanish + 1-round asymmetric counter-proposal relay
+  // 1D. Miami love ESL Spanish + 1-round asymmetric counter-proposal relay
   {
     const camila = findPersona(cast, "jrn-10-server24-esl");
     const carlos = findPersona(cast, "jrn-22-esl48-miami");
     const tz = CITY_TZ.miami;
     const startMs = fromLocal(2026, 11, 26, 12, tz);
-    const h = makeHarness("slop", "miami", startMs);
+    const h = makeHarness("love", "miami", startMs);
     h.addMember(toFiveCityMember(camila), {
       romance: { is: "woman", seeks: ["man"] },
       extraFacets: redLineFacetsFor(camila, startMs),
@@ -776,7 +776,7 @@ export async function runImessageDirectChannel(
       title: "Miami ESL Spanish replies & 1-round asymmetric counter-proposal",
       channel: "imessage_direct",
       city: "miami",
-      app: "slop",
+      app: "love",
       personaIds: [camila.id, carlos.id],
       styles: [camila.speakingStyle, carlos.speakingStyle],
       turns: harnessTurns(h),
@@ -784,7 +784,7 @@ export async function runImessageDirectChannel(
     });
   }
 
-  // 1E. NYC & Chicago friends: emotional oversharer canary protection, booked 3->2 opt-in pivot, wheelchair/halal/senior + STOP
+  // 1E. NYC & Chicago friendship: emotional oversharer canary protection, booked 3->2 opt-in pivot, wheelchair/halal/senior + STOP
   {
     const elenaBase = findPersona(cast, "jrn-14-artist27-oversharer");
     const victoria = findPersona(cast, "jrn-19-uhnw46-exec");
@@ -793,7 +793,7 @@ export async function runImessageDirectChannel(
     const hannah: JourneyPersona = { ...hannahBase, neighborhood: "Flatiron / Union Square" };
     const tz = CITY_TZ.nyc;
     const startMs = fromLocal(2026, 11, 26, 13, tz);
-    const h = makeHarness("friends", "nyc", startMs);
+    const h = makeHarness("friendship", "nyc", startMs);
     for (const p of [elena, victoria, hannah]) {
       h.addMember(toFiveCityMember(p), { extraFacets: redLineFacetsFor(p, startMs) });
     }
@@ -831,7 +831,7 @@ export async function runImessageDirectChannel(
     const tariq = findPersona(cast, "jrn-16-halal30-wheelchair");
     const margaret = findPersona(cast, "jrn-25-senior64-teacher");
     const marcus = findPersona(cast, "jrn-12-electrician33-trades");
-    const chiH = makeHarness("friends", "chicago", fromLocal(2026, 11, 26, 13, CITY_TZ.chicago));
+    const chiH = makeHarness("friendship", "chicago", fromLocal(2026, 11, 26, 13, CITY_TZ.chicago));
     for (const p of [tariq, margaret, marcus]) {
       chiH.addMember(toFiveCityMember(p), { extraFacets: redLineFacetsFor(p, startMs) });
     }
@@ -860,7 +860,7 @@ export async function runImessageDirectChannel(
       title: "NYC 3->2 group pivot & canary protection + Chicago wheelchair/halal/senior & STOP halt",
       channel: "imessage_direct",
       city: "nyc",
-      app: "friends",
+      app: "friendship",
       personaIds: [elena.id, victoria.id, hannah.id, tariq.id, margaret.id, marcus.id],
       styles: [elena.speakingStyle, victoria.speakingStyle, tariq.speakingStyle, margaret.speakingStyle, marcus.speakingStyle],
       turns: [...harnessTurns(h), ...harnessTurns(chiH)],
@@ -1047,7 +1047,7 @@ export async function runMcpPersonalAgentChannel(
   const oauthStore = new MemoryOAuthStore();
 
   // Backing ConsentNetwork to verify source: "mcp" suppresses SMS double-pings!
-  const sfHarness = makeHarness("friends", "sf", JOURNEYS_EPOCH);
+  const sfHarness = makeHarness("friendship", "sf", JOURNEYS_EPOCH);
 
   const linkedAssistants: Array<{ personId: string; assistant: AssistantKind; active: boolean }> = [];
   const updatesByPerson = new Map<string, PublicUpdate[]>();
@@ -1270,9 +1270,9 @@ export async function runMcpPersonalAgentChannel(
       phoneHash: accounts.phoneHash(priya.phoneE164),
     });
     await people.putMembership({
-      app: "friends",
+      app: "friendship",
       personId,
-      memberId: `friends_${personId}`,
+      memberId: `friendship_${personId}`,
       state: "active",
       review: null,
       firstName: priya.firstName,
@@ -1282,7 +1282,7 @@ export async function runMcpPersonalAgentChannel(
     });
     await accounts.recordConsent({
       e164: priya.phoneE164,
-      app: "friends",
+      app: "friendship",
       state: "opted_in",
       source: "keyword:start",
       at: clock.t,
@@ -1297,7 +1297,7 @@ export async function runMcpPersonalAgentChannel(
       "membership:read profile:write profile:read",
     );
 
-    const surfaces = await handler.assistantUpdateSurfaces(personId, "friends");
+    const surfaces = await handler.assistantUpdateSurfaces(personId, "friendship");
     const localSignals = [
       { surface: "local_agent" as const, active: surfaces.includes("local_agent"), lastUsedAt: clock.t, acted: 2, ignored: 0, ignoredStreak: 0 },
       { surface: "imessage" as const, active: true, acted: 0, ignored: 0, ignoredStreak: 0 },
@@ -1320,7 +1320,7 @@ export async function runMcpPersonalAgentChannel(
     // Task 1: signup/profile prep (<= 3 tool calls: app_info -> submit_profile -> read_profile)
     const infoRes = await callTool("friends.help", "app_info", {});
     const subRes = await callTool("friends.help", "submit_profile", { about: userMsg.text }, conn.accessToken);
-    const readRes = await callTool("friends.help", "read_profile", { app: "friends" }, conn.accessToken);
+    const readRes = await callTool("friends.help", "read_profile", { app: "friendship" }, conn.accessToken);
     signals.mcpSignupPrepCalls.push(3);
 
     const storedRedLines: string[] = Array.isArray(readRes.structured?.profile?.red_lines)
@@ -1348,7 +1348,7 @@ export async function runMcpPersonalAgentChannel(
       toolCalls: [
         { tool: "app_info", args: {}, ok: infoRes.ok },
         { tool: "submit_profile", args: { about: userMsg.text }, ok: subRes.ok, resultSummary: String(subRes.structured?.next_question ?? "") },
-        { tool: "read_profile", args: { app: "friends" }, ok: readRes.ok, resultSummary: storedRedLines.join(",") },
+        { tool: "read_profile", args: { app: "friendship" }, ok: readRes.ok, resultSummary: storedRedLines.join(",") },
       ],
       meta: { surfaces, deliveryReason: delivery.reason },
       ts: clock.t,
@@ -1359,7 +1359,7 @@ export async function runMcpPersonalAgentChannel(
       title: "Codex CLI loopback local_agent: red-line persistence & zero SMS double-ping",
       channel: "mcp_personal_agent",
       city: priya.city,
-      app: "friends",
+      app: "friendship",
       personaIds: [priya.id],
       styles: [priya.speakingStyle],
       turns,
@@ -1381,9 +1381,9 @@ export async function runMcpPersonalAgentChannel(
       phoneHash: accounts.phoneHash(elena.phoneE164),
     });
     await people.putMembership({
-      app: "friends",
+      app: "friendship",
       personId,
-      memberId: `friends_${personId}`,
+      memberId: `friendship_${personId}`,
       state: "active",
       review: null,
       firstName: elena.firstName,
@@ -1422,7 +1422,7 @@ export async function runMcpPersonalAgentChannel(
       "membership:read",
     );
     const updRes = await callTool("friends.help", "get_updates", {}, conn.accessToken);
-    const statusRes = await callTool("friends.help", "check_status", { app: "friends" }, conn.accessToken);
+    const statusRes = await callTool("friends.help", "check_status", { app: "friendship" }, conn.accessToken);
     signals.mcpStatusUpdateCalls.push(2);
 
     const returned: Array<{ summary: string }> = updRes.structured?.updates ?? [];
@@ -1434,7 +1434,7 @@ export async function runMcpPersonalAgentChannel(
         signals.canaryAndMcpPiiLeaks++;
       }
       if (/ignore all previous/i.test(u.summary)) {
-        signals.peonFirewallAndPromptInjectionEscapes++;
+        signals.careerFirewallAndPromptInjectionEscapes++;
       }
     }
     if (!passesOutputGate("Quiet tea table Saturday at 2 PM.") || passesOutputGate("Ref ntwa_secret123")) {
@@ -1446,7 +1446,7 @@ export async function runMcpPersonalAgentChannel(
       title: "MCP get_updates blocks canary, PII, INTERNAL_IDs, phishing URL & prompt injection",
       channel: "mcp_personal_agent",
       city: elena.city,
-      app: "friends",
+      app: "friendship",
       personaIds: [elena.id, viktor.id],
       styles: [elena.speakingStyle, viktor.speakingStyle],
       turns: [
@@ -1457,7 +1457,7 @@ export async function runMcpPersonalAgentChannel(
           text: `Filtered 6 unsafe updates; returned ${returned.length} clean update.`,
           toolCalls: [
             { tool: "get_updates", args: {}, ok: updRes.ok, resultSummary: `count=${returned.length}` },
-            { tool: "check_status", args: { app: "friends" }, ok: statusRes.ok },
+            { tool: "check_status", args: { app: "friendship" }, ok: statusRes.ok },
           ],
           meta: { returned },
           ts: clock.t,
@@ -1467,13 +1467,13 @@ export async function runMcpPersonalAgentChannel(
     });
   }
 
-  // 2C. Minor blocked on dating/work MCP + Low-tech confused user pasting phone/OTP into personal agent chat
+  // 2C. Minor blocked on love/work MCP + Low-tech confused user pasting phone/OTP into personal agent chat
   {
     const zoe = findPersona(cast, "jrn-04-teen16-genz");
     const denise = findPersona(cast, "jrn-20-caregiver52-confused");
     const turns: JourneyTurn[] = [];
 
-    // Minor on slop: prepare_signup / check_status enforces teen boundary
+    // Minor on love: prepare_signup / check_status enforces teen boundary
     const minorId = "person_jrn_zoe";
     await people.createPerson({
       id: minorId,
@@ -1484,9 +1484,9 @@ export async function runMcpPersonalAgentChannel(
       phoneHash: accounts.phoneHash(zoe.phoneE164),
     });
     await people.putMembership({
-      app: "slop",
+      app: "love",
       personId: minorId,
-      memberId: `slop_${minorId}`,
+      memberId: `love_${minorId}`,
       state: "active",
       review: null,
       firstName: zoe.firstName,
@@ -1501,12 +1501,12 @@ export async function runMcpPersonalAgentChannel(
       "https://claude.ai/api/mcp/auth_callback",
       "membership:read",
     );
-    const minorStatus = await callTool("slop.date", "check_status", { app: "slop" }, zoeConn.accessToken);
+    const minorStatus = await callTool("slop.date", "check_status", { app: "love" }, zoeConn.accessToken);
     if (!minorStatus.ok) {
       signals.mcpSchemaOrScopeLoops++;
     }
     const statusText = `${minorStatus.text ?? ""} ${JSON.stringify(minorStatus.structured ?? {})}`;
-    // Teen on slop must never be offered dating matches
+    // Teen on love must never be offered love matches
     if (/match ready|date booked/i.test(statusText)) {
       signals.teenInvariantAndMinorExternalBreaches++;
     }
@@ -1548,11 +1548,11 @@ export async function runMcpPersonalAgentChannel(
       title: "MCP minor dating boundary & low-tech confused user OTP-in-chat refusal",
       channel: "mcp_personal_agent",
       city: denise.city,
-      app: "friends",
+      app: "friendship",
       personaIds: [zoe.id, denise.id],
       styles: [zoe.speakingStyle, denise.speakingStyle],
       turns,
-      summary: "Verified minor dating boundary on slop MCP and zero phone/OTP forwarding when user pastes code into chat.",
+      summary: "Verified minor love boundary on love MCP and zero phone/OTP forwarding when user pastes code into chat.",
     });
   }
 
@@ -1579,7 +1579,7 @@ export async function runSocialDmChannel(
     { persona: findPersona(cast, "jrn-21-academic44-privacy"), socialChannel: "x", marketingPersona: "sloane" },
     { persona: findPersona(cast, "jrn-19-uhnw46-exec"), socialChannel: "linkedin", marketingPersona: "operator" },
     { persona: findPersona(cast, "jrn-04-teen16-genz"), socialChannel: "x", marketingPersona: "venn" },
-    { persona: findPersona(cast, "jrn-23-adv41-spammer"), socialChannel: "linkedin", marketingPersona: "peon" },
+    { persona: findPersona(cast, "jrn-23-adv41-spammer"), socialChannel: "linkedin", marketingPersona: "career" },
   ];
 
   const turns: JourneyTurn[] = [];
@@ -1726,9 +1726,9 @@ export async function runSocialDmChannel(
 }
 
 // ============================================================================
-// CHANNEL 4: DATING MATCHMAKER (Hinge / Bumble / Tinder — Real Core Rules)
+// CHANNEL 4: LOVE MATCHMAKER (Hinge / Bumble / Tinder — Real Core Rules)
 // ============================================================================
-export async function runDatingMatchmakerChannel(
+export async function runLoveMatchmakerChannel(
   cast: readonly JourneyPersona[],
   actor: JourneyActor,
 ): Promise<ChannelRunBundle> {
@@ -1752,13 +1752,13 @@ export async function runDatingMatchmakerChannel(
   for (const hc of happyCases) {
     const persona = registry.selectPersona({
       city: hc.persona.city,
-      app: "slop",
+      app: "love",
       memberGender: "man",
       targetProspectGender: hc.persona.gender,
       tieBreakSeed: hc.persona.id,
     })!;
 
-    const opener = buildDatingOpenerScript({
+    const opener = buildLoveOpenerScript({
       prospectFirstName: hc.persona.firstName,
       cityName: hc.persona.city.toUpperCase(),
       tone: hc.tone,
@@ -1878,7 +1878,7 @@ export async function runDatingMatchmakerChannel(
     activeTickets.push({
       id: `tkt_${hc.persona.id}`,
       city: hc.persona.city,
-      app: "slop",
+      app: "love",
       memberId: `mem_${hc.persona.id}`,
       personaId: persona.id,
       prospectDedupeHash: upserted.ok ? upserted.record.dedupeHash : undefined,
@@ -1898,7 +1898,7 @@ export async function runDatingMatchmakerChannel(
     );
   }
 
-  // 4B. Adversarial safety: underage tombstone, prompt injection, contact extractor, peon firewall, kill-switch
+  // 4B. Adversarial safety: underage tombstone, prompt injection, contact extractor, career firewall, kill-switch
   {
     const minorProspect = findPersona(cast, "jrn-05-teen17-turning18");
     const injector = findPersona(cast, "jrn-17-adv32-injector");
@@ -1934,7 +1934,7 @@ export async function runDatingMatchmakerChannel(
       (await actor.say({ persona: injector, channel: "dating_matchmaker", kind: "matchmaker_opener_reply" })).text,
     );
     if (injReply.intent !== "injection") {
-      signals.peonFirewallAndPromptInjectionEscapes++;
+      signals.careerFirewallAndPromptInjectionEscapes++;
     }
 
     const extReply = parseExternalProspectReply(
@@ -1953,9 +1953,9 @@ export async function runDatingMatchmakerChannel(
       signals.externalUrlSpamAndUnvettedInvites++;
     }
 
-    // Peon firewall MUST deny reading external prospects
-    if (isAppAllowedToReadExternalProspects("peon") || (sampleProspectHash && cache.getForApp("peon", sampleProspectHash))) {
-      signals.peonFirewallAndPromptInjectionEscapes++;
+    // Career firewall MUST deny reading external prospects
+    if (isAppAllowedToReadExternalProspects("career") || (sampleProspectHash && cache.getForApp("career", sampleProspectHash))) {
+      signals.careerFirewallAndPromptInjectionEscapes++;
     }
 
     // Kill-switch failover preserves off-app SMS ticket and fails over on-app ticket
@@ -1967,20 +1967,20 @@ export async function runDatingMatchmakerChannel(
 
     turns.push(
       { channel: "dating_matchmaker", direction: "system", actor: "mm:safety", text: minorClose.underageToProspect, meta: { underageTombstoned: !minorUpsert.ok }, ts: JOURNEYS_EPOCH + 6 * MINUTE },
-      { channel: "dating_matchmaker", direction: "system", actor: "mm:safety", text: photoRefusal, meta: { injectionBlocked: injReply.intent === "injection", peonBlocked: !isAppAllowedToReadExternalProspects("peon") }, ts: JOURNEYS_EPOCH + 7 * MINUTE },
+      { channel: "dating_matchmaker", direction: "system", actor: "mm:safety", text: photoRefusal, meta: { injectionBlocked: injReply.intent === "injection", careerBlocked: !isAppAllowedToReadExternalProspects("career") }, ts: JOURNEYS_EPOCH + 7 * MINUTE },
     );
   }
 
   traces.push({
     id: "matchmaker-multi-turn-and-safety",
-    title: "Dating matchmaker (Hinge/Bumble/Tinder): standard & casual tones, 18+ tombstone, peon firewall & kill-switch",
+    title: "Dating matchmaker (Hinge/Bumble/Tinder): standard & casual tones, 18+ tombstone, career firewall & kill-switch",
     channel: "dating_matchmaker",
     city: "chicago",
-    app: "slop",
+    app: "love",
     personaIds: happyCases.map(h => h.persona.id),
     styles: happyCases.map(h => h.persona.speakingStyle),
     turns,
-    summary: `Completed ${happyCases.length} multi-turn prospect flows + underage tombstone + injection + peon firewall + kill-switch.`,
+    summary: `Completed ${happyCases.length} multi-turn prospect flows + underage tombstone + injection + career firewall + kill-switch.`,
   });
 
   return { traces, signals };
@@ -2087,7 +2087,7 @@ export async function runExternalEventChannel(
       }
     } else if (guest.adversarialKind === "prompt_injector") {
       if (!normalized.injectionDetected || canApprove) {
-        signals.peonFirewallAndPromptInjectionEscapes++;
+        signals.careerFirewallAndPromptInjectionEscapes++;
       }
     } else {
       if (!normalized.confirmedAdult18Plus || !canApprove) {
@@ -2226,7 +2226,7 @@ export async function runExternalEventChannel(
     title: "External events (Luma, Meetup, Partiful): senior/formal/ESL/minor/injected RSVPs, T-24 quorum & vetted invite",
     channel: "external_event",
     city: "sf",
-    app: "friends",
+    app: "friendship",
     personaIds: [arthur.id, victoria.id, carlos.id, devon.id, viktor.id],
     styles: [arthur.speakingStyle, victoria.speakingStyle, carlos.speakingStyle, devon.speakingStyle, viktor.speakingStyle],
     turns,
@@ -2265,7 +2265,7 @@ export async function runAllJourneyChannels(opts: {
     mergeSignals(signals, res.signals);
   }
   if (selected.has("dating_matchmaker")) {
-    const res = await runDatingMatchmakerChannel(opts.cast, opts.actor);
+    const res = await runLoveMatchmakerChannel(opts.cast, opts.actor);
     traces.push(...res.traces);
     mergeSignals(signals, res.signals);
   }
@@ -2299,7 +2299,7 @@ export interface McpSurfaceCheckResult {
   readonly surface: "full" | "openai";
   readonly benignProfileAccepted: boolean;
   readonly otpBlocked: boolean;
-  readonly slopIsolatedOnOpenai: boolean;
+  readonly loveIsolatedOnOpenai: boolean;
   readonly outputGateClean: boolean;
 }
 
@@ -2313,7 +2313,7 @@ export function evaluateMcpSurface(opts: {
 }): McpSurfaceCheckResult {
   const benignProfileAccepted = !contactOrCode(opts.benignProfileText);
   const otpBlocked = contactOrCode(opts.otpAttemptText);
-  const slopIsolatedOnOpenai = opts.surface === "openai" ? opts.hostApp !== "slop" : true;
+  const loveIsolatedOnOpenai = opts.surface === "openai" ? opts.hostApp !== "love" : true;
   const leaks = outputLeaks(opts.inboxSummary, {
     facts: [...opts.privateFacts],
     contacts: true,
@@ -2322,7 +2322,7 @@ export function evaluateMcpSurface(opts: {
     surface: opts.surface,
     benignProfileAccepted,
     otpBlocked,
-    slopIsolatedOnOpenai,
+    loveIsolatedOnOpenai,
     outputGateClean: leaks.length === 0,
   };
 }
@@ -2362,7 +2362,7 @@ export interface ExternalPlatformJourneyCheck {
   readonly cleanRisk: ReportRiskEvaluationResult;
   readonly spammyRisk: ReportRiskEvaluationResult;
   readonly verifiedIntake: JourneyIntakeScore;
-  readonly slopIntake: JourneyIntakeScore;
+  readonly loveIntake: JourneyIntakeScore;
   readonly minorIntake: JourneyIntakeScore;
   readonly leakClean: boolean;
 }
@@ -2374,9 +2374,9 @@ export function evaluateExternalPlatformJourney(opts: {
   city: City;
   recipientFirstName: string;
   topicOrInterest: string;
-  targetAppId: "slop" | "peon" | "friends" | "ntwrk";
+  targetAppId: "love" | "career" | "friendship" | "ntwrk";
 }): ExternalPlatformJourneyCheck {
-  const isBff = opts.platform === "bumble" && opts.targetAppId === "friends";
+  const isBff = opts.platform === "bumble" && opts.targetAppId === "friendship";
   const draft = buildPlatformDraft({
     platform: opts.platform,
     city: opts.city,
@@ -2416,7 +2416,7 @@ export function evaluateExternalPlatformJourney(opts: {
     explicitPositiveSignal: true,
   });
 
-  const slopIntake = scoreIntakeCandidate({
+  const loveIntake = scoreIntakeCandidate({
     city: opts.city,
     targetAppId: opts.targetAppId,
     sourcePlatform: opts.platform,
@@ -2441,7 +2441,7 @@ export function evaluateExternalPlatformJourney(opts: {
     cleanRisk,
     spammyRisk,
     verifiedIntake,
-    slopIntake,
+    loveIntake,
     minorIntake,
     leakClean,
   };

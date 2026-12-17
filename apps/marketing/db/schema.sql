@@ -15,7 +15,7 @@ create table if not exists marketing.campaigns (
   slug                 text not null unique check (length(btrim(slug)) > 0),
   name                 text not null check (length(btrim(name)) > 0),
   city                 text not null default 'nyc',
-  app_id               text not null check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  app_id               text not null check (app_id in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   tier                 smallint not null default 1 check (tier in (1, 2, 3, 4)),
   risk_zone            text not null default 'zone_2_amber'
                        check (risk_zone in ('zone_1_green', 'zone_2_amber', 'zone_3_red')),
@@ -39,13 +39,13 @@ create table if not exists marketing.campaigns (
 create index if not exists marketing_campaigns_city_status_idx
   on marketing.campaigns (city, status);
 
--- 2. Subscription-connected branded agents (Chadwick, Sloane, Peon, Venn, The Operator)
+-- 2. Subscription-connected branded agents (Chadwick, Sloane, Career, Venn, The Operator)
 create table if not exists marketing.agents (
   id                   text primary key default gen_random_uuid()::text,
   persona_id           text not null unique
-                       check (persona_id in ('chadwick', 'sloane', 'peon', 'venn', 'operator', 'eliza')),
+                       check (persona_id in ('chadwick', 'sloane', 'career', 'venn', 'operator', 'eliza')),
   display_name         text not null check (length(btrim(display_name)) > 0),
-  app_id               text not null check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  app_id               text not null check (app_id in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   provider             text not null check (provider in ('chatgpt', 'claude', 'gemini', 'surplus')),
   failover_provider    text check (failover_provider is null or failover_provider in ('chatgpt', 'claude', 'gemini', 'surplus')),
   auth_mode            text not null default 'cli'
@@ -71,7 +71,7 @@ create table if not exists marketing.devices (
   platform             text not null check (platform in ('macbook', 'android', 'ios')),
   host_machine         text not null default 'local-macbook',
   serial_or_udid       text not null unique check (length(btrim(serial_or_udid)) > 0),
-  assigned_persona     text check (assigned_persona is null or assigned_persona in ('chadwick', 'sloane', 'peon', 'venn', 'operator', 'eliza')),
+  assigned_persona     text check (assigned_persona is null or assigned_persona in ('chadwick', 'sloane', 'career', 'venn', 'operator', 'eliza')),
   sim_carrier          text,
   wifi_disabled        boolean not null default true,
   battery_pct          smallint not null default 60 check (battery_pct between 0 and 100),
@@ -98,7 +98,7 @@ create table if not exists marketing.channels_and_accounts (
   id                   text primary key default gen_random_uuid()::text,
   agent_id             text references marketing.agents (id) on delete set null,
   device_id            text references marketing.devices (id) on delete set null,
-  app_id               text not null check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  app_id               text not null check (app_id in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   platform             text not null
                        check (platform in ('x', 'instagram', 'tiktok', 'youtube', 'reddit', 'email', 'craigslist', 'rentahuman', 'backstage', 'trusted_herd', 'collabstr', 'passionfroot', 'luma', 'eventbrite', 'dub', 'print', 'venue', 'sms_opted_in', 'other')),
   handle               text not null check (length(btrim(handle)) > 0),
@@ -178,7 +178,7 @@ create table if not exists marketing.tasks (
   tier                 smallint not null check (tier in (1, 2, 3, 4)),
   task_kind            text not null
                        check (task_kind in ('street_fliering', 'event_activation', 'creator_video', 'agency_booking', 'print_order', 'digital_outreach', 'discovery', 'oss_dev_bounty')),
-  app_id               text not null default 'all' check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  app_id               text not null default 'all' check (app_id in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   city                 text not null default 'nyc',
   neighborhood         text,
   title                text not null check (length(btrim(title)) > 0),
@@ -322,7 +322,7 @@ create table if not exists marketing.attribution_events (
   task_id              text references marketing.tasks (id) on delete set null,
   human_id             text references marketing.humans (id) on delete set null,
   qr_batch_code        text,
-  app_id               text not null check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  app_id               text not null check (app_id in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   city                 text not null default 'nyc',
   event_type           text not null
                        check (event_type in ('qr_scan', 'site_visit', 'link_click', 'signup_started', 'signup_verified_18plus', 'signup_verified_adult', 'release_signed', 'video_view', 'video_view_snapshot')),
@@ -467,7 +467,7 @@ create table if not exists marketing.bd_deals (
   campaign_id              text not null references marketing.campaigns (id) on delete cascade,
   city                     text not null default 'nyc',
   venue_name               text not null check (length(btrim(venue_name)) > 0),
-  vertical                 text not null check (vertical in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  vertical                 text not null check (vertical in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   contact_email            text,
   business_phone           text,
   stage                    text not null default 'prospect'
@@ -858,7 +858,7 @@ create index if not exists idx_apollo_credit_ledger_created
   on marketing.apollo_credit_ledger (created_at desc);
 
 alter table marketing.apollo_credit_ledger
-  add column if not exists core_cost_app_id text check (core_cost_app_id in ('ntwrk', 'slop', 'friends', 'peon')),
+  add column if not exists core_cost_app_id text check (core_cost_app_id in ('ntwrk', 'love', 'friendship', 'career')),
   add column if not exists core_cost_due_at timestamptz
     check (core_cost_due_at is null or (core_cost_app_id is not null and credits > 0 and not cache_hit and not dry_run));
 create index if not exists idx_apollo_credit_ledger_core_cost_due
@@ -897,7 +897,7 @@ create table if not exists marketing.intake_candidates (
   id                       text primary key default gen_random_uuid()::text,
   campaign_id              text references marketing.campaigns (id) on delete set null,
   city                     text not null default 'nyc',
-  target_app_id            text not null check (target_app_id in ('slop', 'peon', 'friends', 'ntwrk')),
+  target_app_id            text not null check (target_app_id in ('love', 'career', 'friendship', 'ntwrk')),
   desire_lane              text,
   source_platform          text not null check (length(btrim(source_platform)) > 0),
   contact_hash             text not null unique check (length(btrim(contact_hash)) > 0),
@@ -952,7 +952,7 @@ create index if not exists idx_trajectory_manifests_started
 create table if not exists marketing.ad_campaigns (
   id                 text primary key default gen_random_uuid()::text,
   platform           text not null check (platform in ('meta', 'google', 'tiktok', 'reddit', 'x')),
-  app_id             text not null check (app_id in ('slop', 'peon', 'friends', 'ntwrk', 'all')),
+  app_id             text not null check (app_id in ('love', 'career', 'friendship', 'ntwrk', 'all')),
   city               text not null default 'nyc',
   name               text not null check (length(btrim(name)) > 0),
   daily_budget_cents integer not null check (daily_budget_cents > 0),
@@ -1602,13 +1602,13 @@ begin
             n.app_id,
             n.city,
             case
-              when n.app_id = 'slop' then 'dating'
-              when n.app_id = 'peon' then 'business'
+              when n.app_id = 'love' then 'love'
+              when n.app_id = 'career' then 'career'
               else 'friendship'
             end as domain,
             case
-              when n.app_id = 'slop' then 'soulmate_dating'
-              when n.app_id = 'peon' then 'money_work'
+              when n.app_id = 'love' then 'soulmate_dating'
+              when n.app_id = 'career' then 'money_work'
               when n.app_id = 'ntwrk' then 'elite_serendipity'
               else 'ideal_friends'
             end as desire_lane,

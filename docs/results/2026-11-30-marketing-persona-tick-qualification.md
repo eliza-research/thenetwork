@@ -16,20 +16,20 @@ The run used 6,695 input tokens and 1,320 output tokens for 377 µUSD
 
 | Persona | Channel | App | Input tokens | Output tokens | µUSD |
 |---|---|---|---:|---:|---:|
-| Chadwick | X | Slop | 672 | 142 | 39 |
-| Chadwick | LinkedIn | Slop | 671 | 48 | 26 |
-| Sloane | X | Slop | 665 | 269 | 57 |
-| Sloane | LinkedIn | Slop | 664 | 154 | 41 |
-| Peon | X | Peon | 665 | 163 | 42 |
-| Peon | LinkedIn | Peon | 664 | 47 | 26 |
-| Venn | X | Friends | 704 | 55 | 28 |
-| Venn | LinkedIn | Friends | 703 | 177 | 45 |
+| Chadwick | X | Love | 672 | 142 | 39 |
+| Chadwick | LinkedIn | Love | 671 | 48 | 26 |
+| Sloane | X | Love | 665 | 269 | 57 |
+| Sloane | LinkedIn | Love | 664 | 154 | 41 |
+| Career | X | Career | 665 | 163 | 42 |
+| Career | LinkedIn | Career | 664 | 47 | 26 |
+| Venn | X | Friendship | 704 | 55 | 28 |
+| Venn | LinkedIn | Friendship | 703 | 177 | 45 |
 | The Operator | X | The Network | 644 | 218 | 48 |
 | The Operator | LinkedIn | The Network | 643 | 47 | 25 |
 
 Manual review found no appearance ratings, cross-brand offers, or links in the
 cold drafts. Disclosing that an app is part of The Network followed its
-published playbook. Chadwick opened with dry dating humor on X, Peon explained
+published playbook. Chadwick opened with dry dating humor on X, Career explained
 work introductions and candidate costs, Venn suggested small platonic plans,
 and The Operator described local introductions and salons. Sloane stayed
 concise and adult-focused. Several LinkedIn drafts reused the same disclosure
@@ -91,7 +91,7 @@ The runner recorded `manual_pending`. Running against the same state
 without credentials skipped the case and left the request count at ten.
 The voice review recorded `manual_passed`. All ten drafts stayed in their
 product lanes. Chadwick used dry dating humor and Sloane was concise.
-Peon described work introductions, Venn suggested small platonic public
+Career described work introductions, Venn suggested small platonic public
 plans, and The Operator described opt-in introductions and salons. Three
 LinkedIn drafts used a formulaic opening.
 

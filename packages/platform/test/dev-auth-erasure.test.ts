@@ -47,7 +47,7 @@ describe("fail-closed local dev OTP & Turnstile bypasses", () => {
     expect((await post("/api/auth/otp/verify", { phone: synthetic, code: "999999" })).status).toBe(400);
     const ok = await post("/api/auth/otp/verify", { phone: synthetic, code: "246810" });
     expect(ok.status).toBe(200);
-    expect(ok.setCookie).toMatch(/^sid_friends=/);
+    expect(ok.setCookie).toMatch(/^sid_friendship=/);
     expect((await post("/api/auth/otp/verify", { phone: synthetic, code: "246810" })).status).toBe(400);
 
     clock += 31_000;
@@ -148,7 +148,7 @@ describe("sites-dev loopback IP override and /_t + /r/* telemetry routing", () =
     });
     const outdir = mkdtempSync(join(tmpdir(), "sites-dev-telemetry-"));
     writeFileSync(join(outdir, "index.html"), "<!doctype html><html><body>ok</body></html>");
-    const devSite = await serveSite(site("slop"), {
+    const devSite = await serveSite(site("love"), {
       port: 0,
       apiOrigin: sink.url.origin,
       outdir,
@@ -174,8 +174,8 @@ describe("sites-dev loopback IP override and /_t + /r/* telemetry routing", () =
       expect(shortlink.headers.get("location")).toBe("/?qr=COAST-SOHO-001");
 
       await vi.waitFor(() => expect(received).toHaveLength(2));
-      expect(received[0]).toMatchObject({ event: "site_visit", app: "slop", utmCampaign: "nyc_live" });
-      expect(received[1]).toMatchObject({ event: "qr_scan", app: "slop", qrBatch: "COAST-SOHO-001" });
+      expect(received[0]).toMatchObject({ event: "site_visit", app: "love", utmCampaign: "nyc_live" });
+      expect(received[1]).toMatchObject({ event: "qr_scan", app: "love", qrBatch: "COAST-SOHO-001" });
     } finally {
       await devSite.stop(true);
       await sink.stop(true);
@@ -217,17 +217,17 @@ describe("browser join attribution forwarding & under-13 clearing", () => {
     };
 
     const adultPhone = "+12125550104";
-    await req("friends", 5104, "/api/auth/otp/start", { phone: adultPhone });
-    const adultAuth = await req("friends", 5104, "/api/auth/otp/verify", { phone: adultPhone, code: "246810" });
+    await req("friendship", 5104, "/api/auth/otp/start", { phone: adultPhone });
+    const adultAuth = await req("friendship", 5104, "/api/auth/otp/verify", { phone: adultPhone, code: "246810" });
     const adultCookie = adultAuth.setCookie.split(";")[0]!;
     const adultJoin = await req(
-      "friends",
+      "friendship",
       5104,
       "/api/join",
       {
         firstName: "Alice",
         birthdate: "1996-05-14",
-        consent: { sms: true, wording: APPS.friends.consent.text },
+        consent: { sms: true, wording: APPS.friendship.consent.text },
         attribution: { utmSource: "ig", utmCampaign: "nyc_live", qrBatch: "COAST-001", landingPath: "/join" },
       },
       adultCookie,
@@ -240,17 +240,17 @@ describe("browser join attribution forwarding & under-13 clearing", () => {
     });
 
     const kidPhone = "+12125550105";
-    await req("friends", 5104, "/api/auth/otp/start", { phone: kidPhone });
-    const kidAuth = await req("friends", 5104, "/api/auth/otp/verify", { phone: kidPhone, code: "246810" });
+    await req("friendship", 5104, "/api/auth/otp/start", { phone: kidPhone });
+    const kidAuth = await req("friendship", 5104, "/api/auth/otp/verify", { phone: kidPhone, code: "246810" });
     const kidCookie = kidAuth.setCookie.split(";")[0]!;
     const kidJoin = await req(
-      "friends",
+      "friendship",
       5104,
       "/api/join",
       {
         firstName: "Kid",
         birthdate: "2015-01-01",
-        consent: { sms: true, wording: APPS.friends.consent.text },
+        consent: { sms: true, wording: APPS.friendship.consent.text },
         attribution: { utmSource: "ig", utmCampaign: "nyc_live" },
       },
       kidCookie,

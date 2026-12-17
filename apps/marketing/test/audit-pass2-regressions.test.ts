@@ -1750,7 +1750,7 @@ describe("audit pass2 marketing regressions", () => {
       campaignId: camp.id,
       city: "nyc",
       venueName: "Quiet Roasters",
-      vertical: "friends",
+      vertical: "friendship",
       contactEmail: "owner@secret-cafe.example",
       businessPhone: "+12125550199",
       offeredCents: 5000,

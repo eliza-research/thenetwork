@@ -172,7 +172,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       campaignId,
       city: "nyc",
       venueName: "Bleecker Vinyl Bar",
-      vertical: "slop",
+      vertical: "love",
       contactEmail: "owner@bleeckervinyl.example.com",
       businessPhone: "+12125550142",
       offeredCents: 15_000,
@@ -268,7 +268,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     const minorBody = JSON.stringify({
       from_handle: "@teen_brooklyn_15",
       text: "I am 15 years old, can I join?",
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
     });
     const minorRes = await fetch(`${server.url}/api/webhooks/social/x`, {
@@ -976,7 +976,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       campaignId,
       city: "nyc",
       venueName: "Unverified Coffee",
-      vertical: "friends",
+      vertical: "friendship",
       stage: "prospect",
     });
     const unverifiedSyncRes = await fetch(`${server.url}/api/bd/${encodeURIComponent(unverifiedDeal.id)}/sync-venue`, {
@@ -990,7 +990,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       campaignId,
       city: "nyc",
       venueName: "West Village Supper Club",
-      vertical: "friends",
+      vertical: "friendship",
       stage: "live",
       phoneCallbackVerified: true,
       contractHash: "sha256:verified-contract-hash-1",
@@ -1006,35 +1006,35 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     expect(verifiedSyncJson.data?.candidate?.name).toBe("West Village Supper Club");
 
     // 4. Safe Self-Dogfooding endpoints & 3-per-city cap enforcement
-    const peonDogfoodOk = await fetch(`${server.url}/api/dogfood/peon-role`, {
+    const careerDogfoodOk = await fetch(`${server.url}/api/dogfood/career-role`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
         city: "nyc",
         role: "event_host",
-        ownerId: "mem-ops-peon-1",
+        ownerId: "mem-ops-career-1",
         hourlyRateUsd: 40,
         shiftHours: 3,
       }),
     });
-    expect(peonDogfoodOk.status).toBe(200);
-    const peonOkJson = (await peonDogfoodOk.json()) as { plan: { allowed: boolean; disclosure: string } };
-    expect(peonOkJson.plan.allowed).toBe(true);
-    expect(peonOkJson.plan.disclosure).toContain("The Network (official)");
+    expect(careerDogfoodOk.status).toBe(200);
+    const careerOkJson = (await careerDogfoodOk.json()) as { plan: { allowed: boolean; disclosure: string } };
+    expect(careerOkJson.plan.allowed).toBe(true);
+    expect(careerOkJson.plan.disclosure).toContain("The Network (official)");
 
-    const peonDogfoodCap = await fetch(`${server.url}/api/dogfood/peon-role`, {
+    const careerDogfoodCap = await fetch(`${server.url}/api/dogfood/career-role`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
         city: "nyc",
         role: "event_host",
-        ownerId: "mem-ops-peon-1",
+        ownerId: "mem-ops-career-1",
         hourlyRateUsd: 40,
         shiftHours: 3,
         existingActiveOpsTasksInCity: 3,
       }),
     });
-    expect(peonDogfoodCap.status).toBe(409);
+    expect(careerDogfoodCap.status).toBe(409);
 
     const exchangeDogfoodCap = await fetch(`${server.url}/api/dogfood/exchange-task`, {
       method: "POST",
@@ -1060,7 +1060,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       const rawBody = JSON.stringify({
         isAdultVerified: true,
         eventKind,
-        app: "friends",
+        app: "friendship",
         city: "nyc",
         memberId: "member-t3-lifecycle-1",
         attribution: {
@@ -1089,7 +1089,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     const lumaRaw = JSON.stringify({
       id: "luma-rsvp-intake-1",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       campaignId,
       event_api_id: "evt-launch-salon-1",
       event_title: "Brooklyn Supper Club",
@@ -1224,7 +1224,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
       title: "Looking for NYC founder coffee circle",
       url: "https://reddit.com/r/nyc/comments/coffee1",
       desireLane: "ideal_friends",
-      vertical: "friends",
+      vertical: "friendship",
       payload: { score: 82 },
     });
     const leadsRes = await fetch(`${server.url}/api/discovery/leads?city=nyc`, { headers: authHeaders });
@@ -1242,7 +1242,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     const bafRes = await fetch(`${server.url}/api/qr-batches/bring-a-friend`, {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ city: "nyc", appId: "friends", campaignId, neighborhood: "Williamsburg" }),
+      body: JSON.stringify({ city: "nyc", appId: "friendship", campaignId, neighborhood: "Williamsburg" }),
     });
     expect(bafRes.status).toBe(201);
     const bafJson = (await bafRes.json()) as { ok: boolean; plan: { loopKind: string; batchCode: string }; batch?: { id: string } };
@@ -1253,7 +1253,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
     const ambRes = await fetch(`${server.url}/api/ambassadors/packet`, {
       method: "POST",
       headers: authHeaders,
-      body: JSON.stringify({ city: "nyc", appId: "friends", campaignId, sequenceNumber: 1 }),
+      body: JSON.stringify({ city: "nyc", appId: "friendship", campaignId, sequenceNumber: 1 }),
     });
     expect(ambRes.status).toBe(201);
     const ambJson = (await ambRes.json()) as { ok: boolean; packet: { batchCode: string; referralUrl: string } };
@@ -1306,7 +1306,7 @@ describe("Marketing standalone emulate mode, control plane, and inbound/outbound
         geoTimeValid: true,
         likenessReleaseOk: true,
         proposeMemberIntake: true,
-        intakeTargetApp: "friends",
+        intakeTargetApp: "friendship",
       }),
     });
     expect(proofRes.status).toBe(201);

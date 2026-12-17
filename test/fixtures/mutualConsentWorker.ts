@@ -49,10 +49,10 @@ try {
       } else {
         const { phone } = event.byMember === "Requester" ? requester : candidate;
         const text = event.answer === "ExplicitYes" ? "Yes, the first time works." : "Maybe, but I have to check.";
-        const { response, messageId } = await sendTurn(phone, text, { app: "friends", observeDryRunSideEffects: true });
+        const { response, messageId } = await sendTurn(phone, text, { app: "friendship", observeDryRunSideEffects: true });
         if (response.outcome === "handled" && response.replyIds.length) {
           const [collected] = await service.sql<{ id: string }[]>`
-            select id from network.messages where app_id = 'friends' and opportunity_id = ${item.oppId}
+            select id from network.messages where app_id = 'friendship' and opportunity_id = ${item.oppId}
               and inbound_id = ${`msg:blooio:${messageId}`} and type = 'proposal' and status = 'collected'`;
           if (collected) {
             if (bookingReceipt || !response.replyIds.includes(collected.id)) throw new Error("The signed turn did not bind exactly one booking response");
@@ -74,11 +74,11 @@ try {
         join network.participations r on r.opportunity_id = o.id and r.member_id = ${requesterId}
         join network.participations p on p.opportunity_id = o.id and p.member_id <> r.member_id
         join network.members m on m.id = p.member_id and m.person_id = ${candidate.personId}
-        where o.app_id = 'friends' and o.id = ${item.oppId}`;
+        where o.app_id = 'friendship' and o.id = ${item.oppId}`;
       if (!meeting) throw new Error("The stored opportunity and both participants are required");
       const messages = await service.sql<{ type: "probe" | "proposal"; member_id: string; status: string; body: string }[]>`
         select type, member_id, status, body from network.messages
-        where app_id = 'friends' and opportunity_id = ${item.oppId} and direction = 'outbound' and type in ('probe', 'proposal')`;
+        where app_id = 'friendship' and opportunity_id = ${item.oppId} and direction = 'outbound' and type in ('probe', 'proposal')`;
       const requesterProbes = messages.filter(message => message.type === "probe" && message.member_id === requesterId);
       const partnerProbes = messages.filter(message => message.type === "probe" && message.member_id === meeting.partner_id);
       let phase: ConsentPhase;
@@ -106,7 +106,7 @@ try {
       if (bookings.length && (firstBooking?.status !== "dry_run" || !secondBooking || !["collected", "sent"].includes(secondBooking.status))) {
         throw new Error("The scheduled opportunity has unexpected booking delivery records");
       }
-      const state = await service.runtimeFor("friends")?.pg.load();
+      const state = await service.runtimeFor("friendship")?.pg.load();
       const partner = state?.members.find(member => member.id === meeting.partner_id);
       if (!partner?.replies) throw new Error("The stored partner reply samples are missing");
       return {

@@ -4,7 +4,7 @@ Historical record. The [original revision](https://github.com/eliza-research/the
 
 Status: hosted ChatGPT registration blocked; reconciled local integration, e2e, typecheck, and production static builds pass.
 ChatGPT is the first client acceptance target requested by the user.
-Other clients are deferred beyond completed entry checks. No client has passed live Slop onboarding end to end.
+Other clients are deferred beyond completed entry checks. No client has passed live Love onboarding end to end.
 
 ## Scope and contract
 
@@ -16,7 +16,7 @@ Other clients are deferred beyond completed entry checks. No client has passed l
 - PRD 40.3 requires phone identity, separate app memberships, consent, and app isolation.
 - The person's agent uses its own model. Reading SKILL.md neither removes inference nor installs an MCP connector.
 - This lane does not route onboarding to Eliza Shared or Eliza Cloud inference.
-- Friends and Peon matching stay local. No deployment, real-member matching, or production activation occurred.
+- Friendship and Career matching stay local. No deployment, real-member matching, or production activation occurred.
 - Current AGENTS.md and docs/tests-policy.md supersede older simulation-only statements in the PRD snapshot.
 
 ## Client acceptance matrix
@@ -26,9 +26,9 @@ Live observations below were reported by the browser operator. Account details a
 
 | Client | Desktop entry / discovery | Connector and consent | Profile / same-person readback | Phone | Result |
 |---|---|---|---|---|---|
-| ChatGPT | Signed-in browser; `?q=` prefilled, then operator manually sent. Live Slop SKILL fetch failed (`rawMarkdown`). OAuth discovery passed. | User approved connector registration. Create failed: “Some app settings were rejected.” Direct registration confirmed server rejection. No membership grant. | No live submission or membership readback. | Not run. | **Skill fetch failed; connector blocked; unfinished. Priority.** |
-| Claude | Slop SKILL fetched. Synthetic profile collected, read back, and handed off to the join page. | Free account's custom connector slot occupied; Add custom connector disabled. Existing connector preserved. | Conversation readback passed; no MCP submission or membership readback. | Not run. | **Partial; blocked. Deferred.** |
-| Grok chat (grok.com) | Slop SKILL fetched. | No connector grant tested. | No submission or membership readback. | Not run. | **Discovery passed only. Deferred.** |
+| ChatGPT | Signed-in browser; `?q=` prefilled, then operator manually sent. Live Love SKILL fetch failed (`rawMarkdown`). OAuth discovery passed. | User approved connector registration. Create failed: “Some app settings were rejected.” Direct registration confirmed server rejection. No membership grant. | No live submission or membership readback. | Not run. | **Skill fetch failed; connector blocked; unfinished. Priority.** |
+| Claude | Love SKILL fetched. Synthetic profile collected, read back, and handed off to the join page. | Free account's custom connector slot occupied; Add custom connector disabled. Existing connector preserved. | Conversation readback passed; no MCP submission or membership readback. | Not run. | **Partial; blocked. Deferred.** |
+| Grok chat (grok.com) | Love SKILL fetched. | No connector grant tested. | No submission or membership readback. | Not run. | **Discovery passed only. Deferred.** |
 | Grok Bot | Native app opened; new conversation selected. Prompt not yet sent at this checkpoint. | Not tested. Grok chat success does not qualify Grok Bot. | Not tested. | Not run. | **Entry only; unfinished. Deferred.** |
 | Muse | Entry reached logged-out client. | Not tested. | Not tested. | Not run. | **Blocked by sign-in; unfinished. Deferred.** |
 | Cursor | Official web prompt preview passed; native accessibility request timed out. Source adds the documented web prompt link. | Not tested. | Not tested. | Not run. | **Web entry only; native unfinished. Deferred.** |
@@ -39,9 +39,9 @@ On this signed-in account, ChatGPT prefilled the prompt and the operator sent it
 
 ### Hosted ChatGPT connector diagnostic
 
-The custom-MCP drawer discovered Slop OAuth endpoints and scopes: `apps:read membership:read profile:write`.
+The custom-MCP drawer discovered Love OAuth endpoints and scopes: `apps:read membership:read profile:write`.
 Dynamic client registration (DCR) was selected by default; client metadata documents (CIMD) were unavailable in this flow.
-The Slop MCP endpoint was `https://slop.date/mcp`; authorization, registration, and token endpoints remained on the Slop origin.
+The Love MCP endpoint was `https://slop.date/mcp`; authorization, registration, and token endpoints remained on the Love origin.
 The user approved connector creation. ChatGPT rejected Create with the generic settings error above.
 An owned direct diagnostic to the same registration destination returned HTTP 400, `invalid_client_metadata`, `registered:false`:
 “This app is not available for this client.” This proves the backend refused registration; it does not prove all ChatGPT settings were correct.
@@ -56,9 +56,9 @@ Official sources reviewed in this lane distinguish public review from private te
 - [Custom MCP server](https://developers.openai.com/api/docs/guides/custom-mcp-server): the custom connector setup mechanism used for the live attempt.
 - [Authentication](https://developers.openai.com/plugins/build/auth): DCR is supported; CIMD is optional.
 
-The Slop rejection is verified implementation behavior. These sources do not establish that every private dating connector must be refused.
+The Love rejection is verified implementation behavior. These sources do not establish that every private dating connector must be refused.
 The local source now includes a default-off, development-only `privateOpenAiApps` pilot after scope coordination.
-For an owned dev runtime only, set `PLATFORM_ENV=dev` and `MCP_PRIVATE_OPENAI_APPS=slop`; the service also accepts `privateOpenAiApps:["slop"]`.
+For an owned dev runtime only, set `PLATFORM_ENV=dev` and `MCP_PRIVATE_OPENAI_APPS=love`; the service also accepts `privateOpenAiApps:["love"]`.
 Production, staging, unknown environments, and `NODE_ENV=production` refuse the opt-in. Default behavior and public listings remain unchanged.
 The option ran only in owned local tests. No external flag, tunnel, activation, deployment, or successful live connection is claimed.
 
@@ -66,19 +66,19 @@ The option ran only in owned local tests. No external flag, tunnel, activation, 
 
 1. Skills assumed connector availability after phone confirmation. They omitted explicit installation and return instructions.
    Updated skills request return to the same conversation and separate connector setup, access approval, submission, and status readback.
-   Non-Slop skills name their own ChatGPT `/mcp/openai` endpoint. Every skill checks `check_status.app` before profile submission.
+   Non-Love skills name their own ChatGPT `/mcp/openai` endpoint. Every skill checks `check_status.app` before profile submission.
    An unexpected app stops submission until the person connects the correct app.
    An unavailable connector now leaves onboarding explicitly unfinished.
-2. Slop skills promised agent submission even for ChatGPT. The server rejects that client before authorization.
-   Updated Slop skills disclose this restriction before profile collection. Web signup does not qualify as existing-agent acceptance.
-   Source restriction: `packages/mcp/src/handler.ts` client classification and registration; `packages/mcp/src/apps.ts` has `slop.openai=false`.
+2. Love skills promised agent submission even for ChatGPT. The server rejects that client before authorization.
+   Updated Love skills disclose this restriction before profile collection. Web signup does not qualify as existing-agent acceptance.
+   Source restriction: `packages/mcp/src/handler.ts` client classification and registration; `packages/mcp/src/apps.ts` has `love.openai=false`.
    The private local pilot tests the narrower alternative; it does not remove the hosted restriction or claim production approval.
 3. Landing pages omitted Cursor's supported web prompt link. The source adds it to all four sites.
    The existing built-site integration assertion failed before the addition (`cursor-before.log`). Native execution remains unproven.
 4. Added one Postgres-backed e2e scenario for two assistants on one verified phone and a separate account.
    This adds acceptance coverage; it does not demonstrate a previously broken identity implementation.
 
-Generated Claude/OpenAI skill mirrors follow the canonical site skills. The OpenAI plugin continues to exclude Slop.
+Generated Claude/OpenAI skill mirrors follow the canonical site skills. The OpenAI plugin continues to exclude Love.
 The Network repository does not restore the upstream Eliza plugin.
 
 ## Local service acceptance
@@ -90,14 +90,14 @@ The owned run used Postgres port 54349 and random site ports, separate from othe
 | Check | Result | Limit |
 |---|---|---|
 | Reconciled full e2e suite | **29 pass, 0 fail**, 254 assertions, two files, 3.15 seconds; `reconciled-e2e.log`. | Local service acceptance only. Initial pre-pilot receipt: 28 pass. |
-| Two assistants, same phone | Both connections resolve to the existing Slop member; second connection reads active status. | Synthetic OAuth clients, not live ChatGPT/Claude. |
+| Two assistants, same phone | Both connections resolve to the existing Love member; second connection reads active status. | Synthetic OAuth clients, not live ChatGPT/Claude. |
 | Approved profile submission | Stored as inbound content for the original member; member ID remains unchanged. | Does not verify live model extraction or match quality. |
 | Different account | Separate member receives none of the submitted profile content. | Does not establish arbitrary account-switch behavior in a hosted client. |
-| App isolation | Slop token is refused on Friends. | Local service path. |
+| App isolation | Love token is refused on Friendship. | Local service path. |
 | Revoke one assistant | Revoked token fails; other assistant, other account, and browser session still work. | Hosted-client disconnect UI not exercised. |
 | OAuth return | Registered local callback and issuer readback pass. | No live phone app-to-browser-to-agent return. |
 | Private ChatGPT pilot | Actual ChatGPT callback DCR, PKCE, approved profile SQL readback, and status pass with explicit dev opt-in. | Synthetic user and token exchange; not a hosted ChatGPT connection. |
-| Pilot boundaries | Default registration rejects; non-dev opt-ins refuse; Slop `/mcp/openai` and its resource metadata return 404; public Network omits Slop. | Local service checks. |
+| Pilot boundaries | Default registration rejects; non-dev opt-ins refuse; Love `/mcp/openai` and its resource metadata return 404; public Network omits Love. | Local service checks. |
 | Private pilot lifecycle | Same-store restart with opt-in off blocks authorization, pending consent, token issuance, and MCP. Explicit revoke still works. Re-enable restores only unrevoked grants. | Suspension is not deletion; CIMD remains excluded. |
 | Final targeted MCP integration | **49 pass, 0 fail**, 328 assertions; `mcp-final.log`. | Public and private handler checks; no hosted client acceptance. |
 | Database ownership | Each stack gets a unique database; outside database survives teardown. | Local test-cluster isolation. |
@@ -135,16 +135,16 @@ node --import tsx --env-file-if-exists=.env plugins/build.ts --check
 ```
 
 Run the new identity journey alone with:
-`REQUIRE_PG=1 pnpm run test:e2e --test-name-pattern 'Slop: two assistants share one phone owner'`.
+`REQUIRE_PG=1 pnpm run test:e2e --test-name-pattern 'Love: two assistants share one phone owner'`.
 The harness creates process-owned databases and drops them afterward. It selects random site ports.
 
 For a visible local demo, use the lane-owned runtime receipt in `test-results/existing-agents-20261009/local-runtime.json`.
-Open its Slop origin and `/join?via=agent`. Treat that runtime as temporary; use the e2e harness for repeatable acceptance.
+Open its Love origin and `/join?via=agent`. Treat that runtime as temporary; use the e2e harness for repeatable acceptance.
 
 ## Phone plan and remaining user actions
 
 1. Review the validated private local pilot before proposing a hosted test runtime. A live fake journey is preparing locally only.
-2. Repeat the Slop skill fetch and confirm the exact approved prompt in the user's existing ChatGPT conversation.
+2. Repeat the Love skill fetch and confirm the exact approved prompt in the user's existing ChatGPT conversation.
 3. Connector registration was approved and attempted. Obtain any additional access grant at the actual authorization action.
 4. At real signup, coordinate one phone/OTP request with the user and parent. The user enters their code only on the site.
 5. Obtain Terms/text consent at the actual site action. Do not copy the phone or code into an agent conversation.
@@ -153,7 +153,7 @@ Open its Slop origin and `/join?via=agent`. Treat that runtime as temporary; use
 8. On the user's accessible phone, repeat link entry, prompt-send confirmation, browser OTP, OAuth consent, and return to the original conversation.
 9. Repeat with the assistant app absent to verify web fallback. Record where app/browser context changes or return fails.
 
-The hosted ChatGPT blockers remain Slop registration refusal and failed live SKILL discovery. The local private pilot does not change hosted behavior.
+The hosted ChatGPT blockers remain Love registration refusal and failed live SKILL discovery. The local private pilot does not change hosted behavior.
 Phone acceptance is blocked on coordinated device access and the user completing the real consent/OTP steps.
 Do not request another OTP until the shared request owner agrees. No real signup, OTP, profile submission, or mobile acceptance occurred here.
 
@@ -161,8 +161,8 @@ Do not request another OTP until the shared request owner agrees. No real signup
 
 Operator account, browser and domain-ownership details are kept out of the repo.
 The deploy-sites workflow sets `MCP_URL` to `https://{domain}/mcp`, which matches `skills.config.ts`.
-Current direct checks showed health and the Slop and Friends app APIs and OAuth metadata answering HTTP 200.
-These checks show the endpoints are reachable, not that hosted private Slop authorization or launch is ready.
+Current direct checks showed health and the Love and Friendship app APIs and OAuth metadata answering HTTP 200.
+These checks show the endpoints are reachable, not that hosted private Love authorization or launch is ready.
 No Cloudflare, DNS, deployment, main merge or live-flag change happened.
 
 ## Evidence and publication limits

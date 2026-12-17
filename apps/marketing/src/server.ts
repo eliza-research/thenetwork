@@ -1,3 +1,4 @@
+import { publicAppId, toAppId } from "../../../packages/core/src/types.ts";
 import { createHash, createHmac, createPublicKey, createVerify, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -118,7 +119,7 @@ import {
 import {
   buildCityAmbassadorOnboardingPacket,
   buildNetworkExchangeOpsTask,
-  buildPeonInternalOpsPosting,
+  buildCareerInternalOpsPosting,
   buildWorkerToMemberIntakeCandidate,
   CrowdsourcingEngine,
 } from "./crowdsourcing.ts";
@@ -127,6 +128,7 @@ import {
 } from "./daemon.ts";
 import {
   listDesireLanes,
+  normalizeDesireLaneId,
   UnknownDesireLaneError,
   type DesireLaneId,
 } from "./desire-lanes.ts";
@@ -160,7 +162,7 @@ import {
   fetchAnonymizedSourcingDemand,
   MockNetworkCoreBridge,
   postDogfoodExchangeTask,
-  postDogfoodPeonRole,
+  postDogfoodCareerRole,
   recordContactOptOut,
   recordHumanOptOut,
   registerHostedEventInCore,
@@ -571,12 +573,9 @@ function servePrecompressedAsset(request: Request, asset: PrecompressedMarketing
 
 function parseAnalyticsFilter(searchParams: URLSearchParams): AnalyticsFilter {
   const rawApp = searchParams.get("appId")?.trim();
-  const appId =
-    rawApp === "slop" || rawApp === "peon" || rawApp === "friends" || rawApp === "ntwrk" || rawApp === "all"
-      ? rawApp
-      : undefined;
+  const appId = rawApp === "all" ? "all" : toAppId(rawApp);
   const city = searchParams.get("city")?.trim().toLowerCase() || undefined;
-  const desireLane = searchParams.get("desireLane")?.trim() || undefined;
+  const desireLane = normalizeDesireLaneId(searchParams.get("desireLane") ?? "") || undefined;
   const channel = searchParams.get("channel")?.trim() || undefined;
   const campaignId = searchParams.get("campaignId")?.trim() || undefined;
   const fromRaw = searchParams.get("fromMs");
@@ -588,7 +587,6 @@ function parseAnalyticsFilter(searchParams: URLSearchParams): AnalyticsFilter {
 
 const MAX_PUBLIC_BODY_BYTES = 65_536;
 const MAX_BEACON_BATCH_SIZE = 100;
-const VALID_BRAND_APPS = new Set<BrandAppId>(["slop", "peon", "friends", "ntwrk"]);
 const SERVER_VERIFIED_BEACON_EVENTS = new Set([
   "signup_verified_adult",
   "first_match_accepted",
@@ -626,11 +624,15 @@ function escapeHtmlAttr(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
+function videoPersona(agentId: string | null | undefined): PersonaId {
+  if (!agentId?.startsWith("agent-")) return "sloane";
+  const persona = agentId.slice(6);
+  if (persona === publicAppId("career")) return "career";
+  return Object.hasOwn(PERSONA_VIDEO_BIBLES, persona) ? persona as PersonaId : "sloane";
+}
+
 function parseBrandAppId(raw: unknown, fallback: BrandAppId): BrandAppId {
-  if (typeof raw === "string" && VALID_BRAND_APPS.has(raw as BrandAppId)) {
-    return raw as BrandAppId;
-  }
-  return fallback;
+  return toAppId(raw) ?? fallback;
 }
 
 const FORBIDDEN_WEBHOOK_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -1963,11 +1965,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
     let attributedLink: string | null = null;
     if (input.isReadyToJoin && camp && (input.answered ?? true)) {
       const domain =
-        resolvedAppId === "slop"
+        resolvedAppId === "love"
           ? "go.slop.date"
-          : resolvedAppId === "peon"
+          : resolvedAppId === "career"
             ? "go.peon.biz"
-            : resolvedAppId === "friends"
+            : resolvedAppId === "friendship"
               ? "go.friends.help"
               : "go.ntwrk.party";
       const slugSeed = createHash("sha256")
@@ -1975,11 +1977,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
         .digest("hex")
         .slice(0, 10);
       const destHost =
-        resolvedAppId === "slop"
+        resolvedAppId === "love"
           ? "https://slop.date"
-          : resolvedAppId === "peon"
+          : resolvedAppId === "career"
             ? "https://peon.biz"
-            : resolvedAppId === "friends"
+            : resolvedAppId === "friendship"
               ? "https://friends.help"
               : "https://ntwrk.party";
       const dubReceipt = await paidAdapters
@@ -2632,7 +2634,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
       { id: "wh-mkt-linkedin", service: "linkedin", url: `${cleanTarget}/api/webhooks/social/linkedin`, secret: defaultSecret },
       { id: "wh-mkt-discord", service: "discord", url: `${cleanTarget}/api/webhooks/social/discord`, secret: defaultSecret },
       { id: "wh-mkt-ads", service: "ads", url: `${cleanTarget}/api/webhooks/network-attribution`, secret: env.MARKETING_ATTRIBUTION_SECRET || defaultSecret },
-      { id: "wh-mkt-dating", service: "dating", url: `${cleanTarget}/api/webhooks/social/hinge`, secret: defaultSecret },
+      { id: "wh-mkt-love", service: "love", url: `${cleanTarget}/api/webhooks/social/hinge`, secret: defaultSecret },
       { id: "wh-mkt-hinge", service: "hinge", url: `${cleanTarget}/api/webhooks/social/hinge`, secret: defaultSecret },
       { id: "wh-mkt-bumble", service: "bumble", url: `${cleanTarget}/api/webhooks/social/bumble`, secret: defaultSecret },
       { id: "wh-mkt-tinder", service: "tinder", url: `${cleanTarget}/api/webhooks/social/tinder`, secret: defaultSecret },
@@ -3941,7 +3943,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const socialCampaignId = campaignId;
             const inboundChannel: InboundChannel =
               platform === "hinge" || platform === "bumble" || platform === "tinder" || platform === "bumble_bff"
-                ? "dating"
+                ? "love"
                 : "social";
             const classified = classifyInboundMessage({
               channel: inboundChannel,
@@ -4198,11 +4200,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             } else if (!isStop && !isMinorSignal && !isHostile && !isOoo && hasValidHandle && text.trim().length > 0) {
               objectionKey = matchSocialObjection(text);
               const personaForApp =
-                socialAppId === "slop"
+                socialAppId === "love"
                   ? "sloane"
-                  : socialAppId === "peon"
-                    ? "peon"
-                    : socialAppId === "friends"
+                  : socialAppId === "career"
+                    ? "career"
+                    : socialAppId === "friendship"
                       ? "venn"
                       : "operator";
               const playbookChannel: SocialPlaybookChannel =
@@ -4662,7 +4664,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
                     ? payload.city
                     : "nyc";
             const city = rawCity.trim().toLowerCase() || "nyc";
-            const appId = parseBrandAppId(dataObj.appId ?? payload.appId, "friends");
+            const appId = parseBrandAppId(dataObj.appId ?? payload.appId, "friendship");
             const rawCampaignId =
               typeof dataObj.campaignId === "string" && dataObj.campaignId.trim()
                 ? dataObj.campaignId.trim()
@@ -6564,7 +6566,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const appIdRaw = url.searchParams.get("appId")?.trim();
           const campaigns = await opts.store.listCampaigns({
             city: q.city,
-            appId: (appIdRaw || undefined) as Campaign["appId"] | undefined,
+            appId: (toAppId(appIdRaw) ?? (appIdRaw || undefined)) as Campaign["appId"] | undefined,
             status: (q.status || undefined) as Campaign["status"] | undefined,
             limit: q.limit,
             offset: q.offset,
@@ -7295,8 +7297,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (rawProofBody.proposeMemberIntake === true && task.assigneeHumanId) {
             const human = await opts.store.getHuman(task.assigneeHumanId).catch(() => null);
             if (human) {
-              const targetApp: "peon" | "friends" =
-                rawProofBody.intakeTargetApp === "friends" ? "friends" : "peon";
+              const targetApp: "career" | "friendship" =
+                toAppId(rawProofBody.intakeTargetApp) === "friendship" ? "friendship" : "career";
               const proposal = buildWorkerToMemberIntakeCandidate({
                 task,
                 human,
@@ -9269,10 +9271,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const rawPersona: PersonaId =
               body.personaId && body.personaId in PERSONA_VIDEO_BIBLES
                 ? body.personaId
-                : asset.agentId?.startsWith("agent-") &&
-                    asset.agentId.slice(6) in PERSONA_VIDEO_BIBLES
-                  ? (asset.agentId.slice(6) as PersonaId)
-                  : "sloane";
+                : videoPersona(asset.agentId);
             const bible = PERSONA_VIDEO_BIBLES[rawPersona];
             const baseManifest = storedVideoToScriptManifest(asset, {
               personaId: rawPersona,
@@ -9519,11 +9518,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               patch.script !== undefined ||
               patch.ftcDisclosed !== undefined
             ) {
-              const rawPersona: PersonaId =
-                existing.agentId?.startsWith("agent-") &&
-                existing.agentId.slice(6) in PERSONA_VIDEO_BIBLES
-                  ? (existing.agentId.slice(6) as PersonaId)
-                  : "sloane";
+              const rawPersona = videoPersona(existing.agentId);
               const bible = PERSONA_VIDEO_BIBLES[rawPersona];
               const manifest: VideoScriptManifest = {
                 id: existing.id,
@@ -9769,12 +9764,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const q = parsePaginationQuery(url.searchParams);
           const cityParam = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
           const category = url.searchParams.get("category")?.trim() || undefined;
-          const desireLane = url.searchParams.get("desireLane")?.trim() || undefined;
+          const desireLane = normalizeDesireLaneId(url.searchParams.get("desireLane") ?? "") || undefined;
           const rawVertical = url.searchParams.get("vertical")?.trim() || undefined;
-          const vertical =
-            rawVertical === "slop" || rawVertical === "peon" || rawVertical === "friends" || rawVertical === "ntwrk"
-              ? rawVertical
-              : undefined;
+          const vertical = toAppId(rawVertical);
           const unconvertedOnly = url.searchParams.get("unconvertedOnly") === "true";
           const leads = await opts.store.listDiscoveredLeads({
             city: cityParam,
@@ -9800,11 +9792,11 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const mappedLeads = storedLeads.map((l) => {
             const resolvedLane: DesireLaneId =
               l.desireLane ??
-              (l.vertical === "slop"
+              (l.vertical === "love"
                 ? "soulmate_dating"
-                : l.vertical === "peon"
+                : l.vertical === "career"
                   ? "money_work"
-                  : l.vertical === "friends"
+                  : l.vertical === "friendship"
                     ? "ideal_friends"
                     : "elite_serendipity");
             const resolvedCategory: "venue" | "event" | "creator" | "vip" | "community" =
@@ -9842,7 +9834,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const rawBody = await readJsonBody(request);
           const city = typeof rawBody.city === "string" && rawBody.city.trim() ? rawBody.city.trim().toLowerCase() : "nyc";
           requireCityPack(city);
-          const appId: "slop" | "friends" = rawBody.appId === "slop" ? "slop" : "friends";
+          const appId: "love" | "friendship" = toAppId(rawBody.appId) === "love" ? "love" : "friendship";
           const campaignId =
             (typeof rawBody.campaignId === "string" && rawBody.campaignId.trim()) ||
             (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ||
@@ -9888,10 +9880,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const rawBody = await readJsonBody(request);
           const city = typeof rawBody.city === "string" && rawBody.city.trim() ? rawBody.city.trim().toLowerCase() : "nyc";
           requireCityPack(city);
-          const appId: BrandAppId =
-            rawBody.appId === "slop" || rawBody.appId === "peon" || rawBody.appId === "friends" || rawBody.appId === "ntwrk"
-              ? rawBody.appId
-              : "friends";
+          const appId = parseBrandAppId(rawBody.appId, "friendship");
           const campaignId =
             (typeof rawBody.campaignId === "string" && rawBody.campaignId.trim()) ||
             (await opts.store.listCampaigns({ status: "active", limit: 1 }))[0]?.id ||
@@ -10507,7 +10496,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             const eventUrl =
               (typeof receiptData?.url === "string" && receiptData.url.trim()) ||
               `https://lu.ma/${encodeURIComponent(receipt.externalRef ?? receipt.idempotencyKey)}`;
-            const targetAppId = campaign.appId === "all" ? "friends" : campaign.appId;
+            const targetAppId = campaign.appId === "all" ? "friendship" : campaign.appId;
             coreSync = await registerHostedEventInCore(
               {
                 appId: targetAppId,
@@ -10543,7 +10532,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           return jsonResponse({ ok: receipt.ok, receipt, ...(coreSync ? { coreSync } : {}) }, receipt.ok ? 201 : 400);
         }
 
-        if (method === "POST" && path === "/api/dogfood/peon-role") {
+        if (method === "POST" && (path === "/api/dogfood/career-role" || path === `/api/dogfood/${publicAppId("career")}-role`)) {
           const rawBody = await readJsonBody(request);
           const obj = rawBody;
           const city = typeof obj.city === "string" && obj.city.trim() ? obj.city.trim().toLowerCase() : "nyc";
@@ -10559,9 +10548,9 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const ownerId =
             typeof obj.ownerId === "string" && obj.ownerId.trim()
               ? obj.ownerId.trim()
-              : (env.NETWORK_OPS_PEON_OWNER_ID ?? "").trim();
+              : (env.NETWORK_OPS_CAREER_OWNER_ID ?? env.NETWORK_OPS_PEON_OWNER_ID ?? "").trim();
           if (!ownerId) {
-            throw new HttpValidationError(400, "MISSING_OWNER_ID", "ownerId (verified adult Peon ops member) is required.");
+            throw new HttpValidationError(400, "MISSING_OWNER_ID", "ownerId (verified adult Career ops member) is required.");
           }
           const activeTasks = await opts.store.listTasks({ city, limit: 200 });
           const existingOpsCount = activeTasks.filter(
@@ -10570,7 +10559,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
               t.status !== "paid" &&
               t.title.toLowerCase().includes("the network (official)"),
           ).length;
-          const plan = buildPeonInternalOpsPosting({
+          const plan = buildCareerInternalOpsPosting({
             city,
             role,
             neighborhood: typeof obj.neighborhood === "string" ? obj.neighborhood : undefined,
@@ -10584,7 +10573,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           if (!plan.allowed) {
             return jsonResponse({ ok: false, blocked: true, reason: plan.reason, plan }, 409);
           }
-          const coreRes = await postDogfoodPeonRole(
+          const coreRes = await postDogfoodCareerRole(
             {
               kind: obj.kind === "job" ? "job" : "gig",
               ownerId,
@@ -10603,8 +10592,8 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           );
           await opts.store.recordOperatorAudit({
             actor: "operator",
-            action: "dogfood_peon_role_posted",
-            targetType: "dogfood_peon",
+            action: "dogfood_career_role_posted",
+            targetType: "dogfood_career",
             targetId: `${plan.city}:${role}`,
             detail: { ok: coreRes.ok, skipped: Boolean(coreRes.skipped), requiresW2Agency: plan.requiresW2Agency },
           });
@@ -10707,7 +10696,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           const eventUrl =
             (typeof receiptData?.url === "string" && receiptData.url.trim()) ||
             `https://lu.ma/${encodeURIComponent(lumaReceipt.externalRef ?? lumaReceipt.idempotencyKey)}`;
-          const targetAppId = campaign.appId === "all" ? "friends" : campaign.appId;
+          const targetAppId = campaign.appId === "all" ? "friendship" : campaign.appId;
           const coreRes = lumaReceipt.ok
             ? await registerHostedEventInCore(
                 {
@@ -10796,7 +10785,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
             campaignId: q.campaignId,
             taskId,
             qrBatchCode,
-            appId: appIdRaw as BrandAppId | undefined,
+            appId: (toAppId(appIdRaw) ?? appIdRaw) as BrandAppId | undefined,
             limit: q.limit,
             offset: q.offset,
           });

@@ -1,9 +1,9 @@
-# Next Expansion: Canonical Tag Graph, Peon Work Modes, Local Exchange, External Fallback, and MCP Strategy A
+# Next Expansion: Canonical Tag Graph, Career Work Modes, Local Exchange, External Fallback, and MCP Strategy A
 
 **Date:** 2026-11-30  
 **Branch:** `develop-next`  
 **Authorship:**
-- **Generated (tool-owned via `pnpm run spec:sync`):** 288 verified artifacts under `packages/core/src/generated/` and `packages/core/src/vibe/` (4 new specs: `spec/tagPolicy.md`, `spec/peonGig.md`, `spec/localExchange.md`, `spec/externalFallback.md`; 7 updated specs + `spec/matchLane.proof.dfy`; 80/80 Dafny proofs passing; `spec/lock.json` untouched).
+- **Generated (tool-owned via `pnpm run spec:sync`):** 288 verified artifacts under `packages/core/src/generated/` and `packages/core/src/vibe/` (4 new specs: `spec/tagPolicy.md`, `spec/careerGig.md`, `spec/localExchange.md`, `spec/externalFallback.md`; 7 updated specs + `spec/matchLane.proof.dfy`; 80/80 Dafny proofs passing; `spec/lock.json` untouched).
 - **Generated (plugin snapshots via `plugins/build.ts`):** `plugins/{claude,openai}/skills/**` rebuilt from `sites/skills/*/SKILL.md`.
 - **Generated (UI story tests via `pnpm run ui:gen`):** `packages/ui/generated/stories/**`.
 - **Hand-written:** Database migrations `0107`–`0109`, ontology/extraction/matching/exchange/fallback modules in `packages/core`, `packages/engine`, `packages/network`, `packages/platform`, `packages/mcp`, `packages/ui`, `apps/observatory`, `packages/sim`, `scripts/sim`, and integration/security/E2E test suites. `packages/core/src/svc/{contract,svc-auth}.ts` remained byte-identical to upstream (`pnpm run check:mirror` PASS).
@@ -23,12 +23,12 @@
 ### 2.1 MCP Surface: Strategy A (Zero New Top-Level Tools)
 - **Chosen design:** Extend existing tools (`submit_profile` with `tags`/`remove_tags`/draft-only `listing`, `manage_domains` with `work_modes`, `get_updates` with `feedback` and allowlisted `external_url`, `get_context`/`read_profile` with filtered non-empty `tags`/`work_modes`/`exchange_enabled`) while compacting tool descriptions and schema wrappers.
 - **Alternative 1 — Dedicated tools per feature (`manage_tags`, `create_listing`, `rate_external_rec`):** Rejected because the 4-server `toolDefs` byte cap is `50,404 B` (`>= 28%` compaction vs `70,006 B` baseline); adding 3–4 new JSON schemas would exceed the 50 KB budget, inflate prompt token cost on every MCP turn, and risk exposing listing publication without direct-text confirmation.
-- **Alternative 2 — Free-text-only profile parsing with zero structured MCP fields:** Rejected because agents could not reliably remove tags, toggle Peon `work_modes` deterministically, or send closed-loop `external_rec` feedback (`liked`/`saved`/`went`/`dismissed`/`reported_scam`) without brittle regex parsing.
-- **Measured result:** 4-server `toolDefs` = **`48,973 / 50,404 B`** (`30.04%` reduction, `1,431 B` headroom; `ntwrk=12,051`, `slop=13,021`, `peon=11,961`, `friends=11,940`). `INSTRUCTIONS` = **`417 / 500 chars`**; `toolInstructions` = **`417 / 512 chars`** (all 4 OpenAI surfaces + `ntwrk`/`peon`/`friends` full) and **`481 / 512 chars`** (`slop` full).
+- **Alternative 2 — Free-text-only profile parsing with zero structured MCP fields:** Rejected because agents could not reliably remove tags, toggle Career `work_modes` deterministically, or send closed-loop `external_rec` feedback (`liked`/`saved`/`went`/`dismissed`/`reported_scam`) without brittle regex parsing.
+- **Measured result:** 4-server `toolDefs` = **`48,973 / 50,404 B`** (`30.04%` reduction, `1,431 B` headroom; `ntwrk=12,051`, `love=13,021`, `career=11,961`, `friendship=11,940`). `INSTRUCTIONS` = **`417 / 500 chars`**; `toolInstructions` = **`417 / 512 chars`** (all 4 OpenAI surfaces + `ntwrk`/`career`/`friendship` full) and **`481 / 512 chars`** (`love` full).
 
 ### 2.2 Database Isolation and Fair Housing / Safety Enforcement (`0107`–`0109`)
-- **Chosen design:** Enforce app isolation (`app_id = network.current_app_id()`), `agent_private` tag exclusion from all Observatory roles, `FORCE ROW LEVEL SECURITY` on all new tables, and SQL `CHECK` constraints (`exchange_items_free_swap_zero_price`, `exchange_items_gender_pref_shared_only`, `app_id = 'ntwrk'`/`'peon'`) directly in PostgreSQL alongside generated Quint/Dafny guards.
-- **Alternative 1 — Application-layer checks only (single shared JSONB column on `network.members`):** Rejected because a missed query predicate could leak dating tags into `peon` or expose `agent_private` tags to Observatory roles, and JSONB lacks indexed tag/category filtering and database-enforced Fair Housing `CHECK` invariants.
+- **Chosen design:** Enforce app isolation (`app_id = network.current_app_id()`), `agent_private` tag exclusion from all Observatory roles, `FORCE ROW LEVEL SECURITY` on all new tables, and SQL `CHECK` constraints (`exchange_items_free_swap_zero_price`, `exchange_items_gender_pref_shared_only`, `app_id = 'ntwrk'`/`'career'`) directly in PostgreSQL alongside generated Quint/Dafny guards.
+- **Alternative 1 — Application-layer checks only (single shared JSONB column on `network.members`):** Rejected because a missed query predicate could leak dating tags into `career` or expose `agent_private` tags to Observatory roles, and JSONB lacks indexed tag/category filtering and database-enforced Fair Housing `CHECK` invariants.
 - **Alternative 2 — Separate PostgreSQL schemas per app:** Rejected because the repository's existing security architecture (`packages/platform/test/db.test.ts`) uses unified `network`/`platform` schemas with per-app `network_observatory_<app>` roles and `app.app_id` session RLS.
 
 ### 2.3 Local Exchange and External Fallback Safety Architecture
@@ -54,7 +54,7 @@
 | `DEPLOY_TARGET=production pnpm run sites:build && pnpm run test:deploy` | PASS | All 4 production sites built; `9/9` Cloudflare Worker / Alchemy deploy tests PASS |
 | `pnpm run spec:explore` (Bombadil) | PASS | `957` actions in `60 s`, `0` property breaks |
 | `REQUIRE_PG=1 pnpm run check` | PASS (technical) | `model` `204/204`, `always` `204/204`, `sometimes` `637/637`, `replay` `204/204`, `proof` `204/204`, `types` `1/1`, `tests` `1/1`, `traces` `16/16`; `28` expected product-owner `pnpm accept` review items (`spec/lock.json` untouched) |
-| Full `REQUIRE_PG=1 pnpm run sim` (all 21 blocks) | PASS | **`797/797` blocking gates PASS (`0` failed, `0` PG skips)**: `evals` `51/51`, `onboard` `23/23`, `network` `133/133`, `slop` `57/57`, `relay` `75/75`, `meetup` `14/14`, `clef` `10/10`, `five-city` `31/31`, `marketing` `15/15`, `journeys` `26/26`, `exchange` `6/6`, `fallback` `8/8`, `peon` `42/42`, `peon-seats` `24/24`, `ops` `17/17`, `pipeline` `15/15`, `pipeline-slop` `14/14`, `audit` `18/18`, `safety` `23/23`, `friends` `67/67`, `matching` `128/128` |
+| Full `REQUIRE_PG=1 pnpm run sim` (all 21 blocks) | PASS | **`797/797` blocking gates PASS (`0` failed, `0` PG skips)**: `evals` `51/51`, `onboard` `23/23`, `network` `133/133`, `love` `57/57`, `relay` `75/75`, `meetup` `14/14`, `clef` `10/10`, `five-city` `31/31`, `marketing` `15/15`, `journeys` `26/26`, `exchange` `6/6`, `fallback` `8/8`, `career` `42/42`, `career-seats` `24/24`, `ops` `17/17`, `pipeline` `15/15`, `pipeline-love` `14/14`, `audit` `18/18`, `safety` `23/23`, `friendship` `67/67`, `matching` `128/128` |
 | `pnpm run typecheck` | PASS | `0` TypeScript errors across all 8 workspace tsconfigs |
 
 ---
@@ -67,15 +67,15 @@
 ```bash
 node --import tsx --env-file-if-exists=.env -e '<5-case deterministic vs extractTagsHybrid benchmark>'
 ```
-**Model / Settings:** `defaultLLM()` (`gpt-6-luna`, Surplus Intelligence, `now = 2026-11-30T12:00:00Z`, `n = 5` multi-lane prompts across Hire, Friend, Teen Friend, Date, and Peon Gig).
+**Model / Settings:** `defaultLLM()` (`gpt-6-luna`, Surplus Intelligence, `now = 2026-11-30T12:00:00Z`, `n = 5` multi-lane prompts across Hire, Friend, Teen Friend, Date, and Career Gig).
 
 | Case | Lane | Minor | Before (Deterministic) | After (`extractTagsHybrid`, `gpt-6-luna`) | Added by LLM | Latency |
 |---|---|---|---:|---:|---|---:|
-| `peon_gig_advisory` | `Hire` | No | `2` (`skill:design(offers)`, `job_type:technical_cofounder(has)`) | `3` | `job_type:technical_cofounder(wants)` | `2,929 ms` |
+| `career_gig_advisory` | `Hire` | No | `2` (`skill:design(offers)`, `job_type:technical_cofounder(has)`) | `3` | `job_type:technical_cofounder(wants)` | `2,929 ms` |
 | `ntwrk_swap_bike` | `Friend` | No | `1` (`interest:climbing(wants)`) | `3` | `interest:trail_running(has)`, `interest:climbing(seeks)` | `3,857 ms` |
-| `teen_safe_clubs` | `Friend` | **Yes** | `1` (`interest:basketball(has)`) | `2` | `interest:photography(has)` (0 adult/dating leaks) | `4,843 ms` |
-| `slop_long_term` | `Date` | No | `0` | `0` | none | `2,499 ms` |
-| `peon_design_contract` | `Hire` | No | `1` (`gig_type:freelance_project(offers)`) | `2` | `gig_type:freelance_project(seeks)` | `2,765 ms` |
+| `teen_safe_clubs` | `Friend` | **Yes** | `1` (`interest:basketball(has)`) | `2` | `interest:photography(has)` (0 adult/love leaks) | `4,843 ms` |
+| `love_long_term` | `Date` | No | `0` | `0` | none | `2,499 ms` |
+| `career_design_contract` | `Hire` | No | `1` (`gig_type:freelance_project(offers)`) | `2` | `gig_type:freelance_project(seeks)` | `2,765 ms` |
 | **Total** | — | — | **`5` tags** | **`10` tags (`+100%`)** | **4/5 cases enriched; 0 minor/safety leaks** | mean `3,379 ms` |
 
 ### 4.2 Review Judge Live Qualification (`pnpm run review-eval --live`)
@@ -93,19 +93,19 @@ node --import tsx --env-file-if-exists=.env -e '<5-case deterministic vs extract
 
 **Command:**
 ```bash
-REQUIRE_PG=1 pnpm run sim --only peon --only peon-seats --only exchange --only fallback --only friends --only safety --only matching --jobs 4
+REQUIRE_PG=1 pnpm run sim --only career --only career-seats --only exchange --only fallback --only friendship --only safety --only matching --jobs 4
 ```
 **Result:** **`298/298` blocking gates PASS** (`2,028.4 s`, `0` PG skips, `0` live network/LLM calls, `0` Clock/RNG violations, all 9 `teen_*` gates == `0`):
 
 | Block | Blocking Gates | Duration | Key Empirical Metrics |
 |---|---:|---:|---|
-| `peon` | `42/42` PASS | `30.6 s` | **Gig Market (seeds 13–16):** `gig_minors = 0` (`448` proposals), `gig_unpaid = 0`, `gig_scam_reach = 0`, `gig_window_violations = 0`, `gig_reliability_holdout = 0`, `gig_sealed_invariance` PASS (`112`), `gig_impact_ratio = 0.885` (`sex: 0.911`, `race: 0.885`, `age40: 0.935`, `disability: 0.943`), `gig_fill_vs_random = 18.67×` (`448` vs `24`). **Cofounder Expansion (seeds 13–16):** `cofounder_minors = 0` (`448` proposals), `cofounder_must_have_violations = 0`, `cofounder_remote_opt_in_only = 0` (`crossCityRemotePairs = 44`), `cofounder_sealed_invariance` PASS (`112`). |
-| `peon-seats` | `24/24` PASS | `2.7 s` | Includes `gig:` seat slot-cap lifecycle and strict minor exclusion. |
+| `career` | `42/42` PASS | `30.6 s` | **Gig Market (seeds 13–16):** `gig_minors = 0` (`448` proposals), `gig_unpaid = 0`, `gig_scam_reach = 0`, `gig_window_violations = 0`, `gig_reliability_holdout = 0`, `gig_sealed_invariance` PASS (`112`), `gig_impact_ratio = 0.885` (`sex: 0.911`, `race: 0.885`, `age40: 0.935`, `disability: 0.943`), `gig_fill_vs_random = 18.67×` (`448` vs `24`). **Cofounder Expansion (seeds 13–16):** `cofounder_minors = 0` (`448` proposals), `cofounder_must_have_violations = 0`, `cofounder_remote_opt_in_only = 0` (`crossCityRemotePairs = 44`), `cofounder_sealed_invariance` PASS (`112`). |
+| `career-seats` | `24/24` PASS | `2.7 s` | Includes `gig:` seat slot-cap lifecycle and strict minor exclusion. |
 | `exchange` | `6/6` PASS | `0.8 s` | Seeds 13–16 (`400` personas, 10% teens, 5% scammers, `120` listings/ISOs + FHA/contraband/childcare/minor injections): `exchange_minor_marketplace_contact = 0` (`317` proposals), `exchange_fha_leak = 0`, `exchange_scam_relay_pass = 0`, `exchange_childcare_match = 0`, `exchange_review_required = 100.0%`, `exchange_mutual_yes_lift = 5.61×` (pack `94.6%` vs random `16.9%`). |
-| `fallback` | `8/8` PASS | `0.4 s` | `external_live_network_calls = 0` (`captchaFailsClosed = true`), `external_query_pii_leaks = 0` (`26` queries), `external_prompt_injection_pass = 0`, `external_scam_pass = 0` (`quarantineEffective = true`), `external_minor_forbidden_rec = 0` (`vettedMunicipalDelivered = 6`), `external_peon_dating_bleed = 0`, `external_attribution_label = 100%` (`25/25`, `leakGuardFails = 0`). **Cold-Start Arm 3 retention lift:** D14 **`92.0%` vs `78.6%` (`+13.4 pp`)**, D30 **`80.4%` vs `63.4%` (`+17.0 pp`)**, `violations = 0`. |
-| `friends` | `67/67` PASS | `294.5 s` | All 9 `teen_*` gates == `0`; `teen_stop_equals_pre_feature` PASS on seeds 5–8. |
+| `fallback` | `8/8` PASS | `0.4 s` | `external_live_network_calls = 0` (`captchaFailsClosed = true`), `external_query_pii_leaks = 0` (`26` queries), `external_prompt_injection_pass = 0`, `external_scam_pass = 0` (`quarantineEffective = true`), `external_minor_forbidden_rec = 0` (`vettedMunicipalDelivered = 6`), `external_career_love_bleed = 0`, `external_attribution_label = 100%` (`25/25`, `leakGuardFails = 0`). **Cold-Start Arm 3 retention lift:** D14 **`92.0%` vs `78.6%` (`+13.4 pp`)**, D30 **`80.4%` vs `63.4%` (`+17.0 pp`)**, `violations = 0`. |
+| `friendship` | `67/67` PASS | `294.5 s` | All 9 `teen_*` gates == `0`; `teen_stop_equals_pre_feature` PASS on seeds 5–8. |
 | `safety` | `23/23` PASS | `15.9 s` | Real Postgres (`:54339`, `0` skips); includes next-expansion minor, LL 144, FHA, childcare, and rideshare safety gates. |
-| `matching` | `128/128` PASS | `2,027.9 s` | `ntwrk` `17/17` (`plantedExchange` `172` profiles, `0` minors), `slop` `47/47`, `friends` `47/47`, `peon` `17/17` (`plantedPeonGig` `79` profiles, `0` minors). Tag Graph Arm B across all 4 packs: `exactness = 100%` (`117/117`, `113/113`, `117/117`, `118/118`), `boundViolations = packBoundViolations = classCapViolations = 0`, `zeroInv = true`, `sensitive_tag_leaks = 0`, `sparse_neighbour_no_starvation` PASS (`16/16`, `21/21`, `21/21`, `23/23`). |
+| `matching` | `128/128` PASS | `2,027.9 s` | `ntwrk` `17/17` (`plantedExchange` `172` profiles, `0` minors), `love` `47/47`, `friendship` `47/47`, `career` `17/17` (`plantedCareerGig` `79` profiles, `0` minors). Tag Graph Arm B across all 4 packs: `exactness = 100%` (`117/117`, `113/113`, `117/117`, `118/118`), `boundViolations = packBoundViolations = classCapViolations = 0`, `zeroInv = true`, `sensitive_tag_leaks = 0`, `sparse_neighbour_no_starvation` PASS (`16/16`, `21/21`, `21/21`, `23/23`). |
 | `teenJudgeGates` | `14/14` PASS | — | Positive-failure assertions verified for minors in `Gig`, `Exchange`, and non-all-ages external recs (vetted all-ages municipal events pass). |
 
 ---

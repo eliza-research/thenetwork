@@ -193,8 +193,8 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
     expect(corpHtml).toContain("spec/corpSelfEvolution.md");
     expect(corpHtml).toContain("packages/core/src/policy.ts");
     expect(corpHtml).toContain("Key-Erasure Shredding");
-    expect(corpHtml).toContain("FriendsPrivateDm");
-    expect(corpHtml).toContain("SlopPrivateDm");
+    expect(corpHtml).toContain("FriendshipPrivateDm");
+    expect(corpHtml).toContain("LovePrivateDm");
     expect(corpHtml).toContain("ApprovedAdultCoordinationOutcome");
     expect(corpHtml).toContain("f.mau > 60000");
     expect(corpHtml).not.toContain("f.mau >= 60000");

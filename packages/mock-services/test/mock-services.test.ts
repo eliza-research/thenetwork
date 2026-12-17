@@ -395,12 +395,12 @@ describe("packages/mock-services external HTTP contracts", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         events: [
-          { brand: "slop", city: "nyc", event: "page_view", utmCampaign: "nyc-launch" },
-          { brand: "slop", city: "nyc", event: "page_view", minor: true },
+          { brand: "love", city: "nyc", event: "page_view", utmCampaign: "nyc-launch" },
+          { brand: "love", city: "nyc", event: "page_view", minor: true },
         ],
       }),
     });
-    const beaconQuery = (await (await fetch(`${mock.url}/beacon/v1/query?brand=slop`)).json()) as { total: number; byEvent: Record<string, number> };
+    const beaconQuery = (await (await fetch(`${mock.url}/beacon/v1/query?brand=love`)).json()) as { total: number; byEvent: Record<string, number> };
     expect(beaconQuery.total).toBe(2);
     expect(beaconQuery.byEvent.qr_scan).toBe(1);
     expect(beaconQuery.byEvent.page_view).toBe(1);

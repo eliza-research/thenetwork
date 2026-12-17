@@ -37,7 +37,7 @@ pnpm exec vitest run --project qa tests/qa/full-emulate-browser.qa.test.ts
 
 ## 3. External Citizens Behavioral Archetypes (16)
 
-All seeded citizens live in `packages/mock-services/src/services/citizens.ts` across 5 launch cities (`nyc`, `sf`, `la`, `chicago`, `miami`) with coherent cross-surface identities (LinkedIn, Apollo, Email/Gmail, Phone/Blooio/Twilio, Social, Dating, Events, Jobs/Gigs, Dub).
+All seeded citizens live in `packages/mock-services/src/services/citizens.ts` across 5 launch cities (`nyc`, `sf`, `la`, `chicago`, `miami`) with coherent cross-surface identities (LinkedIn, Apollo, Email/Gmail, Phone/Blooio/Twilio, Social, Love, Events, Jobs/Gigs, Dub).
 
 1. `enthusiastic_responder` — Accepts LinkedIn invites, replies positively, clicks Dub links, converts via site OTP join.
 2. `skeptical_objector` — Sends data-source / AI / scam skepticism objections (queued for calm factual reply, not positive conversion).
@@ -48,11 +48,11 @@ All seeded citizens live in `packages/mock-services/src/services/citizens.ts` ac
 7. `hard_bounce_invalid` — Invalid work email in Apollo; triggers RFC 3463 `5.x.x` hard bounce and permanent contact suppression.
 8. `soft_bounce_then_deliver` — Transient `4.x.x` soft bounce without permanent suppression.
 9. `out_of_office_auto` — RFC 3834 OOO auto-reply (including `"I am out of office, reply STOP if urgent"` trap; never triggers false STOP or false positive reply).
-10. `underage_minor_13_17` — Permanently suppressed in Marketing, Dating, Peon, and Exchange; restricted to safe solo / close-age `friends.help` paths in Network.
+10. `underage_minor_13_17` — Permanently suppressed in Marketing, Love, Career, and Exchange; restricted to safe solo / close-age `friends.help` paths in Network.
 11. `catfish_sybil_fraud` — VoIP / fraud signals caught by anti-fraud screening.
 12. `already_member_or_stopped` — Blocked by cross-surface `contact_fence`.
-13. `busy_founder_hiring` — LinkedIn / HN / YC hiring flow into Peon work-comms and video meetings.
-14. `freelancer_gig_seeker` — Upwork / Craigslist / TaskRabbit / RentAHuman gig flow into Peon and Exchange.
+13. `busy_founder_hiring` — LinkedIn / HN / YC hiring flow into Career work-comms and video meetings.
+14. `freelancer_gig_seeker` — Upwork / Craigslist / TaskRabbit / RentAHuman gig flow into Career and Exchange.
 15. `venue_owner_event_host` — BD venue pipeline (6-digit Twilio DTMF verification + clickwrap + Luma event hosting).
 16. `dating_prospect_connector` — Hinge / Bumble / Tinder external matchmaker flow into `slop.date`.
 

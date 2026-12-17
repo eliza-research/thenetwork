@@ -4,10 +4,10 @@
 // simulations (or scores hand-written corpora) and checks named gates; the run exits 1 when any
 // BLOCKING gate fails. Tracked gates are printed and never fail the run.
 //
-//   pnpm run sim                      evals, onboard, network, slop, relay, peon, friends, clef (the CI run)
-//   pnpm run sim --only slop          one block (repeatable or comma-separated: --only network,peon)
+//   pnpm run sim                      evals, onboard, network, love, relay, career, friendship, clef (the CI run)
+//   pnpm run sim --only love          one block (repeatable or comma-separated: --only network,career)
 //   pnpm run sim --skip matching     run the default blocks except matching, which CI runs in parallel
-//   pnpm run sim --only matching --matching-pack friends  run one matching pack with the pinned workload
+//   pnpm run sim --only matching --matching-pack friendship  run one matching pack with the pinned workload
 //   pnpm run sim --jobs 4             run independent blocks (and matching packs) in parallel child processes
 //   pnpm run sim --quick              fewer seeds and shorter runs; quality gates become tracked
 //   pnpm run sim --with-capital       also the network-capital block (slow: 32 paired seeds; nightly)
@@ -19,13 +19,13 @@
 //   evals     evals/ corpora: consent replies, abuse, teen ages, wants, areas, negations, core replies, opt-out, leak guard
 //   network   ConsentNetwork in the NYC world: invariants (seed 3, 10 days), consent vs push (seeds 1-3, 21 days) with the
 //             attention and plans invariants, NYC scenarios, sim scenarios at pass^3, networkPack conformance
-//   slop      slop.date: seeds 13-16, 4 weeks, 300 per city; safety + passing quality gates block, known-failing gates tracked;
-//             the relay inside the world (adversary personas after the reveal) and the photo in the probe; the slop-live arm (the
-//             service's slop wiring and onboarding loop in the sim World, the stand-in review judge, seeds 21-22, 30 days)
+//   love      slop.date: seeds 13-16, 4 weeks, 300 per city; safety + passing quality gates block, known-failing gates tracked;
+//             the relay inside the world (adversary personas after the reveal) and the photo in the probe; the love-live arm (the
+//             service's love wiring and onboarding loop in the sim World, the stand-in review judge, seeds 21-22, 30 days)
 //   relay     the relay policy (engine relay.ts): evals/relay/ corpora and scripted scenarios; photo-in-probe rule
-//   peon      peon.biz: seeds 13-16, 8 weeks; the official gates block
-//   peon-seats peon job postings to seats to hiring managers through the ConsentNetwork (#9): intake, routing, double opt-in, exclusions, restart, close
-//   friends   friends.help: seeds 5-8, 8 weeks, 400 personas; the official gates block
+//   career      peon.biz: seeds 13-16, 8 weeks; the official gates block
+//   career-seats career job postings to seats to hiring managers through the ConsentNetwork (#9): intake, routing, double opt-in, exclusions, restart, close
+//   friendship   friends.help: seeds 5-8, 8 weeks, 400 personas; the official gates block
 //   meetup    5-city meetup setup, red-line venue selection, Top-1 + 3-pivot flow, external events & matchmakers, panic exit & no-show recovery (seeds 13-16, 4 weeks, 200 personas)
 //   safety    slop.date photos (adults only, consent, rater), bans on every rejoin path, report -> hold -> ban, the reviewer
 //             of record, SLA alerts and the bias monitor; its Postgres scenarios block when the dev Postgres runs, else tracked
@@ -33,15 +33,15 @@
 //             the ops tables under row-level security and the backup drill (dump, restore, equal row counts)
 //   pipeline  the real message path: signed Blooio webhook -> NetworkService -> Postgres (a throwaway database on the dev
 //             cluster, :54339) -> persisted queue -> Blooio adapter -> fake provider, simulated clock; skipped (tracked) without Postgres
-//   pipeline-slop the slop world on that path: 30 simulated days of joins, review, probes, dates, STOP, leave, a restart,
+//   pipeline-love the love world on that path: 30 simulated days of joins, review, probes, dates, STOP, leave, a restart,
 //             quiet hours, the person cap and a ban mid-relay through signed webhooks; skipped (tracked) without Postgres
 //   audit     regression gates for the 2026-10-08 audit's P0/P1 fixes that lost their tests in the cleanup
 //             (docs/audit/2026-10-09-platform-status.md): NYC world (seed 3, 9 days), trust, plans, the four
 //             site builds, the sites' API client and the Cloudflare deploy guard (refused commands only)
 //   matching  the generic match core on planted worlds, engine only, per pack and lane: exactness against brute force
 //             (seeds 1-10, N 100/200/400), pair-check cost (N 1k/10k/100k), parity, reciprocity, stability, circles
-//   onboard   slop.date onboarding: evals/slop-onboarding corpus gates (rules only) and the persona onboarding sim (seeds 13-14)
-//   clef      P2 Clef weight fitting: synthetic labels from the slop world's hidden appearance (seed 1, 2,000 labels
+//   onboard   slop.date onboarding: evals/love-onboarding corpus gates (rules only) and the persona onboarding sim (seeds 13-14)
+//   clef      P2 Clef weight fitting: synthetic labels from the love world's hidden appearance (seed 1, 2,000 labels
 //             per dimension); ranking recovery, weights file round trip, extraction, bias audit, labelling page
 //   five-city 5-city (sf, nyc, la, chicago, miami) conversation-script suite through ConsentNetwork, VenueManager & MeetupCoordinator (--transcripts prints transcripts)
 //   marketing global multi-city marketing growth engine: 30-day NYC+SF deterministic world, 7 adversarial storms,
@@ -64,17 +64,17 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   evals: async (b) => (await import("./sim/evals.ts")).evalsBlock(b),
   network: async (b, o) => (await import("./sim/network.ts")).networkBlock(b, o),
   matching: async (b, o) => (await import("./sim/matching.ts")).matchingBlock(b, o),
-  slop: async (b, o) => (await import("./sim/slop.ts")).slopBlock(b, o),
+  love: async (b, o) => (await import("./sim/love.ts")).loveBlock(b, o),
   onboard: async (b, o) => (await import("./sim/onboard.ts")).onboardBlock(b, o),
   relay: async (b) => (await import("./sim/relay.ts")).relayBlock(b),
-  peon: async (b, o) => (await import("./sim/peon.ts")).peonBlock(b, o),
-  "peon-seats": async (b) => (await import("./sim/peon-seats.ts")).peonSeatsBlock(b),
+  career: async (b, o) => (await import("./sim/career.ts")).careerBlock(b, o),
+  "career-seats": async (b) => (await import("./sim/career-seats.ts")).careerSeatsBlock(b),
   exchange: async (b, o) => (await import("./sim/exchange.ts")).exchangeBlock(b, o),
   fallback: async (b, o) => (await import("./sim/fallback.ts")).fallbackBlock(b, o),
-  friends: async (b, o) => (await import("./sim/friends.ts")).friendsBlock(b, o),
+  friendship: async (b, o) => (await import("./sim/friendship.ts")).friendshipBlock(b, o),
   meetup: async (b, o) => (await import("./sim/meetup.ts")).meetupBlock(b, o),
   pipeline: async (b) => (await import("./sim/pipeline.ts")).pipelineBlock(b),
-  "pipeline-slop": async (b) => (await import("./sim/pipeline-slop.ts")).pipelineSlopBlock(b),
+  "pipeline-love": async (b) => (await import("./sim/pipeline-love.ts")).pipelineLoveBlock(b),
   safety: async (b) => (await import("./sim/safety.ts")).safetyBlock(b),
   ops: async (b) => (await import("./sim/ops.ts")).opsBlock(b),
   clef: async (b) => (await import("./sim/clef.ts")).clefBlock(b),
@@ -87,19 +87,19 @@ const BLOCKS: Record<string, (b: Block, o: Opts) => Promise<void>> = {
   "age-liar": async (b, o) => (await import("./sim/corp.ts")).ageLiarBlock(b, o),
   capital: async (b, o) => (await import("./sim/capital.ts")).capitalBlock(b, o),
 };
-const DEFAULT = ["evals", "onboard", "network", "matching", "slop", "relay", "peon", "peon-seats", "exchange", "fallback", "friends", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-slop", "audit", "marketing", "journeys", "full-app", "corp", "age-liar"];
+const DEFAULT = ["evals", "onboard", "network", "matching", "love", "relay", "career", "career-seats", "exchange", "fallback", "friendship", "meetup", "clef", "five-city", "safety", "ops", "pipeline", "pipeline-love", "audit", "marketing", "journeys", "full-app", "corp", "age-liar"];
 const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   capital: 100,
   "matching:ntwrk": 95,
-  "matching:slop": 92,
-  "matching:friends": 88,
-  "matching:peon": 84,
+  "matching:love": 92,
+  "matching:friendship": 88,
+  "matching:career": 84,
   matching: 95,
   network: 70,
-  slop: 65,
-  friends: 60,
-  peon: 55,
-  "pipeline-slop": 50,
+  love: 65,
+  friendship: 60,
+  career: 55,
+  "pipeline-love": 50,
   audit: 45,
   safety: 40,
   pipeline: 35,
@@ -112,7 +112,7 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   onboard: 20,
   "age-liar": 15,
   relay: 15,
-  "peon-seats": 12,
+  "career-seats": 12,
   exchange: 12,
   fallback: 12,
   clef: 10,
@@ -121,9 +121,9 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
 };
 
 const BLOCK_ALIASES: Readonly<Record<string, string>> = {
-  dating: "slop",
-  business: "peon",
-  friendship: "friends",
+  love: "love",
+  career: "career",
+  friendship: "friendship",
 };
 const resolveBlockName = (name: string): string => BLOCK_ALIASES[name] ?? name;
 const argv = process.argv.slice(2);
@@ -164,7 +164,7 @@ const workerOut = values("sim-worker").find(Boolean);
 const cacheWriteOnly = argv.includes("--cache-write-only");
 const useCache = argv.includes("--cache") || cacheWriteOnly || Boolean(process.env.SIM_CACHE_DIR);
 const cacheDir = values("cache-dir").find(Boolean) ?? (useCache ? (process.env.SIM_CACHE_DIR || join(process.cwd(), ".cache/sim-blocks")) : undefined);
-const PG_BLOCKS = new Set(["pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app"]);
+const PG_BLOCKS = new Set(["pipeline", "pipeline-love", "safety", "ops", "audit", "full-app"]);
 const hasJobsFlag = argv.some(arg => arg === "--jobs" || arg.startsWith("--jobs="));
 let jobs = 1;
 if (hasJobsFlag) {
@@ -397,7 +397,7 @@ if (!shouldParallelize) {
         const idx = cursor++;
         const task = queue[idx]!;
         const outFile = join(tmpDir, `${idx}-${task.id.replace(/[^a-z0-9_-]/gi, "_")}.json`);
-        const inner = (task.block === "friends" || task.block === "slop") && jobs >= 4 ? 2 : undefined;
+        const inner = (task.block === "friendship" || task.block === "love") && jobs >= 4 ? 2 : undefined;
         const res = await runWorkerTask(scriptPath, task, outFile, inner);
         results.set(task.id, res);
         flushReadyBlocks();

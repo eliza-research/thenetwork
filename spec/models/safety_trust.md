@@ -34,14 +34,14 @@ The trust rules (`packages/network/src/trust.ts` `add`, `block`, `report`, `lift
 - Staff lift. `NetworkService.liftHold` (`packages/network/service/service.ts`) is one unit of work: it reads `platform.staff_safety_holds` (`currentStaffHold`), refuses a global hold without safety on every app (`durableStaffHoldLiftAllowed`, `needs_safety_everywhere`), calls `ConsentNetwork.liftHold(memberId, actor, note, durable)`, and its member command `liftStaffHold` (`packages/network/service/staff-safety-holds.ts`) reads the rows again under the person lock and refuses a change (`hold_changed`, the unit rolls back). It deletes this app's row and adds this app to `released_apps` of the global row. The lift reads the decision identifiers of both rows (`liftStart`, `liftRead`) and commits only when they are unchanged (`liftTx`, `commitLift`, `liftStillAuthorized`), else it answers `liftChanged`. A lift with a durable hold and no runtime hold returns ok and marks an open case lifted (`holdLiftResult(actor, runtimeHeld || durable)`, `liftDurableOnlyTest`). The other apps of a staff hold call `holdMember(..., relatedReport, undefined)`, which marks every open report of that member `held` as `staffHoldApply` does.
 - Durable hold on another app. `snapshot.ts` maps a durable staff hold and a canonical ban to `accountStatus: "restricted"` (`durableStaffHoldSnapshotStatus`, `staffBanSnapshotStatus`), and `syncMember` only drops the member from open items. The model's `sync` writes no trust hold, no hold notice and no report status.
 - The check-in. `checkIn` follows `onFeedback`: an urgent cue (`URGENT`) on a date gives each other person `recordMeetingSafetyReport` at once (`checkInSafetyStep` gives `CheckInFileNow`; `postDateReports` is gone from the code), which is `blockAndReport` with source `check_in`: the pair block and person block, the close of the pair's open items on this app (`closePairOpportunities`), `trust.report` with met true and a 0-point `report_received` case event when it adds no points, `fileReport` (an urgent kind holds the subject through `reportHeld` and `dropMember`), and `minorReported` for kind minor. The code does not call `trust.block` there, because `trust.block` does nothing for a member who met the target.
-- The check-in question. `onFeedback` calls the generated `checkInReading` and `checkInSafetyStep` ([meeting settlement](../meetingSettlement.md), "Choose a report or a block after a meeting that went wrong"). A non-urgent cue (`no_show`) or a concern said without a report kind (`checkInConcern`, intent `concern`) about the one other attendee of an adult pair asks once (stored kind: the cue, else `other`); outside an adult pair they file nothing whether to report, block or neither (`askCheckInSafety`). The question is stored in `pendingSafety` with verb `check_in`, the person and the meeting (the model's `pendingWho` with verb `check_in`), and the shared line routes a short answer to the app that asked. `answerCheckInSafety` runs before `handleBlock` and clears the question on any own text: `answerCheckIn` with "report" is `recordMeetingSafetyReport`, "block" is `applyBlock` with verb block, and "no" or an unclear text (`freeText`) files nothing. The answer must come within a day (`checkInSafetyAnswerCurrent`). `report` is not enabled for the person of a current check-in question, because the code reads that text as the answer. `checkInQuestionAboutMetPerson` is in `safety`. The answer is the result of the generated reader (`checkInSafetyChoice`, `checkInSafetyAnswer`), an oracle here. Abstractions: the model's two apps stand for every app (the steps are the same in every app); the model has no teen pair on slop or peon, so the teen-pair question is not in the model; `minorF` stands for `notKnownAdult`; the model has no `awaiting`, so `freeText` always closes the question (the code lets only report, flag or block answer it while a probe, a day-of check-in, a crew offer or the weekly check-in waits, `checkInSafetyAnswerApplies`). Changed (owner decisions D1 and D7 of 2026-11-22, "Ask the member"): a concern without "report" or "block", and a non-urgent cue, get one question, because the owner wants the member to choose (before, slop and peon filed every cue at once). The ghost `wanted` records a check-in cue as a wanted report only when it files at once; a cue that asks is wanted once the member answers "report".
+- The check-in question. `onFeedback` calls the generated `checkInReading` and `checkInSafetyStep` ([meeting settlement](../meetingSettlement.md), "Choose a report or a block after a meeting that went wrong"). A non-urgent cue (`no_show`) or a concern said without a report kind (`checkInConcern`, intent `concern`) about the one other attendee of an adult pair asks once (stored kind: the cue, else `other`); outside an adult pair they file nothing whether to report, block or neither (`askCheckInSafety`). The question is stored in `pendingSafety` with verb `check_in`, the person and the meeting (the model's `pendingWho` with verb `check_in`), and the shared line routes a short answer to the app that asked. `answerCheckInSafety` runs before `handleBlock` and clears the question on any own text: `answerCheckIn` with "report" is `recordMeetingSafetyReport`, "block" is `applyBlock` with verb block, and "no" or an unclear text (`freeText`) files nothing. The answer must come within a day (`checkInSafetyAnswerCurrent`). `report` is not enabled for the person of a current check-in question, because the code reads that text as the answer. `checkInQuestionAboutMetPerson` is in `safety`. The answer is the result of the generated reader (`checkInSafetyChoice`, `checkInSafetyAnswer`), an oracle here. Abstractions: the model's two apps stand for every app (the steps are the same in every app); the model has no teen pair on love or career, so the teen-pair question is not in the model; `minorF` stands for `notKnownAdult`; the model has no `awaiting`, so `freeText` always closes the question (the code lets only report, flag or block answer it while a probe, a day-of check-in, a crew offer or the weekly check-in waits, `checkInSafetyAnswerApplies`). Changed (owner decisions D1 and D7 of 2026-11-22, "Ask the member"): a concern without "report" or "block", and a non-urgent cue, get one question, because the owner wants the member to choose (before, love and career filed every cue at once). The ghost `wanted` records a check-in cue as a wanted report only when it files at once; a cue that asks is wanted once the member answers "report".
 - Danger text. `disclose` models `handleImmediateDanger`: a current-danger text files a check-in report only with the exact receipt of the current feedback prompt and attribution to the one counterpart of that meeting; otherwise it gives guidance only. A later free text with no "block" or "report" command files nothing (`freeText`; inbound logs `abuse_disclosed` only). A "report him" is the `report` command: `resolveTarget` with `confirmPast` asks "Who do you mean: Ben?" when no date is ahead (`report` with `ambiguous`, then `answerWho`), so the report names the person the member confirms (`w3_218PronounConfirmedTest`).
 - The route. `report` reaches the app of the newest meeting with the named person ([shared-line routing](../lineRouting.md)): `NetworkService.route` calls `safetyRoute`, which asks each app's `ConsentNetwork.safetyRouteFacts` and picks the app with `safetyCommandClaims` and `safetyClaimLeads`. The answer to "Who do you mean?" reaches the app that asked (`answerWho`, `safetyAnswerClaims`). `w3_220PronounRoutedToMeetingTest` and `w3_220WhoAnswerReachesAskingAppTest` replay these paths. Abstraction: when another app of the member sent a message after the question, or the text is a join answer with an age, the code gives the short text to that other app or to the join; the model has no per-app message times, so that text is a `freeText` of the other app's member and changes no state of the asking app, whose question lapses after a day.
 - The relay. `relaySend` follows `RelayDesk.apply`: a block for the sender's own words calls the host's `severeBlock`, which writes the 0-point case event `relay_block`. `RelayDesk.apply` asks `relayStartsMinorPolicy` ([relay decision](../relayDecision.md)) with three facts: a minor age that the sender stated, a minor sign about the sender in the text (`relaySenderMinorSign`: the rules' `minor:signal` without the age of the sender's child or relative, as in "my 15 year old will be with me"), and a classifier `minor_signal` flag. When one of them is true it calls the host's `minorSignal`: a 0-point case event `relay_age_signal`, the minor flags, `onMinorSignal` and `dropMember` (`relayMinorSignal`, `relayAgeSignalReachesAgePolicy`). The relay host's `observeSenderAge` reads a direct own minor age before dispatch ([member age](../memberAge.md)), commits it and refuses the item (`relaySend` with `selfAge`, `statedRelayMinors`, `relaySelfAgeCommitsBeforeDispatchTest`); staff cannot clear a stated age (`clearMinorStart`). Abstraction: `relaySend` takes date items only, which are adult pairs; the teen pool part covers teen pairs. Every app of the model has the join age 13, so no `age_review` case event.
 - Blocks and minor signals ([safety cases](../safetyCase.md), "A block or a report about a person closes every open opportunity of the pair" and "A minor signal on one app holds the person on every app until a later clear"). `ConsentNetwork.tick` closes, after the member sync, every open item whose participants include a blocked pair, with the booked-cancellation copy to every participant and no actor named. `minorReported` and a minor signal without an age call `onMinorSignal`; the runtime writes `platform.person_minor_signals`, `snapshot.ts` carries it as `minorSignalAt`, and `syncRecord` makes each member of the person a minor until staff clear the member after the signal time (`personMinorSignalOpen`, `minorClearedAt`). `NetworkService.clearMinor` deletes the person row when every live membership has a clear at or after the signal time (`personMinorSignalEndsEverywhere`). The model applies the signal to every live member at once and to a later join (`join`, `inherited`); the code applies it at the next unit, which runs before any match, review decision or send. `minorSignalFollowsPerson` is not in `safety`: staff with safety on one app clear only that app, so the rule fails after a one-app clear by design. A minor report also carries through an ordinary leave as an exact report restriction (`minorReportedF`, `retainOpenReports`, generated `carryReportOnAppLeave` with `reportedMinor`). A dismissal of the report ends that restriction; neither a dismissal nor a trust-hold lift ends the person minor signal (`minorReportDuringLeaveFollowsRejoinTest`).
 - The attended slot (`slotFromMeeting`). The attended slot comes from the booked meeting's local day and hour in the venue time zone recorded at booking ([meeting settlement](../meetingSettlement.md) `completedMeetingSlot`). Abstraction: the model stores the local day and hour directly (`slotFromLocalParts`).
 
-The teen pool part (`s.teen`) has the teen pools of friends.help and The Network ([friend introductions with a minor](../friendIntroAge.md), [safety cases](../safetyCase.md)). The slop and peon apps above have no teen pool, and their actions do not read it. A teen is ready when the person has an exact birth date and no stored doubt (a minor signal, a minor report or an age conflict), no `older_than_stated` or `lying` report, no bar and no teen pool hold. Every member who was a minor before the decision has a stored doubt (`tad`, Q21). `teenDoubtClear` is the teen branch of `NetworkService.clearMinor` with `teenDoubtClearResult`: a `safety` or `admin` staff member clears the doubt of a person with an exact teen birth date, never a bar or an older-than-stated report. `teenPoolHold` and `teenPoolHoldEnds` are `platform.teen_pool_holds`: an open report, report hold or trust hold on one app makes the person unready in every teen pool while it lasts (Q23). `teenProbe` writes `platform.teen_pair_avoid` when a teen pair reaches a probe, so the pair is never proposed on the other app. Each step that ends readiness runs the teen sweep, which closes every open teen pair with that person (`teenSweepT`). `teenOpenPairsReady`, `teenPoolHoldEveryApp` and `teenPairOnOneApp` state the rules. Outside the model: the age arithmetic (every birth date here is a teen birth date on the model day) and the `adult_after_teen_contact` cases (the [opportunity](opportunity.md) model and `teen-friend-intro.integration.test.ts`). Changed (owner decision 2026-11-22, answers A2 to A5): the teen pools are new, because the owner allowed teen friendship introductions on friends.help and ntwrk.party.
+The teen pool part (`s.teen`) has the teen pools of friends.help and The Network ([friend introductions with a minor](../friendIntroAge.md), [safety cases](../safetyCase.md)). The love and career apps above have no teen pool, and their actions do not read it. A teen is ready when the person has an exact birth date and no stored doubt (a minor signal, a minor report or an age conflict), no `older_than_stated` or `lying` report, no bar and no teen pool hold. Every member who was a minor before the decision has a stored doubt (`tad`, Q21). `teenDoubtClear` is the teen branch of `NetworkService.clearMinor` with `teenDoubtClearResult`: a `safety` or `admin` staff member clears the doubt of a person with an exact teen birth date, never a bar or an older-than-stated report. `teenPoolHold` and `teenPoolHoldEnds` are `platform.teen_pool_holds`: an open report, report hold or trust hold on one app makes the person unready in every teen pool while it lasts (Q23). `teenProbe` writes `platform.teen_pair_avoid` when a teen pair reaches a probe, so the pair is never proposed on the other app. Each step that ends readiness runs the teen sweep, which closes every open teen pair with that person (`teenSweepT`). `teenOpenPairsReady`, `teenPoolHoldEveryApp` and `teenPairOnOneApp` state the rules. Outside the model: the age arithmetic (every birth date here is a teen birth date on the model day) and the `adult_after_teen_contact` cases (the [opportunity](opportunity.md) model and `teen-friend-intro.integration.test.ts`). Changed (owner decision 2026-11-22, answers A2 to A5): the teen pools are new, because the owner allowed teen friendship introductions on friends.help and ntwrk.party.
 
 Known drift (the model keeps the rule; another area owns the code or a decision is open):
 
@@ -51,15 +51,15 @@ Known drift (the model keeps the rule; another area owns the code or a decision 
 - The "Who do you mean?" question: the code clears it on any own text and in `handleBlock`, and `forgetMember` clears another member's question about the person who left; the model keeps `pendingWho` in these cases (for verb `check_in` a rejoin of the person within the day is the only trace where this differs).
 - A pronoun command ("report him") while a check-in question is current is the answer about the person asked about in the code, even when a booked meeting with another counterpart is ahead; the model writes that pronoun as the other counterpart's name and lets `report` file about them.
 
-Bounds note: `packs.ts` sets `plans: false` for slop and peon, so the model's plans on those apps stand for a group item of any app.
+Bounds note: `packs.ts` sets `plans: false` for love and career, so the model's plans on those apps stand for a group item of any app.
 
 Sampling note: `step` has one extra branch for an attendee of a finished meeting: `checkIn` (with free intent and reader, and once more as a concern with reader "none") and `disclose` with an exact receipt about an attendee. These are the same actions as the full `checkIn` and `disclose` branches, so the reachable states do not change; the branch only makes `witness_checkInQuestion`, `witness_checkInReport` and `witness_dangerReport` reachable in the samples. A refused step (`.fail()`) leaves no next state in quint's test runner, so each refused step ends its own run after a shared prefix run.
 
 ```quint
 // quint-check: max-steps=14 max-samples=6000 verify-steps=2
 // Safety and trust (docs/research/2026-11-07-state-machines.md section 6.9). Machines: person-safety-carryover
-// (M-051), trust-level (M-052), safety-report (M-053), pair-relations (M-054), slop-check-in-report (M-055),
-// slop-review-hold (M-056), safety-case (M-127), pending-safety-who (M-128). journey-help (M-183) has no
+// (M-051), trust-level (M-052), safety-report (M-053), pair-relations (M-054), love-check-in-report (M-055),
+// love-review-hold (M-056), safety-case (M-127), pending-safety-who (M-128). journey-help (M-183) has no
 // state in the Network (HELP returns before any safety state changes), so it is not modelled.
 //
 // The model is compared with branch vibestack-matching (2026-11-21). Code locations name functions:
@@ -80,8 +80,8 @@ Sampling note: `step` has one extra branch for an attendee of a finished meeting
 //   packages/network/service/runtime.ts      recordBlock (person_blocks), the send kind (meta.safety)
 //   packages/network/service/snapshot.ts     canonical ban and durable staff hold -> restricted matching status
 //   packages/network/src/relay.ts            RelayDesk.apply (stepRelay; no case event for a block)
-//   packages/engine/src/packs/slop/rules.ts  reviewReason (trust_review; pair/context separation)
-//   packages/engine/src/packs/slop/profile.ts histories and slotOf (a record with `by` counts for that member)
+//   packages/engine/src/packs/love/rules.ts  reviewReason (trust_review; pair/context separation)
+//   packages/engine/src/packs/love/profile.ts histories and slotOf (a record with `by` counts for that member)
 //
 // One action is one unit of work (one SQL transaction of one Network). The service's cross-app hold loop
 // awaits between apps: `staffHoldApply` is the next app's unit and `crash` is a process stop between two
@@ -202,7 +202,7 @@ module safety_trust {
   }
 
   // ------------------------------------------------------------------ constants
-  pure val APPS = Set("slop", "peon")
+  pure val APPS = Set("love", "career")
   pure val PERSONS = Set("ana", "ben", "cy")
   pure val HOLD_SCOPES = APPS.union(Set("*"))
   pure val GENS = 0.to(1)
@@ -210,7 +210,7 @@ module safety_trust {
   pure val ALL_MIDS: Set[Mid] = tuples(APPS, PERSONS, GENS).map(t => { app: t._1, p: t._2, g: t._3 })
   pure val NOBODY: Mid = { app: "", p: "", g: -1 }
   // The teen pools (owner decision 2026-11-22). tad was a minor before the decision: a stored minor signal.
-  pure val TEEN_APPS = Set("friends", "ntwrk")
+  pure val TEEN_APPS = Set("friendship", "ntwrk")
   pure val TEEN_PERSONS = Set("tia", "tom", "tex", "tad")
   pure val TEEN_STAFF = Set("admin1", "safety1", "reviewer1", "")
   pure val TEEN_CLEARERS = Set("admin1", "safety1")
@@ -297,9 +297,9 @@ module safety_trust {
   pure def dates(st: State, m: Mid): int = completedDateIds(st, m).size()
   // profile.ts: one directed block per member with settled same-app encounter evidence at block time.
   pure def blockedBy(st: State, m: Mid): int = st.contextualBlocks.filter(b => b._2 == m).size()
-  // slop rules.ts with SLOP_DEFAULT_OPTIONS trust { blockedBy: 2, noShows: 2 }
+  // love rules.ts with LOVE_DEFAULT_OPTIONS trust { blockedBy: 2, noShows: 2 }
   pure def trustReview(st: State, m: Mid): bool =
-    m.app == "slop" and (blockedBy(st, m) >= 2 or (noShows(st, m) >= 2 and noShows(st, m) > dates(st, m)))
+    m.app == "love" and (blockedBy(st, m) >= 2 or (noShows(st, m) >= 2 and noShows(st, m) > dates(st, m)))
   // Current snapshot.ts applies the canonical ban before matching, including during an interrupted
   // runtime restriction projection. The retained person hold relation expresses desired coverage.
   pure def matchable(st: State, m: Mid): bool =
@@ -484,7 +484,7 @@ module safety_trust {
   // other apps call the pair off at their next tick (SD-025, ghost pendingCallOff).
   pure def blockAndReport(st: State, m: Mid, kind: str, target: Mid, source: str, intended: bool, meant: str): State = {
     val met = metBefore(st, m, target)
-    val contextual = m.app == "slop" and m != target and not(st.personBlocks.contains((m.p, target.p))) and
+    val contextual = m.app == "love" and m != target and not(st.personBlocks.contains((m.p, target.p))) and
       st.inters.exists(i => i.parts == Set(m, target) and i.at <= st.now and (i.outcome == "completed" or i.outcome == "no_show"))
     val s1 = {
       ...st,
@@ -572,15 +572,15 @@ module safety_trust {
   }
 
   // ------------------------------------------------------------------ init
-  // Everyone is an adult member of slop; ana and ben are also on peon. cy may join peon later. ana invited cy to
-  // slop (network.members.invited_by: only the simulator writes it; production nulls it, runtime.ts, the member row write).
-  pure val INIT_LIVE = ALL_MIDS.mapBy(m => m.g == 0 and (m.app == "slop" or m.p != "cy"))
-  pure val INVITER: Mid = { app: "slop", p: "ana", g: 0 }
-  pure val INVITEE: Mid = { app: "slop", p: "cy", g: 0 }
+  // Everyone is an adult member of love; ana and ben are also on career. cy may join career later. ana invited cy to
+  // love (network.members.invited_by: only the simulator writes it; production nulls it, runtime.ts, the member row write).
+  pure val INIT_LIVE = ALL_MIDS.mapBy(m => m.g == 0 and (m.app == "love" or m.p != "cy"))
+  pure val INVITER: Mid = { app: "love", p: "ana", g: 0 }
+  pure val INVITEE: Mid = { app: "love", p: "cy", g: 0 }
   action init = s' = {
     now: 0,
     gen: tuples(APPS, PERSONS).mapBy(_ => 0),
-    joined: tuples(APPS, PERSONS).mapBy(t => t._1 == "slop" or t._2 != "cy"),
+    joined: tuples(APPS, PERSONS).mapBy(t => t._1 == "love" or t._2 != "cy"),
     live: INIT_LIVE,
     trust: ALL_MIDS.mapBy(_ => NO_TRUST),
     minorF: ALL_MIDS.mapBy(_ => false),
@@ -632,7 +632,7 @@ module safety_trust {
   }
 
   // ------------------------------------------------------------------ actions
-  // A reviewed 1:1 date at a New York hour (approvalCheck and the slop review_hold rule). `probe`: the item
+  // A reviewed 1:1 date at a New York hour (approvalCheck and the love review_hold rule). `probe`: the item
   // waits in probing (asked, nobody told yet); `confirm` books it.
   pure def bookable(st: State, m: Mid): bool = matchable(st, m) and not(trustReview(st, m))
   action bookDateAt(k: str, app: str, a: str, b: str, hour: int, probe: bool): bool = {
@@ -697,7 +697,7 @@ module safety_trust {
   }
 
   // onFeedback's record: one per answer, about this member (by), with the active roster of the booked item (going)
-  // and the exact opportunity. Feedback keeps its receipt day; the dating slot comes from the booked meeting's local
+  // and the exact opportunity. Feedback keeps its receipt day; the love slot comes from the booked meeting's local
   // day and hour (SD-222, SD-442, W3-237). A direct counterpart absence names the other person of an exact pair only.
   pure def recordOf(k: str, o: Opp, m: Mid, selfNoShow: bool, directAbsence: bool, feedbackAt: int): Inter =
     { opportunityId: k, parts: o.going, outcome: if (selfNoShow) "no_show" else "completed", at: feedbackAt, meetingAt: o.meetingAt, by: m,
@@ -1542,12 +1542,12 @@ module safety_trust {
       (i.outcome == "completed" and i.parts.size() == 2 and i.parts.contains(i.by)
         and i.counterpartAbsence == i.parts.exclude(Set(i.by))))
 
-  // The Slop profile reads completed attendance using the booked meeting time in its local zone: the
+  // The Love profile reads completed attendance using the booked meeting time in its local zone: the
   // meeting's slot, not the answer's. SD-442, W3-237.
   val slotFromMeeting = s.inters.forall(i => i.outcome == "completed" implies
     i.slot == slotFromLocalParts(i.meetingAt % 7, i.hour))
 
-  // PRD F23 "'report' from any channel ... Reports create a safety case"; the slop and peon check-in copy. A
+  // PRD F23 "'report' from any channel ... Reports create a safety case"; the love and career check-in copy. A
   // report about someone the member met is filed, as met, whatever app the message comes in on. SD-221, SD-250 and
   // W3-220 are fixed (w3_220PronounRoutedToMeetingTest, w3_220WhoAnswerReachesAskingAppTest).
   val everyMetReportFiled = s.wanted.forall(w =>
@@ -1569,7 +1569,7 @@ module safety_trust {
   val minorSignalFollowsPerson = s.minorP.forall(h => liveMidsOf(s, h._1).forall(x => not(matchable(s, x))))
 
   // SD-027, visibility part (W3-235). trust.ts "hold - ... staff review"; PRD 1420 the safety console lists
-  // "members on watch and hold with the events that caused it". A member that the slop trust_review rule keeps
+  // "members on watch and hold with the events that caused it". A member that the love trust_review rule keeps
   // out of matching has an open (or held) safety case.
   val engineHoldVisible = ALL_MIDS.forall(m => (s.live.get(m) and trustReview(s, m)) implies Set("open", "held").contains(s.caseSt.get(m)))
 
@@ -1577,7 +1577,7 @@ module safety_trust {
   // network-consent-14 blocks of people you never met count against the blocker, not the target. The
   // trust_review rule by blocks needs two blockers with a settled encounter before the block.
   pure def metBlockers(st: State, m: Mid): int = PERSONS.filter(q => st.personBlocks.contains((q, m.p)) and st.metPairs.contains((q, m.p))).size()
-  val strangersCannotEngineHold = ALL_MIDS.forall(m => (s.live.get(m) and m.app == "slop" and blockedBy(s, m) >= 2
+  val strangersCannotEngineHold = ALL_MIDS.forall(m => (s.live.get(m) and m.app == "love" and blockedBy(s, m) >= 2
     and not(noShows(s, m) >= 2 and noShows(s, m) > dates(s, m))) implies metBlockers(s, m) >= 2)
 
   // Owner decision 2026-11-22, answers A2 to A5 (spec/friendIntroAge.md teenReady, Q21 and Q23): every open teen pair
@@ -1628,7 +1628,7 @@ module safety_trust {
   // to make.
 
   // SD-027 (the staff exit is skipped: it needs a founder decision on a new staff action and member copy). The
-  // slop trust_review rule holds a member with no case; staff cannot end it.
+  // love trust_review rule holds a member with no case; staff cannot end it.
   val staffDecisionEndsEngineHold = s.staffCleared.forall(m => s.live.get(m) implies not(trustReview(s, m)))
 
   // SD-253 (skipped: needs a founder decision on new member copy). PRD 40.5 "a relay log so past contacts can be
@@ -1675,34 +1675,34 @@ module safety_trust {
   val witness_inviteeHeld = not(s.invitesBlockedUntil.get(INVITER) >= 0)
 
   // ------------------------------------------------------------------ run tests (concrete traces)
-  pure val ANA_S: Mid = { app: "slop", p: "ana", g: 0 }
-  pure val BEN_S: Mid = { app: "slop", p: "ben", g: 0 }
-  pure val CY_S: Mid = { app: "slop", p: "cy", g: 0 }
-  pure val ANA_P: Mid = { app: "peon", p: "ana", g: 0 }
-  pure val BEN_P: Mid = { app: "peon", p: "ben", g: 0 }
-  pure val BEN_S1: Mid = { app: "slop", p: "ben", g: 1 }
-  pure val CY_P: Mid = { app: "peon", p: "cy", g: 0 }
+  pure val ANA_S: Mid = { app: "love", p: "ana", g: 0 }
+  pure val BEN_S: Mid = { app: "love", p: "ben", g: 0 }
+  pure val CY_S: Mid = { app: "love", p: "cy", g: 0 }
+  pure val ANA_P: Mid = { app: "career", p: "ana", g: 0 }
+  pure val BEN_P: Mid = { app: "career", p: "ben", g: 0 }
+  pure val BEN_S1: Mid = { app: "love", p: "ben", g: 1 }
+  pure val CY_P: Mid = { app: "career", p: "cy", g: 0 }
 
   // Two reporters who met cy, after cy's own abusive message, put cy on hold; staff lift returns cy to ok.
   run twoReportersHoldThenLiftTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", false))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", false))
       .then(abuse(CY_S, 1))
-      .then(report("ana", "slop", "cy", "report", "harassment", false))
-      .then(report("ben", "slop", "cy", "report", "harassment", false))
+      .then(report("ana", "love", "cy", "report", "harassment", false))
+      .then(report("ben", "love", "cy", "report", "harassment", false))
       .expect(lvl(s, CY_S) == "hold" and noSingleActorHold and reportsAdmittedBeforeBan)
       .then(liftHold(CY_S))
       .expect(lvl(s, CY_S) == "ok" and s.caseSt.get(CY_S) == "lifted")
 
-  // SD-021 retained requirement: staff hold ben, ben leaves slop and joins again. The durable staff hold
+  // SD-021 retained requirement: staff hold ben, ben leaves love and joins again. The durable staff hold
   // excludes the rejoin from matching (snapshot "restricted"); no unit gives the new member a trust hold. An
-  // authorized staff lift releases slop from the global row and keeps peon.
+  // authorized staff lift releases love from the global row and keeps career.
   run sd021LeaveRejoinKeepsHoldTest =
     init
       .then(staffHold(BEN_S))
       .then(staffHoldApply(BEN_P))
-      .then(leave("slop", "ben"))
-      .then(join("slop", "ben"))
+      .then(leave("love", "ben"))
+      .then(join("love", "ben"))
       .expect(staffHoldFollowsPerson and not(matchable(s, BEN_S1)) and covered(s, BEN_S1))
       .then(tick(1))
       .expect(lvl(s, BEN_S1) == "ok" and not(matchable(s, BEN_S1)) and safety)
@@ -1712,46 +1712,46 @@ module safety_trust {
   run automaticHardHoldCarriesFromForgetTest =
     init
       .then(abuse(BEN_S, WATCH))
-      .then(leaveStart("slop", "ben"))
+      .then(leaveStart("love", "ben"))
       .expect(not(covered(s, BEN_S)))
       .then(abuse(BEN_S, HOLD - WATCH))
       .expect(lvl(s, BEN_S) == "hold")
       .then(leaveFinish(BEN_S))
-      .then(join("slop", "ben"))
+      .then(join("love", "ben"))
       .expect(covered(s, BEN_S1) and not(matchable(s, BEN_S1)) and not(covered(s, BEN_P)))
       .then(tick(1))
       .expect(lvl(s, BEN_S1) == "ok" and not(matchable(s, BEN_S1)))
 
-  // SD-021 retained requirement: a minor report on slop, a leave and a rejoin. The new member is held.
+  // SD-021 retained requirement: a minor report on love, a leave and a rejoin. The new member is held.
   run sd021MinorReportCarriedOverTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "minor", false))
-      .then(leave("slop", "ben"))
-      .then(join("slop", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "minor", false))
+      .then(leave("love", "ben"))
+      .then(join("love", "ben"))
       .expect(not(matchable(s, BEN_S1)) and minorSignalFollowsPersonInApp and urgentMetReportBlocksMatchingInApp)
 
   // A minor report during a leave carries the exact report through the rejoin. The report also opens the person
-  // minor signal (ST-D3, sd074MinorReportEveryAppTest), so ana's slop member is out of matching too, and a dismissal
+  // minor signal (ST-D3, sd074MinorReportEveryAppTest), so ana's love member is out of matching too, and a dismissal
   // of the report ends the carried report but not the signal: only the staff clear of every app ends it.
   run minorReportDuringLeaveFollowsRejoinTest =
     init
-      .then(leaveStart("peon", "ana"))
-      .then(report("ben", "peon", "ana", "report", "minor", false))
+      .then(leaveStart("career", "ana"))
+      .then(report("ben", "career", "ana", "report", "minor", false))
       .expect(s.minorReportedF.get(ANA_P) and not(matchable(s, ANA_P)) and s.carriedReports == Set())
       .then(leaveFinish(ANA_P))
-      .then(join("peon", "ana"))
-      .expect(minorSignalFollowsPersonInApp and minorSignalFollowsPerson and not(matchable(s, midOf(s, "peon", "ana")))
-        and not(covered(s, midOf(s, "peon", "ana"))) and carriedReportHeld(s, midOf(s, "peon", "ana"))
+      .then(join("career", "ana"))
+      .expect(minorSignalFollowsPersonInApp and minorSignalFollowsPerson and not(matchable(s, midOf(s, "career", "ana")))
+        and not(covered(s, midOf(s, "career", "ana"))) and carriedReportHeld(s, midOf(s, "career", "ana"))
         and not(matchable(s, ANA_S)))
       .then(all { nondet r = s.reports.oneOf() dismiss(r) })
-      .expect(s.carriedReports == Set() and not(matchable(s, midOf(s, "peon", "ana"))) and minorSignalFollowsPerson)
+      .expect(s.carriedReports == Set() and not(matchable(s, midOf(s, "career", "ana"))) and minorSignalFollowsPerson)
       .then(clearMinorStart(ANA_S, "*"))
       .then(all { nondet x = s.clearing.oneOf() clearMinorApply(x) })
       .then(all { nondet x = s.clearing.oneOf() clearMinorApply(x) })
-      .expect(s.clearing == Set() and matchable(s, midOf(s, "peon", "ana")) and matchable(s, ANA_S))
+      .expect(s.clearing == Set() and matchable(s, midOf(s, "career", "ana")) and matchable(s, ANA_S))
 
-  // SD-022 (fixed): staff hold on slop, the process stops before the peon unit: ben@peon is covered (not
+  // SD-022 (fixed): staff hold on love, the process stops before the career unit: ben@career is covered (not
   // matchable, snapshot "restricted"); the next tick does not need to hold him.
   run sd022HoldNotAtomicTest =
     init
@@ -1761,11 +1761,11 @@ module safety_trust {
       .then(tick(1))
       .expect(not(matchable(s, BEN_P)) and safety)
 
-  // SD-022 (fixed): cy is held on every app from slop, then joins peon: the global row covers the new member.
+  // SD-022 (fixed): cy is held on every app from love, then joins career: the global row covers the new member.
   run sd022JoinDuringHoldTest =
     init
       .then(staffHold(CY_S))
-      .then(join("peon", "cy"))
+      .then(join("career", "cy"))
       .expect(staffHoldFollowsPerson and not(matchable(s, CY_P)))
       .then(tick(1))
       .expect(covered(s, CY_P) and not(matchable(s, CY_P)))
@@ -1775,32 +1775,32 @@ module safety_trust {
   run sd022JoinDuringHoldTextTest =
     init
       .then(staffHold(CY_S))
-      .then(join("peon", "cy"))
+      .then(join("career", "cy"))
       .then(abuse(CY_P, 1))
       .expect(covered(s, CY_P) and not(matchable(s, CY_P)) and staffHoldFollowsPerson)
 
-  // SD-074 (fixed): a minor report on slop keeps ben out of matching on peon too.
+  // SD-074 (fixed): a minor report on love keeps ben out of matching on career too.
   run sd074MinorReportEveryAppTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "minor", false))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "minor", false))
       .expect(minorSignalFollowsPersonInApp and minorSignalFollowsPerson and not(matchable(s, BEN_P)))
 
   run crossAppBlockClosesCurrentProbeTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(bookDateAt("o2", "peon", "ana", "ben", 19, true))
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(bookDateAt("o2", "career", "ana", "ben", 19, true))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
       .then(tick(1))
       .expect(s.opps.get("o2").closedBy == "blocked_elsewhere" and blockOnlyAffectsPair and safety)
 
-  // SD-025 (intended rule; open on this branch as ST-D1): a slop date and a peon date between ana and ben; ana blocks ben on slop. The peon item stays
+  // SD-025 (intended rule; open on this branch as ST-D1): a love date and a career date between ana and ben; ana blocks ben on love. The career item stays
   // scheduled until the next tick (it cannot finalize first), then it closes.
   run sd025BlockAcrossAppsTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(bookDate("o2", "peon", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(bookDate("o2", "career", "ana", "ben"))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
       .expect(blockClosesAllApps and s.opps.get("o1").stage == "closed" and s.opps.get("o2").stage == "scheduled")
       .then(tick(1))
       .expect(s.opps.get("o2").stage == "closed" and s.opps.get("o2").closedBy == "blocked_elsewhere" and safety)
@@ -1808,17 +1808,17 @@ module safety_trust {
   // SD-025 (intended rule): the other app's item cannot finalize before the tick calls it off.
   run sd025NoMeetingBeforeCallOffTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(bookDate("o2", "peon", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(bookDate("o2", "career", "ana", "ben"))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
       .then(meet("o2", Set()).fail())
 
   // SD-044 + SD-045 (fixed): cy declined the plan probe; cy's report about ana is a stranger's report and the
   // plan of ana and ben stays booked.
   run sd044sd045DeclinerTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", true))
-      .then(report("cy", "slop", "ana", "report", "harassment", false))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", true))
+      .then(report("cy", "love", "ana", "report", "harassment", false))
       .expect(metIsReal and blockOnlyAffectsPair and matchable(s, ANA_S) and s.opps.get("o1").stage == "scheduled"
               and s.reports.exists(r => r.reporter == CY_S and not(r.met)))
 
@@ -1826,35 +1826,35 @@ module safety_trust {
   // does not name cy, so cy's report is still a stranger's report.
   run sd044AfterCheckInTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", true))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", true))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
-      .then(report("cy", "slop", "ana", "report", "harassment", false))
+      .then(report("cy", "love", "ana", "report", "harassment", false))
       .expect(metIsReal and matchable(s, ANA_S) and s.reports.exists(r => r.reporter == CY_S and not(r.met)))
 
   // The canonical ban prevents a new ordinary report even before the app projects the restriction.
   run sd072BannedReporterTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(banStart("ben"))
       .expect(s.banning.contains(BEN_S) and s.reports == Set() and matchable(s, ANA_S))
-      .then(report("ben", "slop", "ana", "report", "harassment", false).fail())
+      .then(report("ben", "love", "ana", "report", "harassment", false).fail())
 
   // An admitted urgent report keeps its matching restriction after its reporter leaves (a reporter on staff
   // hold who met ana can still report her).
   run openReportSurvivesReporterLeaveTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(staffHold(BEN_S))
-      .then(report("ben", "slop", "ana", "report", "harassment", false))
+      .then(report("ben", "love", "ana", "report", "harassment", false))
       .expect(not(matchable(s, ANA_S)))
-      .then(leave("slop", "ben"))
+      .then(leave("love", "ben"))
       .expect(not(matchable(s, ANA_S)) and urgentMetReportBlocksMatchingInApp and reportsAdmittedBeforeBan)
 
   // SD-067 (fixed): a happy check-in answer is no report (the reader cannot misread it).
   run sd067HappyCheckInTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .expect(s.reports == Set() and not(s.minorF.get(BEN_S)) and not(s.personBlocks.contains(("ana", "ben"))))
@@ -1862,15 +1862,15 @@ module safety_trust {
   // SD-067 (fixed): the reader cannot read a happy answer as a minor report.
   run sd067NoMisreadTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "minor").fail())
 
   // SD-229 (intended): two check-in reports by people who met ben add trust points (watch).
   run sd229CheckInCountedTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(bookDate("o2", "slop", "cy", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(bookDate("o2", "love", "cy", "ben"))
       .then(meet("o1", Set()))
       .then(meet("o2", Set()))
       .then(checkIn("o1", ANA_S, "report", "no_show"))
@@ -1883,9 +1883,9 @@ module safety_trust {
   // ST-D7 (intended): the same check-in through blockAndReport closes the second date at once.
   run st_d7CheckInClosesPairItemTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
-      .then(bookDate("o2", "slop", "ana", "ben"))
+      .then(bookDate("o2", "love", "ana", "ben"))
       .then(checkIn("o1", ANA_S, "report", "no_show"))
       .then(answerCheckIn(ANA_S, "report"))
       .expect(s.opps.get("o2").stage == "closed" and s.opps.get("o2").closedBy == "blocked" and blockClosesAllApps)
@@ -1893,9 +1893,9 @@ module safety_trust {
   // An urgent check-in report holds ben (reportHeld -> dropMember); the pair's other item closes first, as blocked.
   run checkInUrgentHoldsTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
-      .then(bookDate("o2", "slop", "ana", "ben"))
+      .then(bookDate("o2", "love", "ana", "ben"))
       .then(checkIn("o1", ANA_S, "report", "harassment"))
       .expect(not(matchable(s, BEN_S)) and s.opps.get("o2").stage == "closed" and s.opps.get("o2").closedBy == "blocked"
               and urgentMetReportBlocksMatchingInApp and everyMetReportFiled)
@@ -1904,11 +1904,11 @@ module safety_trust {
   // Ben?" (no date ahead), and "yes" files the report as met.
   run sd220ReportAfterAnswerTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .then(tick(1))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .expect(s.reports == Set() and s.pendingWho.get(ANA_S).asked)
       .then(answerWho(ANA_S))
       .expect(everyMetReportFiled and s.reports.exists(r => r.reporter == ANA_S and r.source == "message" and r.met)
@@ -1916,19 +1916,19 @@ module safety_trust {
 
   run exactDangerCheckInFilesOneReportWithoutAttendanceTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
-      .then(disclose("o1", "slop", "ana", "ben", "harassment", true))
+      .then(disclose("o1", "love", "ana", "ben", "harassment", true))
       .expect(s.lastAction == "dangerReport" and everyMetReportFiled
               and s.reports.exists(r => r.reporter == ANA_S and r.subject == BEN_S and r.source == "check_in" and r.met)
               and s.inters == Set() and not(matchable(s, BEN_S)))
-      .then(disclose("o1", "slop", "ana", "ben", "harassment", true))
+      .then(disclose("o1", "love", "ana", "ben", "harassment", true))
       .expect(s.lastAction == "dangerGuidanceOnly" and s.reports.size() == 1 and s.inters == Set())
 
   // Owner decision 2026-11-22: a concern without report words asks once; "report" files the check-in report.
   run checkInConcernThenReportTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "concern", "none"))
       .expect(s.reports == Set() and s.pendingWho.get(ANA_S).verb == "check_in" and s.pendingWho.get(ANA_S).target == "ben"
@@ -1940,7 +1940,7 @@ module safety_trust {
   // Owner decision 2026-11-22: "block" blocks the pair and files no report.
   run checkInConcernThenBlockTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "concern", "none"))
       .then(answerCheckIn(ANA_S, "block"))
@@ -1951,7 +1951,7 @@ module safety_trust {
   // run after the shared prefix (a refused step changes nothing).
   run checkInConcernThenNoPrefix =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "concern", "none"))
       .then(answerCheckIn(ANA_S, "no"))
@@ -1964,12 +1964,12 @@ module safety_trust {
   // Owner decision 2026-11-22: an unclear text closes the question with nothing filed; a late answer lapses.
   run checkInQuestionLapsesTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "concern", "none"))
       .then(freeText(ANA_S))
       .expect(s.reports == Set() and not(s.pendingWho.get(ANA_S).asked))
-      .then(bookDate("o2", "slop", "cy", "ben"))
+      .then(bookDate("o2", "love", "cy", "ben"))
       .then(meet("o2", Set()))
       .then(checkIn("o2", CY_S, "concern", "none"))
       .then(tick(2))
@@ -1979,48 +1979,48 @@ module safety_trust {
   // A happy answer asks nothing.
   run checkInFineAsksNothingTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .expect(not(s.pendingWho.get(ANA_S).asked))
       .then(answerCheckIn(ANA_S, "report").fail())
 
-  // SD-221 (intended): a peon check-in answer that reports something files the report.
-  run sd221PeonCheckInTest =
+  // SD-221 (intended): a career check-in answer that reports something files the report.
+  run sd221CareerCheckInTest =
     init
-      .then(bookDate("o1", "peon", "ana", "ben"))
+      .then(bookDate("o1", "career", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_P, "report", "harassment"))
       .expect(everyMetReportFiled and s.reports.exists(r => r.subject == BEN_P and r.met))
 
   run planCheckInLeavesExplicitReportAvailableTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", false))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", false))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "report", "harassment"))
       .expect(s.reports == Set() and everyMetReportFiled)
-      .then(report("ana", "slop", "ben", "report", "harassment", false))
+      .then(report("ana", "love", "ben", "report", "harassment", false))
       .expect(everyMetReportFiled and s.reports.exists(r => r.subject == BEN_S and r.source == "message"))
 
-  // SD-250 (fixed): ana met ben on slop; "report Ben" cannot go to peon, it goes to slop and holds ben there.
+  // SD-250 (fixed): ana met ben on love; "report Ben" cannot go to career, it goes to love and holds ben there.
   run sd250ReportRoutedToMeetingTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", false))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", false))
       .expect(everyMetReportFiled and not(matchable(s, BEN_S)))
 
-  // SD-250 (fixed): the route never sends that text to peon, where ben is a stranger.
+  // SD-250 (fixed): the route never sends that text to career, where ben is a stranger.
   run sd250NotRoutedElsewhereTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "peon", "ben", "report", "harassment", false).fail())
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "career", "ben", "report", "harassment", false).fail())
 
   run explicitContactBypassTest =
     init
       .expect(matchable(s, BEN_S))
       .then(abuse(BEN_S, WATCH))
       .expect(lvl(s, BEN_S) == "watch" and not(matchable(s, BEN_S)))
-      .then(bookDate("o1", "slop", "ana", "ben").fail())
+      .then(bookDate("o1", "love", "ana", "ben").fail())
 
   // SD-141 (fixed): score 1 on day 0, +2 on day 13 (watch); the watch lasts 14 days, to day 27.
   run sd141WatchLastsTest =
@@ -2039,15 +2039,15 @@ module safety_trust {
   // SD-027 pair/context separation: these blocks still apply to each pair without triggering member review.
   run sd027TrustReviewTest =
     init
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
-      .then(report("cy", "slop", "ben", "block", "harassment", false))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
+      .then(report("cy", "love", "ben", "block", "harassment", false))
       .expect(not(trustReview(s, BEN_S)) and strangersCannotEngineHold and
         s.personBlocks.contains(("ana", "ben")) and s.personBlocks.contains(("cy", "ben")))
 
   // SD-222 (fixed): ben did not come and says so; only ben is charged a no-show.
   run sd222SelfNoShowTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set(BEN_S)))
       .then(checkIn("o1", BEN_S, "selfNoShow", "none"))
       .expect(noShowCountsAbsentOnly and noShows(s, ANA_S) == 0 and noShows(s, BEN_S) == 1)
@@ -2056,7 +2056,7 @@ module safety_trust {
 
   run completedDateRepliesCountOnceTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .then(tick(1))
@@ -2065,7 +2065,7 @@ module safety_trust {
 
   run legacyNoShowWithoutAttributionTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set(BEN_S)))
       .then(s' = { ...s, inters: Set(recordOf("o1", s.opps.get("o1"), NOBODY, true, false, s.now)) })
       .expect(noShowCountsAbsentOnly and noShows(s, ANA_S) == 0 and noShows(s, BEN_S) == 0)
@@ -2073,9 +2073,9 @@ module safety_trust {
   // The trace adds a fourth accepted seat to the usual three-person fixture, then drops it before feedback.
   run groupFeedbackUsesActiveRosterTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", false))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", false))
       .then(all {
-        val other = { app: "slop", p: "fourth", g: 0 }
+        val other = { app: "love", p: "fourth", g: 0 }
         val o = s.opps.get("o1")
         val booked = o.parts.union(Set(other))
         val allBooked = { ...o, parts: booked, going: booked, told: booked }
@@ -2088,16 +2088,16 @@ module safety_trust {
       .then(checkIn("o1", BEN_S, "selfNoShow", "none"))
       .expect(feedbackHistoryUsesActiveRoster and s.inters.size() == 2 and s.inters.forall(i => i.parts.size() == 3)
         and noShows(s, BEN_S) == 1 and dates(s, ANA_S) == 1)
-      .then(s' = forgetEncounterHistory(s, { app: "slop", p: "fourth", g: 0 }))
+      .then(s' = forgetEncounterHistory(s, { app: "love", p: "fourth", g: 0 }))
       .expect(s.opps.get("o1").stage == "deleted" and s.inters.size() == 2 and
         feedbackHistoryUsesActiveRoster and attendanceCountsOncePerBooking and noShowCountsAbsentOnly
         and noShows(s, BEN_S) == 1 and dates(s, ANA_S) == 1)
-      .then(leave("slop", "ben"))
+      .then(leave("love", "ben"))
       .expect(feedbackHistoryUsesActiveRoster and s.inters == Set())
 
   run directCounterpartAbsenceStaysAttendanceEvidenceTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set(BEN_S)))
       .then(checkIn("o1", ANA_S, "counterpartAbsence", "none"))
       .expect(counterpartAbsenceStaysWithExactPair and s.inters.exists(i => i.counterpartAbsence == Set(BEN_S))
@@ -2105,7 +2105,7 @@ module safety_trust {
 
   run groupAbsenceCannotNameOneCounterpartTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", false))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", false))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "counterpartAbsence", "none"))
       .expect(s.inters.size() == 1 and s.inters.forall(i => i.counterpartAbsence == Set()) and s.reports == Set())
@@ -2113,7 +2113,7 @@ module safety_trust {
   // SD-442: the answer comes the next day. The record keeps the feedback day and the earlier booked slot.
   run sd442SlotTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(tick(1))
       .then(checkIn("o1", ANA_S, "fine", "none"))
@@ -2123,14 +2123,14 @@ module safety_trust {
   // its transaction. A later report or share text is held; "leave <app>" still works.
   run banRevokesSharesTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(shareAsk("ben"))
       .then(shareYes("ben"))
       .then(shareAsk("ben"))
       .expect(s.shareGrants.contains("ben") and s.pendingTexts.contains("ben"))
       .then(ban("ben"))
       .expect(s.shareGrants == Set() and s.pendingTexts == Set() and banRevokesShares and not(inboundOk(s, "ben")))
-      .then(leave("slop", "ben"))
+      .then(leave("love", "ben"))
       .expect(not(s.live.get(BEN_S)) and banRevokesShares)
 
   run bannedShareAskTest =
@@ -2141,14 +2141,14 @@ module safety_trust {
   // SD-253 (skipped): ben met ana, then ben is banned: ana is never told.
   run sd253BanNoticeTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(ban("ben"))
       .expect(not(pastContactsToldOfBan))
 
   // SD-254 (intended): a relay block for ben's own words opens a case; a photo block opens nothing.
   run sd254RelayBlockTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(relaySend("o1", ANA_S, "block", false, false))
       .expect(s.caseSt.get(ANA_S) == "none")
       .then(relaySend("o1", BEN_S, "blockSevere", false, false))
@@ -2163,40 +2163,40 @@ module safety_trust {
   // NEW-3: ana, ben and cy are going to a plan; ana blocks ben; the plan is off for cy too.
   run new3BlockInPlanTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", false))
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", false))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
       .expect(blockOnlyAffectsPair and not(blockLeavesOthersPlan) and s.opps.get("o1").stage == "closed")
 
   // "Who do you mean?": the answer within a day applies the block to the counterpart.
   run answerWhoTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(answerWho(ANA_S))
       .expect(s.reports.exists(r => r.reporter == ANA_S and r.met) and everyMetReportFiled)
 
   run soleWhoOfferNeedsCompleteConfirmationTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .expect(not(safetyQuestionUsesSoleOffer(true, false, false, false)) and
         not(safetyQuestionUsesSoleOffer(true, true, true, false)) and
         not(safetyQuestionUsesSoleOffer(true, false, true, true)))
-      .then(answerWhoShared(ANA_S, "peon", false, false))
+      .then(answerWhoShared(ANA_S, "career", false, false))
       .expect(s.pendingWho.get(ANA_S).asked and s.reports == Set())
       .then(answerWhoBySoleOffer(ANA_S, false, true, false))
       .expect(not(s.pendingWho.get(ANA_S).asked) and s.reports.exists(r => r.subject == BEN_S))
 
   run unmatchedExplicitNameDoesNotUseSoleOfferTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(answerWhoBySoleOffer(ANA_S, false, true, true).fail())
 
   run unrelatedRepliesKeepWhoTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(keepWhoAfterUnrelatedReply(ANA_S, true, true))
       .then(keepWhoAfterUnrelatedReply(ANA_S, false, false))
       .expect(s.pendingWho.get(ANA_S).asked and s.pendingWho.get(ANA_S).target == "ben" and s.reports == Set())
@@ -2205,8 +2205,8 @@ module safety_trust {
 
   run bareSafetyControlsDoNotNameTargetTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .expect(not(safetyQuestionNamedReading(true, false, false, false)) and
         not(safetyQuestionNamedReading(false, true, false, false)) and
         not(safetyQuestionNamedReading(false, false, true, true)) and
@@ -2216,14 +2216,14 @@ module safety_trust {
       .expect(s.pendingWho.get(ANA_S).asked and s.reports == Set() and s.personBlocks == Set())
       .then(receiveWhoControl(ANA_S, false, true, false))
       .expect(not(s.pendingWho.get(ANA_S).asked) and s.reports == Set() and s.personBlocks == Set())
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(receiveWhoControl(ANA_S, true, false, true))
       .expect(not(s.pendingWho.get(ANA_S).asked) and s.reports == Set() and s.personBlocks == Set())
 
   run excludedTargetCannotBeConfirmedTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .expect(not(whoExclusionAllowed(true, false)) and s.pendingWho.get(ANA_S).asked and s.reports == Set())
       .then(excludeWhoTarget(ANA_S, true, true, true, false))
       .expect(not(s.pendingWho.get(ANA_S).asked) and s.reports == Set() and s.lastAction == "whoTargetExcluded")
@@ -2231,16 +2231,16 @@ module safety_trust {
 
   run safetyReplacementForwardsSeparateReplyTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(excludeWhoTarget(ANA_S, true, true, true, true))
       .expect(not(s.pendingWho.get(ANA_S).asked) and s.reports == Set() and s.lastAction == "whoTargetExcludedForwarded")
 
   run staleSignedWhoReplyKeepsCurrentQuestionTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(tick(1))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(staleSignedWhoReply(ANA_S, 0))
       .then(staleSignedWhoReply(ANA_S, 2))
       .expect(s.pendingWho.get(ANA_S).asked and s.reports == Set() and s.personBlocks == Set())
@@ -2248,92 +2248,92 @@ module safety_trust {
       .expect(not(s.pendingWho.get(ANA_S).asked) and s.reports.exists(r => r.reporter == ANA_S and r.met))
 
   // ------------------------------------------------------------------ wave 4 run tests
-  pure val CY_S1: Mid = { app: "slop", p: "cy", g: 1 }
+  pure val CY_S1: Mid = { app: "love", p: "cy", g: 1 }
 
   // W3-218: a current prompt with Ben supplies no authority to report Cy.
   run dangerAboutDifferentCounterpartTest =
     init
-      .then(bookDate("o1", "slop", "ana", "cy"))
+      .then(bookDate("o1", "love", "ana", "cy"))
       .then(meet("o1", Set()))
       .then(tick(1))
-      .then(bookDate("o2", "slop", "ana", "ben"))
+      .then(bookDate("o2", "love", "ana", "ben"))
       .then(meet("o2", Set()))
-      .then(disclose("o2", "slop", "ana", "cy", "harassment", true))
+      .then(disclose("o2", "love", "ana", "cy", "harassment", true))
       .expect(s.lastAction == "dangerGuidanceOnly" and s.reports == Set() and s.personBlocks == Set())
-      .then(report("ana", "slop", "cy", "report", "harassment", false))
+      .then(report("ana", "love", "cy", "report", "harassment", false))
       .expect(reportSubjectMeant and everyMetReportFiled and not(matchable(s, CY_S)) and matchable(s, BEN_S))
 
   run dangerWithoutExactCurrentPromptTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
-      .then(disclose("o1", "slop", "ana", "ben", "harassment", false))
+      .then(disclose("o1", "love", "ana", "ben", "harassment", false))
       .expect(s.lastAction == "dangerGuidanceOnly" and s.reports == Set() and s.inters == Set())
 
   // W3-219: danger concerning someone outside the connection does not file against the counterpart.
   run dangerAboutUnrelatedPersonTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
-      .then(disclose("o1", "slop", "ana", "boss", "harassment", true))
+      .then(disclose("o1", "love", "ana", "boss", "harassment", true))
       .expect(s.lastAction == "dangerGuidanceOnly" and s.reports == Set() and s.personBlocks == Set())
 
   // W3-220: the same disclosure on an unrelated app gives guidance and leaves the original check-in intact.
   run dangerRoutedElsewhereTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
-      .then(disclose("o1", "peon", "ana", "ben", "harassment", false))
+      .then(disclose("o1", "career", "ana", "ben", "harassment", false))
       .expect(s.lastAction == "dangerGuidanceOnly" and everyMetReportFiled and matchable(s, BEN_S)
               and s.reports == Set() and s.opps.get("o1").feedbackFrom == Set())
 
-  // W3-220: another app would receive a reply by the ordinary route, but only Slop asked for this name.
+  // W3-220: another app would receive a reply by the ordinary route, but only Love asked for this name.
   run sharedWhoKeepsTheOriginatingAppTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
-      .then(answerWhoShared(ANA_S, "peon", false, true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
+      .then(answerWhoShared(ANA_S, "career", false, true))
       .expect(everyMetReportFiled and s.reports.exists(r => r.subject == BEN_S and r.met)
               and not(s.reports.exists(r => r.subject == BEN_P)) and not(s.pendingWho.get(ANA_S).asked))
 
   run sharedWhoDoesNotGuessBetweenAppsTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(bookDate("o2", "peon", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
-      .then(report("ana", "peon", "ben", "report", "harassment", true))
-      .then(answerWhoShared(ANA_S, "peon", false, true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(bookDate("o2", "career", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
+      .then(report("ana", "career", "ben", "report", "harassment", true))
+      .then(answerWhoShared(ANA_S, "career", false, true))
       .expect(s.reports == Set() and s.pendingWho.get(ANA_S).asked and s.pendingWho.get(ANA_P).asked)
 
   run sharedWhoDoesNotOverrideAnExplicitAppOrUseExpiredOffersTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
-      .then(answerWhoShared(ANA_S, "peon", true, true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
+      .then(answerWhoShared(ANA_S, "career", true, true))
       .expect(s.reports == Set() and s.pendingWho.get(ANA_S).asked)
       .then(tick(2))
-      .then(answerWhoShared(ANA_S, "peon", false, true))
+      .then(answerWhoShared(ANA_S, "career", false, true))
       .expect(s.reports == Set() and everyMetReportFiled)
 
   run sharedWhoDoesNotUseANameThatWasNeverOfferedTest =
     init
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(answerWhoShared(ANA_S, "peon", false, true))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(answerWhoShared(ANA_S, "career", false, true))
       .expect(s.reports == Set() and everyMetReportFiled and not(s.pendingWho.get(ANA_S).offered))
 
   // W3-218 on this branch: ana dates cy, then ben. "report him" about cy asks "Who do you mean: Ben?" first (no
   // date ahead, the newest counterpart is confirmed); ana answers "Cy", and the report names cy. Ben is untouched.
   run w3_218PronounConfirmedTest =
     init
-      .then(bookDate("o1", "slop", "ana", "cy"))
+      .then(bookDate("o1", "love", "ana", "cy"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .then(tick(1))
-      .then(bookDate("o2", "slop", "ana", "ben"))
+      .then(bookDate("o2", "love", "ana", "ben"))
       .then(meet("o2", Set()))
       .then(checkIn("o2", ANA_S, "fine", "none"))
-      .then(report("ana", "slop", "cy", "report", "harassment", true))
+      .then(report("ana", "love", "cy", "report", "harassment", true))
       .then(answerWho(ANA_S))
       .expect(reportSubjectMeant and everyMetReportFiled and matchable(s, BEN_S) and not(matchable(s, CY_S))
               and s.personBlocks.contains(("ana", "cy")) and not(s.personBlocks.contains(("ana", "ben"))))
@@ -2342,7 +2342,7 @@ module safety_trust {
   // word: nothing is filed and ben is not blocked.
   run w3_219VentingTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .then(tick(1))
@@ -2350,47 +2350,47 @@ module safety_trust {
       .expect(s.reports == Set() and checkInReportIntended and reportSubjectMeant and matchable(s, BEN_S)
               and not(s.personBlocks.contains(("ana", "ben"))))
 
-  // W3-220, trigger A (fixed with SD-250): "report him" after the meeting cannot reach peon, where ana has no
-  // counterpart; it reaches slop, which asks "Who do you mean: Ben?", and her answer files the report there.
-  // The refused peon step ends its own run (a refused step leaves no next state in quint's test runner).
+  // W3-220, trigger A (fixed with SD-250): "report him" after the meeting cannot reach career, where ana has no
+  // counterpart; it reaches love, which asks "Who do you mean: Ben?", and her answer files the report there.
+  // The refused career step ends its own run (a refused step leaves no next state in quint's test runner).
   run w3_220PronounPrefix =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .then(tick(1))
-  run w3_220PronounNotToPeonTest =
-    w3_220PronounPrefix.then(report("ana", "peon", "ben", "report", "harassment", true).fail())
+  run w3_220PronounNotToCareerTest =
+    w3_220PronounPrefix.then(report("ana", "career", "ben", "report", "harassment", true).fail())
   run w3_220PronounRoutedToMeetingTest =
     w3_220PronounPrefix
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(answerWho(ANA_S))
       .expect(s.lastAction == "answerWho" and everyMetReportFiled and s.reports.exists(r => r.subject == BEN_S and r.met))
 
-  // W3-220, trigger B (fixed): "report Ben" needs "Who do you mean?" on slop; the answer reaches slop and files it.
+  // W3-220, trigger B (fixed): "report Ben" needs "Who do you mean?" on love; the answer reaches love and files it.
   run w3_220WhoAnswerReachesAskingAppTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", true))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", true))
       .then(answerWho(ANA_S))
       .expect(everyMetReportFiled and s.reports.exists(r => r.subject == BEN_S and r.met) and not(matchable(s, BEN_S)))
 
   // W3-221: ana’s urgent report commits after leave consent. Forget keeps the exact report restriction.
   run w3_221LeaveRaceTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
-      .then(leaveStart("slop", "ben"))
-      .then(report("ana", "slop", "ben", "report", "harassment", false))
+      .then(bookDate("o1", "love", "ana", "ben"))
+      .then(leaveStart("love", "ben"))
+      .then(report("ana", "love", "ben", "report", "harassment", false))
       .then(leaveFinish(BEN_S))
-      .then(join("slop", "ben"))
+      .then(join("love", "ben"))
       .expect(urgentMetReportBlocksMatchingInApp and not(matchable(s, BEN_S1)) and not(covered(s, BEN_S1)))
-      .then(staffHoldBy(BEN_S1, "slop", ""))
-      .then(liftHoldBy(BEN_S1, "slop"))
+      .then(staffHoldBy(BEN_S1, "love", ""))
+      .then(liftHoldBy(BEN_S1, "love"))
       .expect(not(matchable(s, BEN_S1)) and not(covered(s, BEN_S1)))
       .then(all { nondet r = s.reports.oneOf() dismiss(r) })
       .expect(matchable(s, BEN_S1) and s.carriedReports == Set())
 
-  // W3-223: the ban stops after the slop unit. The canonical ban excludes ben@peon until staff resume projection.
+  // W3-223: the ban stops after the love unit. The canonical ban excludes ben@career until staff resume projection.
   run w3_223BanStoppedTest =
     init
       .then(banStart("ben"))
@@ -2405,17 +2405,17 @@ module safety_trust {
   // every app after a one-app hold leaves no lift by one-app staff: the global row needs safety on every app.
   run w3_644LiftAfterGlobalHoldTest =
     init
-      .then(staffHoldBy(ANA_S, "slop", ""))
+      .then(staffHoldBy(ANA_S, "love", ""))
       .then(staffHoldBy(ANA_P, "*", ""))
       .then(staffHoldApply(ANA_S))
       .expect(staffHoldFollowsPerson and not(matchable(s, ANA_S)) and covered(s, ANA_P))
-      .then(liftHoldBy(ANA_S, "slop").fail())
+      .then(liftHoldBy(ANA_S, "love").fail())
 
   // W3-644: a one-app lift that read before a new global hold answers hold_changed; both apps stay covered.
   run staleLocalLiftKeepsNewGlobalHoldTest =
     init
-      .then(staffHoldBy(ANA_S, "slop", ""))
-      .then(liftStart(ANA_S, "slop"))
+      .then(staffHoldBy(ANA_S, "love", ""))
+      .then(liftStart(ANA_S, "love"))
       .then(staffHoldBy(ANA_P, "*", ""))
       .then(staffHoldApply(ANA_S))
       .then(liftTx)
@@ -2425,20 +2425,20 @@ module safety_trust {
   run w3_644OneAppStaffRefusedTest =
     init
       .then(staffHold(ANA_S))
-      .then(liftHoldBy(ANA_S, "slop").fail())
+      .then(liftHoldBy(ANA_S, "love").fail())
 
   run w3_644OneAppStaffStartRefusedTest =
     init
       .then(staffHold(ANA_S))
-      .then(liftStart(ANA_S, "slop").fail())
+      .then(liftStart(ANA_S, "love").fail())
 
-  // W3-231, W3-435: a lift by safety@* staff on slop adds slop to released_apps; the global row keeps peon
+  // W3-231, W3-435: a lift by safety@* staff on love adds love to released_apps; the global row keeps career
   // (and every app the person is not a member of now) covered.
   run w3_435LiftKeepsOtherAppsTest =
     init
       .then(staffHold(BEN_S))
       .then(liftHoldBy(BEN_S, "*"))
-      .expect(s.personHolds == Set(("ben", "*")) and s.globalHoldReleases == Set(("ben", "slop")) and lvl(s, BEN_S) == "ok"
+      .expect(s.personHolds == Set(("ben", "*")) and s.globalHoldReleases == Set(("ben", "love")) and lvl(s, BEN_S) == "ok"
         and not(covered(s, BEN_S)) and covered(s, BEN_P) and staffHoldFollowsPerson)
 
   // The same lift in three steps.
@@ -2454,22 +2454,22 @@ module safety_trust {
   // answers ok and ends the durable row.
   run liftDurableOnlyTest =
     init
-      .then(staffHoldBy(BEN_S, "slop", ""))
-      .then(leave("slop", "ben"))
-      .then(join("slop", "ben"))
+      .then(staffHoldBy(BEN_S, "love", ""))
+      .then(leave("love", "ben"))
+      .then(join("love", "ben"))
       .expect(covered(s, BEN_S1) and not(matchable(s, BEN_S1)))
-      .then(liftHoldBy(BEN_S1, "slop"))
+      .then(liftHoldBy(BEN_S1, "love"))
       .expect(not(covered(s, BEN_S1)) and s.lastAction == "liftTx")
 
   // W3-231: a hold from one report marks that report only. After the lift cy's urgent report still holds ben
   // (safe: staff dismiss it to end it).
   run w3_231ReportIdHoldTest =
     init
-      .then(bookPlan("o1", "slop", "ana", "ben", "cy", false))
-      .then(report("ana", "slop", "ben", "report", "harassment", false))
-      .then(report("cy", "slop", "ben", "report", "harassment", false))
-      .then(staffHoldBy(BEN_S, "slop", "ana"))
-      .then(liftHoldBy(BEN_S, "slop"))
+      .then(bookPlan("o1", "love", "ana", "ben", "cy", false))
+      .then(report("ana", "love", "ben", "report", "harassment", false))
+      .then(report("cy", "love", "ben", "report", "harassment", false))
+      .then(staffHoldBy(BEN_S, "love", "ana"))
+      .then(liftHoldBy(BEN_S, "love"))
       .expect(lvl(s, BEN_S) == "ok" and reportHeld(s, BEN_S) and not(matchable(s, BEN_S)))
 
   // W3-229: cy (invited by ana) reaches hold; ana loses invites for 30 days and takes 1 point (here: hold).
@@ -2484,11 +2484,11 @@ module safety_trust {
   // W3-230: three stranger blocks in 14 days (+2 and no credibility); after 14 days the reporter is credible again.
   run w3_230BlockWindowTest =
     init
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
-      .then(report("ana", "slop", "cy", "block", "harassment", false))
-      .then(leave("slop", "ben"))
-      .then(join("slop", "ben"))
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
+      .then(report("ana", "love", "cy", "block", "harassment", false))
+      .then(leave("love", "ben"))
+      .then(join("love", "ben"))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
       .expect(s.trust.get(ANA_S).score == 2 and not(credibleT(s.trust.get(ANA_S), s.now)))
       .then(tick(14))
       .expect(credibleT(s.trust.get(ANA_S), s.now))
@@ -2497,7 +2497,7 @@ module safety_trust {
   // daylight saving time; the slot comes from the booked local time, the Monday evening slot.
   run w3_237SlotZoneTest =
     init
-      .then(bookDateAt("o1", "slop", "ana", "ben", 20, false))
+      .then(bookDateAt("o1", "love", "ana", "ben", 20, false))
       .then(meet("o1", Set()))
       .then(checkIn("o1", ANA_S, "fine", "none"))
       .expect(slotFromMeeting and s.inters.exists(i => i.slot == 0))
@@ -2506,7 +2506,7 @@ module safety_trust {
   // matching on every app of the person, and his case is open.
   run w3_232RelayAgeSignalTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(relaySend("o1", BEN_S, "block", true, false))
       .expect(relayAgeSignalReachesAgePolicy and not(matchable(s, BEN_S)) and not(matchable(s, BEN_P))
               and s.caseSt.get(BEN_S) == "open")
@@ -2515,7 +2515,7 @@ module safety_trust {
   // the item is not relayed. A moderation block alone supplies no age (owner decision: no held relay text).
   run relaySelfAgeCommitsBeforeDispatchTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .then(relaySend("o1", BEN_S, "block", false, false))
       .expect(matchable(s, BEN_S) and matchable(s, BEN_P))
       .then(relaySend("o1", BEN_S, "pass", false, true))
@@ -2525,18 +2525,18 @@ module safety_trust {
   // W3-232: a block closes a probing item on its app at once and on the other app at the tick; it cannot book.
   run w3_232ProbingBlockTest =
     init
-      .then(bookDateAt("o1", "slop", "ana", "ben", 19, true))
-      .then(bookDateAt("o2", "peon", "ana", "ben", 19, true))
-      .then(report("ana", "slop", "ben", "block", "harassment", false))
+      .then(bookDateAt("o1", "love", "ana", "ben", 19, true))
+      .then(bookDateAt("o2", "career", "ana", "ben", 19, true))
+      .then(report("ana", "love", "ben", "block", "harassment", false))
       .expect(s.opps.get("o1").stage == "closed" and s.opps.get("o2").stage == "probing" and blockClosesAllApps)
       .then(confirm("o2").fail())
 
   // W3-234: a later reporter ban leaves the exact open report pending until staff dismiss it.
   run openReportSurvivesReporterBanTest =
     init
-      .then(bookDate("o1", "slop", "ana", "ben"))
+      .then(bookDate("o1", "love", "ana", "ben"))
       .expect(matchable(s, ANA_S) and matchable(s, BEN_S))
-      .then(report("ana", "slop", "ben", "report", "harassment", false))
+      .then(report("ana", "love", "ben", "report", "harassment", false))
       .expect(not(matchable(s, BEN_S)) and matchable(s, BEN_P))
       .then(banStart("ana"))
       .expect(not(matchable(s, BEN_S)) and reportsAdmittedBeforeBan)
@@ -2549,10 +2549,10 @@ module safety_trust {
 
   // Owner decision 2026-11-22, answers A2 to A5. A member who was a minor before the decision has a stored doubt:
   // no teen pair until staff clear it; then the pair is open.
-  run teenLegacyDoubtTest = init.then(teenProbe("friends", "tad", "tia")).fail()
+  run teenLegacyDoubtTest = init.then(teenProbe("friendship", "tad", "tia")).fail()
   run teenDoubtClearTest =
-    init.then(teenDoubtClear("safety1", "tad")).then(teenProbe("friends", "tad", "tia"))
-      .expect(s.teen.open == Set(("friends", Set("tad", "tia"))) and safety)
+    init.then(teenDoubtClear("safety1", "tad")).then(teenProbe("friendship", "tad", "tia"))
+      .expect(s.teen.open == Set(("friendship", Set("tad", "tia"))) and safety)
   // The doubt clear needs a safety or admin staff member, and never clears a bar or an older-than-stated report.
   run teenDoubtClearNeedsStaffTest = init.then(teenDoubtClear("reviewer1", "tad")).fail()
   run teenDoubtClearBarredTest = init.then(teenBar("tad")).then(teenDoubtClear("safety1", "tad")).fail()
@@ -2560,13 +2560,13 @@ module safety_trust {
   // Q23: a report hold on friends.help closes the open ntwrk pair and keeps the teen out of the ntwrk pool
   // until the hold ends.
   run teenCrossAppHoldTest =
-    init.then(teenProbe("ntwrk", "tia", "tom")).then(teenPoolHold("friends", "tia"))
+    init.then(teenProbe("ntwrk", "tia", "tom")).then(teenPoolHold("friendship", "tia"))
       .expect(s.teen.open == Set() and safety)
       .then(teenProbe("ntwrk", "tia", "tex")).fail()
   run teenCrossAppHoldEndsTest =
-    init.then(teenPoolHold("friends", "tia")).then(teenPoolHoldEnds("friends", "tia")).then(teenProbe("ntwrk", "tia", "tex"))
+    init.then(teenPoolHold("friendship", "tia")).then(teenPoolHoldEnds("friendship", "tia")).then(teenProbe("ntwrk", "tia", "tex"))
       .expect(s.teen.open == Set(("ntwrk", Set("tia", "tex"))) and safety)
   // Q23: a pair that reached a probe on friends.help is not proposed on ntwrk.
-  run teenPairAvoidTest = init.then(teenProbe("friends", "tia", "tom")).then(teenProbe("ntwrk", "tom", "tia")).fail()
+  run teenPairAvoidTest = init.then(teenProbe("friendship", "tia", "tom")).then(teenProbe("ntwrk", "tom", "tia")).fail()
 }
 ```

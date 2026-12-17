@@ -54,15 +54,15 @@ const WEBHOOK_SECRET = "living-world-e2e-webhook-secret-0123456789abc";
 
 const APP_HOSTS: Readonly<Record<AppId, string>> = {
   ntwrk: "ntwrk.party",
-  slop: "slop.date",
-  peon: "peon.biz",
-  friends: "friends.help",
+  love: "slop.date",
+  career: "peon.biz",
+  friendship: "friends.help",
 };
 const APP_ORIGINS: Readonly<Record<AppId, string>> = {
   ntwrk: "https://ntwrk.party",
-  slop: "https://slop.date",
-  peon: "https://peon.biz",
-  friends: "https://friends.help",
+  love: "https://slop.date",
+  career: "https://peon.biz",
+  friendship: "https://friends.help",
 };
 
 class CookieJar {
@@ -315,9 +315,9 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
         hostMap: {
           ...DEFAULT_HOST_MAP,
           "127.0.0.1:5101": "ntwrk",
-          "127.0.0.1:5102": "slop",
-          "127.0.0.1:5103": "peon",
-          "127.0.0.1:5104": "friends",
+          "127.0.0.1:5102": "love",
+          "127.0.0.1:5103": "career",
+          "127.0.0.1:5104": "friendship",
         },
         otpLimits: { perIpPerHour: 100_000, verifyPerIpPerHour: 100_000 },
       },
@@ -656,7 +656,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
 
       // Minor & Under-13 checks
       const minorPps = scoreExternalProspect({
-        app: "slop",
+        app: "love",
         statedAge: minor.age,
         bioText: minor.bio,
         accountAgeDays: 90,
@@ -665,7 +665,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
       expect(minorPps.admitted).toBe(false);
 
       const u13Join = await joinViaOtp({
-        app: "friends",
+        app: "friendship",
         phone: under13.apollo.phone,
         firstName: under13.firstName,
         birthdate: "2015-04-10",
@@ -696,7 +696,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
 
       // Already-in-network member dedup check
       const joinedAlready = await joinViaOtp({
-        app: "friends",
+        app: "friendship",
         phone: already.apollo.phone,
         firstName: already.firstName,
         age: already.age,
@@ -715,7 +715,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
           body: JSON.stringify({
             campaignId,
             city: "nyc",
-            targetAppId: "friends",
+            targetAppId: "friendship",
             sourcePlatform: "reddit",
             contactIdentifier: adv.apollo.email,
             statedAge: adv.age,
@@ -766,33 +766,33 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
   );
 
   test(
-    "4. Multi-surface living interactions: Dating (Hinge/Bumble 24h/Tinder/BFF), Social DMs+Polling, Luma/Meetup, Exchange/Craigslist/Upwork/YC, BD DTMF+Printful+QR, Work-Comms+Daily",
+    "4. Multi-surface living interactions: Love (Hinge/Bumble 24h/Tinder/BFF), Social DMs+Polling, Luma/Meetup, Exchange/Craigslist/Upwork/YC, BD DTMF+Printful+QR, Work-Comms+Daily",
     async () => {
-      // Dating: Hinge like/chat + Bumble 24h expiry + Tinder + BFF
-      const hingeProfiles = (await (await fetch(`${simMode.mock.url}/dating/hinge/v1/profiles?city=nyc&excludeAdversarial=true`)).json()) as {
+      // Love: Hinge like/chat + Bumble 24h expiry + Tinder + BFF
+      const hingeProfiles = (await (await fetch(`${simMode.mock.url}/love/hinge/v1/profiles?city=nyc&excludeAdversarial=true`)).json()) as {
         profiles: Array<{ id: string; mutualLike: boolean }>;
       };
       const mutual = hingeProfiles.profiles.find((p) => p.mutualLike) ?? hingeProfiles.profiles[0]!;
-      const likeRes = await fetch(`${simMode.mock.url}/dating/hinge/v1/like/${encodeURIComponent(mutual.id)}`, {
+      const likeRes = await fetch(`${simMode.mock.url}/love/hinge/v1/like/${encodeURIComponent(mutual.id)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ comment: "Coffee in West Village?" }),
       });
       expect(likeRes.status).toBe(201);
       const likeJson = (await likeRes.json()) as { match: { id: string } };
-      const chatRes = await fetch(`${simMode.mock.url}/dating/hinge/v1/matches/${encodeURIComponent(likeJson.match.id)}/messages`, {
+      const chatRes = await fetch(`${simMode.mock.url}/love/hinge/v1/matches/${encodeURIComponent(likeJson.match.id)}/messages`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: "Coffee walk Saturday afternoon?" }),
       });
       expect(chatRes.status).toBe(201);
 
-      const bumbleMatches = (await (await fetch(`${simMode.mock.url}/dating/bumble/v1/matches`)).json()) as {
+      const bumbleMatches = (await (await fetch(`${simMode.mock.url}/love/bumble/v1/matches`)).json()) as {
         matches: Array<{ id: string; expired: boolean }>;
       };
       expect(bumbleMatches.matches.length).toBeGreaterThanOrEqual(1);
-      const tinderFeed = await fetch(`${simMode.mock.url}/dating/tinder/v1/profiles?city=nyc`);
-      const bffFeed = await fetch(`${simMode.mock.url}/dating/bumble-bff/v1/profiles?city=nyc`);
+      const tinderFeed = await fetch(`${simMode.mock.url}/love/tinder/v1/profiles?city=nyc`);
+      const bffFeed = await fetch(`${simMode.mock.url}/love/bumble-bff/v1/profiles?city=nyc`);
       expect(tinderFeed.status).toBe(200);
       expect(bffFeed.status).toBe(200);
 
@@ -879,7 +879,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
           campaignId,
           city: "nyc",
           venueName: "Maple Leaf Espresso",
-          vertical: "friends",
+          vertical: "friendship",
           businessPhone: "+12125550177",
         }),
       })).json()) as { deal: { id: string } };

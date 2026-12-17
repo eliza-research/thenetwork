@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fromLocal, MINUTE, seedVenuesForCity, SimClock, timeZoneOf, type VenueRecord } from "@thenetwork/core";
+import { publicAppId, fromLocal, MINUTE, seedVenuesForCity, SimClock, timeZoneOf, type VenueRecord } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
@@ -140,7 +140,7 @@ test.skipIf(!pgAvailable)("profile saves and regular chat retractions keep non-a
   let turnCount = 0;
   const say = async (text: string) => {
     clock.advance(MINUTE);
-    const input: TurnRequest = { app: "friends", text, from: phone, messageId: `redline-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+    const input: TurnRequest = { app: publicAppId("friendship"), text, from: phone, messageId: `redline-${++turnCount}`, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
     return service!.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
@@ -149,28 +149,28 @@ test.skipIf(!pgAvailable)("profile saves and regular chat retractions keep non-a
     service = new NetworkService({
       url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-      networks: [{ id: "friends:nyc", matchingEnabled: false }],
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     });
     await service.start();
     for (const message of ["friends.help", "Ari, 29", "I enjoy hiking and cooking", "Saturday afternoons work for me", "Small groups are good"]) {
       expect((await say(message)).status).toBe(200);
     }
     const person = (await service.accounts.personFor(phone))!;
-    expect(await service.submitProfile(person.id, "friends", phone, "I have a peanut allergy")).toBe("accepted");
-    expect((await service.people.getMembership(person.id, "friends"))?.profile.redLines).toContain("severe_allergen");
-    expect(await service.submitProfile(person.id, "friends", phone, "I'm vegan and I have no food allergies")).toBe("accepted");
-    expect((await service.people.getMembership(person.id, "friends"))?.profile.redLines).toEqual(["vegan"]);
-    expect(await service.memberRedLines(person.id, "friends", phone)).toEqual(["vegan"]);
+    expect(await service.submitProfile(person.id, "friendship", phone, "I have a peanut allergy")).toBe("accepted");
+    expect((await service.people.getMembership(person.id, "friendship"))?.profile.redLines).toContain("severe_allergen");
+    expect(await service.submitProfile(person.id, "friendship", phone, "I'm vegan and I have no food allergies")).toBe("accepted");
+    expect((await service.people.getMembership(person.id, "friendship"))?.profile.redLines).toEqual(["vegan"]);
+    expect(await service.memberRedLines(person.id, "friendship", phone)).toEqual(["vegan"]);
 
-    expect(await service.submitProfile(person.id, "friends", phone, "I have a peanut allergy")).toBe("accepted");
-    expect(await service.memberRedLines(person.id, "friends", phone)).toEqual(["severe_allergen", "vegan"]);
+    expect(await service.submitProfile(person.id, "friendship", phone, "I have a peanut allergy")).toBe("accepted");
+    expect(await service.memberRedLines(person.id, "friendship", phone)).toEqual(["severe_allergen", "vegan"]);
     expect((await say("I had no allergies as a kid")).status).toBe(200);
-    expect(await service.memberRedLines(person.id, "friends", phone)).toEqual(["severe_allergen", "vegan"]);
+    expect(await service.memberRedLines(person.id, "friendship", phone)).toEqual(["severe_allergen", "vegan"]);
     expect((await say("I have no food allergies, except tree nuts")).status).toBe(200);
-    expect(await service.memberRedLines(person.id, "friends", phone)).toEqual(["severe_allergen", "vegan"]);
+    expect(await service.memberRedLines(person.id, "friendship", phone)).toEqual(["severe_allergen", "vegan"]);
     expect((await say("I have no food allergies")).status).toBe(200);
-    expect((await service.people.getMembership(person.id, "friends"))?.profile.redLines).toEqual(["vegan"]);
-    expect(await service.memberRedLines(person.id, "friends", phone)).toEqual(["vegan"]);
+    expect((await service.people.getMembership(person.id, "friendship"))?.profile.redLines).toEqual(["vegan"]);
+    expect(await service.memberRedLines(person.id, "friendship", phone)).toEqual(["vegan"]);
   } finally {
     await service?.close();
     await dropDb(url);

@@ -1,9 +1,11 @@
+import { APP_IDS as NETWORK_APP_IDS, toAppId } from "../../../packages/core/src/types.ts";
 import { isIP } from "node:net";
 import { normalizePhone } from "../../../packages/platform/src/phone.ts";
 import type { AdPlatform } from "./adapters/ads.ts";
 import type { MeteredAgentAuthMode } from "./agent-lifecycle.ts";
 import type { TripleFtcCheckInput } from "./antifraud.ts";
 import type { BdContractKind } from "./bd-engine.ts";
+import { normalizeDesireLaneId } from "./desire-lanes.ts";
 import type { HiringRole } from "./crowdsourcing.ts";
 import type { VipOfferMode } from "./vip-engine.ts";
 import {
@@ -47,8 +49,13 @@ export const DEFAULT_MAX_BODY_BYTES = 1_048_576;
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-const APP_IDS = new Set<AppId>(["slop", "peon", "friends", "ntwrk", "all"]);
-const BRAND_APP_IDS = new Set<BrandAppId>(["slop", "peon", "friends", "ntwrk"]);
+const APP_IDS = new Set<AppId>([...NETWORK_APP_IDS, "all"]);
+const BRAND_APP_IDS = new Set<BrandAppId>(NETWORK_APP_IDS);
+
+/** Existing callers may send the public site id for an app or its eponymous agent. */
+function canonicalBrand(value: unknown): unknown {
+  return typeof value === "string" ? toAppId(value.trim()) ?? value : value;
+}
 const RISK_ZONES = new Set<RiskZone>(["zone_1_green", "zone_2_amber", "zone_3_red"]);
 const RISK_DIALS = new Set<RiskDial>(["conservative", "balanced", "blitz", "lockdown"]);
 const CAMPAIGN_STATUSES = new Set<Campaign["status"]>([
@@ -60,7 +67,7 @@ const CAMPAIGN_STATUSES = new Set<Campaign["status"]>([
 ]);
 const PROVIDERS = new Set<SubscriptionProvider>(["chatgpt", "claude", "gemini", "surplus"]);
 const AUTH_MODES = new Set<MeteredAgentAuthMode>(["mcp", "api"]);
-const PERSONA_IDS = new Set<PersonaId>(["chadwick", "sloane", "peon", "venn", "operator"]);
+const PERSONA_IDS = new Set<PersonaId>(["chadwick", "sloane", "career", "venn", "operator"]);
 const AGENT_STATUSES = new Set<AgentStatus>([
   "idle",
   "running",
@@ -690,7 +697,7 @@ export function parseCreateCampaign(raw: unknown): ParsedCreateCampaign {
     slug: reqString(b.slug, "slug", 128),
     name: reqString(b.name, "name", 200),
     city: optString(b.city, "city", 64),
-    appId: reqEnum(b.appId, "appId", APP_IDS),
+    appId: reqEnum(canonicalBrand(b.appId), "appId", APP_IDS),
     desireLane,
     riskZone: optEnum(b.riskZone, "riskZone", RISK_ZONES),
     riskDial: optEnum(b.riskDial, "riskDial", RISK_DIALS),
@@ -775,9 +782,9 @@ export function parseCreateAgent(raw: unknown): ParsedCreateAgent {
       : optEnum(b.failoverProvider, "failoverProvider", PROVIDERS);
   return {
     id: optString(b.id, "id", 128),
-    personaId: reqEnum(b.personaId, "personaId", PERSONA_IDS),
+    personaId: reqEnum(canonicalBrand(b.personaId), "personaId", PERSONA_IDS),
     displayName: reqString(b.displayName, "displayName", 120),
-    appId: reqEnum(b.appId, "appId", BRAND_APP_IDS),
+    appId: reqEnum(canonicalBrand(b.appId), "appId", BRAND_APP_IDS),
     provider: reqEnum(b.provider, "provider", PROVIDERS),
     failoverProvider: failover,
     authMode: optEnum(b.authMode, "authMode", AUTH_MODES),
@@ -838,7 +845,7 @@ export interface ParsedCreateDevice {
 export function parseCreateDevice(raw: unknown): ParsedCreateDevice {
   const b = asRecord(raw);
   const persona =
-    b.assignedPersona === null ? null : optEnum(b.assignedPersona, "assignedPersona", PERSONA_IDS);
+    b.assignedPersona === null ? null : optEnum(canonicalBrand(b.assignedPersona), "assignedPersona", PERSONA_IDS);
   return {
     id: optString(b.id, "id", 128),
     label: reqString(b.label, "label", 120),
@@ -1185,7 +1192,7 @@ export function parseCreateAttribution(raw: unknown): ParsedCreateAttribution {
     qrBatchCode: optNullableString(b.qrBatchCode, "qrBatchCode", 128),
     eventKind: reqEnum(b.eventKind, "eventKind", ATTRIBUTION_KINDS),
     city: optString(b.city, "city", 64),
-    appId: reqEnum(b.appId, "appId", BRAND_APP_IDS),
+    appId: reqEnum(canonicalBrand(b.appId), "appId", BRAND_APP_IDS),
     count: optInt(b.count, "count", 1, 1_000_000),
     metadata: meta,
   };
@@ -1222,7 +1229,7 @@ export function parseCreateBdDeal(raw: unknown): ParsedCreateBdDeal {
     city: optString(b.city, "city", 64),
     desireLane,
     venueName: reqString(b.venueName, "venueName", 200),
-    vertical: reqEnum(b.vertical, "vertical", APP_IDS),
+    vertical: reqEnum(canonicalBrand(b.vertical), "vertical", APP_IDS),
     contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
     businessPhone: optNullableString(b.businessPhone, "businessPhone", 40),
     stage: optEnum(b.stage, "stage", BD_DEAL_STAGES),
@@ -1464,7 +1471,7 @@ export function parseCityParam(
 }
 
 export function parseDesireLane(raw: unknown, field = "desireLane"): string {
-  const value = reqString(raw, field, 64).toLowerCase();
+  const value = normalizeDesireLaneId(reqString(raw, field, 64));
   if (!DESIRE_LANE_RE.test(value)) {
     throw new HttpValidationError(
       400,
@@ -1693,7 +1700,7 @@ export function parseBdUpdate(raw: unknown): ParsedBdUpdate {
   return {
     desireLane,
     venueName: optString(b.venueName, "venueName", 200),
-    vertical: optEnum(b.vertical, "vertical", APP_IDS),
+    vertical: optEnum(canonicalBrand(b.vertical), "vertical", APP_IDS),
     contactEmail: optValidatedEmail(b.contactEmail, "contactEmail"),
     businessPhone,
     offeredCents: optInt(b.offeredCents, "offeredCents", 0, 10_000_000),
@@ -1891,7 +1898,7 @@ export function parseIntakeScore(raw: unknown): ParsedIntakeScore {
     id: optString(b.id, "id", 128),
     campaignId: optString(b.campaignId, "campaignId", 128),
     city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
-    targetAppId: reqEnum(b.targetAppId, "targetAppId", BRAND_APP_IDS),
+    targetAppId: reqEnum(canonicalBrand(b.targetAppId), "targetAppId", BRAND_APP_IDS),
     desireLane:
       b.desireLane !== undefined && b.desireLane !== null
         ? parseDesireLane(b.desireLane, "desireLane")
@@ -2364,7 +2371,7 @@ export function parseCreateChannel(raw: unknown): ParsedCreateChannel {
     id: optString(b.id, "id", 128),
     agentId: reqString(b.agentId, "agentId", 128),
     deviceId: optNullableString(b.deviceId, "deviceId", 128),
-    appId: optEnum(b.appId, "appId", APP_IDS),
+    appId: optEnum(canonicalBrand(b.appId), "appId", APP_IDS),
     channel: reqEnum(b.channel, "channel", OUTREACH_CHANNELS),
     handle: reqString(b.handle, "handle", 200),
     city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : undefined,
@@ -2479,7 +2486,7 @@ export function parseDiscoveryConvert(raw: unknown): ParsedDiscoveryConvert {
         leadObj.city !== undefined && leadObj.city !== null
           ? parseCityParam(leadObj.city, "lead.city")
           : "nyc",
-      vertical: optEnum(leadObj.vertical, "lead.vertical", BRAND_APP_IDS) ?? "ntwrk",
+      vertical: optEnum(canonicalBrand(leadObj.vertical), "lead.vertical", BRAND_APP_IDS) ?? "ntwrk",
       category: optEnum(leadObj.category, "lead.category", categories) ?? "venue",
       title: reqString(leadObj.title, "lead.title", 200),
       source: optString(leadObj.source, "lead.source", 120) ?? "discovery",
@@ -2678,7 +2685,7 @@ export function parseCreateAdCampaign(raw: unknown): ParsedCreateAdCampaign {
   }
   return {
     platform,
-    appId: optEnum(b.appId, "appId", BRAND_APP_IDS) ?? "ntwrk",
+    appId: optEnum(canonicalBrand(b.appId), "appId", BRAND_APP_IDS) ?? "ntwrk",
     city: b.city !== undefined && b.city !== null ? parseCityParam(b.city, "city") : "nyc",
     name: reqString(b.name, "name", 200),
     dailyBudgetCents: reqInt(b.dailyBudgetCents, "dailyBudgetCents", 100, 10_000_000),
@@ -3172,8 +3179,8 @@ export function parseVideoLint(raw: unknown): ParsedVideoLint {
   const b = asRecord(raw);
   return {
     id: optString(b.id, "id", 128) ?? "lint-check",
-    personaId: optEnum(b.personaId, "personaId", PERSONA_IDS),
-    appId: optEnum(b.appId, "appId", BRAND_APP_IDS),
+    personaId: optEnum(canonicalBrand(b.personaId), "personaId", PERSONA_IDS),
+    appId: optEnum(canonicalBrand(b.appId), "appId", BRAND_APP_IDS),
     title: optString(b.title, "title", 240) ?? "Untitled",
     durationSec: optNumber(b.durationSec, "durationSec", 1, 600) ?? 35,
     hookText: optString(b.hookText ?? b.hook, "hookText", 1000) ?? "",
@@ -3213,7 +3220,7 @@ export function parseVideoStage(raw: unknown): ParsedVideoStage {
   }
   return {
     stage: normalized as VideoAssetStage,
-    personaId: optEnum(b.personaId, "personaId", PERSONA_IDS),
+    personaId: optEnum(canonicalBrand(b.personaId), "personaId", PERSONA_IDS),
     durationSec: optNumber(b.durationSec, "durationSec", 1, 600),
     visualBeats: optStringArray(b.visualBeats, "visualBeats", 32),
     punchline: optString(b.punchline, "punchline", 500),

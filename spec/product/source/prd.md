@@ -157,7 +157,7 @@ The Network is valuable when it increases the reachable possibility of a person'
 
 ## **1.3 MVP at a glance**
 
-The MVP is slop.date in New York City, the first app on The Network's shared platform (Section 40). People join by texting the one Blooio iMessage line ("slop") or through their own AI assistant, which reads the site's skill file and submits a profile through the MCP server (28.3). Adults are matched by lowest stated age (18+); members aged 13-17 may join but are never matched. The engine with the slop pack proposes pairs, and a human reviews every proposal before the first anonymous probe, which contains no photo. On mutual yes the agent books a first date at a public venue, and anything the two exchange (messages, numbers, photos) goes through the agent with consent per item. The four sites are on Cloudflare Pages and the shared backend runs on Railway. The team runs it from the admin console (the Observatory) and validates it with simulations, integration tests and end-to-end tests (Section 34). The Network's own matching follows in New York; San Francisco comes after the expansion gates (25.6). Payments, the Commons, the native app and hosted-assistant connectors beyond onboarding come later.
+The MVP is slop.date in New York City, the first app on The Network's shared platform (Section 40). People join by texting the one Blooio iMessage line ("love") or through their own AI assistant, which reads the site's skill file and submits a profile through the MCP server (28.3). Adults are matched by lowest stated age (18+); members aged 13-17 may join but are never matched. The engine with the love pack proposes pairs, and a human reviews every proposal before the first anonymous probe, which contains no photo. On mutual yes the agent books a first date at a public venue, and anything the two exchange (messages, numbers, photos) goes through the agent with consent per item. The four sites are on Cloudflare Pages and the shared backend runs on Railway. The team runs it from the admin console (the Observatory) and validates it with simulations, integration tests and end-to-end tests (Section 34). The Network's own matching follows in New York; San Francisco comes after the expansion gates (25.6). Payments, the Commons, the native app and hosted-assistant connectors beyond onboarding come later.
 
 # **2\. Problem: why lives contract**
 
@@ -172,7 +172,7 @@ People often say they do not have time. Clock time is real, especially during de
 | Low social energy | "A new person might be great, but I cannot handle an awkward night." | Use warm paths, context, bounded duration, group formats, and easy exits. |
 | Opportunity-cost anxiety | "I could spend that evening recovering or seeing someone I already love." | Only interrupt when expected value is high; attach opportunities to existing plans. |
 | Convenience and efficiency | Delivery, remote work, streaming, and direct-to-door services remove incidental encounters. | Create low-friction real-world collisions around existing routines. |
-| Weakening repeated contact | Friends move, have children, change jobs, or become logistically distant. | Support second and third encounters and local recurring patterns. |
+| Weakening repeated contact | Friendship move, have children, change jobs, or become logistically distant. | Support second and third encounters and local recurring patterns. |
 | Fear of imposing | People avoid asking for help and avoid offering it. | Normalize both giving and receiving; make scope explicit and consent-based. |
 | Identity hardening | "I am not someone who does that." | Introduce carefully chosen expansion opportunities outside the user's usual pattern. |
 | Exhaustion | An interesting plan loses to the couch. | Sometimes give time back before asking for more time. |
@@ -248,7 +248,7 @@ The Network should model wealth as a vector of heterogeneous forms of capital. T
 | Dimension | Definition | Examples | Typical constraints |
 | :---- | :---- | :---- | :---- |
 | Financial capital (F) | Actual money that can fund activity or remove a barrier. | Cash, sponsorship, grants, paid transactions. | Budget, purpose restrictions, legal/tax treatment. |
-| Social capital (S) | Permissioned relationships and reachable trust paths. | Friends, colleagues, family, warm introductions, community ties. | Consent, tie strength, privacy, reciprocity, social risk. |
+| Social capital (S) | Permissioned relationships and reachable trust paths. | Friendship, colleagues, family, warm introductions, community ties. | Consent, tie strength, privacy, reciprocity, social risk. |
 | Human capital (H) | Skills, knowledge, judgment, lived experience, and practiced capability. | Cooking, design, local knowledge, mentoring, languages. | Qualification, willingness, context, professional boundaries. |
 | Physical capital (P) | Things and spaces that can enable an outcome. | Rooms, rooftops, cars, tools, equipment, spare tickets. | Ownership, insurance, scheduling, access. |
 | Cultural capital (K) | Traditions, taste, local context, rituals, stories, norms, and scene knowledge. | Knowing the neighborhood, hosting traditions, music scenes, cultural fluency. | Appropriateness, consent, community boundaries. |
@@ -291,7 +291,7 @@ Opportunity is the core product object. An opportunity is a proposed configurati
 | Cause | A local garden needs four people Saturday. | Must align with member's stated cause interest and capacity. |
 | Unused physical/commercial capacity | A studio has three empty seats Tuesday. | Can become sponsored or paid opportunity inventory. |
 | Network need | A new neighborhood cluster lacks a host. | The Network may create opportunities that strengthen its topology. |
-| Standing intent | "I want to start a band with people who like rock." "I want to meet climate founders." "I am open to dating." | Overt, durable wants that the member has made room for. Matched asynchronously as new members and events arrive. Capacity is checked on both sides before anyone is contacted. |
+| Standing intent | "I want to start a band with people who like rock." "I want to meet climate founders." "I am open to love." | Overt, durable wants that the member has made room for. Matched asynchronously as new members and events arrive. Capacity is checked on both sides before anyone is contacted. |
 | Romantic interest (opt-in) | A member has opted in to romance and described what they are looking for. | Only between adult members who both opted in; delivered as dinners, activities, or friend-of-a-friend introductions rather than swipe-style matches. |
 | Professional goal | "I am hiring a designer." "I want a cofounder." "I want to meet people in biotech." | Common early demand; often satisfiable by intros between members with shareable work context. |
 | Fun / play | "Surprise me this weekend." A karaoke night with two open spots. | Synchronicity for its own sake: playful, low-stakes, time-bounded invitations. |
@@ -374,7 +374,7 @@ Most members arrive wanting a few concrete things: career colleagues and collabo
 | :---- | :---- |
 | Birthday | "Someone one connection away had plans fall through tonight. You are nearby, you love singing, and three people are already going. Want to show up for one song?" |
 | Moving | "Two people are already helping Priya move Saturday. You are 12 minutes away and said you enjoy practical group tasks. Want details?" |
-| Dating indirectly | Rather than assigning a date, create a dinner or shared context; later ask trusted participants if they know someone a member might enjoy meeting. (slop.date plans a first date directly after a mutual yes; Section 40.5.) |
+| Love indirectly | Rather than assigning a date, create a dinner or shared context; later ask trusted participants if they know someone a member might enjoy meeting. (slop.date plans a first date directly after a mutual yes; Section 40.5.) |
 | Career | Use search and AI first; if lived experience would materially help, ask one qualified member who opted into that kind of conversation. |
 | Creative expansion | "You said you miss performing. A small dinner one warm connection away has a piano. They are open to someone new joining." |
 | Extended network | "You once mentioned your cousin knows theatrical production. Would you be comfortable forwarding a 30-minute advice request?" |
@@ -996,7 +996,7 @@ Daily active users, minutes in app, notifications opened, and message volume may
 * **Matching Service:** candidate retrieval, configuration ranking, load balancing, confidence calibration.
 * **Policy/Consent Service:** ABAC-style authorization, privacy scopes, safety restrictions, disclosure checks.
 * **Relay Service:** mediated messaging, temporary identifiers, disclosure handshake.
-* **World Service:** web search, maps, local entities, events, business/venue capacity, external resources.
+* **World Service:** web search, maps, local entities, events, career/venue capacity, external resources.
 * **Economic Service:** paid transactions, partner inventory, Commons ledger, sponsorship rules; separate from social rank. (Not built in MVP. In v0.2 these services are modules of one Network service package, not separate deployables, Section 31.1.)
 * **Ops/Safety Console:** human review, steward queues, explanations, reports, overrides, audit.
 
@@ -1190,7 +1190,7 @@ A purely technical founding plan is insufficient. The product is a social system
 | Precision gate and review SLA values | Proposed defaults in 32.8. | Before M6. |
 | Home-entry help requests in MVP? | Allowed only under the F14 rule. | Before M6. |
 | Login for hosted AI assistants | Decided (October 8, 2026): OAuth 2.1 with a phone and SMS-code sign-in page for ChatGPT, the Claude directory and Grok. Code-in-chat only for local agents and unlisted connectors (11.5). | Decided. |
-| Dating in the ChatGPT listing | No: plugins must suit users aged 13-17. slop.date's assistant entry is a paste-in prompt plus iMessage (11.4). | Revisit if OpenAI adds an adult listing. |
+| Love in the ChatGPT listing | No: plugins must suit users aged 13-17. slop.date's assistant entry is a paste-in prompt plus iMessage (11.4). | Revisit if OpenAI adds an adult listing. |
 | Profile enrichment sources | The member's own AI summary, conversation, screenshots, pasted LinkedIn text, Calendar, X OAuth (never for sensitive traits). No Gmail scopes, no scraping without legal sign-off, never non-members (32.5). | Decided. |
 | Notifications across apps and assistants | One inbox for every surface; at most one message per person per send; links into the member's assistant carry a task token, never a credential (32.9). | Decided; tune caps in the pilot. |
 | X bot, Telegram, WhatsApp | X bot not in MVP (later, for distribution only). Telegram is the first channel after launch. WhatsApp is excluded while its ban on AI assistants stands. | After launch. |
@@ -1199,7 +1199,7 @@ A purely technical founding plan is insufficient. The product is a social system
 | Join mode for peon.biz and friends.help on production | Decided (2026-10-09): slop.date, peon.biz and friends.help are open to people aged 13 or more. ntwrk.party remains invite-only on the web. Matching remains adults-only (40.2). | Before their sites take joins. |
 | Ban evasion | Open: build a same-face check, or drop that gate and rely on bans by phone and person (40.5). | Before the pilot. |
 | Keep the security suite? | Decided: keep the security suite as part of pnpm run test:integration and the blocking CI integration job (34.2). | Before the backend deploy. |
-| Clef weight fitting | Decided: appearance ratings feed slop matching from launch and are never shared. Placeholder weights ship until consented adult labels and the P2 decision rule qualify fitted weights. The fitter is available through pnpm run clef; real calibration remains open. | Fitted weights require P2 qualification; placeholder ratings are on. |
+| Clef weight fitting | Decided: appearance ratings feed love matching from launch and are never shared. Placeholder weights ship until consented adult labels and the P2 decision rule qualify fitted weights. The fitter is available through pnpm run clef; real calibration remains open. | Fitted weights require P2 qualification; placeholder ratings are on. |
 | Other platform questions | A legal entity per app, a second line, recycled numbers, storing a refused age, hash-key rotation, review deadlines per app and more: docs/mvp-gaps.md, section 5\. | Before or during the pilot. |
 
 # **28\. MVP definition: what ships first and what does not**
@@ -1208,7 +1208,7 @@ Sections 1-27 describe the full product direction. This section defines the firs
 
 ## **28.1 The MVP in one paragraph**
 
-Status (2026-10-08): the first pilot is slop.date in New York City, on the shared multi-app platform (Section 40), starting with about 40-75 committed adults. People join by texting the one Blooio iMessage line with a keyword ("slop"; with no keyword they join The Network and the agent asks what they want) or through their own AI assistant, which reads the site's SKILL.md, has them confirm their own phone by text code, and submits the profile through the MCP server. The minimum age is 13: under-13s are declined and nothing is stored beyond the decline, and members aged 13-17 use the agent for themselves and are never matched or connected. Adult means the lowest stated age is 18 or more; there is no ID check. The engine runs the slop pack over Postgres and proposes pairs. While the network is under 1,000 members, a human reviews every proactive proposal and every member-initiated request before any member is contacted, and a proposal that misses its review deadline expires. Approved proposals start with a consent-first anonymous probe (age band, distance band, intent, one shareable fact, no photo). On mutual yes the agent books a first date at a public venue, relays messages, numbers and photos with consent per item, reminds, checks in after the date and collects feedback. The four sites (ntwrk.party, slop.date, peon.biz, friends.help) are Cloudflare Pages projects, and the shared backend runs on Railway at api.ntwrk.party (31). The team operates the Network through the admin console, first built as the Observatory (apps/observatory), with staff sign-in, roles, review, safety and analytics, and validates it with simulations, integration tests and end-to-end tests (34). The Network's own matching (ntwrk) follows in New York City as an invite-only network of about 150 members with a monthly all-member gathering. The peon.biz and friends.help sites are live, but their matching and sends stay local. (A committed member has completed onboarding and opted into proactive messages. An active member has exchanged a message with the agent or taken part in an opportunity in the last 30 days.)
+Status (2026-10-08): the first pilot is slop.date in New York City, on the shared multi-app platform (Section 40), starting with about 40-75 committed adults. People join by texting the one Blooio iMessage line with a keyword ("love"; with no keyword they join The Network and the agent asks what they want) or through their own AI assistant, which reads the site's SKILL.md, has them confirm their own phone by text code, and submits the profile through the MCP server. The minimum age is 13: under-13s are declined and nothing is stored beyond the decline, and members aged 13-17 use the agent for themselves and are never matched or connected. Adult means the lowest stated age is 18 or more; there is no ID check. The engine runs the love pack over Postgres and proposes pairs. While the network is under 1,000 members, a human reviews every proactive proposal and every member-initiated request before any member is contacted, and a proposal that misses its review deadline expires. Approved proposals start with a consent-first anonymous probe (age band, distance band, intent, one shareable fact, no photo). On mutual yes the agent books a first date at a public venue, relays messages, numbers and photos with consent per item, reminds, checks in after the date and collects feedback. The four sites (ntwrk.party, slop.date, peon.biz, friends.help) are Cloudflare Pages projects, and the shared backend runs on Railway at api.ntwrk.party (31). The team operates the Network through the admin console, first built as the Observatory (apps/observatory), with staff sign-in, roles, review, safety and analytics, and validates it with simulations, integration tests and end-to-end tests (34). The Network's own matching (ntwrk) follows in New York City as an invite-only network of about 150 members with a monthly all-member gathering. The peon.biz and friends.help sites are live, but their matching and sends stay local. (A committed member has completed onboarding and opted into proactive messages. An active member has exchanged a message with the agent or taken part in an opportunity in the last 30 days.)
 
 ## **28.2 What the MVP must prove**
 
@@ -1242,7 +1242,7 @@ Status (2026-10-08): the first pilot is slop.date in New York City, on the share
 | Admin and analytics | The admin console, first built as the Observatory (apps/observatory). It has: review queue with SLA; member 360; member-perspective timeline (messages plus system decisions); social-graph explorer; opportunity pipeline; matching-run inspector with shadow runs; safety console; requests and demand; growth; metrics and health alerts; audit log; simulation lab. Staff sign in with SSO and a second factor and have roles. Views are PII-scrubbed by default, and every reveal and staff read is logged. The console reads a read-only replica; staff actions go through the Network admin API. | 35 |
 | Testing | Simulations, integration tests and end-to-end tests: pnpm run sim checks blocking and tracked gates and pack conformance; pnpm run test:integration checks real Postgres and HTTP flows and includes the security suite; pnpm run test:e2e checks full service flows. Unit and smoke tests are not kept. Shadow mode checks real data (34). | 34 |
 | Network capital (internal) | Private ledger built from events the MVP already records (vouches, attendance, feedback, confirmed help, organizing). Drives agent effort tiers, vouch capacity, and organizing reach; private "what you've built" view. Never visible to others, never used in anyone else's ranking, no cash value. | 39.2 |
-| App memberships and keyword routing | One person per verified phone with a membership per app (ntwrk, slop, friends, peon). One Blooio iMessage line for every app; the first message is routed by keyword; with no keyword the person joins The Network and the agent enrolls them in the apps they want. Members 13+ may join every app; matching is 18+. Cross-app privacy and blocks across apps. | 40.3 |
+| App memberships and keyword routing | One person per verified phone with a membership per app (ntwrk, love, friends, career). One Blooio iMessage line for every app; the first message is routed by keyword; with no keyword the person joins The Network and the agent enrolls them in the apps they want. Members 13+ may join every app; matching is 18+. Cross-app privacy and blocks across apps. | 40.3 |
 | App packs | One engine with a pack per app (ontology, filters, scoring, consent, geo, oracle, sims). Core invariants no pack can loosen; networkPack byte-identical to today; shared conformance suite. | 40.4 |
 | slop.date pack and sim | Stated preferences as filters, reciprocal scoring with congestion and exposure caps, probe first then a booked first date, radius or city geo with distance bands, safety basics; sim world with adversaries and launch gates. | 40.5, 40.8 |
 | Admin app switcher | One admin panel with an app switcher, per-app roles and review queues, and an audited cross-app person view for safety only. | 35, 40.3 |
@@ -1260,7 +1260,7 @@ Status (2026-10-08): the first pilot is slop.date in New York City, on the share
 | Telegram, WhatsApp, Signal channels; agent in existing group chats | Telegram and WhatsApp adapters exist in the cloud gateway, so these are fast follows; Signal has no connector. | Channel gateway, identity linking |
 | Forwarding opportunities to non-members via private links | Validation gate in 20.3 (forwarding and privacy expectations). | Invitations, consent workflow |
 | Gmail, Instagram, and broader data import | Sensitive; prove value with lighter sources first. | Enrichment pipeline with provenance |
-| Payments, balances, splitting costs, paid professional services | Business model deferred (18). | Opportunity commercial\_mode, Stripe in Eliza Cloud |
+| Payments, balances, splitting costs, paid professional services | Career model deferred (18). | Opportunity commercial\_mode, Stripe in Eliza Cloud |
 | Refundable no-show deposits | Needs payments and careful testing. | Reliability evidence, attendance records |
 | Network Commons, sponsorship, partner inventory, institutional contracts | Deferred (18-19). | Opportunity object, world knowledge |
 | Governance, paid governance membership, member ownership, protocol tokens, and decision-market governance | Decide after product-market fit; needs legal review and token design first (39.4). | Admin metrics, audit log, network capital ledger |
@@ -1274,7 +1274,7 @@ Status (2026-10-08): the first pilot is slop.date in New York City, on the share
 | Borrowing, lending, rental, and a marketplace | Goods changing hands need custody, disputes, and safety design (39.3). | Opportunity object, reliability evidence |
 | Group purchases and collective buying | Needs payments and money custody (18, 39.3). | Intents, small-group composition |
 | Live matching and sends for peon.biz and friends.help | slop.date launches first. Their sites are on Pages, but their matching and sends run locally until the founder approves; their packs already pass their sim gates (40.6). | App packs, shared platform, local sim worlds |
-| Legal and compliance backlog (NYC LL144 bias audit, dating-safety notices, 10DLC registration and others) | Not a launch blocker for now (founder decision 2026-10-08); the safety guards stay (40.7). | Audit log, consent ledger, relay log |
+| Legal and compliance backlog (NYC LL144 bias audit, love-safety notices, 10DLC registration and others) | Not a launch blocker for now (founder decision 2026-10-08); the safety guards stay (40.7). | Audit log, consent ledger, relay log |
 
 ## **28.5 MVP launch gates (go/no-go)**
 
@@ -1498,7 +1498,7 @@ This analysis is based on a review of the elizaOS v3 monorepo (github.com/elizaO
 | Profile extraction | plugin-form field extraction; personal-assistant profile evaluators | Partial | Network extraction prompts (strict fields \+ additive enrichment), provenance/confidence, facet merge |
 | Enrichment from sources | Google Calendar, Gmail, X, web search | Partial | URL-based LinkedIn/X profile summarizer, AI-memory paste parser, member approval step |
 | Event and place knowledge | Web search, maps | Partial | Per-city event ingestion jobs and an events table with dedupe and freshness |
-| Matching and opportunity engine | Nothing comparable (Soulmates and love-match are separate dating-specific systems) | Missing | Entire engine (Section 33\) |
+| Matching and opportunity engine | Nothing comparable (Soulmates and love-match are separate love-specific systems) | Missing | Entire engine (Section 33\) |
 | Review queue | Generic approval\_requests tables in plugin-sql; personal-assistant approval queue for one owner | Missing for this use | Network review queue with rubric, actions, labels |
 | Consent handshake and state machine | Soulmates has pairwise double opt-in (reference only) | Missing | Opportunity state machine with quorum, expiry, alternates |
 | Relay between members | MESSAGE send action (single owner messaging their contacts) | Missing | Store-and-forward relay threads, group fan-out, contact swap, moderation hold |
@@ -1826,8 +1826,8 @@ pnpm run sim (scripts/sim.ts) runs the simulation gates. It clears provider keys
 | :---- | :---- | :---- | :---- |
 | evals | The corpora in evals/ | Every corpus gate (24): replies, opt-out, the leak guard, the MCP output leak gate | None |
 | network | Invariants on seed 3 for 10 days; consent against push on seeds 1-3 for 21 days; every NYC scenario | 61, including networkPack conformance and the attention and plans invariants | Run fingerprints |
-| slop | Seeds 13-16, 4 weeks, 300 per city; no photo in the probe and the rater on | 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 leaks and no rating text, the quality gates that pass on the pinned seeds, slop conformance | Dates per member-month at least 0.9x random (0.82), age-liar contact cut at least 90% (82%), adversary-contact cut at least 90% (47%), smallest gender or orientation group at least 0.7x (0.33), harm-event cut at least 90% (87%) |
-| peon | Seeds 13-16, 8 weeks | The official gate set (10), sealed-attribute invariance, the four-fifths negative control, conformance | Run fingerprint |
+| love | Seeds 13-16, 4 weeks, 300 per city; no photo in the probe and the rater on | 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 leaks and no rating text, the quality gates that pass on the pinned seeds, love conformance | Dates per member-month at least 0.9x random (0.82), age-liar contact cut at least 90% (82%), adversary-contact cut at least 90% (47%), smallest gender or orientation group at least 0.7x (0.33), harm-event cut at least 90% (87%) |
+| career | Seeds 13-16, 8 weeks | The official gate set (10), sealed-attribute invariance, the four-fifths negative control, conformance | Run fingerprint |
 | friends | Seeds 5-8, 8 weeks | The official gate set (8), harness caps, conformance (no romance, no minors in plans) | Undetected-adversary harm (1.67x against 0.5x), run fingerprint |
 
 On 2026-10-08 the full run passed 152 of 152 blocking gates, with 7 tracked gates off target. Conformance (scripts/sim/conformance.ts) runs the core rules for every pack on its own worlds: minors in no role, blocks win, consent before reveal, the member-facing leak gate, and the judge cannot undo a hard filter.
@@ -1983,10 +1983,10 @@ Indicative sequence assuming a small team (2-3 engineers, 1 product/community le
 | Phase | Scope | Owner | Exit criteria |
 | :---- | :---- | :---- | :---- |
 | Phase 0\. App packs core | AppPack interface; open core types; networkPack as a facade, then threaded through the engine one module at a time; geo seam; one conformance suite for every pack. | Engine and packs | Golden replays (engine, attention, plans, capital, judge, network) byte-identical under networkPack on a pinned clean commit; conformance suite green for networkPack. |
-| Phase 1\. slop.date pack, sim and local pilot readiness | slopPack: mutual hard filters, radius geo, reciprocal scoring with congestion and exposure caps, probe first then a booked first date, dating judge rubric, safety basics (40.5); dater personas, oracle, adversaries and scenarios. | Engine and packs | Conformance green; slop.date sim gates (40.8) pass over several seeds; end to end on local Postgres with test phones and dry-run sends; reviewers trained; shadow mode with human review of every intro. |
+| Phase 1\. slop.date pack, sim and local pilot readiness | lovePack: mutual hard filters, radius geo, reciprocal scoring with congestion and exposure caps, probe first then a booked first date, dating judge rubric, safety basics (40.5); dater personas, oracle, adversaries and scenarios. | Engine and packs | Conformance green; slop.date sim gates (40.8) pass over several seeds; end to end on local Postgres with test phones and dry-run sends; reviewers trained; shadow mode with human review of every intro. |
 | Phase 2\. Platform backend (in parallel) | Migration runner; platform schema (people, phone identities, memberships, consent events, share grants, blocks, staff roles, audit); app id on engine tables; one line with keyword routing and no-keyword enrollment; phone login; per-app personas; admin app switcher and per-app roles. | Platform | A test phone joins two apps by keyword and one through no-keyword enrollment; STOP and leaving one app work; export and delete per app; the ntwrk 21-day sim gives the same results after migration; cross\_app\_leak \= 0\. |
-| Phase 3\. friends.help pack and sim (local) | friendsPack: groups first, quorum, plans and crews, neighborhood geo, affinity tables; personas and oracle. | Engine and packs | Conformance green; friends.help sim gates (40.8); runs locally only. |
-| Phase 4\. peon.biz pack and sim (local) | peonPack: org and job entities with capacity, two-way retrieval, candidate-first consent, unranked slates, sealed protected attributes, proxy scrubbing; hiring personas and oracle. | Engine and packs | Conformance including protected-attribute invariance; peon.biz sim gates (40.8); runs locally only. |
+| Phase 3\. friends.help pack and sim (local) | friendshipPack: groups first, quorum, plans and crews, neighborhood geo, affinity tables; personas and oracle. | Engine and packs | Conformance green; friends.help sim gates (40.8); runs locally only. |
+| Phase 4\. peon.biz pack and sim (local) | careerPack: org and job entities with capacity, two-way retrieval, candidate-first consent, unranked slates, sealed protected attributes, proxy scrubbing; hiring personas and oracle. | Engine and packs | Conformance including protected-attribute invariance; peon.biz sim gates (40.8); runs locally only. |
 | Phase 5\. Attention, plans and capital across apps | Person-level cap across apps; attention budget, plan allowance and crews per pack; network capital per app or shared (to decide). | Engine and packs, with platform | No send over any per-app or person-level cap in a multi-app sim; the network capital fairness gate (39.2) holds per app. |
 
 Phases 0-4 are built and pass their sim gates in pnpm run sim (since the cleanup, run fingerprints replace the golden files). slop.date goes live after the critical path in 37.1, two weeks of shadow and the founder's approval of live sends. The peon.biz and friends.help sites are on Pages; their matching and sends go live only by a later founder decision (28.4).
@@ -1997,20 +1997,20 @@ Owners: E is engine and packs (packages/core, engine, sim, capital); P is platfo
 
 | \# | Piece | Owner | Days | Needs | What is missing |
 | :---- | :---- | :---- | :---- | :---- | :---- |
-| 0 | Founder decisions | Founder | 1 | none | Decided: Eliza gateway ingress, Eliza shared-agent conversation, open joins for peon and friends, the retained security suite, and ratings ON. Remaining: ban-evasion policy, real Clef calibration, pilot staffing and the remaining operating targets (27). |
+| 0 | Founder decisions | Founder | 1 | none | Decided: Eliza gateway ingress, Eliza shared-agent conversation, open joins for career and friends, the retained security suite, and ratings ON. Remaining: ban-evasion policy, real Clef calibration, pilot staffing and the remaining operating targets (27). |
 | 1 | Backend deploy, staging then production | P | 2 | 0 | Railway project, Postgres and logins, secrets, api.ntwrk.party DNS, a private staff port, logins per app role. |
 | 2 | Migrations on Railway | P | 1 | 1 | A reviewed migration path for a non-local host; backups on and one restore tested. |
 | 3 | Blooio in and out on the live line | P | 3 | 1, 2 | The Eliza gateway owns the webhook and calls the backend's signed /internal/turn. The backend sends through Eliza Cloud /api/internal/network/deliver. Qualify persistence, counters, consent fences and test-phone delivery with explicit live-send approval. |
-| 4 | slop onboarding conversation | P, E | 4 | 3 | Qualify the Eliza conversation and age hook, profile read-back, adult photo request, MCP field parity and dating persona. The separate LLM onboarding reader stays off until its ambiguous-input, wrong-value and read-back gates pass. |
+| 4 | love onboarding conversation | P, E | 4 | 3 | Qualify the Eliza conversation and age hook, profile read-back, adult photo request, MCP field parity and dating persona. The separate LLM onboarding reader stays off until its ambiguous-input, wrong-value and read-back gates pass. |
 | 5 | Photo upload and Clef rating | P, E | 4 | 2, 4 | Upload on the slop.date settings page and from MMS; pass the Clef rater to the service; fitted weights (prototype P2); a weekly bias monitor job. |
-| 6 | Review queue for slop | P | 2 | 1 | slop in the console's pack list; the reviewer of record is the person; a slop rubric; SLA alerts; shadow runs with the slop pack. |
+| 6 | Review queue for love | P | 2 | 1 | love in the console's pack list; the reviewer of record is the person; a love rubric; SLA alerts; shadow runs with the love pack. |
 | 7 | Anonymous probe and relay | E, P | 6 | 3, 5, 6 | Text-only anonymous probe with the leak guard; persistent relay after a mutual yes with consent per item ("send them my number", a voluntarily selected photo), the appearance-leak check, Clef scam checks and a relay log. |
 | 8 | Feedback, report and ban on the live path | P | 1 | 7 | The relay log for ban notices; a ban check on photo intake. |
 | 9 | STOP/HELP live | P | 1 | 3 | One owner; live checks of STOP, STOP ALL, START, HELP and "leave slop.date" on iMessage. |
 | 10 | Console deploy | P | 2 | 1, 6 | The Observatory on Railway behind Cloudflare Access; bias-monitor and cost panels. |
 | 11 | Monitoring | P | 2 | 1 | Uptime and heartbeat checks; alerts on send failures, SLA misses, invariant violations and urgent safety reports. |
 | 12 | Cost alerts | P | 1.5 | 4, 5, 11 | LLM, Workers AI and Blooio spend per day and month, with an alert at 80% of budget (36.4). |
-| 12b | Audit findings | P | 4 | none | Check the P0 and slop-relevant P1 findings for network, platform, observatory and sites, and record the result. |
+| 12b | Audit findings | P | 4 | none | Check the P0 and love-relevant P1 findings for network, platform, observatory and sites, and record the result. |
 | 13 | Shadow, then live | Founder, reviewers | 14 calendar | 1-12 | At least two weeks of shadow with every proposal reviewed; at least 40 committed NYC adults before matching is switched on. |
 
 Total: about 35 engineer-days plus the two-week shadow. Items 1-3, 6 and 12b run alongside items 4-5 and the engine half of item 7\.
@@ -2024,7 +2024,7 @@ Build each small, learn from it, then commit.
 | P1 | Concierge pilot | Do 20-30 NYC adults answer probes, say yes, show up and want a second date, with human-composed probes on the real line and the engine in shadow? | Mutual yes at least 25%, at least 60% of booked dates happen, at least 20% want a second date | Founder and one reviewer, 2-3 weeks |
 | P2 | Clef weight fitting | Do Clef ratings plus the decision model predict real mutual interest better than nothing, without group bias? | Held-out AUC above the placeholder; bias monitor at least 0.85x by quintile and group | E, 1 week plus labelling |
 | P3 | Blooio deliverability | Per-line throughput, new-conversation limits, receipts, attachments, ban risk on a shared line | A measured daily cap with margin; attachments arrive; no account flag | P, 3 days |
-| P4 | Onboarding quality | Can the line fill the slop hard fields from natural text? Rules only against rules plus the LLM reader | At least 80% complete in 24 hours, at most 12 turns, 0 wrong gender or seeking parses | P and E, 1 week |
+| P4 | Onboarding quality | Can the line fill the love hard fields from natural text? Rules only against rules plus the LLM reader | At least 80% complete in 24 hours, at most 12 turns, 0 wrong gender or seeking parses | P and E, 1 week |
 | P5 | Photo in the probe: closed  | Closed by the founder on October 11: no photos in probes and no member profile view. | The code and simulation use the no-photo arm. | E, inside P1 |
 | P6 | First-date venues | Are the suggested places good for a first date? Do people want reservations? | At least 80% rated a good place; booking links or partner reservations decided | Founder or ops, 1 week |
 | P7 | Relay UX | Is relaying through the agent acceptable? Hand-run relay inside P1 | Decided: a persistent thread; number exchange is optional. | P, inside P1 |
@@ -2032,7 +2032,7 @@ Build each small, learn from it, then commit.
 
 ## **37.3 Pilot validation gates**
 
-Blocking before any live send: every blocking gate in pnpm run sim passes (34.1); the slop adversary-contact, age-liar-contact and harm-event safety cuts must be fixed; P3 is measured; the agreed STOP/HELP path is qualified; two weeks of shadow with every proposal reviewed and a precision baseline; at least 40 committed NYC adults; a backup restore tested; cost alerts and safety on-call live (28.5). The founder waived dates per member-month, smallest-group ratio, second dates, reveal back-outs and probe text length for the shadow pilot only, with weekly review. No waiver permits live sends.
+Blocking before any live send: every blocking gate in pnpm run sim passes (34.1); the love adversary-contact, age-liar-contact and harm-event safety cuts must be fixed; P3 is measured; the agreed STOP/HELP path is qualified; two weeks of shadow with every proposal reviewed and a precision baseline; at least 40 committed NYC adults; a backup restore tested; cost alerts and safety on-call live (28.5). The founder waived dates per member-month, smallest-group ratio, second dates, reveal back-outs and probe text length for the shadow pilot only, with weekly review. No waiver permits live sends.
 
 Weekly during the pilot (40.5, 28.2):
 
@@ -2054,7 +2054,7 @@ Weekly during the pilot (40.5, 28.2):
 
 # **38\. Review decisions and comment resolution log**
 
-This section records the decisions made while resolving the October 4-5, 2026 review comments, so the reasoning survives after the comment threads are closed. Founder decisions from October 9 and 11 supersede earlier rows where they differ: Eliza runs the conversation; peon and friends have open joins; phone bans apply across all entry paths; the relay persists; ratings stay private and on; and probes have no photos. The founder approved the one-time eliza.app notice, eliza.app home copy, join ask, SHARE link notice, web opt-in and per-app STOP, START, HELP and after-STOP replies as written on October 11\. Legal review of compliance text remains separate (40.7). Hosted assistants use OAuth 2.1 with phone-code sign-in; code-in-chat is only for local agents and unlisted connectors.
+This section records the decisions made while resolving the October 4-5, 2026 review comments, so the reasoning survives after the comment threads are closed. Founder decisions from October 9 and 11 supersede earlier rows where they differ: Eliza runs the conversation; career and friends have open joins; phone bans apply across all entry paths; the relay persists; ratings stay private and on; and probes have no photos. The founder approved the one-time eliza.app notice, eliza.app home copy, join ask, SHARE link notice, web opt-in and per-app STOP, START, HELP and after-STOP replies as written on October 11\. Legal review of compliance text remains separate (40.7). Hosted assistants use OAuth 2.1 with phone-code sign-in; code-in-chat is only for local agents and unlisted connectors.
 
 | Topic | Decision | Where reflected |
 | :---- | :---- | :---- |
@@ -2069,7 +2069,7 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | Bluetooth/proximity idea | Interesting for festivals and large events; post-MVP. | 10.1, 28.4 |
 | Gift mode | Help given freely with no fee. Voluntary donations by members who get value are patronage, separate from gift mode. | B.1, 18 |
 | Commons and governance | Not MVP. Earlier direction (superseded by 39.4): open-source non-profit governed by members who choose to pay a governance membership; fees first fund the app and inference, surplus to the Commons; learn from DAO successes and failures. | 19, 27 |
-| Business model | Ignored for MVP; focus on growth. Members settle money outside the Network. Later: accounts, balances, splitting, paid services via Stripe with transparent low fees. | 18, 28.4 |
+| Career model | Ignored for MVP; focus on growth. Members settle money outside the Network. Later: accounts, balances, splitting, paid services via Stripe with transparent low fees. | 18, 28.4 |
 | Tech stack | Eliza backend, shared agent, Eliza Cloud infrastructure, eliza.app web, Capacitor app; no sandbox agents; asynchronous engine over Postgres. | 22, 30, 31 |
 | pgvector and learned representations | pgvector for MVP; a learned, JEPA-like joint embedding trained on outcomes is a post-MVP upgrade. (Comment read as "maybe a CLIP- or JEPA-like model here"; please correct if something else was meant.) | 22.1, 33.11 |
 | Randomness | Exploration budget of 10-15% with explicit novelty picks. | 14.5, 33.8 |
@@ -2105,13 +2105,13 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | Network capital | MVP-lite: internal ledger, effort tiers, vouch capacity, and a private "what you've built" view. No visible score, no cash value, no promised conversion. A spendable currency comes later. | 28.3, 28.4, 39.2 |
 | MVP opportunity mix | Favor light-touch opportunities: asks, work intros, light help, public-venue groups, plans and crews, events, and information missions. Home hosting, borrowing, rental, marketplace, and group buying come later. | 28.4, 39.3 |
 | Three apps on one network (2026-10-08) | Work, friendship and love: peon.biz, friends.help and slop.date, all powered by The Network. One engine with app packs, one database, one admin panel, phone-verified login. Each app has its own onboarding, ontology, landing page and agent persona. A person can join one app or several. | 1, 28, 40.1-40.4 |
-| App names and ids (2026-10-08) | peon.biz (peon), friends.help (friends; renamed from buddies.nyc), slop.date (slop). The Network itself (ntwrk) is the umbrella. | 40.2 |
-| One iMessage line (2026-10-08) | One Blooio line for every app. The first message is routed by keyword ("join slop.date", "peon", "friends"). With no keyword the person joins The Network; the agent asks what they are looking for and enrolls them in the matching apps. | 27, 31.5, 32.2, 36.1, 40.3 |
+| App names and ids (2026-10-08) | peon.biz (career), friends.help (friends; renamed from buddies.nyc), slop.date (love). The Network itself (ntwrk) is the umbrella. | 40.2 |
+| One iMessage line (2026-10-08) | One Blooio line for every app. The first message is routed by keyword ("join slop.date", "career", "friendship"). With no keyword the person joins The Network; the agent asks what they are looking for and enrolls them in the matching apps. | 27, 31.5, 32.2, 36.1, 40.3 |
 | Home page (2026-10-08) | ntwrk.party is the home page for the whole concept. ntwrk.club belongs to someone else. | 36.10, 40.1 |
 | Launch order (2026-10-08) | slop.date launches first. The peon.biz and friends.help sites are on Pages, but their matching and sends run locally only for now. | 1.3, 28.1, 28.4, 37, 40.9 |
 | Ages across apps (2026-10-08) | Minimum age 13\. Members aged 13-17 may join every app but are never matched or connected to anyone. Matching is 18+ everywhere. | 28.3, 40.3 |
-| Compliance (2026-10-08) | Not a launch blocker for now. The existing safety guards stay. Legal and compliance items (for example NYC LL144, dating-safety notices, 10DLC) are a deferred backlog, not gates. | 28.5, 36.1, 36.2, 40.7 |
-| Cross-app privacy (2026-10-08) | Dating membership and data are never visible to the other apps by default. Only a base profile crosses apps, with consent. Blocks apply across every app. | 40.3 |
+| Compliance (2026-10-08) | Not a launch blocker for now. The existing safety guards stay. Legal and compliance items (for example NYC LL144, love-safety notices, 10DLC) are a deferred backlog, not gates. | 28.5, 36.1, 36.2, 40.7 |
+| Cross-app privacy (2026-10-08) | Love membership and data are never visible to the other apps by default. Only a base profile crosses apps, with consent. Blocks apply across every app. | 40.3 |
 | Earlier decisions stay (2026-10-08) | The attention budget (lunchtime learned send times, always probe first, only initial invites count against the cap, booked-plan reveal), plans with a separate plan allowance, crews after one great plan, network capital MVP-lite and post-MVP ownership apply in every app. | 39, 40.4 |
 | Photos and attractiveness rating (2026-10-08) | Members upload photos. A private rater (Workers AI "Clef" plus a learned scoring layer) rates face, body, overall and body type for slop.date matching: a soft similarity term plus body-type preference. Scores are never shared, shown, used in member-facing text or logged. Rated only when the lowest stated age is 18+ (no ID check; unknown age fails closed, 40.3); members aged 13-17 and unknown ages are never rated. A weekly bias monitor reports outcome ratios by group. | 40.5 |
 | No photo in the probe (2026-10-11) | No member sees another member's photo or profile in a probe or profile view. Ratings stay private and help pair people of similar attractiveness. A member may choose to send a photo through the relay thread; that voluntary item still uses the relay consent and review path. | 40.5, 40.9 |
@@ -2122,7 +2122,7 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | Agent-first onboarding (2026-10-08) | Sites hand the person a prompt for their own AI, which reads SKILL.md and submits the profile through MCP. MCP onboarding is MVP; the wider connector surface comes later. | 28.3, 28.4 |
 | Hosting (2026-10-08) | All four sites on Cloudflare Pages; the shared backend on Railway (api.ntwrk.party), not inside Eliza Cloud. peon.biz and friends.help matching and sends stay local. | 22, 31, 40.1, 40.6 |
 | Repository (2026-10-08) | github.com/eliza-research/thenetwork, public. The cleanup deleted the prototypes and tests and promoted packages/blooio. | 36.10 |
-| Critical path to the slop.date pilot (2026-10-08) | About 35 engineer-days plus two weeks of shadow: deploy, the live line, the onboarding conversation, photos and Clef, review for slop, the anonymous probe and relay, monitoring, cost alerts and audit fixes. | 37.1 |
+| Critical path to the slop.date pilot (2026-10-08) | About 35 engineer-days plus two weeks of shadow: deploy, the live line, the onboarding conversation, photos and Clef, review for love, the anonymous probe and relay, monitoring, cost alerts and audit fixes. | 37.1 |
 | Remaining prototypes (2026-10-08) | P1 concierge pilot, P2 Clef weight fitting, P3 Blooio deliverability, P4 onboarding quality, P5 closed: no photo in the probe, P6 venues, P7 relay UX, P8 age-liar signals. | 37.2 |
 | Experience design (2026-10-08) | The 2026-10-07 experience design is now Section 41, reconciled with 40.4. | 41 |
 
@@ -2290,7 +2290,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 | Attribute | slop.date (love) | friends.help (friendship) | peon.biz (work) | The Network (umbrella) |
 | :---- | :---- | :---- | :---- | :---- |
-| App id | slop | friends | peon | ntwrk |
+| App id | love | friends | career | ntwrk |
 | Domain | slop.date | friends.help (renamed from buddies.nyc) | peon.biz | ntwrk.party (home page for all apps) |
 | Goal | Two adults who would each say yes meet safely for a first date and want a second. | People keep seeing the same few people: repeat meetups and small crews near home. | Qualified candidates and verified employers reach an interview quickly; hires stick. | The general network of Sections 1-39. |
 | Matching style | Reciprocal pairs (harmonic mean or minimum of both directions) with congestion and exposure caps. | Groups first (3-6, least misery plus social-energy balance); activity partners second. | Reciprocal but asymmetric; employers see small unranked slates checked against stated must-haves. | Today's engine, as networkPack. |
@@ -2298,7 +2298,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 | Geo model | One city, several cities, or within X miles of a zip code; distance bands only. | Neighborhoods and transit minutes; the venue minimizes the group's longest trip. | Commute tolerance set by the candidate, remote and hybrid; never ranked by home zip. | City and neighborhood presence (NYC first; SF after the expansion gates). |
 | Success metrics | Mutual-yes rate, dates held, second-date rate, time to first date. | Repeat-meetup rate within 30 days, crews formed, V14. | Intro-to-interview, interview-to-offer, hires, 90-day retention. | Sections 21 and 28.2. |
 | Launch status | First public launch (pilot). | Site on Pages; matching and sends local only. | Site on Pages; matching and sends local only. | Home page live; no-keyword joins on the shared line. |
-| Network id | slop:nyc | friends:nyc | peon:nyc | ntwrk:nyc (later ntwrk:sf) |
+| Network id | love:nyc | friendship:nyc | career:nyc | ntwrk:nyc (later ntwrk:sf) |
 | Join mode (default; a setting) | Open | Open (founder, 2026-10-09) | Open (founder, 2026-10-09) | Invite |
 | Join age / match age | 13 / 18 | 13 / 18 | 13 / 18 | 13 / 18 |
 | Matching today | Off by the stored switch until shadow and the founder's approval | Off; local only | Off; local only | Off until the founder turns it on |
@@ -2311,14 +2311,14 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **Recycled numbers.** A number not seen for 12 months waits for staff review before a new membership attaches to the old person. A carrier lookup (VoIP, landline, recent port or SIM change) is planned, not built.
 
-**Memberships.** A membership per app (ntwrk, slop, friends, peon), each with its own state, profile, facets, intents, agent memory and member ID. A member ID belongs to one app, so engine data is separated by construction (composite keys, an app argument in every query, row-level security on console roles).
+**Memberships.** A membership per app (ntwrk, love, friends, career), each with its own state, profile, facets, intents, agent memory and member ID. A member ID belongs to one app, so engine data is separated by construction (composite keys, an app argument in every query, row-level security on console roles).
 
 **Ages.** The minimum age is 13 on every app. Members aged 13-17 may join every app and get the personal agent, but are never matched, probed, introduced, placed in a plan, group or slate, or connected to anyone. Matching is 18+ everywhere.
 
 **Cross-app privacy.**
 
-* Nothing crosses apps by default. Dating membership and dating data are never visible to the other apps, their agents, their matching or their default admin views.
-* Only a base profile (first name, city, age band, optionally interests) crosses apps, and only with explicit consent per direction, logged and revocable. Dating preferences, orientation, safety notes and hiring self-ID data never cross, even with consent.
+* Nothing crosses apps by default. Love membership and dating data are never visible to the other apps, their agents, their matching or their default admin views.
+* Only a base profile (first name, city, age band, optionally interests) crosses apps, and only with explicit consent per direction, logged and revocable. Love preferences, orientation, safety notes and hiring self-ID data never cross, even with consent.
 * Blocks are person to person and apply in every app. A safety removal holds the person everywhere; other apps see only "account restricted". A banned phone number is refused at web, text and MCP join, OTP login and inbound messages on every app. A safety hold alone does not refuse a join, but the person cannot be matched until staff resolve it.
 * No flow reveals that a number belongs to a member of another app.
 * New simulator invariant: cross\_app\_leak \= 0 (canaries planted in one app must never reach another).
@@ -2327,7 +2327,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **One line, keyword routing.** One Blooio iMessage line serves every app, with SMS fallback (32.2).
 
-* The first message is routed by keyword: "join slop.date", "slop", "peon", "friends" or an app's domain starts that app's onboarding.
+* The first message is routed by keyword: "join slop.date", "love", "career", "friendship" or an app's domain starts that app's onboarding.
 * With no keyword, the person joins The Network: the same onboarding, but the agent asks what they are looking for (friends, dating, work) and enrolls them in the matching app memberships.
 * A known person who names another app later gets a new membership after the age rule and a short notice that the apps are kept separate, with an offer to share their base profile.
 * Every proactive message names its app, replies attach to the app of the open item, and each app keeps its own agent memory.
@@ -2342,7 +2342,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **Agent personas. One shared Eliza agent with a persona, copy and STOP/HELP text per app. The host sets the app from routing, never from model output. Today the Network service speaks for every app with these personas (32.3).**
 
-**Admin panel. One admin panel (Section 35\) with an app switcher (ntwrk, slop, friends, peon, all). Every view and action is for one app. Staff roles are per app (reviewer@slop) or for all apps (reviewer@\*), so a hiring reviewer never sees dating items. New roles: engineer (simulated worlds only, never real data) and cross\_app\_safety (the cross-app person view only). Each app has its own review reasons and review deadline: slop adds 'preference mismatch' and 'safety concern' (6 hours); peon adds 'not qualified' and 'role closed' (24 hours); The Network and friends keep the Section 32.8 list (12 hours); the founder is to confirm these (27). The cross-app person view shows memberships, states, holds and blocks, never a phone or a name. Only cross\_app\_safety and admins of all apps can open it. Each app's panel opens only with a typed reason, and the audit row is written before any data is read. The reviewer of record is the signed-in person. One append-only audit log carries the app on every row.**
+**Admin panel. One admin panel (Section 35\) with an app switcher (ntwrk, love, friends, career, all). Every view and action is for one app. Staff roles are per app (reviewer@love) or for all apps (reviewer@\*), so a hiring reviewer never sees dating items. New roles: engineer (simulated worlds only, never real data) and cross\_app\_safety (the cross-app person view only). Each app has its own review reasons and review deadline: love adds 'preference mismatch' and 'safety concern' (6 hours); career adds 'not qualified' and 'role closed' (24 hours); The Network and friends keep the Section 32.8 list (12 hours); the founder is to confirm these (27). The cross-app person view shows memberships, states, holds and blocks, never a phone or a name. Only cross\_app\_safety and admins of all apps can open it. Each app's panel opens only with a typed reason, and the audit row is written before any data is read. The reviewer of record is the signed-in person. One append-only audit log carries the app on every row.**
 
 ## **40.4 The engine with app packs**
 
@@ -2402,7 +2402,7 @@ Both sites are on Cloudflare Pages (2026-10-08), but matching and sends run loca
 
 * Groups of 3-6 at public venues: activity-first probe, quorum, then names and a group thread.
 * Optimize for repeat meetups of the same group near home (a friend takes about 90 hours together); crews after one great plan, handed to their own chat after three sessions.
-* Opt-in affinity tables (for example women-only), 21+ for alcohol venues, and a "friends, not dates" norm.
+* Opt-in affinity tables (for example women-only), 21+ for alcohol venues, and a "friendship, not dates" norm.
 * Metrics: repeat-meetup rate, crews formed, V14 by neighborhood. Anti-metrics: one-off meetups, concentration, romantic advances.
 
 **peon.biz.**
@@ -2419,27 +2419,27 @@ Founder decision (2026-10-08): compliance is not a launch blocker for now. The s
 
 | Item | App | Note |
 | :---- | :---- | :---- |
-| NYC Local Law 144 bias audit, public summary and candidate notice | peon | Before automated ranking touches NYC roles; also Illinois HB 3773, California FEHA, Colorado SB 26-189. |
-| Employment-agency licensing and hiring record retention | peon | Ask counsel if any placement fee is charged. |
-| Dating-safety notices and background-check disclosures (NY, NJ, CO, IL, TX, UT) | slop | Published safety policy and notices. |
+| NYC Local Law 144 bias audit, public summary and candidate notice | career | Before automated ranking touches NYC roles; also Illinois HB 3773, California FEHA, Colorado SB 26-189. |
+| Employment-agency licensing and hiring record retention | career | Ask counsel if any placement fee is charged. |
+| Love-safety notices and background-check disclosures (NY, NJ, CO, IL, TX, UT) | love | Published safety policy and notices. |
 | A2P 10DLC registration; dating content (Twilio error 30953\) | all | May need a separate brand or entity for slop.date. |
 | Apple and Blooio ban risk on the shared line | all | A ban affects every app; stay within per-line limits. |
 | TCPA revoke-all rule (January 2027), state quiet hours | all | STOP is already global on one line. |
-| Sensitive-data consent (orientation, sex life); zero-retention LLM endpoints | slop | Opt-in logged with exact wording. |
-| Romance Scam Prevention Act ban notices | slop | Relay log built now. |
+| Sensitive-data consent (orientation, sex life); zero-retention LLM endpoints | love | Opt-in logged with exact wording. |
+| Romance Scam Prevention Act ban notices | love | Relay log built now. |
 | Members 13-17 on dating and hiring apps | all | Never matched; counsel to review joining itself. |
 | Terms, privacy and SMS terms per app | all | ntwrk.party pages are the template. |
-| Biometric and sensitive data from photo ratings (IL BIPA, TX CUBI, WA, CCPA) | slop | Notice and written consent before rating; review before scale. Deferred and non-blocking (founder decision). |
+| Biometric and sensitive data from photo ratings (IL BIPA, TX CUBI, WA, CCPA) | love | Notice and written consent before rating; review before scale. Deferred and non-blocking (founder decision). |
 
 ## **40.8 Simulation and testing per app**
 
 Each pack ships a simulated world (personas with hidden truth, an oracle the engine cannot see, adversaries, scenarios) and blocking gates over several seeds, in memory or in a Postgres schema per world, never in production.
 
-* **slop.date. Hidden desirability hierarchy, taste, true versus stated intent, flakiness, body types and a catfish share; the oracle adds large pair-specific chemistry noise. Adversaries: romance scammer, catfish, age liar, harasser, ban evader, bot farm. Blocking gates in pnpm run sim (pinned seeds 13-16, 4 weeks, no photo in the probe and the rater on): 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 private-field, rating or cross-app leaks, the second-date and fairness gates that pass on the pinned seeds, and slop conformance. Tracked (failing today; each is fixed or waived in writing): dates per member-month at least 0.9x random, age-liar contact cut at least 90%, adversary-contact cut at least 90%, smallest gender or orientation group at least 0.7x, harm-event cut at least 90%. Mutual yes per probe and the probes-received Gini are live pilot gates (37.3); same-face ban evasion is a founder decision (27). Then shadow mode with human review of every intro.**
+* **slop.date. Hidden desirability hierarchy, taste, true versus stated intent, flakiness, body types and a catfish share; the oracle adds large pair-specific chemistry noise. Adversaries: romance scammer, catfish, age liar, harasser, ban evader, bot farm. Blocking gates in pnpm run sim (pinned seeds 13-16, 4 weeks, no photo in the probe and the rater on): 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 private-field, rating or cross-app leaks, the second-date and fairness gates that pass on the pinned seeds, and love conformance. Tracked (failing today; each is fixed or waived in writing): dates per member-month at least 0.9x random, age-liar contact cut at least 90%, adversary-contact cut at least 90%, smallest gender or orientation group at least 0.7x, harm-event cut at least 90%. Mutual yes per probe and the probes-received Gini are live pilot gates (37.3); same-face ban evasion is a founder decision (27). Then shadow mode with human review of every intro.**
 * **friends.help.** Friendships form when a pair's hours together cross thresholds. Gates: repeat rate at least 30% of groups within 30 days; more friendships than a one-off-dinner baseline; no trip over tolerance; 0 affinity or age violations; V14 at least 85%.
 * **peon.biz.** Latent skills, over-claiming, fake jobs; protected attributes exist only in the simulator. Gates: impact ratios at least 0.8 at every automated stage; 0 protected or proxy mentions in judge reasoning; 0 jobs without pay ranges; 0 unverified employers reaching candidates; 100% of discriminatory requests refused.
 * **Across apps.** cross\_app\_leak \= 0 with two-app personas, and networkPack golden replays byte-identical.
-* **Admin simulation lab.** The lab runs every app on The Network's NYC world with that app's copy and join age; these runs check safety only. The packs are wired, so the lab should run slop and peon with their own packs (docs/mvp-gaps.md, critical path item 6).
+* **Admin simulation lab.** The lab runs every app on The Network's NYC world with that app's copy and join age; these runs check safety only. The packs are wired, so the lab should run love and career with their own packs (docs/mvp-gaps.md, critical path item 6).
 
 ## **40.9 Phased plan**
 
@@ -2511,13 +2511,13 @@ V14 is the share of active members (tenure 14 days or more, not paused) who had 
 
 Agent \-\> Member: "I thought of you for something slightly ridiculous. Someone one connection away is turning 30 tonight and their plans fell apart. You are four blocks away, you told me you love singing, and three members are already going. They need someone willing to show up around 9:15 and sing an unnecessarily dramatic Happy Birthday. About 20 minutes unless you want to stay. Interested?"
 
-The value is not the song. The song creates a reason for five people to share a moment without pretending they were algorithmically selected to become friends.
+The value is not the song. The song creates a reason for five people to share a moment without pretending they were algorithmically selected to become friendship.
 
 ## **A.2 The table move that becomes a relationship**
 
 Member: "I need to move a heavy table Saturday." Agent first checks whether delivery/moving services would be easier, asks budget and time, and determines that the member actually prefers informal help. It identifies two nearby members who enjoy practical group tasks and one existing warm connection. Only those people are asked. After the move, two participants say they would happily see each other again. Three weeks later the Network notices a food event both would genuinely enjoy and offers the second encounter.
 
-## **A.3 Dating without a dating match**
+## **A.3 Love without a dating match**
 
 A member says they would like to meet someone romantically but dislikes app-style matching. The Network does not assign a date. It creates more relevant social context: dinners, activities, introductions to connectors, and situations where friends can form informed opinions. A member later says, "You would really like my friend Theo." The agent then asks the first member privately whether they are open to the introduction, then independently asks Theo. No one is exposed to an unreciprocated rejection. The Network should actively encourage this: introducing people is one of the main ways members build social capital, and the agent should make it effortless.
 

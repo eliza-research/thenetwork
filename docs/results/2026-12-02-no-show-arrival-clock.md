@@ -1,6 +1,6 @@
 # No-show timing after the only attendee who arrived sends STOP
 
-On December 2, 2026, three signed Friends cases used four synthetic adults, real disposable PostgreSQL 16.15, and a local recording carrier adapter. The fixture uses seed 1 and the deterministic Review Judge. It makes no model calls. The no-show rule measures 12 and 18 minutes from arrival. [No-show rule](../../spec/meetupArrival.md#no-show-escalation-pings-at-12-minutes-and-notifies-the-waiting-attendee-at-18-minutes)
+On December 2, 2026, three signed Friendship cases used four synthetic adults, real disposable PostgreSQL 16.15, and a local recording carrier adapter. The fixture uses seed 1 and the deterministic Review Judge. It makes no model calls. The no-show rule measures 12 and 18 minutes from arrival. [No-show rule](../../spec/meetupArrival.md#no-show-escalation-pings-at-12-minutes-and-notifies-the-waiting-attendee-at-18-minutes)
 
 The first attendee sent STOP while three confirmed members remained. The booking stayed scheduled with those three members. The hand-written change starts the clock again on the next arrival when nobody was waiting. [Signed fixture](../../packages/network/test/meetup-no-show-claim.integration.test.ts)
 

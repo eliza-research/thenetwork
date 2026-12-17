@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Event, ReceiptPhase, TurnReceipt } from "../../packages/core/src/generated/turnReceipt.ts";
@@ -39,7 +40,7 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
       PLATFORM_ENV: "staging", PLATFORM_HASH_KEY: "synthetic-turn-receipt-conformance-key", SERVICE_TURN_SECRET: SECRET,
       NETWORK_ROUTE_AUTHORITY_POLICY: JSON.stringify({ authority: AUTHORITY, admitUntil: START + 30 * DAY, drainUntil: START + 60 * DAY }),
     },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "slop:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "love:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
     network: { seed: 1 },
     adapter: () => new DryRunAdapter(() => { throw new Error("A receipt test sent a message"); }),
     log: () => {},
@@ -64,7 +65,7 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
       clock.advance(MINUTE);
       const turn: TurnRequest = {
         messageId: `receipt-turn-${++turns}`, from: MEMBER, text, channel: "blooio", to: null, transport: "imessage",
-        receivedAt: clock.now(), app: "friends", networkAuthority: AUTHORITY,
+        receivedAt: clock.now(), app: publicAppId("friendship"), networkAuthority: AUTHORITY,
       };
       const response = await post(TURN_PATH, turn.messageId, JSON.stringify(turn));
       const body = await response.json() as { outcome?: string; replyIds?: string[]; replyKind?: string; memberId?: string | null };
@@ -98,7 +99,7 @@ await withConformanceDatabase("turn_receipt_conformance", async (sql, url) => {
     }
 
     async function replyStatuses(id: string): Promise<string[]> {
-      const rows = await sql<{ status: string }[]>`select status from network.messages where app_id = 'friends' and inbound_id = ${id} order by id`;
+      const rows = await sql<{ status: string }[]>`select status from network.messages where app_id = 'friendship' and inbound_id = ${id} order by id`;
       return rows.map(row => row.status);
     }
 

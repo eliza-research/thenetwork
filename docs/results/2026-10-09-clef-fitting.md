@@ -2,7 +2,7 @@
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/results/2026-10-09-clef-fitting.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 
-Branch `engine/clef-fit` (from `origin/main` @ `6a55050`). **No Workers AI or LLM calls, $0.** Every number below comes from simulation: synthetic labels drawn from the slop world's hidden appearance. Validation is `pnpm run sim` (new `clef` block).
+Branch `engine/clef-fit` (from `origin/main` @ `6a55050`). **No Workers AI or LLM calls, $0.** Every number below comes from simulation: synthetic labels drawn from the love world's hidden appearance. Validation is `pnpm run sim` (new `clef` block).
 
 **Founder decisions (authoritative):**
 - the Clef attractiveness rater is on;
@@ -39,13 +39,13 @@ This work rebuilds the fitter that was deleted in the dead-code cleanup (`47a46c
 
 | Piece | Where |
 |---|---|
-| Fitter, agreement, calibration (pure) | `packages/engine/src/packs/slop/clef-fit/fit.ts` |
-| Bias audit (pure, wraps `biasMonitor`) | `packages/engine/src/packs/slop/clef-fit/audit.ts` |
-| Feature-extraction plan and runner (pure, rater injected) | `packages/engine/src/packs/slop/clef-fit/features.ts` |
-| Weights provenance type, fitted files must carry it | `packages/engine/src/packs/slop/clefWeights.ts` |
+| Fitter, agreement, calibration (pure) | `packages/engine/src/packs/love/clef-fit/fit.ts` |
+| Bias audit (pure, wraps `biasMonitor`) | `packages/engine/src/packs/love/clef-fit/audit.ts` |
+| Feature-extraction plan and runner (pure, rater injected) | `packages/engine/src/packs/love/clef-fit/features.ts` |
+| Weights provenance type, fitted files must carry it | `packages/engine/src/packs/love/clefWeights.ts` |
 | Operator CLI: `pnpm run clef <fit, calibrate, features, audit, synth>` | `scripts/clef-fit.ts` |
 | Labelling page (static, local only) and the consent and handling rules | `tools/clef-label/index.html`, `tools/clef-label/README.md` |
-| Synthetic data from the slop world's hidden appearance | `packages/sim/src/apps/slop/clefSynth.ts` |
+| Synthetic data from the love world's hidden appearance | `packages/sim/src/apps/love/clefSynth.ts` |
 | Sim block | `scripts/sim/clef.ts` (in `pnpm run sim` by default) |
 
 ## Method
@@ -107,7 +107,7 @@ Clef answers a fixed bank of 13 questions per photo (`CLEF_QUESTIONS`, `clef.ts`
 ## Sim check (synthetic labels from hidden appearance)
 
 **Photos** (`clefSynth.ts`):
-- one photo per real adult persona in the slop world (seed 1, 250 per city, so 693 photos);
+- one photo per real adult persona in the love world (seed 1, 250 per city, so 693 photos);
 - the truth is `trueAppearance` (desirability plus per-person face and body terms), standardised;
 - 25% of photos never appear in a label.
 
@@ -330,8 +330,8 @@ Legal note (unchanged, iteration 4): face-derived scores may be biometric data u
 
 **Full `pnpm run sim` on this branch: not completed.** The machine was running about ten other worktrees' sims, with a load average of 200-500. The run passed evals 24/24 and the network gates it reached, then got about 4 CPU-minutes in 85 minutes and was stopped. Two points bear on the other blocks:
 
-- `peon`, `friends` and `network` import nothing from Clef.
-- `slop` uses the placeholder weights unchanged. The only change on its path is the new `validateClefWeights` check, which applies only to files with `placeholder: false`.
+- `career`, `friendship` and `network` import nothing from Clef.
+- `love` uses the placeholder weights unchanged. The only change on its path is the new `validateClefWeights` check, which applies only to files with `placeholder: false`.
 
 Re-run `pnpm run sim` on an idle machine before merging.
 

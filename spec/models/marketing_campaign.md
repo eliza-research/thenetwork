@@ -69,7 +69,7 @@ module marketing_campaign {
 
   pure val TASKS = Set("t1", "t2", "t3", "t4")
   pure val WORKERS = Set("adult_a", "adult_b", "minor_16", "unknown_age")
-  pure val AGENTS = Set("chadwick", "sloane", "peon", "venn", "operator")
+  pure val AGENTS = Set("chadwick", "sloane", "career", "venn", "operator")
   pure val DEVICES = Set("android_1", "iphone_1")
   pure val CONTACTS = Set("c1", "c2", "c3")
   pure val VIDEOS = Set("v1", "v2")
@@ -334,7 +334,7 @@ module marketing_campaign {
   pure val AGENT_PROVIDER: str -> str = Map(
     "chadwick" -> "chatgpt",
     "sloane" -> "claude",
-    "peon" -> "gemini",
+    "career" -> "gemini",
     "venn" -> "claude",
     "operator" -> "chatgpt"
   )
@@ -502,11 +502,11 @@ module marketing_campaign {
   }
 
   // ---------------------------------------------------------------- init
-  action initWith(armed: bool, dial: str, slopEnabled: bool): bool = all {
+  action initWith(armed: bool, dial: str, loveEnabled: bool): bool = all {
     s' = {
       billingArmed: armed,
       riskDial: dial,
-      slopCashEnabled: slopEnabled,
+      slopCashEnabled: loveEnabled,
       dailySpentCents: 0,
       llmTokensToday: 0,
       llmCostMicrosToday: 0,
@@ -1666,8 +1666,8 @@ module marketing_campaign {
       .then(dispatchAgentTurn("chadwick", "c1"))
       .then(setAgentRateLimited("sloane", true))
       .then(dispatchAgentTurn("sloane", "c1"))
-      .then(setAgentOptOut("peon", true))
-      .then(dispatchAgentTurn("peon", "c1"))
+      .then(setAgentOptOut("career", true))
+      .then(dispatchAgentTurn("career", "c1"))
       .then(setAgentSessionHealthy("operator", false))
       .then(dispatchAgentTurn("operator", "c1"))
       .then(setRiskDial("lockdown"))
@@ -1686,7 +1686,7 @@ module marketing_campaign {
       })
       .then(dailyReset)
       .then(dispatchAgentTurn("chadwick", "c1"))
-      .then(dispatchAgentTurn("peon", "c1"))
+      .then(dispatchAgentTurn("career", "c1"))
       .then(all {
         assert(s.agentDispatches.size() == 3),
         assert(s.blockedAgentCap == 6),
@@ -1756,7 +1756,7 @@ module marketing_campaign {
       .then(dispatchLlmCall("chadwick", 600, 250))
       .then(dispatchLlmCall("sloane", 500, 100))
       .then(dispatchLlmCall("venn", 200, 300))
-      .then(dispatchLlmCall("peon", 200, 250))
+      .then(dispatchLlmCall("career", 200, 250))
       .then(all {
         assert(s.llmTokensToday == 800),
         assert(s.llmCostMicrosToday == 500),

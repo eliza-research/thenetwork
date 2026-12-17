@@ -3,6 +3,7 @@
 // All outreach, proof approvals, spend authorization, and city labor/flier compliance
 // delegate to canonical ./policy.ts, ./constants.ts, and ./cities.ts.
 
+import { publicAppId } from "../../../packages/core/src/types.ts";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { gmailDraftEligible, gmailOpeningRecoveryMinutes } from "../../../packages/core/src/generated/marketingPolicy.ts";
 import {
@@ -2067,8 +2068,8 @@ export interface WorkerToMemberCandidateProposal {
   readonly candidate?: {
     readonly campaignId: string;
     readonly city: string;
-    readonly appId: "peon" | "friends";
-    readonly desireLane: "peon_gigs" | "ideal_friends";
+    readonly appId: "career" | "friendship";
+    readonly desireLane: "career_gigs" | "ideal_friends";
     readonly sourcePlatform: string;
     readonly contactIdentifier: string;
     readonly identifierKind: "email" | "handle";
@@ -2089,10 +2090,10 @@ export function buildWorkerToMemberIntakeCandidate(input: {
   readonly task: MarketingTask;
   readonly human: HumanPartner;
   readonly proof: ProofSubmission;
-  readonly targetApp?: "peon" | "friends";
+  readonly targetApp?: "career" | "friendship";
 }): WorkerToMemberCandidateProposal {
   const { task, human, proof } = input;
-  const targetApp: "peon" | "friends" = input.targetApp ?? "peon";
+  const targetApp: "career" | "friendship" = input.targetApp ?? "career";
   if (proof.verdict !== "verified") {
     return { eligible: false, reason: "proof_not_verified" };
   }
@@ -2116,7 +2117,7 @@ export function buildWorkerToMemberIntakeCandidate(input: {
       campaignId: task.campaignId,
       city: human.city,
       appId: targetApp,
-      desireLane: targetApp === "friends" ? "ideal_friends" : "peon_gigs",
+      desireLane: targetApp === "friendship" ? "ideal_friends" : "career_gigs",
       sourcePlatform: `reverse_classifieds:${task.taskKind}`,
       contactIdentifier,
       identifierKind,
@@ -2134,7 +2135,7 @@ export function buildWorkerToMemberIntakeCandidate(input: {
   };
 }
 
-export interface PeonInternalOpsPostingInput {
+export interface CareerInternalOpsPostingInput {
   readonly city: string;
   readonly role: "venue_scout" | "event_host" | "flyer_captain" | "video_shooter";
   readonly neighborhood?: string;
@@ -2144,11 +2145,11 @@ export interface PeonInternalOpsPostingInput {
   readonly maxActivePerCity?: number;
 }
 
-export interface PeonInternalOpsPostingResult {
+export interface CareerInternalOpsPostingResult {
   readonly allowed: boolean;
   readonly reason?: string;
-  readonly appId: "peon";
-  readonly desireLane: "peon_gigs";
+  readonly appId: "career";
+  readonly desireLane: "career_gigs";
   readonly city: string;
   readonly requiresW2Agency: boolean;
   readonly disclosure: string;
@@ -2158,9 +2159,9 @@ export interface PeonInternalOpsPostingResult {
   readonly minAge: 18;
 }
 
-export function buildPeonInternalOpsPosting(
-  input: PeonInternalOpsPostingInput,
-): PeonInternalOpsPostingResult {
+export function buildCareerInternalOpsPosting(
+  input: CareerInternalOpsPostingInput,
+): CareerInternalOpsPostingResult {
   const cityCfg = getCityConfig(input.city);
   const cap = Math.max(1, Math.min(3, Math.floor(input.maxActivePerCity ?? 3)));
   const existing = Math.max(0, Math.floor(input.existingActiveOpsTasksInCity ?? 0));
@@ -2187,8 +2188,8 @@ export function buildPeonInternalOpsPosting(
     return {
       allowed: false,
       reason: `ops_city_cap_reached:${existing}/${cap}`,
-      appId: "peon",
-      desireLane: "peon_gigs",
+      appId: "career",
+      desireLane: "career_gigs",
       city: cityCfg.code,
       requiresW2Agency,
       disclosure,
@@ -2201,8 +2202,8 @@ export function buildPeonInternalOpsPosting(
 
   return {
     allowed: true,
-    appId: "peon",
-    desireLane: "peon_gigs",
+    appId: "career",
+    desireLane: "career_gigs",
     city: cityCfg.code,
     requiresW2Agency,
     disclosure,
@@ -2278,7 +2279,7 @@ export function buildNetworkExchangeOpsTask(
 
 export interface CityAmbassadorOnboardingInput {
   readonly city: string;
-  readonly appId: "friends" | "peon" | "ntwrk" | "slop";
+  readonly appId: "friendship" | "career" | "ntwrk" | "love";
   readonly campaignId: string;
   readonly sequenceNumber: number;
   readonly ambassadorLabel?: string;
@@ -2286,7 +2287,7 @@ export interface CityAmbassadorOnboardingInput {
 
 export interface CityAmbassadorOnboardingPacket {
   readonly city: string;
-  readonly appId: "friends" | "peon" | "ntwrk" | "slop";
+  readonly appId: "friendship" | "career" | "ntwrk" | "love";
   readonly batchCode: string;
   readonly clickwrapUrl: string;
   readonly referralDestinationUrl: string;
@@ -2301,11 +2302,11 @@ export function buildCityAmbassadorOnboardingPacket(
 ): CityAmbassadorOnboardingPacket {
   const cityCfg = getCityConfig(input.city);
   const seq = String(Math.max(1, Math.floor(input.sequenceNumber))).padStart(3, "0");
-  const batchCode = `${cityCfg.code.toUpperCase()}-AMB-${input.appId.toUpperCase()}-${seq}`;
+  const batchCode = `${cityCfg.code.toUpperCase()}-AMB-${publicAppId(input.appId).toUpperCase()}-${seq}`;
   const domainMap: Record<CityAmbassadorOnboardingInput["appId"], string> = {
-    slop: "https://slop.date",
-    peon: "https://peon.biz",
-    friends: "https://friends.help",
+    love: "https://slop.date",
+    career: "https://peon.biz",
+    friendship: "https://friends.help",
     ntwrk: "https://ntwrk.party",
   };
   const clickwrapUrl = buildOpsContractUrl(batchCode);

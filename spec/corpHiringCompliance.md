@@ -1,6 +1,6 @@
 # Enterprise B2B hiring compliance (NY GBL Art. 11, NYC LL 144, CO SB 24-205)
 
-This module governs the enterprise B2B hiring wedge (`ntwrk.work` / Network Talent), including the two-phase NY General Business Law Article 11 billing gate, payment-blind candidate ranking, zero candidate fees, NYC Local Law 144 and Colorado SB 24-205 automated employment decision tool (AEDT) notice and human-review opt-out rules, four-fifths disparate-impact monitoring (`>= 0.80`), strict 18+ adult-only admission, and `BrandSlop != BrandPeon` sender isolation.
+This module governs the enterprise B2B hiring wedge (`ntwrk.work` / Network Talent), including the two-phase NY General Business Law Article 11 billing gate, payment-blind candidate ranking, zero candidate fees, NYC Local Law 144 and Colorado SB 24-205 automated employment decision tool (AEDT) notice and human-review opt-out rules, four-fifths disparate-impact monitoring (`>= 0.80`), strict 18+ adult-only admission, and `BrandLove != BrandCareer` sender isolation.
 
 ## Story: Operate compliant enterprise hiring with flat Phase 1A SaaS, payment-blind ranking, and LL 144 bias safeguards
 
@@ -8,7 +8,7 @@ This module governs the enterprise B2B hiring wedge (`ntwrk.work` / Network Tale
 
 ### Two-phase NY GBL Art. 11 billing gate permits flat SaaS in Phase 1A and blocks contingent placement until licensed and audited
 
-Phase 1A (`Phase1AFlatSaas`) permits unpaid organic employer roles and flat B2B Employer SaaS subscriptions between $299 and $999 per month (`29900` to `99900` cents) only. Contingent or placement fee billing (`BillingBandedFlatPlacement` or `BillingLicensedPctPlacement`, capped at 10% to 12% = `1000` to `1200` bps) is blocked until both an NY DCWP Employment Agency license (`nyDcwpLicenseVerified`) and a current independent NYC LL 144 bias audit (`ll144AuditCurrent`) with a four-fifths impact ratio of at least `0.80` (`8000` bps) are verified. Candidate matching scores never read employer billing tiers or placement fees, candidates pay zero dollars, and hiring communications never use `BrandSlop`.
+Phase 1A (`Phase1AFlatSaas`) permits unpaid organic employer roles and flat B2B Employer SaaS subscriptions between $299 and $999 per month (`29900` to `99900` cents) only. Contingent or placement fee billing (`BillingBandedFlatPlacement` or `BillingLicensedPctPlacement`, capped at 10% to 12% = `1000` to `1200` bps) is blocked until both an NY DCWP Employment Agency license (`nyDcwpLicenseVerified`) and a current independent NYC LL 144 bias audit (`ll144AuditCurrent`) with a four-fifths impact ratio of at least `0.80` (`8000` bps) are verified. Candidate matching scores never read employer billing tiers or placement fees, candidates pay zero dollars, and hiring communications never use `BrandLove`.
 
 ```quint
 import memberAge as Age from "./memberAge"
@@ -19,7 +19,7 @@ type BillingKind =
   | BillingFlatSaas
   | BillingBandedFlatPlacement
   | BillingLicensedPctPlacement
-type HiringSenderBrand = BrandNetworkTalent | BrandPeon | BrandSlop
+type HiringSenderBrand = BrandNetworkTalent | BrandCareer | BrandLove
 type CandidateAuditStatus =
   | CandidatePendingNotice
   | CandidateNoticeDelivered
@@ -82,7 +82,7 @@ pure def placementPctCapValid(feeBps: int): bool =
   feeBps >= minPlacementPctBps and feeBps <= maxPlacementPctBps
 
 pure def senderBrandAllowed(brand: HiringSenderBrand): bool =
-  brand == BrandNetworkTalent or brand == BrandPeon
+  brand == BrandNetworkTalent or brand == BrandCareer
 
 pure def candidateFeeAllowed(feeCents: int): bool =
   feeCents == maxCandidateFeeCents
@@ -213,9 +213,9 @@ pure def lawRankerPaymentBlind(
 pure def lawCandidateAlwaysZeroFee(feeCents: int): bool =
   (feeCents != 0) implies not(candidateFeeAllowed(feeCents))
 
-pure def lawBrandSlopNeverAllowedInHiring(kind: BillingKind, amountCents: int, feeBps: int): bool =
-  not(senderBrandAllowed(BrandSlop))
-    and not(canBillEmployer(initial, kind, amountCents, feeBps, BrandSlop))
+pure def lawBrandLoveNeverAllowedInHiring(kind: BillingKind, amountCents: int, feeBps: int): bool =
+  not(senderBrandAllowed(BrandLove))
+    and not(canBillEmployer(initial, kind, amountCents, feeBps, BrandLove))
 
 pure val verifiedValues = Set(false, true)
 pure val auditCurrentValues = Set(false, true)
@@ -223,7 +223,7 @@ pure val impactRatioBpsValues = Set(-1, 0, 7500, 8000, 9200, 10000, 10001)
 pure val kindValues = Set(BillingOrganicUnpaid, BillingFlatSaas, BillingBandedFlatPlacement, BillingLicensedPctPlacement)
 pure val amountCentsValues = Set(0, 19900, 29900, 99900, 150000)
 pure val feeBpsValues = Set(0, 1000, 1200, 1500)
-pure val brandValues = Set(BrandNetworkTalent, BrandPeon, BrandSlop)
+pure val brandValues = Set(BrandNetworkTalent, BrandCareer, BrandLove)
 pure val skillFitBpsValues = Set(0, 5000, 8500, 10000)
 pure val tierAValues = Set(0, 29900, 99900)
 pure val tierBValues = Set(0, 29900, 99900)

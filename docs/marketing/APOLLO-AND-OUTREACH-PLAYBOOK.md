@@ -9,7 +9,7 @@ Every rule below maps directly to generated Dafny-proved policy code in `package
 
 1. **18+ adult floor:** Marketing enrichment, platform outreach, and out-of-network intake never target or enroll minors. Any cue under age 18 writes a permanent `is_minor = true` row to `marketing.contact_suppression` and purges cached enrichment data.
 2. **Global contact fence:** Every enrichment and outbound send checks `marketing.contact_suppression` and `NetworkCoreBridge.checkContactFence()` (including `platform.bans`, `platform.suppression`, `platform.consent_events`, `platform.age_floor`, and `platform.external_prospect_suppressions`).
-3. **Cross-brand air-gap:** Dating external prospects (`tinder`, `bumble`, `hinge`) never enter `peon.biz`. `IntakeBridge.promoteCandidate()` enforces `isAppAllowedToReadExternalProspects(targetAppId)`.
+3. **Cross-brand air-gap:** Love external prospects (`tinder`, `bumble`, `hinge`) never enter `peon.biz`. `IntakeBridge.promoteCandidate()` enforces `isAppAllowedToReadExternalProspects(targetAppId)`.
 4. **Landing-site portal boundary:** All invite handoffs use the four brand entry domains and their `SKILL.md` endpoints (`https://<brand>/SKILL.md`). Operator links stay under `MARKETING_OPS_BASE_URL` (`https://ops.ntwrk.party`).
 5. **LeakGuard on every outbound draft:** Every VIP draft, platform reply, and intake invite passes `LeakGuard` before return or dispatch. Internal ranking terms, Clef scores, private phone numbers, and unsanctioned URLs fail closed.
 6. **Zero-strings value rule:** Outbound agents never pitch, spam, or beg for signups. Every touch delivers concrete value first (an exact local answer, a bilateral peer introduction, or a verified event recommendation) and asks nothing in return.
@@ -108,9 +108,9 @@ Implementation: `apps/marketing/src/platform-playbooks.ts`.
 | `reddit` | Social | `agent_draft_human_approve` | 5 | No | Yes | 90 | Public value reply first; DM only if invited |
 | `x` | Social | `agent_draft_human_approve` | 12 | No | Yes | 55 | Contextual reply only; zero quote-dunks |
 | `linkedin` | Social | `human_assisted` | 2 | Yes | Yes | 60 | Connection note `<= 280` chars; zero pitch-slap |
-| `tinder` | Dating | `human_operated` | 8 | Yes | Yes | 55 | Upfront matchmaker disclosure; reuse `buildDatingOpenerScript` |
-| `bumble` | Dating | `human_operated` | 8 | Yes | Yes | 55 | Upfront disclosure; strict platonic rule on BFF mode |
-| `hinge` | Dating | `human_operated` | 8 | Yes | Yes | 45 | Specific prompt reference required; upfront disclosure |
+| `tinder` | Love | `human_operated` | 8 | Yes | Yes | 55 | Upfront matchmaker disclosure; reuse `buildLoveOpenerScript` |
+| `bumble` | Love | `human_operated` | 8 | Yes | Yes | 55 | Upfront disclosure; strict platonic rule on BFF mode |
+| `hinge` | Love | `human_operated` | 8 | Yes | Yes | 45 | Specific prompt reference required; upfront disclosure |
 | `meetup` | Events | `official_api` | 3 | No | Yes | 75 | Official GraphQL API (`MEETUP_GRAPHQL_ENDPOINT`) only; zero scraping |
 | `eventbrite` | Events | `human_assisted` | 2 | No | Yes | 75 | Public organizer contact or attendee value note |
 | `luma` | Events | `official_api` | 4 | No | Yes | 75 | Host collaboration note or curated RSVP table |
@@ -153,7 +153,7 @@ CLI: `pnpm run marketing:cli -- playbook-lint --platform reddit --text "..."`.
 
 Implementation: `apps/marketing/src/intake-bridge.ts`.
 
-### Deterministic 4x25 Anti-Slop Rubric (`scoreIntakeCandidate`)
+### Deterministic 4x25 Anti-Love Rubric (`scoreIntakeCandidate`)
 
 Every candidate discovered outside the network is scored from `0` to `100` across four 25-point dimensions:
 
@@ -170,7 +170,7 @@ Every candidate discovered outside the network is scored from `0` to `100` acros
 
 Promotion to a warm Network invite must pass Dafny-proved `canPromoteOutOfNetworkCandidate()` plus cross-brand and core checks:
 
-1. **Cross-brand air-gap:** Dating sources (`tinder`, `bumble`, `hinge`) cannot promote to `peon.biz`.
+1. **Cross-brand air-gap:** Love sources (`tinder`, `bumble`, `hinge`) cannot promote to `peon.biz`.
 2. **Verified adult floor:** `statedAge` must be `18..120` (`adultParticipantAge`).
 3. **Quality floor:** `qualityScore >= 70` (`MIN_INTAKE_QUALITY_SCORE`).
 4. **Value-first consent:** Both `valueDelivered === true` and `explicitPositiveSignal === true`.
@@ -185,5 +185,5 @@ CLI: `pnpm run marketing:cli -- intake-audit --city nyc`.
 ## 6. Verification & Simulation Gates
 
 - **Dafny formal proofs:** `spec/marketingPolicy.md` proves all **26** obligations (including `lawApolloCreditsRespectCapsAndSafety`, `lawHighReportRiskOrSuspendedBlocked`, and `lawIntakeRequiresAdultQualityValueAndOnceOnly`).
-- **Offline multi-city simulation (`pnpm run sim --only marketing`):** Runs 4 seeds x 30 days in `< 1s` with **15 blocking gates**, including Storms 8 (Apollo credit caps/cache/safety), 9 (10-platform risk/quiet hours/circuit breaker), and 10 (intake anti-slop/air-gap/queue-pause/once-only invite).
+- **Offline multi-city simulation (`pnpm run sim --only marketing`):** Runs 4 seeds x 30 days in `< 1s` with **15 blocking gates**, including Storms 8 (Apollo credit caps/cache/safety), 9 (10-platform risk/quiet hours/circuit breaker), and 10 (intake anti-love/air-gap/queue-pause/once-only invite).
 - **Real Postgres + HTTP integration suite (`pnpm run marketing:test`):** Verifies all 10 new HTTP endpoints, `platform.external_prospect_suppressions` in `marketing.contact_fence`, cache purge on suppression, and all Pass-4 defect regressions against real Postgres `:54339`.

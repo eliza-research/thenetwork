@@ -21,7 +21,7 @@ const REPO_ROOT = resolve(HERE_DIR, "..");
 
 const BROWSER_AGENT_TESTS: readonly string[] = [
   "tests/e2e/browser-agent-jobs.e2e.test.ts",
-  "tests/e2e/browser-agent-dating.e2e.test.ts",
+  "tests/e2e/browser-agent-love.e2e.test.ts",
   "tests/e2e/browser-agent-events.e2e.test.ts",
   "tests/e2e/browser-agent-exchange.e2e.test.ts",
   "tests/e2e/browser-agent-venues-handoff.e2e.test.ts",
@@ -32,7 +32,7 @@ const EXTRA_BROWSER_E2E_TESTS: readonly string[] = [
   "tests/e2e/browser-cloud-join.e2e.test.ts",
   "tests/e2e/browser-connector-signup.e2e.test.ts",
   "tests/e2e/browser-invitation.e2e.test.ts",
-  "tests/e2e/peon-browser-auth.e2e.test.ts",
+  "tests/e2e/career-browser-auth.e2e.test.ts",
 ];
 
 function installChromiumWithFallback(): number {

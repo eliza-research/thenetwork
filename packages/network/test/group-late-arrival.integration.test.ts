@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -384,7 +384,7 @@ test.skipIf(!pgAvailable).each([
 ])("the signed arrival turn uses current booking authority for $size members ($finish)", async ({ size, finish, ...scenario }) => {
   const url = await migratedDb("group_late");
   const sql = new SQL(url);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const key = "synthetic-late-arrival-turn-signing-key";
   const staffToken = "synthetic-late-arrival-staff-token";
   const clock = new SimClock(START);
@@ -397,8 +397,8 @@ test.skipIf(!pgAvailable).each([
     },
   } });
   const service = new NetworkService({ url, clock, log: () => {}, adapter: () => adapter, photoStorage: null,
-    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
-    tokens: `safety@friends:${staffToken}` });
+    env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
+    tokens: `safety@friendship:${staffToken}` });
   let signedServer: HttpServer | undefined;
   try {
     await service.start();
@@ -413,7 +413,7 @@ test.skipIf(!pgAvailable).each([
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       members.push(climber(joined.membership.memberId, name));
       for (const check of ["age", "liveness"]) {
-        const response = await service.fetch(new Request(`http://127.0.0.1/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+        const response = await service.fetch(new Request(`http://127.0.0.1/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
           method: "POST", headers: { authorization: `Bearer ${staffToken}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "Late arrival fixture" }),
         }));
@@ -431,7 +431,7 @@ test.skipIf(!pgAvailable).each([
     const opp = state.opps.find(p => p.id === oppId)!;
     const meetingAt = opp.meetingAt!;
     expect(opp).toMatchObject({ stage: "scheduled", bookedTold: expect.arrayContaining(ids) });
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     clock.set(meetingAt - (finish === "onsite-looking" || finish.startsWith("onsite-digest") ? 21 : 1) * MINUTE);
     for (const phone of phones) await adapter.engaged(phone);
     await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id=${app.id}`;
@@ -448,7 +448,7 @@ test.skipIf(!pgAvailable).each([
     });
     const turnAt = async (messageId: string, text: string, from: string, receivedAt = clock.now()) => {
       const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, text,
-        transport: "imessage", receivedAt, app: app.id } satisfies TurnRequest);
+        transport: "imessage", receivedAt, app: publicAppId(app.id) } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
       return fetch(new URL(TURN_PATH, signedOrigin), { method: "POST", headers, body });
     };

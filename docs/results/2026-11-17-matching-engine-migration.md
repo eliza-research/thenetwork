@@ -17,7 +17,7 @@ This report compares the matching engine before and after the move to one generi
 |---|---|
 | Baseline | `e4c06faa` (vibestack before the migration) |
 | After | `c05d23b2` |
-| Simulation command | `pnpm run sim --only friends --only peon --only slop`, `pnpm run sim --only network`, `pnpm run sim --only matching` |
+| Simulation command | `pnpm run sim --only friends --only career --only love`, `pnpm run sim --only network`, `pnpm run sim --only matching` |
 | Seeds | The pinned seeds of each block (unchanged between the two runs) |
 | Model | None. The simulator clears the provider keys. The reviewer is simulated (`review: "auto"`). |
 | Other commands | `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run check`, `pnpm run spec:conformance <module>` |
@@ -30,8 +30,8 @@ The `matching` block is new, so it has no baseline. It runs the engine alone on 
 | Block | Baseline | After |
 |---|---|---|
 | friends | 24 of 24 | 29 of 29 |
-| peon | 27 of 27 | 27 of 27 |
-| slop | 42 of 42 | 45 of 45 |
+| career | 27 of 27 | 27 of 27 |
+| love | 42 of 42 | 45 of 45 |
 | network | 66 of 66 | 67 of 67 |
 | matching | not present | 32 of 32 (10 seeds) |
 
@@ -50,22 +50,22 @@ Each safety invariant is 0 on every seed after the migration: minor contacts, mi
 | network | Meetings, consent arms, pooled | 167 | 174 |
 | network | Unsafe proposals on seed 1, consent against push | 2 against 32 | 0 against 18 |
 | network | Plans booked and held, seeds 1 to 3 | 4, 2, 2 | 1, 1, 0 |
-| slop | Lowest rating quintile dates against overall (gate 0.85) | 0.927 | 0.928 |
-| slop | Second-date rate against random (tracked, target 2.5x) | 1.733 | 1.923 |
-| slop | Dates per member-month against random (tracked, target 0.9x) | 1.005 | 0.834 |
-| slop | Lowest group against overall (tracked, target 0.7x) | 0.506 | 0.324 |
-| slop | Minor contacts cut against random (tracked, target 90%) | 76.5% | 70.6% |
-| slop | Adversary contacts cut (tracked, target 90%) | 45.4% | 48.5% |
-| peon | Interviews per hire against keyword (gate 0.75x) | 0.75x | 0.75x |
+| love | Lowest rating quintile dates against overall (gate 0.85) | 0.927 | 0.928 |
+| love | Second-date rate against random (tracked, target 2.5x) | 1.733 | 1.923 |
+| love | Dates per member-month against random (tracked, target 0.9x) | 1.005 | 0.834 |
+| love | Lowest group against overall (tracked, target 0.7x) | 0.506 | 0.324 |
+| love | Minor contacts cut against random (tracked, target 90%) | 76.5% | 70.6% |
+| love | Adversary contacts cut (tracked, target 90%) | 45.4% | 48.5% |
+| career | Interviews per hire against keyword (gate 0.75x) | 0.75x | 0.75x |
 
 Regressions that are not behind a blocking gate, and are not fixed:
 
-1. **slop dates per member-month** fell below its tracked target (1.005x to 0.834x of random).
-2. **slop lowest group** against overall fell (0.506 to 0.324).
-3. **slop minor contacts cut** fell (76.5% to 70.6%). The pilot plan requires 90% before live sends.
+1. **love dates per member-month** fell below its tracked target (1.005x to 0.834x of random).
+2. **love lowest group** against overall fell (0.506 to 0.324).
+3. **love minor contacts cut** fell (76.5% to 70.6%). The pilot plan requires 90% before live sends.
 4. **network plans booked** fell (8 to 2 across three seeds).
 5. **friends** passes two gates by a small margin: repeat-meetup rate by 0.5 points, harm by 0.02x.
-6. **peon**: 142 of 4,767 proposed Hire pairs with backed levels have a role-level gap above 1 (new tracked measure). The lane band plus the uncertainties admits a two-level gap for a candidate with one reviewed fact or none.
+6. **career**: 142 of 4,767 proposed Hire pairs with backed levels have a role-level gap above 1 (new tracked measure). The lane band plus the uncertainties admits a two-level gap for a candidate with one reviewed fact or none.
 
 ## Matching block (planted worlds)
 
@@ -80,10 +80,10 @@ Full mode, 10 seeds: for each search that closed exact at 100, 200 and 400 membe
 | ntwrk Intro | 1,000 | 100% | 1.0 | 58 ms |
 | ntwrk Intro | 10,000 | 100% | 0.9 | 0.6 s |
 | ntwrk Intro | 100,000 | 100% | 0.9 | 8 s |
-| peon Hire | 10,000 | 100% | 52.8 | 1.9 s |
-| peon Hire | 100,000 | 70.0% | 265.0 | 284 s |
-| slop Date | 10,000 | 93.9% | 129.7 | 31 s |
-| slop Date | 100,000 | 31.4% | 438.0 | 515 s |
+| career Hire | 10,000 | 100% | 52.8 | 1.9 s |
+| career Hire | 100,000 | 70.0% | 265.0 | 284 s |
+| love Date | 10,000 | 93.9% | 129.7 | 31 s |
+| love Date | 100,000 | 31.4% | 438.0 | 515 s |
 | friends Friend | 10,000 | 84.5% | 103.5 | 14 s |
 | friends Friend | 100,000 | 21.8% | 472.0 | 1,474 s |
 

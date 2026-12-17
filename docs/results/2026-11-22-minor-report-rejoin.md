@@ -17,6 +17,6 @@ pnpm run quint:check safety_trust
 pnpm run spec:check-generated
 ```
 
-The native fixture signs a stranger's report and an ordinary app leave, restarts the service, and rejoins the same adult record under a different member ID. The baseline returns `report_held = false` where the originating app requires `true`. The candidate passes all 24 service-safety cases. Its fixture checks the exact archive identity, the independent Peon membership, the wrong-app dismissal refusal, and the correct dismissal releasing the matching restriction.
+The native fixture signs a stranger's report and an ordinary app leave, restarts the service, and rejoins the same adult record under a different member ID. The baseline returns `report_held = false` where the originating app requires `true`. The candidate passes all 24 service-safety cases. Its fixture checks the exact archive identity, the independent Career membership, the wrong-app dismissal refusal, and the correct dismissal releasing the matching restriction.
 
 The whole-flow test adds the report after leave consent and before the forget transaction. It reaches the same former failure in four actions, including rejoin. All 18 Quint jobs passed with the change, and the original counterexample seed `0x265d02d` produced no violation. The generated safety rule passed 12,000 traces, 403 TypeScript replays and all 24 Dafny obligations. The fixture and model scenario are hand-written. The sampled traces are generated. The run uses synthetic members and no inference calls.

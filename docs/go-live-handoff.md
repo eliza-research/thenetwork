@@ -173,11 +173,11 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
 
 1. **Staging.** Configure the staging gateway and Cloud API for the same approved test identity. Verify that the gateway allowlist contains that number and that both services use the same signing secret and staging Network service. Then run the scripted conversations:
    - keyword join for each app;
-   - no keyword → "friends, dating or work?";
+   - no keyword → "friendship, dating or work?";
    - STOP, HELP, START and leave-one-app;
    - a banned number refused;
    - a minor joining but never matched while teen introductions are stopped, and never matched on slop.date or peon.biz;
-   - slop onboarding to a confirmed read-back;
+   - love onboarding to a confirmed read-back;
    - a relay that goes through, and a scam that is blocked, with its sender told;
    - a service outage. The webhook should reopen with nothing sent, then succeed on Blooio's retry.
 2. ★ **Production takeover for one test number.** Use the single founder-approved number bound to the production Shared ingress policy. Enable takeover for that number and verify that other Shared senders continue on the existing route. The backend sends real queued texts for every app from its first deploy (owner decision 2026-11-22, "Live from first deploy"): `deploy/backend/railway.toml` starts it without `--dry-run`, and `NETWORK_CHANNEL=eliza_cloud` with its credentials is the send channel. There is no shadow period.
@@ -200,7 +200,7 @@ Network service sends → POST Eliza Cloud /api/internal/network/deliver (signed
 - [x] Four sites serving 200 on their domains; ntwrk.party on Pages; `deploy/smoke.ts` passes.
 - [x] CI green on `main`; `production` environment approval works.
 - [ ] Blooio webhook points only at the Eliza gateway; STOP handled once, HELP answered. The backend has `NETWORK_CHANNEL=eliza_cloud`, its boot log says `"inbound":"eliza gateway"`, and `POST https://api.ntwrk.party/webhooks/blooio` gives 404 `webhook_not_served`.
-- [ ] The founder has read docs/deploy.md section 6 and knows its two facts (owner decision 2026-11-22, which closes audit PER34 and SHA41): every app is approved and the production start command has no `--dry-run`, so `NETWORK_CHANNEL=eliza_cloud` makes the queued sends of all four apps real from the first deploy (owner decision 2026-11-22, "Live from first deploy"), and replies to signed turns are sent by the gateway for every app (so friends and peon answer on the shared line once the gateway takes over). The boot log's `sends` line shows the intended channel.
+- [ ] The founder has read docs/deploy.md section 6 and knows its two facts (owner decision 2026-11-22, which closes audit PER34 and SHA41): every app is approved and the production start command has no `--dry-run`, so `NETWORK_CHANNEL=eliza_cloud` makes the queued sends of all four apps real from the first deploy (owner decision 2026-11-22, "Live from first deploy"), and replies to signed turns are sent by the gateway for every app (so friends and career answer on the shared line once the gateway takes over). The boot log's `sends` line shows the intended channel.
 - [ ] The staff API is reachable from the console (`NETWORK_SERVICE_URL` on the private network; reviews and safety work).
 - [ ] Banned number refused on site join, OTP, inbound and eliza.app.
 - [ ] Minors: join allowed, never rated, no number or photo relay; never matched on slop.date or peon.biz; while teen introductions are stopped, never matched and never relayed (sims plus one live check with a test number). Teen introductions are on at launch. The review judge approves each one with the strict rubric; staff approve only an item that the judge holds (spec/product/pilot.md, owner decision 2026-11-22, answers A2 to A5; owner decisions D15 to D17).

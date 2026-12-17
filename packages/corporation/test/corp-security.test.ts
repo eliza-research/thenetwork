@@ -626,12 +626,12 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     }
   });
 
-  it("8. Enforces Key-Erasure Shredding non-resurrection and hard exclusion of FriendsPrivateDm & SlopPrivateDm", async () => {
+  it("8. Enforces Key-Erasure Shredding non-resurrection and hard exclusion of FriendshipPrivateDm & LovePrivateDm", async () => {
     const clock = new SimClock(START_MS);
     const flywheel = new ModelFlywheelEngine({ clock, rng: new Rng("sec-fw") });
 
-    // FriendsPrivateDm & SlopPrivateDm hard-blocked at ingestion AND export
-    for (const app of ["friends", "slop"] as const) {
+    // FriendshipPrivateDm & LovePrivateDm hard-blocked at ingestion AND export
+    for (const app of ["friendship", "love"] as const) {
       const dmSpan: TrajectorySpan = {
         schemaVersion: 1,
         traceId: `dm_${app}`,
@@ -659,7 +659,7 @@ describe("Autonomous Corporation Security Suite — Adversarial Invariant Enforc
     const dmExport = flywheel.exportDpSynthetic({
       epsilon: 0.5,
       sourceKind: "SyntheticDpCleanRoom",
-      domainKind: "FriendsPrivateDm",
+      domainKind: "FriendshipPrivateDm",
     });
     expect(dmExport.ok).toBe(false);
     if (!dmExport.ok) expect(dmExport.code).toBe("PRIVATE_DM_EXPORT_PROHIBITED");

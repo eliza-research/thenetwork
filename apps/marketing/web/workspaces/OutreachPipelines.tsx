@@ -51,9 +51,9 @@ const adPlatforms: { value: AdPlatform; label: string }[] = [
 
 const adAppOptions = [
   { value: "ntwrk", label: "ntwrk.party" },
-  { value: "slop", label: "slop.date" },
-  { value: "peon", label: "peon.biz" },
-  { value: "friends", label: "friends.help" },
+  { value: "love", label: "slop.date" },
+  { value: "career", label: "peon.biz" },
+  { value: "friendship", label: "friends.help" },
 ];
 
 const nextBdStage: Record<string, string> = {
@@ -87,9 +87,9 @@ const outreachChannels = [
 
 const bdVerticals = [
   { value: "ntwrk", label: "ntwrk.party" },
-  { value: "slop", label: "slop.date" },
-  { value: "peon", label: "peon.biz" },
-  { value: "friends", label: "friends.help" },
+  { value: "love", label: "slop.date" },
+  { value: "career", label: "peon.biz" },
+  { value: "friendship", label: "friends.help" },
   { value: "all", label: "All Apps" },
 ];
 
@@ -738,15 +738,15 @@ export function OutreachPipelinesWorkspace() {
       const idLower = asset.id.toLowerCase();
       const inferredPersona =
         matchedAgent?.personaId ??
-        (["chadwick", "sloane", "peon", "venn", "operator"].find((p) => idLower.includes(p)) ?? "sloane");
+        (["chadwick", "sloane", "career", "venn", "operator"].find((p) => idLower.includes(p)) ?? "sloane");
       const personaAppMap: Record<string, string> = {
-        chadwick: "slop",
-        sloane: "slop",
-        peon: "peon",
-        venn: "friends",
+        chadwick: "love",
+        sloane: "love",
+        career: "career",
+        venn: "friendship",
         operator: "ntwrk",
       };
-      const inferredAppId = matchedAgent?.appId ?? personaAppMap[inferredPersona] ?? "slop";
+      const inferredAppId = matchedAgent?.appId ?? personaAppMap[inferredPersona] ?? "love";
       const res = await marketingStore.api.lintVideo({
         id: asset.id,
         personaId: inferredPersona,

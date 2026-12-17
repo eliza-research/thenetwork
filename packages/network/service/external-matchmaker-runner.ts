@@ -60,10 +60,10 @@ const CITY_LOCATION_LABELS: Readonly<Record<string, string>> = {
 };
 
 const DEFAULT_CHANNELS_BY_APP: Readonly<Record<AppId, readonly ExternalRecruitingChannel[]>> = {
-  slop: ["hinge", "bumble", "tinder"],
-  peon: ["upwork", "ycombinator", "linkedin"],
+  love: ["hinge", "bumble", "tinder"],
+  career: ["upwork", "ycombinator", "linkedin"],
   ntwrk: ["craigslist", "fb-marketplace"],
-  friends: ["bumble-bff", "linkedin"],
+  friendship: ["bumble-bff", "linkedin"],
 };
 
 export function isAutonomousExternalMatchmakerEnabled(
@@ -391,7 +391,7 @@ function utcDayKey(nowMs: number): string {
 // Built-In Real HTTP Platform Adapters (routed zero-egress via twin-fetch)
 // ============================================================================
 
-export class DatingTwinAdapter implements ExternalPlatformAdapter {
+export class LoveTwinAdapter implements ExternalPlatformAdapter {
   readonly channel: "hinge" | "bumble" | "tinder" | "bumble-bff";
   readonly supportedApps: readonly AppId[];
   private readonly explicitBaseUrl?: string;
@@ -401,7 +401,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
     opts: { readonly baseUrl?: string } = {},
   ) {
     this.channel = channel;
-    this.supportedApps = channel === "bumble-bff" ? ["friends", "ntwrk"] : ["slop"];
+    this.supportedApps = channel === "bumble-bff" ? ["friendship", "ntwrk"] : ["love"];
     this.explicitBaseUrl = opts.baseUrl;
   }
 
@@ -411,7 +411,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
     }
     const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
     if (mockRoot) {
-      return `${stripTrailingSlashes(mockRoot)}/dating/${this.channel}/v1`;
+      return `${stripTrailingSlashes(mockRoot)}/love/${this.channel}/v1`;
     }
     return null;
   }
@@ -476,7 +476,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
   ): Promise<ExternalPlatformOutreachResult> {
     const base = this.resolveBaseUrl(ctx.env);
     if (!base) {
-      return { ok: false, channel: this.channel, error: "dating_base_url_unconfigured" };
+      return { ok: false, channel: this.channel, error: "love_base_url_unconfigured" };
     }
     const promptId = typeof candidate.metadata?.promptId === "string" ? candidate.metadata.promptId : undefined;
     const likeRes = await ctx.fetchImpl(`${base}/like/${encodeURIComponent(candidate.platformCandidateId)}`, {
@@ -550,7 +550,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
   ): Promise<ExternalPlatformOutreachResult> {
     const base = this.resolveBaseUrl(ctx.env);
     if (!base) {
-      return { ok: false, channel: this.channel, externalThreadId: threadId, error: "dating_base_url_unconfigured" };
+      return { ok: false, channel: this.channel, externalThreadId: threadId, error: "love_base_url_unconfigured" };
     }
     const res = await ctx.fetchImpl(`${base}/matches/${encodeURIComponent(threadId)}/messages`, {
       method: "POST",
@@ -590,7 +590,7 @@ export class DatingTwinAdapter implements ExternalPlatformAdapter {
 
 export class UpworkTwinAdapter implements ExternalPlatformAdapter {
   readonly channel = "upwork" as const;
-  readonly supportedApps: readonly AppId[] = ["peon"];
+  readonly supportedApps: readonly AppId[] = ["career"];
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string {
     if (env.UPWORK_API_BASE_URL?.trim()) {
@@ -717,7 +717,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
 
 export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
   readonly channel = "ycombinator" as const;
-  readonly supportedApps: readonly AppId[] = ["peon"];
+  readonly supportedApps: readonly AppId[] = ["career"];
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string {
     if (env.YC_API_BASE_URL?.trim()) {
@@ -997,7 +997,7 @@ export class ExchangeTwinAdapter implements ExternalPlatformAdapter {
 
 export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
   readonly channel = "linkedin" as const;
-  readonly supportedApps: readonly AppId[] = ["peon", "friends", "ntwrk"];
+  readonly supportedApps: readonly AppId[] = ["career", "friendship", "ntwrk"];
 
   private resolveLinkedInBase(env: Record<string, string | undefined>): string {
     const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
@@ -1149,10 +1149,10 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
 
 export function createDefaultExternalPlatformAdapters(): ExternalPlatformAdapter[] {
   return [
-    new DatingTwinAdapter("hinge"),
-    new DatingTwinAdapter("bumble"),
-    new DatingTwinAdapter("tinder"),
-    new DatingTwinAdapter("bumble-bff"),
+    new LoveTwinAdapter("hinge"),
+    new LoveTwinAdapter("bumble"),
+    new LoveTwinAdapter("tinder"),
+    new LoveTwinAdapter("bumble-bff"),
     new UpworkTwinAdapter(),
     new YCombinatorTwinAdapter(),
     new ExchangeTwinAdapter("craigslist"),
@@ -1393,7 +1393,7 @@ export class ExternalMatchmakerRunner {
     const targetGender = req.memberSeeks?.[0] ?? (memberGender === "woman" ? "man" : memberGender === "man" ? "woman" : "unknown");
     const routed = this.registry.selectPersona({
       city: req.city as CityId,
-      app: req.appId === "slop" ? "slop" : "friends",
+      app: req.appId === "love" ? "love" : "friendship",
       memberGender,
       targetProspectGender: targetGender,
       tieBreakSeed: `${req.appId}:${req.city}:${req.memberId}`,
@@ -1445,7 +1445,7 @@ export class ExternalMatchmakerRunner {
       };
     }
     const pps = scoreExternalProspect({
-      app: req.appId === "peon" ? "friends" : req.appId,
+      app: req.appId === "career" ? "friendship" : req.appId,
       statedAge: candidate.statedAge,
       bioText: candidate.bioText,
       estimatedFitProb: 0.75,
@@ -1479,10 +1479,10 @@ export class ExternalMatchmakerRunner {
     },
   ): Promise<void> {
     if (!this.meetup) return;
-    // Formal Dafny law `lawPeonCannotReadExternalProspects`: Peon NEVER writes to external_sourcing_tickets.
-    if (appId === "peon") return;
-    // In PG schema, warm_invite requires `canReadExternalProspectInApp` (slop only).
-    if (ticket.state === "warm_invite" && appId !== "slop") return;
+    // Formal Dafny law `lawCareerCannotReadExternalProspects`: Career NEVER writes to external_sourcing_tickets.
+    if (appId === "career") return;
+    // In PG schema, warm_invite requires `canReadExternalProspectInApp` (love only).
+    if (ticket.state === "warm_invite" && appId !== "love") return;
     await this.meetup.upsertSourcingTicket(appId, {
       id: ticket.id,
       city: ticket.city,
@@ -1571,7 +1571,7 @@ export class ExternalMatchmakerRunner {
       let coreTicket: ExternalSourcingTicket = {
         id: ticketId,
         city: req.city,
-        app: req.appId === "slop" ? "slop" : "friends",
+        app: req.appId === "love" ? "love" : "friendship",
         memberId: req.memberId,
         personaId: persona.id,
         state: req.initialState ?? "member_sparse",
@@ -1683,9 +1683,9 @@ export class ExternalMatchmakerRunner {
           continue;
         }
 
-        // Gender preference check for dating when both sides specify it
+        // Gender preference check for love when both sides specify it
         if (
-          req.appId === "slop"
+          req.appId === "love"
           && req.memberSeeks?.length
           && candidate.gender !== "unknown"
           && !req.memberSeeks.includes(candidate.gender)
@@ -2199,11 +2199,11 @@ export class ExternalMatchmakerRunner {
       }
 
       // Persist prospect respecting Dafny app isolation:
-      // - `slop` -> `platform.external_prospects`
-      // - `peon` -> firewalled `platform.peon_external_referrals`
+      // - `love` -> `platform.external_prospects`
+      // - `career` -> firewalled `platform.career_external_referrals`
       if (this.meetup) {
-        if (req.appId === "slop") {
-          const pgProspect = await this.meetup.upsertExternalProspect("slop", {
+        if (req.appId === "love") {
+          const pgProspect = await this.meetup.upsertExternalProspect("love", {
             id: cacheUpsert.record.id,
             city: req.city,
             sourcePlatform: prospectPlatform,
@@ -2221,9 +2221,9 @@ export class ExternalMatchmakerRunner {
             nowMs: this.clock.now(),
           }).catch(() => ({ ok: false as const, reason: "expired" as const }));
           if (pgProspect.ok) storedProspectId = pgProspect.id;
-        } else if (req.appId === "peon") {
-          await this.meetup.upsertPeonExternalReferral({
-            id: `peon_ref_${ticketId}`,
+        } else if (req.appId === "career") {
+          await this.meetup.upsertCareerExternalReferral({
+            id: `career_ref_${ticketId}`,
             city: req.city,
             referrerMemberId: req.memberId,
             contactHash: selectedDedupeHash,
@@ -2268,7 +2268,7 @@ export class ExternalMatchmakerRunner {
 
       // Build anonymized member probe and check LeakGuard
       const probeText = buildMemberExternalProbeScript({
-        activity: req.appId === "peon" ? "a quick coffee or intro call" : req.appId === "ntwrk" ? "a daytime public handoff" : "coffee",
+        activity: req.appId === "career" ? "a quick coffee or intro call" : req.appId === "ntwrk" ? "a daytime public handoff" : "coffee",
         neighborhood: selectedCandidate.neighborhood || req.neighborhood || cityLabel,
         timeOptions: "this Saturday afternoon",
         ageBand: `${Math.floor(effectiveAge / 5) * 5}-${Math.floor(effectiveAge / 5) * 5 + 4}`,
@@ -2465,16 +2465,16 @@ export class ExternalMatchmakerRunner {
         conversionsRecorded += 1;
 
         if (this.meetup) {
-          if (req.appId === "slop") {
+          if (req.appId === "love") {
             await this.meetup.convertExternalProspectByPhoneHash(
               phoneHash ?? "",
               convertedMemberId,
-              "slop",
+              "love",
               this.clock.now(),
               [selectedDedupeHash],
             ).catch(() => {});
-          } else if (req.appId === "peon") {
-            await this.meetup.convertPeonExternalReferral(
+          } else if (req.appId === "career") {
+            await this.meetup.convertCareerExternalReferral(
               phoneHash ?? "",
               convertedMemberId,
               this.clock.now(),

@@ -12,7 +12,7 @@ The Network scales one metro at a time. New York City (`nyc`) is the first activ
 | :--- | :--- | :--- |
 | **City Registry** | `apps/marketing/src/city-registry.ts` | Declarative `CityPack` definitions, `registerCityPack()`, `requireCityPack()` (throws `UnknownCityError` on unknown codes), and `platformActive` sync with `packages/core/src/cities.ts`. |
 | **City Launch Engine** | `apps/marketing/src/city-launch-engine.ts` | `buildCityLaunchSeed(city)` and `seedCityLaunch(store, city)` generate labor-law-adapted tasks, desire-tagged bandit arms, corridor BD deals, VIP slots, and city-localized video scripts. |
-| **Universal Desire Graph** | `apps/marketing/src/desire-lanes.ts` | 4 core launch lanes + 8 extensible life-desire lanes layered above `AppId`, enforcing the `slop != peon` data air-gap and 18+ paid floor. |
+| **Universal Desire Graph** | `apps/marketing/src/desire-lanes.ts` | 4 core launch lanes + 8 extensible life-desire lanes layered above `AppId`, enforcing the `love != career` data air-gap and 18+ paid floor. |
 | **Multi-City Discovery** | `apps/marketing/src/discovery.ts` | `discoverCityLeads()` executes per-city Socrata open-data connectors (`OpenDataConnectorSpec`), Luma, Eventbrite, HN, GitHub, arXiv, Reddit, SEC Form D, OpenAlex, IRS 990, and ClinicalTrials.gov. |
 | **Core Ecosystem Bridge** | `apps/marketing/src/network-bridge.ts` | Read-only Postgres RPCs (`marketing.contact_fence`, `marketing.supply_demand_k5`) enforcing global opt-out/minor fences, core queue backpressure (`queuePressurePaused`), and venue closure sync. |
 | **LLM Cost & Cache Layer** | `apps/marketing/src/llm-cache.ts` | Bounded SHA-256 `PromptCache`, deterministic zero-token pre-router, trajectory ledger (`marketing.llm_trajectories`), and Dafny-proved daily token/cost caps (`llmBudgetWithinCaps`). |
@@ -65,9 +65,9 @@ The founder's goal is to connect everyone to what they want in life — starting
 
 | Lane ID | Default App | Air-Gap Group | What It Connects |
 | :--- | :--- | :--- | :--- |
-| `money_work` | `peon` | `economic_work` | Roles, contracts, clients, and high-trust employer introductions |
-| `ideal_friends` | `friends` | `social_platonic` | Platonic 3–6 person tables, run/supper clubs, and real local friends |
-| `soulmate_dating` | `slop` | `romance` | 18+ double-opt-in romantic introductions (zero swipe feeds) |
+| `money_work` | `career` | `economic_work` | Roles, contracts, clients, and high-trust employer introductions |
+| `ideal_friends` | `friendship` | `social_platonic` | Platonic 3–6 person tables, run/supper clubs, and real local friends |
+| `soulmate_dating` | `love` | `romance` | 18+ double-opt-in romantic introductions (zero swipe feeds) |
 | `elite_serendipity` | `ntwrk` | `general_network` | Curated cross-discipline 6-seat salons and high-trust serendipity |
 
 ### Extensible Life-Desire Lanes (`extensible`)
@@ -76,9 +76,9 @@ The founder's goal is to connect everyone to what they want in life — starting
 - `investors_patrons` (`ntwrk`, `economic_work`)
 - `mentorship_mastery` (`ntwrk`, `general_network`)
 - `creative_collab` (`ntwrk`, `general_network`)
-- `sport_wellness_crew` (`friends`, `social_platonic`)
-- `shared_living_home` (`friends`, `social_platonic`)
-- `travel_expedition` (`friends`, `social_platonic`)
+- `sport_wellness_crew` (`friendship`, `social_platonic`)
+- `shared_living_home` (`friendship`, `social_platonic`)
+- `travel_expedition` (`friendship`, `social_platonic`)
 - `bespoke_irl_experience` (`ntwrk`, `general_network`)
 
 **Hard Air-Gap Rule (`canShareDesireData`):** `romance` lanes (`soulmate_dating`) and `economic_work` lanes (`money_work`, `cofounder_venture`, `investors_patrons`) never share signals or profile data. All paid marketing recruitment remains strictly 18+.

@@ -1,6 +1,6 @@
 # Observatory review workflow
 
-LT-OBS-04 was exercised through the local Observatory and Network HTTP services and disposable PostgreSQL 16 on develop `129b47b5`. The fixtures used the `ntwrk` and Friends test apps, synthetic adult members, fixed clocks and seed 1. A deterministic review judge returned the fixture verdicts. Member contact was recorded in the local database.
+LT-OBS-04 was exercised through the local Observatory and Network HTTP services and disposable PostgreSQL 16 on develop `129b47b5`. The fixtures used the `ntwrk` and Friendship test apps, synthetic adult members, fixed clocks and seed 1. A deterministic review judge returned the fixture verdicts. Member contact was recorded in the local database.
 
 | Action | Observed result |
 | --- | --- |

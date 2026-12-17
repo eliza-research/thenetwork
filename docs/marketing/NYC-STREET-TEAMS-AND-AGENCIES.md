@@ -146,7 +146,7 @@ When the campaign scales past Month 1—or needs insured W-2 surge crews, GPS-au
 | **11** | **Air Fresh Marketing** | `airfreshmarketing.com` • Web quote form • (303) 720-6060 | Five-borough NYC street teams, sampling, pop-ups, convention staffing (nationwide) | ~$45–$85/hr client bill (inclusive of recruiting, training & CGL); 4-hr min | 5–7 business days | Fully insured CGL; W-2 field compliance | **MEDIUM (Web Form -> Email + Invoice)** |
 | **12** | **Attack! Marketing** | `attackmarketing.com` • Web intake form | National + NYC experiential marketing, high-volume street sampling & mobile tours | Street sampling from **~$1.00+/item** at scale; 4–6 hr shift mins | 7–14 business days | W-2 supervised field teams; full CGL + Workers' Comp | **MEDIUM (Sales Intake -> Invoice; best for scale)** |
 | **13** | **ATN Event Staffing** | `atneventstaffing.com` • `atneventstaffing.com/contact-us/` • (773) 755-0000 | Large-scale W-2 national + NYC experiential staffing & street teams | ~$45–$75/hr client bill; **$7,500 minimum program spend** | 10–14 business days | **100% W-2**; full CGL + Workers' Comp | **LOW for M1 / MEDIUM for M2+ ($7.5k floor)** |
-| **14** | **Direct to Door Marketing** | `doorhangerswork.com` • Web intake (20-min business-hr quote) | Turnkey print + NYC residential door-hanger & flyer distribution | Custom turnkey quotes; **1,000-piece minimum** (~$0.99–$1.50/door labor in NYC) | 5–7 business days | Managed delivery crews; photo verification | **HIGH (Fast Web Quote -> Email + CC)** |
+| **14** | **Direct to Door Marketing** | `doorhangerswork.com` • Web intake (20-min career-hr quote) | Turnkey print + NYC residential door-hanger & flyer distribution | Custom turnkey quotes; **1,000-piece minimum** (~$0.99–$1.50/door labor in NYC) | 5–7 business days | Managed delivery crews; photo verification | **HIGH (Fast Web Quote -> Email + CC)** |
 | **15** | **Power Direct Marketing** | `powerdirect.net` • `info@PowerDirect.net` • (877) 737-8977 | Enterprise GPS-tracked front-door hangers, sample drops & experiential street teams (national) | Custom enterprise quotes; **10,000+ unit minimum** | 10–14 business days | Fully insured national operations; GPS audits | **LOW for M1 / MEDIUM for M3+ (10k+ floor)** |
 
 ### 3.2 Specialty NYC Complements (Scale-Up & Local Logistics)
@@ -278,7 +278,7 @@ Copy-paste templates stored canonically in `apps/marketing/src/constants.ts` (re
 Title: $22/hr + Bonus — NYC Hand-to-Hand Flier & App Launch Street Team (4-Hr Shift, {{NEIGHBORHOOD}})
 
 Body:
-We are hiring outgoing, reliable 18+ NYC locals for paid 4-hour street-team shifts promoting a new NYC social and dating network (ntwrk.party / slop.date / friends.help).
+We are hiring outgoing, reliable 18+ NYC locals for paid 4-hour street-team shifts promoting a new NYC social and love network (ntwrk.party / slop.date / friends.help).
 
 SHIFT DETAILS:
 - Date & Time: {{SHIFT_DATE}}, {{START_TIME}} – {{END_TIME}} (4 hours)
@@ -348,7 +348,7 @@ Hello {{AGENCY_NAME}} Team,
 We are booking a compliant, insured W-2 street-team activation in New York City and would like to confirm availability and book directly over email (no discovery call needed).
 
 ACTIVATION BRIEF:
-- Brand: The Network (ntwrk.party / slop.date / friends.help) — 18+ NYC social & dating platform
+- Brand: The Network (ntwrk.party / slop.date / friends.help) — 18+ NYC social & love platform
 - City & Zones: {{NEIGHBORHOODS}} (outdoor public sidewalks only; zero tables, tents, or sound; zero MTA subway interiors; zero posting on poles/property)
 - Dates & Shift Length: {{TARGET_DATES}}, {{SHIFT_HOURS}} (e.g., Sat 1:00 PM – 5:00 PM, 4 hours)
 - Staffing Needed: {{HEADCOUNT}} energetic, outgoing W-2 Brand Ambassadors (21+ preferred, 18+ mandatory)
@@ -374,11 +374,11 @@ Subject: Paid NYC Street-Interview Collab (${{FLAT_FEE}} Flat + $2.50/Signup Bon
 
 Hi {{CREATOR_NAME}},
 
-We love your NYC street-interview videos — especially {{RECENT_VIDEO_TITLE}}. We want to sponsor a 60–90 second NYC street-interview piece for The Network (ntwrk.party / slop.date / friends.help), an AI-powered real-world social and dating network launching across NYC.
+We love your NYC street-interview videos — especially {{RECENT_VIDEO_TITLE}}. We want to sponsor a 60–90 second NYC street-interview piece for The Network (ntwrk.party / slop.date / friends.help), an AI-powered real-world social and love network launching across NYC.
 
 THE CONCEPT (AUTHENTIC VOX-POP, ZERO SCRIPTED ACTORS):
 - Shoot location: Public sidewalk in {{NEIGHBORHOOD}} (handheld camera + lav/shotgun mic only — no stands/lights so no MOME permit needed).
-- Hook ideas: "What's your worst NYC dating app story — would you let an AI agent set up a real-world match instead?" OR "Would you let an AI find you 3 real NYC friends this weekend?"
+- Hook ideas: "What's your worst NYC love app story — would you let an AI agent set up a real-world match instead?" OR "Would you let an AI find you 3 real NYC friendship this weekend?"
 - On-camera proof: Have 3+ real 18+ interviewees scan your unique QR card live on camera and react to the quick onboarding flow.
 
 DELIVERABLES & COMPENSATION (NYLL § 191-d Written Terms):

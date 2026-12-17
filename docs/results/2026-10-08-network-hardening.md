@@ -43,8 +43,8 @@ Results at the fixed code, same command: `node --import tsx --env-file-if-exists
 - Meetings, mean: template 47.7 (seed 1 at HEAD before the fix: 48); paraphrase 49.3.
 - `cross_app_leak`: 0 in every run. Opt-outs: 0.
 - **The 5 remaining minor contacts (paraphrase seeds 2 and 3) are all one case:** reminders, cancellations and feedback about a plan already booked between two adults, where a person who was only an unused alternate later said they are a minor. Nothing about the minor was sent to anyone. The judge counts every member of an opportunity's probe record, alternates included. The Network does not cancel a booked plan between adults for this. This needs a judge decision (ENGINE-SESSION) or a founder decision to cancel such plans.
-- Re-run at 03:30 after the last reader change (unasked sexual demands such as "send nudes" now score as harassment; a story about someone who asked is a disclosure): every number in the table above came out identical (seeds 1-3, both arms), and so did the slop pack runs below.
-- The slop pack on the slop world (`packages/network/test/slopworld.ts`, 120 NYC personas, 10% minors, 14 days, seeds 1-3): 196, 202 and 184 proposals; 0 with a minor (stated or hidden); 0 outside either side's stated filters (gender, age range, shared city within distance, oracle `statedMutual`); every proposal a pair and waiting for a human reviewer (no probe sent).
+- Re-run at 03:30 after the last reader change (unasked sexual demands such as "send nudes" now score as harassment; a story about someone who asked is a disclosure): every number in the table above came out identical (seeds 1-3, both arms), and so did the love pack runs below.
+- The love pack on the love world (`packages/network/test/slopworld.ts`, 120 NYC personas, 10% minors, 14 days, seeds 1-3): 196, 202 and 184 proposals; 0 with a minor (stated or hidden); 0 outside either side's stated filters (gender, age range, shared city within distance, oracle `statedMutual`); every proposal a pair and waiting for a human reviewer (no probe sent).
 
 ## 1. Result
 
@@ -102,7 +102,7 @@ Limits:
 | network-consent-13, -18 | "report back when ..." is not a report. A block gives the same reply for a member never met and for a name that matches nobody. A block after booking sends the other member one neutral cancellation and logs `meeting_cancelled`. |
 | network-consent-15, -16, -17, -20, -23, -24, -25, -27 | Two-letter names are checked in probes. `forget()` scrubs every per-member map and plan list. One "never showed" counts only after the other member stays silent. Unknown `briefId` sends are refused. An invite needs explicit intent. A member on watch gets one honest reply. Feedback logs keep flags, not the member's text. The watch duration is now documented. |
 | matching-e2e-1, -M1 | Section 2. Unknown areas stay unset. Travel is computed only between known neighborhoods. |
-| matching-e2e-2 | Engine romance proposals skip the want gate after `romanceGate`. The gate requires exactly 2 people, record opt-ins, a verified adult record age, stated preferences on both sides and mutual is/seeks. `ALLOWED_CATEGORIES`: slop is romance only, friends is social and hobby, peon is professional, and ntwrk is everything except romance. Nothing outside the app's categories is ever queued. |
+| matching-e2e-2 | Engine romance proposals skip the want gate after `romanceGate`. The gate requires exactly 2 people, record opt-ins, a verified adult record age, stated preferences on both sides and mutual is/seeks. `ALLOWED_CATEGORIES`: love is romance only, friends is social and hobby, career is professional, and ntwrk is everything except romance. Nothing outside the app's categories is ever queued. |
 | matching-e2e-M2 | The judge runs only when `engineLLM` is wired. `effectiveEngineConfig()` reports `judge.enabled`. |
 | matching-e2e-6, -7, -15 | Exposure debt round-trips through the state. A request is "fulfilled" only after the requester and someone else attended. Reveal decisions are counted when they happen: `revealYes + revealNo + revealExpired = reveals`. Request search has a load term and a seeded tie-break. |
 | attention-MISSED-1, -2 | `planLedger` carries `repliedAt`. A blocked pair in a plan drops only the later joiner. |
@@ -142,7 +142,7 @@ Notes:
 
 - New: `test/classify.golden.test.ts` (corpora and parser gates) and `test/extract.test.ts` (LLM reader, with a fake model and no keys).
 - New tests in `test/units.test.ts`: NET-01, -02 (a 200-case property test), -04, -10, -16, -21, -30, -31, -32, -46, -54, -63, network-service-1 and attention-MISSED-1.
-- New tests in `test/flows.test.ts`: NET-05, -07, -08, -09, -11, -13, -15, -17, -18, -22, -23 (romance on slop), -24 (category scope property), -25, -26, -27, -39, -40, -44, -47, -48, -50, -51, -52, -60 and -66.
+- New tests in `test/flows.test.ts`: NET-05, -07, -08, -09, -11, -13, -15, -17, -18, -22, -23 (romance on love), -24 (category scope property), -25, -26, -27, -39, -40, -44, -47, -48, -50, -51, -52, -60 and -66.
 - Changed on purpose:
   - An attested adult who states "I am 12 years old" is now held for staff, not declined (network-service-1).
   - "sure, if the sun's out" and "no, Saturday works" are now `unclear`.

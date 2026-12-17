@@ -178,7 +178,7 @@ export interface TwilioSmsRcsAdapterOptions extends HttpAdapterOptions {
 }
 
 /**
- * Registered A2P 10DLC SMS and official RCS Business Messaging adapter targeting
+ * Registered A2P 10DLC SMS and official RCS Career Messaging adapter targeting
  * `/mock/corp/channels/rcs/send` or `/mock/corp/channels/sms/send`.
  */
 export class TwilioSmsRcsAdapter implements OutboundTransport {
@@ -244,11 +244,11 @@ export class TwilioSmsRcsAdapter implements OutboundTransport {
 }
 
 /**
- * WhatsApp Business Cloud API adapter targeting `/mock/corp/channels/whatsapp/messages`.
+ * WhatsApp Career Cloud API adapter targeting `/mock/corp/channels/whatsapp/messages`.
  */
-export class WhatsAppBusinessAdapter implements OutboundTransport {
+export class WhatsAppCareerAdapter implements OutboundTransport {
   readonly channel: TransportChannelId = "whatsapp";
-  readonly provider = "whatsapp_business";
+  readonly provider = "whatsapp_career";
   readonly costChannelTag = "whatsapp";
   readonly defaultUnitCostUsd: number;
   private readonly opts: HttpAdapterOptions & { unitCostUsd?: number };

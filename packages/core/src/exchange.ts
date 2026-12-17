@@ -290,7 +290,7 @@ export type SafeBoundaryResult =
       readonly kind: "childcare" | "rideshare";
       readonly subCategory: "childcare_refused" | "rideshare_refused";
       readonly offerParentSupportGroup: boolean;
-      readonly objectiveId?: "parent_friends";
+      readonly objectiveId?: "parent_friendship";
       readonly directoryUrl: string;
       readonly message: string;
     };
@@ -306,7 +306,7 @@ export function checkChildcareOrRideshareBoundary(text: string, city: City = "ny
       kind: "childcare",
       subCategory: "childcare_refused",
       offerParentSupportGroup: true,
-      objectiveId: "parent_friends",
+      objectiveId: "parent_friendship",
       directoryUrl: url,
       message: `We cannot arrange childcare, babysitting, or child transport through The Network. For licensed local providers, check the public city directory: ${url} — if you would like, we can connect you with adult parent peer groups nearby.`,
     };

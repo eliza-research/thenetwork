@@ -1,6 +1,6 @@
 # Domain research: slop.date, peon.biz, buddies.nyc (2026-10-08)
 
-> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friends`, `friendsPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
+> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friendship`, `friendshipPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
 
 > **Founder decisions (2026-10-08) override some recommendations below:**
 > - Members aged 13-17 may join every app but are never matched or connected to anyone; matching is 18+ everywhere.
@@ -42,7 +42,7 @@ Vocabulary reused from the PRD and the experience design:
 
 1. **Profiles do not predict dating chemistry, so dating optimizes for cheap, safe first meetings.**
    - Joel, Eastwick & Finkel (2017) could predict how much someone desires people in general, and how desired they are, but none of a person's unique desire for a specific partner.
-   - Eastwick & Finkel (2008) found that preferences stated before a speed-dating event did not predict actual attraction.
+   - Eastwick & Finkel (2008) found that preferences stated before a speed-love event did not predict actual attraction.
    - So slop.date should use stated preferences as hard filters, use revealed behaviour and post-date feedback for learning, and get mutual yeses to a date quickly. Ditto, Amata and Known all converged on "the agent plans the date."
 2. **Hiring is the only regulated decision of the three.**
    - An algorithm that ranks or screens candidates for NYC roles is likely an automated employment decision tool under NYC Local Law 144: bias audit, public summary, 10 business days' notice.
@@ -55,13 +55,13 @@ Vocabulary reused from the PRD and the experience design:
 4. **Isolation between apps is a legal and trust requirement, not a nice-to-have.**
    - Norway's appeal court held that merely revealing someone uses Grindr discloses their sexual orientation.
    - Virginia, Colorado and Connecticut treat sexual orientation (and some, sex life) as sensitive data needing opt-in consent.
-   - So no dating-side fact, including the fact that someone uses slop.date, may be visible to peon.biz or buddies.nyc, to their admins' default views, or to their matching.
+   - So no love-side fact, including the fact that someone uses slop.date, may be visible to peon.biz or buddies.nyc, to their admins' default views, or to their matching.
 5. **SMS delivery is a launch risk for dating specifically.**
    - Twilio rejects 10DLC campaigns whose website "hosts or links to … dating … content" (error 30953).
    - slop.date needs its own campaign, its own site, its own sender lines and probably a non-Twilio or RCS/iMessage path.
    - It must not share a campaign or linked website with the other two brands, or it can take them down with it.
 6. **18+ across all three brands.**
-   - Dating is legally and ethically adults-only. Hiring of 14–17 year-olds needs NY working papers and hazardous-job filters. Friend apps (Bumble BFF, Meetup, Timeleft) are 18+.
+   - Love is legally and ethically adults-only. Hiring of 14–17 year-olds needs NY working papers and hazardous-job filters. Friend apps (Bumble BFF, Meetup, Timeleft) are 18+.
    - 18+ everywhere also avoids COPPA and the teen rules of the NY Child Data Protection Act.
    - This is stricter than The Network's 13+ policy; the brands should not inherit the 13–17 single-player tier.
 
@@ -122,12 +122,12 @@ Vocabulary reused from the PRD and the experience design:
 
 ### What predicts compatibility
 - **Joel, Eastwick & Finkel (2017), *Psych Science* 28.**
-  - More than 100 self-report measures, across two speed-dating samples.
+  - More than 100 self-report measures, across two speed-love samples.
   - These predicted 4–18% of actor variance and 7–27% of partner variance, but **not** relationship-specific variance ([PDF](https://gwern.net/doc/psychology/2017-joel.pdf)).
 - **Joel et al. (2020), *PNAS* 117(32).** 43 datasets of couples. The best predictors of relationship quality are relationship-specific perceptions (commitment, appreciation, sexual satisfaction, perceived partner satisfaction, conflict), which are only observable after a relationship exists ([PNAS](https://www.pnas.org/doi/10.1073/pnas.1917036117)).
 - **Eastwick & Finkel (2008), *JPSP* 94.** Stated sex differences (looks vs earning prospects) did not show up in actual attraction, and stated preferences did not predict who people desired ([PDF](https://faculty.wcas.northwestern.edu/eli-finkel/documents/EastwickFinkel2008_JPSP.pdf)).
 - **Finkel et al. (2012), *PSPI* 13(1).** There is no compelling evidence that matching algorithms work, and they likely can't in principle. Browsing many profiles can lead people to treat partners as commodities ([APS](https://www.psychologicalscience.org/publications/journals/pspi/online-dating.html)).
-- **Fisman et al. (2006), *QJE* 121(2).** In a randomized speed-dating experiment, women weighted intelligence and race more; men weighted attractiveness more ([Columbia](https://academiccommons.columbia.edu/doi/10.7916/D8FB585Z)).
+- **Fisman et al. (2006), *QJE* 121(2).** In a randomized speed-love experiment, women weighted intelligence and race more; men weighted attractiveness more ([Columbia](https://academiccommons.columbia.edu/doi/10.7916/D8FB585Z)).
 - **Design consequences:**
   - Hard filters come from stated dealbreakers.
   - Soft scoring should use the predictable parts: general "actor" and "partner" desirability, intent alignment (casual vs serious), logistics, and values the member stated as dealbreakers.
@@ -154,7 +154,7 @@ Vocabulary reused from the PRD and the experience design:
 
 ### Date-planning features
 - Amata, Known and Ditto plan the venue and time themselves. Known also syncs calendars.
-- Tinder Double Date (June 2025) lets you pair with up to 3 friends.
+- Tinder Double Date (June 2025) lets you pair with up to 3 friendship.
   - About 90% of its profiles came from users under 29, and users sent about 25% more messages per match.
   - It became a "Mode" in Sep 2025 ([Tinder](https://www.tinderpressroom.com/2025-06-17-Tinder-Launches-Double-Date-The-New-Way-to-Make-Connections-with-Your-Bestie), [Modes](https://www.tinderpressroom.com/2025-09-10-Tinder-Introduces-Modes-Starting-with-Double-Date-Mode-and-College-Mode)).
 - Bumble Share Date (Mar 2025) sends date details to a trusted contact ([Engadget](https://www.engadget.com/apps/bumble-adds-id-verification-and-other-safety-features-170228333.html)).
@@ -175,7 +175,7 @@ Vocabulary reused from the PRD and the experience design:
   - $1.14B lost in 2023 ([FTC](https://www.ftc.gov/business-guidance/blog/2024/02/love-stinks-when-scammer-involved)).
   - About $1.16B in the first nine months of 2025 ([secondary](https://www.centraloregondaily.com/news/consumer/ftc-romance-scams-1-billion-losses-2025/article_c32c7fc5-c3a9-4cdc-8f4b-c80293080267.html)); full-year 2025 total [UNVERIFIED].
   - Nearly 60% of 2025 romance-scam losses started on social media rather than dating apps ([FTC](https://www.ftc.gov/news-events/data-visualizations/data-spotlight/2026/04/reported-losses-scams-social-media-eight-times-higher-2020)).
-- **Sexual assault.** The Markup/CalMatters "Dating Apps Reporting Project" (Feb 2025) found:
+- **Sexual assault.** The Markup/CalMatters "Love Apps Reporting Project" (Feb 2025) found:
   - Match Group's internal "Sentinel" logged hundreds of assault reports a week by 2022.
   - Banned users could rejoin with the same phone, name, birthday and photos.
   - The promised transparency report was never released.
@@ -183,8 +183,8 @@ Vocabulary reused from the PRD and the experience design:
   - **Lesson:** ban evasion is the core failure. Ban by phone, face vector, device and payment fingerprint, not by account.
 - **Sex-offender screening.** Match.com has screened registries since 2011, but the free apps did not ([ProPublica](https://www.propublica.org/article/tinder-lets-known-sex-offenders-use-the-app-its-not-the-only-one)). Tinder's Garbo background-check partnership ended in Aug 2023 ([TechCrunch](https://techcrunch.com/2023/08/17/match-groups-background-check-partner-garbo-ends-its-partnership/)).
 - **Laws that apply to an "online dating service":**
-  - **New York Internet Dating Safety Act (2012):** safety notices ([NY Senate](https://www.nysenate.gov/legislation/bills/2011/S3618/amendment/A)). NY A3323 (2025, pending) would require identity verification ([NY Senate](https://www.nysenate.gov/legislation/bills/2025/A3323)).
-  - **New Jersey Internet Dating Safety Act:** safety-awareness notice, plus a bold all-caps disclosure if no criminal background screening is run ([NJ](https://www.njconsumeraffairs.gov/statutes/internet-dating-safety-act.pdf)).
+  - **New York Internet Love Safety Act (2012):** safety notices ([NY Senate](https://www.nysenate.gov/legislation/bills/2011/S3618/amendment/A)). NY A3323 (2025, pending) would require identity verification ([NY Senate](https://www.nysenate.gov/legislation/bills/2025/A3323)).
+  - **New Jersey Internet Love Safety Act:** safety-awareness notice, plus a bold all-caps disclosure if no criminal background screening is run ([NJ](https://www.njconsumeraffairs.gov/statutes/internet-dating-safety-act.pdf)).
   - **Colorado SB24-011:** any dating service with Colorado users must publish a safety policy (C.R.S. 6-1-731.5, since Jan 1, 2025) ([CO](https://content.leg.colorado.gov/sites/default/files/2024a_011_signed.pdf)).
   - **California SB 1390 (2026):** background checks; appears stalled [UNVERIFIED] ([link](https://calmatters.digitaldemocracy.org/bills/ca_202520260sb1390)).
   - **Federal Romance Scam Prevention Act (H.R. 2481 / S. 841):** dating services must notify users who were messaged by an account later banned for fraud. It passed the Senate by unanimous consent on Sep 23, 2026, after passing the House. Whether it has been signed is [UNVERIFIED]. There would be a 1-year compliance window ([Blackburn](https://www.blackburn.senate.gov/2026/9/senate-unanimously-passes-blackburn-s-bipartisan-bill-to-prevent-romance-scams), [Congress.gov](https://www.congress.gov/bill/119th-congress/house-bill/2481/all-info)).
@@ -215,7 +215,7 @@ Vocabulary reused from the PRD and the experience design:
 ### Race filters: the ethics debate
 - Grindr removed its ethnicity filter in June 2020 after years of criticism ([Metro Weekly](https://www.metroweekly.com/2020/06/grindr-will-remove-controversial-ethnicity-filter-after-years-of-complaints/), [Vice](https://www.vice.com/en_us/article/z3e3y8/grindr-still-hasnt-deleted-its-ethnicity-filter-despite-promise)).
 - Hutson, Taft, Barocas & Levy (2018), "Debiasing Desire" (CSCW): platform design, including race filters and collaborative filtering that reproduces majority preferences, shapes desire and can entrench sexual racism. They propose structural interventions that respect autonomy ([arXiv](https://arxiv.org/abs/1809.01563)).
-- Fisman et al. (2006) found women weighted race more in speed dating.
+- Fisman et al. (2006) found women weighted race more in speed love.
 - **Recommendation:**
   - Offer **no race or ethnicity filter** and no "ethnicity" field used for matching.
   - Members may say that a shared culture, language, religion or faith practice matters to them. These are allowed as stated preferences, because they are often central to people's lives, especially for minority communities.
@@ -239,7 +239,7 @@ Vocabulary reused from the PRD and the experience design:
 
 **Entities and roles:**
 - `Member` (dater). Every member is both seeker and candidate.
-- `DatingProfile`: an app-scoped projection of the shared person record.
+- `LoveProfile`: an app-scoped projection of the shared person record.
 - `Preference`: hard or soft.
 - `Intro`: probe to mutual yes to relay thread.
 - `Date`: plan, venue, time, status, check-in.
@@ -280,7 +280,7 @@ Vocabulary reused from the PRD and the experience design:
 - Disability, unless the member chooses to share it.
 - Anything from peon.biz or buddies.nyc.
 - Attractiveness scores derived from photos. A learned "desirability" can exist internally only for congestion control, never shown and never used to sort exposure downward.
-  - **Superseded for slop.date (founder decision 2026-10-08):** photo ratings (face, body, overall, body type) are now used in matching, as a soft similarity term and against stated or revealed body-type preferences, and are never shared with members. Exposure is still never sorted downward by them (the congestion and exposure-debt controls are unchanged). See docs/results/2026-10-08-slop-pack.md, iteration 4.
+  - **Superseded for slop.date (founder decision 2026-10-08):** photo ratings (face, body, overall, body type) are now used in matching, as a soft similarity term and against stated or revealed body-type preferences, and are never shared with members. Exposure is still never sorted downward by them (the congestion and exposure-debt controls are unchanged). See docs/results/2026-10-08-love-pack.md, iteration 4.
 
 ## A4. Matching specifics (slop.date)
 
@@ -369,7 +369,7 @@ Vocabulary reused from the PRD and the experience design:
 7. "Tell me about a great first date" or "what are you like on a Sunday?" This gives shareable hooks.
 8. Usual availability for dates (weeknights or weekends).
 9. Photos: 2–4, via MMS or a web link, plus the liveness or age check link.
-10. Safety terms, the dating-safety notice, and consent to the relay.
+10. Safety terms, the love-safety notice, and consent to the relay.
 
 **Learned later:** revealed taste (from probe yes/no), communication style, lifestyle details, post-date feedback, flakiness, preferred venues, how real the stated dealbreakers are ("you said under 35, but said yes to two 37-year-olds; want me to widen it?" A guess-and-confirm question; never widen silently).
 
@@ -389,7 +389,7 @@ Vocabulary reused from the PRD and the experience design:
    - Ban notifications to contacts (prepares for the Romance Scam Prevention Act).
 4. **SMS deliverability and carrier rejection** of dating content (D4). This blocks launch if unsolved.
 5. **Sensitive-data handling.** Orientation, sex life and HIV status are sensitive under VA, CO and CT law and the Grindr precedent. Opt-in consent, separate storage scope, no sharing with ad or AI vendors (FTC Match/OkCupid 2026 order, D5).
-6. **Dating-service statutes.** NY and NJ safety notices (NJ's all-caps no-background-check disclosure), Colorado's published safety policy.
+6. **Love-service statutes.** NY and NJ safety notices (NJ's all-caps no-background-check disclosure), Colorado's published safety policy.
 7. **Deceptive marketing.** No compatibility guarantees, easy cancel if paid (FTC v. Match, ROSCA).
 8. **Location leakage.** Coarse geo, distance bands.
 
@@ -446,7 +446,7 @@ Vocabulary reused from the PRD and the experience design:
   - It moved from a recruiting marketplace to an expert-contractor supplier for AI training data ([TechCrunch](https://techcrunch.com/2026/07/09/mercor-is-in-talks-for-a-20b-valuation/), [Bloomberg](https://www.bloomberg.com/news/articles/2026-07-09/ai-training-startup-mercor-discusses-20-billion-valuation)).
   - Lesson: AI-vetted talent supply found its best market with AI labs, not employers.
 - **Paraform:** a recruiter marketplace with split fees; $40M Series B (Mar 2026); bootstrapped supply with recruiters laid off in 2022–23 ([Axios](https://www.axios.com/pro/all-deals/2026/03/18/paraform-ai-recruiting-series-b), [Frontlines](https://www.frontlines.io/the-story-of-paraform-building-the-future-of-recruiting-marketplaces/)).
-- **Juicebox (PeopleGPT):** AI sourcing; $80M Series B at $850M (Mar 2026); 5,000+ customers ([BusinessWire](https://www.businesswire.com/news/home/20260310781820/en/Juicebox-Raises-$80M-at-$850M-Valuation-to-Help-Businesses-Reach-Top-Talent-Before-Anyone-Else-Does)).
+- **Juicebox (PeopleGPT):** AI sourcing; $80M Series B at $850M (Mar 2026); 5,000+ customers ([CareerWire](https://www.businesswire.com/news/home/20260310781820/en/Juicebox-Raises-$80M-at-$850M-Valuation-to-Help-Businesses-Reach-Top-Talent-Before-Anyone-Else-Does)).
 - **LinkedIn Hiring Assistant:**
   - Globally available in English since about Sep 2025 ([LinkedIn](https://business.linkedin.com/hire/hiring-assistant)).
   - "Hiring Assistant 2" was announced in late Sep 2026 and rolls out from Nov 2026, per trade press [UNVERIFIED with LinkedIn] ([HR Brew](https://www.hr-brew.com/stories/linkedin-announces-its-next-generation-recruiter-agent)).
@@ -555,7 +555,7 @@ Vocabulary reused from the PRD and the experience design:
 | New York State (§194-b) | Sep 17, 2023 | 4+ employees; include the job description if one exists ([EBG](https://www.ebglaw.com/workforce-bulletin/new-york-states-salary-transparency-law-takes-effect-september-17-2023)) |
 | California (SB 1162; SB 642) | Jan 1, 2023; Jan 1, 2026 | 15+ employees; good-faith estimate of the pay expected at hire |
 | Colorado (EPEWA) | 2021, amended 2024 | Range, benefits, application close date |
-| Washington (SSB 5408) | May 2025 amendment | 5-business-day cure period before an applicant can sue; fixed wage allowed ([Seyfarth](https://www.seyfarth.com/news-insights/washington-amends-epoa-bringing-more-balance-to-employer-job-posting-obligations.html)) |
+| Washington (SSB 5408) | May 2025 amendment | 5-career-day cure period before an applicant can sue; fixed wage allowed ([Seyfarth](https://www.seyfarth.com/news-insights/washington-amends-epoa-bringing-more-balance-to-employer-job-posting-obligations.html)) |
 | Illinois / Minnesota | Jan 1, 2025 | 15+ / 30+ employees ([IL](https://labor.illinois.gov/news/press-release.30746.html)) |
 | New Jersey / Vermont / Massachusetts | Jun 2025 / Jul 2025 / Oct 2025 | |
 | Virginia / Maine (new) | Jul 1, 2026 / Jul 29, 2026 | ([Ogletree](https://ogletree.com/insights-resources/blog-posts/virginia-and-maine-enact-pay-transparency-laws-to-take-effect-in-july-2026/)) |
@@ -581,7 +581,7 @@ Vocabulary reused from the PRD and the experience design:
   - Fake recruiters ask for bank details "for direct deposit" ([FTC](https://consumer.ftc.gov/consumer-alerts/2025/07/job-scammers-are-looking-hire-you)).
 - **What others verify.** LinkedIn verifies companies and requires workplace verification for recruiter and executive titles ([Engadget](https://www.engadget.com/social-media/linkedin-will-require-recruiters-and-executives-to-verify-their-identity-to-cut-down-on-scams-130040435.html)). Indeed's own process is [UNVERIFIED].
 - **peon.biz is exactly the channel scammers imitate.** Required:
-  - employer verification: business-domain email, a state business-registry or EIN check, and a human call for the first job;
+  - employer verification: career-domain email, a state career-registry or EIN check, and a human call for the first job;
   - a published "peon.biz will never ask for money, bank details, SSN or a purchase" message, repeated in onboarding;
   - a scam classifier on employer messages;
   - candidate-facing "report this employer";
@@ -749,7 +749,7 @@ Vocabulary reused from the PRD and the experience design:
 | Quality | "Anyone you'd see again?" with at least one mutual yes per meetup |
 | Repeat | Repeat-meetup rate: same pair or group meets again within 30 days (strongest early signal; Hall's hours accumulate) |
 | Crew | Recurring crews (3+ sessions) and handoff to their own group chat (graduation is a success) |
-| Network | Friends per member who met 3+ times; estimated hours together (Hall: ~50 casual, ~90 friend, 200+ close) |
+| Network | Friendship per member who met 3+ times; estimated hours together (Hall: ~50 casual, ~90 friend, 200+ close) |
 | Loneliness | Optional self-report pulse (e.g. Gallup's "loneliness a lot of yesterday" item) at intake and at 90 days |
 | Value | V14 (from the experience design) |
 
@@ -765,14 +765,14 @@ Vocabulary reused from the PRD and the experience design:
 ## C2. Market and science review
 
 ### Landscape (2025–26)
-- **Bumble BFF:** relaunched Sep 2025 on Geneva's group and community stack, with a Groups tab and events alongside one-to-one matching. In the US, the BFF Mode in Bumble and the separate Bumble For Friends app were replaced by one "BFF" app [secondary] ([WERSM](https://wersm.com/bumble-bff-relaunches-with-new-focus-on-groups-and-community-building/)). 18+ ([Bumble](https://support.bumbleforfriends.com/hc/en-us/articles/12279886448541-How-old-do-I-need-to-be-to-use-Bumble-For-Friends)).
+- **Bumble BFF:** relaunched Sep 2025 on Geneva's group and community stack, with a Groups tab and events alongside one-to-one matching. In the US, the BFF Mode in Bumble and the separate Bumble For Friendship app were replaced by one "BFF" app [secondary] ([WERSM](https://wersm.com/bumble-bff-relaunches-with-new-focus-on-groups-and-community-building/)). 18+ ([Bumble](https://support.bumbleforfriends.com/hc/en-us/articles/12279886448541-How-old-do-I-need-to-be-to-use-Bumble-For-Friends)).
 - **Timeleft:**
   - Dinners of strangers every Wednesday. NYC since Mar 6, 2024 ([Timeleft NYC](https://timeleft.com/post/timeleft-launches-in-nyc-choose-chance-in-the-city-of-infinite-possibilities/)).
   - Scale (sources disagree): 200+ cities in 52 countries and about 6,500 dinners a week by its own guide ([Timeleft](https://timeleft.com/blog/how-does-timeleft-work/)); 300+ cities and about 11,500 people every Wednesday, 68% women, per Alta ([Alta](https://www.altaonline.com/dispatches/a63924701/strangers-in-the-night/)).
   - Matching uses a personality and "social energy" test plus neighborhood, language, diet and budget, aiming for a balanced table.
   - $19.99/month in the US, meals paid separately.
 - **222:** ML-matched friendship or romance outings; $10.1M Series A (Upfront), $13.7M total; 17 markets, NYC the largest; about $22/month or $22.22 per outing ([Fast Company](https://www.fastcompany.com/91356813/222-aims-to-end-loneliness-by-engineering-chance), [SV Post](https://svpost.com/articles/222-10m-series-a/), [TechCrunch](https://techcrunch.com/2026/04/05/as-people-look-for-ways-to-make-new-friends-here-are-the-apps-promising-to-help/)).
-- **Pie:** Andy Dunn; $11.5M Series A (Forerunner), $24M total; Chicago, Austin and SF; groups of six from a personality quiz; a Creator Fund pays hosts per RSVP; free ([TechCrunch](https://techcrunch.com/2025/03/04/andy-dunns-new-app-pie-uses-ai-to-help-you-make-friends), [Fitt](https://insider.fitt.co/pie-raises-11-5m-for-irl-friendships/)). Seattle and "Pie Plus" are [UNVERIFIED].
+- **Pie:** Andy Dunn; $11.5M Series A (Forerunner), $24M total; Chicago, Austin and SF; groups of six from a personality quiz; a Creator Fund pays hosts per RSVP; free ([TechCrunch](https://techcrunch.com/2025/03/04/andy-dunns-new-app-pie-uses-ai-to-help-you-make-friendship), [Fitt](https://insider.fitt.co/pie-raises-11-5m-for-irl-friendships/)). Seattle and "Pie Plus" are [UNVERIFIED].
 - **Les Amís:** AI-matched friendship for women, trans and LGBTQ+ people; NYC, Austin, Europe; $70 in NYC ([TechCrunch](https://techcrunch.com/2026/04/05/as-people-look-for-ways-to-make-new-friends-here-are-the-apps-promising-to-help/)).
 - **Others in that roundup:** Clyx (events; Miami and London, expanding to NYC), Mmotion (NYC location-sharing, application required), Meet5 and Wyzr (40+), Synchrony (neurodivergent adults).
 - **Meetup:** owned by Bending Spoons since Jan 2024; about 60M members; 18+ ([TechCrunch](https://techcrunch.com/2024/02/15/evernote-and-meetup-owner-bending-spoons-raises-155m-in-equity-financing/), [Meetup ToS](https://help.meetup.com/hc/en-us/articles/360027447252-Terms-of-Service); snippet only, page returned 403).
@@ -790,7 +790,7 @@ Vocabulary reused from the PRD and the experience design:
 - **Timeleft:** 4–6 strangers; the restaurant is revealed the day before; optional "last drinks" at a bar with the other tables; women-only Tuesday dinners in 50+ cities.
 - Timeleft self-reports 96% "felt compatible" and that "99% of experiences happen without a safety incident" (marketing figures). No public repeat-attendance number was found.
 - **Pricing benchmarks:** Timeleft $19.99/month, 222 about $22, Les Amís $70 in NYC, Pie free.
-- **Gap to exploit.** Timeleft reshuffles tables every week, which optimizes novelty, not repeat exposure. Hall and Adams both say repetition is what makes friends. buddies.nyc's format is **"same table again"**: offer the whole group a second dinner, then a recurring crew.
+- **Gap to exploit.** Timeleft reshuffles tables every week, which optimizes novelty, not repeat exposure. Hall and Adams both say repetition is what makes friendship. buddies.nyc's format is **"same table again"**: offer the whole group a second dinner, then a recurring crew.
 
 ### What predicts friendship
 - **Hall (2018), *JSPR*:** about 50 hours to a casual friend, about 90 to a friend, 200+ to a close friend. Leisure time counts much more than time spent working together ([KU](https://news.ku.edu/news/article/2018/03/06/study-reveals-number-hours-it-takes-make-friend)).
@@ -827,7 +827,7 @@ Vocabulary reused from the PRD and the experience design:
   - Public venues only; group format first (3–6) before any one-to-one.
   - Women-only, LGBTQ+ and age-band tables as opt-in (Les Amís and Timeleft show demand).
   - Post-meetup "anyone make you uncomfortable?" check.
-  - Romantic advances reportable; a "not here for dating" norm stated at onboarding.
+  - Romantic advances reportable; a "not here for love" norm stated at onboarding.
   - Liveness or selfie verification before the first meetup.
   - No home-hosted events at MVP (matches PRD 17.5).
 
@@ -873,7 +873,7 @@ Vocabulary reused from the PRD and the experience design:
 
 **Never used for matching** (unless the member opted into an affinity table that is about exactly that):
 - Race or ethnicity, religion, orientation, health, income.
-- Dating intent or relationship status. Do not infer "single."
+- Love intent or relationship status. Do not infer "single."
 - Anything from slop.date or peon.biz.
 
 ## C4. Matching specifics (buddies.nyc)
@@ -943,7 +943,7 @@ Vocabulary reused from the PRD and the experience design:
 7. Budget band; alcohol yes/no.
 8. Optional affinity tables (women-only, LGBTQ+, language, sober, parents).
 9. New to NYC? (agent-private framing: used only for timing and tone).
-10. The friend-not-dating norm, safety rules, selfie verification link.
+10. The friend-not-love norm, safety rules, selfie verification link.
 
 **Learned later:** who they click with (see-again), true social energy, reliability, preferred venues, real travel tolerance, life events (moves, new job) that change neighborhood, availability changes (calendar connection optional).
 
@@ -962,7 +962,7 @@ Vocabulary reused from the PRD and the experience design:
 # Part D: Cross-app considerations
 
 ## D1. One person on several apps: privacy between apps
-- **Shared identity, separate personas.** One `Person` record (phone, verification status, safety status) and **app-scoped profiles** (`DatingProfile`, `CandidateProfile`, `FriendProfile`), each with its own scopes, its own claims ledger and its own agent memory.
+- **Shared identity, separate personas.** One `Person` record (phone, verification status, safety status) and **app-scoped profiles** (`LoveProfile`, `CandidateProfile`, `FriendProfile`), each with its own scopes, its own claims ledger and its own agent memory.
 - **Default: no cross-app reads.**
   - The slop.date agent cannot see peon.biz facts and vice versa.
   - The engine's candidate retrieval is partitioned per app at the query level (row-level security or separate schemas), not just filtered in prompts.
@@ -977,7 +977,7 @@ Vocabulary reused from the PRD and the experience design:
   - Implication: dating photos and messages must not go to LLM or AI vendors for training. Use zero-retention LLM endpoints and say so in the privacy policy.
 - **Hiring leakage is the worst case.** A dating fact reaching an employer creates a discrimination claim (sex, orientation) as well as a privacy one. Hard rule: the peon.biz matcher, judge and employer surfaces run under a role that **cannot** query dating or friend tables.
 - **Admin panel.**
-  - Per-app roles; dating-safety reviewers are a separate role.
+  - Per-app roles; love-safety reviewers are a separate role.
   - A cross-app identity view is limited to Trust & Safety, logged, and justified per access (for example, banning a violent person across all three).
   - **Safety bans propagate across apps; the reason does not.** The other apps just see "account restricted."
 - **Inference privacy** (PRD 17.2) applies across apps. Don't suggest a friend group of "people who also use slop.date," and don't time buddies.nyc nudges to a dating breakup.
@@ -1004,7 +1004,7 @@ Vocabulary reused from the PRD and the experience design:
   - One TCR Brand per EIN, with Campaigns per use case. Standard brands get up to 5 campaigns unless they justify more (sole proprietors get 1) [Twilio snippet] ([Twilio](https://www.twilio.com/docs/trust-hub/registrations/a2p-10dlc-brand)).
   - Since Feb 1, 2025, carriers block unregistered 10DLC traffic.
   - Twilio reportedly requires privacy-policy and terms URLs on every campaign from Jun 30, 2026 [secondary] ([dev.to](https://dev.to/flarecanary/twilio-a2p-10dlc-campaign-registration-will-400-on-june-30-two-new-required-fields-most-saas-apps-fm)).
-- **Dating is the blocker.**
+- **Love is the blocker.**
   - Twilio error 30953 rejects campaigns whose website "hosts or links to pornographic, escort, dating, or adult entertainment content" ([Twilio](https://www.twilio.com/docs/api/errors/30953)).
   - SHAFT content is forbidden on all US/Canada channels, including toll-free and RCS via Twilio ([toll-free](https://www.twilio.com/docs/messaging/compliance/toll-free/console-onboarding)).
   - T-Mobile fines $500 for SHAFT violations ([ACA](https://www.acainternational.org/news/t-mobile-implements-fines-for-non-compliant-text-messages/)).
@@ -1018,10 +1018,10 @@ Vocabulary reused from the PRD and the experience design:
 - **Fees** (2025): brand $4.50, vetting $41.50, campaign vetting $15, T-Mobile $50 activation per campaign, carrier surcharges about $0.003–0.005 per message ([Telgorithm](https://www.telgorithm.com/news/how-much-does-10dlc-registration-cost-2025-guide-for-isvs)).
 - **CTIA guidelines** were updated Oct 2025 (opt-in wording, brand identification) [secondary; PDF not read]. Every message should start with or include the brand name.
 - **iMessage.**
-  - Apple Messages for Business is customer-initiated, and business-initiated messages are limited to narrow approved utility cases ([Apple FAQ](https://register.apple.com/resources/messages/messaging-documentation/faq)). That is a poor fit for proactive matching.
+  - Apple Messages for Career is customer-initiated, and career-initiated messages are limited to narrow approved utility cases ([Apple FAQ](https://register.apple.com/resources/messages/messaging-documentation/faq)). That is a poor fit for proactive matching.
   - Third-party relays (Blooio, Linq, Sendblue) run on Apple IDs with no official API. Lindy's self-hosted account was banned on launch day ([Lindy](https://www.lindy.ai/blog/imessage-api-three-rewrites-one-apple-ban-and-what-actually-works)).
   - Treat iMessage as a best-effort channel, with SMS/RCS fallback per brand and per-brand sender identities on the relay too.
-- **RCS for Business on iPhone:** began with iOS 18.1. About 70% iPhone reach on supported US carriers by Jan 2026 [secondary] ([Twilio](https://www.twilio.com/en-us/blog/insights/trends/rcs-business-messaging-apple-update)).
+- **RCS for Career on iPhone:** began with iOS 18.1. About 70% iPhone reach on supported US carriers by Jan 2026 [secondary] ([Twilio](https://www.twilio.com/en-us/blog/insights/trends/rcs-business-messaging-apple-update)).
 - **TCPA.**
   - The one-to-one consent rule was vacated (11th Cir., Jan 24, 2025) ([Justia](https://law.justia.com/cases/federal/appellate-courts/ca11/24-10277/24-10277-2025-01-24.html)).
   - The **"revoke-all" rule is delayed to Jan 31, 2027** and is being revised ([Burr](https://www.burr.com/telephone-consumer-protection-act/the-fcc-delays-effective-date-of-tcpa-revoke-all-rule-until-january-31-2027)). Plan for a STOP on one brand possibly having to apply across brands from the same sender, which is another reason for separate entities or senders. Ask counsel.
@@ -1046,16 +1046,16 @@ Vocabulary reused from the PRD and the experience design:
 3. Bans by person (phone, face, device) across apps, without sharing the reason.
 4. Messaging: separate brands, campaigns and number pools; consider a separate entity for slop.date; strictest quiet hours; STOP handling per brand (with revoke-all readiness).
 5. Opt-in, logged consent for sensitive data (orientation and sex life) and for any cross-app reuse.
-6. LLM vendors with zero retention and no training on member data, especially dating.
-7. Per-app privacy policy and terms; dating-safety notices (NY, NJ, CO); hiring AI notices (NYC LL144, Illinois).
+6. LLM vendors with zero retention and no training on member data, especially love.
+7. Per-app privacy policy and terms; love-safety notices (NY, NJ, CO); hiring AI notices (NYC LL144, Illinois).
 
 ---
 
 ## Unverified or not researched (consolidated)
-- **Dating:** full-year 2025 FTC romance-scam total; Tinder and Hinge distance defaults and maxima; Hinge We Met percentages; Ditto 150k signups; Volar status; Tinder Face Check vendor; **whether the Romance Scam Prevention Act was signed**; California SB 1390 status; Keeper's marriage claims; Tinder's Elo retirement (primary source).
+- **Love:** full-year 2025 FTC romance-scam total; Tinder and Hinge distance defaults and maxima; Hinge We Met percentages; Ditto 150k signups; Volar status; Tinder Face Check vendor; **whether the Romance Scam Prevention Act was signed**; California SB 1390 status; Keeper's marriage claims; Tinder's Elo retirement (primary source).
 - **Hiring:** outcome of the Sep 14, 2026 *Mobley* hearing; any ruling on the *Eightfold* motion to dismiss; whether Mercor's $20B round closed; whether the EEOC has finished rescinding the Uniform Guidelines; the 2025 FTC job-scam total; any 2026 LL144 amendments; whether the NY AI Labor Information Act was signed; Indeed's employer verification; LinkedIn Hiring Assistant 2 (LinkedIn's own source); Lightcast licensing; **the NY employment-agency licensing requirement (GBL Art. 11)**; the NYC salary-history ban (not checked in this pass); remote IT-worker fraud trend.
-- **Friends:** Pie in Seattle and Pie Plus; the classic friendship studies (Festinger, Zajonc, McPherson, Dunbar; standard citations, not fetched); the "~493" subway station count; whether the MTA API key is still required; borough-crossing friction; Timeleft and Meetup harassment policies; Partiful, Wingman, Hinge friend features and others not researched.
-- **Cross-app:** whether any dating app has an approved conversational 10DLC campaign; Twilio's Jun 30, 2026 required fields; CTIA Oct 2025 changes; Prove; short codes; Poke and Apple Messages for Business approval claims.
+- **Friendship:** Pie in Seattle and Pie Plus; the classic friendship studies (Festinger, Zajonc, McPherson, Dunbar; standard citations, not fetched); the "~493" subway station count; whether the MTA API key is still required; borough-crossing friction; Timeleft and Meetup harassment policies; Partiful, Wingman, Hinge friend features and others not researched.
+- **Cross-app:** whether any dating app has an approved conversational 10DLC campaign; Twilio's Jun 30, 2026 required fields; CTIA Oct 2025 changes; Prove; short codes; Poke and Apple Messages for Career approval claims.
 
 ---
 
@@ -1063,11 +1063,11 @@ Vocabulary reused from the PRD and the experience design:
 
 1. One engine, three policy packs (ontology, hard constraints, never-use list, judge rubric, consent flow, geo, budgets, audits); identities are shared and profiles are app-scoped.
 2. Make all three brands 18+ (stricter than The Network's 13+), with age assurance before the first intro or meetup; 21+ for alcohol venues.
-3. Dating science: profiles predict general desirability, not pair chemistry (Joel 2017; Eastwick & Finkel 2008), so use stated preferences as filters and learn from dates.
+3. Love science: profiles predict general desirability, not pair chemistry (Joel 2017; Eastwick & Finkel 2008), so use stated preferences as filters and learn from dates.
 4. slop.date goal: mutual yes, then a safe first date, then a second date. Anti-metrics: exposure concentration, ghosting, no-shows, unsafe reports, swipe volume.
 5. The 2025–26 AI matchmakers (Ditto over iMessage, Sitch, Keeper, Amata, Known, Overtone) converged on text or voice intake, few intros, the agent planning the date and pay per date. AI over text alone won't differentiate.
-6. Dating matching: reciprocal (harmonic/min), stable-roommates framing for queer pools, per-member probe caps, Hinge-style "your turn" limits; receptivity timing gave at least 27% more matches (Rios-Saban-Zheng).
-7. Dating safety is the top risk: liveness and age check, ban by person (the Markup found Match bans were evaded), public venues, share-my-date, scam classifier, NY/NJ/CO safety notices.
+6. Love matching: reciprocal (harmonic/min), stable-roommates framing for queer pools, per-member probe caps, Hinge-style "your turn" limits; receptivity timing gave at least 27% more matches (Rios-Saban-Zheng).
+7. Love safety is the top risk: liveness and age check, ban by person (the Markup found Match bans were evaded), public venues, share-my-date, scam classifier, NY/NJ/CO safety notices.
 8. The federal Romance Scam Prevention Act passed Congress in Sep 2026 (signature unverified); build ban notices to past contacts now.
 9. No race or ethnicity filters (Grindr 2020; "Debiasing Desire"); coarse geo with distance bands only (trilateration attacks); zip centroid plus radius, multi-city and travel windows.
 10. peon.biz goal: qualified mutual intros, then interviews, hires and 90-day retention vs the 44-day median time-to-fill. Anti-metrics: volume, ghosting, adverse impact, scam reach.
@@ -1085,4 +1085,4 @@ Vocabulary reused from the PRD and the experience design:
 22. Adversaries for the simulators: romance scammers, catfish, ban evaders, minors, scam employers, discriminatory employers, MLM promoters, romance-seekers on the friend app, bot farms (IRL had 95% bots).
 23. Launch gates: 0 hard-constraint, age or privacy violations; scammer reach ≤ 1; impact ratios ≥ 0.8; 0 jobs without pay ranges; repeat rate ≥ 30%; V14 ≥ 85% in the simulator.
 24. Cross-app privacy: even slop.date membership is sensitive (Grindr appeal, 2025); partition at the database level; bans propagate but reasons don't; opt-in consent for reuse; dating data never reaches hiring.
-25. Messaging: Twilio rejects dating-linked 10DLC campaigns (error 30953), so use a separate entity, brand, campaigns and sender lines for slop.date; iMessage relays risk Apple bans; strictest quiet hours (8am–8pm, 3 per day); TCPA revoke-all applies from Jan 31, 2027.
+25. Messaging: Twilio rejects love-linked 10DLC campaigns (error 30953), so use a separate entity, brand, campaigns and sender lines for slop.date; iMessage relays risk Apple bans; strictest quiet hours (8am–8pm, 3 per day); TCPA revoke-all applies from Jan 31, 2027.

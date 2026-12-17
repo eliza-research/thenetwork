@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { monthlyGatheringStaffAllowed } from "../../core/src/generated/monthlyGathering.ts";
 import { gatheringGroupingApprovalCurrent, gatheringGroupingCanSeat, gatheringGroupingReviewAllowed, gatheringGroupingSizeAllowed } from "../../core/src/generated/monthlyGatheringGrouping.ts";
@@ -129,7 +130,7 @@ async function reviewGrouping(tx: SQL, ctx: GroupingContext, key: GatheringRsvpK
   const willing = roster.filter(member => member.grouping).map(member => member.memberId);
   const groups = suggestGroups(willing, readEvidence(willing, ctx.now()));
   const memberCount = groups.reduce((sum, group) => sum + group.length, 0);
-  const fingerprint = createHash("sha256").update(JSON.stringify(["monthly-gathering-grouping", app, ctx.city, key.id, key.revision, groups])).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify(["monthly-gathering-grouping", publicAppId(app), ctx.city, key.id, key.revision, groups])).digest("hex");
   const [approved] = await tx<(GroupingReview & { stored_count: number })[]>`select review.*,
     (select count(*)::int from network.monthly_gathering_group_members member
       where member.app_id=review.app_id and member.gathering_id=review.gathering_id and member.revision=review.revision and member.review_id=review.review_id) as stored_count

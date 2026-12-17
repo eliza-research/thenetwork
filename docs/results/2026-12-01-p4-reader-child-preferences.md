@@ -1,4 +1,4 @@
-# Slop onboarding reader and child preferences (2026-12-01)
+# Love onboarding reader and child preferences (2026-12-01)
 
 The optional reader inferred a partner exclusion from the synthetic message “no kids” on develop `129b47b5`. It recorded `no_kids_ever`, which excludes people who do not want children, and included it in the read-back. The fixed merge on `789c31f` keeps a child-related exclusion unset when the quoted clauses about children only mention the topic or state the sender’s own situation or preference. It still accepts separately stated exclusions and other supported fields.
 

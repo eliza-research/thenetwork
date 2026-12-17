@@ -60,7 +60,7 @@ export const PLUGINS = { openai: pluginSkills("OpenAiPlugin"), claude: pluginSki
 const fill = (text: string, mcpUrl: string) =>
   text.replaceAll("{{BACKEND_ORIGIN}}", DEFAULT_BACKEND_ORIGIN).replaceAll("{{MCP_URL}}", mcpUrl).replaceAll("{{TEXT_LINE}}", DEFAULT_TEXT_LINE);
 
-export const OPENAI_EXCLUDED = /slop|dating|\bdates?\b|romantic|romance|orientation/i;
+export const OPENAI_EXCLUDED = /slop|\blove\b|dating|\bdates?\b|romantic|romance|orientation/i;
 
 export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
   const excluded: string[] = [];
@@ -74,7 +74,7 @@ export function openAiExcludedFiles(root = join(ROOT, "openai")): string[] {
 }
 
 /** Remove slop.date from a skill for the OpenAI plugin: inline mentions, then whole table rows and list items. */
-export function withoutSlop(md: string): string {
+export function withoutLove(md: string): string {
   const inline = md
     .replace(/slop\.date \(dating\), /g, "")
     .replace(/ntwrk\.party, slop\.date, /g, "ntwrk.party, ")
@@ -87,7 +87,7 @@ export function withoutSlop(md: string): string {
   const lines = inline.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (line.startsWith("|") && /slop/i.test(line)) continue;
+    if (line.startsWith("|") && /slop|\blove\b/i.test(line)) continue;
     if (/^- /.test(line)) {
       // A list item and its indented continuation lines.
       let j = i + 1;
@@ -129,9 +129,9 @@ export function build(): Map<string, string> {
     for (const skill of p.skills) {
       const src = readFileSync(join(SOURCE, skill, "SKILL.md"), "utf8");
       let text = fill(src, p.mcpUrl(skill));
-      if (plugin === "openai") text = withoutSlop(text);
+      if (plugin === "openai") text = withoutLove(text);
       if (text.includes("{{")) throw new Error(`${plugin}/${skill}: an unfilled {{placeholder}} is left`);
-      if (plugin === "openai" && OPENAI_EXCLUDED.test(text)) throw new Error(`openai/${skill}: slop.date or a dating word ("${text.match(OPENAI_EXCLUDED)![0]}") is still in the copy; extend withoutSlop()`);
+      if (plugin === "openai" && OPENAI_EXCLUDED.test(text)) throw new Error(`openai/${skill}: slop.date or a dating word ("${text.match(OPENAI_EXCLUDED)![0]}") is still in the copy; extend withoutLove()`);
       const app = p.app(skill);
       for (const url of plugin === "claude" ? [p.mcpUrl(skill), openAiEndpointUrl(app)] : [p.mcpUrl(skill)]) {
         if (!new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/])`).test(text)) throw new Error(`${plugin}/${skill}: the skill does not name its connector endpoint ${url} (spec/agentEntry.md)`);

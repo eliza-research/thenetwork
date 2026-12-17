@@ -209,7 +209,7 @@ export function OutreachOperatorTools() {
   const [leads, setLeads] = useState<DiscoveredLeadRecordDto[]>([]);
   const [weeklyDrop, setWeeklyDrop] = useState<WeeklyCityDropPayload["digest"] | null>(null);
 
-  const [viralAppId, setViralAppId] = useState<"slop" | "friends">("friends");
+  const [viralAppId, setViralAppId] = useState<"love" | "friendship">("friendship");
   const [ambassadorLabel, setAmbassadorLabel] = useState("Campus Ambassador");
   const [viralSummary, setViralSummary] = useState<string | null>(null);
 
@@ -378,10 +378,10 @@ export function OutreachOperatorTools() {
     }
   }
 
-  async function runDogfoodPeon() {
-    setBusy("dogfood-peon");
+  async function runDogfoodCareer() {
+    setBusy("dogfood-career");
     try {
-      const res = await marketingStore.api.postDogfoodPeonRole({
+      const res = await marketingStore.api.postDogfoodCareerRole({
         city,
         role: dogfoodRole,
         ownerId: "mkt_ops_dogfood",
@@ -611,7 +611,7 @@ export function OutreachOperatorTools() {
             placeholder="Launch event title"
           />
           <div className="flex flex-wrap gap-1.5">
-            <Button variant="outline" size="sm" loading={busy === "dogfood-peon"} onClick={() => void runDogfoodPeon()}>Post Peon Role</Button>
+            <Button variant="outline" size="sm" loading={busy === "dogfood-career"} onClick={() => void runDogfoodCareer()}>Post Peon Role</Button>
             <Button variant="outline" size="sm" loading={busy === "dogfood-exchange"} onClick={() => void runDogfoodExchange()}>Post Exchange</Button>
             <Button variant="outline" size="sm" loading={busy === "dogfood-event"} onClick={() => void runDogfoodEvent()}>Post Event</Button>
           </div>
@@ -650,11 +650,11 @@ export function OutreachOperatorTools() {
             <Select
               aria-label="Viral kit app"
               value={viralAppId}
-              onValueChange={(v) => setViralAppId(v as "slop" | "friends")}
+              onValueChange={(v) => setViralAppId(v as "love" | "friendship")}
               className="h-8 w-full min-w-0 text-xs"
             >
-              <SelectItem value="friends">friends.help</SelectItem>
-              <SelectItem value="slop">slop.date</SelectItem>
+              <SelectItem value="friendship">friends.help</SelectItem>
+              <SelectItem value="love">slop.date</SelectItem>
             </Select>
             <Input
               aria-label="Ambassador label"

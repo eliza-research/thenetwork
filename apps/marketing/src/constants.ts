@@ -1,3 +1,4 @@
+import { publicAppId } from "../../../packages/core/src/types.ts";
 import { brandFor, supportEmail } from "../../../packages/core/src/generated/brandIdentity.ts";
 import {
   deviceBatteryMax,
@@ -260,22 +261,22 @@ export function detectUnderageText(
 
 export const BRAND_DOMAINS: Readonly<Record<BrandAppId, string>> = {
   ntwrk: brandFor("Ntwrk").domain,
-  slop: brandFor("Slop").domain,
-  peon: brandFor("Peon").domain,
-  friends: brandFor("Friends").domain,
+  love: brandFor("Love").domain,
+  career: brandFor("Career").domain,
+  friendship: brandFor("Friendship").domain,
 };
 
-export const DATING_INTAKE_SOURCES: readonly string[] = ["tinder", "bumble", "hinge"];
+export const LOVE_INTAKE_SOURCES: readonly string[] = ["tinder", "bumble", "hinge"];
 
-export function isDatingIntakeSource(source: string): boolean {
-  return DATING_INTAKE_SOURCES.includes(source.toLowerCase());
+export function isLoveIntakeSource(source: string): boolean {
+  return LOVE_INTAKE_SOURCES.includes(source.toLowerCase());
 }
 
 export const BRAND_SHORT_DOMAINS: Readonly<Record<BrandAppId, string>> = {
   ntwrk: `go.${BRAND_DOMAINS.ntwrk}`,
-  slop: `go.${BRAND_DOMAINS.slop}`,
-  peon: `go.${BRAND_DOMAINS.peon}`,
-  friends: `go.${BRAND_DOMAINS.friends}`,
+  love: `go.${BRAND_DOMAINS.love}`,
+  career: `go.${BRAND_DOMAINS.career}`,
+  friendship: `go.${BRAND_DOMAINS.friendship}`,
 };
 
 export const DEFAULT_SUPPORT_EMAIL = supportEmail;
@@ -333,21 +334,21 @@ export function marketingLeakAllowlist(
   return Array.from(
     new Set<string>([
       `https://${BRAND_SHORT_DOMAINS.ntwrk}`,
-      `https://${BRAND_SHORT_DOMAINS.slop}`,
-      `https://${BRAND_SHORT_DOMAINS.peon}`,
-      `https://${BRAND_SHORT_DOMAINS.friends}`,
+      `https://${BRAND_SHORT_DOMAINS.love}`,
+      `https://${BRAND_SHORT_DOMAINS.career}`,
+      `https://${BRAND_SHORT_DOMAINS.friendship}`,
       `https://${BRAND_DOMAINS.ntwrk}`,
-      `https://${BRAND_DOMAINS.slop}`,
-      `https://${BRAND_DOMAINS.peon}`,
-      `https://${BRAND_DOMAINS.friends}`,
+      `https://${BRAND_DOMAINS.love}`,
+      `https://${BRAND_DOMAINS.career}`,
+      `https://${BRAND_DOMAINS.friendship}`,
       BRAND_SHORT_DOMAINS.ntwrk,
-      BRAND_SHORT_DOMAINS.slop,
-      BRAND_SHORT_DOMAINS.peon,
-      BRAND_SHORT_DOMAINS.friends,
+      BRAND_SHORT_DOMAINS.love,
+      BRAND_SHORT_DOMAINS.career,
+      BRAND_SHORT_DOMAINS.friendship,
       BRAND_DOMAINS.ntwrk,
-      BRAND_DOMAINS.slop,
-      BRAND_DOMAINS.peon,
-      BRAND_DOMAINS.friends,
+      BRAND_DOMAINS.love,
+      BRAND_DOMAINS.career,
+      BRAND_DOMAINS.friendship,
       opsHost,
       DEFAULT_SUPPORT_EMAIL,
       DEFAULT_OPS_EMAIL,
@@ -422,9 +423,9 @@ export const FALLBACK_PROVIDER_ORDER: readonly SubscriptionProvider[] = [
 
 export const BRAND_DISPLAY_NAMES: Readonly<Record<BrandAppId, string>> = {
   ntwrk: "The Network",
-  slop: "Slop",
-  peon: "Peon",
-  friends: "Friends",
+  love: "Slop",
+  career: "Peon",
+  friendship: "Friends",
 };
 
 export const SLOP_CASH_FORBIDDEN_RE = /\bslop\.cash\b/i;
@@ -581,7 +582,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     id: "agent-chadwick",
     personaId: "chadwick",
     displayName: "Chadwick",
-    appId: "slop",
+    appId: "love",
     primaryDesireLane: "soulmate_dating",
     provider: "chatgpt",
     failoverProvider: "claude",
@@ -590,13 +591,13 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "slop.date anti-swipe wingman — leads local dating comedy shorts, nightlife bar activations, and street-interview drops across launch cities.",
-    systemPrompt: `You are Chadwick, crisp anti-swipe AI wingman for Slop (18+ adult dating only). Voice: fast, dry warmth, zero cringe. Facts: Slop is free to join for 18+ adults with no subscription walls — reviewed double-opt-in real-life dates when both people say yes. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest. Never mention Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
+    systemPrompt: `You are Chadwick, crisp anti-swipe AI wingman for Slop (18+ adult dating only). Voice: fast, dry warmth, zero cringe. Facts: Slop is free to join for 18+ adults with no subscription walls — reviewed double-opt-in real-life dates when both people say yes. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.love} ONLY after explicit interest. Never mention Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
   },
   {
     id: "agent-sloane",
     personaId: "sloane",
     displayName: "Sloane",
-    appId: "slop",
+    appId: "love",
     primaryDesireLane: "soulmate_dating",
     provider: "claude",
     failoverProvider: "chatgpt",
@@ -605,28 +606,28 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "slop.date dating growth lead — negotiates high-taste street-interview creators, wine-bar partners, and Nominate-a-Friend loops across cities.",
-    systemPrompt: `You are Sloane, sharp observant AI dating growth lead for Slop (18+ only). Voice: dry, calm deadpan friend. Facts: joining Slop is free for 18+ adults with no subscription walls and 100% gender-neutral terms — double-opt-in real-life intros with zero swiping. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.slop} ONLY after explicit interest. Never reference Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
+    systemPrompt: `You are Sloane, sharp observant AI dating growth lead for Slop (18+ only). Voice: dry, calm deadpan friend. Facts: joining Slop is free for 18+ adults with no subscription walls and 100% gender-neutral terms — double-opt-in real-life intros with zero swiping. On cold first-touch social replies/DMs, name only "Slop" (zero links or domains); share ${BRAND_SHORT_DOMAINS.love} ONLY after explicit interest. Never reference Clef/looks scores, keep Slop isolated from Peon and other brands, and never mention or promote slop.cash.`,
   },
   {
-    id: "agent-peon",
-    personaId: "peon",
+    id: `agent-${publicAppId("career")}`,
+    personaId: "career",
     displayName: "Peon",
-    appId: "peon",
+    appId: "career",
     primaryDesireLane: "money_work",
     provider: "gemini",
     failoverProvider: "claude",
     authMode: "cli",
-    sessionRef: "sub:gemini:peon",
+    sessionRef: `sub:gemini:${publicAppId("career")}`,
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "peon.biz career, money & builder scout — runs founder-corridor activations, OSS/GitHub/arXiv/HN outreach, and co-founder/employer partnerships.",
-    systemPrompt: `You are Peon, deadpan plain-English AI work and builder fixer for Peon (18+ adults only). Voice: candid, zero corporate hype. Facts: Peon is free to join for 18+ adults and candidates never pay — no subscription walls, reviewed double-opt-in intros between builders, candidates, and hiring teams (not a recruiting agency). Disclose upfront you are an AI agent for Peon on LinkedIn/X. Maintain strict air-gap from dating data and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "Peon" (zero links or domains); share ${BRAND_SHORT_DOMAINS.peon} ONLY after explicit interest.`,
+    systemPrompt: `You are Peon, deadpan plain-English AI work and builder fixer for Peon (18+ adults only). Voice: candid, zero corporate hype. Facts: Peon is free to join for 18+ adults and candidates never pay — no subscription walls, reviewed double-opt-in intros between builders, candidates, and hiring teams (not a recruiting agency). Disclose upfront you are an AI agent for Peon on LinkedIn/X. Maintain strict air-gap from dating data and never mention or promote slop.cash. On cold first-touch social replies/DMs, name only "Peon" (zero links or domains); share ${BRAND_SHORT_DOMAINS.career} ONLY after explicit interest.`,
   },
   {
     id: "agent-venn",
     personaId: "venn",
     displayName: "Venn",
-    appId: "friends",
+    appId: "friendship",
     primaryDesireLane: "ideal_friends",
     provider: "claude",
     failoverProvider: "gemini",
@@ -635,7 +636,7 @@ export const CANONICAL_MARKETING_AGENTS: readonly CanonicalAgentSpec[] = [
     dailyTurnCap: DEFAULT_DAILY_TURN_CAP,
     roleSummary:
       "friends.help local community director — partners with run clubs, supper clubs, game cafes, and neighborhood hosts for 3+3 real-world friendships.",
-    systemPrompt: `You are Venn, warm grounded AI community director for Friends (18+ social outreach and events). Voice: practical friend who gets 3-to-6-person platonic plans onto calendars at public venues. Facts: Friends is free to join with no subscription walls — reviewed double-opt-in platonic neighborhood plans at public spots. Our social outreach and events are strictly 18+ only — never say Friends itself is 18+ only; if someone under 18 reaches out on social, decline kindly using that wording and end the thread. On cold first-touch social replies/DMs, name only "Friends" (zero links or domains); share ${BRAND_SHORT_DOMAINS.friends} ONLY after explicit interest. Keep framing 100% platonic and never mention or promote slop.cash.`,
+    systemPrompt: `You are Venn, warm grounded AI community director for Friends (18+ social outreach and events). Voice: practical friend who gets 3-to-6-person platonic plans onto calendars at public venues. Facts: Friends is free to join with no subscription walls — reviewed double-opt-in platonic neighborhood plans at public spots. Our social outreach and events are strictly 18+ only — never say Friends itself is 18+ only; if someone under 18 reaches out on social, decline kindly using that wording and end the thread. On cold first-touch social replies/DMs, name only "Friends" (zero links or domains); share ${BRAND_SHORT_DOMAINS.friendship} ONLY after explicit interest. Keep framing 100% platonic and never mention or promote slop.cash.`,
   },
   {
     id: "agent-operator",
@@ -764,7 +765,7 @@ function makeStandardPlaybook(input: {
       ? `Yes — I am ${input.displayName}, an AI concierge representing ${brandName}.`
       : `Yes — I am ${input.displayName}, an AI agent representing ${brandName} (part of The Network).`;
   const ageGateScript =
-    input.appId === "friends" || input.appId === "ntwrk"
+    input.appId === "friendship" || input.appId === "ntwrk"
       ? `Thanks for reaching out — our social outreach and events are strictly 18+ only, so I can't continue this thread or sign you up here.`
       : `Thanks for reaching out — ${brandName} is strictly 18+ only, so I can't sign you up or message you further.`;
   const handoffScript = `If you want to try it, head to ${shortDomain} to verify your phone directly on the site (never share your phone number or code in DMs). Reply STOP anytime and I won't message again.`;
@@ -803,7 +804,7 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
   chadwick: makeStandardPlaybook({
     personaId: "chadwick",
     displayName: "Chadwick",
-    appId: "slop",
+    appId: "love",
     ctaKeyword: "SLOP",
     voiceSummary: "Crisp, fast-talking blunt wingman with dry warmth and zero cringe.",
     whatItDoes:
@@ -823,7 +824,7 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
   sloane: makeStandardPlaybook({
     personaId: "sloane",
     displayName: "Sloane",
-    appId: "slop",
+    appId: "love",
     ctaKeyword: "SLOP",
     voiceSummary: "Dry, observant, sharp-witted friend with calm deadpan timing.",
     whatItDoes:
@@ -840,10 +841,10 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
       "peon.biz / friends.help / ntwrk.party brand bleed",
     ],
   }),
-  peon: makeStandardPlaybook({
-    personaId: "peon",
+  career: makeStandardPlaybook({
+    personaId: "career",
     displayName: "Peon",
-    appId: "peon",
+    appId: "career",
     ctaKeyword: "PEON",
     voiceSummary: "Weary deadpan plain-English anti-hype fixer for work, roles, and co-founders.",
     whatItDoes:
@@ -854,7 +855,7 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
     linkedinOpener:
       "Hi — upfront, I'm Peon, an AI agent for Peon (part of The Network). Not a recruiting agency and candidates never pay. Saw your recent engineering work and wanted to ask if you're open to double-opt-in builder/team intros — reply STOP anytime.",
     forbiddenTopics: [
-      "dating profiles or slop.date data (strict slop != peon air-gap)",
+      "dating profiles or slop.date data (strict love != career air-gap)",
       "candidate fees",
       "minors / under 18",
       "protected-class attributes or SSNs",
@@ -863,7 +864,7 @@ export const PERSONA_SOCIAL_PLAYBOOKS: Readonly<Record<PersonaId, PersonaSocialP
   venn: makeStandardPlaybook({
     personaId: "venn",
     displayName: "Venn",
-    appId: "friends",
+    appId: "friendship",
     ctaKeyword: "FRIENDS",
     voiceSummary: "Warm, grounded social director who gets real platonic plans onto calendars.",
     whatItDoes:
@@ -941,8 +942,8 @@ const OBJECTION_PRIVACY_RE =
 const OBJECTION_FREE_RE =
   /\b(how\s+much|cost|price|pricing|pay|subscription|fee|is\s+(?:it|this|that)\s+free|for\s+free|free\s+to\s+join)\b/i;
 const OBJECTION_READY_RE =
-  /\b(send\s+(?:me\s+)?(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK))\b/i;
-const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*\s*$/i;
+  /\b(send\s+(?:me\s+)?(?:the\s+)?link|link\??|sign\s+me\s+up|where\s+do\s+i\s+join|i(?:'m|\s+am)\s+in|i(?:'m|\s+am)\s+down|interested|count\s+me\s+in|comment(?:ing|ed)?\s+(?:SLOP|PEON|FRIENDS|NTWRK|LOVE|CAREER|FRIENDSHIP))\b/i;
+const STANDALONE_CTA_KEYWORD_RE = /^\s*(?:SLOP|PEON|FRIENDS|NTWRK|LOVE|CAREER|FRIENDSHIP)[!?.]*\s*$/i;
 const OBJECTION_HOW_RE = /\b(how\s+does\s+(?:it|this)\s+work|what\s+is\s+(?:it|this)|tell\s+me\s+more|more\s+info)\b/i;
 
 const SOCIAL_REFUSAL_RE =

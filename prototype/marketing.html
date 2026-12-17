@@ -315,7 +315,7 @@
         campaigns: [
           { id: "camp-nyc", name: "New York City Month-1 Full-Stack Acquisition Launch", city: "nyc", appId: "all", riskDial: "balanced", billingArmed: true, status: "active", monthlyBudgetCents: 1000000, spentCents: 184000, reservedCents: 42000 },
           { id: "camp-sf", name: "SF Founders & Salons Q4", city: "sf", appId: "ntwrk", riskDial: "conservative", billingArmed: false, status: "active", monthlyBudgetCents: 800000, spentCents: 92000, reservedCents: 18000 },
-          { id: "camp-la", name: "LA Arts District Venues", city: "la", appId: "slop", riskDial: "conservative", billingArmed: false, status: "paused", monthlyBudgetCents: 600000, spentCents: 0, reservedCents: 0 },
+          { id: "camp-la", name: "LA Arts District Venues", city: "la", appId: "love", riskDial: "conservative", billingArmed: false, status: "paused", monthlyBudgetCents: 600000, spentCents: 0, reservedCents: 0 },
         ],
         selectedCampaignId: "camp-nyc",
         selectedCity: "nyc",
@@ -345,8 +345,8 @@
           { id: "arm4", label: "Serialized 4x6 QR Postcards", track: "qr_print", signups: 29, spendCents: 31000, stopEvents: 0, totalContacts: 210, targetCpaCents: 2500, ftcFailCount: 0, weight: 0.16, status: "paused" },
         ],
         adCampaigns: [
-          { id: "ad1", platform: "meta", appId: "friends", city: "nyc", name: "NYC Friends Walk-In Launch", dailyBudgetCents: 12000, destinationUrl: "https://friends.help", status: "active" },
-          { id: "ad2", platform: "google", appId: "peon", city: "nyc", name: "NYC Peon Engineering Roles", dailyBudgetCents: 15000, destinationUrl: "https://peon.biz", status: "paused" },
+          { id: "ad1", platform: "meta", appId: "friendship", city: "nyc", name: "NYC Friends Walk-In Launch", dailyBudgetCents: 12000, destinationUrl: "https://friends.help", status: "active" },
+          { id: "ad2", platform: "google", appId: "career", city: "nyc", name: "NYC Career Engineering Roles", dailyBudgetCents: 15000, destinationUrl: "https://peon.biz", status: "paused" },
         ],
         supplyDemandCells: [
           { city: "nyc", lane: "ideal_friends", supply: 64, demand: 82, suppressed: false },
@@ -394,8 +394,8 @@
 
         deals: [
           { id: "bd1", venueName: "La Cabra East Village", city: "nyc", vertical: "ntwrk", contactEmail: "marcus@lacabra.example", phone: "+12125550141", offeredCents: 42000, stage: "contracted", dtmf: true, contractHash: "9f2a4c8e1b" },
-          { id: "bd2", venueName: "Sightglass Coffee SoMa", city: "sf", vertical: "slop", contactEmail: "gm@sightglass.example", phone: "+14155550188", offeredCents: 35000, stage: "pitched", dtmf: false, contractHash: null },
-          { id: "bd3", venueName: "Maru Coffee Arts District", city: "la", vertical: "friends", contactEmail: "hello@marucoffee.example", phone: "+13105550129", offeredCents: 30000, stage: "prospect", dtmf: false, contractHash: null },
+          { id: "bd2", venueName: "Sightglass Coffee SoMa", city: "sf", vertical: "love", contactEmail: "gm@sightglass.example", phone: "+14155550188", offeredCents: 35000, stage: "pitched", dtmf: false, contractHash: null },
+          { id: "bd3", venueName: "Maru Coffee Arts District", city: "la", vertical: "friendship", contactEmail: "hello@marucoffee.example", phone: "+13105550129", offeredCents: 30000, stage: "prospect", dtmf: false, contractHash: null },
         ],
         qrBatches: [
           { id: "qr1", code: "NYC-EV-01", printQty: 250, scans: 142, verified: 38, dealId: "bd1" },
@@ -450,7 +450,7 @@
         ],
         intakeCandidates: [
           { id: "ic1", platform: "reddit", city: "nyc", targetApp: "ntwrk", score: 88, status: "qualified", isMinor: false },
-          { id: "ic2", platform: "tiktok", city: "nyc", targetApp: "slop", score: 76, status: "scored", isMinor: true },
+          { id: "ic2", platform: "tiktok", city: "nyc", targetApp: "love", score: 76, status: "scored", isMinor: true },
         ],
         playbooks: [
           { platform: "gmail_local", sent: 14, replyRate: 0.286, stopRate: 0.0, status: "healthy" },
@@ -465,11 +465,11 @@
         fleetTestSubject: "Local Gmail session check",
         fleetTestBody: "Quick operational check from The Network Command Center.",
         agents: [
-          { id: "ag-chadwick", name: "Chadwick", app: "slop", provider: "surplus", failover: "openai", turns: 12, cap: 60, paused: false, last: "Reviewed NYC dating funnel; queued 2 creator hooks (Clean · 410 tok · $0.0008)" },
+          { id: "ag-chadwick", name: "Chadwick", app: "love", provider: "surplus", failover: "openai", turns: 12, cap: 60, paused: false, last: "Reviewed NYC love funnel; queued 2 creator hooks (Clean · 410 tok · $0.0008)" },
           { id: "ag-operator", name: "The Operator", app: "ntwrk", provider: "surplus", failover: "openai", turns: 19, cap: 80, paused: false, last: "Audited 4 SoHo coffee venues; drafted 1 VIP intro (Clean · 520 tok · $0.0011)" },
-          { id: "ag-peon", name: "Peon", app: "peon", provider: "surplus", failover: "openai", turns: 7, cap: 60, paused: false, last: "Scored 3 NYC engineering salon leads (Clean · 380 tok · $0.0007)" },
-          { id: "ag-sloane", name: "Sloane", app: "slop", provider: "surplus", failover: "openai", turns: 9, cap: 60, paused: false, last: "Linted TikTok Hook #12 — FTC #Ad pass (Clean · 340 tok · $0.0006)" },
-          { id: "ag-venn", name: "Venn", app: "friends", provider: "surplus", failover: "openai", turns: 5, cap: 60, paused: false, last: "Prepared SoHo group mixer QR batch (Clean · 290 tok · $0.0005)" },
+          { id: "ag-career", name: "Career", app: "career", provider: "surplus", failover: "openai", turns: 7, cap: 60, paused: false, last: "Scored 3 NYC engineering salon leads (Clean · 380 tok · $0.0007)" },
+          { id: "ag-sloane", name: "Sloane", app: "love", provider: "surplus", failover: "openai", turns: 9, cap: 60, paused: false, last: "Linted TikTok Hook #12 — FTC #Ad pass (Clean · 340 tok · $0.0006)" },
+          { id: "ag-venn", name: "Venn", app: "friendship", provider: "surplus", failover: "openai", turns: 5, cap: 60, paused: false, last: "Prepared SoHo group mixer QR batch (Clean · 290 tok · $0.0005)" },
         ],
         deviceLiveMode: false,
         deviceDiagnostics: null,
@@ -922,7 +922,7 @@
                 ${CITIES.map((c) => `<option value="${c.code}"${state.analyticsCity === c.code ? " selected" : ""}>${c.label}</option>`).join("")}
               </select>
               <select class="select" style="width:8.5rem;height:2rem;font-size:0.75rem" data-an-app aria-label="Filter by app">
-                ${[["all", "All Apps"], ["ntwrk", "ntwrk.party"], ["slop", "slop.date"], ["peon", "peon.biz"], ["friends", "friends.help"]].map(([v, l]) => `<option value="${v}"${state.analyticsApp === v ? " selected" : ""}>${l}</option>`).join("")}
+                ${[["all", "All Apps"], ["ntwrk", "ntwrk.party"], ["love", "slop.date"], ["career", "peon.biz"], ["friendship", "friends.help"]].map(([v, l]) => `<option value="${v}"${state.analyticsApp === v ? " selected" : ""}>${l}</option>`).join("")}
               </select>
               <input class="input" type="date" style="width:8.5rem;height:2rem;font-size:0.75rem" aria-label="From date" value="${P.escapeHtml(state.analyticsFrom)}" data-an-from />
               <input class="input" type="date" style="width:8.5rem;height:2rem;font-size:0.75rem" aria-label="To date" value="${P.escapeHtml(state.analyticsTo)}" data-an-to />
@@ -995,8 +995,8 @@
                 <thead><tr><th>Channel</th><th>Desire Lane</th><th>Visits</th><th>Verified 18+</th><th>Meetings</th><th>Retained D30</th><th>Spend</th><th>CAC</th><th>Visit → 18+</th></tr></thead>
                 <tbody>
                   <tr><td>Local Gmail</td><td class="muted">Elite Serendipity</td><td class="tabular">118</td><td class="tabular">41</td><td class="tabular">24</td><td class="tabular">19</td><td class="tabular">$210</td><td class="tabular">$5.12</td><td class="tabular">34.7%</td></tr>
-                  <tr><td>QR Print</td><td class="muted">Soulmate &amp; Dating</td><td class="tabular">210</td><td class="tabular">68</td><td class="tabular">28</td><td class="tabular">21</td><td class="tabular">$520</td><td class="tabular">$7.65</td><td class="tabular">32.4%</td></tr>
-                  <tr><td>Creator Video</td><td class="muted">Ideal Friends</td><td class="tabular">184</td><td class="tabular">54</td><td class="tabular">18</td><td class="tabular">14</td><td class="tabular">$480</td><td class="tabular">$8.89</td><td class="tabular">29.3%</td></tr>
+                  <tr><td>QR Print</td><td class="muted">Soulmate &amp; Love</td><td class="tabular">210</td><td class="tabular">68</td><td class="tabular">28</td><td class="tabular">21</td><td class="tabular">$520</td><td class="tabular">$7.65</td><td class="tabular">32.4%</td></tr>
+                  <tr><td>Creator Video</td><td class="muted">Ideal Friendship</td><td class="tabular">184</td><td class="tabular">54</td><td class="tabular">18</td><td class="tabular">14</td><td class="tabular">$480</td><td class="tabular">$8.89</td><td class="tabular">29.3%</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1025,9 +1025,9 @@
                 <table class="data-table">
                   <thead><tr><th>Lane</th><th>Air-Gap</th><th>Verified</th><th>Venues</th><th>VIPs</th><th>Videos</th></tr></thead>
                   <tbody>
-                    <tr><td>Soulmate &amp; Dating</td><td class="muted">Romance (isolated)</td><td class="tabular">68</td><td class="tabular">4</td><td class="tabular">2</td><td class="tabular">3</td></tr>
+                    <tr><td>Soulmate &amp; Love</td><td class="muted">Romance (isolated)</td><td class="tabular">68</td><td class="tabular">4</td><td class="tabular">2</td><td class="tabular">3</td></tr>
                     <tr><td>Money &amp; Work</td><td class="muted">Economic Work (isolated)</td><td class="tabular">41</td><td class="tabular">2</td><td class="tabular">5</td><td class="tabular">1</td></tr>
-                    <tr><td>Ideal Friends</td><td class="muted">Social General</td><td class="tabular">54</td><td class="tabular">8</td><td class="tabular">3</td><td class="tabular">2</td></tr>
+                    <tr><td>Ideal Friendship</td><td class="muted">Social General</td><td class="tabular">54</td><td class="tabular">8</td><td class="tabular">3</td><td class="tabular">2</td></tr>
                     <tr><td>Elite Serendipity</td><td class="muted">High Trust Curated</td><td class="tabular">29</td><td class="tabular">4</td><td class="tabular">6</td><td class="tabular">1</td></tr>
                   </tbody>
                 </table>
@@ -1164,7 +1164,7 @@
 
           ${state.outreachSub === "bd" ? `<div class="stack" data-proto-id="outreach-bd">
             <div class="row-between">
-              <strong>Venue Business Development Pipeline</strong>
+              <strong>Venue Career Development Pipeline</strong>
               <button type="button" class="btn btn-primary btn-sm" data-open-modal="new-bd">New BD Deal</button>
             </div>
             <div class="table-wrap">
@@ -1871,7 +1871,7 @@
                 ${CITIES.map((c) => `<option value="${c.code}"${c.code === state.selectedCity ? " selected" : ""}>${c.label}</option>`).join("")}
               </select>
               <select class="select" aria-label="Vertical" data-bd-vert>
-                ${[["ntwrk", "ntwrk.party"], ["slop", "slop.date"], ["peon", "peon.biz"], ["friends", "friends.help"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
+                ${[["ntwrk", "ntwrk.party"], ["love", "slop.date"], ["career", "peon.biz"], ["friendship", "friends.help"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}
               </select>
             </div>
             <div class="grid-2">

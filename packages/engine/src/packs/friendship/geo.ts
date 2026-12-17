@@ -1,4 +1,4 @@
-// friends.help geography: New York City neighborhoods, a transit-time estimate and venue choice.
+// Friendship geography: New York City neighborhoods, a transit-time estimate and venue choice.
 //
 // Location unit. NYC has 262 Neighborhood Tabulation Areas (NTAs, 2020; docs/research/
 // 2026-10-08-domain-research.md C2 "NYC specifics"). This table is a hand-entered subset of 93
@@ -21,9 +21,8 @@ import { km, type Borough } from "@thenetwork/core/src/geo.ts";
 export { km, type Borough };
 import type { Venue } from "../network/activities.ts";
 
-/** Default friends.help market when a caller omits a city. */
+/** Default Friendship market when a caller omits a city. */
 export const FRIENDSHIP_CITY: City = "nyc";
-export const FRIENDS_CITY = FRIENDSHIP_CITY;
 
 export interface Neighborhood {
   id: string; name: string; borough: Borough | string; lat: number; lng: number;
@@ -123,7 +122,7 @@ export function transitMinutes(a: Neighborhood, b: Neighborhood): number {
 }
 
 /**
- * The friends pair rule (friendsGeo.pairReason): the estimated trip between two homes fits the sum of
+ * The friendship pair rule (friendshipGeo.pairReason): the estimated trip between two homes fits the sum of
  * both stated tolerances, so some venue can fit both. It never gets worse as either tolerance grows.
  */
 export const withinTransitTolerance = (minutes: number, tolerance: number, otherTolerance: number): boolean =>
@@ -132,9 +131,8 @@ export const withinTransitTolerance = (minutes: number, tolerance: number, other
 // ------------------------------------------------------------------------------------------------
 // Venues (public places only; MVP: never a home, no money through the Network)
 
-/** Activities friends.help plans (network ACTIVITIES minus work-flavoured ones: friendship forms in leisure, Hall 2018). */
+/** Activities Friendship plans (network ACTIVITIES minus work-flavoured ones: friendship forms in leisure, Hall 2018). */
 export const FRIENDSHIP_EXCLUDED_ACTIVITIES: ReadonlySet<string> = new Set(["tech_meetup"]);
-export const FRIENDS_EXCLUDED_ACTIVITIES = FRIENDSHIP_EXCLUDED_ACTIVITIES;
 
 const FAMILY_DENSITY: Record<string, number> = { food: 0.7, ideas: 0.6, play: 0.55, active: 0.45, wellness: 0.4, music: 0.3, arts: 0.35, civic: 0.45, tech: 0 };
 const HOURS: Record<string, { weekday: [number, number]; weekend: [number, number] }> = {
@@ -150,7 +148,7 @@ const h32 = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i
 export function nycVenues(activities: readonly { id: string; family: string; label: string; setting: string; ageMin: number; costTier: 0 | 1 | 2 | 3; allAges: boolean; adultPlans: boolean }[]): Venue[] {
   const out: Venue[] = [];
   for (const a of activities) {
-    if (FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) continue;
+    if (FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)) continue;
     const dens = FAMILY_DENSITY[a.family] ?? 0.4;
     for (const n of NEIGHBORHOODS) {
       // Hubs (weight >= 3) always have the common families; density otherwise.
@@ -268,7 +266,7 @@ export function cityVenues(
   const hoods = cityNeighborhoods(city);
   const out: Venue[] = [];
   for (const a of activities) {
-    if (FRIENDS_EXCLUDED_ACTIVITIES.has(a.id)) continue;
+    if (FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id)) continue;
     const dens = FAMILY_DENSITY[a.family] ?? 0.4;
     for (const n of hoods) {
       const p = Math.min(0.95, dens * (n.weight >= 3 ? 1.5 : 1));

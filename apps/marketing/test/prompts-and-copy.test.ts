@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { SimClock } from "../../../packages/core/src/clock.ts";
 import {
   buildAnonymizedMemberPitchScript,
-  buildDatingOpenerScript,
+  buildLoveOpenerScript,
   buildMemberExternalProbeScript,
   parseExternalProspectReply,
 } from "../../../packages/core/src/externalMatchmaker.ts";
@@ -103,7 +103,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
       if (agent.personaId === "chadwick" || agent.personaId === "sloane") {
         expect(prompt).toContain("isolated from Peon");
       }
-      if (agent.personaId === "peon") {
+      if (agent.personaId === "career") {
         expect(prompt).toContain("air-gap");
       }
     }
@@ -114,7 +114,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
       slug: "prompts-guard",
       name: "Prompts Guard",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
     let nextOutput = "";
@@ -183,7 +183,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
         slug: "emulate-llm",
         name: "Emulate LLM",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         status: "active",
       });
       const manager = new AgentLifecycleManager({ store, clock, env });
@@ -313,7 +313,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
       slug: "bd-london-nyc",
       name: "BD Check",
       city: "london",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
     const engine = new BdPipelineEngine({ clock, store });
@@ -321,7 +321,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     const londonPitch = buildBdVenuePitch({
       venueName: "Bar Termini (Principal: Marco Rossi)",
       city: "london",
-      vertical: "slop",
+      vertical: "love",
       offeredCents: 15_000,
     });
     expect(londonPitch.subject).not.toContain("Principal:");
@@ -334,7 +334,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
         id: "deal-lon-1",
         city: "london",
         venueName: "Bar Termini (Principal: Marco Rossi)",
-        vertical: "slop",
+        vertical: "love",
         offeredCents: 15_000,
       },
       "venue_placement",
@@ -348,7 +348,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
       campaignId: campaign.id,
       city: "nyc",
       venueName: "Dante West Village (Principal: Linden)",
-      vertical: "slop",
+      vertical: "love",
       stage: "contracted",
       offeredCents: 12_000,
       contactEmail: "host@dante.example",
@@ -618,7 +618,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(slopCashRisk.pass).toBe(false);
     expect(slopCashRisk.flags).toContain("slop_cash_promotion");
 
-    const followup = buildDatingOpenerScript({
+    const followup = buildLoveOpenerScript({
       prospectFirstName: "Elena",
       cityName: "New York",
       promptDetail: "your ceramics studio in Greenpoint",
@@ -631,7 +631,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
   test("llm-cache deterministic router protects operator prompts, fixes script_lint/applicant_screen/vip_classify, and serves all 4 new zero-token routes", () => {
     expect(
       tryDeterministicRoute({
-        prompt: "[Campaign nyc-slop] Review whether STOP wording is clear in the draft.",
+        prompt: "[Campaign nyc-love] Review whether STOP wording is clear in the draft.",
       }),
     ).toBeNull();
 
@@ -681,7 +681,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
 
     const objectionRoute = tryDeterministicRoute({
       prompt: "CLASSIFY_OBJECTION: Are you an AI bot?",
-      personaId: "peon",
+      personaId: "career",
     });
     expect(objectionRoute?.rule).toBe("social_objection");
     expect(objectionRoute?.data.objection).toBe("are_you_ai");
@@ -712,7 +712,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
         slug: "emulate-unscripted",
         name: "Emulate Unscripted",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         status: "active",
       });
       const adult = await store.upsertHuman({
@@ -764,7 +764,7 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
       const fullManifest: VideoScriptManifest = {
         id: "emu-video-1",
         personaId: "sloane",
-        appId: "slop",
+        appId: "love",
         productionTier: 1,
         estimatedRenderCents: 100,
         ...parsedManifest,
@@ -874,9 +874,9 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     });
     const roster = await manager.ensureCanonicalRoster();
     const chadwick = roster.find((a) => a.personaId === "chadwick")!;
-    const peon = roster.find((a) => a.personaId === "peon")!;
+    const career = roster.find((a) => a.personaId === "career")!;
     await store.updateAgent(chadwick.id, { provider: "surplus", authMode: "api" });
-    await store.updateAgent(peon.id, { provider: "surplus", authMode: "api" });
+    await store.updateAgent(career.id, { provider: "surplus", authMode: "api" });
 
     nextOutput = "Try slop dot date in SoHo tonight!";
     const defangedCold = await manager.dispatchTurn(
@@ -902,18 +902,18 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(objUrl.leakReasons).toContain("contact:url");
 
     nextOutput = "Head to go.slop.date to try it!";
-    const fakeSlopInterest = await manager.dispatchTurn(
+    const negativeFeedback = await manager.dispatchTurn(
       chadwick.id,
       "Respond politely.",
       {
         campaignId: campaign.id,
         channel: "x",
-        targetContact: { id: "h-slop", lastMessageText: "Sounds like AI slop" },
+        targetContact: { id: "h-negative", lastMessageText: "Sounds like AI slop" },
         skipCache: true,
       },
     );
-    expect(fakeSlopInterest.ok).toBe(false);
-    expect(fakeSlopInterest.leakReasons).toContain("contact:url");
+    expect(negativeFeedback.ok).toBe(false);
+    expect(negativeFeedback.leakReasons).toContain("contact:url");
     expect(matchSocialObjection("Sounds like AI slop")).toBeNull();
 
     nextOutput = "Check out sl0p.cash for extra rewards.";
@@ -925,12 +925,12 @@ describe("Marketing prompts, copy, compliance, and deterministic router regressi
     expect(obfSlopCash.leakReasons).toContain("slop_cash_promotion");
 
     nextOutput = "Let's fix your dating profile on Peon.";
-    const peonBleed = await manager.dispatchTurn(peon.id, "Draft a note.", {
+    const careerBleed = await manager.dispatchTurn(career.id, "Draft a note.", {
       campaignId: campaign.id,
       skipCache: true,
     });
-    expect(peonBleed.ok).toBe(false);
-    expect(peonBleed.leakReasons.some((r) => r.includes("peon_dating_bleed"))).toBe(true);
+    expect(careerBleed.ok).toBe(false);
+    expect(careerBleed.leakReasons.some((r) => r.includes("career_love_bleed"))).toBe(true);
   });
 
   test("catches minor-age evasions, enforces unconditional Triple-FTC, rejects negated disclosures, and hardens BD & runtime env", async () => {

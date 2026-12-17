@@ -1,12 +1,13 @@
 // Shared domain types for @thenetwork/marketing matching docs/marketing/PRD.md
 // and the PostgreSQL marketing.* schema (Pass 2 canonical source of truth).
 
+import { type AppId as NetworkAppId } from "../../../packages/core/src/types.ts";
 import type { Clock } from "../../../packages/core/src/clock.ts";
 
 export type { Clock };
 
-export type AppId = "slop" | "peon" | "friends" | "ntwrk" | "all";
-export type BrandAppId = "slop" | "peon" | "friends" | "ntwrk";
+export type BrandAppId = NetworkAppId;
+export type AppId = BrandAppId | "all";
 export type SupportedCity = "nyc" | "sf" | "la" | "chicago" | "miami" | "austin" | "london";
 export type CityCode = string;
 export type ImplementationTier = 1 | 2 | 3 | 4;
@@ -93,7 +94,7 @@ export type RiskDial = "conservative" | "balanced" | "blitz" | "lockdown";
 
 export type SubscriptionProvider = "chatgpt" | "claude" | "gemini" | "surplus";
 export type AgentAuthMode = "cli" | "mcp" | "oauth" | "browser" | "api";
-export type PersonaId = "chadwick" | "sloane" | "peon" | "venn" | "operator";
+export type PersonaId = "chadwick" | "sloane" | "career" | "venn" | "operator";
 export type AgentStatus = "idle" | "running" | "cooldown" | "rate_limited" | "paused_stop";
 
 export type DevicePlatform = "macbook" | "android" | "ios";
@@ -760,7 +761,7 @@ export interface BdVenueCandidate {
   isAlcoholCentric: boolean;
   alcoholOptional: boolean;
   groupScore: number;
-  dateScore: number;
+  loveScore: number;
   personaPriors: Record<string, never>;
   source: "marketing_bd_partner";
   contactEmail: string | null;

@@ -8,13 +8,13 @@ Steps marked **[FOUNDER]** need the founder's approval before anyone does them. 
 
 Related: [runbook-simulation.md](runbook-simulation.md), [runbook-platform.md](runbook-platform.md) (the four apps in local dev), [observatory.md](observatory.md), [network.md](network.md), [admin-console.md](admin-console.md). PRD anchors: 31 (architecture and environments), 32.8 (review), 34.6 (shadow mode), 35 (admin console), 40 (the multi-app platform).
 
-**Four apps, one backend.** Since 2026-10-08 the same database, service and console serve four apps: `ntwrk` (The Network), `slop`, `peon` and `friends` (friends.help; migration 0007 renamed the old `buddies` rows, PRD 40.2). Anyone 13 or older may join any app; matching is 18+ everywhere, except friendship introductions on friends.help and in the ntwrk `Friend` lane between teen-ready people aged 13 to 18 born at most 2 calendar years apart, on from the start until staff stop them ([network.md](network.md) 6.3, owner decision 2026-11-22). The join asks for the birthday. A network id is `<app>:<city>` (`ntwrk:nyc`). Every app-scoped table has `app_id`. A person (one verified phone) can hold a membership in several apps; a member id belongs to one app.
+**Four apps, one backend.** Since 2026-10-08 the same database, service and console serve four apps: `ntwrk` (The Network), `love`, `career` and `friendship` (friends.help; migration 0007 renamed the old `buddies` rows, PRD 40.2). Anyone 13 or older may join any app; matching is 18+ everywhere, except friendship introductions on friends.help and in the ntwrk `Friend` lane between teen-ready people aged 13 to 18 born at most 2 calendar years apart, on from the start until staff stop them ([network.md](network.md) 6.3, owner decision 2026-11-22). The join asks for the birthday. A network id is `<app>:<city>` (`ntwrk:nyc`). Every app-scoped table has `app_id`. A person (one verified phone) can hold a membership in several apps; a member id belongs to one app.
 
 Every command below was run on 2026-10-07 against the local development database, unless the step is marked. The migration runner, the per-app roles and the service with several networks were checked on 2026-10-08 on scratch databases.
 
 ## 1. The `network` and `platform` schemas
 
-Five migrations define them. `pnpm run db:migrate` applies them in this order:
+`pnpm run db:migrate` applies the two baselines, the numbered migrations in order, and then the service schemas. The table lists the initial migrations and the app ID change.
 
 | Migration | File | What it holds |
 |---|---|---|
@@ -24,6 +24,9 @@ Five migrations define them. `pnpm run db:migrate` applies them in this order:
 | 0004 | `packages/db/migrations/0004_network_apps.sql` | `app_id` on 13 network tables (backfilled to `ntwrk`), composite `(app_id, id)` keys, `members.person_id`, `home_city` as a foreign key to `platform.cities`, the state row `nyc` renamed to `ntwrk:nyc`, row-level security (forced) with the roles `network_observatory_<app>` and `network_service` |
 | 0005 | `packages/db/migrations/0005_console_apps.sql` | `staff_audit.app_id`, one console view of the Network state per app (`network.network_state_console_<app>`), the role `network_observatory_cross_app` |
 | 0006 | `packages/db/migrations/0006_platform_safety.sql` | `platform.age_floor` (the lowest age per keyed phone hash), `phone_identities.hold` (a number that may have a new owner), the SECURITY DEFINER functions `platform.person_cap_counts` and `platform.member_apps` (the two reads that span apps; the function owner must bypass row-level security, so run the migrations as a superuser or a BYPASSRLS role), and a backfill that gives The Network's members from before the platform a person, a phone and an ntwrk membership |
+| 0134 | [`0134_concept_ids.sql`](../packages/db/migrations/0134_concept_ids.sql) | The app IDs are `love`, `friendship`, `career` and `ntwrk`. This migration updates the network IDs, memberships, matching data, scoped roles, views and row security policies in one transaction. |
+
+**Upgrade to 0134.** Stop the old backend, console and worker processes before the migration. Use the schema owner with `BYPASSRLS` and permission to manage the console roles. After commit, start the versions that use the new IDs. Check that each app login can read only its own rows. Public hostnames, member IDs, sealed grant data and signed consent proofs stay unchanged.
 
 The two baseline files:
 
@@ -48,7 +51,7 @@ pnpm run db:migrate -- --url postgres://$USER@localhost:54339/<db>    # another 
 
 The runner (`packages/db/migrate.ts`) keeps a ledger in `public.__migrations` with a checksum per migration. It runs every pending migration in one transaction, under the advisory lock `hashtext('thenetwork-migrate')`. A numbered migration runs once. A baseline (0001, 0002) runs again only when its text changes; both only create what is missing. The runner refuses a host that is not local.
 
-Checked on 2026-10-08 on a scratch database: the first run printed `applied 0001_network_schema` to `applied 0005_console_apps`; the second run printed `"applied":[]`. `platform.networks` held `buddies:nyc`, `ntwrk:nyc`, `peon:nyc` and `slop:nyc`, with `matching_enabled` false for slop and peon. `platform.apps` held ntwrk `invite`, 13; the others `open`, 18. (History: since migration 0007 the ids are `friends` and every join age is 13; migration 0011 lets an admin turn slop and peon matching on.)
+Checked on 2026-10-08 on a scratch database: the first run printed `applied 0001_network_schema` to `applied 0005_console_apps`; the second run printed `"applied":[]`. `platform.networks` held `buddies:nyc`, `ntwrk:nyc`, `career:nyc` and `love:nyc`, with `matching_enabled` false for love and career. `platform.apps` held ntwrk `invite`, 13; the others `open`, 18. (History: since migration 0007 the ids are `friendship` and every join age is 13; migration 0011 lets an admin turn love and career matching on.)
 
 The old way still works for the two baselines (code and tests that apply them directly):
 
@@ -89,7 +92,7 @@ The Observatory also sets `default_transaction_read_only = on` for each session,
 
 | Role | Reads or writes |
 |---|---|
-| `network_observatory_<app>` (`_ntwrk`, `_slop`, `_peon`, `_friends`) | Reads that app's rows only, and its own state view `network.network_state_console_<app>`. Give each app's console login this role (`OBSERVATORY_DATABASE_URL_<APP>`). |
+| `network_observatory_<app>` (`_ntwrk`, `_love`, `_career`, `_friendship`) | Reads that app's rows only, and its own state view `network.network_state_console_<app>`. Give each app's console login this role (`OBSERVATORY_DATABASE_URL_<APP>`). |
 | `network_observatory` | The original console role. Its row policies allow ntwrk only, but it can still read the shared view `network.network_state_console` for every app. Do not use it in production. |
 | `network_observatory_cross_app` | The cross-app person view: memberships, blocks and the per-member facts the view shows, never a phone (`OBSERVATORY_PLATFORM_DATABASE_URL`). |
 | `network_service` | The Network service: reads and writes only the app named in `set local app.app_id` for the unit of work. |
@@ -149,13 +152,13 @@ The page shows "LOCAL DATABASE · read-only · PII scrubbed". There are no game 
 | Variable | Default | What it does |
 |---|---|---|
 | `NETWORK_DATABASE_URL` | falls back to `DATABASE_URL` | The database with the `network` schema. In production: the `network_observatory` login on a read replica. |
-| `OBSERVATORY_TOKENS` | none | Role tokens: `admin:<t>,reviewer:<t>,safety:<t>,analyst:<t>`, or per app `reviewer@slop:<t>` (also `<t>:reviewer@slop`). A role with no app holds for every app (4.1). |
+| `OBSERVATORY_TOKENS` | none | Role tokens: `admin:<t>,reviewer:<t>,safety:<t>,analyst:<t>`, or per app `reviewer@love:<t>` (also `<t>:reviewer@love`). A role with no app holds for every app (4.1). |
 | `OBSERVATORY_TOKEN` | a random admin token printed at startup, when no other sign-in is set | An admin token. Set it to keep the same token across restarts. |
 | `OBSERVATORY_TRUST_CF_ACCESS` | off | `1` trusts the Cloudflare Access headers (4.1). Read the warning there first. |
 | `OBSERVATORY_ROLES` | none | SSO roles: `email:role@app,...` or `email:role@*` (`email:role` means `@*`). In real mode with SSO the server also reads `platform.staff_roles` every minute. |
-| `OBSERVATORY_DATABASE_URL_<APP>` | none | One app's read login (a member of `network_observatory_<app>`), for example `OBSERVATORY_DATABASE_URL_SLOP`. Without it, the shared login reads that app with an `app_id` filter on every query. |
+| `OBSERVATORY_DATABASE_URL_<APP>` | none | One app's read login (a member of `network_observatory_<app>`), for example `OBSERVATORY_DATABASE_URL_LOVE`. Without it, the shared login reads that app with an `app_id` filter on every query. |
 | `OBSERVATORY_PLATFORM_DATABASE_URL` | the real-mode URL | The cross-app person view's login (`network_observatory_cross_app`) |
-| `OBSERVATORY_REVIEW_SLA_HOURS` | slop 6, peon 24, others 12 | The review SLA per app for the health alert, for example `slop:6,peon:24` |
+| `OBSERVATORY_REVIEW_SLA_HOURS` | love 6, career 24, others 12 | The review SLA per app for the health alert, for example `love:6,career:24` |
 | `OBSERVATORY_CF_ACCESS_TEAM` | none | The Cloudflare Access team (`<team>` or `<team>.cloudflareaccess.com`). Required with `OBSERVATORY_TRUST_CF_ACCESS=1` (4.1). |
 | `OBSERVATORY_CF_ACCESS_AUD` | none | The Access application's audience tag (AUD). Required with `OBSERVATORY_TRUST_CF_ACCESS=1`. |
 | `NETWORK_SERVICE_URL` | none | The Network service (6.5). With `NETWORK_SERVICE_TOKEN`, real mode sends review, safety and matching-switch actions to its staff API (4.4). Without both, real mode is read-only. |
@@ -177,15 +180,15 @@ Checked locally: without the token `/api/state` returns 401; with it, real mode 
 
 ### 4.1 Staff roles and sign-in
 
-Roles: `admin` (everything for its app), `reviewer`, `safety`, `analyst`, `engineer` (simulated worlds only) and `cross_app_safety` (the cross-app person view only). Each role holds for one app (`reviewer@slop`) or for every app (`reviewer@*`). What each role can do: [observatory.md](observatory.md) section 9 and [admin-console.md](admin-console.md) sections 4.1 and 4.6.
+Roles: `admin` (everything for its app), `reviewer`, `safety`, `analyst`, `engineer` (simulated worlds only) and `cross_app_safety` (the cross-app person view only). Each role holds for one app (`reviewer@love`) or for every app (`reviewer@*`). What each role can do: [observatory.md](observatory.md) section 9 and [admin-console.md](admin-console.md) sections 4.1 and 4.6.
 
 1. **[CREDENTIALS]** Make one random token per role and app. Keep them in the secret store.
-2. Start the server with `OBSERVATORY_TOKENS="admin@*:<t>,reviewer@slop:<t>,reviewer@friends:<t>,safety@*:<t>,analyst@*:<t>"`.
-3. Give each person only the token of their role and app. A hiring reviewer never gets a slop token.
+2. Start the server with `OBSERVATORY_TOKENS="admin@*:<t>,reviewer@love:<t>,reviewer@friendship:<t>,safety@*:<t>,analyst@*:<t>"`.
+3. Give each person only the token of their role and app. A hiring reviewer never gets a love token.
 
 A token is a shared secret, not a personal account. The audit log shows `token:<role>#<hash>`, not a person. For named staff, use Cloudflare Access:
 
-- Set `OBSERVATORY_TRUST_CF_ACCESS=1`, `OBSERVATORY_CF_ACCESS_TEAM=<team>`, `OBSERVATORY_CF_ACCESS_AUD=<the application's AUD tag>` **[CREDENTIALS]** and `OBSERVATORY_ROLES="ana@example.org:reviewer@slop,sam@example.org:safety@*"`. In real mode, rows in `platform.staff_roles` add roles (read every minute).
+- Set `OBSERVATORY_TRUST_CF_ACCESS=1`, `OBSERVATORY_CF_ACCESS_TEAM=<team>`, `OBSERVATORY_CF_ACCESS_AUD=<the application's AUD tag>` **[CREDENTIALS]** and `OBSERVATORY_ROLES="ana@example.org:reviewer@love,sam@example.org:safety@*"`. In real mode, rows in `platform.staff_roles` add roles (read every minute).
 - The server verifies `Cf-Access-Jwt-Assertion` on every request: the RS256 signature with a key from `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` (cached for an hour; an unknown key id fetches the keys again, at most every 30 seconds), the audience, the issuer, `exp`, `nbf` and `iat` (60 seconds of clock skew). Then it takes the email from the token. A request without a valid token gets 401. An email header that differs from the token gets 401. A token without an email (an Access service token) gets 401.
 - Without the team and the audience, the server refuses to start.
 
@@ -240,10 +243,10 @@ These steps change a gate or a safety state, or read the queues behind them. Use
 
 | Step | Console route (`?app=<app>`) | Service route | Role |
 |---|---|---|---|
-| Read postings | `GET /api/staff/postings` (`managerId` optional) | `GET /postings` (peon) | reviewer or admin |
-| Save a posting | `POST /api/staff/postings` | `POST /postings` (peon) | admin |
-| Close a posting | `POST /api/staff/postings/:id/close` | `POST /postings/:id/close` (peon) | admin |
-| Verify an employer | `POST /api/staff/employers/:memberId/verify` `{company, note}` | `POST /employers/:id/verify` (peon) | admin |
+| Read postings | `GET /api/staff/postings` (`managerId` optional) | `GET /postings` (career) | reviewer or admin |
+| Save a posting | `POST /api/staff/postings` | `POST /postings` (career) | admin |
+| Close a posting | `POST /api/staff/postings/:id/close` | `POST /postings/:id/close` (career) | admin |
+| Verify an employer | `POST /api/staff/employers/:memberId/verify` `{company, note}` | `POST /employers/:id/verify` (career) | admin |
 | Home-help queue | `GET /api/staff/home-help` | `GET /safety/home-help` | safety |
 | Home-help decision | `POST /api/staff/home-help/:planId` `{action, revision, helperIds?}` | `POST /safety/home-help/:planId` | safety |
 | Member invitation queue | `GET /api/staff/member-invitations` | `GET /review/member-invitations` | reviewer or safety |
@@ -340,7 +343,7 @@ Until these exist, do not connect the ConsentNetwork to a real channel.
 
 ### 6.5 The production service
 
-`packages/network/service/` ([README](../packages/network/service/README.md)). Nothing is deployed. One process runs one network per row of `platform.networks` (`ntwrk:nyc`, `slop:nyc`, `peon:nyc`, `friends:nyc`) and serves the public API for the four sites. The deployable entry point is `deploy/backend/server.ts` ([deploy.md](deploy.md)). Local dev for everything at once: [runbook-platform.md](runbook-platform.md).
+`packages/network/service/` ([README](../packages/network/service/README.md)). Nothing is deployed. One process runs one network per row of `platform.networks` (`ntwrk:nyc`, `love:nyc`, `career:nyc`, `friendship:nyc`) and serves the public API for the four sites. The deployable entry point is `deploy/backend/server.ts` ([deploy.md](deploy.md)). Local dev for everything at once: [runbook-platform.md](runbook-platform.md).
 
 **Caution:** run it only against a database you may write to. It writes `network.network_state`, the console tables, `network.messages`, `network.events`, `network.staff_audit` and the `platform` tables (people, memberships, consent events, sessions). Do not point it at the shared dev database `network` while other work uses it. Use a database of your own on the :54339 cluster.
 
@@ -349,28 +352,28 @@ Until these exist, do not connect the ConsentNetwork to a real channel.
 PLATFORM_ENV=dev NETWORK_DATABASE_URL=postgres://$USER@localhost:54339/<your db> node --import tsx --env-file-if-exists=.env packages/network/service/main.ts --once --dry-run
 
 # The service: each network ticks every minute; webhooks and the staff API on 127.0.0.1:4848; the public API on 127.0.0.1:8790.
-PLATFORM_ENV=dev NETWORK_DATABASE_URL=... NETWORK_SERVICE_TOKENS="admin:<t>,reviewer:<t>,reviewer@slop:<t>,safety:<t>,analyst:<t>" BLOOIO_WEBHOOK_SECRET=whsec_... \
+PLATFORM_ENV=dev NETWORK_DATABASE_URL=... NETWORK_SERVICE_TOKENS="admin:<t>,reviewer:<t>,reviewer@love:<t>,safety:<t>,analyst:<t>" BLOOIO_WEBHOOK_SECRET=whsec_... \
   node --import tsx --env-file-if-exists=.env packages/network/service/main.ts
 curl -H "Authorization: Bearer <reviewer token>" http://127.0.0.1:4848/review                       # The Network
-curl -H "Authorization: Bearer <reviewer@slop token>" 'http://127.0.0.1:4848/review?app=slop'      # or /apps/slop/review
+curl -H "Authorization: Bearer <reviewer@love token>" 'http://127.0.0.1:4848/review?app=love'      # or /apps/love/review
 curl -X POST -H "Authorization: Bearer <reviewer token>" -d '{"decision":"approve","secondsSpent":40}' http://127.0.0.1:4848/review/<oppId>
-curl -H "Authorization: Bearer <any token>" 'http://127.0.0.1:4848/health?app=slop'
+curl -H "Authorization: Bearer <any token>" 'http://127.0.0.1:4848/health?app=love'
 ```
 
 The service checks that the schemas exist at start. It does not migrate. It reads `platform.networks` and `platform.apps` at start. Options: `--once` (one tick of every network, deliver, exit), `--dry-run` (always the dry-run adapter), `--port N`, `--host H`, `--api-port N`. Without `--once` each network ticks every minute (fixed) and the service serves HTTP.
 
-Checked on 2026-10-08 on a migrated scratch database: `--once --dry-run` printed one line per network (`network slop:nyc: sends dry-run, review "human", matching not allowed (platform.networks)`; ntwrk and friends (then `buddies`) `matching allowed (the admin switch decides)`), warned that `NETWORK_SERVICE_TOKENS` and `BLOOIO_WEBHOOK_SECRET` were not set, and printed `tick done` for all four networks. The current service prints `matching not allowed (registry row)` for this case.
+Checked on 2026-10-08 on a migrated scratch database: `--once --dry-run` printed one line per network (`network love:nyc: sends dry-run, review "human", matching not allowed (platform.networks)`; ntwrk and friendship (then `buddies`) `matching allowed (the admin switch decides)`), warned that `NETWORK_SERVICE_TOKENS` and `BLOOIO_WEBHOOK_SECRET` were not set, and printed `tick done` for all four networks. The current service prints `matching not allowed (registry row)` for this case.
 
 | Variable | Default | What it does |
 |---|---|---|
 | `NETWORK_DATABASE_URL` | `DATABASE_URL` | Postgres with the `network` and `platform` schemas. A login that can read and write them (the service login, deploy.md section 2.1). Required. |
-| `NETWORK_SERVICE_TOKENS` | none | Staff role tokens, `admin:<t>,reviewer:<t>,safety:<t>,analyst:<t>` (the Observatory's scheme), or per app `reviewer@slop:<t>`. Without them, every staff route answers 401. **[CREDENTIALS]** |
+| `NETWORK_SERVICE_TOKENS` | none | Staff role tokens, `admin:<t>,reviewer:<t>,safety:<t>,analyst:<t>` (the Observatory's scheme), or per app `reviewer@love:<t>`. Without them, every staff route answers 401. **[CREDENTIALS]** |
 | `NETWORK_SERVICE_AUDIT_DATABASE_URL` | the database URL | The login that writes `network.staff_audit` |
 | `NETWORK_SERVICE_HOST`, `NETWORK_SERVICE_PORT` | `127.0.0.1`, `4848` | The bind address. Another host prints a warning. |
 | `NETWORK_SERVICE_INSTANCE` | the process id | The instance name, shown as the lock holder in `/health` |
 | `NETWORK_SEED` | 1 | The seed of the Network's own random choices |
 | `BLOOIO_WEBHOOK_SECRET` | none | Checks the `X-Blooio-Signature` of the shared line's webhook (`/webhooks/blooio`). Without it, that webhook answers 503. **[CREDENTIALS]** |
-| `<APP>_BLOOIO_WEBHOOK_SECRET` | none | One app's line (`/webhooks/blooio/<app>`), for example `SLOP_BLOOIO_WEBHOOK_SECRET`. Without it, that path answers 503. **[CREDENTIALS]** |
+| `<APP>_BLOOIO_WEBHOOK_SECRET` | none | One app's line (`/webhooks/blooio/<app>`), for example `LOVE_BLOOIO_WEBHOOK_SECRET`. Without it, that path answers 503. **[CREDENTIALS]** |
 | `BLOOIO_API_KEY`, `BLOOIO_FROM` | none | The Blooio key and the sending line (E.164; `BLOOIO_FROM_NUMBER` is an alias). Needed with `NETWORK_CHANNEL=blooio`. **[CREDENTIALS]** |
 | `NETWORK_CHANNEL` | unset (dry-run) | The send channel and the live-send gate (below): it alone makes sends real. `blooio` uses the direct Blooio adapter. `eliza_cloud` sends through Eliza Cloud delivery (`NETWORK_CLOUD_DELIVERY_ORIGIN`, `BLOOIO_FROM`, `SERVICE_TURN_SECRET`); the gateway owns inbound. `--dry-run` always wins. **[FOUNDER]** |
 | `PLATFORM_API_PORT` | 8790 | The public API for the sites (`--api-port`) |
@@ -384,7 +387,7 @@ Checked on 2026-10-08 on a migrated scratch database: `--once --dry-run` printed
 - A person cap holds across apps: at most 3 proactive messages a day for one person. A send over it gets `refused_person_cap`.
 - At start the service prints the send mode: `dry-run`, `blooio` or `eliza_cloud`.
 
-Staff API (send `Authorization: Bearer <token>`; admin for an app passes every role check for it). Name the network with `?app=<app>` (and `&city=`) or `/apps/<app>/<route>`; without it, the route is The Network's. A token holds a role for one app (`reviewer@slop`) or every app (`reviewer`):
+Staff API (send `Authorization: Bearer <token>`; admin for an app passes every role check for it). Name the network with `?app=<app>` (and `&city=`) or `/apps/<app>/<route>`; without it, the route is The Network's. A token holds a role for one app (`reviewer@love`) or every app (`reviewer`):
 
 | Route | Role | What it does |
 |---|---|---|

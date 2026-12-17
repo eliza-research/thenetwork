@@ -1,6 +1,6 @@
 import type { MockSessionState } from "../state.ts";
 import { buildAdversarialBundle } from "./adversarial.ts";
-import { buildSeedDatingMatches, buildSeedDatingProfiles } from "./dating.ts";
+import { buildSeedLoveMatches, buildSeedLoveProfiles } from "./love.ts";
 import { buildSeedEvents } from "./events.ts";
 import { buildSeedExchangeListings } from "./exchange.ts";
 import {
@@ -17,7 +17,7 @@ import { buildSeedVenues } from "./venues.ts";
 
 export * from "./types.ts";
 export { buildAdversarialBundle } from "./adversarial.ts";
-export { buildSeedDatingMatches, buildSeedDatingProfiles } from "./dating.ts";
+export { buildSeedLoveMatches, buildSeedLoveProfiles } from "./love.ts";
 export { buildSeedEvents } from "./events.ts";
 export { buildSeedExchangeListings } from "./exchange.ts";
 export {
@@ -52,8 +52,8 @@ export function createLayer2State(
   const jobs = new Map<string, ReturnType<typeof buildSeedJobs>[number]>();
   const cofounders = new Map<string, ReturnType<typeof buildSeedCofounders>[number]>();
   const gigs = new Map<string, ReturnType<typeof buildSeedGigs>[number]>();
-  const datingProfiles = new Map<string, ReturnType<typeof buildSeedDatingProfiles>[number]>();
-  const datingMatches = new Map<string, ReturnType<typeof buildSeedDatingMatches>[number]>();
+  const loveProfiles = new Map<string, ReturnType<typeof buildSeedLoveProfiles>[number]>();
+  const loveMatches = new Map<string, ReturnType<typeof buildSeedLoveMatches>[number]>();
   const events = new Map<string, ReturnType<typeof buildSeedEvents>[number]>();
   const exchangeListings = new Map<string, ReturnType<typeof buildSeedExchangeListings>[number]>();
   const venues = new Map<string, ReturnType<typeof buildSeedVenues>[number]>();
@@ -69,8 +69,8 @@ export function createLayer2State(
   for (const j of buildSeedJobs(startMs, cities).slice(0, sliceLimit)) jobs.set(j.id, j);
   for (const c of buildSeedCofounders(cities).slice(0, sliceLimit)) cofounders.set(c.id, c);
   for (const g of buildSeedGigs(cities).slice(0, sliceLimit)) gigs.set(g.id, g);
-  for (const d of buildSeedDatingProfiles(cities).slice(0, sliceLimit)) datingProfiles.set(d.id, d);
-  for (const m of buildSeedDatingMatches(startMs, cities).slice(0, sliceLimit)) datingMatches.set(m.id, m);
+  for (const d of buildSeedLoveProfiles(cities).slice(0, sliceLimit)) loveProfiles.set(d.id, d);
+  for (const m of buildSeedLoveMatches(startMs, cities).slice(0, sliceLimit)) loveMatches.set(m.id, m);
   for (const e of buildSeedEvents(startMs, cities).slice(0, sliceLimit)) events.set(e.id, e);
   for (const l of buildSeedExchangeListings(startMs, cities).slice(0, sliceLimit)) exchangeListings.set(l.id, l);
   for (const v of buildSeedVenues(cities).slice(0, sliceLimit)) venues.set(v.id, v);
@@ -85,7 +85,7 @@ export function createLayer2State(
     for (const t of adv.traps) adversarialTraps.set(t.id, t);
     for (const p of adv.personas) personas.set(p.id, p);
     for (const j of adv.jobs) jobs.set(j.id, j);
-    for (const d of adv.datingProfiles) datingProfiles.set(d.id, d);
+    for (const d of adv.loveProfiles) loveProfiles.set(d.id, d);
     for (const e of adv.events) events.set(e.id, e);
     for (const l of adv.exchangeListings) exchangeListings.set(l.id, l);
   }
@@ -105,9 +105,9 @@ export function createLayer2State(
     ycJobs,
     ycCofounders,
     ycIntros: new Map(),
-    datingProfiles,
-    datingMatches,
-    datingLikes: [],
+    loveProfiles,
+    loveMatches,
+    loveLikes: [],
     events,
     exchangeListings,
     exchangeActions: [],
@@ -156,11 +156,11 @@ export function summarizeLayer2State(
       applications: l2.jobApplications,
     };
   }
-  if (service === "dating" || service === "hinge" || service === "bumble" || service === "tinder" || service === "bumble-bff") {
+  if (service === "love" || service === "hinge" || service === "bumble" || service === "tinder" || service === "bumble-bff") {
     return {
-      profiles: [...l2.datingProfiles.values()],
-      matches: [...l2.datingMatches.values()],
-      likes: l2.datingLikes,
+      profiles: [...l2.loveProfiles.values()],
+      matches: [...l2.loveMatches.values()],
+      likes: l2.loveLikes,
     };
   }
   if (service === "events" || service === "luma" || service === "meetup" || service === "partiful" || service === "eventbrite" || service === "parks") {
@@ -192,8 +192,8 @@ export function summarizeLayer2State(
       jobs: l2.jobs.size,
       cofounders: l2.cofounders.size,
       gigs: l2.gigs.size,
-      datingProfiles: l2.datingProfiles.size,
-      datingMatches: l2.datingMatches.size,
+      loveProfiles: l2.loveProfiles.size,
+      loveMatches: l2.loveMatches.size,
       events: l2.events.size,
       exchangeListings: l2.exchangeListings.size,
       venues: l2.venues.size,

@@ -34,7 +34,7 @@ const URL_ = `postgres://${USER}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string, url = ADMIN_URL) { const sql = new SQL({ url, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 
 const SECRET = "whsec_shared", APP_SECRET = "whsec_app";
-const NETS = [{ id: "ntwrk:nyc" }, { id: "friends:nyc" }, { id: "slop:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }];
+const NETS = [{ id: "ntwrk:nyc" }, { id: "friendship:nyc" }, { id: "love:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }];
 let phoneSeq = 0;
 /** Fictional numbers only (+1 212 555 01xx). */
 const newPhone = () => `+121255501${String(10 + ++phoneSeq).padStart(2, "0")}`;
@@ -55,7 +55,7 @@ function service(clock: SimClock, more: Partial<ServiceOptions> = {}) {
   const otp = new FakeOtp();
   const s = new NetworkService({
     url: URL_, clock, instance: "platform", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS,
-    tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friends: APP_SECRET, slop: APP_SECRET },
+    tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friendship: APP_SECRET, love: APP_SECRET },
     network: { seed: 1 }, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
     adapter: (_net, rt) => {
       const a = new DryRunAdapter(() => {});
@@ -94,7 +94,7 @@ const lowestAge = async (e164: string) => (await sql`select p.lowest_age from pl
 /** The public API on the service, as a site calls it (dev host names). */
 function site(s: NetworkService, clock: SimClock, otp: FakeOtp) {
   const jar = new Map<AppId, string>();
-  const host = (app: AppId) => `localhost:${5101 + ["ntwrk", "slop", "peon", "friends"].indexOf(app)}`;
+  const host = (app: AppId) => `localhost:${5101 + ["ntwrk", "love", "career", "friendship"].indexOf(app)}`;
   const call = async (app: AppId, method: string, path: string, b?: unknown) => {
     const res = await s.publicFetch(new Request(`http://127.0.0.1:8790${path}`, {
       method, headers: { host: host(app), "content-type": "application/json", ...(jar.get(app) ? { cookie: jar.get(app)! } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}),
@@ -136,29 +136,29 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const p = newPhone();
     expect(await text(s, clock, p, "slop.date")).toBe("join_asked");
     expect(await text(s, clock, p, "Ana, 29")).toBe("joined");
-    await web.login("friends", p);
-    expect((await web.join("friends", 29, "Ana")).status).toBe(200);
+    await web.login("friendship", p);
+    expect((await web.join("friendship", 29, "Ana")).status).toBe(200);
     // One person, two memberships, two network members, one opt-in per app.
     expect(await count(sql`select count(*)::int as n from platform.people`)).toBe(1);
-    expect((await sql`select app_id, state from platform.memberships order by app_id`).map((r: any) => `${r.app_id}:${r.state}`)).toEqual(["friends:active", "slop:active"]);
-    const sl = (await memberOf("slop", p))!, fr = (await memberOf("friends", p))!;
+    expect((await sql`select app_id, state from platform.memberships order by app_id`).map((r: any) => `${r.app_id}:${r.state}`)).toEqual(["friendship:active", "love:active"]);
+    const sl = (await memberOf("love", p))!, fr = (await memberOf("friendship", p))!;
     expect([sl.account_status, fr.account_status]).toEqual(["active", "active"]);
-    expect((await sql`select app_id, source from platform.consent_events where e164 = ${p} order by id`).map((r: any) => `${r.app_id}:${r.source}`)).toEqual(["slop:inbound_message", "friends:web_form"]);
+    expect((await sql`select app_id, source from platform.consent_events where e164 = ${p} order by id`).map((r: any) => `${r.app_id}:${r.source}`)).toEqual(["love:inbound_message", "friendship:web_form"]);
     // Each site sees only its own app.
-    const me = await web.call("friends", "GET", "/api/me");
-    expect(JSON.stringify(me.body)).not.toContain("slop");
+    const me = await web.call("friendship", "GET", "/api/me");
+    expect(JSON.stringify(me.body)).not.toContain("love");
 
     // STOP on the shared line: every app, one ledger event for all apps.
     expect(await text(s, clock, p, "STOP")).toBe("handled");
     expect((await sql`select app_id, ref from platform.consent_events where e164 = ${p} and state = 'opted_out'`).map((r: any) => r.app_id)).toEqual([null]);
-    expect([await consentOf(p, "slop"), await consentOf(p, "friends")]).toEqual(["opted_out", "opted_out"]);
-    expect([(await memberOf("slop", p))!.opted_out, (await memberOf("friends", p))!.opted_out]).toEqual([true, true]);
-    // START on slop's own line: slop only.
-    expect(await text(s, clock, p, "START", { app: "slop" })).toBe("handled");
-    expect([await consentOf(p, "slop"), await consentOf(p, "friends")]).toEqual(["opted_in", "opted_out"]);
-    // "leave slop.date": slop forgets them; the friends membership stays (paused by the STOP).
+    expect([await consentOf(p, "love"), await consentOf(p, "friendship")]).toEqual(["opted_out", "opted_out"]);
+    expect([(await memberOf("love", p))!.opted_out, (await memberOf("friendship", p))!.opted_out]).toEqual([true, true]);
+    // START on love's own line: love only.
+    expect(await text(s, clock, p, "START", { app: "love" })).toBe("handled");
+    expect([await consentOf(p, "love"), await consentOf(p, "friendship")]).toEqual(["opted_in", "opted_out"]);
+    // "leave slop.date": love forgets them; the friendship membership stays (paused by the STOP).
     expect(await text(s, clock, p, "leave slop.date")).toBe("left");
-    expect((await sql`select app_id, state from platform.memberships order by app_id`).map((r: any) => `${r.app_id}:${r.state}`)).toEqual(["friends:paused", "slop:removed"]);
+    expect((await sql`select app_id, state from platform.memberships order by app_id`).map((r: any) => `${r.app_id}:${r.state}`)).toEqual(["friendship:paused", "love:removed"]);
     expect(await one(sql`select account_status, name from network.members where id = ${sl.id}`)).toEqual({ account_status: "removed", name: null });
     expect(await count(sql`select count(*)::int as n from network.messages where member_id = ${sl.id}`)).toBe(0);
   }, T);
@@ -181,29 +181,29 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const b = service(clock);
     expect(await text(b.s, clock, mo, "dating and friends please")).toBe("handled");
     expect((await sql`select app_id, state from platform.memberships m join platform.phone_identities ph on ph.person_id = m.person_id where ph.e164 = ${mo} order by app_id`).map((r: any) => `${r.app_id}:${r.state}`))
-      .toEqual(["friends:active", "ntwrk:active", "slop:active"]);
-    for (const app of ["friends", "slop"] as AppId[]) expect((await memberOf(app, mo))!).toMatchObject({ account_status: "active", age: 30 });
-    expect((await outbound(nm.id)).at(-1).body).toBe(enrolledText([APPS.slop, APPS.friends].sort((x, y) => ["friends", "slop"].indexOf(x.id) - ["friends", "slop"].indexOf(y.id))));
+      .toEqual(["friendship:active", "love:active", "ntwrk:active"]);
+    for (const app of ["friendship", "love"] as AppId[]) expect((await memberOf(app, mo))!).toMatchObject({ account_status: "active", age: 30 });
+    expect((await outbound(nm.id)).at(-1).body).toBe(enrolledText([APPS.love, APPS.friendship].sort((x, y) => ["friendship", "love"].indexOf(x.id) - ["friendship", "love"].indexOf(y.id))));
     expect((await outbound(nm.id)).at(-1).body).toContain(POWERED_BY);
     expect(await count(sql`select count(*)::int as n from platform.pending_texts`)).toBe(0);
     // The consent per app names the question the person answered.
     expect((await sql`select app_id, source, wording from platform.consent_events where e164 = ${mo} and source = 'looking_for' order by app_id`).map((r: any) => [r.app_id, r.wording]))
-      .toEqual([["friends", LOOKING_FOR_ASK], ["slop", LOOKING_FOR_ASK]]);
+      .toEqual([["friendship", LOOKING_FOR_ASK], ["love", LOOKING_FOR_ASK]]);
 
     // A 15-year-old may join every app (founder decision 1) and is single-player everywhere: the members carry age 15.
     const kai = newPhone();
     await text(b.s, clock, kai, "hi");
     expect(await text(b.s, clock, kai, "Kai 15")).toBe("joined");
-    // The question a minor gets never mentions dating, and its consent wording carries the SMS disclosure.
+    // The question a minor gets never mentions love, and its consent wording carries the SMS disclosure.
     const kn = (await memberOf("ntwrk", kai))!;
     expect((await outbound(kn.id)).map(m => m.body)).toContain(LOOKING_FOR_ASK_MINOR);
-    expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/dating/i);
+    expect(LOOKING_FOR_ASK_MINOR).not.toMatch(/love/i);
     for (const t of [LOOKING_FOR_ASK, LOOKING_FOR_ASK_MINOR]) expect(t).toMatch(/Message frequency varies\. Message and data rates may apply\. Reply STOP to stop, HELP for help\./);
     expect(await text(b.s, clock, kai, "all of these, dating too")).toBe("handled");
-    expect((await memberOf("friends", kai))!).toMatchObject({ account_status: "active", age: 15 });
-    expect(await memberOf("peon", kai)).toBeUndefined();
-    expect(await memberOf("slop", kai)).toBeUndefined();
-    expect((await outbound(kn.id)).at(-1).body).not.toMatch(/slop/);
+    expect((await memberOf("friendship", kai))!).toMatchObject({ account_status: "active", age: 15 });
+    expect(await memberOf("career", kai)).toBeUndefined();
+    expect(await memberOf("love", kai)).toBeUndefined();
+    expect((await outbound(kn.id)).at(-1).body).not.toMatch(/love/);
     expect((await sql`select distinct wording from platform.consent_events where e164 = ${kai} and source = 'looking_for'`).map((r: any) => r.wording)).toEqual([LOOKING_FOR_ASK_MINOR]);
     // A 12-year-old is declined kindly and nothing is stored.
     const kid = newPhone();
@@ -218,17 +218,17 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const p = newPhone();
-    expect(await text(s, clock, p, "Lee 25", { app: "friends" })).toBe("joined");
-    expect(await text(s, clock, p, "slop")).toBe("join_asked");
+    expect(await text(s, clock, p, "Lee 25", { app: "friendship" })).toBe("joined");
+    expect(await text(s, clock, p, "love")).toBe("join_asked");
     expect(await text(s, clock, p, "Lee 25")).toBe("joined");
-    // In the friends chat: "I'm 16 years old" (first person, present tense).
-    expect(await text(s, clock, p, "actually I am 16 years old", { app: "friends" })).toBe("handled");
+    // In the friendship chat: "I'm 16 years old" (first person, present tense).
+    expect(await text(s, clock, p, "actually I am 16 years old", { app: "friendship" })).toBe("handled");
     expect(await lowestAge(p)).toBe(16);
-    expect((await memberOf("slop", p))!.age).toBe(16);
+    expect((await memberOf("love", p))!.age).toBe(16);
     // A later web join with an older age gets the lowest age.
-    await web.login("peon", p);
-    expect((await web.join("peon", 30)).status).toBe(200);
-    expect((await memberOf("peon", p))!.age).toBe(16);
+    await web.login("career", p);
+    expect((await web.join("career", 30)).status).toBe(200);
+    expect((await memberOf("career", p))!.age).toBe(16);
   }, T);
 
   test("a repeated web join records a lower age across existing memberships without joining twice", async () => {
@@ -237,36 +237,36 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const p = newPhone();
-    await web.login("friends", p);
-    expect((await web.join("friends", 30)).status).toBe(200);
-    await web.login("slop", p);
-    expect((await web.join("slop", 30)).status).toBe(200);
-    const before = await memberOf("slop", p);
+    await web.login("friendship", p);
+    expect((await web.join("friendship", 30)).status).toBe(200);
+    await web.login("love", p);
+    expect((await web.join("love", 30)).status).toBe(200);
+    const before = await memberOf("love", p);
     const consents = await count(sql`select count(*)::int as n from platform.consent_events where e164 = ${p}`);
-    expect((await web.join("slop", 16)).status).toBe(200);
+    expect((await web.join("love", 16)).status).toBe(200);
     expect(await lowestAge(p)).toBe(16);
-    for (const app of ["friends", "slop"] as const) expect((await memberOf(app, p))!.age).toBe(16);
-    expect((await memberOf("slop", p))!.id).toBe(before!.id);
-    expect((await web.join("slop", 30)).status).toBe(200);
+    for (const app of ["friendship", "love"] as const) expect((await memberOf(app, p))!.age).toBe(16);
+    expect((await memberOf("love", p))!.id).toBe(before!.id);
+    expect((await web.join("love", 30)).status).toBe(200);
     expect(await lowestAge(p)).toBe(16);
     expect(await count(sql`select count(*)::int as n from platform.consent_events where e164 = ${p}`)).toBe(consents);
     // A corrected age below the join minimum must not return a successful membership.
-    const underAge = await web.join("slop", 12);
+    const underAge = await web.join("love", 12);
     expect(underAge.status).toBe(400);
     expect(underAge.body).toMatchObject({ error: "under_age" });
     expect(await lowestAge(p)).toBe(12);
 
     // spec/memberAge.md, "Resume a confirmed refusal from the durable age"
     expect(await sql`select app_id, state from platform.memberships order by app_id`)
-      .toEqual([{ app_id: "friends", state: "removed" }, { app_id: "slop", state: "removed" }]);
+      .toEqual([{ app_id: "friendship", state: "removed" }, { app_id: "love", state: "removed" }]);
     const consentEvents = () => sql`select app_id, state, source from platform.consent_events where e164 = ${p} order by id`;
     const afterDecline = await consentEvents();
     expect(afterDecline).toHaveLength(consents + 2);
     expect(afterDecline.slice(consents)).toEqual([
-      { app_id: "friends", state: "opted_out", source: "join_declined" },
-      { app_id: "slop", state: "opted_out", source: "join_declined" },
+      { app_id: "friendship", state: "opted_out", source: "join_declined" },
+      { app_id: "love", state: "opted_out", source: "join_declined" },
     ]);
-    expect((await web.join("slop", 30)).status).toBe(400);
+    expect((await web.join("love", 30)).status).toBe(400);
     expect(await consentEvents()).toEqual(afterDecline);
   }, T);
 
@@ -276,13 +276,13 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const p = newPhone();
-    for (const app of ["friends", "slop"] as const) {
+    for (const app of ["friendship", "love"] as const) {
       await web.login(app, p);
       expect((await web.join(app, 30)).status).toBe(200);
     }
     // A database failure after the person age commits must be repairable on retry.
     await sql.unsafe(`create function network.fail_age_update() returns trigger language plpgsql as $$
-      begin if new.app_id = 'slop' and new.age = 16 then raise exception 'age propagation interrupted'; end if; return new; end $$`);
+      begin if new.app_id = 'love' and new.age = 16 then raise exception 'age propagation interrupted'; end if; return new; end $$`);
     await sql.unsafe(`create trigger fail_age_update before update on network.members for each row execute function network.fail_age_update()`);
     try {
       await expect(s.accounts.recordAge(p, await s.accounts.personFor(p), 16)).rejects.toThrow("age propagation interrupted");
@@ -291,14 +291,14 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
       await sql.unsafe(`drop function network.fail_age_update()`);
     }
     expect(await lowestAge(p)).toBe(16);
-    const staleSlop = (await memberOf("slop", p))!;
-    expect(staleSlop.age).toBe(30);
+    const staleLove = (await memberOf("love", p))!;
+    expect(staleLove.age).toBe(30);
     // Matching must already see the canonical minimum, before any retry repairs the app row.
-    const snapshot = await s.runtimeFor("slop")!.scoped(tx => loadSnapshot(tx, clock.now(), { app: "slop" }));
-    expect(snapshot.members.find(m => m.id === staleSlop.id)?.age).toBe(16);
+    const snapshot = await s.runtimeFor("love")!.scoped(tx => loadSnapshot(tx, clock.now(), { app: "love" }));
+    expect(snapshot.members.find(m => m.id === staleLove.id)?.age).toBe(16);
     // Even a retry with the old age must carry forward the committed lower age.
-    expect((await web.join("slop", 30)).status).toBe(200);
-    for (const app of ["friends", "slop"] as const) expect((await memberOf(app, p))!.age).toBe(16);
+    expect((await web.join("love", 30)).status).toBe(200);
+    for (const app of ["friendship", "love"] as const) expect((await memberOf(app, p))!.age).toBe(16);
   }, T);
 
   test("SVC-03 an attested adult who says 'I am 12 years old' is held, not deleted: rows stay, other apps treat them as a minor", async () => {
@@ -306,20 +306,20 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
-    expect(await text(s, clock, p, "Dee 30", { app: "friends" })).toBe("joined");
-    expect(await text(s, clock, p, "slop")).toBe("join_asked");
+    expect(await text(s, clock, p, "Dee 30", { app: "friendship" })).toBe("joined");
+    expect(await text(s, clock, p, "love")).toBe("join_asked");
     expect(await text(s, clock, p, "Dee 30")).toBe("joined");
-    const fr = (await memberOf("friends", p))!;
-    expect(await text(s, clock, p, "I act like I am 12 years old around my nephew", { app: "friends" })).toBe("handled");
+    const fr = (await memberOf("friendship", p))!;
+    expect(await text(s, clock, p, "I act like I am 12 years old around my nephew", { app: "friendship" })).toBe("handled");
     expect(await lowestAge(p)).toBe(30);
-    expect(await text(s, clock, p, "I am 12 years old", { app: "friends" })).toBe("handled");
+    expect(await text(s, clock, p, "I am 12 years old", { app: "friendship" })).toBe("handled");
     expect(await one(sql`select account_status, name from network.members where id = ${fr.id}`)).toEqual({ account_status: "active", name: "Dee" });
     expect(await count(sql`select count(*)::int as n from network.messages where member_id = ${fr.id} and direction = 'inbound'`)).toBeGreaterThanOrEqual(3);
     expect((await sql`select state from platform.memberships order by app_id`).map((r: any) => r.state)).toEqual(["active", "active"]);
-    expect(await count(sql`select count(*)::int as n from network.events where app_id = 'friends' and type = 'network_log' and payload->>'kind' = 'age_conflict'`)
-      + await count(sql`select count(*)::int as n from network.events where app_id = 'friends' and type = 'age_conflict'`)).toBeGreaterThanOrEqual(1);
+    expect(await count(sql`select count(*)::int as n from network.events where app_id = 'friendship' and type = 'network_log' and payload->>'kind' = 'age_conflict'`)
+      + await count(sql`select count(*)::int as n from network.events where app_id = 'friendship' and type = 'age_conflict'`)).toBeGreaterThanOrEqual(1);
     // The other app's member is a minor now (never matched), and still there.
-    expect((await memberOf("slop", p))!).toMatchObject({ account_status: "active", age: 13 });
+    expect((await memberOf("love", p))!).toMatchObject({ account_status: "active", age: 13 });
   }, T);
 
   test("the service queue rechecks notification expiry before sending", async () => {
@@ -327,7 +327,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const phone = newPhone();
-    await text(s, clock, phone, "Rae 30", { app: "friends" });
+    await text(s, clock, phone, "Rae 30", { app: "friendship" });
     await s.close();
     const sent: SendRequest[] = [];
     let holdQueue = true;
@@ -343,17 +343,17 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
       }),
     });
     await restarted.start();
-    const runtime = restarted.runtimeFor("friends")!;
+    const runtime = restarted.runtimeFor("friendship")!;
     const queue = (runtime.adapter as BlooioAdapter).queue;
     const person = (await restarted.accounts.personFor(phone))!;
-    const input = { personId: person.id, app: "friends", eventType: "plan", subjectId: "expired-plan", urgency: "requested" as const, summary: "Dinner is confirmed." };
+    const input = { personId: person.id, app: "friendship", eventType: "plan", subjectId: "expired-plan", urgency: "requested" as const, summary: "Dinner is confirmed." };
     const enqueue = async (subjectId: string, expiresAt: number) => {
       const { item } = await restarted.notify!.add({ ...input, subjectId, expiresAt }, clock.now());
       await restarted.notifyTick();
       const id = deliveryIdFor(person.id, [item.id]);
       expect(await queue.statusOf(id)).toBe("pending");
       expect(await one(sql`select member_id from platform.outbound where id = ${id}`))
-        .toEqual({ member_id: (await memberOf("friends", phone))!.id });
+        .toEqual({ member_id: (await memberOf("friendship", phone))!.id });
       return id;
     };
     const expired = await enqueue("expired-plan", clock.now() + MINUTE);
@@ -371,10 +371,10 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
-    await text(s, clock, p, "Wu 33", { app: "friends" });
-    const m = (await memberOf("friends", p))!;
+    await text(s, clock, p, "Wu 33", { app: "friendship" });
+    const m = (await memberOf("friendship", p))!;
     const row = (id: string, status: string, ago: number, proactive: boolean) =>
-      sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, proactive, system, ts) values ('friends', ${id}, ${m.id}, 'outbound', 'imessage', ${`body ${id}`}, ${status}, ${proactive}, false, ${new Date(clock.now() - ago)})`;
+      sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, proactive, system, ts) values ('friendship', ${id}, ${m.id}, 'outbound', 'imessage', ${`body ${id}`}, ${status}, ${proactive}, false, ${new Date(clock.now() - ago)})`;
     await row("w-reply", "deferred_quiet_hours", HOUR, false);
     await row("w-probe-old", "queued", 30 * HOUR, true);
     await row("w-ancient", "queued", 4 * DAY, false);
@@ -384,7 +384,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const live = { adapter: (_net: unknown, rt: NetworkRuntime) => new BlooioAdapter({ from: "+12125550100", provider, clock, env: {}, app: rt.app.id, log: () => {} }) };
     const { s: seeder } = service(clock, live);
     await seeder.start();
-    const queue = (seeder.runtimeFor("friends")!.adapter as BlooioAdapter).queue;
+    const queue = (seeder.runtimeFor("friendship")!.adapter as BlooioAdapter).queue;
     await queue.inbound(p);
     await queue.enqueue(sql, [
       { id: "w-reply", memberId: m.id, to: p, kind: "reply", text: "body w-reply", city: "nyc" },
@@ -419,25 +419,25 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const a = service(clock, { url: rlsUrl, auditUrl: URL_, log: l => { if (l.includes("failed")) console.log("LOG", l); } });
     await a.s.start();
     const p = newPhone();
-    expect(await text(a.s, clock, p, "Ro 31", { app: "friends" })).toBe("joined");
-    const m = (await memberOf("friends", p))!;
+    expect(await text(a.s, clock, p, "Ro 31", { app: "friendship" })).toBe("joined");
+    const m = (await memberOf("friendship", p))!;
     // An admin turns matching on (the stored switch), then a tick.
-    expect((await a.s.fetch(new Request("http://127.0.0.1/apps/friends/matching", { method: "POST", headers: { authorization: "Bearer adm-tok", "content-type": "application/json" }, body: JSON.stringify({ on: true }) }))).status).toBe(200);
-    expect(await a.s.runtimeFor("friends")!.tick()).toBe(true);
+    expect((await a.s.fetch(new Request("http://127.0.0.1/apps/friendship/matching", { method: "POST", headers: { authorization: "Bearer adm-tok", "content-type": "application/json" }, body: JSON.stringify({ on: true }) }))).status).toBe(200);
+    expect(await a.s.runtimeFor("friendship")!.tick()).toBe(true);
     await a.s.close();
     // A restart under the same login: the state is read back (before the fix: nothing, and a fresh Network overwrote it).
     const b = service(clock, { url: rlsUrl, auditUrl: URL_ });
     await b.s.start();
-    expect(await text(b.s, clock, p, "More time outdoors.", { app: "friends" })).toBe("handled");
-    const state = (await one(sql`select state from network.network_state where id = 'friends:nyc'`)).state;
+    expect(await text(b.s, clock, p, "More time outdoors.", { app: "friendship" })).toBe("handled");
+    const state = (await one(sql`select state from network.network_state where id = 'friendship:nyc'`)).state;
     const st = typeof state === "string" ? JSON.parse(state) : state;
     expect(st.matchingEnabled).toBe(true);
     expect(st.members.find((x: any) => x.id === m.id).msgsIn).toBe(2);
     const bodies = (await outbound(m.id)).map(x => x.body);
     expect(new Set(bodies).size).toBe(bodies.length); // no welcome twice
-    expect((await (await b.s.fetch(new Request("http://127.0.0.1/health?app=friends", { headers: { authorization: "Bearer adm-tok" } }))).json()).matchingEnabled).toBe(true);
+    expect((await (await b.s.fetch(new Request("http://127.0.0.1/health?app=friendship", { headers: { authorization: "Bearer adm-tok" } }))).json()).matchingEnabled).toBe(true);
     // The export reads the member's rows under the role too.
-    const rt = b.s.runtimeFor("friends")!;
+    const rt = b.s.runtimeFor("friendship")!;
     expect((await rt.scoped(tx => tx`select count(*)::int as n from network.messages where member_id = ${m.id}`))[0].n).toBeGreaterThan(0);
   }, T);
 
@@ -446,21 +446,21 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const p = newPhone();
-    await text(s, clock, p, "Ivy 28", { app: "friends" });
-    const m = (await memberOf("friends", p))!;
+    await text(s, clock, p, "Ivy 28", { app: "friendship" });
+    const m = (await memberOf("friendship", p))!;
     await sql`update network.members set opted_out = true where id = ${m.id}`;
-    await text(s, clock, p, "what's on this weekend?", { app: "friends" });
+    await text(s, clock, p, "what's on this weekend?", { app: "friendship" });
     const last = (await outbound(m.id)).filter(x => !x.system).at(-1);
     expect(last.status).toBe("refused_opted_out");
     // A stranger's STOP is honoured: one ledger event; then a web join is a fresh opt-in.
     const q = newPhone();
     expect(await text(s, clock, q, "stop texting me")).toBe("stopped");
-    expect(await consentOf(q, "slop")).toBe("opted_out");
+    expect(await consentOf(q, "love")).toBe("opted_out");
     const web = site(s, clock, otp);
-    await web.login("slop", q);
-    expect((await web.join("slop", 40)).status).toBe(200);
-    expect(await consentOf(q, "slop")).toBe("opted_in");
-    expect((await outbound((await memberOf("slop", q))!.id)).map(x => x.status)).toEqual(["dry_run"]);
+    await web.login("love", q);
+    expect((await web.join("love", 40)).status).toBe(200);
+    expect(await consentOf(q, "love")).toBe("opted_in");
+    expect((await outbound((await memberOf("love", q))!.id)).map(x => x.status)).toEqual(["dry_run"]);
   }, T);
 
   test("after STOP, a later text gets one START hint in 30 days (member and stranger); START from a stranger opts back in", async () => {
@@ -471,23 +471,23 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const hint = (to: string) => directs.filter(d => d.to === to && /Reply START to resume/.test(d.body) && !/won't get more messages/.test(d.body));
     // A member: STOP, then two texts. Exactly one hint; the member's texts still reach the Network.
     const p = newPhone();
-    await text(s, clock, p, "Ivy 28", { app: "friends" });
-    expect(await memberOf("friends", p)).toBeDefined();
-    await text(s, clock, p, "STOP", { app: "friends" });
-    expect(await consentOf(p, "friends")).toBe("opted_out");
+    await text(s, clock, p, "Ivy 28", { app: "friendship" });
+    expect(await memberOf("friendship", p)).toBeDefined();
+    await text(s, clock, p, "STOP", { app: "friendship" });
+    expect(await consentOf(p, "friendship")).toBe("opted_out");
     // Cross the fixed-window boundary one minute after the first hint.
     const window = 30 * DAY;
     const boundary = (Math.floor(clock.now() / window) + 1) * window;
     clock.advance(boundary - clock.now() - 1000);
     const firstHintAt = clock.now();
-    await text(s, clock, p, "hi", { app: "friends" });
-    await text(s, clock, p, "hello?", { app: "friends" });
-    expect(hint(p).map(d => d.body)).toEqual([APPS.friends.brand.stoppedHint]);
+    await text(s, clock, p, "hi", { app: "friendship" });
+    await text(s, clock, p, "hello?", { app: "friendship" });
+    expect(hint(p).map(d => d.body)).toEqual([APPS.friendship.brand.stoppedHint]);
     // A refused attempt must not extend the interval from the last hint.
     clock.advance(firstHintAt + window - clock.now() - 1);
-    await text(s, clock, p, "still waiting", { app: "friends" });
+    await text(s, clock, p, "still waiting", { app: "friendship" });
     expect(hint(p)).toHaveLength(1);
-    await text(s, clock, p, "hey", { app: "friends" });
+    await text(s, clock, p, "hey", { app: "friendship" });
     expect(hint(p)).toHaveLength(2);
     // A stranger: STOP before joining, then "hi" twice: one hint; START opts them back in.
     const q = newPhone();
@@ -506,18 +506,18 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const { s, directs } = service(clock);
     const hint = (to: string) => directs.filter(d => d.to === to && /Reply START to resume/.test(d.body) && !/won't get more messages/.test(d.body));
     const p = newPhone();
-    await text(s, clock, p, "Ivy 28", { app: "friends" });
-    await text(s, clock, p, "STOP", { app: "friends" });
-    await text(s, clock, p, "hi", { app: "friends" });
+    await text(s, clock, p, "Ivy 28", { app: "friendship" });
+    await text(s, clock, p, "STOP", { app: "friendship" });
+    await text(s, clock, p, "hi", { app: "friendship" });
     expect(hint(p)).toHaveLength(1);
     clock.advance(3 * DAY);
     await s.purge();
-    await text(s, clock, p, "hello?", { app: "friends" });
+    await text(s, clock, p, "hello?", { app: "friendship" });
     expect(hint(p)).toHaveLength(1);
     // After 30 days the next text gets the hint again.
     clock.advance(30 * DAY);
     await s.purge();
-    await text(s, clock, p, "hey", { app: "friends" });
+    await text(s, clock, p, "hey", { app: "friendship" });
     expect(hint(p)).toHaveLength(2);
   }, T);
 
@@ -526,9 +526,9 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
-    await text(s, clock, p, "Ola 35", { app: "friends" });
-    const m = (await memberOf("friends", p))!;
-    const net = s.runtimeFor("friends")!.net;
+    await text(s, clock, p, "Ola 35", { app: "friendship" });
+    const m = (await memberOf("friendship", p))!;
+    const net = s.runtimeFor("friendship")!.net;
     const orig = net.onInbound.bind(net);
     let fail = true;
     net.onInbound = async msg => { if (fail) { fail = false; throw new Error("boom"); } return orig(msg); };
@@ -542,8 +542,8 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     expect((await sql`select status from platform.inbound where id = ${`msg:blooio:msg_${evt}`}`)[0].status).toBe("done");
     expect((await s.fetch(req())).status).toBe(200);
     expect(await count(sql`select count(*)::int as n from platform.consent_events where e164 = ${p} and state = 'opted_out'`)).toBe(1);
-    expect((await memberOf("friends", p))!.opted_out).toBe(true);
-    expect((await outbound(m.id)).filter(x => x.system && x.body === APPS.friends.brand.stop).length).toBe(1);
+    expect((await memberOf("friendship", p))!.opted_out).toBe(true);
+    expect((await outbound(m.id)).filter(x => x.system && x.body === APPS.friendship.brand.stop).length).toBe(1);
   }, T);
 
   test("SVC-12 an adapter error after commit: the webhook answers 200 and the next tick delivers the row once", async () => {
@@ -559,10 +559,10 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     });
     const { s } = service(clock, { adapter: () => flaky() });
     const p = newPhone();
-    expect(await text(s, clock, p, "Pia 27", { app: "friends" })).toBe("joined");
-    expect(await text(s, clock, p, "More friends nearby", { app: "friends" })).toBe("handled"); // its reply fails to hand over
+    expect(await text(s, clock, p, "Pia 27", { app: "friendship" })).toBe("joined");
+    expect(await text(s, clock, p, "More friends nearby", { app: "friendship" })).toBe("handled"); // its reply fails to hand over
     expect(fails).toBe(1);
-    const m = (await memberOf("friends", p))!;
+    const m = (await memberOf("friendship", p))!;
     const waiting = (await outbound(m.id)).filter(x => x.status === "queued").map(x => x.id);
     expect(waiting.length).toBe(1);
     await s.tick();
@@ -575,8 +575,8 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
-    await text(s, clock, p, "Qi 26", { app: "friends" });
-    const rt = s.runtimeFor("friends")!, m = (await memberOf("friends", p))!;
+    await text(s, clock, p, "Qi 26", { app: "friendship" });
+    const rt = s.runtimeFor("friendship")!, m = (await memberOf("friendship", p))!;
     await rt.unitOfWork(() => { rt.system(m.id, "fixed-id", "first text"); });
     await rt.unitOfWork(() => { rt.system(m.id, "fixed-id", "first text"); });
     await expect(rt.unitOfWork(() => { rt.system(m.id, "fixed-id", "another text"); })).rejects.toThrow("already stored");
@@ -588,18 +588,18 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
-    await text(s, clock, p, "Ren 32", { app: "friends" });
-    await text(s, clock, p, "slop");
+    await text(s, clock, p, "Ren 32", { app: "friendship" });
+    await text(s, clock, p, "love");
     await text(s, clock, p, "Ren 32");
-    const sl = (await memberOf("slop", p))!, fr = (await memberOf("friends", p))!;
+    const sl = (await memberOf("love", p))!, fr = (await memberOf("friendship", p))!;
     const proposedAt = new Date(clock.now());
     await sql`insert into network.opportunities (app_id,id,kind,state,city,objective,created_at,updated_at)
-      values ('slop','opp-1','intro','PROPOSED','nyc','Coffee date',${proposedAt},${proposedAt})`;
-    await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, opportunity_id, proactive, system, ts) values ('slop', 'probe-1', ${sl.id}, 'outbound', 'imessage', 'probe', 'dry_run', 'opp-1', true, false, ${new Date(clock.now())})`;
-    await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, proactive, system, ts) values ('friends', 'note-1', ${fr.id}, 'outbound', 'imessage', 'note', 'dry_run', false, false, ${new Date(clock.now() + MINUTE)})`;
+      values ('love','opp-1','intro','PROPOSED','nyc','Coffee date',${proposedAt},${proposedAt})`;
+    await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, opportunity_id, proactive, system, ts) values ('love', 'probe-1', ${sl.id}, 'outbound', 'imessage', 'probe', 'dry_run', 'opp-1', true, false, ${new Date(clock.now())})`;
+    await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, proactive, system, ts) values ('friendship', 'note-1', ${fr.id}, 'outbound', 'imessage', 'note', 'dry_run', false, false, ${new Date(clock.now() + MINUTE)})`;
     clock.advance(2 * MINUTE);
     expect(await text(s, clock, p, "yes! also my friend is on friends.help")).toBe("handled");
-    expect((await sql`select app_id from network.messages where direction = 'inbound' and body like 'yes!%'`).map((r: any) => r.app_id)).toEqual(["slop"]);
+    expect((await sql`select app_id from network.messages where direction = 'inbound' and body like 'yes!%'`).map((r: any) => r.app_id)).toEqual(["love"]);
   }, T);
 
   test("SVC-21 and SVC-24: malformed staff input gets 400 and no audit row; GET /review saves nothing", async () => {
@@ -628,10 +628,10 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
-    await text(s, clock, p, "Sol 36", { app: "friends" });
-    const m = (await memberOf("friends", p))!;
-    expect((await sql`select type from network.capital_events where app_id = 'friends' and member_id = ${m.id}`).map((r: any) => r.type)).toContain("member_joined");
-    expect((await (await s.fetch(new Request("http://127.0.0.1/health?app=friends", { headers: { authorization: "Bearer adm-tok" } }))).json()).capital.stored).toBeGreaterThan(0);
+    await text(s, clock, p, "Sol 36", { app: "friendship" });
+    const m = (await memberOf("friendship", p))!;
+    expect((await sql`select type from network.capital_events where app_id = 'friendship' and member_id = ${m.id}`).map((r: any) => r.type)).toContain("member_joined");
+    expect((await (await s.fetch(new Request("http://127.0.0.1/health?app=friendship", { headers: { authorization: "Bearer adm-tok" } }))).json()).capital.stored).toBeGreaterThan(0);
     expect(await text(s, clock, p, "leave friends.help")).toBe("left");
     expect(await count(sql`select count(*)::int as n from network.capital_events where member_id = ${m.id}`)).toBe(0);
   }, T);

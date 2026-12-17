@@ -18,9 +18,9 @@ import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { createHash } from "node:crypto";
 import { verifyProxyHeaders } from "../../packages/platform/src/proxy.ts";
-import { APPS, keywordApp } from "../../packages/platform/src/apps.ts";
+import { APPS, keywordApp, publicAppId } from "../../packages/platform/src/apps.ts";
 import { TEXT_LINE } from "../skills.config.ts";
-import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, turnstileScriptUrl, type Site } from "../sites.ts";
+import { SITES, SKILLS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescription, skillVersion, securityHeaders, site as findSite, turnstileScriptUrl, type Site } from "../sites.ts";
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { serveSite } from "../../scripts/sites-dev.ts";
@@ -85,10 +85,10 @@ const AGENTS: { id: AgentId; name: string; href?: string; toast: string; desktop
 
 const connectorAccepts = (s: Site, agent: AgentId) => agent !== "ChatGpt" || connectorApps()[s.app].openai;
 
-const hubPath = (app: string) => (app === "ntwrk" ? "/mcp" : `/mcp/${app}`);
+const hubPath = (app: Site["app"]) => (app === "ntwrk" ? "/mcp" : `/mcp/${publicAppId(app)}`);
 
 /** The first text that joins this app on the shared line (packages/platform/src/apps.ts keywordApp). */
-const keywordFor = (s: Site) => (s.app === "ntwrk" ? "network" : s.app);
+const keywordFor = (s: Site) => (s.app === "ntwrk" ? "network" : publicAppId(s.app));
 const joinMessageFor = (s: Site) => `join ${keywordFor(s)}`;
 const skillUrlFor = (s: Site) => `https://${s.domain}/SKILL.md`;
 
@@ -115,14 +115,16 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 describe.each(SITES)("$domain", (s) => {
   test("every required page is built, and the spec's brand record is this site", () => {
-    expect([brandFor(s.key).domain, brandFor(s.key).skillName]).toEqual([s.domain, s.skill]);
-    const need = ["index.html", "privacy.html", "terms.html", "404.html", "phone.html", "lanes.html", ...(s.app === "peon" ? ["join.html"] : []), ...(s.app === "ntwrk" ? ["home-help.html"] : [])];
-    if (s.app !== "peon") expect(htmlFiles(s)).not.toContain("join.html");
+    expect(findSite(publicAppId(s.app))).toEqual(s);
+    expect(findSite(s.app)).toEqual(s);
+    expect([brandFor(s.key).domain, brandFor(s.key).skillName]).toEqual([s.domain, s.project]);
+    const need = ["index.html", "privacy.html", "terms.html", "404.html", "phone.html", "lanes.html", ...(s.app === "career" ? ["join.html"] : []), ...(s.app === "ntwrk" ? ["home-help.html"] : [])];
+    if (s.app !== "career") expect(htmlFiles(s)).not.toContain("join.html");
     if (s.app !== "ntwrk") expect(htmlFiles(s)).not.toContain("home-help.html");
     for (const page of ["add", "check", "mine", "view"]) {
       const file = join(out(s), "photos", `${page}.html`);
-      expect(existsSync(file), `${s.domain} photos/${page}.html`).toBe(s.app === "slop");
-      if (s.app !== "slop" || page === "add") continue;
+      expect(existsSync(file), `${s.domain} photos/${page}.html`).toBe(s.app === "love");
+      if (s.app !== "love" || page === "add") continue;
       const html = read(s, join("photos", `${page}.html`));
       expect(html, `photos/${page}.html`).toContain('<meta name="robots" content="noindex">');
       expect(html, `photos/${page}.html`).not.toContain('property="og:');
@@ -151,13 +153,13 @@ describe.each(SITES)("$domain", (s) => {
   });
 
   test("the join page stores the consent wording that the SMS terms quote", () => {
-    const wording = s.app === "peon" ? consentWording(read(s, "join.html")) : APPS[s.app].consent.text;
+    const wording = s.app === "career" ? consentWording(read(s, "join.html")) : APPS[s.app].consent.text;
     expect(wording).toContain("Reply STOP");
     expect(wording).toContain("HELP");
     expect(wording).toContain("Message and data rates may apply");
     if (s.app !== "ntwrk") expect(text(read(s, "terms.html"))).toContain(wording);
     // The profile step shows the same wording beside the consent box.
-    if (s.app === "peon") expect(text(renderJoin(joinAt("MayJoin", true), joinOptions(s)))).toContain(wording);
+    if (s.app === "career") expect(text(renderJoin(joinAt("MayJoin", true), joinOptions(s)))).toContain(wording);
   });
 
   test("privacy and SMS terms carry the 10DLC sentence", () => {
@@ -166,7 +168,7 @@ describe.each(SITES)("$domain", (s) => {
   });
 
   test("the join page's consent wording is the platform's canonical text for this app", () => {
-    if (s.app === "peon") expect(consentWording(read(s, "join.html"))).toBe(APPS[s.app].consent.text);
+    if (s.app === "career") expect(consentWording(read(s, "join.html"))).toBe(APPS[s.app].consent.text);
     else { expect(read(s, "SKILL.md")).toContain("consent.text"); expect(read(s, "SKILL.md")).toContain("explicit approval"); }
   });
 
@@ -174,7 +176,7 @@ describe.each(SITES)("$domain", (s) => {
     const app = APPS[s.app];
     expect(app.minJoinAge).toBe(13);
     expect(app.minMatchAge).toBe(18);
-    if (s.app === "peon") expect(read(s, "join.html")).toContain(`data-min-age="${app.minJoinAge}"`);
+    if (s.app === "career") expect(read(s, "join.html")).toContain(`data-min-age="${app.minJoinAge}"`);
     for (const f of htmlFiles(s)) {
       for (const m of text(read(s, f)).matchAll(/\b(\d{1,2}) (?:or|and) older\b/g)) {
         expect([app.minJoinAge, app.minMatchAge], `${f}: "${m[0]}"`).toContain(Number(m[1]));
@@ -183,15 +185,15 @@ describe.each(SITES)("$domain", (s) => {
     // Plain words for minors on the join page (its profile step): they can join, and they are never matched.
     const profile = joinAt("MayJoin", true);
     expect(profile.screen).toBe("Profile");
-    const ageText = text(s.app === "peon" ? renderJoin(profile, joinOptions(s)) : read(s, "SKILL.md"));
+    const ageText = text(s.app === "career" ? renderJoin(profile, joinOptions(s)) : read(s, "SKILL.md"));
     expect(ageText).toMatch(/13(?: or older|\s*\+)/);
-    if (s.app === "peon") {
+    if (s.app === "career") {
       expect(ageText).toMatch(/18(?: and older|\s*\+)/);
       const html = renderJoin(profile, joinOptions(s));
       expect(html).toMatch(/<input[^>]*name="birthdate"[^>]*>/);
       expect(html.match(/<input[^>]*name="birthdate"[^>]*>/)?.[0]).toContain('type="date"');
       expect(html).not.toContain('name="age"');
-    } else if (s.app === "slop") {
+    } else if (s.app === "love") {
       expect(ageText).toContain("Anyone 13 or older may join. slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.");
       expect(ageText).not.toMatch(/18 (?:or|and) older/);
     } else expect(ageText).toContain("Anyone 13 or older may join. Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.");
@@ -219,12 +221,12 @@ describe.each(SITES)("$domain", (s) => {
     const teenRedirect = "friendship introductions for people under 18 happen on friends.help and ntwrk.party";
     for (const f of ["SKILL.md", `.well-known/agent-skills/${s.skill}/SKILL.md`]) {
       const whole = read(s, f).toLowerCase().replace(/\s+/g, " ");
-      if (s.app === "slop" || s.app === "peon") expect(whole, f).toContain(teenRedirect);
-      const skill = s.app === "slop" || s.app === "peon" ? whole.replaceAll(teenRedirect, "") : whole;
+      if (s.app === "love" || s.app === "career") expect(whole, f).toContain(teenRedirect);
+      const skill = s.app === "love" || s.app === "career" ? whole.replaceAll(teenRedirect, "") : whole;
       for (const d of OTHER_APP_DOMAINS(s)) expect(skill.includes(d), `${f} mentions ${d}`).toBe(false);
       if (s.app !== "ntwrk") expect(hubTextsOnAppSurface(s.key, "SkillSurface").reduce((t, allowed) => t.replaceAll(allowed, ""), skill), f).not.toMatch(/the network|ntwrk\.party/);
       // Direct API instructions name region codes; discovery copy remains location-neutral.
-      if (["friends", "slop", "ntwrk"].includes(s.app)) expect(skillDescription(read(s, f)).toLowerCase(), f).not.toMatch(/new york|nyc|san francisco/);
+      if (["friendship", "love", "ntwrk"].includes(s.app)) expect(skillDescription(read(s, f)).toLowerCase(), f).not.toMatch(/new york|nyc|san francisco/);
       else expect(skill, f).not.toMatch(/new york|nyc|san francisco/);
     }
   });
@@ -247,6 +249,8 @@ describe.each(SITES)("$domain", (s) => {
     for (const f of ["SKILL.md", `.well-known/agent-skills/${s.skill}/SKILL.md`]) {
       const skill = read(s, f);
       expect(skill).not.toContain("\r");
+      expect(skill).toContain(`app: "${s.app}"`);
+      expect(skill).toContain(`Confirm \`id\` is \`${s.app}\``);
       expect(skill).toContain(`confirm its app is ${s.app}`);
       expect(skill).toMatch(/never submit across apps/i);
       expect(skill).toContain(`“Connect ${s.app === "ntwrk" ? "The Network" : s.domain}” and give`);
@@ -256,7 +260,7 @@ describe.each(SITES)("$domain", (s) => {
       expect(skill).toContain("the person opens https://ntwrk.party/oauth/consents in the browser where they connected");
       if (s.app !== "ntwrk") expect(skill).not.toContain(`https://${s.domain}/mcp`);
       expect(skill).not.toContain("cannot add this app's connector");
-      if (["friends", "slop", "ntwrk"].includes(s.app)) {
+      if (["friendship", "love", "ntwrk"].includes(s.app)) {
         expect(skill).toContain("native connector authorization");
         expect(skill).toContain(`this app's own connector endpoint, \`https://ntwrk.party${hubPath(s.app)}\``);
         expect(skill).toContain(`(in ChatGPT, \`https://ntwrk.party${hubPath(s.app)}/openai\`)`);
@@ -268,7 +272,7 @@ describe.each(SITES)("$domain", (s) => {
         expect(skill).toContain("`submitted: true` for this app and this call");
         expect(skill).not.toMatch(/\/api\/auth\/otp\/|\/api\/me\/export|session\.cookies/);
         expect(skill).not.toContain(`https://${s.domain}/join`);
-      } else if (s.app === "peon") {
+      } else if (s.app === "career") {
         expect(skill).toContain(`In ChatGPT, add https://ntwrk.party${hubPath(s.app)}/openai instead`);
         expect(skill).toContain(`this app's own connector endpoint, https://ntwrk.party${hubPath(s.app)}`);
         expect(skill).not.toContain("connects automatically");
@@ -279,9 +283,8 @@ describe.each(SITES)("$domain", (s) => {
         expect(sms.map((m) => m[1])).toEqual([TEXT_LINE]);
         const body = decodeURIComponent(sms[0]![2]!);
         expect(body).toBe(joinMessageFor(s));
-        expect(keywordApp(body)).toBe("peon");
+        expect(keywordApp(body)).toBe("career");
         expect(skill).toContain("`https://peon.biz/api/app`");
-        expect(skill).toContain("Confirm `id` is `peon`");
         expect(skill).toContain("exact current `consent.text` and `consent.version`");
         expect(skill).toContain("Ask for their birthday first, not only their age.");
         expect(skill).not.toMatch(/[#&?]age=/);
@@ -295,7 +298,7 @@ describe.each(SITES)("$domain", (s) => {
   });
 
   test("the slop.date safety notice is information, never a step that blocks joining", () => {
-    const join = read(s, s.app === "peon" ? "join.html" : "SKILL.md");
+    const join = read(s, s.app === "career" ? "join.html" : "SKILL.md");
     expect(join).not.toContain("data-first-step");
     expect(join).not.toContain('data-step="safety"');
     expect(join).not.toContain("ack-safety");
@@ -309,7 +312,7 @@ describe.each(SITES)("$domain", (s) => {
     expect(h).toContain("script-src 'self' https://challenges.cloudflare.com;");
     expect(h).toContain("frame-src https://challenges.cloudflare.com;");
     expect(h).toContain("connect-src 'self';");
-    if (s.app === "slop") expect(h).toContain("img-src 'self' data: blob:;");
+    if (s.app === "love") expect(h).toContain("img-src 'self' data: blob:;");
     else {
       expect(h).toContain("img-src 'self' data:;");
       expect(h).not.toContain("blob:");
@@ -341,7 +344,7 @@ describe.each(SITES)("$domain", (s) => {
   });
 
   test("the phone step on join carries the Turnstile slot and the site key meta", () => {
-    for (const f of s.app === "peon" ? ["join.html"] : []) {
+    for (const f of s.app === "career" ? ["join.html"] : []) {
       const html = read(s, f);
       expect(html, f).toContain('<meta name="turnstile-sitekey" content="">');
       const phone = joinAt("SignedOut", true);
@@ -356,24 +359,24 @@ describe.each(SITES)("$domain", (s) => {
 });
 
 test("staging builds keep the served entry, skills and signed router on configured staging authorities", async () => {
-  const origins = { ntwrk: "https://hub-stage.example.test", slop: "https://slop-stage.example.test", peon: "https://peon-stage.example.test", friends: "https://friends-stage.example.test" };
+  const origins = { ntwrk: "https://hub-stage.example.test", love: "https://love-stage.example.test", career: "https://career-stage.example.test", friendship: "https://friendship-stage.example.test" };
   const secret = "owned-stage-proxy-contract-secret";
   const received: { host: string; path: string }[] = [];
   const backend = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const signed = await verifyProxyHeaders(req, secret, Math.floor(Date.now() / 1000));
-    expect(signed?.host).toBe("slop-stage.example.test");
+    expect(signed?.host).toBe("love-stage.example.test");
     received.push({ host: signed!.host, path: new URL(req.url).pathname });
-    return Response.json({ id: "slop", staging: true });
+    return Response.json({ id: "love", staging: true });
   } });
   const env = { PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(origins), BACKEND_ORIGIN: `http://127.0.0.1:${backend.port}` };
-  const slop = SITES.find(s => s.app === "slop")!, hub = SITES.find(s => s.app === "ntwrk")!;
-  const directory = join(tmp, "staging-slop"), hubDirectory = join(tmp, "staging-hub");
+  const love = SITES.find(s => s.app === "love")!, hub = SITES.find(s => s.app === "ntwrk")!;
+  const directory = join(tmp, "staging-love"), hubDirectory = join(tmp, "staging-hub");
   let server: Awaited<ReturnType<typeof serveHttp>> | undefined;
   try {
-    expect((await buildSite(slop, directory, env)).ok).toBe(true);
+    expect((await buildSite(love, directory, env)).ok).toBe(true);
     expect((await buildSite(hub, hubDirectory, env)).ok).toBe(true);
     const home = readFileSync(join(directory, "index.html"), "utf8");
-    const prompt = `Read ${origins.slop}/SKILL.md and follow it.`;
+    const prompt = `Read ${origins.love}/SKILL.md and follow it.`;
     expect(home).toContain(`>${prompt}</code>`);
     expect(home).toContain(`https://claude.ai/new?q=${encodeURIComponent(prompt)}`);
     expect(home).toContain(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`);
@@ -392,37 +395,37 @@ test("staging builds keep the served entry, skills and signed router on configur
     const worker = (await import(join(directory, "_worker.js"))).default;
     server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch(req) {
       const local = new URL(req.url);
-      return worker.fetch(new Request(`${origins.slop}${local.pathname}${local.search}`, req), {
+      return worker.fetch(new Request(`${origins.love}${local.pathname}${local.search}`, req), {
         PLATFORM_PROXY_SECRET: secret,
         ASSETS: { fetch: async (r: Request) => new Response(await fileAt(join(directory, new URL(r.url).pathname.slice(1) || "index.html")).blob()) },
       });
     } });
     const base = `http://127.0.0.1:${server.port}`;
     const skill = await (await fetch(`${base}/SKILL.md`)).text();
-    expect(skill).toContain(`${origins.slop}/`);
+    expect(skill).toContain(`${origins.love}/`);
     expect(skill).toContain(`${origins.ntwrk}/mcp/slop`);
-    expect(skill).not.toContain(`${origins.slop}/mcp`);
+    expect(skill).not.toContain(`${origins.love}/mcp`);
     expect(skill).toContain(`${origins.ntwrk}/mcp/slop/openai`);
     expect(skill).toContain("native connector authorization");
     expect(skill).not.toContain("/api/auth/otp/");
-    for (const path of ["privacy", "terms"]) expect(skill).toContain(`${origins.slop}/${path}`);
+    for (const path of ["privacy", "terms"]) expect(skill).toContain(`${origins.love}/${path}`);
     expect(skill).toContain("Email: help@ntwrk.party");
     expect(skill).not.toContain("https://slop.date");
     const index = await (await fetch(`${base}/.well-known/agent-skills/index.json`)).json() as { skills: { url: string; digest: string }[] };
     expect(await (await fetch(base + index.skills[0]!.url)).text()).toBe(skill);
     expect(hubSkill).toContain(`${origins.ntwrk}/`);
     for (const path of ["/api/app", "/mcp", "/oauth/authorize", "/.well-known/oauth-protected-resource/mcp"]) {
-      expect((await (await fetch(base + path)).json()).id).toBe("slop");
+      expect((await (await fetch(base + path)).json()).id).toBe("love");
     }
     expect(received.map(r => r.path)).toEqual(["/api/app", "/mcp", "/oauth/authorize", "/.well-known/oauth-protected-resource/mcp"]);
-    expect((await buildSite(slop, join(tmp, "staging-conflict"), { ...env, MCP_URL: "https://foreign.example/{domain}/mcp" })).ok).toBe(false);
-    expect((await buildSite(slop, join(tmp, "staging-missing"), { ...env, STAGING_SITE_ORIGINS: JSON.stringify({ slop: origins.slop }) })).ok).toBe(false);
-    expect((await buildSite(slop, join(tmp, "staging-production"), { ...env, DEPLOY_TARGET: "production" })).ok).toBe(false);
-    expect((await buildSite(slop, join(tmp, "staging-backend"), { ...env, BACKEND_ORIGIN: "https://api.ntwrk.party" })).ok).toBe(false);
-    expect((await buildSite(slop, join(tmp, "staging-backend-path"), { ...env, BACKEND_ORIGIN: "https://api.ntwrk.party/preview" })).ok).toBe(false);
-    expect((await buildSite(slop, join(tmp, "staging-backend-missing"), { ...env, BACKEND_ORIGIN: "" })).ok).toBe(false);
+    expect((await buildSite(love, join(tmp, "staging-conflict"), { ...env, MCP_URL: "https://foreign.example/{domain}/mcp" })).ok).toBe(false);
+    expect((await buildSite(love, join(tmp, "staging-missing"), { ...env, STAGING_SITE_ORIGINS: JSON.stringify({ love: origins.love }) })).ok).toBe(false);
+    expect((await buildSite(love, join(tmp, "staging-production"), { ...env, DEPLOY_TARGET: "production" })).ok).toBe(false);
+    expect((await buildSite(love, join(tmp, "staging-backend"), { ...env, BACKEND_ORIGIN: "https://api.ntwrk.party" })).ok).toBe(false);
+    expect((await buildSite(love, join(tmp, "staging-backend-path"), { ...env, BACKEND_ORIGIN: "https://api.ntwrk.party/preview" })).ok).toBe(false);
+    expect((await buildSite(love, join(tmp, "staging-backend-missing"), { ...env, BACKEND_ORIGIN: "" })).ok).toBe(false);
     for (const origin of Object.values(origins)) {
-      expect((await buildSite(slop, join(tmp, "staging-backend-loop"), { ...env, BACKEND_ORIGIN: origin })).ok).toBe(false);
+      expect((await buildSite(love, join(tmp, "staging-backend-loop"), { ...env, BACKEND_ORIGIN: origin })).ok).toBe(false);
     }
   } finally { await server?.stop(true); await backend.stop(true); }
 });
@@ -431,7 +434,7 @@ test("a local or test MCP_URL moves the ntwrk.party connector endpoints and the 
   const env = { MCP_URL: "https://{domain}.dev.example.test/mcp", BACKEND_ORIGIN: "https://api.dev.example.test" };
   for (const site of SITES) {
     const source = readFileSync(join(SKILLS_DIR, site.skill, "SKILL.md"), "utf8");
-    const path = site.app === "ntwrk" ? "/mcp" : `/mcp/${site.app}`;
+    const path = hubPath(site.app);
     const production = fill(source, { ...env, MCP_URL: undefined, BACKEND_ORIGIN: undefined }, site.domain);
     expect(production, site.domain).toContain(`https://ntwrk.party${path}`);
     expect(production, site.domain).toContain(`https://ntwrk.party${path}/openai`);
@@ -522,7 +525,7 @@ test("landing pages keep agent onboarding and the Messages entry", () => {
     for (const f of htmlFiles(s)) {
       const html = read(s, f);
       expect(html, `${s.domain} ${f}`).toMatch(/<link rel="icon" href="\/favicon-[a-z0-9]+\.svg" type="image\/svg\+xml">/);
-      expect(html, `${s.domain} ${f}`).toContain(`<html lang="en" data-brand="${{ ntwrk: "network", slop: "slop", peon: "peon", friends: "friends" }[s.app]}">`);
+      expect(html, `${s.domain} ${f}`).toContain(`<html lang="en" data-brand="${{ ntwrk: "network", love: "love", career: "career", friendship: "friendship" }[s.app]}">`);
     }
     for (const f of htmlFiles(s)) expect(/<script\b/.test(read(s, f)), `${s.domain} ${f}`).toBe(["index.html", "join.html", "phone.html", "lanes.html", "home-help.html"].includes(f));
   }
@@ -560,21 +563,21 @@ test("the page script tells a phone from a desktop (iPadOS reports itself as a M
 });
 
 test("slop.date keeps its safety information off the landing page, and photos are for adults only", () => {
-  const slop = SITES.find((s) => s.app === "slop")!;
+  const love = SITES.find((s) => s.app === "love")!;
   const notice = "slop.date does not run criminal background checks";
-  expect(read(slop, "SKILL.md")).not.toContain("https://slop.date/safety");
-  expect(read(slop, "SKILL.md")).toContain("does not run criminal background checks");
-  expect(text(read(slop, "index.html"))).not.toContain(notice);
+  expect(read(love, "SKILL.md")).not.toContain("https://slop.date/safety");
+  expect(read(love, "SKILL.md")).toContain("does not run criminal background checks");
+  expect(text(read(love, "index.html"))).not.toContain(notice);
   for (const site of SITES) {
     for (const page of ["safety.html", "guidelines.html", "support.html"]) expect(walk(out(site))).not.toContain(page);
   }
   // Members aged 13 to 17 can join slop.date but get no matching and no photos.
   for (const f of ["privacy.html"]) {
-    const t = text(read(slop, f));
+    const t = text(read(love, f));
     expect(t, f).toMatch(/13 to 17|under 18/);
     expect(t, f).toMatch(/never asks? (them|you) for photos/);
   }
-  expect(text(read(slop, "privacy.html"))).toContain("never shown to you, to other members or to anyone else");
+  expect(text(read(love, "privacy.html"))).toContain("never shown to you, to other members or to anyone else");
 });
 
 test("members aged 13 to 17 keep their birthday out of tools, are never matched on dates, are promised no introduction, and are introduced only for friendship on friends.help and The Network (owner decisions 2026-11-22)", () => {
@@ -587,7 +590,7 @@ test("members aged 13 to 17 keep their birthday out of tools, are never matched 
       expect(t, f).toContain("Never promise them an introduction.");
       expect(t, f).not.toMatch(/introductions and matching are for adults 18 and older\./);
       expect(t, f).not.toMatch(/Today nobody under 18 is introduced/);
-      if (s.app === "friends" || s.app === "ntwrk") {
+      if (s.app === "friendship" || s.app === "ntwrk") {
         expect(t, f).toContain("only for friendship, to people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.");
       } else {
         expect(t, f).toContain("Friendship introductions for people under 18 happen on friends.help and ntwrk.party.");
@@ -598,23 +601,23 @@ test("members aged 13 to 17 keep their birthday out of tools, are never matched 
       const legal = text(read(s, f)).replace(/\s+/g, " ");
       expect(legal, `${s.domain} ${f}`).not.toContain("Today, no member under 18 is introduced");
       expect(legal, `${s.domain} ${f}`).not.toContain("If introductions ever open to members under 18");
-      if (s.app === "friends" || s.app === "ntwrk") expect(legal, `${s.domain} ${f}`).toMatch(/friendship[^.]*(13 to 18|under 18)[^.]*2 years|friendship[^.]*2 years[^.]*(13 to 18|under 18)/i);
+      if (s.app === "friendship" || s.app === "ntwrk") expect(legal, `${s.domain} ${f}`).toMatch(/friendship[^.]*(13 to 18|under 18)[^.]*2 years|friendship[^.]*2 years[^.]*(13 to 18|under 18)/i);
     }
   }
-  expect(read(SITES.find((s) => s.app === "slop")!, "SKILL.md").replace(/\s+/g, " ")).toContain("slop.date will not match them on dates");
+  expect(read(SITES.find((s) => s.app === "love")!, "SKILL.md").replace(/\s+/g, " ")).toContain("slop.date will not match them on dates");
   expect(read(SITES.find((s) => s.app === "ntwrk")!, "SKILL.md").replace(/\s+/g, " ")).toContain("For ages 13–17, draft only friends interests and their own help; never offer dates or work, and never promise that these interests lead to an introduction.");
 });
 
 test("peon.biz says an automatic check approves every introduction and the hiring team decides; no compliance gate blocks joining", () => {
-  const peon = SITES.find((s) => s.app === "peon")!;
+  const career = SITES.find((s) => s.app === "career")!;
   for (const f of ["SKILL.md"]) {
-    const t = text(read(peon, f));
+    const t = text(read(career, f));
     expect(t, f).toContain("Every introduction is checked automatically before anyone is contacted, and the team that hires makes every hiring decision.");
     expect(t, f).not.toContain("bias audit");
   }
 });
 
-test("legal pages align with 2026-11-22 birth-date retention, automated review (D15-D17), and friends/peon launch rules", () => {
+test("legal pages align with 2026-11-22 birth-date retention, automated review (D15-D17), and friendship/career launch rules", () => {
   const bannedAll = [
     "keep the age, not the birth date",
     "A person reviews every introduction",
@@ -636,7 +639,7 @@ test("legal pages align with 2026-11-22 birth-date retention, automated review (
       expect(privacy, `${s.domain} privacy stale phrase: ${phrase}`).not.toContain(phrase);
       expect(terms, `${s.domain} terms stale phrase: ${phrase}`).not.toContain(phrase);
     }
-    if (s.app === "friends") {
+    if (s.app === "friendship") {
       expect(privacy, "friends.help privacy intro").not.toContain("Only adults 18 and older are matched");
     }
   }
@@ -671,17 +674,17 @@ test("no 'buddies' identifier remains in sites, scripts, deploy or CI (renamed f
 });
 
 test("a skill cannot hand off signup before explicit draft approval", async () => {
-  const slop = SITES.find(s => s.app === "slop")!;
+  const love = SITES.find(s => s.app === "love")!;
   const skills = join(tmp, "reordered-skills");
   cpSync(SKILLS_DIR, skills, { recursive: true });
-  const file = join(skills, slop.skill, "SKILL.md");
+  const file = join(skills, love.skill, "SKILL.md");
   const source = readFileSync(file, "utf8");
   const reordered = source.replace(
     /<!-- agentSignup: (decideApproval|offerHandoff) -->/g,
     (_, event) => `<!-- agentSignup: ${event === "decideApproval" ? "offerHandoff" : "decideApproval"} -->`,
   );
   writeFileSync(file, reordered);
-  const built = await buildSite(slop, join(tmp, "reordered-build"), process.env, skills);
+  const built = await buildSite(love, join(tmp, "reordered-build"), process.env, skills);
   expect(built.ok).toBe(false);
   expect(built.logs.join("\n")).toContain('the agentSignup model does not allow "offerHandoff" in phase AwaitingApproval (NativeConnectorHandoff)');
 });
@@ -689,7 +692,7 @@ test("a skill cannot hand off signup before explicit draft approval", async () =
 test("a skill cannot stop an agent without the connector before it gives the connector setup step", async () => {
   const skills = join(tmp, "no-setup-skills");
   cpSync(SKILLS_DIR, skills, { recursive: true });
-  for (const [app, transport] of [["slop", "NoTransport"], ["peon", "MessagesHandoff"]] as const) {
+  for (const [app, transport] of [["love", "NoTransport"], ["career", "MessagesHandoff"]] as const) {
     const s = SITES.find(x => x.app === app)!;
     const file = join(skills, s.skill, "SKILL.md");
     const source = readFileSync(file, "utf8");
@@ -704,7 +707,7 @@ test("a skill cannot stop an agent without the connector before it gives the con
 test("each plugin skill and its MCP dependency use its own app's ntwrk.party endpoint, and the snapshots are current", () => {
   const files = buildPlugins();
   const appOf = (skill: string) => SITES.find(s => s.skill === skill)!.app;
-  const otherEndpoint = (app: string) => app === "ntwrk" ? /https:\/\/ntwrk\.party\/mcp(?:\/openai)?(?![\w/])/ : new RegExp(`https://ntwrk\\.party/mcp/${app}(?![\\w])`);
+  const otherEndpoint = (app: Site["app"]) => app === "ntwrk" ? /https:\/\/ntwrk\.party\/mcp(?:\/openai)?(?![\w/])/ : new RegExp(`https://ntwrk\\.party/mcp/${publicAppId(app)}(?![\\w])`);
   for (const skill of PLUGINS.openai.skills) {
     const url = `https://ntwrk.party${hubPath(appOf(skill))}/openai`;
     const yaml = files.get(join("openai", "skills", skill, "agents", "openai.yaml"))!;
@@ -752,12 +755,12 @@ test("the OpenAI package check includes hidden and nested text outside the gener
 });
 
 test("a skill cannot reintroduce the direct phone API", async () => {
-  const friends = SITES.find(s => s.app === "friends")!;
+  const friendship = SITES.find(s => s.app === "friendship")!;
   const skills = join(tmp, "direct-phone-skills");
   cpSync(SKILLS_DIR, skills, { recursive: true });
-  const file = join(skills, friends.skill, "SKILL.md");
+  const file = join(skills, friendship.skill, "SKILL.md");
   writeFileSync(file, readFileSync(file, "utf8") + "\nSend a phone to /api/auth/otp/start.\n");
-  const built = await buildSite(friends, join(tmp, "direct-phone-build"), process.env, skills);
+  const built = await buildSite(friendship, join(tmp, "direct-phone-build"), process.env, skills);
   expect(built.ok).toBe(false);
   expect(built.logs.join("\n")).toContain("describes a direct phone sign-in outside the browser");
 });
@@ -797,7 +800,7 @@ test("retired Settings URLs refuse an old static account page over HTTP", async 
 });
 
 describe("dev server", () => {
-  const slop = SITES.find((s) => s.app === "slop")!;
+  const love = SITES.find((s) => s.app === "love")!;
   let seen: { host: string | null; cookie: string | null; ip?: string | null } = { host: null, cookie: null };
   let last: Request | undefined;
   let api: Awaited<ReturnType<typeof serveHttp>>;
@@ -814,9 +817,9 @@ describe("dev server", () => {
         return Response.json({ ok: true }, { headers: { "set-cookie": "sid=abc; HttpOnly; Secure; SameSite=Lax; Domain=slop.date; Path=/" } });
       },
     });
-    up = await serveSite(slop, { port: 0, apiOrigin: `http://127.0.0.1:${api.port}`, outdir: out(slop), proxySecret: "" });
-    down = await serveSite(slop, { port: 0, apiOrigin: "http://127.0.0.1:9", outdir: out(slop), proxySecret: "" });
-    signed = await serveSite(slop, { port: 0, apiOrigin: `http://127.0.0.1:${api.port}`, outdir: out(slop), proxySecret: "dev-secret" });
+    up = await serveSite(love, { port: 0, apiOrigin: `http://127.0.0.1:${api.port}`, outdir: out(love), proxySecret: "" });
+    down = await serveSite(love, { port: 0, apiOrigin: "http://127.0.0.1:9", outdir: out(love), proxySecret: "" });
+    signed = await serveSite(love, { port: 0, apiOrigin: `http://127.0.0.1:${api.port}`, outdir: out(love), proxySecret: "dev-secret" });
   });
   afterAll(() => Promise.all([api, up, down, signed].map(s => s?.stop(true))));
 
@@ -857,7 +860,7 @@ describe("dev server", () => {
     const versioned = await fetch(`http://127.0.0.1:${up.port}/SKILL.md?version=1.1.1`);
     expect(versioned.status).toBe(200);
     expect(Buffer.from(await versioned.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
-    expect(Buffer.from(bytes).equals(readFileSync(join(out(slop), "SKILL.md")))).toBe(true);
+    expect(Buffer.from(bytes).equals(readFileSync(join(out(love), "SKILL.md")))).toBe(true);
     const idx = await fetch(`http://127.0.0.1:${up.port}/.well-known/agent-skills/index.json`);
     expect(idx.headers.get("content-type")).toContain("application/json");
     const catalog = await idx.json() as { skills: { name: string; url: string; digest: string }[] };
@@ -911,7 +914,7 @@ test("retired Join URLs return to the agent landing and never expose a cached fo
   const dir = mkdtempSync(join(tmpdir(), "retired-join-"));
   writeFileSync(join(dir, "join.html"), '<html><form data-retired-signup>Old form</form></html>');
   try {
-    for (const app of ["friends", "slop", "ntwrk"]) {
+    for (const app of ["friendship", "love", "ntwrk"]) {
       const server = await serveSite(SITES.find(s => s.app === app)!, {port:0, apiOrigin:"http://127.0.0.1:9", outdir:dir});
       try {
         for (const path of ["/join", "/join/", "/join.html", "/join?via=agent"]) {
@@ -963,7 +966,7 @@ test("legal and landing copy reflects 2026-11-22 automated review, age authority
     expect(pages, s.domain).not.toContain("keep the age, not the birth date");
     expect(pages, s.domain).not.toContain("Introductions have not started yet");
     expect(pages, s.domain).not.toContain("software and human reviewers");
-    if (s.app === "friends") {
+    if (s.app === "friendship") {
       expect(text(read(s, "privacy.html"))).not.toContain("Only adults 18 and older are matched or put in groups");
     }
   }

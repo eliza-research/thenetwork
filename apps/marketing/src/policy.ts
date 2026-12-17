@@ -684,13 +684,13 @@ export function canTransitionGmailDraftStatus(
 }
 
 export function areBrandsCompatible(
-  sourceBrand: "slop" | "peon" | "friends" | "ntwrk",
-  targetBrand: "slop" | "peon" | "friends" | "ntwrk",
+  sourceBrand: "love" | "career" | "friendship" | "ntwrk",
+  targetBrand: "love" | "career" | "friendship" | "ntwrk",
 ): boolean {
-  const map: Record<"slop" | "peon" | "friends" | "ntwrk", MarketingBrand> = {
-    slop: "BrandSlop",
-    peon: "BrandPeon",
-    friends: "BrandFriends",
+  const map: Record<"love" | "career" | "friendship" | "ntwrk", MarketingBrand> = {
+    love: "BrandLove",
+    career: "BrandCareer",
+    friendship: "BrandFriendship",
     ntwrk: "BrandNtwrk",
   };
   return brandsCompatibleForCampaign(map[sourceBrand], map[targetBrand]);

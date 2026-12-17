@@ -113,7 +113,7 @@ function printSummary(res: FullAppSimResult): void {
   if (res.externalWorld) {
     const ew = res.externalWorld;
     console.log(
-      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} mode=${ew.responseMode} liApollo=${ew.surfaces.linkedinApolloEmailDubJoin} dating=${ew.surfaces.datingMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin} bd=${ew.surfaces.bdVenueDtmfClickwrapLuma}`,
+      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} mode=${ew.responseMode} liApollo=${ew.surfaces.linkedinApolloEmailDubJoin} love=${ew.surfaces.loveMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin} bd=${ew.surfaces.bdVenueDtmfClickwrapLuma}`,
     );
   }
 

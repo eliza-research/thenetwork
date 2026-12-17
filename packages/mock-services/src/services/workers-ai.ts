@@ -2,7 +2,7 @@
  * Deterministic Cloudflare Workers AI (Clef & Clef-Flash) Digital Twin.
  *
  * Wire-compatible with:
- * - `packages/engine/src/packs/dating/clef.ts` (`clefRun`, `WorkersAIClefRater`)
+ * - `packages/engine/src/packs/love/clef.ts` (`clefRun`, `WorkersAIClefRater`)
  * - `packages/platform/src/photo-screen.ts` (`WorkersAiPhotoScreen`)
  *
  * Route:

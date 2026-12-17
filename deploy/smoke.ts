@@ -1,25 +1,26 @@
 // Smoke check for one deployed site (or a local `wrangler dev`). Read-only GETs, no secrets.
-//   node --import tsx deploy/smoke.ts https://slop-date-site.example.workers.dev slop   # static files
+//   node --import tsx deploy/smoke.ts https://slop-date-site.example.workers.dev love   # static files
 //   node --import tsx deploy/smoke.ts https://ntwrk.party ntwrk --api                    # plus /api/app
 // Exits 1 with one line per failed check. CI runs it after every deploy (deploy-sites.yml).
 
 import { createHash } from "node:crypto";
 import { retiredSettingsPaths } from "../packages/core/src/generated/sitePages.ts";
 import { NETWORK_FRESH_PERSON_SITES } from "../packages/core/src/svc/network-delegation.ts";
-import { DEFAULT_HOST_MAP, isAppId, type AppId } from "../packages/platform/src/apps.ts";
-
-const SKILL: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
+import { DEFAULT_HOST_MAP, toAppId } from "../packages/platform/src/apps.ts";
+import { brandFor } from "../packages/core/src/generated/brandIdentity.ts";
+import { SITE_KEYS } from "./router.ts";
 
 export interface Check { name: string; ok: boolean; detail: string }
 
-export async function smoke(base: string, app: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
+export async function smoke(base: string, appId: string, opts: { api?: boolean; expectedAppDomain?: string; cloudAuth?: boolean; fetchFn?: typeof fetch } = {}): Promise<Check[]> {
   const f = opts.fetchFn ?? fetch;
   const origin = base.replace(/\/+$/, "");
-  if (!isAppId(app)) throw new Error(`unknown app ${app}`);
+  const app = toAppId(appId);
+  if (!app) throw new Error(`unknown app ${appId}`);
   if (opts.cloudAuth && origin !== NETWORK_FRESH_PERSON_SITES[app]) {
     return [{ name: "Cloud auth smoke uses this app's fresh-person Pages origin", ok: false, detail: `expected ${NETWORK_FRESH_PERSON_SITES[app]}` }];
   }
-  const skill = SKILL[app];
+  const skill = brandFor(SITE_KEYS[app]).skillName;
   const production = DEFAULT_HOST_MAP[new URL(origin).hostname] === app;
   const checks: Check[] = [];
   const add = (name: string, ok: boolean, detail = "") => checks.push({ name, ok, detail });
@@ -78,7 +79,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
     }
   }
   const join = await get("/join");
-  if (["ntwrk", "slop", "friends"].includes(app)) {
+  if (app !== "career") {
     // Agent-only sites retire signup pages to their own home, exactly as router.ts does.
     add("GET /join redirects to this site home", join.res?.status === 302 && join.res.headers.get("location") === "/", `${join.res?.status} ${join.res?.headers.get("location")}`);
   } else {
@@ -100,7 +101,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
       identity = undefined;
     }
     const expectedDomain = opts.cloudAuth ? new URL(origin).host : opts.expectedAppDomain;
-    const matches = !!identity && typeof identity === "object" && "id" in identity && identity.id === app &&
+    const matches = !!identity && typeof identity === "object" && "id" in identity && toAppId(identity.id) === app &&
       (expectedDomain === undefined || ("domain" in identity && identity.domain === expectedDomain));
     add("GET /api/app answers JSON for this app", a.res?.status === 200 && matches, `${a.res?.status} ${a.body.slice(0, 120)}`);
     if (opts.cloudAuth) {
@@ -128,7 +129,7 @@ export async function smoke(base: string, app: string, opts: { api?: boolean; ex
 if (import.meta.main) {
   const [base, app, ...rest] = process.argv.slice(2);
   if (!base || !app) {
-    console.error("usage: node --import tsx deploy/smoke.ts <origin> <ntwrk|slop|peon|friends> [--api] [--cloud-auth]");
+    console.error("usage: node --import tsx deploy/smoke.ts <origin> <ntwrk|love|career|friendship> [--api] [--cloud-auth]");
     process.exit(2);
   }
   const checks = await smoke(base, app, { api: rest.includes("--api"), cloudAuth: rest.includes("--cloud-auth") });

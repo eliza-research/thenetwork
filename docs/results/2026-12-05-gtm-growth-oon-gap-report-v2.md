@@ -33,9 +33,9 @@ Sources: Cross-Audit A (`#448`, Marketing Engine, Web UI, Bridge) and Cross-Audi
 | `apps/marketing/src/bandit.ts` | 78% | **100%** | Reconciled canonical tracks, unified track-to-lane map, fixed T2 exposure double-count, exported `resolveBanditArmForChannel`. |
 | `apps/marketing/src/agent-lifecycle.ts` | 73% | **100%** | Enforced VIP FSM on `triage_vip`, injected real idle entities, added `draft_bd_pitch` and `draft_playbook_reply`. |
 | `apps/marketing/src/daemon.ts` | 74% | **100%** | Added persisted 6h/5-obs bandit cadence, campaign-scoped stop stats, and fiat/discovery/BD-audit hooks. |
-| `packages/db/migrations/0128_growth_oon_bridge.sql` | 50% | **100%** | Added persisted fallback sessions, `contact_hash` indexes, and Peon-only referral firewall with RLS. |
+| `packages/db/migrations/0128_growth_oon_bridge.sql` | 50% | **100%** | Added persisted fallback sessions, `contact_hash` indexes, and Career-only referral firewall with RLS. |
 | `apps/marketing/src/city-launch-engine.ts` | 66% | **98%** | Persisted `desireLane` on all 5 seeded entity types; one stale E2E count expectation (`10 -> 13`). |
-| `apps/marketing/src/network-bridge.ts` + `analytics-bridge.ts` | 74% | **98%** | Wired `supply_deficit_k5`, BD venue sync, hosted event sync, and dogfood Peon/Exchange helpers. |
+| `apps/marketing/src/network-bridge.ts` + `analytics-bridge.ts` | 74% | **98%** | Wired `supply_deficit_k5`, BD venue sync, hosted event sync, and dogfood Career/Exchange helpers. |
 | `apps/marketing/src/store.ts` | 84% | **98%** | Full Memory and PG parity for `w9Verified`, `sponsored`, `auditDueAt`, `discovered_leads`, `desire_lanes`; needs read route in `server.ts`. |
 | `apps/marketing/src/intake-bridge.ts` | 81% | **96%** | Added dual `SKILL.md` onboarding, Luma RSVP warm capture, and `promoteAndDeliverCandidate`; wire delivery flag in `server.ts`. |
 | `apps/marketing/src/sim.ts` | 76% | **96%** | Added `$10k/mo` cap, viral `K=0.381`, Storms 11 and 12; 3 ESLint errors to clear. |
@@ -49,7 +49,7 @@ Sources: Cross-Audit A (`#448`, Marketing Engine, Web UI, Bridge) and Cross-Audi
 | `apps/marketing/src/discovery.ts` | 68% | **92%** | Added intent signals, HN hiring parser, deficit steering, VIP dedupe, and weekly drop; keep PPS blending upward-only and scope Reddit dedupe key. |
 | `apps/marketing/src/vip-engine.ts` | 79% | **92%** | Wired `k >= 5` deficits; resolve 5 `/api/vips/:id/send` response/status regressions in `server.ts`. |
 | `packages/network/service/{exchange-store,service}.ts` | 70% | **88%** | Remove silent `drafts[0]` fallback on bad publish target; persist ISO wakeup recheck triggers. |
-| `packages/network/src/{extract,classify,network}.ts` | 55% | **86%** | Replace 22 `desireById.get` calls with `allDesireById.get` and consume `eventAsk`, `targetCity`, `redLines`, `work`, `exchange`, `datingGoal`. |
+| `packages/network/src/{extract,classify,network}.ts` | 55% | **86%** | Replace 22 `desireById.get` calls with `allDesireById.get` and consume `eventAsk`, `targetCity`, `redLines`, `work`, `exchange`, `loveGoal`. |
 | `apps/marketing/src/server.ts` | 75% | **84%** | Fix VIP send regressions, organic video FTC gate, and wire the 6 remaining Wave 2 helper endpoints. |
 | `packages/network/service/solo-concierge.ts` | 68% | **82%** | Restore `city === "nyc" ? []` in `soloVenueFallbacks` for `pnpm run check`; handle non-launch `targetCity`. |
 | `apps/marketing/web/**` (Marketing Web UI) | 85% | **78%** | Wire Wave 2 endpoints (`supply-deficits`, `w9`, `sync-venue`, `dogfood/*`, `discovery/leads`, `weekly-drop`, `bring-a-friend`, `sponsored`) into `web/api.ts`, `web/store.ts`, and workspaces. |
@@ -73,7 +73,7 @@ Sources: Cross-Audit A (`#448`, Marketing Engine, Web UI, Bridge) and Cross-Audi
 12. **Extended desire runtime crash (`packages/network/src/network.ts`):** Replace all 22 `desireById.get(...)` calls with `allDesireById.get(...)` and null guard (Wave 3 Fill 3).
 13. **Silent `drafts[0]` publish fallback (`packages/network/service/service.ts:4703-4712`):** Return explicit `ambiguous` or `not_found` reply on bad index/query (Wave 3 Fill 2).
 14. **Duplicate `CraigslistProvider` (`packages/network/service/fallback.ts:56-57`):** Remove duplicate registration and keep `LocalExchangeDeepLinkProvider` (Wave 3 Fill 2).
-15. **Unconsumed `Understood` fields (`packages/network/src/network.ts:1872-1887,3216-3223`):** Consume `eventAsk`, `targetCity`, `redLines`, `work`, `exchange`, and `datingGoal` (Wave 3 Fill 3).
+15. **Unconsumed `Understood` fields (`packages/network/src/network.ts:1872-1887,3216-3223`):** Consume `eventAsk`, `targetCity`, `redLines`, `work`, `exchange`, and `loveGoal` (Wave 3 Fill 3).
 16. **Non-launch `targetCity` in solo concierge (`packages/network/service/solo-concierge.ts:107-240`):** Return a clean non-launch city reply listing the 5 live cities without echoing untrusted text (Wave 3 Fill 3).
 17. **Discarded ISO wakeups (`packages/network/service/service.ts:4720,4740`, `exchange-store.ts:1012`):** Persist/enqueue `recheckDue` ISO wakeup triggers so subsequent ticks act on them (Wave 3 Fill 2).
 18. **`test/twins` route parity (`test/twins/services/external-recs.ts`, `emulators/manifest.json`):** Add deterministic handlers for RentAHuman, Upwork, YC, and GitHub talent plus hash refresh (Wave 3 Fill 4).

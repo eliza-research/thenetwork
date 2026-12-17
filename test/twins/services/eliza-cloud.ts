@@ -1,3 +1,4 @@
+import { cloudJson, parseCloudJson } from "../../../packages/core/src/svc/cloud.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { SimClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
@@ -230,7 +231,7 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
       }
       let parsed: unknown;
       try {
-        parsed = JSON.parse(bodyText);
+        parsed = parseCloudJson(bodyText);
       } catch {
         return jsonResponse({ error: "invalid_json" }, 400);
       }
@@ -304,7 +305,8 @@ export async function createElizaCloudTwin(opts: ElizaCloudTwinOptions = {}): Pr
         };
       }
 
-      const replyBody = JSON.stringify(proofObj);
+      if (!proofObj) return jsonResponse({ error: "unknown_proof" }, 404);
+      const replyBody = cloudJson(proofObj);
       const replyHeaders = await svcSign(serviceSecret, {
         method: "POST",
         path: p,

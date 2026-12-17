@@ -26,7 +26,7 @@ import { readCapped } from "../packages/platform/src/body.ts";
 import { updateHandoffPrefix } from "../packages/core/src/generated/agentEntry.ts";
 import type { AppKey } from "../packages/core/src/generated/brandIdentity.ts";
 import { answerFor, isRetiredRoute, type PathKind, type RequestMethod, retiredJoinPaths, retiredSettingsPaths, routeFor, type SiteRoute, updateHandoffAssetPath } from "../packages/core/src/generated/sitePages.ts";
-import { type AppId, isAppId } from "../packages/core/src/types.ts";
+import { type AppId, isAppId, toAppId } from "../packages/core/src/types.ts";
 import { TOKEN_PATTERN, UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "../packages/notify/src/reference.ts";
 
 export { isProxyHeader };
@@ -44,7 +44,7 @@ export const UPDATE_HANDOFF_PATHS = [updateHandoffRoot, `${updateHandoffPrefix}*
 export const TELEMETRY_PATHS = ["/_t", "/r/*"] as const;
 export const RUN_WORKER_FIRST = [...RETIRED_SITE_PATHS, ...RETIRED_SIGNUP_PATHS, ...UPDATE_HANDOFF_PATHS, ...TELEMETRY_PATHS, "/api", "/api/*", "/cal/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-*"];
 
-const appKeys: Readonly<Record<AppId, AppKey>> = { ntwrk: "Ntwrk", slop: "Slop", peon: "Peon", friends: "Friends" };
+export const SITE_KEYS: Readonly<Record<AppId, AppKey>> = { ntwrk: "Ntwrk", love: "Love", career: "Career", friendship: "Friendship" };
 
 /** The path kind of a path that the Worker decides, or undefined for a path that is only a static file. */
 export function workerPathKind(pathname: string): PathKind | undefined {
@@ -78,7 +78,7 @@ export function workerRoute(req: Request, app: string): SiteRoute | "unknown_app
   const kind = workerPathKind(new URL(req.url).pathname);
   if (kind === undefined) return undefined;
   if (!isAppId(app)) return "unknown_app";
-  return routeFor(appKeys[app], kind, requestMethod(req.method));
+  return routeFor(SITE_KEYS[app], kind, requestMethod(req.method));
 }
 
 /** The answer to a retired path (no page, never cached), from the generated answerFor; null for every other request. */
@@ -108,7 +108,7 @@ export async function updateHandoffPage(req: Request, app: string, asset: Env["A
   if (kind !== "UpdateHandoffPath" && kind !== "MalformedUpdateHandoffPath") return null;
   if (!isAppId(app)) return jsonError(503, "proxy_not_configured");
   const method = requestMethod(req.method);
-  const route = routeFor(appKeys[app], kind, method);
+  const route = routeFor(SITE_KEYS[app], kind, method);
   const answer = answerFor(route, method);
   const headers = new Headers({
     "cache-control": "no-store",
@@ -516,6 +516,9 @@ export async function handle(
   ctx?: ExecutionContextLike,
 ): Promise<Response> {
   const url = new URL(req.url);
+  // Existing Pages bindings use the site's public id. Route and record only the canonical id.
+  const app = toAppId(env.APP_ID);
+  if (app && app !== env.APP_ID) env = { ...env, APP_ID: app };
   const telemetry = await handleTelemetryEndpoint(req, url, env, fetchFn, now, ctx);
   if (telemetry) return telemetry;
   const handoff = await updateHandoffPage(req, env.APP_ID, (asset) => env.ASSETS.fetch(asset));

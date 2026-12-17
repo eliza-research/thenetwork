@@ -24,7 +24,7 @@ describe("CSV export neutralizes formula cells behind leading whitespace", () =>
       campaignId: camp.id,
       city: "nyc",
       venueName: "  =2+2+cmd|' /C calc|'!A0",
-      vertical: "friends",
+      vertical: "friendship",
       offeredCents: 5000,
     });
     const server = await createMarketingServer({

@@ -177,14 +177,14 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
       }),
     ).toBe(false);
 
-    // Private DM / slop_date_raw_chat -> blocked
+    // Private DM / love_date_raw_chat -> blocked
     expect(
       trajectoryExportAllowed({
         isMinor: false,
         adultOptIn: true,
         piiScrubbed: true,
         source: "first_party_adult_outcome",
-        domain: "slop_date_raw_chat",
+        domain: "love_date_raw_chat",
       }),
     ).toBe(false);
     expect(
@@ -193,7 +193,7 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
         adultOptIn: true,
         piiScrubbed: true,
         source: "first_party_adult_outcome",
-        domain: "friends_private_dm",
+        domain: "friendship_private_dm",
       }),
     ).toBe(false);
 
@@ -304,10 +304,10 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
       payloadPlain: { attendedVerified: true },
     };
 
-    const slopRawChatRecord: StoredTrajectoryRecord = {
+    const loveRawChatRecord: StoredTrajectoryRecord = {
       ...baseSpanMeta,
-      app: "slop",
-      spanId: "span-slop-raw",
+      app: "love",
+      spanId: "span-love-raw",
       payloadPlain: { attendedVerified: true },
     };
 
@@ -321,7 +321,7 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
         { record: adultRecord, personId: "adult-opt-in-1" },
         { record: minorRecord, personId: "minor-1" },
         { record: cotSourceRecord, personId: "adult-opt-in-1", source: "closed_lab_cot" },
-        { record: slopRawChatRecord, personId: "adult-opt-in-1", domain: "slop_date_raw_chat" },
+        { record: loveRawChatRecord, personId: "adult-opt-in-1", domain: "love_date_raw_chat" },
       ],
       keyRing,
       consentByPerson,
@@ -377,7 +377,7 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
     expect(afterShred.manifest.exportedRecordCount).toBe(0);
     expect(afterShred.manifest.skipped.shredded).toBe(1);
 
-    // Fail-closed negative cases: payloadEnc without dekRef, prototype personId, slop/friends app without domain, minor/pii flags
+    // Fail-closed negative cases: payloadEnc without dekRef, prototype personId, love/friendship app without domain, minor/pii flags
     const failClosedBatch = await exportCleanRoomTrajectoryBatch({
       records: [
         {
@@ -389,11 +389,11 @@ describe("Issue #1685: LLM SSRF allowlist hardening and clean-room TrajectorySpa
           personId: "toString",
         },
         {
-          record: { ...baseSpanMeta, app: "slop", spanId: "slop-implicit", payloadPlain: { attendedVerified: true } },
+          record: { ...baseSpanMeta, app: "love", spanId: "love-implicit", payloadPlain: { attendedVerified: true } },
           personId: "adult-opt-in-1",
         },
         {
-          record: { ...baseSpanMeta, app: "friends", spanId: "friends-implicit", payloadPlain: { attendedVerified: true } },
+          record: { ...baseSpanMeta, app: "friendship", spanId: "friendship-implicit", payloadPlain: { attendedVerified: true } },
           personId: "adult-opt-in-1",
         },
         {

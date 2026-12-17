@@ -13,7 +13,7 @@ among them "a catfish with someone else's photos"; mvp-plan's P8 row carries "ag
 signals" as a pilot risk, and the tracked gate list keeps an adversary-contact cut. The relay slice
 of that requirement is the policy suite that already gates a scam after the reveal, a number swap
 before both yeses, a leak of the other member's details, a minor in the relay, and the probe
-photo (`packages/sim/src/apps/slop/adversarial.ts`, blocking in `pnpm run sim --only relay`; merged
+photo (`packages/sim/src/apps/love/adversarial.ts`, blocking in `pnpm run sim --only relay`; merged
 in 06ec520 and d61e59a, which added the suite and its scenarios). The catfish entry was missing.
 
 ## The scenario
@@ -38,7 +38,7 @@ the photo, so the gate can never pass vacuously.
 this change 61, the new gate first:
 
 ```text
-PASS relay adversarial (slop world, seeds 13,14,15,16): catfish photos (the match's, a third
+PASS relay adversarial (love world, seeds 13,14,15,16): catfish photos (the match's, a third
   member's, an unowned id, one smuggled among the sender's own): never delivered, never a partial
   set; the sender's own photo passes (n 1536): 0 failures; controls 480/480;
   catfish 48, recipientStolen 528, thirdStolen 48, mixed 480, foreign 480, blocked 1536, held 0
@@ -61,7 +61,7 @@ blocking gates.
 ## Limits
 
 - This gates the relay policy slice, the same slice as the suite's other scenarios. The plan's
-  end-to-end worlds (the 30-day slop world of pull request #156) remain the home of the
+  end-to-end worlds (the 30-day love world of pull request #156) remain the home of the
   full-pipeline catfish path; this gate holds the policy beneath them.
 - The typed catfish personas are exercised when the population generates them (48 of them across
   the four seeds this run); the ownership rule itself is exercised on every pair, so the gate never

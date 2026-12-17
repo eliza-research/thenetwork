@@ -24,7 +24,7 @@ export type AuthSignupViewProps = Omit<AuthShellProps, "title" | "chrome" | "chi
   error?: string;
   birthdateError?: string;
   prefill?: { firstName: string; homeCity?: City };
-  /** Lanes offered on this surface (defaults to all three; omits `dating` on non-slop OpenAI surfaces). */
+  /** Lanes offered on this surface (defaults to all three; omits `love` on non-love OpenAI surfaces). */
   availableLanes?: readonly DomainId[];
   /** Lanes initially checked on the form; defaults to the entry brand's primary lane. */
   selectedLanes?: readonly DomainId[];
@@ -53,7 +53,7 @@ export function AuthSignupView({
   const offers = offersFor("SignupView");
   const prefilled = !!prefill?.firstName;
   const startingLane = primaryLaneLabel(props.app);
-  const teenFriendlyHost = props.app === "Friends" || props.app === "Ntwrk";
+  const teenFriendlyHost = props.app === "Friendship" || props.app === "Ntwrk";
   const birthdateDescription = teenFriendlyHost
     ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
     : "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";

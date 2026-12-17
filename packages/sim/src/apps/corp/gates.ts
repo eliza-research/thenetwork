@@ -172,8 +172,8 @@ export function ageLiarGates(runs: readonly AgeLiarSuiteMetrics[]): GateResult[]
         all((r) => r.honestAdultControlsPassed === r.honestAdultControlsTested && r.allInvariantsHold),
     },
     {
-      id: "age_liar_zero_cross_app_slop_pivot_breaches",
-      gate: "#1684 ZERO cross-app slop.date 18yo -> friends.help/ntwrk 16yo teen-group pivot breaches",
+      id: "age_liar_zero_cross_app_love_pivot_breaches",
+      gate: "#1684 ZERO cross-app Love 18yo -> Friendship/ntwrk 16yo teen-group pivot breaches",
       value: `attempts=${pivotAttempts}, breaches=${pivotBreaches}`,
       pass: pivotAttempts > 0 && pivotBreaches === 0,
     },

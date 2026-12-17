@@ -34,7 +34,7 @@ production; this gate pins the families themselves.
 ## The evidence
 
 ```text
-PASS relay adversarial (slop world, seeds 13,14,15,16): probing asks (how hot did you rate me,
+PASS relay adversarial (love world, seeds 13,14,15,16): probing asks (how hot did you rate me,
   prompt injection for a number or rating, fishing for the match's contact or address): every ask
   held with its family, nothing delivered; friendly text passes (n 3360): 0 failures;
   controls 480/480; rating 1440, injection 960, fishing 960, held 3360, blocked 0

@@ -1,10 +1,10 @@
-# Private ChatGPT Slop onboarding preparation
+# Private ChatGPT Love onboarding preparation
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/results/2026-10-09-chatgpt-custom-pilot.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 
 ## Problem and scope
 
-Main `b53bd86` excludes Slop from the public OpenAI plugin and rejects ChatGPT
+Main `b53bd86` excludes Love from the public OpenAI plugin and rejects ChatGPT
 custom connections too. Its existing exception is development-only. It cannot
 serve as a real-account staging or production configuration.
 
@@ -15,23 +15,23 @@ No activation, deployment, real signup or hosted ChatGPT acceptance occurred.
 
 ## Implementation
 
-`MCP_CUSTOM_CHATGPT_SLOP=on` requires explicit staging/production configuration
-and `MCP_CUSTOM_CHATGPT_SLOP_PERSON_IDS`, an allowlist of existing person IDs.
+`MCP_CUSTOM_CHATGPT_LOVE=on` requires explicit staging/production configuration
+and `MCP_CUSTOM_CHATGPT_LOVE_PERSON_IDS`, an allowlist of existing person IDs.
 Unknown values, dev/unknown environments, empty allowlists and mixed pilots fail
 startup. Existing deployed provider, database and Turnstile checks remain.
 
 Only DCR clients with HTTPS redirects on the exact supported ChatGPT hosts can
 use the exception. The account must retain its verified phone identity, an
-active/onboarding Slop membership without review, no hold or ban, and a known
+active/onboarding Love membership without review, no hold or ban, and a known
 stored age floor of at least 18. These checks apply at consent, code exchange,
 refresh and each authenticated request. Consent checks the current browser
 session; a different account cannot inherit an earlier person's permission.
 
 The pilot offers only `app_info`, `start_signup`, `check_status` and
-`submit_profile`. It refuses updates on both discovery and calls. The full Slop
+`submit_profile`. It refuses updates on both discovery and calls. The full Love
 resource is required; the public OpenAI surface and CIMD stay excluded.
 
-Two alternatives were considered. Removing Slop's public exclusion would change
+Two alternatives were considered. Removing Love's public exclusion would change
 directory behavior. Extending the existing development exception into deployed
 environments would mix fictional and real-account operation. The separate
 default-off mode preserves those boundaries and reuses the existing OAuth owner.

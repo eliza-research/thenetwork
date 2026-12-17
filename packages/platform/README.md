@@ -1,8 +1,8 @@
 # packages/platform
 
-One backend for four apps: ntwrk (ntwrk.party), slop (slop.date), peon (peon.biz) and friends (friends.help). The plan is `docs/research/2026-10-08-platform-architecture.md`. The scope is PRD Section 40. Local dev for everything: [docs/runbook-platform.md](../../docs/runbook-platform.md).
+One backend for four apps: ntwrk (ntwrk.party), love (slop.date), career (peon.biz) and friends (friends.help). The plan is `docs/research/2026-10-08-platform-architecture.md`. The scope is PRD Section 40. Local dev for everything: [docs/runbook-platform.md](../../docs/runbook-platform.md).
 
-The founder decisions of 2026-10-08 ([spec/product/source/founder-decisions.md](../../spec/product/source/founder-decisions.md), "Platform decisions") are in the code: app id `friends` (migration 0007 renames old rows), 13+ to join every app and 18+ to be matched, one line for every app with keyword routing, STOP stops every app and "leave <app>" leaves one.
+The founder decisions of 2026-10-08 ([spec/product/source/founder-decisions.md](../../spec/product/source/founder-decisions.md), "Platform decisions") are in the code: app id `friendship` (migration 0007 renames old rows), 13+ to join every app and 18+ to be matched, one line for every app with keyword routing, STOP stops every app and "leave <app>" leaves one.
 
 The policy values in `src/apps.ts` match the `platform.apps` rows (migrations 0003 and 0007). A running server reads the database rows. Code that has no database (the simulator) reads `src/apps.ts`. Change a value in both places.
 
@@ -100,7 +100,7 @@ The platform's unit tests were deleted on 2026-10-08 (founder decision: simulati
 
 ## Known gaps
 
-- Not built: the carrier lookup (VoIP, landline, recent port), Turnstile on the sites, an engine view that reads share grants, the demo replay, and the app-specific tables (peon orgs, roles, applications; slop dating preferences; `facets.sensitive_class`).
+- Not built: the carrier lookup (VoIP, landline, recent port), Turnstile on the sites, an engine view that reads share grants, the demo replay, and the app-specific tables (career orgs, roles, applications; love dating preferences; `facets.sensitive_class`).
 - Code imports `@thenetwork/platform` by relative path.
 
 ### Optional Blooio OTP transport

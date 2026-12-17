@@ -11,11 +11,11 @@ import { serveHttp } from "../packages/core/src/runtime/http.ts";
 //    /api/*, /webhooks/blooio, /mcp, /oauth/* and /.well-known/oauth-* on :8790, the staff API on
 //    :4848. Every network in platform.networks runs and ticks each minute. Sends are dry-run (stored
 //    with status dry_run, never sent). OTP codes are printed to this log ("[otp dev] ..."); nothing is texted.
-//  - scripts/sites-dev.ts: ntwrk 5101, slop 5102, peon 5103, friends 5104. Their backend paths run
+//  - scripts/sites-dev.ts: ntwrk 5101, love 5102, career 5103, friendship 5104. Their backend paths run
 //    through the production router code (deploy/router.ts) and are signed with a dev
 //    PLATFORM_PROXY_SECRET, so the backend trusts the site host and the visitor IP exactly as in
 //    production (packages/platform/src/proxy.ts). The MCP server's issuer for each app is the local
-//    site origin (http://127.0.0.1:5102 for slop), so an MCP client connects to http://127.0.0.1:5102/mcp.
+//    site origin (http://127.0.0.1:5102 for love), so an MCP client connects to http://127.0.0.1:5102/mcp.
 // It refuses to run with NODE_ENV or PLATFORM_ENV set to production.
 import { spawnProcess } from "../packages/core/src/runtime/process.ts";
 import { randomBytes } from "node:crypto";
@@ -113,10 +113,10 @@ async function main() {
     url, instance: "platform-dev", tokens, webhookSecret: secret,
     webhookSecrets: Object.fromEntries(APP_IDS.map(a => [a, process.env[`${a.toUpperCase()}_BLOOIO_WEBHOOK_SECRET`] ?? `whsec_dev_${a}`])),
     network: { seed: 1 },
-    // Dev only: slop and peon matching start on (their packs are wired; every item still waits for a reviewer). Production starts off.
-    devMatching: ["slop:nyc", "peon:nyc"],
+    // Dev only: love and career matching start on (their packs are wired; every item still waits for a reviewer). Production starts off.
+    devMatching: ["love:nyc", "career:nyc"],
     // The visitor IP comes only from the signed router headers (the backend checks them first). The host map
-    // is the platform's dev map, so a browser Origin of http://127.0.0.1:5102 counts as slop's own site.
+    // is the platform's dev map, so a browser Origin of http://127.0.0.1:5102 counts as love's own site.
     publicApi: { otp: new DevConsoleProvider(), ipOf },
     relayClassifier: simulatedRelayClassifier,
     log: s => log.info(s),
@@ -151,7 +151,7 @@ async function main() {
     "platform:dev is up (dry-run: nothing is texted; OTP codes print here)",
     `  backend    http://${HOST}:${pub.port}  (/api/*, /webhooks/blooio, /mcp, /oauth/*; /healthz)`,
     `  staff API  http://${HOST}:${staff.port}  (Authorization: Bearer dev-admin)`,
-    ...(sites ? SITES.map(s => `  ${s.domain.padEnd(12)} http://${HOST}:${s.port}   MCP: http://${HOST}:${s.port}/mcp${s.app === "slop" ? "" : `  (OpenAI surface: /mcp/openai)`}`) : []),
+    ...(sites ? SITES.map(s => `  ${s.domain.padEnd(12)} http://${HOST}:${s.port}   MCP: http://${HOST}:${s.port}/mcp${s.app === "love" ? "" : `  (OpenAI surface: /mcp/openai)`}`) : []),
     "  Use 555-01xx numbers only, for example (212) 555-0142.",
     "",
   ].join("\n"));

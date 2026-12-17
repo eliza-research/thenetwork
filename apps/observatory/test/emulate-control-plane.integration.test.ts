@@ -279,7 +279,7 @@ describe("Observatory Vibestack 0.3.4 emulate control plane, offline LLM, tiles 
       },
     );
 
-    const src = new RealSource({ app: "friends", url: "postgres://unused@127.0.0.1:54339/unused", service: false });
+    const src = new RealSource({ app: "friendship", url: "postgres://unused@127.0.0.1:54339/unused", service: false });
     (src as unknown as { sql: unknown }).sql = fakeSql;
 
     const cfgStopped = await src.config();
@@ -293,7 +293,7 @@ describe("Observatory Vibestack 0.3.4 emulate control plane, offline LLM, tiles 
     expect(sqlResult.rows).toHaveLength(1);
     const selectQuery = executedSql.find(q => q.startsWith("SELECT * FROM ("));
     expect(selectQuery).toBeDefined();
-    expect(selectQuery).toContain("WHERE app_id = 'friends'");
+    expect(selectQuery).toContain("WHERE app_id = 'friendship'");
 
     const tableBypass = validateReadOnlyAnalyticsSql("SELECT * FROM (TABLE funnel_daily) t");
     expect(tableBypass.ok).toBe(false);

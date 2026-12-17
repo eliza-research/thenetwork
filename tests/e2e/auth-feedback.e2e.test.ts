@@ -19,12 +19,12 @@ const browserTest = runBrowserE2e ? test : test.skip;
 browserTest("failed security checks give recovery feedback, a passed check clears only that feedback, and no code is sent without a passed check", async () => {
   const { chromium } = await importE2ePlaywright();
   const out = mkdtempSync(join(tmpdir(), "auth-feedback-build-"));
-  const built = await buildSite(site("peon"), out, { ...process.env, TURNSTILE_SITE_KEY: "sdk-callback-fixture" });
+  const built = await buildSite(site("career"), out, { ...process.env, TURNSTILE_SITE_KEY: "sdk-callback-fixture" });
   expect(built).toMatchObject({ ok: true });
   let otpSends = 0;
   let otpRequests = 0;
   const platform = createPublicApi({
-    store: new MemoryPeopleStore(), env: { PLATFORM_ENV: "dev" }, hostMap: { "127.0.0.1": "peon" },
+    store: new MemoryPeopleStore(), env: { PLATFORM_ENV: "dev" }, hostMap: { "127.0.0.1": "career" },
     otp: { name: "unused-browser-test", async send() { otpSends++; return { code: "246810" }; } },
     log: () => {},
   });

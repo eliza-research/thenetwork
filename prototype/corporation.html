@@ -744,7 +744,7 @@
         },
         flywheel: {
           emptyTitle: "Clean-Room Trajectory Stream Empty",
-          emptyBody: "No consented adult coordination outcome spans are currently queued. Minor spans and Friends/Slop private DMs remain permanently excluded.",
+          emptyBody: "No consented adult coordination outcome spans are currently queued. Minor spans and Friendship/Love private DMs remain permanently excluded.",
           faultTitle: "TrajectoryKeyRing HSM Unreachable (Fail-Closed)",
           faultBody: "AES-256-GCM key management service returned HTTP 503. Ingestion and DP-synthetic export are halted; Minor-Safety Review Judge remains locked on Frontier gpt-6-luna.",
         },
@@ -1006,7 +1006,7 @@
             { id: "SP-991", keyId: "KEY-A104", domain: "ApprovedAdultCoordinationOutcome", ageBand: "Adult (28)", intent: "Founders coffee intro", payload: "aes256gcm:7f91b2a0...v4", status: "ENCRYPTED" },
             { id: "SP-992", keyId: "KEY-A209", domain: "ApprovedAdultCoordinationOutcome", ageBand: "Adult (31)", intent: "Bouldering pass inquiry", payload: "aes256gcm:3c44d8e1...v4", status: "ENCRYPTED" },
             { id: "SP-993", keyId: "KEY-A104", domain: "ApprovedAdultCoordinationOutcome", ageBand: "Adult (28)", intent: "Salon RSVP feedback", payload: "aes256gcm:9a02f1b4...v4", status: "ENCRYPTED" },
-            { id: "SP-994", keyId: "KEY-A317", domain: "ApprovedAdultCoordinationOutcome", ageBand: "Adult (24)", intent: "Peon role match calibration", payload: "aes256gcm:1e67c0d2...v4", status: "ENCRYPTED" },
+            { id: "SP-994", keyId: "KEY-A317", domain: "ApprovedAdultCoordinationOutcome", ageBand: "Adult (24)", intent: "Career role match calibration", payload: "aes256gcm:1e67c0d2...v4", status: "ENCRYPTED" },
           ],
         },
       };
@@ -2475,7 +2475,7 @@
 
       /* =====================================================================
          VIEW 8: F72 — DATA FLYWHEEL, KEY-ERASURE SHREDDING & MODEL ROUTER (#flywheel)
-         Strict > 60,000 MAU Crossover · FriendsPrivateDm & SlopPrivateDm Blocked
+         Strict > 60,000 MAU Crossover · FriendshipPrivateDm & LovePrivateDm Blocked
          ===================================================================== */
       function renderFlywheel() {
         const f = state.flywheel;
@@ -2493,7 +2493,7 @@
               <div>
                 <div class="eyebrow">Story F72 · Clean-Room Flywheel, Key-Erasure Shredding &amp; Model Independence</div>
                 <h1 class="view-title">Data Flywheel &amp; Model Independence</h1>
-                <p class="view-sub">Per-member <strong>Key-Erasure Shredding</strong> (<span class="mono">TrajectoryKeyRing</span> AES-256-GCM + durable <span class="mono">shredded_at</span> Postgres tombstone for GDPR Art. 17), hard <span class="mono">isMinor &rarr; REDACTED</span> wall, explicit <span class="mono">FriendsPrivateDm</span> / <span class="mono">SlopPrivateDm</span> block (<span class="mono">ApprovedAdultCoordinationOutcome</span> only), cumulative DP budget (&epsilon; &le; 2.00), strict <span class="mono">mau &gt; 60,000</span> CloudGPU crossover, and immutable Frontier Minor-Safety Judge lock.</p>
+                <p class="view-sub">Per-member <strong>Key-Erasure Shredding</strong> (<span class="mono">TrajectoryKeyRing</span> AES-256-GCM + durable <span class="mono">shredded_at</span> Postgres tombstone for GDPR Art. 17), hard <span class="mono">isMinor &rarr; REDACTED</span> wall, explicit <span class="mono">FriendshipPrivateDm</span> / <span class="mono">LovePrivateDm</span> block (<span class="mono">ApprovedAdultCoordinationOutcome</span> only), cumulative DP budget (&epsilon; &le; 2.00), strict <span class="mono">mau &gt; 60,000</span> CloudGPU crossover, and immutable Frontier Minor-Safety Judge lock.</p>
               </div>
             </div>
 
@@ -2509,14 +2509,14 @@
 
                   <div class="row" data-proto-id="corp-fw-domain-policy">
                     <span class="corp-pill ok">${P.statusMarkHtml("ok", "ApprovedAdultCoordinationOutcome: Allowed")}</span>
-                    <span class="corp-pill destructive">${P.statusMarkHtml("destructive", "FriendsPrivateDm: BLOCKED")}</span>
-                    <span class="corp-pill destructive">${P.statusMarkHtml("destructive", "SlopPrivateDm: BLOCKED")}</span>
+                    <span class="corp-pill destructive">${P.statusMarkHtml("destructive", "FriendshipPrivateDm: BLOCKED")}</span>
+                    <span class="corp-pill destructive">${P.statusMarkHtml("destructive", "LovePrivateDm: BLOCKED")}</span>
                   </div>
 
                   <div class="row">
                     <button type="button" class="btn btn-sm btn-destructive" id="corp-fw-minor-inject" data-proto-id="corp-fw-minor-test">Ingest Minor Span (Age 15)</button>
-                    <button type="button" class="btn btn-sm btn-destructive" id="corp-fw-friends-dm" data-proto-id="corp-fw-friends-dm-test">Test FriendsPrivateDm Export</button>
-                    <button type="button" class="btn btn-sm btn-destructive" id="corp-fw-slop-dm" data-proto-id="corp-fw-slop-dm-test">Test SlopPrivateDm Export</button>
+                    <button type="button" class="btn btn-sm btn-destructive" id="corp-fw-friendship-dm" data-proto-id="corp-fw-friendship-dm-test">Test FriendshipPrivateDm Export</button>
+                    <button type="button" class="btn btn-sm btn-destructive" id="corp-fw-love-dm" data-proto-id="corp-fw-love-dm-test">Test LovePrivateDm Export</button>
                   </div>
 
                   ${f.minorWallMsg ? `
@@ -3494,14 +3494,14 @@
             bumpViolation("Minor span hard-redacted at ingestion wall");
             render();
           });
-          main.querySelector("#corp-fw-friends-dm")?.addEventListener("click", () => {
-            f.privateDmBlockMsg = "PRIVATE_DM_DOMAIN_BLOCKED: FriendsPrivateDm is permanently excluded from flywheel ingestion and DP licensing. Only ApprovedAdultCoordinationOutcome is permitted.";
-            bumpViolation("FriendsPrivateDm blocked from data flywheel");
+          main.querySelector("#corp-fw-friendship-dm")?.addEventListener("click", () => {
+            f.privateDmBlockMsg = "PRIVATE_DM_DOMAIN_BLOCKED: FriendshipPrivateDm is permanently excluded from flywheel ingestion and DP licensing. Only ApprovedAdultCoordinationOutcome is permitted.";
+            bumpViolation("FriendshipPrivateDm blocked from data flywheel");
             render();
           });
-          main.querySelector("#corp-fw-slop-dm")?.addEventListener("click", () => {
-            f.privateDmBlockMsg = "PRIVATE_DM_DOMAIN_BLOCKED: SlopPrivateDm is permanently excluded from flywheel ingestion and DP licensing. Only ApprovedAdultCoordinationOutcome is permitted.";
-            bumpViolation("SlopPrivateDm blocked from data flywheel");
+          main.querySelector("#corp-fw-love-dm")?.addEventListener("click", () => {
+            f.privateDmBlockMsg = "PRIVATE_DM_DOMAIN_BLOCKED: LovePrivateDm is permanently excluded from flywheel ingestion and DP licensing. Only ApprovedAdultCoordinationOutcome is permitted.";
+            bumpViolation("LovePrivateDm blocked from data flywheel");
             render();
           });
           main.querySelector("#corp-fw-eps")?.addEventListener("input", (e) => {

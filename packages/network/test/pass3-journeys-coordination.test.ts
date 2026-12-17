@@ -16,7 +16,7 @@ import {
   type MemberId,
   type Proposal,
 } from "@thenetwork/core";
-import { friendsKit } from "@thenetwork/engine";
+import { friendshipKit } from "@thenetwork/engine";
 import { outputLeaks } from "../../mcp/src/leaks.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import {
@@ -273,7 +273,7 @@ describe("Pass 3 Wave 2: Live Top-1 venue pivot, red-line backups, and 5-city ti
     expect(exhaustedMsg.toLowerCase()).toContain("public spot");
   });
 
-  test("5-city timezones, labels, neighborhood lookup, friendsKit geo, and venueBookingLink work outside NYC", () => {
+  test("5-city timezones, labels, neighborhood lookup, friendshipKit geo, and venueBookingLink work outside NYC", () => {
     const nycWin = statedWindows(["evening:Thu"], START, CITY_TZ.nyc)!;
     const sfWin = statedWindows(["evening:Thu"], START, CITY_TZ.sf)!;
     expect(nycWin.windows.length).toBeGreaterThan(0);
@@ -281,8 +281,8 @@ describe("Pass 3 Wave 2: Live Top-1 venue pivot, red-line backups, and 5-city ti
     expect(sfWin.windows[0]!.start - nycWin.windows[0]!.start).toBe(3 * HOUR);
     expect(localParts(sfWin.windows[0]!.start, CITY_TZ.sf).hour).toBe(17);
 
-    const sfCopy = copyFor({ agent: "Friends", name: "friends.help" }, "sf");
-    const laCopy = copyFor({ agent: "Friends", name: "friends.help" }, "la");
+    const sfCopy = copyFor({ agent: "Friendship", name: "friends.help" }, "sf");
+    const laCopy = copyFor({ agent: "Friendship", name: "friends.help" }, "la");
     const offerText = sfCopy.rescheduleOffer("Thursday, Oct 8, 2026 at 7:00 PM", "Friday, Oct 9, 2026 at 7:00 PM", "abcdefghijklmnop");
     const updatedText = laCopy.rescheduleUpdated("Friday, Oct 9, 2026 at 7:00 PM");
     expect(offerText).toContain("Pacific time");
@@ -300,10 +300,10 @@ describe("Pass 3 Wave 2: Live Top-1 venue pivot, red-line backups, and 5-city ti
     ] as const) {
       expect(plansPlaceQuestionForCity(city)).not.toContain("NYC");
       expect(publicPlanLocation(phrase, true, city).area).toBe(wantArea);
-      expect(friendsKit.hoodForCity(city, wantArea)).toBeDefined();
+      expect(friendshipKit.hoodForCity(city, wantArea)).toBeDefined();
     }
-    expect(friendsKit.transitMinutesInCity("sf", friendsKit.hoodForCity("sf", "Mission")!, friendsKit.hoodForCity("sf", "Hayes Valley")!)).toBeGreaterThan(0);
-    expect(friendsKit.transitMinutesInCity("chicago", friendsKit.hoodForCity("chicago", "West Loop")!, friendsKit.hoodForCity("chicago", "River North")!)).toBeGreaterThan(0);
+    expect(friendshipKit.transitMinutesInCity("sf", friendshipKit.hoodForCity("sf", "Mission")!, friendshipKit.hoodForCity("sf", "Hayes Valley")!)).toBeGreaterThan(0);
+    expect(friendshipKit.transitMinutesInCity("chicago", friendshipKit.hoodForCity("chicago", "West Loop")!, friendshipKit.hoodForCity("chicago", "River North")!)).toBeGreaterThan(0);
 
     const nycBooked = venueBookingLink("Té Company", "nyc");
     expect(nycBooked === undefined || typeof nycBooked === "string").toBe(true);
@@ -480,7 +480,7 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     coord.registerMeetup({
       meetupId: "m1",
       oppId: "opp1",
-      app: "friends",
+      app: "friendship",
       city: "sf",
       startMs,
       participants: ["ana", "ben"],
@@ -494,7 +494,7 @@ describe("Pass 3 Wave 2: Natural-language scheduling, counter-proposal relay, 3-
     coord.registerMeetup({
       meetupId: "m2",
       oppId: "opp2",
-      app: "friends",
+      app: "friendship",
       city: "sf",
       startMs: startMs + 3 * HOUR,
       participants: ["ana", "cy"],
@@ -752,9 +752,9 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(profileReadRequest("did you say let me see my profile")).toBeUndefined();
     expect(profileReadRequest("i want to see my profile and change my job")).toBeUndefined();
     const longProfile = savedProfileText(
-      APPS.friends,
+      APPS.friendship,
       {
-        app: "friends",
+        app: "friendship",
         personId: "p1",
         memberId: "m1",
         state: "active",
@@ -780,7 +780,7 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
 
   test("already-onboarded teenAdmitted 17yo on friends opens social people_request cleanly while initial teen onboarding completes without solo venue spam", async () => {
     const w = new Mini([], {
-      app: "friends",
+      app: "friendship",
       city: "la",
       maxNewPerDay: 0,
       plans: false,
@@ -850,7 +850,7 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
       "Got it, thanks. I'll only text when something looks worth it.",
     );
 
-    // Onboard peer18 on friends as well
+    // Onboard peer18 on friendship as well
     for (const msg of ["hi!", "Meeting new friends.", "Weekends and evenings.", "Small groups are great."]) {
       await w.say("peer18", msg);
     }

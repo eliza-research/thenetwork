@@ -273,9 +273,9 @@ export function App() {
             <div className="w-28">
               <Select aria-label="Brand theme" value={s.brand} onValueChange={(b) => marketingStore.setBrand(b as BrandTheme)} className="h-8 text-xs">
                 <SelectItem value="network">ntwrk.party</SelectItem>
-                <SelectItem value="slop">slop.date</SelectItem>
-                <SelectItem value="peon">peon.biz</SelectItem>
-                <SelectItem value="friends">friends.help</SelectItem>
+                <SelectItem value="love">slop.date</SelectItem>
+                <SelectItem value="career">peon.biz</SelectItem>
+                <SelectItem value="friendship">friends.help</SelectItem>
               </Select>
             </div>
             <StatusMark tone={s.sseConnected ? "ok" : "warn"} label={s.sseConnected ? "Live SSE" : "Polling (15s)"} showLabel />

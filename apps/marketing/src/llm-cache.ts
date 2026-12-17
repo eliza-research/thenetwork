@@ -335,12 +335,12 @@ const OPERATOR_PROMPT_LEAD_RE =
 const POSITIVE_FTC_TAG_RE =
   /(?<!\b(?:not|no|never|isn['’]t|isnt|aren['’]t|wasn['’]t|weren['’]t|non[-\s]?|un)(?:\s+(?:an?|longer))?\s*)(#ad\b|paid\s+partnership|sponsored\s+by)/i;
 
-const BARE_CTA_KEYWORD_RE = /^(?:SLOP|PEON|FRIENDS|NTWRK)[!?.]*$/i;
+const BARE_CTA_KEYWORD_RE = /^(?:SLOP|PEON|FRIENDS|NTWRK|LOVE|CAREER|FRIENDSHIP)[!?.]*$/i;
 
 const VENN_ROMANCE_FRAMING_RE =
   /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|dating\s*app|swipe\s*right|find\s+a\s+(?:girlfriend|boyfriend))\b/i;
 
-const PEON_DATING_BLEED_RE = /\b(dating\s*profile|first\s*date|romantic)\b/i;
+const CAREER_LOVE_BLEED_RE = /\b(dating\s*profile|first\s*date|romantic)\b/i;
 
 const PERSONA_APP_MAP: ReadonlyMap<PersonaId, BrandAppId> = new Map(
   CANONICAL_MARKETING_AGENTS.map((a) => [a.personaId, a.appId]),
@@ -425,8 +425,8 @@ export function tryDeterministicRoute(
         if (input.personaId === "venn" && VENN_ROMANCE_FRAMING_RE.test(body)) {
           errors.push("brand_isolation_violation:venn_romance_framing");
         }
-        if (input.personaId === "peon" && PEON_DATING_BLEED_RE.test(body)) {
-          errors.push("brand_isolation_violation:peon_dating_bleed");
+        if (input.personaId === "career" && CAREER_LOVE_BLEED_RE.test(body)) {
+          errors.push("brand_isolation_violation:career_love_bleed");
         }
       }
     }

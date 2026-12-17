@@ -1111,17 +1111,17 @@ pure def lawUntrackedPersonalEmailNeverTriggersSuppression(
 Marketing campaigns, videos, and desire-lane cross-promotions never mix `slop.date` dating signals with `peon.biz` work signals.
 
 ```quint
-type MarketingBrand = BrandSlop | BrandPeon | BrandFriends | BrandNtwrk
+type MarketingBrand = BrandLove | BrandCareer | BrandFriendship | BrandNtwrk
 
 pure def brandsCompatibleForCampaign(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): bool =
-  not((sourceBrand == BrandSlop and targetBrand == BrandPeon) or (sourceBrand == BrandPeon and targetBrand == BrandSlop))
+  not((sourceBrand == BrandLove and targetBrand == BrandCareer) or (sourceBrand == BrandCareer and targetBrand == BrandLove))
 
-pure def lawSlopAndPeonStrictlyIsolated(
+pure def lawLoveAndCareerStrictlyIsolated(
   sourceBrand: MarketingBrand,
   targetBrand: MarketingBrand
 ): bool =
-  ((sourceBrand == BrandSlop and targetBrand == BrandPeon)
-    or (sourceBrand == BrandPeon and targetBrand == BrandSlop)) implies
+  ((sourceBrand == BrandLove and targetBrand == BrandCareer)
+    or (sourceBrand == BrandCareer and targetBrand == BrandLove)) implies
     not(brandsCompatibleForCampaign(sourceBrand, targetBrand))
 ```
 

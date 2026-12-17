@@ -16,7 +16,7 @@ What is measured and what is not:
 
 ## 0. Summary of findings (numbers first)
 
-| | friends Friend | slop Date |
+| | friends Friend | love Date |
 |---|---|---|
 | Profiles at N 5,000 | 4,902 | 4,902 |
 | Window (partners in reachable segments, standing band) per search | 677 (13.8% of block) | 279 (5.7% of block) |
@@ -33,9 +33,9 @@ What is measured and what is not:
 | Checks of a pair already checked from the other side | 37% at full sample (N 2,000) | 19% at full sample (N 2,000) |
 | CPU per profile, all searches, N 3,000 | 0.57 ms | 0.81 ms |
 
-Per-call CPU cost, measured on N 2,000 (ns): friends / slop
+Per-call CPU cost, measured on N 2,000 (ns): friends / love
 
-| Piece | friends | slop |
+| Piece | friends | love |
 |---|---|---|
 | Whole `pairValueOf` check | 3,151 | 5,067 |
 | Bound = 2× `pairSideOf` + `lanePairValue` | 940 | 586 |
@@ -47,7 +47,7 @@ Per-call CPU cost, measured on N 2,000 (ns): friends / slop
 
 ### Why each lane is slow
 
-**Friends: the bounds, not the checks.** The work is computing a full arithmetic pair value for every touched candidate (525 per search) in order to keep 12. Bounds take about 92% of search CPU. Friends supplies no pack value, so the "bound" of a touched candidate is exactly its arithmetic value. The check then repeats that arithmetic and adds the gate.
+**Friendship: the bounds, not the checks.** The work is computing a full arithmetic pair value for every touched candidate (525 per search) in order to keep 12. Bounds take about 92% of search CPU. Friendship supplies no pack value, so the "bound" of a touched candidate is exactly its arithmetic value. The check then repeats that arithmetic and adds the gate.
 
 At 100,000 members two things break:
 
@@ -56,9 +56,9 @@ At 100,000 members two things break:
 
 So the 4,800-touch cap (8 × 600) runs out first, and the search closes budgeted. This matches the 21.8% exact share in the migration report.
 
-**Slop: wasted checks.** Four of five checks are refused:
+**Love: wasted checks.** Four of five checks are refused:
 
-- **40% by `segment_unreachable`.** The Date segment key does not hold who the member seeks, so the window cannot test the reverse direction.
+- **40% by `segment_unreachable`.** The Lovesegment key does not hold who the member seeks, so the window cannot test the reverse direction.
 - **12% by age range.** No index dimension holds it.
 - **28% by the arithmetic.** The bound assumes a full pack value of 1,000. The real pack value is lower and fails the 350 floor.
 
@@ -75,11 +75,11 @@ The pack term also makes the untouched bound at least 375, which is above the fl
 
 ---
 
-## 1. Where time goes: friends Friend and slop Date
+## 1. Where time goes: friends Friend and love Date
 
 ### 1.1 Phases of one engine run, CPU ms (measured)
 
-| Phase (file) | friends N 2,000 | friends N 5,000 | slop N 2,000 | slop N 5,000 |
+| Phase (file) | friends N 2,000 | friends N 5,000 | love N 2,000 | love N 5,000 |
 |---|---|---|---|---|
 | Planted input | 440* | 185 | 90 | 290 |
 | `new World` (`world.ts:97`) | 1,636* | 354 | 329 | 620 |
@@ -100,7 +100,7 @@ Notes on the phases:
 
 Wall-clock shares of the instrumented search loop:
 
-| Piece | friends N 2,000 | friends N 5,000 | slop N 2,000 | slop N 5,000 |
+| Piece | friends N 2,000 | friends N 5,000 | love N 2,000 | love N 5,000 |
 |---|---|---|---|---|
 | Bounds (touched candidates) | 77% | **78%** | 24% | 24% |
 | Pack values (in checks) | 1% | 0% | **42%** | **42%** |
@@ -110,7 +110,7 @@ Wall-clock shares of the instrumented search loop:
 
 **Counts per search, N 5,000:**
 
-| | friends | slop |
+| | friends | love |
 |---|---|---|
 | Touches | 1,327 | 1,012 |
 | Distinct touched | 526 | 274 |
@@ -120,13 +120,13 @@ Wall-clock shares of the instrumented search loop:
 
 **Cost model** (per-call CPU × counts):
 
-- Friends at N 5,000: 525 × 0.94 µs (bounds) ≈ 0.49 ms, against 12 × 3.5 µs ≈ 0.04 ms for checks. Bounds are about 92%.
-- Slop at N 5,000: 274 × 0.59 µs ≈ 0.16 ms for bounds, against 93 × 5.5 µs ≈ 0.51 ms for checks. Checks are about 76%, and about 80% of those checks are refusals.
+- Friendship at N 5,000: 525 × 0.94 µs (bounds) ≈ 0.49 ms, against 12 × 3.5 µs ≈ 0.04 ms for checks. Bounds are about 92%.
+- Love at N 5,000: 274 × 0.59 µs ≈ 0.16 ms for bounds, against 93 × 5.5 µs ≈ 0.51 ms for checks. Checks are about 76%, and about 80% of those checks are refusals.
 
 At 100,000 members, with the 4,800-touch cap and the 600-check cap both reached:
 
-- **Friends:** about 4,800 × 0.94 µs + 472 × 3.5 µs ≈ 6.2 ms per profile, about 620 s CPU for 100,000 profiles.
-- **Slop:** about 4,800 × 0.59 µs + 438 × 5.5 µs ≈ 5.2 ms per profile, about 520 s.
+- **Friendship:** about 4,800 × 0.94 µs + 472 × 3.5 µs ≈ 6.2 ms per profile, about 620 s CPU for 100,000 profiles.
+- **Love:** about 4,800 × 0.59 µs + 438 × 5.5 µs ≈ 5.2 ms per profile, about 520 s.
 
 Both agree in order of magnitude with the 1,474 s and 515 s in the migration report.
 
@@ -140,8 +140,8 @@ Both agree in order of magnitude with the 1,474 s and 515 s in the migration rep
    - In `visit()` (`search.ts:180`), the same arithmetic runs once per touched candidate as the bound.
 2. **Symmetry is not used.**
    - `lanePairValue` is proved symmetric (`lawLanePairValueSymmetric`), but each side's search recomputes it.
-   - Measured at full sample on N 2,000: 37% (friends) and 19% (slop) of checks were of a pair the other side had already checked.
-   - For bounds the duplication is near 50% in friends. Standing is constant there, so nearly every pair inside each other's segment window is bounded from both sides.
+   - Measured at full sample on N 2,000: 37% (friends) and 19% (love) of checks were of a pair the other side had already checked.
+   - For bounds the duplication is near 50% in friendship. Standing is constant there, so nearly every pair inside each other's segment window is bounded from both sides.
    - The bound with a full pack value is symmetric too: the pack term is replaced by 1,000 in both directions.
 3. **The generated machine copies its kept list on every check.** In `checkCandidate` (`generated/candidateSearch.ts:237-255`):
    - `worstKeptScan` reduces over `kept`, allocating a record per element.
@@ -150,26 +150,26 @@ Both agree in order of magnitude with the 1,474 s and 515 s in the migration rep
    - `{...s}` copies the state.
    - In the search loop (`search.ts:195`), `enabled(search, closeExact)` scans `kept` again on every iteration.
 
-   Measured cost: 0.39 to 0.45 µs per check with a full kept list, plus 0.1 to 0.17 µs per stop test. That is 8% to 13% of a slop check and small next to the pack value. It matters only after the other fixes.
+   Measured cost: 0.39 to 0.45 µs per check with a full kept list, plus 0.1 to 0.17 µs per stop test. That is 8% to 13% of a love check and small next to the pack value. It matters only after the other fixes.
 4. **The gate allocates strings.** `pairReason` (`filters.ts:88`):
    - builds `pairKey(a,b)` for `blocked`;
-   - builds it again in each pack rule (`negative_feedback_cooldown`, `pair_cooldown`, `active_duplicate`, slop `already_introduced`);
-   - in slop, calls `slopProfiles(w.input, w.canonical)` (a WeakMap lookup) in each of three rules, then runs the geo rule `mutualMarkets`, which allocates arrays and sorts.
+   - builds it again in each pack rule (`negative_feedback_cooldown`, `pair_cooldown`, `active_duplicate`, love `already_introduced`);
+   - in love, calls `loveProfiles(w.input, w.canonical)` (a WeakMap lookup) in each of three rules, then runs the geo rule `mutualMarkets`, which allocates arrays and sorts.
 
-   Cost: 0.33 µs (slop) to 0.67 µs (friends) per gate. In slop, `segmentPairAllowed` is the first gate test after lane and market, and it refuses 40% of all checks, but only after the full arithmetic and both pack values were computed (`pair.ts:98`: "The gate runs after the arithmetic only because it is the slower part"). For slop that ordering is wrong: the segment test and the age test are cheaper than one pack value.
-5. **The slop pack value is the most expensive term (2.0 µs for both directions).** `datePackValue` (`packs/slop/score.ts:173`):
+   Cost: 0.33 µs (love) to 0.67 µs (friends) per gate. In love, `segmentPairAllowed` is the first gate test after lane and market, and it refuses 40% of all checks, but only after the full arithmetic and both pack values were computed (`pair.ts:98`: "The gate runs after the arithmetic only because it is the slower part"). For love that ordering is wrong: the segment test and the age test are cheaper than one pack value.
+5. **The love pack value is the most expensive term (2.0 µs for both directions).** `lovePackValue` (`packs/love/score.ts:173`):
    - runs `compatEstimate`, with an `Array.filter` plus `includes` for shared interests and up to two `Math.pow`;
-   - calls `dateActivity` twice, each time doing `filter` + `sort` with `indexOf` inside the comparator;
+   - calls `loveActivity` twice, each time doing `filter` + `sort` with `indexOf` inside the comparator;
    - calls `Math.exp` twice;
    - runs `revealedTaste` over the rating history;
    - calls `bodyTypeFactor`, which may run `revealedBodyPref` (it filters the history).
 
    All of this is floating point, rounded at the end, and recomputed for each direction on each check.
-6. **Bitsets alone do not help.** Measured: a popcount over interned interest tags is not faster than the existing merge when the bitset is fetched through a `Map` (189 ns against 172 ns in friends; 131 against 92 in slop, where the vocabulary is 484 tags, i.e. 16 words). Bitsets pay only in a struct-of-arrays layout: one `Uint32Array` per tag group, indexed by block position, no `Map`, no object per profile. Even then they help only where the vocabulary is small (friends: 42 activity tags fit in two 32-bit words). The gain is in the bound loop, which runs 40× more often than checks. See C4.
+6. **Bitsets alone do not help.** Measured: a popcount over interned interest tags is not faster than the existing merge when the bitset is fetched through a `Map` (189 ns against 172 ns in friends; 131 against 92 in love, where the vocabulary is 484 tags, i.e. 16 words). Bitsets pay only in a struct-of-arrays layout: one `Uint32Array` per tag group, indexed by block position, no `Map`, no object per profile. Even then they help only where the vocabulary is small (friendship: 42 activity tags fit in two 32-bit words). The gain is in the bound loop, which runs 40× more often than checks. See C4.
 
 ### 1.4 Data quality found while profiling (it changes both cost and quality)
 
-- **friends `tags` keeps structural tags** (`packs/friends/vectors.ts:78-87`). Unlike `networkPack.memberTags`, which drops every `key:value` tag through `plainTags` (`packs/network/vectors.ts:52`), friends takes every tag of `desire`/`goal` facets as seeks and every tag of `offer` facets as offers. In the planted world:
+- **friends `tags` keeps structural tags** (`packs/friendship/vectors.ts:78-87`). Unlike `networkPack.memberTags`, which drops every `key:value` tag through `plainTags` (`packs/network/vectors.ts:52`), friends takes every tag of `desire`/`goal` facets as seeks and every tag of `offer` facets as offers. In the planted world:
   - Every member's seeks contain `lane:friend` and `side:peer`. The posting size equals the block size: 1,967 of 1,967.
   - Seeks and offers both contain `level:N`.
 
@@ -180,7 +180,7 @@ Both agree in order of magnitude with the 1,474 s and 515 s in the migration rep
   - The "returned" walk touches huge postings.
 
   If real onboarding facets carry `lane:`/`side:` tags (the network pack comments say the onboarding agent writes them), this is a production defect, not only a planted-world one. Check real facet tags before relying on this.
-- **The slop planted world is homogeneous on lifestyle.** Every member is `goal:long_term`, `smoking:never`, `drinking:sometimes`, `religion_importance:1`, `politics:moderate` (`packages/sim/src/planted.ts`, the slop block near line 423). Interests are close to empty: the median interest posting holds 3 members, and the mean interest count is 1. The pack value therefore varies mainly through plans, free slots and wants_kids, and five offers tags are held by everyone (posting size = block). AUC and bound measurements on this world understate how the dating lane behaves on real, heterogeneous profiles.
+- **The love planted world is homogeneous on lifestyle.** Every member is `goal:long_term`, `smoking:never`, `drinking:sometimes`, `religion_importance:1`, `politics:moderate` (`packages/sim/src/planted.ts`, the love block near line 423). Interests are close to empty: the median interest posting holds 3 members, and the mean interest count is 1. The pack value therefore varies mainly through plans, free slots and wants_kids, and five offers tags are held by everyone (posting size = block). AUC and bound measurements on this world understate how the dating lane behaves on real, heterogeneous profiles.
 - **Planted friends members all have 7 to 8 interests.** The edge graph therefore has no hubs: maximum degree 39 with k = 12, and a correlation of 0.11 between tag count and degree. Real data has heavy-tailed tag counts. `coverageValue(|Ia ∩ Ib|, |Ia|)` uses the searcher's own denominator, so a member who lists many tags covers almost everyone's interests and becomes a hub (an "interest-stuffing" effect). Planted worlds need a heavy-tailed tag-count arm before hub control can be measured.
 
 ---
@@ -197,14 +197,14 @@ There is no pack value, so for a touched candidate the bound equals the arithmet
 
 After every interest posting is walked, the searcher's affinity bound falls to 0. The closeness term alone still gives (2·1000 + 1·cov)/9 ≥ 222 on the searcher's side and more on the other side. Measured at N 5,000: the mean untouched bound at close was 433 and the mean k-th value 512. The search closes exact only after walking enough interest postings to push the untouched bound below the k-th value. Those postings together are about twice the window (7.6 tags × 19% + offers and seeks postings), so the walk costs more than a plain window scan would.
 
-**The slack is the closeness term.** Friends closeness is dominated by home position: 50 per km north or east, 0 at 20 km (`packs/friends/vectors.ts:97`). It is bounded at 1,000 for every untouched candidate, although the segment (home neighborhood × tolerance class) fixes the home of every member in it. A per-segment closeness bound is exact and cheap. `bucketValueBound` and `lawBucketBoundSound` are already generated (`generated/candidateSearch.ts:79-91`) but **not used by `search.ts`**. The architecture (G-architecture, "index.ts: fixed-size buckets with summaries") specified block-max summaries; the implementation kept only per-tag postings and one global untouched bound.
+**The slack is the closeness term.** Friendship closeness is dominated by home position: 50 per km north or east, 0 at 20 km (`packs/friendship/vectors.ts:97`). It is bounded at 1,000 for every untouched candidate, although the segment (home neighborhood × tolerance class) fixes the home of every member in it. A per-segment closeness bound is exact and cheap. `bucketValueBound` and `lawBucketBoundSound` are already generated (`generated/candidateSearch.ts:79-91`) but **not used by `search.ts`**. The architecture (G-architecture, "index.ts: fixed-size buckets with summaries") specified block-max summaries; the implementation kept only per-tag postings and one global untouched bound.
 
 ### 2.2 Date
 
-- **Pack slack.** Weights are complement 3, affinity 2, closeness 2 (no traits in slop, so weight 0) and pack 3. The bound sets the pack term to 1,000. The measured mean of bound minus arithmetic value on admissible checks was 102 points (98 after the gate). As a result, 28% of checks fail the 350 floor on the true pack value.
+- **Pack slack.** Weights are complement 3, affinity 2, closeness 2 (no traits in love, so weight 0) and pack 3. The bound sets the pack term to 1,000. The measured mean of bound minus arithmetic value on admissible checks was 102 points (98 after the gate). As a result, 28% of checks fail the 350 floor on the true pack value.
 - **Untouched bound is at least 375 from the pack term alone** (3·1000/8), which is above the floor. The posting walk therefore can never close the search before the window is walked: the whole window was walked in 96% of searches. At close, the mean untouched bound was 26 (only because the window walk completed) and the mean top pending bound was 352, against a mean k-th value of 413.
 - **Gate refusals are not in any bound.**
-  - Orientation and the partner's own radius are refused as `segment_unreachable` after full arithmetic. The cause: `dateSegmentOf` (`packs/slop/generators.ts:109`) keys a segment by `is|cell` only, and `windowSpans` tests only "my partners include that segment", never "that segment's members reach me".
+  - Orientation and the partner's own radius are refused as `segment_unreachable` after full arithmetic. The cause: `loveSegmentOf` (`packs/love/generators.ts:109`) keys a segment by `is|cell` only, and `windowSpans` tests only "my partners include that segment", never "that segment's members reach me".
   - The age range is refused at the pack rule `age_range`.
 
   These are 52% of all checks. Each one costs the full 5 µs.
@@ -294,13 +294,13 @@ Notation: N members, F facets (≈ 10 N), P presence rows (≈ N), I interaction
 | 8 | Standing-intent fingerprint | `network.ts:5399` `stableStringify` of every member, facet, presence and event, sorted, then SHA-256 | O(F log F) daily and per recheck | Seconds | Hash per-member revisions instead (S) |
 | 9 | Engine input canonicalisation and hashing | `engine.ts:69` (`canonicalInput` sorts every list and `stableStringify`s rows without id), `engine.ts:58` (`hashInput` stringifies the whole input twice) | O(size log size) | Seconds, memory | Hash per-entity revisions (M) |
 | 10 | `World` build | `world.ts:97-355`: embeds every facet (`localEmbed`), SHA-256 revision per member, centroids | O(F·dim) | Tens of seconds | Lazy embeddings: the match core reads none (S) |
-| 11 | Profiles | `match/profile.ts:137`, `match/standing.ts:46` (SHA-256 per evidence id) | O(N·e) | ~30 s CPU for slop | Cache profiles by member revision (C3) |
+| 11 | Profiles | `match/profile.ts:137`, `match/standing.ts:46` (SHA-256 per evidence id) | O(N·e) | ~30 s CPU for love | Cache profiles by member revision (C3) |
 | 12 | Searches | `match/search.ts:120` | ≤ N·600 checks, ≤ N·4,800 bound computations | 520 to 620 s CPU | §5 |
 | 13 | Circles | `match/circles.ts:69-78` (triangles over edge rows: Σ deg² / 2), growth loop 103-127 (copies `[...group, candidate]` per option) | O(Σ deg²) | Fine while degree ≈ k (measured max 39); unbounded if hubs appear (either-side keep in `mutualEdges`) | Cap degree per member at 2k when building circles (S) |
 | 14 | Selection machine | `policy.ts:189-319`; `generated/selectionRun.ts` copies maps and the refusal list per step | O((sel+ref)²) | Bounded by `maxProposalsPerCity` 120 per city; refusals stop once the city cap fills | Low priority |
-| 15 | Slop assignment | `packs/slop/assign.ts:20-72`: rounds × edges; `pairKey` strings | O(R·E) | Fine | - |
+| 15 | Love assignment | `packs/love/assign.ts:20-72`: rounds × edges; `pairKey` strings | O(R·E) | Fine | - |
 | 16 | Network planner | `plans.ts:289-296` (carry loop per person: O(N·|carry|)); `plans.ts:344` availability over all people per distinct slot end, then a sort per activity (O(W·A·N log N)); `poolGraph` on a top-24 pool (bounded) | O(W·A·N log N) + O(N·|carry|) | W·A ≈ 400 → ~10^8 | Index carry by member; partial select instead of sort (S) |
-| 17 | Friends weekly planner | `packs/friends/planner.ts:489-558`: `tables()` per (zone × radius × policy) filters `ids` (O(N)) and filters the pool per activity; the inner `growTable` is bounded by `FRIENDS_TABLE_POOL` = 36 | O(Z·R·A·N) | ~10^8 | Precompute per-zone lists (S) |
+| 17 | Friendship weekly planner | `packs/friendship/planner.ts:489-558`: `tables()` per (zone × radius × policy) filters `ids` (O(N)) and filters the pool per activity; the inner `growTable` is bounded by `FRIENDSHIP_TABLE_POOL` = 36 | O(Z·R·A·N) | ~10^8 | Precompute per-zone lists (S) |
 | 18 | `lastAsk` | `network.ts:5541`: scans all asks per member asked | O(A·asks) | Fine at today's ask rate | Index (S) |
 | 19 | Judge | `engine.ts:195-264`: top K = 10 rubric, 30 screen, 6 deep | Bounded | - | - |
 | 20 | `retainMemberStanding` | `network.ts:5495`: one pass with `record()` map lookups | O(rows) | Fine | - |
@@ -315,28 +315,28 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 
 ### Algorithmic
 
-**A1. Slop: make the segment test symmetric (put who the member seeks into the segment key).**
+**A1. Love: make the segment test symmetric (put who the member seeks into the segment key).**
 
-- **Change.** `dateSegmentOf` (`packs/slop/generators.ts:109`): own = `${is}|${sorted seeks}|${cell}`. Partners = for each pool `p` in my seeks and each reachable cell `c`, every own key `p|S|c` where `S` contains my `is`. The orientation half of the reverse test is then decided per segment.
+- **Change.** `loveSegmentOf` (`packs/love/generators.ts:109`): own = `${is}|${sorted seeks}|${cell}`. Partners = for each pool `p` in my seeks and each reachable cell `c`, every own key `p|S|c` where `S` contains my `is`. The orientation half of the reverse test is then decided per segment.
 
-  Add the radius-class half: a class index of the member's limit, as friends does with tolerance classes (`packs/friends/vectors.ts:37`).
+  Add the radius-class half: a class index of the member's limit, as friends does with tolerance classes (`packs/friendship/vectors.ts:37`).
 
   `windowSpans` gains a per-segment "reaches me" test from a precomputed `reachers: Set<segment>` for my own segment.
-- **Why.** 40% of slop checks (measured, N 5,000; 33% at N 2,000) are `segment_unreachable` refusals that cost the full arithmetic and both pack values. Removing them from the window also shrinks the window, so fewer bounds and fewer touches. That pushes the 100,000 case under the 4,800-touch cap more often.
+- **Why.** 40% of love checks (measured, N 5,000; 33% at N 2,000) are `segment_unreachable` refusals that cost the full arithmetic and both pack values. Removing them from the window also shrinks the window, so fewer bounds and fewer touches. That pushes the 100,000 case under the 4,800-touch cap more often.
 - **Risk.** Segment count grows: about (pools × seek-sets × cells × radius classes). Segments stay a superset only if `S` and the classes are encoded exactly. A bi member who seeks two pools is in its own seeks-set segment, which is fine. Under today's onboarding, members whose seeks are unset ("bi", "pan", "queer", see `network/service/packs.ts` onboarding comment) are never matched. That is a separate quality gap: let them state several pools.
-- **Measure.** Matching block cost rows (checks per profile, exact share, touches) at N 10,000 and 100,000 for slop. Oracle exactness at 100/200/400 must stay equal. Add a gate "no `segment_unreachable` refusal inside a search window" (it must be 0).
+- **Measure.** Matching block cost rows (checks per profile, exact share, touches) at N 10,000 and 100,000 for love. Oracle exactness at 100/200/400 must stay equal. Add a gate "no `segment_unreachable` refusal inside a search window" (it must be 0).
 - **Effort.** S to M.
 - **Exactness.** Kept. `lawSegmentBlockingComplete` holds per segment; the reverse test is the same predicate evaluated per segment.
 
 **A2. Run cheap hard rules before the arithmetic ("dealbreaker pre-filter").**
 
 - **Change.** In `visit()`, before computing the bound, run a pack-supplied cheap pre-gate:
-  - slop: age range both ways, orientation, stated dealbreakers;
-  - friends: transit tolerance;
+  - love: age range both ways, orientation, stated dealbreakers;
+  - friendship: transit tolerance;
   - all packs: blocks and minors already hold by construction.
 
-  A refused candidate gets bound `noPairValue` and never enters the heap. In `pairValueOf`, run the gate first for slop: reverse the comment at `pair.ts:98`. Optionally add an age class to the slop segment: a 5-year bin, with partners = bins intersecting my range, kept as a superset.
-- **Why.** Age range alone is 12% of slop checks. Today every gate refusal costs 5 µs plus a check from the 600 budget. The pre-gate costs about 0.33 µs per touched candidate. At N 5,000 that is 274 × 0.33 ≈ 90 µs to save about 48 refused checks × 5.5 µs ≈ 264 µs per search. More important, the check budget is no longer spent on refusals. That is what makes slop budgeted at 100,000.
+  A refused candidate gets bound `noPairValue` and never enters the heap. In `pairValueOf`, run the gate first for love: reverse the comment at `pair.ts:98`. Optionally add an age class to the love segment: a 5-year bin, with partners = bins intersecting my range, kept as a superset.
+- **Why.** Age range alone is 12% of love checks. Today every gate refusal costs 5 µs plus a check from the 600 budget. The pre-gate costs about 0.33 µs per touched candidate. At N 5,000 that is 274 × 0.33 ≈ 90 µs to save about 48 refused checks × 5.5 µs ≈ 264 µs per search. More important, the check budget is no longer spent on refusals. That is what makes love budgeted at 100,000.
 - **Risk.** The pre-gate must be a **subset** of `eligiblePair`'s refusals: it may never refuse a pair the gate admits. Encode it as a pack hook with a law `preGateImpliesGateRefuses`. A pre-gate that reads mutable state (cooldowns) must read the same `World`.
 - **Measure.** Checks per profile; share of checks that are refusals (gate it below 10%); exact share at 100,000.
 - **Effort.** S.
@@ -345,9 +345,9 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 **A3. Block-max per segment and accumulator walk for Friend (and any lane whose closeness or tags dominate).**
 
 - **Change.**
-  - (a) Per segment, store summaries: union bitset of interests, offers and seeks; minimum interest, seeks and offers counts; trait ranges. Friends' home lat/lng is constant in a segment, so closeness has an exact segment value. Compute `U(a, segment)` with the generated `bucketValueBound` (already proved: `lawBucketBoundSound`). Visit segments in descending U. Stop when the k-th value beats the next U. This is Block-Max WAND applied to member segments (Ding and Suel 2011; Fagin, Lotem and Naor 2003 for the threshold algorithm [unverified, from D-theory]).
+  - (a) Per segment, store summaries: union bitset of interests, offers and seeks; minimum interest, seeks and offers counts; trait ranges. Friendship' home lat/lng is constant in a segment, so closeness has an exact segment value. Compute `U(a, segment)` with the generated `bucketValueBound` (already proved: `lawBucketBoundSound`). Visit segments in descending U. Stop when the k-th value beats the next U. This is Block-Max WAND applied to member segments (Ding and Suel 2011; Fagin, Lotem and Naor 2003 for the threshold algorithm [unverified, from D-theory]).
   - (b) Inside a segment, replace "full arithmetic per touched candidate" with a score accumulator. While walking a posting, count hits per candidate position in an `Int16Array` indexed by block position. Compute the bound from the hit counts plus the open-tag counts and the segment's closeness, all integer and monotone. Only candidates whose accumulated bound beats the k-th value get the exact arithmetic. This is the MaxScore/WAND accumulator pattern (Turtle and Flood 1995 [unverified]; Broder et al. 2003 [unverified]).
-- **Why.** Friends spends about 92% of search CPU computing 525 exact values to keep 12. The untouched-bound slack comes from closeness being bounded at 1,000 everywhere, and segments already pin home location. Expected: bounded candidates fall from about 525 to the high tens per search, and touches stop scaling with 2× the window. Inference: about 5 to 10× less search CPU for friends, plus most 100,000 searches exact instead of 22%. To be measured.
+- **Why.** Friendship spends about 92% of search CPU computing 525 exact values to keep 12. The untouched-bound slack comes from closeness being bounded at 1,000 everywhere, and segments already pin home location. Expected: bounded candidates fall from about 525 to the high tens per search, and touches stop scaling with 2× the window. Inference: about 5 to 10× less search CPU for friends, plus most 100,000 searches exact instead of 22%. To be measured.
 - **Risk.**
   - Summaries add O(segments × vocabulary/32) memory, which is small.
   - The accumulator needs a per-search reset. Use a generation counter, not a clear.
@@ -361,7 +361,7 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 
 - **Change (a).** A per-run open-addressing table keyed by (blockId, min ordinal, max ordinal) → value, in an `Int32Array`. `MatchRun.value` and `searchCandidates` read it before computing.
 - **Change (b), better for Friend.** Because bound = value there, compute each unordered pair once in a segment-pair join and push it into both members' top-k heaps: an all-pairs similarity join with a prefix filter (Bayardo, Ma and Srikant 2007, "Scaling up all pairs similarity search", WWW [unverified]).
-- **Why.** Measured at full sample on N 2,000: 37% (friends) and 19% (slop) of checks were already done from the other side, and about half of friends bounds are duplicates.
+- **Why.** Measured at full sample on N 2,000: 37% (friends) and 19% (love) of checks were already done from the other side, and about half of friends bounds are duplicates.
 - **Risk.**
   - Memory. At 100,000 profiles × ~100 checks the table holds up to 10^7 entries (~80 to 120 MB as typed arrays). Cap it, or memo only checks, not bounds.
   - The join changes the order of evaluation. The kept lists must not change: values are deterministic and the ranking uses (value, ordinal).
@@ -370,14 +370,14 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 - **Effort.** S for (a), M for (b).
 - **Exactness.** Kept: same values. `lawLanePairValueSymmetric` justifies the reuse.
 
-**A5. A tighter pack bound for slop.**
+**A5. A tighter pack bound for love.**
 
-- **Change.** Add `packBound(a, b)` to `PackVectors`: a cheap upper bound on `packValue(a, b)`, proved ≥ by construction. For slop: the product of the factors that are known and ≤ 1 (goal clash, kids clash, politics clash, logistics), with every factor that can exceed 1 (type, learned taste, body type) set to its clamp maximum. The bound uses `packBound` in place of 1,000. The untouched bound keeps 1,000 unless a per-segment maximum is stored.
+- **Change.** Add `packBound(a, b)` to `PackVectors`: a cheap upper bound on `packValue(a, b)`, proved ≥ by construction. For love: the product of the factors that are known and ≤ 1 (goal clash, kids clash, politics clash, logistics), with every factor that can exceed 1 (type, learned taste, body type) set to its clamp maximum. The bound uses `packBound` in place of 1,000. The untouched bound keeps 1,000 unless a per-segment maximum is stored.
 - **Why.**
   - The mean slack is about 100 points, and 28% of checks fail the floor on the real pack value.
   - The untouched bound of at least 375 forces whole-window walks.
-  - `datePackValue` is 2.0 µs for both directions, 40% of a slop check.
-- **Risk.** The bound must be monotone and sound under float rounding. Compute it in integers: the factor tables are constants that can be stored as permille. It also leaves more of the pack logic duplicated. The cleaner route is to move `datePackValue` to an integer, generated function with a proved upper-bound helper.
+  - `lovePackValue` is 2.0 µs for both directions, 40% of a love check.
+- **Risk.** The bound must be monotone and sound under float rounding. Compute it in integers: the factor tables are constants that can be stored as permille. It also leaves more of the pack logic duplicated. The cleaner route is to move `lovePackValue` to an integer, generated function with a proved upper-bound helper.
 - **Measure.** Arithmetic refusals per search; checks; exact share.
 - **Effort.** M.
 - **Exactness.** Kept if `packBound ≥ packValue` is a law.
@@ -391,7 +391,7 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 **A7. Incremental matching: adding members without recomputing everything.**
 
 - **Change.**
-  1. Cache `MatchProfile`, keyed by entity id plus the member's `World.revision`, plus the standing row. Rebuild only changed members. Today slop spends 0.3 ms per member per run here.
+  1. Cache `MatchProfile`, keyed by entity id plus the member's `World.revision`, plus the standing row. Rebuild only changed members. Today love spends 0.3 ms per member per run here.
   2. Keep the `CandidateIndex` between runs. Insert and remove positions in sorted segment arrays and postings: O(log n + tags) per change. Rebuild it fully weekly, so the ordinals stay canonical. Ordinals must stay "canonical entity id order", so either rebuild ordinals at batch time or switch the tie order to the entity id string (deterministic, no rebuild).
   3. Keep each member's kept list and k-th value from the last run. For a new or changed member b, run b's own search, then a **reverse** pass: for each a in b's window with bound(a, b) > kth(a), check (a, b) and update a's list. The update is exact by the same argument as `alwaysKeptBeatDropped`.
   4. For a removed or blocked member, re-search only the members whose lists held it (keep reverse lists).
@@ -403,7 +403,7 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 
 **A8. Touch cap tied to the window, reported as a cost.**
 
-- **Change.** Today `searchTouchesPerCheck × budget` = 4,800 is the limit that closes friends and slop searches at 100,000, before the check budget. After A1 to A3 the touch count per search falls. Keep the cap, but report a separate "touch-budgeted" count, so a run can tell a check-budget close from a touch-budget close (`walkSpent` already exists in the event).
+- **Change.** Today `searchTouchesPerCheck × budget` = 4,800 is the limit that closes friends and love searches at 100,000, before the check budget. After A1 to A3 the touch count per search falls. Keep the cap, but report a separate "touch-budgeted" count, so a run can tell a check-budget close from a touch-budget close (`walkSpent` already exists in the event).
 - **Risk.** None.
 - **Effort.** S.
 - **Exactness.** Unchanged.
@@ -446,28 +446,28 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 **C5. Gate without strings.**
 
 - Use integer pair keys (member index pairs) for `blocked`, `negativeFeedback`, `pairInteractions` and `activePairs`.
-- Fetch `slopProfiles` once per gate, not once per rule.
+- Fetch `loveProfiles` once per gate, not once per rule.
 - Make `mutualMarkets` allocation-free for the one-market case.
 - **Effort.** S. **Exactness:** unchanged.
 
-**C6. Cheaper slop pack value.**
+**C6. Cheaper love pack value.**
 
 - Precompute per profile: interest sets as bitsets, the activity order index, `exp` of the type terms as integer tables.
 - Compute both directions in one call.
 - Then move it into an integer generated function (also needed for A5).
-- **Effort.** M. **Exactness:** unchanged if bit-identical. Otherwise it is a value change; measure AUC and the slop block.
+- **Effort.** M. **Exactness:** unchanged if bit-identical. Otherwise it is a value change; measure AUC and the love block.
 
 ### Quality items that fell out of the profile
 
-- **Q1. Friends structural tags.** Filter `key:value` tags in `friendsVectors.tags`, as the network pack does. Complement coverage is capped at 600 today, and `level:N` creates false complement hits. Measure the friends block and the planted AUC (0.60 today). S.
+- **Q1. Friendship structural tags.** Filter `key:value` tags in `friendshipVectors.tags`, as the network pack does. Complement coverage is capped at 600 today, and `level:N` creates false complement hits. Measure the friends block and the planted AUC (0.60 today). S.
 - **Q2. Hub control.** `coverageValue(|Ia ∩ Ib|, |Ia|)` rewards a partner who lists many tags. Planted worlds cannot show this effect: every member has 7 to 8 interests. Add a heavy-tailed tag-count arm to `planted.ts`. Measure degree p99 and max, and Gini of proposals per member. Consider a per-member in-degree cap in `mutualEdges`/selection, or the overlap coefficient with `max(|Ia|, |Ib|)`. S to M.
-- **Q3. Signifiers for dating.** Onboarding leaves "bi/pan/queer/both" unset, and such members are asked again rather than matched (`network/service/packs.ts`, onboarding comment). With A1, a multi-pool seeks set costs nothing in the index. Gender identity (`is`), trans status and "open to trans partners" fit the same mechanism: segment key and mutual inclusion. They must be stated by the member, never inferred, and stay private.
-- **Q4. Planted-world realism.** Slop lifestyle is constant and interests are near empty. Add variance, or the dating lane's measured bound and AUC stay unrepresentative.
+- **Q3. Signifiers for love.** Onboarding leaves "bi/pan/queer/both" unset, and such members are asked again rather than matched (`network/service/packs.ts`, onboarding comment). With A1, a multi-pool seeks set costs nothing in the index. Gender identity (`is`), trans status and "open to trans partners" fit the same mechanism: segment key and mutual inclusion. They must be stated by the member, never inferred, and stay private.
+- **Q4. Planted-world realism.** Love lifestyle is constant and interests are near empty. Add variance, or the dating lane's measured bound and AUC stay unrepresentative.
 
 ### Priority order (do first → last)
 
 1. A6 step 1 (request path O(N²) → O(N)) and §4 items 2 to 5 (service quadratics). S each; no behaviour change.
-2. A1 (slop symmetric segments) and A2 (pre-gate). S to M; −50% of slop checks.
+2. A1 (love symmetric segments) and A2 (pre-gate). S to M; −50% of love checks.
 3. C1 (allocation-free pair kernel) and C5. S.
 4. A3 (block-max per segment, accumulator walk). M; the friends fix.
 5. A4 (symmetry). S to M.
@@ -481,7 +481,7 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
 
 - Every pruning change (A1, A2, A3, A5) adds one generated law: a segment or pre-gate implication, a segment bound soundness, or a pack-bound soundness. The search shell calls only the generated predicate.
 - `bruteForceCandidates` must stay the plain, unpruned pair function. Never route it through the memo or the pre-gate.
-- Extend the oracle gate to the new planted arms (heavy-tailed tags, heterogeneous slop lifestyle) and to N 1,000, sampled.
+- Extend the oracle gate to the new planted arms (heavy-tailed tags, heterogeneous love lifestyle) and to N 1,000, sampled.
 - Add `bounds` and `reusedChecks` to `SearchTally`. Report the cost gate on CPU per profile as well as on checks, because friends' cost is in bounds, which no current gate counts.
 - For A7, add the incremental = full diff gate.
 
@@ -498,7 +498,7 @@ Effort: S = under a day, M = days, L = a week or more. "Exactness" says what sur
   - The score is a gated, harmonic, two-sided integer function, not a metric or an inner product.
   - e-means (Bessa, Mazaré, Szilvasy, Touvron, Picard, Douze, Jégou 2026, arXiv:2611.09501, https://e-means.github.io/) is an empirical k-means speed-up. Its page states no convergence or optimality guarantee.
   - Clusters could at most order the segment visit (a heuristic that changes cost, not the result), the same role A3's segment bounds play exactly.
-- **Caching pair values across runs without revisions.** Pack values in slop read rating history (`revealedTaste`, `revealedBodyPref`), and standing moves weekly. A cross-run cache must key on both members' revisions and standing rows, or it serves stale values.
+- **Caching pair values across runs without revisions.** Pack values in love read rating history (`revealedTaste`, `revealedBodyPref`), and standing moves weekly. A cross-run cache must key on both members' revisions and standing rows, or it serves stale values.
 - **Fixing engine search speed while the request path and state storage stay quadratic.** At 10,000+ members the service (§4 items 1 to 7) dominates any engine gain.
 
 ## Sources opened

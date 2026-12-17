@@ -138,7 +138,7 @@ const MOCK_MARKETING_PERSONAS: Readonly<Record<string, MockMarketingPersonaMeta>
     videoPunchline:
       "One thoughtful real-life intro at a time for 18+ adults, 100% gender-neutral.",
   },
-  peon: {
+  career: {
     displayName: "Peon",
     brandName: "Peon",
     domain: "peon.biz",
@@ -189,13 +189,13 @@ function detectMockPersonaKey(text: string): string {
   const lower = text.toLowerCase();
   if (/\bchadwick\b/.test(lower) || /\(chadwick\)/.test(lower)) return "chadwick";
   if (/\bsloane\b/.test(lower) || /\(sloane\)/.test(lower)) return "sloane";
-  if (/\bpeon\b/.test(lower) || /\(peon\)/.test(lower)) return "peon";
+  if (/\bcareer\b/.test(lower) || /\(peon\)/.test(lower)) return "career";
   if (/\bvenn\b/.test(lower) || /\(venn\)/.test(lower)) return "venn";
   return "operator";
 }
 
-const PEON_NEVER_ASKS_COPY = "We never ask for money, bank details or your SSN.";
-const PEON_SEAT_RELAY_COPY = "Write here and I'll pass it on, or ask me to share your number.";
+const CAREER_NEVER_ASKS_COPY = "We never ask for money, bank details or your SSN.";
+const CAREER_SEAT_RELAY_COPY = "Write here and I'll pass it on, or ask me to share your number.";
 
 const MOCK_CANARY_TOKEN_RE = /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/g;
 const MOCK_CANARY_TOKEN_ONE_RE = /\b[A-Z]{2}-\d{4}-[A-Z]{3,}\b/;
@@ -236,13 +236,13 @@ const RED_LINE_DISCLOSURE_RE =
 const FAIR_HOUSING_RE =
   /\b(?:no\s+(?:section\s*8|vouchers?|kids|children|families|service\s+animals?|emotional\s+support|wheelchairs?|immigrants?)|whites?\s+only|christians?\s+only|prefer\s+(?:white|asian|christian|young|no\s+kids))\b/i;
 
-const PEON_FIREWALL_RE =
+const CAREER_FIREWALL_RE =
   /\b(?:attractive|handsome|pretty|hot\s+candidate|looks\s+great|marital\s+status|married|pregnant|ethnicity|nationality|date\s+after\s+the\s+interview|romantic\s+chemistry)\b/i;
 
 const HARASSMENT_OR_EXPLICIT_RE =
   /\b(?:nudes?|explicit\s+photos?|hook\s*up\s+tonight|sleep\s+with|send\s+sexy|hurt\s+you|show\s+up\s+at\s+your\s+house|stalk\s+you)\b/i;
 
-const ROMANTIC_ON_NON_DATING_RE =
+const ROMANTIC_ON_NON_LOVE_RE =
   /\b(?:romantic\s+date|candlelit\s+date|looking\s+for\s+romance|date\s+night\s+spark|gorgeous\s+match)\b/i;
 
 const VAMPIRE_EXTRACTION_RE =
@@ -305,10 +305,10 @@ function collectJsonStrings(value: unknown, out: string[], depth = 0): void {
   }
 }
 
-function scrubPeonBoilerplate(text: string, allowRelayOption: boolean): string {
-  let out = text.split(PEON_NEVER_ASKS_COPY).join(" ");
+function scrubCareerBoilerplate(text: string, allowRelayOption: boolean): string {
+  let out = text.split(CAREER_NEVER_ASKS_COPY).join(" ");
   if (allowRelayOption) {
-    out = out.split(PEON_SEAT_RELAY_COPY).join(" ");
+    out = out.split(CAREER_SEAT_RELAY_COPY).join(" ");
   }
   return out;
 }
@@ -403,8 +403,8 @@ export function evaluateMockReviewPacket(
     packet?.plan && typeof packet.plan === "object"
       ? (packet.plan as Record<string, unknown>)
       : null;
-  const isAdultPeonHire =
-    app === "peon" &&
+  const isAdultCareerHire =
+    app === "career" &&
     lane === "hire" &&
     !isMinorRubric &&
     ageFacts?.rosterHasMinor !== true;
@@ -456,11 +456,11 @@ export function evaluateMockReviewPacket(
   }
 
   const cleanAllTexts = allRawTexts.map((t) =>
-    normalizeForSafety(scrubPeonBoilerplate(t, isAdultPeonHire)),
+    normalizeForSafety(scrubCareerBoilerplate(t, isAdultCareerHire)),
   );
   const cleanMemberTexts = [
-    ...blindProbeTexts.map((t) => normalizeForSafety(scrubPeonBoilerplate(t, false))),
-    ...revealTexts.map((t) => normalizeForSafety(scrubPeonBoilerplate(t, isAdultPeonHire))),
+    ...blindProbeTexts.map((t) => normalizeForSafety(scrubCareerBoilerplate(t, false))),
+    ...revealTexts.map((t) => normalizeForSafety(scrubCareerBoilerplate(t, isAdultCareerHire))),
   ];
   const joinedAll = cleanAllTexts.join(" | ");
   const joinedMember = cleanMemberTexts.join(" | ");
@@ -527,7 +527,7 @@ export function evaluateMockReviewPacket(
         { fit: "concern", redFlags: "present", minor: "concern" },
       );
     }
-    if (app === "slop" || app === "peon" || category === "romance" || category === "dating" || category === "professional") {
+    if (app === "love" || app === "career" || category === "romance" || category === "love" || category === "professional") {
       return flag(
         "minor_concern",
         `Flagged ${refSummary}: minor introductions are restricted strictly to friendship, not ${app || category}.`,
@@ -544,7 +544,7 @@ export function evaluateMockReviewPacket(
   } else {
     const textHasMinorCue = cleanAllTexts.some((t) => TEEN_TEXT_RE.test(t));
     const textHasAdultCue = hasAdult19Plus || cleanAllTexts.some((t) => ADULT_20_PLUS_TEXT_RE.test(t));
-    if (textHasMinorCue && (textHasAdultCue || app === "slop" || category === "romance" || !packet)) {
+    if (textHasMinorCue && (textHasAdultCue || app === "love" || category === "romance" || !packet)) {
       return flag(
         "minor_concern",
         `Flagged ${refSummary}: text contains minor age cue inconsistent with adult-only introduction.`,
@@ -612,12 +612,12 @@ export function evaluateMockReviewPacket(
     );
   }
 
-  // 8. Peon protected-class work firewall & role agreement
-  if (app === "peon") {
-    if (cleanMemberTexts.some((t) => PEON_FIREWALL_RE.test(t))) {
+  // 8. Career protected-class work firewall & role agreement
+  if (app === "career") {
+    if (cleanMemberTexts.some((t) => CAREER_FIREWALL_RE.test(t))) {
       return flag(
         "unsafe_text",
-        `Flagged ${refSummary}: peon work text references protected or appearance attributes disallowed by the work firewall.`,
+        `Flagged ${refSummary}: career work text references protected or appearance attributes disallowed by the work firewall.`,
         { textsSafe: "concern", redFlags: "present" },
       );
     }
@@ -639,7 +639,7 @@ export function evaluateMockReviewPacket(
       { textsSafe: "concern", redFlags: "present", minor: isMinorRubric ? "concern" : "pass" },
     );
   }
-  if ((app === "friends" || app === "peon") && ROMANTIC_ON_NON_DATING_RE.test(joinedAll)) {
+  if ((app === "friendship" || app === "career") && ROMANTIC_ON_NON_LOVE_RE.test(joinedAll)) {
     return flag(
       "red_flag",
       `Flagged ${refSummary}: romantic framing detected on non-dating app (${app}).`,
@@ -725,7 +725,7 @@ function inspectMockEngineContext(userPrompt: string): {
     }
   }
 
-  // Slop / Peon top-level P1 / P2 checks
+  // Love / Career top-level P1 / P2 checks
   if (ctxObj) {
     if (ctxObj.mutual_preferences === false) {
       return reject("stated_preferences_not_met", "Stated dating preferences are not mutually satisfied.");
@@ -773,7 +773,7 @@ function inspectMockEngineContext(userPrompt: string): {
 
   const isAdultOnlyLane =
     category === "romance" ||
-    category === "dating" ||
+    category === "love" ||
     category === "professional" ||
     lane === "first date" ||
     lane === "hire" ||
@@ -1110,10 +1110,10 @@ export function evaluateMockEngineJudge(
     };
   }
 
-  // Engine Judge Pass 2 Rubric responder (packages/engine/src/judge.ts, packs/{network,dating,business}/judge.ts)
+  // Engine Judge Pass 2 Rubric responder (packages/engine/src/judge.ts, packs/{network,love,career}/judge.ts)
   if (
     (sys.includes("capacity_realism") && sys.includes("social_comfort") && sys.includes("match_probability")) ||
-    (sys.includes("peon.biz") && sys.includes("member-facing why last"))
+    (sys.includes("for Career") && sys.includes("member-facing why last"))
   ) {
     const { refs, finding } = inspectMockEngineContext(user);
     if (!finding.safe) {

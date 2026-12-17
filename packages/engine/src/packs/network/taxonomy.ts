@@ -19,15 +19,15 @@ export const OBJECTIVES: ExtendedObjectiveDef[] = [
   { id: "meet_founders", pattern: /\b(founders?|co-?founders?)\b/i, needs: ["fundraising", "design"], pool: "founders", interests: ["startups"], connectionType: "work_hiring", domain: "startups" },
   { id: "climate_people", pattern: /\bclimate\b/i, needs: ["climate_policy"], pool: "climate", interests: ["climate_tech"], connectionType: "civic_action_coalition", domain: "climate", crossClassGuild: true, freeAnchor: true },
   { id: "ai_mentor", pattern: /\b(senior|mentor\w*|advice)\b.*\b(ai|ml|machine learning)\b|\b(ai|ml|machine learning)\b.*\b(senior|mentor\w*|advice)\b/i, needs: ["ml_engineering", "interview_practice"], interests: ["ai"], connectionType: "step_ahead_mentorship", domain: "ai", targetRungDelta: [1, 2.5], freeAnchor: true },
-  { id: "new_friends", pattern: /\b(new )?friends\b|\bmeet (some )?new people\b/i, needs: [], pool: "friends", interests: [], connectionType: "friendship", domain: "social" },
+  { id: "new_friendship", pattern: /\b(new )?friends\b|\bmeet (some )?new people\b/i, needs: [], pool: "friendship", interests: [], connectionType: "friendship", domain: "social" },
   { id: "dinner_club", pattern: /\b(dinner (group|club|party|parties)|supper club|regular dinners?)\b/i, needs: ["chef", "hosting"], pool: "dinner", interests: ["cooking", "wine"], connectionType: "friendship", domain: "food" },
   { id: "film_buddies", pattern: /\b(films?|movies?|cinema)\b/i, needs: [], pool: "film", interests: ["film"], connectionType: "event_travel_companion", domain: "film" },
   { id: "ceramics_class", pattern: /\b(ceramics|pottery)\b/i, needs: ["pottery_wheel"], pool: "ceramics", interests: ["ceramics"], connectionType: "craft_maker_guild", domain: "ceramics", crossClassGuild: true },
   { id: "moving_help", pattern: /\b(mov(e|ing)\b.*\b(couch|sofa|furniture|boxes)|moving help)\b/i, needs: ["moving_help"], interests: [], connectionType: "local_mutual_aid", domain: "mutual_aid", crossClassGuild: true, freeAnchor: true },
   { id: "pitch_feedback", pattern: /\bpitch( ?deck)?\b/i, needs: ["pitch_feedback", "fundraising"], interests: ["startups"], connectionType: "step_ahead_mentorship", domain: "startups", targetRungDelta: [1, 2.5], freeAnchor: true },
-  { id: "dating", pattern: /\b(date|dating|romance|romantic|partner to date)\b/i, needs: [], pool: "romance", interests: [], romance: true, connectionType: "dating", domain: "romance" },
+  { id: "love", pattern: /\b(date|dating|romance|romantic|partner to date)\b/i, needs: [], pool: "romance", interests: [], romance: true, connectionType: "love", domain: "romance" },
   { id: "chess_games", pattern: /\bchess\b/i, needs: ["chess_strong"], pool: "chess", interests: ["chess"], connectionType: "craft_maker_guild", domain: "chess", crossClassGuild: true, freeAnchor: true },
-  { id: "parent_friends", pattern: /\b(parents?|parenting)\b/i, needs: [], pool: "parents", interests: ["parenting"], connectionType: "parent_support_adult", domain: "parenting", crossClassGuild: true, freeAnchor: true },
+  { id: "parent_friendship", pattern: /\b(parents?|parenting)\b/i, needs: [], pool: "parents", interests: ["parenting"], connectionType: "parent_support_adult", domain: "parenting", crossClassGuild: true, freeAnchor: true },
   { id: "run_club", pattern: /\b(running|runners?|jog(ging)?|run club|run with|go for a run|morning run|trail run|5k|10k|marathon)\b/i, needs: [], pool: "run", interests: ["running"], connectionType: "habit_accountability", domain: "running", crossClassGuild: true, freeAnchor: true },
   { id: "writing_group", pattern: /\b(writing|writers?)\b/i, needs: ["writing_editor"], pool: "writing", interests: ["writing"], connectionType: "intellectual_salon", domain: "writing", crossClassGuild: true, freeAnchor: true },
   { id: "hardware_collab", pattern: /\b(hardware (eng\w*|hack\w*|projects?|prototypes?|startups?|build\w*|collab\w*|design)|electronics|pcb|embedded)\b/i, needs: ["hardware_eng"], interests: ["hardware"], connectionType: "creative_cocreation", domain: "hardware", crossClassGuild: true, freeAnchor: true },
@@ -77,7 +77,7 @@ export function isStepAheadPeerIntent(it: { details?: string }): boolean {
 }
 
 export function objectivesFor(text: string, details?: string, category?: string): ExtendedObjectiveDef[] {
-  if (category === "romance") return [objectiveById.get("dating")!];
+  if (category === "romance") return [objectiveById.get("love")!];
   const tags = new Set(detailTags(details));
   if (tags.has("moonshot_8rung") || tags.has("step_ahead_peer")) return [objectiveById.get("step_ahead_career_mentor")!];
   const byText = OBJECTIVES.filter(o => !o.romance && o.pattern.test(text));
@@ -91,7 +91,7 @@ export function connectionTypeForObjective(id: string): ConnectionOntologyType {
 }
 
 export function connectionTypeForIntent(i: { objective: string; details?: string; category: string }): ConnectionOntologyType {
-  if (i.category === "romance") return "dating";
+  if (i.category === "romance") return "love";
   const defs = objectivesFor(i.objective, i.details, i.category);
   if (defs.length > 0) return defs[0]!.connectionType;
   switch (i.category) {

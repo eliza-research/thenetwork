@@ -1,9 +1,9 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { utcDayKey, utcIsoString } from "./age-authority.ts";
 
-export type CorpAppId = "ntwrk" | "slop" | "peon" | "friends" | "shared";
-export type CorpDemandAppId = "ntwrk" | "slop" | "friends";
-export type CorpVideoAppId = "ntwrk" | "slop" | "peon" | "friends" | "marketing";
+export type CorpAppId = "ntwrk" | "love" | "career" | "friendship" | "shared";
+export type CorpDemandAppId = "ntwrk" | "love" | "friendship";
+export type CorpVideoAppId = "ntwrk" | "love" | "career" | "friendship" | "marketing";
 
 export type TreasuryLedgerEntryType =
   | "revenue"

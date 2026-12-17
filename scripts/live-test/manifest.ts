@@ -83,7 +83,7 @@ export const EXTERNAL_EVENT_REVIEW_TESTS = {
   "packages/network/test/meetup-external-matchmaking.integration.test.ts": [
     "staff publish retries preserve active and published events and cannot reopen cancelled events",
     "T-24h quorum cancellation recovers the urgent anchor notice after failed inbox and outbox writes",
-    "real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep",
+    "real HTTP staff routes (venues, external-events, matchmakers career 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep",
   ],
   "packages/platform/test/meetup-venues-external.pg.test.ts": [
     "platform.external_events enforces review_approved, external_events_publish_gate_check, sanctioned source, public venue, cap <= 15, and RSVP/arrival checks",
@@ -94,7 +94,7 @@ export const EXTERNAL_EVENT_REVIEW_TEST_TITLES = Object.values(EXTERNAL_EVENT_RE
 export const MARKETING_PLAYBOOK_INTAKE_TEST_FILE = "apps/marketing/test/marketing.integration.test.ts";
 export const MARKETING_PLAYBOOK_INTAKE_TESTS: ReadonlyMap<string, string> = new Map([
   ["LT-MKT-13", "24. Pass-4 10-Platform Playbooks API (/api/playbooks/{:platform/draft,lint,health}) & Rolling-20 Circuit Breaker"],
-  ["LT-MKT-14", "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), slop!=peon Air-Gap, Once-Only Invite & external_prospect_suppressions Fence"],
+  ["LT-MKT-14", "25. Pass-4 Quality Intake API (/api/intake/{score,:id/promote}), love!=career Air-Gap, Once-Only Invite & external_prospect_suppressions Fence"],
 ]);
 
 export const MARKETING_DISCOVERY_CASE = "LT-MKT-15";
@@ -167,7 +167,7 @@ export const TEEN_POLICY_TESTS = {
     "a teen table is refused with a person aged 19, at a wine bar, in the evening, or with a 7th member",
   ],
   "packages/network/test/unified-domains.test.ts": [
-    "minor multi-lane signup creates zero slop or peon memberships or network.members",
+    "minor multi-lane signup creates zero love or career memberships or network.members",
   ],
   "packages/network/test/text-join-birthday.integration.test.ts": [
     "a minor who is already a slop.date member hears once that slop.date makes no dates for them",
@@ -180,14 +180,14 @@ export const MATCHMAKER_ROUTING_CASE_ID = "LT-EXT-10";
 export const MATCHMAKER_ROUTING_TEST_FILE = "packages/network/test/meetup-external-matchmaking.integration.test.ts";
 export const MATCHMAKER_ROUTING_TEST = "LT-EXT-10 routes prospects consistently, protects persisted persona ownership, and applies rolling cap changes";
 
-export const FRIENDS_SIGNED_PLAN_CASE = "LT-CORE-17";
-export const FRIENDS_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
-export const FRIENDS_SIGNED_PLAN_TITLES = [
+export const FRIENDSHIP_SIGNED_PLAN_CASE = "LT-CORE-17";
+export const FRIENDSHIP_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
+export const FRIENDSHIP_SIGNED_PLAN_TITLES = [
   "a reviewed Friends group keeps current admission (single offered slot)",
   "a reviewed Friends group keeps current admission (group to pair opt-in)",
   "a reviewed Friends group keeps current admission (open table seat cap)",
 ] as const;
-export const FRIENDS_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/83e8c44f95e3879aeed0f1971ed3a7c61583e4fd/docs/results/2026-12-03-peon-friends-review-qualification.md#signed-friends-journeys";
+export const FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/83e8c44f95e3879aeed0f1971ed3a7c61583e4fd/docs/results/2026-12-03-peon-friends-review-qualification.md#signed-friends-journeys";
 
 export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   // ======================== CORE (LT-CORE-01 .. LT-CORE-34) ========================
@@ -303,7 +303,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     probeKey: "photo_rating_checklist",
     checklist: [
       "Use approved adult test images and their consent manifest. Record the Workers AI model and fitted photo weights version and provenance. Use disposable local Postgres and dry-run delivery. Cap the run at two live image requests.",
-      "Upload one clear adult portrait through the authenticated Slop photo route. Verify finite face, body, and overall z-scores in [-3,3], a body type, one agent_private appearance facet, and one photo_rating row in network.cost_ledger for the provider request. Verify the upload response contains no score.",
+      "Upload one clear adult portrait through the authenticated Love photo route. Verify finite face, body, and overall z-scores in [-3,3], a body type, one agent_private appearance facet, and one photo_rating row in network.cost_ledger for the provider request. Verify the upload response contains no score.",
       "On a separate adult fixture, upload a group image. Verify the live gate.one_adult answer excludes it and no appearance facet is written.",
       "Prove the direct adultsOnly rater refuses a minor before inference. Prove an image over 4 MiB is excluded from rating before inference, even if it can be stored. Verify zero provider requests and zero rating charges for both controls.",
       "Review the redacted HTTP, provider, and Postgres results together. Record the evidence reference in --notes when marking the case passed.",
@@ -410,19 +410,19 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     checklist: [...calendarStageChecklist, 'For LT-CORE-16, verify invalidation after reschedule. Record invalidation as "reschedule" and verificationPhase as 1 or 5.'],
   }),
   def({
-    id: FRIENDS_SIGNED_PLAN_CASE,
+    id: FRIENDSHIP_SIGNED_PLAN_CASE,
     suite: "core",
-    title: "Group Plans: openTable:true, 3->2 Opt-In Pivot & friends 1-Slot Bare-yes",
+    title: "Group Plans: openTable:true, 3->2 Opt-In Pivot & friendship 1-Slot Bare-yes",
     mode: "AUTO-LIVE",
     phase: 0,
     requiresEnv: [],
     requiresPostgres: true,
     cleanupNote: "The signed Friends tests drop their fixture databases and use a recording carrier.",
-    probeKey: "friends_signed_plan_acceptance",
+    probeKey: "friendship_signed_plan_acceptance",
     checklist: [
       "Run the three named signed Friends HTTP and PostgreSQL tests with the held test judge.",
       "Verify the live Surplus gpt-6-luna v9 approvals and delivery receipts for the same three journeys.",
-      `Record the qualified signed evidence with mark-manual LT-CORE-17 --pass --notes ${FRIENDS_SIGNED_PLAN_LIVE_RECEIPT}.`,
+      `Record the qualified signed evidence with mark-manual LT-CORE-17 --pass --notes ${FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT}.`,
     ],
   }),
   def({
@@ -780,10 +780,10 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Revoke ChatGPT OAuth grant in /oauth/consents.",
     probeKey: "chatgpt_connector_checklist",
     checklist: [
-      "Use Add custom MCP server in ChatGPT Plugins with the approved staging endpoints. Use DCR for direct Slop.",
-      "Check that hub /mcp/openai omits Slop and dating. Check that hub /mcp/slop/openai serves Slop and lists neither photo tool. Both instruction strings fit within 512 characters.",
+      "Use Add custom MCP server in ChatGPT Plugins with the approved staging endpoints. Use DCR for direct Love.",
+      "Check that hub /mcp/openai omits Love and love. Check that hub /mcp/slop/openai serves Love and lists neither photo tool. Both instruction strings fit within 512 characters.",
       "With an authorized grant missing profile:read, check the hub OpenAI tool error carries mcp/www_authenticate. Verify the native scope prompt and same-profile readback after approval.",
-      "Connect the existing Slop test member to the direct /mcp endpoint. Verify same-member status and profile, and check the full-surface tool list includes both photo tools.",
+      "Connect the existing Love test member to the direct /mcp endpoint. Verify same-member status and profile, and check the full-surface tool list includes both photo tools.",
       "Record client version, endpoints and redacted results. Remove the test connections and revoke their grants.",
     ],
   }),
@@ -855,7 +855,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-MCP-12",
     suite: "mcp",
-    title: "Minor (Age 15) on slop & friends MCP",
+    title: "Minor (Age 15) on love & friends MCP",
     mode: "SEMI-AUTO",
     phase: 3,
     requiresEnv: ["LIVE_TEST_BASE_URL", "LIVE_TEST_ALLOWLIST_PHONES"],
@@ -865,21 +865,21 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Erase test minor staging account after verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Enroll test 15yo SIM on staging friends and slop.",
+      "Enroll test 15yo SIM on staging friends and love.",
       "Verify slop refuses matching/photos and friends allows single-player / teen-friend only.",
     ],
   }),
   def({
     id: "LT-MCP-13",
     suite: "mcp",
-    title: "slop Adult my_photos & photo_request Relay Boundary",
+    title: "love Adult my_photos & photo_request Relay Boundary",
     mode: "SEMI-AUTO",
     phase: 3,
     requiresEnv: ["LIVE_TEST_BASE_URL", "R2_BUCKET"],
     requiresBaseUrl: true,
     estimatedMaxUsd: 0.02,
     mutating: true,
-    cleanupNote: "Delete test photos and revoke slop OAuth grant.",
+    cleanupNote: "Delete test photos and revoke love OAuth grant.",
     probeKey: "manual_checklist_probe",
     checklist: [
       "Invoke my_photos and photo_request with photos:use scope on staging /mcp/slop.",
@@ -1038,7 +1038,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     requiresLiveSendLock: true,
     estimatedMaxUsd: 0.05,
     mutating: true,
-    cleanupNote: "Delete test peon staging account after verification.",
+    cleanupNote: "Delete test career staging account after verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
       "Complete OTP + Turnstile + profile on staging peon.biz/join.",
@@ -1291,7 +1291,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Use read-only connections and keep credentials and member rows out of the receipt.",
     probeKey: "observatory_read_login_acceptance",
     checklist: [
-      "In Phase 1, verify each deployed staging Observatory binding for ntwrk, Slop, Peon and Friends using its actual read login.",
+      "In Phase 1, verify each deployed staging Observatory binding for ntwrk, Love, Career and Friends using its actual read login.",
       "Record the console origin, environment and exact deployed build. For all four logins confirm default_transaction_read_only=on, the matching app role, no superuser or BYPASSRLS, and refusal of raw channel identities and cross-app rows. Keep connection strings and member rows out of the receipt.",
       "Repeat the deployed readback in Phase 5 and link the redacted staging and release receipts before marking this case passed.",
     ],
@@ -2001,7 +2001,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-MKT-14",
     suite: "mkt",
-    title: "Quality Intake Bridge & slop != peon Air-Gap",
+    title: "Quality Intake Bridge & love != career Air-Gap",
     mode: "AUTO-LIVE",
     phase: 3,
     requiresEnv: [],

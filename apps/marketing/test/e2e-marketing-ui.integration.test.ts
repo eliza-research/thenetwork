@@ -264,7 +264,7 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
       desireLane: "soulmate_dating",
       eventKind: "signup_verified_adult",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       count: 7,
     });
     await api("POST", "/api/attribution", {
@@ -272,7 +272,7 @@ describe.skipIf(!pgAvailable || !isPlaywrightAvailable())("Real-Browser Playwrig
       desireLane: "soulmate_dating",
       eventKind: "t3_match_verified",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       count: 3,
     });
 

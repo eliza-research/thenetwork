@@ -375,7 +375,7 @@ const ALL_BRAND_DOMAIN_RE = new RegExp(
   "i",
 );
 const FOLLOWUP_PROMPT_RE = /\bfollow[- ]?up\b/i;
-const PEON_DATING_BLEED_RE = /\b(dating\s*profile|first\s*date|romantic|swipe\s*right|soulmate)\b/i;
+const CAREER_LOVE_BLEED_RE = /\b(dating\s*profile|first\s*date|romantic|swipe\s*right|soulmate)\b/i;
 const VENN_ROMANCE_FRAMING_RE =
   /\b(hot\s*singles|hookup|blind\s*date|romantic\s*match|situationship|dating\s*app|swipe\s*right|find\s+a\s+(?:girlfriend|boyfriend))\b/i;
 
@@ -398,9 +398,9 @@ function checkBrandIsolationReason(
     return "forbidden_slop_cash_promotion";
   }
   const forbiddenByApp: Record<BrandAppId, readonly string[]> = {
-    slop: ["peon.biz", "friends.help", "ntwrk.party"],
-    peon: ["slop.date", "friends.help", "ntwrk.party"],
-    friends: ["slop.date", "peon.biz", "ntwrk.party"],
+    love: ["peon.biz", "friends.help", "ntwrk.party"],
+    career: ["slop.date", "friends.help", "ntwrk.party"],
+    friendship: ["slop.date", "peon.biz", "ntwrk.party"],
     ntwrk: [],
   };
   const forbidden = forbiddenByApp[appId] ?? [];
@@ -411,10 +411,10 @@ function checkBrandIsolationReason(
       return `cross_brand_bleed:${appId}_mentioned_${domain}`;
     }
   }
-  if ((appId === "peon" || personaId === "peon") && PEON_DATING_BLEED_RE.test(text)) {
-    return "cross_brand_bleed:peon_dating_bleed";
+  if ((appId === "career" || personaId === "career") && CAREER_LOVE_BLEED_RE.test(text)) {
+    return "cross_brand_bleed:career_love_bleed";
   }
-  if ((appId === "friends" || personaId === "venn") && VENN_ROMANCE_FRAMING_RE.test(text)) {
+  if ((appId === "friendship" || personaId === "venn") && VENN_ROMANCE_FRAMING_RE.test(text)) {
     return "cross_brand_bleed:venn_romance_framing";
   }
   return null;
@@ -2826,9 +2826,9 @@ export function resolveTaskAppId(task: MarketingTask, campaignAppId: AppId): App
     if (lane) return lane.defaultAppId;
   }
   const combined = `${task.title} ${task.briefText ?? ""}`.toLowerCase();
-  if (/\bslop\.date\b/.test(combined)) return "slop";
-  if (/\bpeon\.biz\b/.test(combined)) return "peon";
-  if (/\bfriends\.help\b/.test(combined)) return "friends";
+  if (/\bslop\.date\b/.test(combined)) return "love";
+  if (/\bpeon\.biz\b/.test(combined)) return "career";
+  if (/\bfriends\.help\b/.test(combined)) return "friendship";
   if (/\bntwrk\.party\b/.test(combined)) return "ntwrk";
   if (task.taskKind === "print_order" || task.taskKind === "agency_booking") {
     return campaignAppId === "all" ? "ntwrk" : campaignAppId;

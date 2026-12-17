@@ -1,6 +1,6 @@
 # Marketing objection handling and handoff
 
-LT-MKT-03 used the real authenticated Marketing tick route, disposable PostgreSQL 16 and the normal Surplus client pointed at a loopback response fixture. The persona was Peon. The incoming messages and contacts were fictional, the fixture clock was fixed, and the loopback response settings did not vary between runs.
+LT-MKT-03 used the real authenticated Marketing tick route, disposable PostgreSQL 16 and the normal Surplus client pointed at a loopback response fixture. The persona was Career. The incoming messages and contacts were fictional, the fixture clock was fixed, and the loopback response settings did not vary between runs.
 
 The same interest reply and approved `https://go.peon.biz` draft returned `403 leak_guard_blocked` on develop `129b47b5`. The existing contact guard did not recognize the full link after processing the shorter brand name.
 
@@ -21,7 +21,7 @@ The exact local composition `8fb56e121117961bbfab02182decef3f8a477104` used the 
 
 | Reply | Verified draft | Input tokens | Output tokens | Cost, USD |
 | --- | --- | ---: | ---: | ---: |
-| AI identity | Identified itself as an AI agent for Peon | 342 | 13 | 0.000012 |
+| AI identity | Identified itself as an AI agent for Career | 342 | 13 | 0.000012 |
 | Scam concern | Disclosed AI, described opt-in introductions, and included STOP | 349 | 71 | 0.000020 |
 | Cost | Said candidates never pay | 346 | 37 | 0.000015 |
 | How it works | Described reviewed, double-opt-in introductions and offered a next step | 346 | 71 | 0.000020 |

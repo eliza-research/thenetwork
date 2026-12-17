@@ -182,8 +182,8 @@ export interface SupplyGapPocketSignal {
 }
 
 function desireLaneForSupplyGap(appId: AppId | undefined, domain: ExternalRecDomain): string {
-  if (domain === "dating" || appId === "slop") return "soulmate_dating";
-  if (domain === "business" || appId === "peon") return "money_work";
+  if (domain === "love" || appId === "love") return "soulmate_dating";
+  if (domain === "career" || appId === "career") return "money_work";
   if (domain === "exchange") return "local_services";
   if (appId === "ntwrk") return "elite_serendipity";
   return "ideal_friends";
@@ -205,7 +205,7 @@ export async function recordSupplyGapSignalToMarketing(
     const [reg] = await tx<{ rel: string | null }[]>`
       select to_regclass('marketing.supply_gap_signals') as rel`;
     if (!reg?.rel) return false;
-    const appId: AppId = signal.appId ?? (signal.domain === "dating" ? "slop" : signal.domain === "business" ? "peon" : "friends");
+    const appId: AppId = signal.appId ?? (signal.domain === "love" ? "love" : signal.domain === "career" ? "career" : "friendship");
     const city = signal.city.trim().toLowerCase();
     const desireLane = desireLaneForSupplyGap(appId, signal.domain);
     const cleanTags = [...new Set(signal.tags.map(t => t.trim().toLowerCase()).filter(t => t.length > 0 && t.length <= 40))].slice(0, 8);
@@ -428,9 +428,9 @@ export function parseFallbackSmsCommand(text: string): FallbackSmsCommand | unde
 function defaultKindForDomain(domain: ExternalRecDomain, isMinor: boolean): ExternalRecKind {
   if (isMinor) return "ExtPublicMunicipalEvent";
   switch (domain) {
-    case "dating":
-      return "ExtDatingSingles";
-    case "business":
+    case "love":
+      return "ExtLoveSingles";
+    case "career":
       return "ExtJobOrGig";
     case "exchange":
       return "ExtClassifiedExchange";

@@ -19,7 +19,7 @@ The CI tiers (`scripts/ci-plan.ts` selects them; run everything on a branch with
 |---|---|
 | Pull request into develop | `fast` (typecheck, Eliza pin and contract parity, design check, component stories, UI lint, plugin packages, the sites production build, the offline workerd router) and the integration, e2e and story QA tests that the change reaches (`vitest --changed`, two shards). A change to an input the module graph cannot see (`scripts/ci-triggers.ts`: JSON, SQL, VibeLang, Python, HTML, CSS, YAML, workflows, Markdown that builds or tests read, and the entry points tests start as processes) runs those suites whole, in four shards. The simulations and the matching packs run after the merge, on the push to develop. A draft runs `fast` only. A change only under `docs/` (except `docs/marketing/`), `research/`, `.agents/`, `.claude/` or to root Markdown files runs only the plan and the retired-domain check. |
 | Push to develop | `fast`, the integration, e2e and story QA tests reached by every commit since the head of the last develop run that started (`vitest --changed`, two shards, or all four with the same whole-suite triggers), the simulations and the four matching packs. Commits pushed straight to develop get no pull request run, so this is where their tests first run. A newer push replaces a waiting run, so one run covers every commit since the last one that started. Documentation-only pushes skip CI. |
-| Every four hours on develop, push to main, pull request into main, dispatch | Everything: `fast`, the integration, e2e and story QA suites in four shards, the simulations (Postgres, `REQUIRE_PG=1`) and the four matching packs across five parallel matrix jobs (`slop` split into `slop-core` and `slop-hard`). |
+| Every four hours on develop, push to main, pull request into main, dispatch | Everything: `fast`, the integration, e2e and story QA suites in four shards, the simulations (Postgres, `REQUIRE_PG=1`) and the four matching packs across five parallel matrix jobs (`love` split into `love-core` and `love-hard`). |
 
 The `ci` job passes when every selected job passes. CI saves the pnpm store, Eliza checkout, TypeScript and Playwright caches only from pushes and scheduled runs. `vibespec.yml` runs `pnpm run spec:check-generated` and `pnpm run spec:explore` for changes to specs, generated code, the toolkit and the sites. Its `full-check` job (`pnpm run check --frozen`: the spec check, the Dafny proofs and every conformance journey under `test/drivers`, with Postgres) runs on those pushes, which save the formal results that pull requests restore, on pull requests that also change the code and schemas the journeys exercise, and each night with `--nightly`. Review items that wait for the owner's `pnpm accept` are listed in that job's summary and do not fail it once every other stage passes and every story has rules and Quint; any other failing stage fails it (`scripts/check-verdict.ts`). `deploy-sites.yml` builds and deploys only from main. `quint.yml` checks the affected whole-flow models; `quint-models.yml` checks every whole-flow model on demand and weekly; a violated invariant or an unreached witness fails it.
 
@@ -89,7 +89,7 @@ The security suite is part of the integration suite. `pnpm run security` runs it
 | `packages/platform/test/proxy.test.ts` | The trusted proxy: the router's signed client IP and host, under 60 s old |
 | `packages/platform/test/cloud-auth.pg.test.ts` | Eliza Cloud phone sign-in through the signed site router and platform sessions |
 | `packages/platform/test/notify-retention.pg.test.ts` | Account erasure and Notify retention |
-| `packages/platform/test/meetup-venues-external.pg.test.ts` | Venue/external-event/matchmaker constraints, cross-app holds, `is_suppressed_phone_hash` bridge, and fail-closed `slop`-only RLS |
+| `packages/platform/test/meetup-venues-external.pg.test.ts` | Venue/external-event/matchmaker constraints, cross-app holds, `is_suppressed_phone_hash` bridge, and fail-closed `love`-only RLS |
 | `packages/mcp/test/oauth.test.ts` | MCP OAuth with PKCE |
 | `packages/mcp/test/pg.test.ts` | MCP OAuth on Postgres |
 | `deploy/backend/backend.test.ts` | The backend's "two logins" row-level security check |
@@ -99,7 +99,7 @@ The security suite is part of the integration suite. `pnpm run security` runs it
 
 Helpers: `packages/platform/test/pg.ts`, `packages/mcp/test/harness.ts`, `apps/observatory/test/pg.ts`.
 
-The slop.date path gate is `packages/network/test/slop-date-path.integration.test.ts`: join by text, onboarding, review approval, a yes from both people, the booked date, the check-in, a report that reaches the safety queue, and the pair kept apart.
+The slop.date path gate is `packages/network/test/love-path.integration.test.ts`: join by text, onboarding, review approval, a yes from both people, the booked date, the check-in, a report that reaches the safety queue, and the pair kept apart.
 
 The original 2026-10-08 integration run against a private Postgres 16 cluster recorded 413 pass, 0 fail, and 0 skip across 31 files (about 5.5 minutes). The e2e run recorded 27 pass and 0 fail.
 
@@ -117,16 +117,16 @@ The original 2026-10-08 integration run against a private Postgres 16 cluster re
 
 ### Not restored: simulation-shaped (in-process world runs, covered by `pnpm run sim`)
 
-- `packages/network/test/network.test.ts` (ConsentNetwork arms and scenarios on the NYC world: the sim's `network` block), `packages/network/test/packs.test.ts` (the slop, peon and friends packs behind the ConsentNetwork: the `slop`, `peon`, `friends` blocks), `packages/network/test/flows.test.ts` and `staff.test.ts` (flows on the hand-built mini world with fakes).
+- `packages/network/test/network.test.ts` (ConsentNetwork arms and scenarios on the NYC world: the sim's `network` block), `packages/network/test/packs.test.ts` (the love, career and friends packs behind the ConsentNetwork: the `love`, `career`, `friendship` blocks), `packages/network/test/flows.test.ts` and `staff.test.ts` (flows on the hand-built mini world with fakes).
 - `apps/observatory/test/console.test.ts`, `game.test.ts`, `projector.test.ts`, `world-stepping.test.ts` (game mode in process).
-- `packages/engine/test/*-conformance.test.ts`, `conformance.ts`, `attention-sim.test.ts`, `plans-sim.test.ts`, `slop-golden.test.ts` and the goldens (ported to `scripts/sim/conformance.ts` and the sim blocks).
+- `packages/engine/test/*-conformance.test.ts`, `conformance.ts`, `attention-sim.test.ts`, `plans-sim.test.ts`, `love-golden.test.ts` and the goldens (ported to `scripts/sim/conformance.ts` and the sim blocks).
 - `packages/sim/test/*`, `packages/worlds/test/*` (the world, scheduler, oracle and app worlds: the sim blocks).
 
 ### Not restored: unit tests (one function or module with fakes)
 
 - `packages/capital/test/{gates,ledger,store}.test.ts`
 - `packages/core/src/{chatJson,llm,policy}.test.ts`, `packages/core/test/{clock,guard,guard-evasion,guard-fuzzy,replies}.test.ts` (the guard and replies corpora live in `evals/` and run in the sim's `evals` block)
-- `packages/engine/test/*` (attention, audit-2026-10-08, complementarity, explain-leaks, filters, generators, group, judge-passes, minor-alternates, minors, opportunity, outreach, peon-pack, pitfalls, plans, properties, review-regressions, scoring-judge, send-time, slop-iteration2, slop-rater, slop-zips, v12, helpers, slopkit)
+- `packages/engine/test/*` (attention, audit-2026-10-08, complementarity, explain-leaks, filters, generators, group, judge-passes, minor-alternates, minors, opportunity, outreach, career-pack, pitfalls, plans, properties, review-regressions, scoring-judge, send-time, love-iteration2, love-rater, love-zips, v12, helpers, slopkit)
 - `packages/evals/test/*`, `packages/judge/test/*` (both packages were removed or merged)
 - `packages/network/test/{classify.golden,extract,units}.test.ts`, `slopworld.ts`
 - `packages/notify/test/notify.test.ts`

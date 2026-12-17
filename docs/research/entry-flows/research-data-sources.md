@@ -29,8 +29,8 @@ Sources: https://developers.google.com/gmail/api/auth/scopes (read 2026-10-08); 
 | Source | Data | Scopes | Review | Cost/lead | Value |
 |---|---|---|---|---|---|
 | Instagram Basic Display API | — | — | **Shut down 2024-12-04** (announced 2024-09-04, Meta dev blog) (H) | — | Dead. |
-| Instagram API (Instagram Login or Facebook Login for Business) | Own media, insights, comments, messaging | `instagram_business_basic` etc. | App Review + Business Verification | Free; weeks | **Professional (Business/Creator) accounts only** per official overview (H). Personal accounts: no official API exists. Most dating-app users have personal accounts → near-useless. |
-| Facebook Login | `public_profile` (auto-granted), `email`; `user_likes` (Pages liked; allowed usage explicitly lists dating/music apps), `user_gender` (dating listed), `user_hometown`, `user_location`, `user_birthday`, `user_age_range` (dating listed), `user_photos`, `user_videos` (dating/social display listed), `user_posts` (allowed usage only books/albums/memories and parental monitoring), `user_friends` (only friends who also use the app) | as named | Everything beyond public_profile/email needs App Review; **Business Verification required for Advanced Access** + annual Data Use Checkup (H) | Free; App Review typically 1-4 weeks (L) | Medium: `user_likes` is a real interest signal and dating is a named allowed use; but young US users barely use Facebook; requires a web hop (no OAuth inside iMessage). `user_posts` for profiling is NOT an allowed use. |
+| Instagram API (Instagram Login or Facebook Login for Career) | Own media, insights, comments, messaging | `instagram_career_basic` etc. | App Review + Career Verification | Free; weeks | **Professional (Career/Creator) accounts only** per official overview (H). Personal accounts: no official API exists. Most love-app users have personal accounts → near-useless. |
+| Facebook Login | `public_profile` (auto-granted), `email`; `user_likes` (Pages liked; allowed usage explicitly lists love/music apps), `user_gender` (dating listed), `user_hometown`, `user_location`, `user_birthday`, `user_age_range` (dating listed), `user_photos`, `user_videos` (love/social display listed), `user_posts` (allowed usage only books/albums/memories and parental monitoring), `user_friendship` (only friends who also use the app) | as named | Everything beyond public_profile/email needs App Review; **Career Verification required for Advanced Access** + annual Data Use Checkup (H) | Free; App Review typically 1-4 weeks (L) | Medium: `user_likes` is a real interest signal and dating is a named allowed use; but young US users barely use Facebook; requires a web hop (no OAuth inside iMessage). `user_posts` for profiling is NOT an allowed use. |
 | Threads API | Own profile + own posts (`threads_basic`), replies, insights | `threads_basic` (required), `threads_read_replies`, `threads_manage_insights`, `threads_content_publish`, `threads_manage_replies` | App Review per permission for public users (M) | Free | Low-medium; reportedly works for any Threads profile, not only professional (L — not confirmed in official text). |
 | Meta "Download Your Information" | Full JSON/HTML incl. likes, follows, ads interests, posts | none | none | Hours to days (Meta says up to 48h; guides up to 14 days); often >1-2.5 GB with media; link expires ~4 days (M) | IG "ad interests", "accounts you follow", liked posts are rich but the zip is too big for iMessage; user must pick JSON + low media/no media. |
 
@@ -38,7 +38,7 @@ Sources: https://developers.facebook.com/blog/post/2024/09/04/update-on-instagra
 
 ## 3. Other platforms
 
-| Source | Data with consent | Scopes | Review | Cost / lead | Dating/social value |
+| Source | Data with consent | Scopes | Review | Cost / lead | Love/social value |
 |---|---|---|---|---|---|
 | X (OAuth 2.0 PKCE) | Profile, own posts, follows, likes, bookmarks, lists, DMs | `users.read tweet.read follows.read like.read bookmark.read list.read offline.access` (H) | Developer account; no app review for these | **Pay-per-use only for new devs** (since ~2026-02): user read $0.010, post read $0.005, follow/followers read $0.010/resource, likes $0.001, "owned reads" $0.001 (H, docs.x.com pricing; no dates on page). One member's 500 follows + 200 likes + 100 posts ≈ $1-6 | Medium-high for the subset who use X (follows/likes reveal interests). Cheap enough per member. |
 | LinkedIn — Sign In with LinkedIn (OIDC) | name, given/family name, picture, locale, email (optional) | `openid profile email` | Self-serve product | Free, instant | **Low**: no headline, positions, education. |
@@ -87,7 +87,7 @@ Doctrinal summary (my synthesis, M):
 - Platform enforcement: LinkedIn, Meta, X, Strava (moving public profile pages behind login in 2026, M), Reddit all actively block and sue.
 
 State privacy law:
-- CCPA/CPRA "publicly available" carve-out covers only info the consumer made available to the general public; friends-only content is not (M). SB 435 (2025-26) would narrow it further; status unverified (L). CCPA applies only above thresholds ($25M+ indexed revenue, or 100k+ consumers' data, or 50%+ revenue from selling/sharing) — The Network is probably below them now (L, from general knowledge), but the 19+ state laws have similar structures and Colorado/Connecticut/etc. treat **sex life/sexual orientation as sensitive data needing opt-in** — relevant for slop.date regardless of source.
+- CCPA/CPRA "publicly available" carve-out covers only info the consumer made available to the general public; friendship-only content is not (M). SB 435 (2025-26) would narrow it further; status unverified (L). CCPA applies only above thresholds ($25M+ indexed revenue, or 100k+ consumers' data, or 50%+ revenue from selling/sharing) — The Network is probably below them now (L, from general knowledge), but the 19+ state laws have similar structures and Colorado/Connecticut/etc. treat **sex life/sexual orientation as sensitive data needing opt-in** — relevant for slop.date regardless of source.
 - CA Delete Act: anyone compiling and selling data on people they have no direct relationship with is a data broker; registry enforcement live (DROP since 2026-01-01; brokers must process every 45 days from 2026-08-01) (M). Building non-member profiles would push us toward that definition.
 
 Third-party providers:
@@ -117,14 +117,14 @@ All of these are B2B enrichment of people who did not consent → exactly the PR
 
 1. **AI memory paste** (we send a tailored prompt; they paste the answer). Highest value, ~30 s, zero platform risk. Already in PRD; make it step 1.
 2. **Conversation + vouch notes** (existing).
-3. **Screenshots** of profiles/stats the member chooses: Spotify top artists/Wrapped, Instagram grid/bio, Letterboxd, Strava, LinkedIn profile, dating-app prompts. Vision extraction, confirm, discard image. Replaces the Spotify/Instagram APIs we cannot get.
+3. **Screenshots** of profiles/stats the member chooses: Spotify top artists/Wrapped, Instagram grid/bio, Letterboxd, Strava, LinkedIn profile, love-app prompts. Vision extraction, confirm, discard image. Replaces the Spotify/Instagram APIs we cannot get.
 4. **LinkedIn profile paste or LinkedIn export CSV** (Profile/Positions/Education/Skills only; ignore Connections) — peon.biz priority.
 5. **Google Calendar** (free/busy or events.readonly) — sensitive scope, no CASA. Existing.
 6. **X via OAuth** (follows, likes, bio) — pay-per-use, ~$1-6 per member one-time; only for members who are on X.
 7. **YouTube subscriptions + likes** (`youtube.readonly`) — cheap, strong taste signal; can share Google verification with Calendar.
 8. **Discord OAuth** (guilds, connections) — free, instant, for the gamer/community segment.
 9. **Apple Music recently played** (MusicKit JS) — optional for music-heavy iPhone users.
-10. Facebook Login `user_likes` (+ `user_age_range`/`user_gender`) — dating is a named allowed use, but needs App Review + Business Verification and FB usage is low among the target age. Later.
+10. Facebook Login `user_likes` (+ `user_age_range`/`user_gender`) — dating is a named allowed use, but needs App Review + Career Verification and FB usage is low among the target age. Later.
 
 ## 8. Don't do
 

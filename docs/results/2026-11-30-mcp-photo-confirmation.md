@@ -2,7 +2,7 @@
 
 November 30, 2026. Local qualification for LT-MCP-13 and the [shown-proposal rule](../../spec/photoRelayItem.md#a-yes-counts-only-for-the-proposal-the-member-was-just-shown).
 
-The fixture enrolled two fictional adults and used the existing established-match fixture. It called `my_photos` and `photo_request` with a normal Slop OAuth grant and sent signed turns through the loopback backend. PostgreSQL stored the draft, provider receipt, and recipient offer. OTP, photos, and carrier delivery all used local fixtures. No model ran.
+The fixture enrolled two fictional adults and used the existing established-match fixture. It called `my_photos` and `photo_request` with a normal Love OAuth grant and sent signed turns through the loopback backend. PostgreSQL stored the draft, provider receipt, and recipient offer. OTP, photos, and carrier delivery all used local fixtures. No model ran.
 
 | Input | Base `129b47b5` with the regression test | Fix `fc4bb71e` |
 | --- | --- | --- |
@@ -25,6 +25,6 @@ REQUIRE_PG=1 node node_modules/vitest/vitest.mjs run --configLoader runner \
 
 The two negative cases failed on the base and the timely control passed. All 23 tests passed at the fix revision with zero skips. `node scripts/spec-snapshots.ts --check` verified 284 generated TypeScript and VibeLang artifacts. Staged connector and physical carrier acceptance remain open.
 
-The root TypeScript compiler passed with the pinned Eliza v4 declarations. The exact receipt query passed on disposable PostgreSQL with the non-superuser `network_service` role and the Slop transaction scope. The Cloud delivery adapter maps the first provider receipt ID to the singular ID stored by the outbound queue at acceptance.
+The root TypeScript compiler passed with the pinned Eliza v4 declarations. The exact receipt query passed on disposable PostgreSQL with the non-superuser `network_service` role and the Love transaction scope. The Cloud delivery adapter maps the first provider receipt ID to the singular ID stored by the outbound queue at acceptance.
 
-The three connector cases now run in their own file. The original photo relay fixture remains available to the Slop photo pages draft. The connector, private storage and held-review revisions `9519bca18`, `5e47c0470` and `383f49f8e` composed into tree `6808e9f26bbc16fc7ded8a5e245a25b762823ef3`. All 77 tests across eight photo files passed on that tree, along with root TypeScript and 284 generated-artifact checks.
+The three connector cases now run in their own file. The original photo relay fixture remains available to the Love photo pages draft. The connector, private storage and held-review revisions `9519bca18`, `5e47c0470` and `383f49f8e` composed into tree `6808e9f26bbc16fc7ded8a5e245a25b762823ef3`. All 77 tests across eight photo files passed on that tree, along with root TypeScript and 284 generated-artifact checks.

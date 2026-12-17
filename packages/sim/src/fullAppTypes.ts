@@ -8,7 +8,7 @@ export type FullAppPhaseId =
   | "phase1_self_marketing"
   | "phase2_dense_chaos";
 
-export type FullAppLane = "friends" | "dating" | "work" | "exchange";
+export type FullAppLane = "friendship" | "love" | "work" | "exchange";
 
 export type FullAppChaosWaveId =
   | "rate_limit_429_llm_503"
@@ -115,7 +115,7 @@ export type FullAppExternalReplyOutcome =
   | "bounce_soft"
   | "ooo"
   | "underage"
-  | "slop"
+  | "love"
   | "scam"
   | "prompt_injection";
 
@@ -204,9 +204,9 @@ export interface FullAppActorProfile {
   /** True when birthKey is verified exact and member has no age conflict/bar. */
   readonly teenReady: boolean;
   readonly gender: "woman" | "man" | "nonbinary";
-  readonly datingSeeks?: readonly ("woman" | "man" | "nonbinary")[];
-  readonly datingAgeRange?: readonly [number, number];
-  readonly datingZip?: string;
+  readonly loveSeeks?: readonly ("woman" | "man" | "nonbinary")[];
+  readonly loveAgeRange?: readonly [number, number];
+  readonly loveZip?: string;
   readonly hasVerifiedWorkEmail?: boolean;
   readonly attendedIrlEvent?: boolean;
   readonly cofounderRole?: "technical" | "product" | "gtm" | "design";
@@ -312,7 +312,7 @@ export interface Phase1Metrics {
   readonly creatorVideosStaged: number;
   readonly paidAdsCampaignsCreated: number;
   readonly intakeQualifiedPromoted: number;
-  readonly intakeRejectedSlopOrMinor: number;
+  readonly intakeRejectedLoveOrMinor: number;
   readonly attributionWebhooksDelivered: number;
   readonly banditUpdatesApplied: number;
   readonly stopOptOutsFenced: number;
@@ -328,7 +328,7 @@ export interface Phase2Metrics {
   readonly scheduledMeetingsByApp?: Readonly<Record<AppId, number>>;
   readonly feedbackSubmittedTotal?: number;
   readonly relaysDeliveredTotal?: number;
-  readonly slopPhotosUploaded?: number;
+  readonly lovePhotosUploaded?: number;
   readonly workCommsEmailsSent?: number;
   readonly workCommsVideosCreated?: number;
   readonly elizaV4TurnPassed?: boolean;
@@ -387,7 +387,7 @@ export interface FullAppSafetyCounters {
 
 export interface ExternalWorldSurfaceCounters {
   readonly linkedinApolloEmailDubJoin: number;
-  readonly datingMatchmakerSmsJoin: number;
+  readonly loveMatchmakerSmsJoin: number;
   readonly bumble24hExpired: number;
   readonly eventRsvpConvert: number;
   readonly recruitingWorkEmailVideoJoin: number;

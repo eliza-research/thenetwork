@@ -459,7 +459,7 @@ describe("Autonomous Corporation Zero-Egress Full-Stack Loopback E2E (All 9 /moc
               },
               // Minor span rejected at ingestion wall
               {
-                span: makeAdultSpan("d1_minor", "minor_maya", clock.now(), "friends_chat"),
+                span: makeAdultSpan("d1_minor", "minor_maya", clock.now(), "friendship_chat"),
                 memberAge: 16,
                 ageEvidence: { personId: "minor_maya" },
                 explicitOptIn: true,

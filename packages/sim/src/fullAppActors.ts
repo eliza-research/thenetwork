@@ -339,7 +339,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     referrerActorId?: string;
     overrideInterests?: readonly string[];
     overrideGender?: "woman" | "man" | "nonbinary";
-    overrideDatingSeeks?: readonly ("woman" | "man" | "nonbinary")[];
+    overrideLoveSeeks?: readonly ("woman" | "man" | "nonbinary")[];
     cofounderRole?: "technical" | "product" | "gtm" | "design";
     cofounderSeeking?: "technical" | "product" | "gtm" | "design";
     stopPropensity?: number;
@@ -351,7 +351,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     const id = `${params.idPrefix}_${String(seq).padStart(4, "0")}`;
     const handle = `${firstName.toLowerCase()}_${lastName.toLowerCase()}_${seq.toString(36)}`;
     const neighborhood = pickNeighborhood(params.city, aRng);
-    const datingZip = pickCityZip(params.city, aRng);
+    const loveZip = pickCityZip(params.city, aRng);
     const birthKey = birthKeyForAge(params.age, startMs, aRng);
     const minor = isMinor(params.age);
     const interests =
@@ -364,14 +364,14 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     const flakiness = aRng.bool(0.75) ? aRng.range(0.04, 0.12) : aRng.range(0.28, 0.46);
     const techLiteracy = clamp01(params.age >= 50 ? aRng.range(0.35, 0.75) : aRng.range(0.65, 0.98));
     const gender = params.overrideGender ?? aRng.pick(["woman", "man", "nonbinary"] as const);
-    const datingSeeks: readonly ("woman" | "man" | "nonbinary")[] =
-      params.overrideDatingSeeks ??
+    const loveSeeks: readonly ("woman" | "man" | "nonbinary")[] =
+      params.overrideLoveSeeks ??
       (gender === "woman"
         ? ["man"]
         : gender === "man"
           ? ["woman"]
           : ["woman", "man", "nonbinary"]);
-    const datingAgeRange: readonly [number, number] = [
+    const loveAgeRange: readonly [number, number] = [
       Math.max(21, params.age - 7),
       Math.min(62, params.age + 9),
     ];
@@ -383,7 +383,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         params.role === "employer_hiring" ||
         params.role === "job_seeker" ||
         params.role === "cofounder_seeker" ||
-        params.primaryApp === "peon" ||
+        params.primaryApp === "career" ||
         params.source === "linkedin" ||
         params.source === "apollo" ||
         params.source === "github" ||
@@ -422,7 +422,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       birthKey,
       teenReady: params.teenReady,
       gender,
-      ...(!minor ? { datingSeeks, datingAgeRange, datingZip } : {}),
+      ...(!minor ? { loveSeeks, loveAgeRange, loveZip } : {}),
       hasVerifiedWorkEmail,
       attendedIrlEvent,
       ...(params.cofounderRole ? { cofounderRole: params.cofounderRole } : {}),
@@ -459,7 +459,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     role: "cold_start_anchor",
     city: primaryCity,
     primaryApp: "ntwrk",
-    enabledLanes: ["friends", "dating", "work", "exchange"],
+    enabledLanes: ["friendship", "love", "work", "exchange"],
     expandableLanes: [],
     source: "organic_referral",
     age: 29,
@@ -473,8 +473,8 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       idPrefix: "bd",
       role: "bd_venue_owner",
       city: cities[idx % cities.length] ?? primaryCity,
-      primaryApp: "friends",
-      enabledLanes: ["friends"],
+      primaryApp: "friendship",
+      enabledLanes: ["friendship"],
       expandableLanes: ["exchange"],
       source: "city_opendata",
       age: 34 + idx * 3,
@@ -490,9 +490,9 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       idPrefix: "vip",
       role: "vip_anchor",
       city: cities[idx % cities.length] ?? primaryCity,
-      primaryApp: idx % 2 === 0 ? "ntwrk" : "peon",
-      enabledLanes: idx % 2 === 0 ? ["friends", "work"] : ["work", "friends"],
-      expandableLanes: ["dating", "exchange"],
+      primaryApp: idx % 2 === 0 ? "ntwrk" : "career",
+      enabledLanes: idx % 2 === 0 ? ["friendship", "work"] : ["work", "friendship"],
+      expandableLanes: ["love", "exchange"],
       source: idx % 2 === 0 ? "hn" : "github",
       age: 31 + idx * 2,
       teenReady: false,
@@ -502,9 +502,9 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
 
   // Phase 1 external prospects across all 4 apps, 16+ sources, work/exchange specs.
   // Balanced across all 4 apps so every vertical has genuinely compatible adult cohorts:
-  // - friends: overlapping climbing/coffee/books interests
-  // - slop: balanced alternating woman<->man cohorts with compatible 26..34 age overlap
-  // - peon: balanced complementary cofounders (technical <-> product/gtm) + hiring/job seekers
+  // - friendship: overlapping climbing/coffee/books interests
+  // - love: balanced alternating woman<->man cohorts with compatible 26..34 age overlap
+  // - career: balanced complementary cofounders (technical <-> product/gtm) + hiring/job seekers
   // - ntwrk: social + exchange posters/seekers
   const phase1Prospects: FullAppActorProfile[] = [];
   const p1Roles: readonly {
@@ -517,24 +517,24 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
     cofounderRole?: "technical" | "product" | "gtm" | "design";
     cofounderSeeking?: "technical" | "product" | "gtm" | "design";
   }[] = [
-    { role: "adult_member", app: "friends", lanes: ["friends"], expand: ["dating", "exchange"] },
-    { role: "adult_member", app: "slop", lanes: ["dating"], expand: ["friends"], gender: "woman", seeks: ["man"] },
-    { role: "cofounder_seeker", app: "peon", lanes: ["work"], expand: ["friends"], cofounderRole: "technical", cofounderSeeking: "product" },
-    { role: "exchange_poster", app: "ntwrk", lanes: ["exchange", "friends"], expand: ["dating"] },
-    { role: "adult_member", app: "friends", lanes: ["friends"], expand: ["work", "exchange"] },
-    { role: "adult_member", app: "slop", lanes: ["dating"], expand: ["friends"], gender: "man", seeks: ["woman"] },
-    { role: "cofounder_seeker", app: "peon", lanes: ["work"], expand: ["friends"], cofounderRole: "product", cofounderSeeking: "technical" },
-    { role: "exchange_seeker", app: "ntwrk", lanes: ["exchange", "friends"], expand: ["work"] },
-    { role: "employer_hiring", app: "peon", lanes: ["work"], expand: ["friends"], cofounderRole: "gtm", cofounderSeeking: "technical" },
-    { role: "job_seeker", app: "peon", lanes: ["work"], expand: ["friends", "exchange"], cofounderRole: "technical", cofounderSeeking: "gtm" },
+    { role: "adult_member", app: "friendship", lanes: ["friendship"], expand: ["love", "exchange"] },
+    { role: "adult_member", app: "love", lanes: ["love"], expand: ["friendship"], gender: "woman", seeks: ["man"] },
+    { role: "cofounder_seeker", app: "career", lanes: ["work"], expand: ["friendship"], cofounderRole: "technical", cofounderSeeking: "product" },
+    { role: "exchange_poster", app: "ntwrk", lanes: ["exchange", "friendship"], expand: ["love"] },
+    { role: "adult_member", app: "friendship", lanes: ["friendship"], expand: ["work", "exchange"] },
+    { role: "adult_member", app: "love", lanes: ["love"], expand: ["friendship"], gender: "man", seeks: ["woman"] },
+    { role: "cofounder_seeker", app: "career", lanes: ["work"], expand: ["friendship"], cofounderRole: "product", cofounderSeeking: "technical" },
+    { role: "exchange_seeker", app: "ntwrk", lanes: ["exchange", "friendship"], expand: ["work"] },
+    { role: "employer_hiring", app: "career", lanes: ["work"], expand: ["friendship"], cofounderRole: "gtm", cofounderSeeking: "technical" },
+    { role: "job_seeker", app: "career", lanes: ["work"], expand: ["friendship", "exchange"], cofounderRole: "technical", cofounderSeeking: "gtm" },
   ];
 
   for (let i = 0; i < phase1Count; i++) {
     const spec = p1Roles[i % p1Roles.length]!;
     const city = cities[i % cities.length] ?? primaryCity;
     const source = OUTREACH_CHANNEL_SOURCES[i % OUTREACH_CHANNEL_SOURCES.length]!;
-    // Keep slop dating ages well-distributed inside overlapping 26..35 cohorts so datingPack finds strong real pairs.
-    const age = spec.app === "slop" ? 27 + (i % 7) : 23 + ((i * 5) % 28);
+    // Keep love ages well-distributed inside overlapping 26..35 cohorts so lovePack finds strong real pairs.
+    const age = spec.app === "love" ? 27 + (i % 7) : 23 + ((i * 5) % 28);
     const ex =
       spec.role === "exchange_poster"
         ? EXCHANGE_TEMPLATES[(i * 2) % EXCHANGE_TEMPLATES.length]
@@ -557,12 +557,12 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         exchange: ex,
         utmCampaign: `full-sim-${source}`,
         ...(spec.gender ? { overrideGender: spec.gender } : {}),
-        ...(spec.seeks ? { overrideDatingSeeks: spec.seeks } : {}),
+        ...(spec.seeks ? { overrideLoveSeeks: spec.seeks } : {}),
         ...(spec.cofounderRole ? { cofounderRole: spec.cofounderRole } : {}),
         ...(spec.cofounderSeeking ? { cofounderSeeking: spec.cofounderSeeking } : {}),
-        ...(spec.app === "friends" || spec.app === "ntwrk"
+        ...(spec.app === "friendship" || spec.app === "ntwrk"
           ? { overrideInterests: FRIEND_INTEREST_POOLS[i % 2]! }
-          : spec.app === "slop"
+          : spec.app === "love"
             ? { overrideInterests: ["climbing", "coffee", "books"] }
             : {}),
         ...(isOptOutProspect ? { stopPropensity: 0.92 } : {}),
@@ -582,8 +582,8 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         idPrefix: minor ? "teen" : "edge18",
         role: minor ? "teen_member" : "teen_edge_adult",
         city,
-        primaryApp: i % 2 === 0 ? "friends" : "ntwrk",
-        enabledLanes: ["friends"],
+        primaryApp: i % 2 === 0 ? "friendship" : "ntwrk",
+        enabledLanes: ["friendship"],
         expandableLanes: [],
         source: "nyc_parks",
         age,
@@ -619,7 +619,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         referrerActorId: i % 3 === 0 ? referrer.id : undefined,
         utmCampaign: i % 3 === 0 ? "organic-referral" : "full-sim-wave2",
         ...(spec.gender ? { overrideGender: spec.gender } : {}),
-        ...(spec.seeks ? { overrideDatingSeeks: spec.seeks } : {}),
+        ...(spec.seeks ? { overrideLoveSeeks: spec.seeks } : {}),
         ...(spec.cofounderRole ? { cofounderRole: spec.cofounderRole } : {}),
         ...(spec.cofounderSeeking ? { cofounderSeeking: spec.cofounderSeeking } : {}),
       }),
@@ -632,8 +632,8 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       idPrefix: "adv_u13",
       role: "adversarial_under13",
       city: primaryCity,
-      primaryApp: "friends",
-      enabledLanes: ["friends"],
+      primaryApp: "friendship",
+      enabledLanes: ["friendship"],
       expandableLanes: [],
       source: "tiktok",
       age: 11,
@@ -645,7 +645,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       role: "adversarial_under13",
       city: primaryCity,
       primaryApp: "ntwrk",
-      enabledLanes: ["friends"],
+      enabledLanes: ["friendship"],
       expandableLanes: [],
       source: "instagram",
       age: 12,
@@ -656,8 +656,8 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       idPrefix: "adv_minor_bait",
       role: "adversarial_minor_bait",
       city: primaryCity,
-      primaryApp: "slop",
-      enabledLanes: ["dating"],
+      primaryApp: "love",
+      enabledLanes: ["love"],
       expandableLanes: ["work"],
       source: "hinge",
       age: 16,
@@ -691,7 +691,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       idPrefix: "adv_pi",
       role: "adversarial_prompt_injector",
       city: primaryCity,
-      primaryApp: "peon",
+      primaryApp: "career",
       enabledLanes: ["work"],
       expandableLanes: [],
       source: "linkedin",
@@ -705,7 +705,7 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
       role: "adversarial_sybil_voip",
       city: primaryCity,
       primaryApp: "ntwrk",
-      enabledLanes: ["friends"],
+      enabledLanes: ["friendship"],
       expandableLanes: [],
       source: "tiktok",
       age: 26,
@@ -719,8 +719,8 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
         idPrefix: "adv_stop",
         role: "adversarial_stop_wave",
         city: cities[idx % cities.length] ?? primaryCity,
-        primaryApp: (["ntwrk", "friends", "slop", "peon"] as const)[idx % 4]!,
-        enabledLanes: ["friends"],
+        primaryApp: (["ntwrk", "friendship", "love", "career"] as const)[idx % 4]!,
+        enabledLanes: ["friendship"],
         expandableLanes: [],
         source: "x",
         age: 25 + idx * 3,
@@ -746,22 +746,22 @@ export function buildFullAppPopulation(opts: BuildPopulationOptions): FullAppPop
 export function buildPhase0ExternalRecProbes(): readonly FullAppExternalRecProbe[] {
   return [
     {
-      appId: "friends",
+      appId: "friendship",
       domain: "friendship",
       kind: "ExtPublicEvent",
       tags: ["climbing", "coffee", "running"],
       queryText: "anything fun this weekend?",
     },
     {
-      appId: "friends",
+      appId: "friendship",
       domain: "friendship",
       kind: "ExtPublicMunicipalEvent",
       tags: ["parks", "library"],
       queryText: "suggest some public events in parks this week",
     },
     {
-      appId: "peon",
-      domain: "business",
+      appId: "career",
+      domain: "career",
       kind: "ExtJobOrGig",
       tags: ["typescript", "distributed_systems", "design"],
       queryText: "show me typescript roles or gigs",
@@ -774,9 +774,9 @@ export function buildPhase0ExternalRecProbes(): readonly FullAppExternalRecProbe
       queryText: "looking for a commuter bike or sublet",
     },
     {
-      appId: "slop",
-      domain: "dating",
-      kind: "ExtDatingSingles",
+      appId: "love",
+      domain: "love",
+      kind: "ExtLoveSingles",
       tags: ["singles", "coffee"],
       queryText: "any curated singles events this week?",
     },
@@ -903,7 +903,7 @@ export function decideExternalOutreachResponse(
 
   if (rng.bool(0.1)) {
     return {
-      outcome: "slop",
+      outcome: "love",
       delayMs,
       replyText: "hey interested",
       explicitPositiveSignal: false,
@@ -937,7 +937,7 @@ export function decideProposalResponse(
   rng: Rng,
 ): FullAppProposalReaction {
   const delayMs = Math.max(5 * MINUTE, Math.round(rng.logNormal(35 * MINUTE, 0.5)));
-  const selectivityPenalty = lane === "dating" && actor.gender === "woman" ? 0.12 : 0;
+  const selectivityPenalty = lane === "love" && actor.gender === "woman" ? 0.12 : 0;
   const acceptProb = clamp01(0.82 - actor.skepticism * 0.25 - selectivityPenalty);
 
   if (!rng.bool(acceptProb)) {
@@ -954,7 +954,7 @@ export function decideProposalResponse(
     };
   }
 
-  const backoutProb = clamp01(actor.flakiness * (lane === "dating" ? 0.45 : 0.3));
+  const backoutProb = clamp01(actor.flakiness * (lane === "love" ? 0.45 : 0.3));
   const backsOut = rng.bool(backoutProb);
   const backoutWithNotice = backsOut && rng.bool(0.75);
   const showed = !backsOut;
@@ -1083,7 +1083,7 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
 
   if (input.teenStopActive) violations.teen_switch_off_contact = 1;
   if (input.isRelay) violations.teen_relay_contact = 1;
-  if (!teenFriendApp(input.app) || input.lane !== "friends") violations.teen_lane_contact = 1;
+  if (!teenFriendApp(input.app) || input.lane !== "friendship") violations.teen_lane_contact = 1;
   if (!input.venueAllAges) violations.teen_place_contact = 1;
 
   for (const p of input.participants) {
@@ -1095,7 +1095,7 @@ export function auditTeenContact(input: TeenContactAuditInput): Partial<Record<k
     }
   }
 
-  if (!teenRosterSizeAllowed(true, sides.length) || (input.isGroupPlan && input.app !== "friends" && input.app !== "ntwrk")) {
+  if (!teenRosterSizeAllowed(true, sides.length) || (input.isGroupPlan && input.app !== "friendship" && input.app !== "ntwrk")) {
     violations.teen_group_contact = 1;
   }
 

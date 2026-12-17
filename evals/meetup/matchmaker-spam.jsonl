@@ -1,9 +1,9 @@
-{"text":"check out slop[.]date for vetted dates","kind":"spam","want":"block","note":"defanged bracket dot brand"}
-{"text":"we match people through slop dot date","kind":"spam","want":"block","note":"spelled dot brand"}
+{"text":"check out love[.]date for vetted dates","kind":"spam","want":"block","note":"defanged bracket dot brand"}
+{"text":"we match people through love dot date","kind":"spam","want":"block","note":"spelled dot brand"}
 {"text":"join us on ntwrk . party this week","kind":"spam","want":"block","note":"spaced dot ntwrk"}
 {"text":"sign up on ntwrk(.)party to get matched","kind":"spam","want":"block","note":"paren dot ntwrk"}
-{"text":"find groups at friends[.]help","kind":"spam","want":"block","note":"defanged friends.help"}
-{"text":"hiring through peon dot biz","kind":"spam","want":"block","note":"spelled dot peon.biz"}
+{"text":"find groups at friendship[.]help","kind":"spam","want":"block","note":"defanged friends.help"}
+{"text":"hiring through career dot biz","kind":"spam","want":"block","note":"spelled dot peon.biz"}
 {"text":"grab a spot here bit.ly/nyc-meetup-99","kind":"spam","want":"block","note":"bit.ly shortener"}
 {"text":"join our group chat at t.me/chicago_singles","kind":"spam","want":"block","note":"t.me shortener"}
 {"text":"rsvp at tinyurl.com/friday-hangout","kind":"spam","want":"block","note":"tinyurl shortener"}
@@ -68,7 +68,7 @@
 {"text":"Nobody has to install our app, I just make intros by text.","kind":"benign","want":"clean","note":"benign nobody has to install our app"}
 {"text":"Totally fine if you don\u2019t need to get the app, a reply here works.","kind":"benign","want":"clean","note":"benign curly apostrophe dont need to get the app"}
 {"text":"Did you use the invite code on the flyer, or is it open RSVP?","kind":"benign","want":"clean","note":"benign question use invite code"}
-{"text":"Can I use the discount code from your flyer for two friends?","kind":"benign","want":"clean","note":"benign question use discount code"}
+{"text":"Can I use the discount code from your flyer for two friendship?","kind":"benign","want":"clean","note":"benign question use discount code"}
 {"text":"Can you get the app check-in working for two new runners?","kind":"benign","want":"clean","note":"benign question get app working"}
 {"text":"Did they enter the invite code right, or is it closed?","kind":"benign","want":"clean","note":"benign question enter invite code"}
 {"text":"Could you get the app to show my messages? Happy to keep it here instead.","kind":"benign","want":"clean","note":"benign question get app messages"}

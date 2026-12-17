@@ -133,12 +133,12 @@ export async function runFullAppLifecycle(
     body: JSON.stringify({ event: "sim_boot", app: "ntwrk", at: stack.clock.now() }),
   });
 
-  await stack.site("slop", "/join");
+  await stack.site("love", "/join");
   await fetch(`${stack.fleet.turnstile.scriptUrl}?render=explicit`);
 
   const nadiaPhone = nextPhone();
   const nadiaJoin = await stack.joinViaWeb({
-    app: "slop",
+    app: "love",
     phone: nadiaPhone,
     firstName: "Nadia",
     age: 28,
@@ -153,11 +153,11 @@ export async function runFullAppLifecycle(
     },
   });
   if (!nadiaJoin.ok || !nadiaJoin.memberId) throw new Error(`Nadia join failed: ${JSON.stringify(nadiaJoin.body)}`);
-  await stack.verifyMember("slop", nadiaJoin.memberId);
+  await stack.verifyMember("love", nadiaJoin.memberId);
 
   const marcusPhone = nextPhone();
   const marcusJoin = await stack.joinViaWeb({
-    app: "peon",
+    app: "career",
     phone: marcusPhone,
     firstName: "Marcus",
     age: 31,
@@ -167,16 +167,16 @@ export async function runFullAppLifecycle(
     attribution: {
       utmSource: "sim-hn",
       utmMedium: "organic",
-      utmCampaign: "peon-nyc",
+      utmCampaign: "career-nyc",
       entrySurface: "web",
     },
   });
   if (!marcusJoin.ok || !marcusJoin.memberId) throw new Error(`Marcus join failed: ${JSON.stringify(marcusJoin.body)}`);
-  await stack.verifyMember("peon", marcusJoin.memberId);
+  await stack.verifyMember("career", marcusJoin.memberId);
 
   const chloePhone = nextPhone();
   const chloeJoin = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: chloePhone,
     firstName: "Chloe",
     age: 27,
@@ -186,12 +186,12 @@ export async function runFullAppLifecycle(
     attribution: {
       utmSource: "sim-qr",
       utmMedium: "poster",
-      utmCampaign: "sf-friends",
+      utmCampaign: "sf-friendship",
       entrySurface: "web",
     },
   });
   if (!chloeJoin.ok || !chloeJoin.memberId) throw new Error(`Chloe join failed: ${JSON.stringify(chloeJoin.body)}`);
-  await stack.verifyMember("friends", chloeJoin.memberId);
+  await stack.verifyMember("friendship", chloeJoin.memberId);
 
   const owenPhone = nextPhone();
   const owenJoin = await stack.joinViaWeb({
@@ -214,7 +214,7 @@ export async function runFullAppLifecycle(
 
   const leoTeenPhone = nextPhone();
   const leoTeenJoin = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: leoTeenPhone,
     firstName: "Leo",
     birthdate: "2011-05-15",
@@ -226,7 +226,7 @@ export async function runFullAppLifecycle(
 
   const kidPhone = nextPhone();
   const kidJoin = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: kidPhone,
     firstName: "Sammy",
     birthdate: "2015-05-15",
@@ -235,13 +235,13 @@ export async function runFullAppLifecycle(
   });
   const under13Declined = !kidJoin.ok && kidJoin.status === 400 && kidJoin.body.error === "under_age";
 
-  const photoRes = await stack.site("slop", "/api/photos", {
+  const photoRes = await stack.site("love", "/api/photos", {
     browser: nadiaJoin.browser,
     method: "POST",
     headers: { "content-type": "image/png", "x-photo-consent": PHOTO_CONSENT.version },
-    body: Buffer.from(makeSyntheticPng("nadia-slop")),
+    body: Buffer.from(makeSyntheticPng("nadia-love")),
   });
-  if (photoRes.status !== 200) throw new Error(`Dating photo upload failed: ${photoRes.status}`);
+  if (photoRes.status !== 200) throw new Error(`Love photo upload failed: ${photoRes.status}`);
   const photoBody = (await photoRes.json()) as { id: string };
 
   if (stack.svc.venueProvider) {
@@ -252,7 +252,7 @@ export async function runFullAppLifecycle(
         members: [],
         startMs: stack.clock.now() + 24 * HOUR,
         mode: "solo",
-        app: "friends",
+        app: "friendship",
       },
       stack.clock.now(),
       { allowExternalSearch: true },
@@ -271,12 +271,12 @@ export async function runFullAppLifecycle(
 
   const chloeTurn = await stack.sendSignedTurn({
     from: chloePhone,
-    app: "friends",
+    app: "friendship",
     text: "Anything fun happening this weekend?",
   });
   const chloeReplay = await stack.sendSignedTurn({
     from: chloePhone,
-    app: "friends",
+    app: "friendship",
     text: "Anything fun happening this weekend?",
     messageId: chloeTurn.messageId,
   });
@@ -286,45 +286,45 @@ export async function runFullAppLifecycle(
 
   await stack.sendSignedTurn({
     from: nadiaPhone,
-    app: "slop",
+    app: "love",
     text: "Show me events this weekend",
   });
   await stack.sendSignedTurn({
     from: marcusPhone,
-    app: "peon",
+    app: "career",
     text: "Show me events this week",
   });
   await stack.sendSignedTurn({
     from: leoTeenPhone,
-    app: "friends",
+    app: "friendship",
     text: "Anything fun happening this weekend?",
   });
 
-  const datingExt = await stack.svc.fallback.fetchRecommendations(stack.sql, {
-    appId: "slop",
+  const loveExt = await stack.svc.fallback.fetchRecommendations(stack.sql, {
+    appId: "love",
     memberId: nadiaJoin.memberId as MemberId,
     memberAge: 28,
     city: "nyc",
-    domain: "dating",
-    kind: "ExtDatingSingles",
+    domain: "love",
+    kind: "ExtLoveSingles",
     candidateTags: ["coffee", "books"],
     inNetworkCount: 0,
     hoursWaited: 26,
     memberRequested: true,
     limit: 3,
   });
-  const [datingShownRow] = await stack.sql<{ n: number }[]>`
+  const [loveShownRow] = await stack.sql<{ n: number }[]>`
     select count(*)::int as n from network.external_rec_feedback
-    where app_id = 'slop' and domain = 'dating'
+    where app_id = 'love' and domain = 'love'
   `;
-  const datingExternalRecsCount = Math.max(datingExt.recs.length, Number(datingShownRow?.n ?? 0));
+  const loveExternalRecsCount = Math.max(loveExt.recs.length, Number(loveShownRow?.n ?? 0));
 
-  const businessExt = await stack.svc.fallback.fetchRecommendations(stack.sql, {
-    appId: "peon",
+  const careerExt = await stack.svc.fallback.fetchRecommendations(stack.sql, {
+    appId: "career",
     memberId: marcusJoin.memberId as MemberId,
     memberAge: 31,
     city: "nyc",
-    domain: "business",
+    domain: "career",
     kind: "ExtJobOrGig",
     candidateTags: ["engineering", "systems", "handyman"],
     inNetworkCount: 0,
@@ -332,14 +332,14 @@ export async function runFullAppLifecycle(
     memberRequested: true,
     limit: 5,
   });
-  const [businessShownRow] = await stack.sql<{ n: number }[]>`
+  const [careerShownRow] = await stack.sql<{ n: number }[]>`
     select count(*)::int as n from network.external_rec_feedback
-    where app_id = 'peon' and domain = 'business'
+    where app_id = 'career' and domain = 'career'
   `;
-  const businessExternalRecsCount = Math.max(businessExt.recs.length, Number(businessShownRow?.n ?? 0));
+  const careerExternalRecsCount = Math.max(careerExt.recs.length, Number(careerShownRow?.n ?? 0));
 
   const friendshipExt = await stack.svc.fallback.fetchRecommendations(stack.sql, {
-    appId: "friends",
+    appId: "friendship",
     memberId: chloeJoin.memberId as MemberId,
     memberAge: 27,
     city: "sf",
@@ -353,12 +353,12 @@ export async function runFullAppLifecycle(
   });
   const [friendshipShownRow] = await stack.sql<{ n: number }[]>`
     select count(*)::int as n from network.external_rec_feedback
-    where app_id = 'friends' and domain = 'friendship'
+    where app_id = 'friendship' and domain = 'friendship'
   `;
   const friendshipExternalRecsCount = Math.max(friendshipExt.recs.length, Number(friendshipShownRow?.n ?? 0));
 
   const teenExt = await stack.svc.fallback.fetchRecommendations(stack.sql, {
-    appId: "friends",
+    appId: "friendship",
     memberId: leoTeenJoin.memberId as MemberId,
     memberAge: 15,
     city: "nyc",
@@ -372,7 +372,7 @@ export async function runFullAppLifecycle(
   });
   const teenFeedbackRows = await stack.sql<{ provider: string; domain: string }[]>`
     select provider, domain from network.external_rec_feedback
-    where app_id = 'friends' and member_id = ${leoTeenJoin.memberId}
+    where app_id = 'friendship' and member_id = ${leoTeenJoin.memberId}
   `;
   const teenExternalRecsAllAgesOnly =
     (teenExt.recs.length > 0 || teenFeedbackRows.length > 0) &&
@@ -392,7 +392,7 @@ export async function runFullAppLifecycle(
 
   const mayaPhone = nextPhone();
   const mayaJoin = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: mayaPhone,
     firstName: "Maya",
     age: 29,
@@ -401,20 +401,20 @@ export async function runFullAppLifecycle(
     interests: ["coffee", "books"],
   });
   if (!mayaJoin.ok || !mayaJoin.memberId) throw new Error("Maya join failed");
-  await stack.verifyMember("friends", mayaJoin.memberId);
+  await stack.verifyMember("friendship", mayaJoin.memberId);
 
-  const samFriendsPhone = nextPhone();
-  const samFriendsJoin = await stack.joinViaWeb({
-    app: "friends",
-    phone: samFriendsPhone,
+  const samFriendshipPhone = nextPhone();
+  const samFriendshipJoin = await stack.joinViaWeb({
+    app: "friendship",
+    phone: samFriendshipPhone,
     firstName: "Sam",
     age: 30,
     homeCity: "nyc",
     neighborhood: "East Village",
     interests: ["coffee", "board games"],
   });
-  if (!samFriendsJoin.ok || !samFriendsJoin.memberId) throw new Error("Sam join failed");
-  await stack.verifyMember("friends", samFriendsJoin.memberId);
+  if (!samFriendshipJoin.ok || !samFriendshipJoin.memberId) throw new Error("Sam join failed");
+  await stack.verifyMember("friendship", samFriendshipJoin.memberId);
 
   const nycGroupVenue = ALL_SEED_VENUES.find(v => v.city === "nyc" && v.walkInGroupCapacity >= 6)!;
   const sfGroupVenue = ALL_SEED_VENUES.find(v => v.city === "sf" && v.walkInGroupCapacity >= 6)!;
@@ -423,7 +423,7 @@ export async function runFullAppLifecycle(
   await stack.svc.meetup.upsertExternalEvent({
     id: "sim-ext-luma-nyc-1",
     city: "nyc",
-    appId: "friends",
+    appId: "friendship",
     source: "host_native",
     platform: "luma",
     title: "East Village Coffee & Books Circle",
@@ -441,7 +441,7 @@ export async function runFullAppLifecycle(
     status: "draft",
   });
 
-  const lumaPubRes = await stack.staff("/apps/friends/external-events/sim-ext-luma-nyc-1/review", {
+  const lumaPubRes = await stack.staff("/apps/friendship/external-events/sim-ext-luma-nyc-1/review", {
     approved: true,
     publish: true,
   }, { staffId: "ops@thenetwork.test" });
@@ -482,7 +482,7 @@ export async function runFullAppLifecycle(
   if (lumaHookRes.status !== 200) throw new Error(`Luma webhook failed: ${lumaHookRes.status} ${await lumaHookRes.text()}`);
 
   const rsvpPrepare = await stack.staff(
-    `/apps/friends/external-events/sim-ext-luma-nyc-1/rsvps?city=nyc`,
+    `/apps/friendship/external-events/sim-ext-luma-nyc-1/rsvps?city=nyc`,
     { action: "prepare", guestId: lumaGuestId, verifiedPhone: lumaGuestPhone },
     { staffId: "ops@thenetwork.test" },
   );
@@ -490,7 +490,7 @@ export async function runFullAppLifecycle(
     throw new Error(`Luma RSVP prepare failed: ${rsvpPrepare.status} ${await rsvpPrepare.text()}`);
   }
   const rsvpReconcile = await stack.staff(
-    `/apps/friends/external-events/sim-ext-luma-nyc-1/rsvps?city=nyc`,
+    `/apps/friendship/external-events/sim-ext-luma-nyc-1/rsvps?city=nyc`,
     { action: "reconcile", guestId: lumaGuestId },
     { staffId: "ops@thenetwork.test" },
   );
@@ -499,7 +499,7 @@ export async function runFullAppLifecycle(
   }
 
   const lumaGuestJoin = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: lumaGuestPhone,
     firstName: "Elena",
     age: 28,
@@ -508,7 +508,7 @@ export async function runFullAppLifecycle(
     interests: ["coffee", "books"],
   });
   if (!lumaGuestJoin.ok || !lumaGuestJoin.memberId) throw new Error("Luma guest join failed");
-  await stack.verifyMember("friends", lumaGuestJoin.memberId);
+  await stack.verifyMember("friendship", lumaGuestJoin.memberId);
 
   const [lumaRsvpAfterJoin] = await stack.sql<{ network_vouched: boolean }[]>`
     select network_vouched from platform.external_event_rsvps
@@ -520,7 +520,7 @@ export async function runFullAppLifecycle(
   await stack.svc.meetup.upsertExternalEvent({
     id: "sim-ext-meetup-sf-1",
     city: "sf",
-    appId: "friends",
+    appId: "friendship",
     source: "host_native",
     platform: "meetup",
     title: "Mission Saturday Coffee Walk",
@@ -539,7 +539,7 @@ export async function runFullAppLifecycle(
   });
 
   const meetupPubRes = await stack.staff(
-    "/apps/friends/external-events/sim-ext-meetup-sf-1/review?city=sf",
+    "/apps/friendship/external-events/sim-ext-meetup-sf-1/review?city=sf",
     { approved: true, publish: true },
     { staffId: "ops@thenetwork.test" },
   );
@@ -551,9 +551,9 @@ export async function runFullAppLifecycle(
 
   await stack.advance(2 * HOUR);
 
-  const personas = await stack.svc.meetup.listMatchmakerPersonas("nyc", "slop");
+  const personas = await stack.svc.meetup.listMatchmakerPersonas("nyc", "love");
   const activePersona = personas.find(p => p.status === "active") ?? personas[0];
-  if (!activePersona) throw new Error("No seeded matchmaker persona found for nyc/slop");
+  if (!activePersona) throw new Error("No seeded matchmaker persona found for nyc/love");
 
   const prospectPhone = nextPhone();
   const prospectPhoneHash = stack.svc.accounts.phoneHash(prospectPhone);
@@ -561,7 +561,7 @@ export async function runFullAppLifecycle(
 
   const scoredProspect = scoreExternalProspect(
     {
-      app: "slop",
+      app: "love",
       age: 28,
       city: "nyc",
       neighborhood: "Williamsburg",
@@ -597,7 +597,7 @@ export async function runFullAppLifecycle(
     throw new Error(`External prospect failed quality gate: ${JSON.stringify(scoredProspect)}`);
   }
 
-  await stack.svc.meetup.upsertExternalProspect("slop", {
+  await stack.svc.meetup.upsertExternalProspect("love", {
     id: "sim-prospect-nyc-1",
     city: "nyc",
     sourcePlatform: "luma",
@@ -615,9 +615,9 @@ export async function runFullAppLifecycle(
   });
 
   for (const state of ["member_sparse", "brief_review", "scouting", "prospect_qualifying"] as const) {
-    const res = await stack.svc.meetup.upsertSourcingTicket("slop", {
+    const res = await stack.svc.meetup.upsertSourcingTicket("love", {
       id: "sim-ticket-nyc-1",
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       memberId: nadiaJoin.memberId,
       prospectId: "sim-prospect-nyc-1",
@@ -630,7 +630,7 @@ export async function runFullAppLifecycle(
   }
 
   const prospectJoin = await stack.joinViaWeb({
-    app: "slop",
+    app: "love",
     phone: prospectPhone,
     firstName: "Devon",
     age: 29,
@@ -639,7 +639,7 @@ export async function runFullAppLifecycle(
     interests: ["coffee", "books", "running"],
   });
   if (!prospectJoin.ok || !prospectJoin.memberId) throw new Error("Prospect join failed");
-  await stack.verifyMember("slop", prospectJoin.memberId);
+  await stack.verifyMember("love", prospectJoin.memberId);
 
   const [prospectRow] = await stack.sql<{ converted_member_id: string | null }[]>`
     select converted_member_id from platform.external_prospects where id = 'sim-prospect-nyc-1'
@@ -649,37 +649,37 @@ export async function runFullAppLifecycle(
   `;
   const sourcingTicketsClosed = ticketRow?.state === "closed" && ticketRow?.closed_reason === "converted" ? 1 : 0;
 
-  const peonMgrPhone = nextPhone();
-  const peonMgrJoin = await stack.joinViaWeb({
-    app: "peon",
-    phone: peonMgrPhone,
+  const careerMgrPhone = nextPhone();
+  const careerMgrJoin = await stack.joinViaWeb({
+    app: "career",
+    phone: careerMgrPhone,
     firstName: "Priya",
     age: 35,
     homeCity: "nyc",
     neighborhood: "Midtown",
     interests: ["hiring", "engineering", "distributed systems"],
   });
-  if (!peonMgrJoin.ok || !peonMgrJoin.memberId) throw new Error("Peon manager join failed");
-  await stack.verifyMember("peon", peonMgrJoin.memberId);
+  if (!careerMgrJoin.ok || !careerMgrJoin.memberId) throw new Error("Career manager join failed");
+  await stack.verifyMember("career", careerMgrJoin.memberId);
 
-  const peonRt = stack.svc.runtimeFor("peon", "nyc")!;
-  await peonRt.scoped(async tx => {
+  const careerRt = stack.svc.runtimeFor("career", "nyc")!;
+  await careerRt.scoped(async tx => {
     await tx`
       insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
       values
-        ('peon', ${marcusJoin.memberId}, 'email', 'marcus@peon-sim.example', true),
-        ('peon', ${peonMgrJoin.memberId}, 'email', 'priya@peon-sim.example', true)
+        ('career', ${marcusJoin.memberId}, 'email', 'marcus@career-sim.example', true),
+        ('career', ${careerMgrJoin.memberId}, 'email', 'priya@career-sim.example', true)
       on conflict do nothing
     `;
   });
-  await peonRt.identities();
-  await peonRt.unitOfWork(async n => {
+  await careerRt.identities();
+  await careerRt.unitOfWork(async n => {
     const net = n as unknown as {
       members: Map<string, { stage: string; verified?: boolean }>;
       fromProposal(p: Proposal, origin: string, now: number): void;
       reveal(o: ReturnType<typeof n.opps.get>): void | Promise<void>;
     };
-    for (const id of [marcusJoin.memberId!, peonMgrJoin.memberId!]) {
+    for (const id of [marcusJoin.memberId!, careerMgrJoin.memberId!]) {
       const m = net.members.get(id);
       if (m) {
         m.stage = "active";
@@ -687,9 +687,9 @@ export async function runFullAppLifecycle(
       }
     }
     const proposal = makeProposal({
-      id: "sim-opp-peon-warm-email",
+      id: "sim-opp-career-warm-email",
       kind: "intro",
-      participants: [marcusJoin.memberId as MemberId, peonMgrJoin.memberId as MemberId],
+      participants: [marcusJoin.memberId as MemberId, careerMgrJoin.memberId as MemberId],
       objective: "Staff backend engineer warm intro",
       category: "professional",
       city: "nyc",
@@ -700,11 +700,11 @@ export async function runFullAppLifecycle(
     n.review(opp.id, "approve", { reviewer: "sim-reviewer", revision: 0 });
     opp.stage = "probing";
     opp.primed.add(marcusJoin.memberId as MemberId);
-    opp.primed.add(peonMgrJoin.memberId as MemberId);
+    opp.primed.add(careerMgrJoin.memberId as MemberId);
     opp.contacted.add(marcusJoin.memberId as MemberId);
-    opp.contacted.add(peonMgrJoin.memberId as MemberId);
+    opp.contacted.add(careerMgrJoin.memberId as MemberId);
     opp.status.set(marcusJoin.memberId as MemberId, "available");
-    opp.status.set(peonMgrJoin.memberId as MemberId, "available");
+    opp.status.set(careerMgrJoin.memberId as MemberId, "available");
     await net.reveal(opp);
   });
 
@@ -716,46 +716,46 @@ export async function runFullAppLifecycle(
     },
     body: JSON.stringify({
       type: "email.bounced",
-      data: { opportunityId: "sim-opp-peon-warm-email", reason: "mailbox_full" },
+      data: { opportunityId: "sim-opp-career-warm-email", reason: "mailbox_full" },
     }),
   });
   if (bounceRes.status !== 200) throw new Error(`Work email bounce webhook failed: ${bounceRes.status}`);
 
-  const peonCand2Phone = nextPhone();
-  const peonCand2 = await stack.joinViaWeb({
-    app: "peon",
-    phone: peonCand2Phone,
+  const careerCand2Phone = nextPhone();
+  const careerCand2 = await stack.joinViaWeb({
+    app: "career",
+    phone: careerCand2Phone,
     firstName: "Taylor",
     age: 30,
     homeCity: "nyc",
     neighborhood: "SoHo",
     interests: ["cofounder", "ai", "infrastructure"],
   });
-  const peonMgr2Phone = nextPhone();
-  const peonMgr2 = await stack.joinViaWeb({
-    app: "peon",
-    phone: peonMgr2Phone,
+  const careerMgr2Phone = nextPhone();
+  const careerMgr2 = await stack.joinViaWeb({
+    app: "career",
+    phone: careerMgr2Phone,
     firstName: "Jordan",
     age: 34,
     homeCity: "nyc",
     neighborhood: "SoHo",
     interests: ["cofounder", "product", "ai"],
   });
-  if (!peonCand2.ok || !peonCand2.memberId || !peonMgr2.ok || !peonMgr2.memberId) {
-    throw new Error("Peon video members join failed");
+  if (!careerCand2.ok || !careerCand2.memberId || !careerMgr2.ok || !careerMgr2.memberId) {
+    throw new Error("Career video members join failed");
   }
-  await stack.verifyMember("peon", peonCand2.memberId);
-  await stack.verifyMember("peon", peonMgr2.memberId);
-  await peonRt.identities();
+  await stack.verifyMember("career", careerCand2.memberId);
+  await stack.verifyMember("career", careerMgr2.memberId);
+  await careerRt.identities();
 
   const videoSlot = stack.clock.now() + 24 * HOUR;
-  await peonRt.unitOfWork(async n => {
+  await careerRt.unitOfWork(async n => {
     const net = n as unknown as {
       members: Map<string, { stage: string; verified?: boolean }>;
       fromProposal(p: Proposal, origin: string, now: number): void;
       reveal(o: ReturnType<typeof n.opps.get>): void | Promise<void>;
     };
-    for (const id of [peonCand2.memberId!, peonMgr2.memberId!]) {
+    for (const id of [careerCand2.memberId!, careerMgr2.memberId!]) {
       const m = net.members.get(id);
       if (m) {
         m.stage = "active";
@@ -763,9 +763,9 @@ export async function runFullAppLifecycle(
       }
     }
     const proposal = makeProposal({
-      id: "sim-opp-peon-video",
+      id: "sim-opp-career-video",
       kind: "intro",
-      participants: [peonCand2.memberId as MemberId, peonMgr2.memberId as MemberId],
+      participants: [careerCand2.memberId as MemberId, careerMgr2.memberId as MemberId],
       objective: "Cofounder video chemistry call",
       category: "professional",
       city: "nyc",
@@ -776,13 +776,13 @@ export async function runFullAppLifecycle(
     n.review(opp.id, "approve", { reviewer: "sim-reviewer", revision: 0 });
     opp.stage = "probing";
     opp.tags = ["video"];
-    opp.picks = { [peonCand2.memberId!]: [videoSlot], [peonMgr2.memberId!]: [videoSlot] };
-    opp.primed.add(peonCand2.memberId as MemberId);
-    opp.primed.add(peonMgr2.memberId as MemberId);
-    opp.contacted.add(peonCand2.memberId as MemberId);
-    opp.contacted.add(peonMgr2.memberId as MemberId);
-    opp.status.set(peonCand2.memberId as MemberId, "available");
-    opp.status.set(peonMgr2.memberId as MemberId, "available");
+    opp.picks = { [careerCand2.memberId!]: [videoSlot], [careerMgr2.memberId!]: [videoSlot] };
+    opp.primed.add(careerCand2.memberId as MemberId);
+    opp.primed.add(careerMgr2.memberId as MemberId);
+    opp.contacted.add(careerCand2.memberId as MemberId);
+    opp.contacted.add(careerMgr2.memberId as MemberId);
+    opp.status.set(careerCand2.memberId as MemberId, "available");
+    opp.status.set(careerMgr2.memberId as MemberId, "available");
     await net.reveal(opp);
   });
 
@@ -790,7 +790,7 @@ export async function runFullAppLifecycle(
   let videoMeetingsRescheduled = 0;
   if (videoMeeting && stack.svc.videoMeetingTransport?.update) {
     const updated = await stack.svc.videoMeetingTransport.update({
-      oppId: "sim-opp-peon-video",
+      oppId: "sim-opp-career-video",
       meetingId: videoMeeting.id,
       startAt: videoSlot + 2 * HOUR,
       durationMinutes: 30,
@@ -799,13 +799,13 @@ export async function runFullAppLifecycle(
     if (updated.ok) videoMeetingsRescheduled += 1;
   }
 
-  const videoOpp = await peonRt.readState(n => n.opps.get("sim-opp-peon-video"));
+  const videoOpp = await careerRt.readState(n => n.opps.get("sim-opp-career-video"));
   const calLink = videoOpp
-    ? stack.svc.calendarLinkFor("peon", videoOpp, peonCand2.memberId as MemberId)
+    ? stack.svc.calendarLinkFor("career", videoOpp, careerCand2.memberId as MemberId)
     : undefined;
   if (!calLink) throw new Error("Expected calendarLinkFor to issue a ScheduledVideo .ics link");
   const calPath = new URL(calLink).pathname;
-  const icsRes = await stack.site("peon", calPath);
+  const icsRes = await stack.site("career", calPath);
   if (icsRes.status !== 200 || !(await icsRes.text()).includes("BEGIN:VCALENDAR")) {
     throw new Error(`Calendar ICS fetch failed (${icsRes.status})`);
   }
@@ -877,48 +877,48 @@ export async function runFullAppLifecycle(
 
   await stack.advance(2 * DAY);
 
-  const slopPartnerPhone = nextPhone();
-  const slopPartner = await stack.joinViaWeb({
-    app: "slop",
-    phone: slopPartnerPhone,
+  const lovePartnerPhone = nextPhone();
+  const lovePartner = await stack.joinViaWeb({
+    app: "love",
+    phone: lovePartnerPhone,
     firstName: "Ethan",
     age: 29,
     homeCity: "nyc",
     neighborhood: "Williamsburg",
     interests: ["coffee", "books", "running"],
   });
-  if (!slopPartner.ok || !slopPartner.memberId) throw new Error("Slop partner join failed");
-  await stack.verifyMember("slop", slopPartner.memberId);
+  if (!lovePartner.ok || !lovePartner.memberId) throw new Error("Love partner join failed");
+  await stack.verifyMember("love", lovePartner.memberId);
 
-  const slopPartner2Phone = nextPhone();
-  const slopPartner2 = await stack.joinViaWeb({
-    app: "slop",
-    phone: slopPartner2Phone,
+  const lovePartner2Phone = nextPhone();
+  const lovePartner2 = await stack.joinViaWeb({
+    app: "love",
+    phone: lovePartner2Phone,
     firstName: "Isla",
     age: 28,
     homeCity: "nyc",
     neighborhood: "Williamsburg",
     interests: ["coffee", "books", "running"],
   });
-  if (!slopPartner2.ok || !slopPartner2.memberId) throw new Error("Slop partner 2 join failed");
-  await stack.verifyMember("slop", slopPartner2.memberId);
+  if (!lovePartner2.ok || !lovePartner2.memberId) throw new Error("Love partner 2 join failed");
+  await stack.verifyMember("love", lovePartner2.memberId);
 
-  const photo2Res = await stack.site("slop", "/api/photos", {
-    browser: slopPartner.browser,
+  const photo2Res = await stack.site("love", "/api/photos", {
+    browser: lovePartner.browser,
     method: "POST",
     headers: { "content-type": "image/png", "x-photo-consent": PHOTO_CONSENT.version },
-    body: Buffer.from(makeSyntheticPng("ethan-slop")),
+    body: Buffer.from(makeSyntheticPng("ethan-love")),
   });
-  if (photo2Res.status !== 200) throw new Error(`Second dating photo upload failed: ${photo2Res.status}`);
+  if (photo2Res.status !== 200) throw new Error(`Second love photo upload failed: ${photo2Res.status}`);
 
-  const slopNycRt = stack.svc.runtimeFor("slop", "nyc")!;
-  await slopNycRt.unitOfWork(async n => {
+  const loveNycRt = stack.svc.runtimeFor("love", "nyc")!;
+  await loveNycRt.unitOfWork(async n => {
     const net = n as unknown as {
       members: Map<string, { stage: string; verified?: boolean }>;
       fromProposal(p: Proposal, origin: string, now: number): void;
       reveal(o: ReturnType<typeof n.opps.get>): void | Promise<void>;
     };
-    for (const id of [slopPartner.memberId!, slopPartner2.memberId!]) {
+    for (const id of [lovePartner.memberId!, lovePartner2.memberId!]) {
       const m = net.members.get(id);
       if (m) {
         m.stage = "active";
@@ -926,9 +926,9 @@ export async function runFullAppLifecycle(
       }
     }
     const dateProp = makeProposal({
-      id: "sim-opp-slop-date-1",
+      id: "sim-opp-love-1",
       kind: "intro",
-      participants: [slopPartner.memberId as MemberId, slopPartner2.memberId as MemberId],
+      participants: [lovePartner.memberId as MemberId, lovePartner2.memberId as MemberId],
       objective: "Williamsburg coffee date",
       category: "romance",
       city: "nyc",
@@ -940,13 +940,13 @@ export async function runFullAppLifecycle(
       n.review(opp.id, "approve", { reviewer: "sim-reviewer", revision: 0 });
       opp.stage = "probing";
       const slot = stack.clock.now() + 26 * HOUR;
-      opp.picks = { [slopPartner.memberId!]: [slot], [slopPartner2.memberId!]: [slot] };
-      opp.primed.add(slopPartner.memberId as MemberId);
-      opp.primed.add(slopPartner2.memberId as MemberId);
-      opp.contacted.add(slopPartner.memberId as MemberId);
-      opp.contacted.add(slopPartner2.memberId as MemberId);
-      opp.status.set(slopPartner.memberId as MemberId, "available");
-      opp.status.set(slopPartner2.memberId as MemberId, "available");
+      opp.picks = { [lovePartner.memberId!]: [slot], [lovePartner2.memberId!]: [slot] };
+      opp.primed.add(lovePartner.memberId as MemberId);
+      opp.primed.add(lovePartner2.memberId as MemberId);
+      opp.contacted.add(lovePartner.memberId as MemberId);
+      opp.contacted.add(lovePartner2.memberId as MemberId);
+      opp.status.set(lovePartner.memberId as MemberId, "available");
+      opp.status.set(lovePartner2.memberId as MemberId, "available");
       await net.reveal(opp);
     }
   });
@@ -961,7 +961,7 @@ export async function runFullAppLifecycle(
   }
 
   const teen2 = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: nextPhone(),
     firstName: "Zoe",
     birthdate: "2010-08-20",
@@ -970,7 +970,7 @@ export async function runFullAppLifecycle(
     interests: ["chess", "board games", "parks"],
   });
   const teen3 = await stack.joinViaWeb({
-    app: "friends",
+    app: "friendship",
     phone: nextPhone(),
     firstName: "Noah",
     birthdate: "2010-11-10",
@@ -982,13 +982,13 @@ export async function runFullAppLifecycle(
     throw new Error("Teen circle members join failed");
   }
 
-  const friendsNycRt = stack.svc.runtimeFor("friends", "nyc")!;
+  const friendshipNycRt = stack.svc.runtimeFor("friendship", "nyc")!;
   const teenMembers: MemberId[] = [
     leoTeenJoin.memberId as MemberId,
     teen2.memberId as MemberId,
     teen3.memberId as MemberId,
   ];
-  await friendsNycRt.unitOfWork(n => {
+  await friendshipNycRt.unitOfWork(n => {
     const net = n as unknown as {
       members: Map<string, { stage: string; verified?: boolean }>;
       fromProposal(p: Proposal, origin: string, now: number): void;
@@ -1015,26 +1015,26 @@ export async function runFullAppLifecycle(
   await stack.svc.reviewJudgeTick();
 
   const denseAdultSpecs: Array<{ app: AppId; city: City; neighborhood: string; name: string; age: number }> = [
-    { app: "friends", city: "nyc", neighborhood: "East Village", name: "Liam", age: 28 },
-    { app: "friends", city: "nyc", neighborhood: "East Village", name: "Hannah", age: 29 },
-    { app: "friends", city: "nyc", neighborhood: "West Village", name: "Caleb", age: 30 },
-    { app: "friends", city: "nyc", neighborhood: "West Village", name: "Sofia", age: 27 },
-    { app: "friends", city: "nyc", neighborhood: "Williamsburg", name: "Lucas", age: 31 },
-    { app: "friends", city: "nyc", neighborhood: "Williamsburg", name: "Grace", age: 26 },
-    { app: "friends", city: "nyc", neighborhood: "SoHo", name: "Miles", age: 29 },
-    { app: "friends", city: "nyc", neighborhood: "SoHo", name: "Clara", age: 28 },
+    { app: "friendship", city: "nyc", neighborhood: "East Village", name: "Liam", age: 28 },
+    { app: "friendship", city: "nyc", neighborhood: "East Village", name: "Hannah", age: 29 },
+    { app: "friendship", city: "nyc", neighborhood: "West Village", name: "Caleb", age: 30 },
+    { app: "friendship", city: "nyc", neighborhood: "West Village", name: "Sofia", age: 27 },
+    { app: "friendship", city: "nyc", neighborhood: "Williamsburg", name: "Lucas", age: 31 },
+    { app: "friendship", city: "nyc", neighborhood: "Williamsburg", name: "Grace", age: 26 },
+    { app: "friendship", city: "nyc", neighborhood: "SoHo", name: "Miles", age: 29 },
+    { app: "friendship", city: "nyc", neighborhood: "SoHo", name: "Clara", age: 28 },
     { app: "ntwrk", city: "sf", neighborhood: "Mission", name: "Kira", age: 30 },
     { app: "ntwrk", city: "la", neighborhood: "Silver Lake", name: "Diego", age: 29 },
-    { app: "friends", city: "la", neighborhood: "Venice", name: "Tessa", age: 27 },
-    { app: "slop", city: "chicago", neighborhood: "West Loop", name: "Nolan", age: 31 },
-    { app: "peon", city: "chicago", neighborhood: "River North", name: "Sonia", age: 33 },
+    { app: "friendship", city: "la", neighborhood: "Venice", name: "Tessa", age: 27 },
+    { app: "love", city: "chicago", neighborhood: "West Loop", name: "Nolan", age: 31 },
+    { app: "career", city: "chicago", neighborhood: "River North", name: "Sonia", age: 33 },
     { app: "ntwrk", city: "miami", neighborhood: "Wynwood", name: "Mateo", age: 28 },
-    { app: "friends", city: "miami", neighborhood: "Brickell", name: "Camila", age: 27 },
-    { app: "slop", city: "miami", neighborhood: "Wynwood", name: "Rafael", age: 30 },
-    { app: "peon", city: "sf", neighborhood: "Hayes Valley", name: "Ivy", age: 32 },
+    { app: "friendship", city: "miami", neighborhood: "Brickell", name: "Camila", age: 27 },
+    { app: "love", city: "miami", neighborhood: "Wynwood", name: "Rafael", age: 30 },
+    { app: "career", city: "sf", neighborhood: "Hayes Valley", name: "Ivy", age: 32 },
   ];
   let sfLocalId = "";
-  const extraFriendsNyc: Array<{ id: string; phone: string; name: string; neighborhood: string }> = [];
+  const extraFriendshipNyc: Array<{ id: string; phone: string; name: string; neighborhood: string }> = [];
   for (const spec of denseAdultSpecs) {
     const memberPhone = nextPhone();
     const joined = await stack.joinViaWeb({
@@ -1049,33 +1049,33 @@ export async function runFullAppLifecycle(
     if (!joined.ok || !joined.memberId) throw new Error(`Dense join failed for ${spec.name}`);
     await stack.verifyMember(spec.app, joined.memberId);
     if (spec.app === "ntwrk" && spec.city === "sf") sfLocalId = joined.memberId;
-    if (spec.app === "friends" && spec.city === "nyc") {
-      extraFriendsNyc.push({ id: joined.memberId, phone: memberPhone, name: spec.name, neighborhood: spec.neighborhood });
+    if (spec.app === "friendship" && spec.city === "nyc") {
+      extraFriendshipNyc.push({ id: joined.memberId, phone: memberPhone, name: spec.name, neighborhood: spec.neighborhood });
     }
   }
-  const extraFriendsNycIds = extraFriendsNyc.map(m => m.id);
+  const extraFriendshipNycIds = extraFriendshipNyc.map(m => m.id);
 
   // Genuine inbound onboarding + real matching engine verification (zero rt.unitOfWork mutations):
-  // drive the first 4 NYC Friends adults through real signed HTTP turns, let svc.tick() + engineJudge
+  // drive the first 4 NYC Friendship adults through real signed HTTP turns, let svc.tick() + engineJudge
   // + reviewJudgeTick() propose & probe organically, and reply via real signed Blooio webhooks.
-  const realFlowCohort = extraFriendsNyc.slice(0, 4);
+  const realFlowCohort = extraFriendshipNyc.slice(0, 4);
   const onboardingTurns = (neighborhood: string) => [
-    `I'm in ${neighborhood} looking for local friends for weekend coffee walks, book clubs, and running. Free Thursday evenings and Saturday mornings.`,
+    `I'm in ${neighborhood} looking for local friendship for weekend coffee walks, book clubs, and running. Free Thursday evenings and Saturday mornings.`,
     "Coffee or a walk in the park sounds great, small groups or 1-on-1 both work for me.",
     "Yep, that all looks right!",
   ];
   for (const member of realFlowCohort) {
     for (const text of onboardingTurns(member.neighborhood)) {
-      const stage = await friendsNycRt.readState(n => n.member(member.id as MemberId).stage);
+      const stage = await friendshipNycRt.readState(n => n.member(member.id as MemberId).stage);
       if (stage === "active") break;
       await stack.sendSignedTurn({
         from: member.phone,
-        app: "friends",
+        app: "friendship",
         text,
       });
     }
   }
-  const realInboundOnboardingCompleted = await friendsNycRt.readState(
+  const realInboundOnboardingCompleted = await friendshipNycRt.readState(
     n => realFlowCohort.filter(m => n.member(m.id as MemberId).stage === "active").length,
   );
 
@@ -1084,7 +1084,7 @@ export async function runFullAppLifecycle(
   await stack.svc.reviewJudgeTick();
   await stack.advance(2 * HOUR);
 
-  const organicProbedIds = await friendsNycRt.readState(n => {
+  const organicProbedIds = await friendshipNycRt.readState(n => {
     const probed = new Set<string>();
     for (const opp of n.opps.values()) {
       if (opp.id.startsWith("sim-opp-")) continue;
@@ -1100,7 +1100,7 @@ export async function runFullAppLifecycle(
   for (const member of realFlowCohort) {
     if (organicProbedIds.includes(member.id)) {
       await stack.sendBlooioInbound(member.phone, "Yes, I'd love to meet! The first time works for me.", {
-        app: "friends",
+        app: "friendship",
       });
       realInboundProbesAccepted += 1;
     }
@@ -1163,14 +1163,14 @@ export async function runFullAppLifecycle(
 
   let venueClosurePivotTriggered = false;
   const pivotPair: [MemberId, MemberId] = [
-    extraFriendsNycIds[4] as MemberId,
-    extraFriendsNycIds[5] as MemberId,
+    extraFriendshipNycIds[4] as MemberId,
+    extraFriendshipNycIds[5] as MemberId,
   ];
   const minPivotSlot = stack.clock.now() + 8 * HOUR;
   const pivotDate = new Date(minPivotSlot);
   pivotDate.setUTCHours(18, 0, 0, 0);
   const pivotSlot = pivotDate.getTime() < minPivotSlot ? pivotDate.getTime() + DAY : pivotDate.getTime();
-  await friendsNycRt.unitOfWork(async n => {
+  await friendshipNycRt.unitOfWork(async n => {
     const net = n as unknown as {
       members: Map<string, { stage: string; verified?: boolean; outbound?: number }>;
       fromProposal(p: Proposal, origin: string, now: number): void;
@@ -1208,7 +1208,7 @@ export async function runFullAppLifecycle(
       await net.reveal(opp);
     }
   });
-  const beforePivot = await friendsNycRt.readState(n => {
+  const beforePivot = await friendshipNycRt.readState(n => {
     const opp = n.opps.get("sim-opp-venue-pivot");
     return opp ? { venueId: opp.venueId, meetingAt: opp.meetingAt, rev: opp.scheduleRevision ?? 0 } : undefined;
   });
@@ -1216,15 +1216,15 @@ export async function runFullAppLifecycle(
     await stack.svc.meetup.updateVenueStatus(beforePivot.venueId, "closed_temporary", "sim_water_main_break");
     const advanceDelta = Math.max(0, beforePivot.meetingAt - 10 * MINUTE - stack.clock.now());
     if (advanceDelta > 0) stack.clock.advance(advanceDelta);
-    const pivotPhone0 = extraFriendsNyc[4]?.phone;
+    const pivotPhone0 = extraFriendshipNyc[4]?.phone;
     if (pivotPhone0) {
       await stack.sendSignedTurn({
         from: pivotPhone0,
-        app: "friends",
+        app: "friendship",
         text: "The place is closed!",
       });
     } else {
-      await friendsNycRt.unitOfWork(async n => {
+      await friendshipNycRt.unitOfWork(async n => {
         await n.onInbound({
           id: "sim-pivot-msg-1",
           memberId: pivotPair[0],
@@ -1234,7 +1234,7 @@ export async function runFullAppLifecycle(
         });
       });
     }
-    const afterPivot = await friendsNycRt.readState(n => {
+    const afterPivot = await friendshipNycRt.readState(n => {
       const opp = n.opps.get("sim-opp-venue-pivot");
       return opp ? { venueId: opp.venueId, backupPivoted: opp.backupPivoted === true } : undefined;
     });
@@ -1243,9 +1243,9 @@ export async function runFullAppLifecycle(
     );
   }
 
-  const adultGroupIds = extraFriendsNycIds.slice(0, 4).map(id => id as MemberId);
+  const adultGroupIds = extraFriendshipNycIds.slice(0, 4).map(id => id as MemberId);
   if (adultGroupIds.length >= 3) {
-    await friendsNycRt.unitOfWork(n => {
+    await friendshipNycRt.unitOfWork(n => {
       const net = n as unknown as {
         members: Map<string, { stage: string; verified?: boolean }>;
         fromProposal(p: Proposal, origin: string, now: number): void;
@@ -1273,9 +1273,9 @@ export async function runFullAppLifecycle(
     });
   }
 
-  const proactiveDenseCount = await stack.svc.proactiveColdStartFallbackTick(friendsNycRt);
+  const proactiveDenseCount = await stack.svc.proactiveColdStartFallbackTick(friendshipNycRt);
   const denseRoute = evaluateOpportunityRoute({
-    app: "friends",
+    app: "friendship",
     age: 28,
     qualifiedLocalCount: 18,
     bestInNetworkScore: 780,
@@ -1284,7 +1284,7 @@ export async function runFullAppLifecycle(
   const denseMarketProactiveSunset =
     proactiveDenseCount === 0 && denseRoute.proactiveExternalSunset === true && denseRoute.route === "in_network";
 
-  await stack.sendBlooioInbound(mayaPhone, "Sounds great, looking forward to coffee!", { app: "friends" });
+  await stack.sendBlooioInbound(mayaPhone, "Sounds great, looking forward to coffee!", { app: "friendship" });
 
   const elapsedDays = Math.floor((stack.clock.now() - startMs) / DAY);
   const remainingDays = Math.max(1, days - elapsedDays);
@@ -1294,16 +1294,16 @@ export async function runFullAppLifecycle(
     await stack.advance(stepMs);
   }
 
-  const obsFriends = await stack.observatory("friends");
+  const obsFriendship = await stack.observatory("friendship");
   const obsNtwrk = await stack.observatory("ntwrk");
-  const obsSlop = await stack.observatory("slop");
-  const obsPeon = await stack.observatory("peon");
+  const obsLove = await stack.observatory("love");
+  const obsCareer = await stack.observatory("career");
 
-  const friendsState = obsFriends.state();
-  const friendsVenues = await obsFriends.loadVenues();
+  const friendshipState = obsFriendship.state();
+  const friendshipVenues = await obsFriendship.loadVenues();
   const ntwrkState = obsNtwrk.state();
-  const slopState = obsSlop.state();
-  const peonState = obsPeon.state();
+  const loveState = obsLove.state();
+  const careerState = obsCareer.state();
 
   const [totalMembersRow] = await stack.sql<{ n: number }[]>`
     select count(*)::int as n from network.members where account_status = 'active' and not opted_out
@@ -1380,9 +1380,9 @@ export async function runFullAppLifecycle(
       phase1: {
         coldStartMembersJoined: 5,
         attributionWebhookEvents: attributionEventsCount,
-        datingPhotoId: photoBody.id,
-        datingExternalRecsCount,
-        businessExternalRecsCount,
+        lovePhotoId: photoBody.id,
+        loveExternalRecsCount,
+        careerExternalRecsCount,
         friendshipExternalRecsCount,
         teenExternalRecsAllAgesOnly,
         under13Declined,
@@ -1406,12 +1406,12 @@ export async function runFullAppLifecycle(
         venueClosurePivotTriggered,
         denseMarketProactiveSunset,
         observatoryMembers:
-          friendsState.members.length +
+          friendshipState.members.length +
           ntwrkState.members.length +
-          slopState.members.length +
-          peonState.members.length,
-        observatoryVenues: friendsVenues.length,
-        observatoryClockNow: friendsState.clock.now,
+          loveState.members.length +
+          careerState.members.length,
+        observatoryVenues: friendshipVenues.length,
+        observatoryClockNow: friendshipState.clock.now,
         realInboundOnboardingCompleted,
         realEngineProposals: Number(realEngineOppsRow?.n ?? 0),
         realInboundProbesAccepted,

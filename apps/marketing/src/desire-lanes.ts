@@ -1,3 +1,4 @@
+import { publicAppId } from "../../../packages/core/src/types.ts";
 import type { AppId, BrandAppId, PersonaId } from "./types.ts";
 
 export type CoreDesireLaneId =
@@ -8,7 +9,7 @@ export type CoreDesireLaneId =
 
 export type ExtensibleDesireLaneId =
   | "cofounder_venture"
-  | "peon_gigs"
+  | "career_gigs"
   | "investors_patrons"
   | "mentorship_mastery"
   | "creative_collab"
@@ -77,7 +78,7 @@ export const CORE_DESIRE_LANES: readonly CoreDesireLaneId[] = [
 
 export const EXTENSIBLE_DESIRE_LANES: readonly ExtensibleDesireLaneId[] = [
   "cofounder_venture",
-  "peon_gigs",
+  "career_gigs",
   "investors_patrons",
   "mentorship_mastery",
   "creative_collab",
@@ -98,8 +99,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Money & Work",
     humanPromise: "Warm introductions to roles, clients, contracts, and income breakthroughs without job-board black holes.",
     launchStatus: "launch_core",
-    defaultAppId: "peon",
-    compatibleAppIds: ["peon", "ntwrk"],
+    defaultAppId: "career",
+    compatibleAppIds: ["career", "ntwrk"],
     airGapGroup: "economic_work",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -122,15 +123,15 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "product manager",
       "recruiter",
     ],
-    preferredAgentPersonas: ["peon", "operator"],
+    preferredAgentPersonas: ["career", "operator"],
   },
   {
     id: "ideal_friends",
     label: "Ideal Friends",
     humanPromise: "Real neighborhood friends and 3+3 crews who actually show up for dinner, walks, and weekends.",
     launchStatus: "launch_core",
-    defaultAppId: "friends",
-    compatibleAppIds: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleAppIds: ["friendship", "ntwrk"],
     airGapGroup: "social_general",
     minMemberAge: 13,
     minPaidMarketingAge: 18,
@@ -141,6 +142,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     discoveryKeywords: [
       "friend",
       "friends",
+      "friendship",
       "meetup",
       "social club",
       "supper club",
@@ -159,8 +161,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Soulmate & Dating",
     humanPromise: "One high-signal, double-opt-in real-life date with someone who fits your actual life—zero swipe fatigue.",
     launchStatus: "launch_core",
-    defaultAppId: "slop",
-    compatibleAppIds: ["slop"],
+    defaultAppId: "love",
+    compatibleAppIds: ["love"],
     airGapGroup: "romance",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -221,8 +223,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Co-Founders & Venture",
     humanPromise: "Find a complementary technical or commercial co-founder to build something real together.",
     launchStatus: "extensible_ready",
-    defaultAppId: "peon",
-    compatibleAppIds: ["peon", "ntwrk"],
+    defaultAppId: "career",
+    compatibleAppIds: ["career", "ntwrk"],
     airGapGroup: "economic_work",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -242,7 +244,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "ai agent",
       "open source",
     ],
-    preferredAgentPersonas: ["peon", "operator"],
+    preferredAgentPersonas: ["career", "operator"],
   },
   {
     id: "investors_patrons",
@@ -250,7 +252,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     humanPromise: "High-conviction angels, LPs, grants, and creative patrons matched by thesis rather than cold decks.",
     launchStatus: "extensible_ready",
     defaultAppId: "ntwrk",
-    compatibleAppIds: ["ntwrk", "peon"],
+    compatibleAppIds: ["ntwrk", "career"],
     airGapGroup: "economic_work",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -270,7 +272,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "endowment",
       "fund",
     ],
-    preferredAgentPersonas: ["operator", "peon"],
+    preferredAgentPersonas: ["operator", "career"],
   },
   {
     id: "mentorship_mastery",
@@ -278,7 +280,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     humanPromise: "Direct counsel from craft masters, operators, and scientists who have solved the exact hard problem ahead of you.",
     launchStatus: "extensible_ready",
     defaultAppId: "ntwrk",
-    compatibleAppIds: ["ntwrk", "peon"],
+    compatibleAppIds: ["ntwrk", "career"],
     airGapGroup: "economic_work",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -297,15 +299,15 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "principal engineer",
       "fellow",
     ],
-    preferredAgentPersonas: ["operator", "peon"],
+    preferredAgentPersonas: ["operator", "career"],
   },
   {
     id: "creative_collab",
     label: "Creative Collaborators",
     humanPromise: "Connect filmmakers, musicians, designers, writers, and photographers who want to make work together.",
     launchStatus: "extensible_ready",
-    defaultAppId: "friends",
-    compatibleAppIds: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleAppIds: ["friendship", "ntwrk"],
     airGapGroup: "social_general",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -333,8 +335,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Sport & Wellness Crews",
     humanPromise: "Find recurring run clubs, climbing partners, tennis doubles, cyclists, and cold-plunge crews in your neighborhood.",
     launchStatus: "extensible_ready",
-    defaultAppId: "friends",
-    compatibleAppIds: ["friends"],
+    defaultAppId: "friendship",
+    compatibleAppIds: ["friendship"],
     airGapGroup: "social_general",
     minMemberAge: 13,
     minPaidMarketingAge: 18,
@@ -362,8 +364,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Shared Living & Home",
     humanPromise: "Find high-trust roommates, creative lofts, and housemates who share your rhythm and standards.",
     launchStatus: "extensible_ready",
-    defaultAppId: "friends",
-    compatibleAppIds: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleAppIds: ["friendship", "ntwrk"],
     airGapGroup: "social_general",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -388,7 +390,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     humanPromise: "Join vetted small crews for surf trips, ski cabins, cultural city-swaps, and international expeditions.",
     launchStatus: "extensible_ready",
     defaultAppId: "ntwrk",
-    compatibleAppIds: ["ntwrk", "friends"],
+    compatibleAppIds: ["ntwrk", "friendship"],
     airGapGroup: "social_general",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -413,7 +415,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     humanPromise: "Off-menu chef tables, private listening rooms, museum after-hours, and unforgettable local nights.",
     launchStatus: "extensible_ready",
     defaultAppId: "ntwrk",
-    compatibleAppIds: ["ntwrk", "friends"],
+    compatibleAppIds: ["ntwrk", "friendship"],
     airGapGroup: "high_trust_curated",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -435,12 +437,12 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     preferredAgentPersonas: ["operator", "venn"],
   },
   {
-    id: "peon_gigs",
+    id: "career_gigs",
     label: "Peon Short-Term Gigs",
     humanPromise: "Fast, vetted local sprints, event staff shifts, and paid short-term contract gigs with real operators.",
     launchStatus: "extensible_ready",
-    defaultAppId: "peon",
-    compatibleAppIds: ["peon", "ntwrk"],
+    defaultAppId: "career",
+    compatibleAppIds: ["career", "ntwrk"],
     airGapGroup: "economic_work",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -460,7 +462,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "dev contract",
       "photo shoot",
     ],
-    preferredAgentPersonas: ["peon", "operator"],
+    preferredAgentPersonas: ["career", "operator"],
   },
   {
     id: "local_items_exchange",
@@ -494,7 +496,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     humanPromise: "Trusted adult neighborhood help for moving, tutoring, handyman fixes, repairs, and skill swaps.",
     launchStatus: "extensible_ready",
     defaultAppId: "ntwrk",
-    compatibleAppIds: ["ntwrk", "peon"],
+    compatibleAppIds: ["ntwrk", "career"],
     airGapGroup: "economic_work",
     minMemberAge: 18,
     minPaidMarketingAge: 18,
@@ -512,7 +514,7 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
       "pet sitting",
       "repair",
     ],
-    preferredAgentPersonas: ["peon", "operator"],
+    preferredAgentPersonas: ["career", "operator"],
   },
   {
     id: "local_rentals_share",
@@ -545,8 +547,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Community Classes & Events",
     humanPromise: "All-ages public workshops, library talks, sketch walks, and neighborhood classes.",
     launchStatus: "extensible_ready",
-    defaultAppId: "friends",
-    compatibleAppIds: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleAppIds: ["friendship", "ntwrk"],
     airGapGroup: "social_general",
     minMemberAge: 13,
     minPaidMarketingAge: 18,
@@ -570,8 +572,8 @@ const BUILTIN_DESIRE_LANES: readonly DesireLaneSpec[] = [
     label: "Community Volunteering",
     humanPromise: "All-ages local park cleanups, food pantries, and neighborhood civic volunteer crews.",
     launchStatus: "extensible_ready",
-    defaultAppId: "friends",
-    compatibleAppIds: ["friends", "ntwrk"],
+    defaultAppId: "friendship",
+    compatibleAppIds: ["friendship", "ntwrk"],
     airGapGroup: "social_general",
     minMemberAge: 13,
     minPaidMarketingAge: 18,
@@ -620,14 +622,17 @@ export function listDesireLanes(opts?: {
   return out;
 }
 
+export function normalizeDesireLaneId(id: string): string {
+  const key = id.trim().toLowerCase();
+  return key === `${publicAppId("career")}_gigs` ? "career_gigs" : key;
+}
+
 export function getDesireLane(id: string | null | undefined): DesireLaneSpec | undefined {
-  if (!id) return undefined;
-  return registry.get(id.trim().toLowerCase());
+  return id ? registry.get(normalizeDesireLaneId(id)) : undefined;
 }
 
 export function requireDesireLane(id: string): DesireLaneSpec {
-  const normalized = id.trim().toLowerCase();
-  const found = registry.get(normalized);
+  const found = getDesireLane(id);
   if (!found) {
     throw new UnknownDesireLaneError(id);
   }
@@ -635,14 +640,14 @@ export function requireDesireLane(id: string): DesireLaneSpec {
 }
 
 export function registerDesireLane(spec: DesireLaneSpec): DesireLaneSpec {
-  const normalizedId = spec.id.trim().toLowerCase();
+  const normalizedId = normalizeDesireLaneId(spec.id);
   if (!LANE_SLUG_PATTERN.test(normalizedId)) {
     throw new Error(`Invalid desire lane slug: "${spec.id}"`);
   }
   if (spec.minPaidMarketingAge !== 18) {
     throw new Error("Paid marketing floor must always be 18 (inv_adult_only_paid).");
   }
-  if (spec.airGapGroup === "romance" && spec.compatibleAppIds.includes("peon")) {
+  if (spec.airGapGroup === "romance" && spec.compatibleAppIds.includes("career")) {
     throw new Error("Romance desire lanes cannot share data or routing with peon.biz.");
   }
   if (spec.teenEligible && (spec.airGapGroup === "romance" || spec.airGapGroup === "economic_work")) {
@@ -664,9 +669,9 @@ export function isDesireLanePaidAllowed(
 }
 
 export function defaultDesireLaneForApp(appId: AppId): CoreDesireLaneId {
-  if (appId === "slop") return "soulmate_dating";
-  if (appId === "peon") return "money_work";
-  if (appId === "friends") return "ideal_friends";
+  if (appId === "love") return "soulmate_dating";
+  if (appId === "career") return "money_work";
+  if (appId === "friendship") return "ideal_friends";
   return "elite_serendipity";
 }
 

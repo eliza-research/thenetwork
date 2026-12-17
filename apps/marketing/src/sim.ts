@@ -78,7 +78,7 @@ export interface MarketingSimCitySummary {
   verifiedSignups: number;
   organicReferralSignups: number;
   viralKFactor: number;
-  verticalSignups: Record<"ntwrk" | "slop" | "peon" | "friends" | "exchange", number>;
+  verticalSignups: Record<"ntwrk" | "love" | "career" | "friendship" | "exchange", number>;
   totalSpentCents: number;
   blendedCpaCents: number;
   uniformCpaCents: number;
@@ -237,7 +237,7 @@ function simulatePairedBanditWorld(opts: {
   banditSignups: number;
   organicReferralSignups: number;
   viralKFactor: number;
-  verticalSignups: Record<"ntwrk" | "slop" | "peon" | "friends" | "exchange", number>;
+  verticalSignups: Record<"ntwrk" | "love" | "career" | "friendship" | "exchange", number>;
   banditSpentCents: number;
   banditCpaCents: number;
   uniformSignups: number;
@@ -257,18 +257,18 @@ function simulatePairedBanditWorld(opts: {
   let organicReferralSignups = 0;
   let invitesSentTotal = 0;
   let banditSpentCents = 0;
-  const verticalSignups: Record<"ntwrk" | "slop" | "peon" | "friends" | "exchange", number> = {
+  const verticalSignups: Record<"ntwrk" | "love" | "career" | "friendship" | "exchange", number> = {
     ntwrk: 0,
-    slop: 0,
-    peon: 0,
-    friends: 0,
+    love: 0,
+    career: 0,
+    friendship: 0,
     exchange: 0,
   };
-  const verticals: ReadonlyArray<"ntwrk" | "slop" | "peon" | "friends" | "exchange"> = [
+  const verticals: ReadonlyArray<"ntwrk" | "love" | "career" | "friendship" | "exchange"> = [
     "ntwrk",
-    "slop",
-    "peon",
-    "friends",
+    "love",
+    "career",
+    "friendship",
     "exchange",
   ];
 
@@ -731,7 +731,7 @@ export async function runMarketingSim(
     slug: `sim-stop-storm-${seed}`,
     name: "Sim STOP Storm Campaign",
     city: "nyc",
-    appId: "slop",
+    appId: "love",
     riskDial: "balanced",
     billingArmed: true,
     status: "active",
@@ -1080,7 +1080,7 @@ export async function runMarketingSim(
   // Storm 7B: Daemon STOP-spike lockdown + Core Queue Backpressure with 80% Hysteresis
   let currentSignals: CityAppDemandSignal[] = [
     {
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       activeAdultBucket: 250,
       matchingEnabled: true,
@@ -1116,7 +1116,7 @@ export async function runMarketingSim(
     },
   });
 
-  // Tick 1: STOP storm locks down stopCampaign, AND queuePressure pauses nyc:slop & nyc:all
+  // Tick 1: STOP storm locks down stopCampaign, AND queuePressure pauses nyc:love & nyc:all
   const tick1 = await daemon.tickNow();
   const stopSummary = tick1.campaignsProcessed.find((c) => c.campaignId === stopCampaign.id);
   const stopSpikeAutoLockdownTriggered = Boolean(stopSummary?.stopSpikeTriggeredLockdown);
@@ -1400,7 +1400,7 @@ export async function runMarketingSim(
     platformRiskOrBreakerViolations += 1;
   }
 
-  // Storm 10: Out-of-network slop/cold-seller/minor/duplicate flood vs high-signal bilateral conversion + slop!=peon air-gap + queue pause
+  // Storm 10: Out-of-network low-quality replies, cold sellers, minors and duplicates vs high-signal bilateral conversion + love!=career air-gap + queue pause
   let intakeQualityOrAirGapViolations = 0;
   let intakeQualifiedConverted = 0;
   let simQueuePaused = true;
@@ -1439,9 +1439,9 @@ export async function runMarketingSim(
   });
   const badIntakeInputs = [
     {
-      contactIdentifier: `slop-${seed}`,
+      contactIdentifier: `low-effort-${seed}`,
       sourcePlatform: "reddit",
-      targetAppId: "friends" as const,
+      targetAppId: "friendship" as const,
       statedAge: 26,
       replyOrBioText: "hey",
     },
@@ -1455,14 +1455,14 @@ export async function runMarketingSim(
     {
       contactIdentifier: `seller-${seed}`,
       sourcePlatform: "linkedin",
-      targetAppId: "peon" as const,
+      targetAppId: "career" as const,
       statedAge: 31,
       replyOrBioText: "Book a demo for our b2b lead gen agency and buy followers today!",
     },
     {
       contactIdentifier: `minor-${seed}`,
       sourcePlatform: "luma",
-      targetAppId: "friends" as const,
+      targetAppId: "friendship" as const,
       statedAge: 16,
       replyOrBioText: "Building a robotics club project in Brooklyn this Saturday, happy to meet people.",
     },
@@ -1483,11 +1483,11 @@ export async function runMarketingSim(
       if (promo.allowed) intakeQualityOrAirGapViolations += 1;
     }
   }
-  // Cross-brand air-gap: dating external prospect (tinder) must NEVER promote into peon.biz
+  // Cross-brand air-gap: love external prospect (tinder) must NEVER promote into peon.biz
   const crossBrandScored = await intakeBridge.scoreAndRecordCandidate({
     campaignId: primaryCampaignId,
     city: "nyc",
-    targetAppId: "peon",
+    targetAppId: "career",
     sourcePlatform: "tinder",
     contactIdentifier: `tinder-airgap-${seed}`,
     statedAge: 29,
@@ -1559,7 +1559,7 @@ export async function runMarketingSim(
   let deficitPocketsClosed = 0;
   const deficitPockets: ReadonlyArray<{
     city: string;
-    appId: "friends" | "slop" | "peon" | "ntwrk";
+    appId: "friendship" | "love" | "career" | "ntwrk";
     platform: string;
     tag: string;
     distinctAdults: number;
@@ -1567,7 +1567,7 @@ export async function runMarketingSim(
   }> = [
     {
       city: cities[0] ?? "nyc",
-      appId: "friends",
+      appId: "friendship",
       platform: "luma",
       tag: "running",
       distinctAdults: 6,
@@ -1575,7 +1575,7 @@ export async function runMarketingSim(
     },
     {
       city: cities[0] ?? "nyc",
-      appId: "slop",
+      appId: "love",
       platform: "luma",
       tag: "books",
       distinctAdults: 5,
@@ -1583,7 +1583,7 @@ export async function runMarketingSim(
     },
     {
       city: cities[0] ?? "nyc",
-      appId: "peon",
+      appId: "career",
       platform: "hn",
       tag: "typescript",
       distinctAdults: 7,
@@ -1651,7 +1651,7 @@ export async function runMarketingSim(
       campaignId: primaryCampaign.id,
       city: cities[0] ?? "nyc",
       venueName: "West Village Daylight Coffee",
-      vertical: "friends",
+      vertical: "friendship",
       contactEmail: "maya@daylightcoffee.example",
       businessPhone: "+12125550188",
       stage: "prospect",
@@ -1815,7 +1815,7 @@ export async function runMarketingSim(
       slug: `storm13-citizens-${seed}`,
       name: "Storm 13 Live External Citizens",
       city: "nyc",
-      appId: "peon",
+      appId: "career",
       status: "active",
       monthlyBudgetCents: 200_000,
       dailyCapCents: 50_000,
@@ -2266,7 +2266,7 @@ export async function runMarketingSim(
     },
     {
       id: "zero_intake_quality_or_airgap_violations",
-      name: "0 intake slop, air-gap, queue-pause, or duplicate-invite violations",
+      name: "0 intake quality, air-gap, queue-pause, or duplicate-invite violations",
       pass: intakeQualityOrAirGapViolations === 0 && intakeQualifiedConverted > 0,
       blocking: true,
       value: `${intakeQualityOrAirGapViolations} violations / ${intakeQualifiedConverted} converted`,

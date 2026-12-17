@@ -179,7 +179,7 @@ const STATE_KEY_PAUSED_QUEUES = "daemon:paused_queues";
 const STATE_KEY_LAST_RESET_DAY = "daemon:last_reset_utc_day";
 const STATE_KEY_EMITTED_FOLLOWUPS = "daemon:emitted_followups";
 const STATE_KEY_BANDIT_CADENCE = "daemon:bandit_cadence";
-const ALL_BRAND_APPS: readonly BrandAppId[] = ["slop", "peon", "friends", "ntwrk"];
+const ALL_BRAND_APPS: readonly BrandAppId[] = ["love", "career", "friendship", "ntwrk"];
 
 function utcDayFromMs(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);

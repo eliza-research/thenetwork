@@ -266,7 +266,7 @@ describe("External Citizens E2E — Marketing & Recruiting Emulation + Edge Case
       slug: "e2e-nyc-citizens",
       name: "E2E NYC Citizens",
       city: "nyc",
-      appId: "peon",
+      appId: "career",
       status: "active",
       monthlyBudgetCents: 200_000,
       dailyCapCents: 50_000,
@@ -349,7 +349,7 @@ describe("External Citizens E2E — Marketing & Recruiting Emulation + Edge Case
     });
     expect(igDraftRes.status).toBe(200);
 
-    const hingeFeed = await socialAdapter.fetchDatingFeed("hinge", { city: "nyc", limit: 3 });
+    const hingeFeed = await socialAdapter.fetchLoveFeed("hinge", { city: "nyc", limit: 3 });
     const hingeProfileId =
       typeof hingeFeed.profiles[0]?.id === "string"
         ? hingeFeed.profiles[0].id
@@ -378,7 +378,7 @@ describe("External Citizens E2E — Marketing & Recruiting Emulation + Edge Case
     const discoveryRes = await discoverCityLeads({
       city: "nyc",
       clock,
-      includeSources: ["linkedin", "yc", "dating", "apollo_search"],
+      includeSources: ["linkedin", "yc", "love", "apollo_search"],
       limitPerSource: 5,
       env: { MARKETING_ENV: "dev", MARKETING_MOCK_BASE_URL: mock.url, MOCK_SERVICES_URL: mock.url },
     });

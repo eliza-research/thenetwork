@@ -11,9 +11,9 @@ import {
 import { devPgUp, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { migrate } from "../../db/migrate.ts";
 import {
-  businessPack,
+  careerPack,
   computeCitySupplyDemand,
-  datingPack,
+  lovePack,
   friendshipPack,
   localEmbed,
   networkPack,
@@ -173,7 +173,7 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
       id: "sp_pg_1",
       sponsorName: "Blue Bottle NYC",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       status: "completed",
       budgetCents: 150_000,
       spentCents: 120_000,
@@ -369,7 +369,7 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
     await expectCheckViolation(() => sql`
       insert into corp.sponsorship_deals (
         id, sponsor_name, city, app_id, status, budget_cents, spent_cents, disclosure_required, minor_excluded
-      ) values ('bad_minor_sp', 'Sponsor', 'nyc', 'friends', 'draft', 1000, 0, true, false)
+      ) values ('bad_minor_sp', 'Sponsor', 'nyc', 'friendship', 'draft', 1000, 0, true, false)
     `);
     await expectCheckViolation(() => sql`
       insert into corp.compute_batches (
@@ -460,17 +460,17 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
   });
 
   test("computeCitySupplyDemand pack-ID mapping + bridgeSupplyDemandToCorporation feeds Sponsorship (k>=5) and SelfEvolution (k>=10)", () => {
-    // 1. Verify computeCitySupplyDemand exported from @thenetwork/engine maps dating/friendship/business/ntwrk pack IDs cleanly.
-    const datingInput = emptyInput(FIXED_NOW_MS);
+    // 1. Verify computeCitySupplyDemand exported from @thenetwork/engine maps love/friendship/career/ntwrk pack IDs cleanly.
+    const loveInput = emptyInput(FIXED_NOW_MS);
     for (let i = 0; i < 30; i += 1) {
-      datingInput.members.push(baseMember(`sf_adult_${i}`, { homeCity: "sf" }));
+      loveInput.members.push(baseMember(`sf_adult_${i}`, { homeCity: "sf" }));
     }
-    const datingWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, datingPack);
-    const friendsWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, friendshipPack);
-    const businessWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, businessPack);
-    const ntwrkWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, networkPack);
+    const loveWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, lovePack);
+    const friendshipWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, friendshipPack);
+    const careerWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, careerPack);
+    const ntwrkWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, networkPack);
 
-    // With 3 eligible candidates: dating ("slop") -> "dense" (>=3), while friends/peon/ntwrk -> "medium" (2..5).
+    // With 3 eligible candidates: love ("love") -> "dense" (>=3), while friendship/career/ntwrk -> "medium" (2..5).
     const threeEligible = [1, 2, 3].map((i) => ({
       c: {
         key: `cand_${i}`,
@@ -512,27 +512,27 @@ describe.skipIf(!pgAvailable)("Autonomous Corporation Real PostgreSQL 16 Verific
       reasons: [],
     }));
 
-    expect(computeCitySupplyDemand(datingWorld, threeEligible, [])[0]?.densityTier).toBe("dense");
-    expect(computeCitySupplyDemand(friendsWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
-    expect(computeCitySupplyDemand(businessWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
+    expect(computeCitySupplyDemand(loveWorld, threeEligible, [])[0]?.densityTier).toBe("dense");
+    expect(computeCitySupplyDemand(friendshipWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
+    expect(computeCitySupplyDemand(careerWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
     expect(computeCitySupplyDemand(ntwrkWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
 
-    // Also test non-canonical domain alias pack IDs ("dating", "friendship", "business").
-    const aliasDatingWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, {
-      ...datingPack,
-      id: "dating" as unknown as AppPack["id"],
+    // Also test non-canonical domain alias pack IDs ("love", "friendship", "career").
+    const aliasLoveWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, {
+      ...lovePack,
+      id: "love" as unknown as AppPack["id"],
     });
-    const aliasBusinessWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, {
-      ...businessPack,
-      id: "business" as unknown as AppPack["id"],
+    const aliasCareerWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, {
+      ...careerPack,
+      id: "career" as unknown as AppPack["id"],
     });
-    const aliasFriendsWorld = new World(datingInput, resolveConfig({ cities: ["sf"] }), localEmbed, {
+    const aliasFriendshipWorld = new World(loveInput, resolveConfig({ cities: ["sf"] }), localEmbed, {
       ...friendshipPack,
       id: "friendship" as unknown as AppPack["id"],
     });
-    expect(computeCitySupplyDemand(aliasDatingWorld, threeEligible, [])[0]?.densityTier).toBe("dense");
-    expect(computeCitySupplyDemand(aliasBusinessWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
-    expect(computeCitySupplyDemand(aliasFriendsWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
+    expect(computeCitySupplyDemand(aliasLoveWorld, threeEligible, [])[0]?.densityTier).toBe("dense");
+    expect(computeCitySupplyDemand(aliasCareerWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
+    expect(computeCitySupplyDemand(aliasFriendshipWorld, threeEligible, [])[0]?.densityTier).toBe("medium");
 
     // 2. Bridge multi-city CitySupplyDemandSignal[] into AutonomousCorporation.
     const corp = new AutonomousCorporation({

@@ -234,7 +234,7 @@ export function meetingSpot(
     const known = areasIn.filter((a): a is string => !!a && !!findNeighborhood(city, a));
     const fallbackArea = getCity(city)?.neighborhoods[0]?.name ?? "Central";
     const areas = known.length ? known : [fallbackArea];
-    const midpoint = chooseFairMidpoint(city, areas, "date");
+    const midpoint = chooseFairMidpoint(city, areas, "love");
     let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
     for (const v of pool) {
       const mins = areas.map(a => estimateTravelMinutes(city, a, v.neighborhood));

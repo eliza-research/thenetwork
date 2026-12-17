@@ -30,7 +30,7 @@ import type {
 
 export { DOMAIN_IDS, DOMAIN_LABELS, type CorporationOverview, type DomainId };
 export type DomainFilter = Record<DomainId, boolean>;
-export const DEFAULT_DOMAINS: DomainFilter = { dating: true, friendship: true, business: true };
+export const DEFAULT_DOMAINS: DomainFilter = { love: true, friendship: true, career: true };
 
 export interface CorporationCycleResponse {
   ok: boolean;
@@ -468,8 +468,8 @@ const DEFAULT_CITY_FILTER = "all";
 export const DEFAULT_FILTERS: Filters = { range: "7d", borough: "all", members: "all", origin: "all", stateGroup: "all", domains: { ...DEFAULT_DOMAINS } };
 
 function inferDomainClient(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
-  if (input.app === "slop" || input.category === "romance" || /^(?:slop_|dating_)/i.test(input.generator ?? "")) return "dating";
-  if (input.app === "peon" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:peon_|work_|business_)/i.test(input.generator ?? "")) return "business";
+  if (input.app === "love" || input.category === "romance" || /^love_/i.test(input.generator ?? "")) return "love";
+  if (input.app === "career" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:career_|work_)/i.test(input.generator ?? "")) return "career";
   return "friendship";
 }
 
@@ -518,7 +518,7 @@ function normalizeDomains(raw: unknown): DomainFilter {
 function parseHashDomains(): DomainFilter | undefined {
   const raw = hashParams().get("d");
   if (raw === null) return undefined;
-  const out: DomainFilter = { dating: false, friendship: false, business: false };
+  const out: DomainFilter = { love: false, friendship: false, career: false };
   if (raw === "none" || raw === "") return out;
   for (const part of raw.split(",").map(s => s.trim().toLowerCase())) {
     if (isDomainId(part)) out[part] = true;
@@ -552,7 +552,7 @@ function loadUIPrefs(): Partial<UIState> {
   return out;
 }
 
-/** The URL hash: "#a=slop&m=<member>" (app, then the focus), "#a=all", or "#p=<person>" (cross-app view). */
+/** The URL hash: "#a=love&m=<member>" (app, then the focus), "#a=all", or "#p=<person>" (cross-app view). */
 function hashParams() { try { return new URLSearchParams(location.hash.slice(1)); } catch { return new URLSearchParams(); } }
 function parseHash(): Focus {
   const h = hashParams();
@@ -1085,9 +1085,9 @@ class ObsStore {
 
   member(id: string) { return this.fetch<MemberDetail>(`/api/member/${encodeURIComponent(id)}${this.memberAppParam(id)}`); }
   timeline(id: string) { return this.fetch<MemberTimeline>(`/api/member/${encodeURIComponent(id)}/timeline${this.memberAppParam(id)}`); }
-  /** The member's domain panel(s): dating preferences behind a reveal and business roles/introductions. */
+  /** The member's domain panel(s): love preferences behind a reveal and career roles/introductions. */
   memberApp(id: string) { return this.fetch<AppProfile360>(`/api/member/${encodeURIComponent(id)}/app${this.memberAppParam(id)}`); }
-  /** Dating photos: admin or safety, a typed reason, verified adults only. */
+  /** Love photos: admin or safety, a typed reason, verified adults only. */
   photos(id: string, reason: string) { return this.fetch<{ ok: boolean; photos?: MemberPhoto[]; error?: string }>(`/api/member/${encodeURIComponent(id)}/photos${this.memberAppParam(id)}`, { reason }); }
   opportunity(id: string) { return this.fetch<OpportunityDetail>(`/api/opportunity/${encodeURIComponent(id)}${this.oppAppParam(id)}`); }
   reviewPlanPreview(id: string, revision: number) {
@@ -1727,8 +1727,8 @@ class ObsStore {
   selectedDomains(): DomainId[] { return DOMAIN_IDS.filter(d => this.ui.filters.domains[d]); }
   memberDomains(m: ObsMember): readonly DomainId[] {
     if (m.domains?.length) return m.domains;
-    if (m.sourceApp === "slop") return ["dating"];
-    if (m.sourceApp === "peon") return ["business"];
+    if (m.sourceApp === "love") return ["love"];
+    if (m.sourceApp === "career") return ["career"];
     return ["friendship"];
   }
   oppDomain(o: ObsOpportunity): DomainId {

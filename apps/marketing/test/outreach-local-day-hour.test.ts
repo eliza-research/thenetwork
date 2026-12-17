@@ -40,7 +40,7 @@ describe("ingestSimFunnelEvent outreach heatmap and GrowthAnalytics grid", () =>
       app: "ntwrk",
       armId: "organic_referral",
       platform: "email",
-      desireLane: "friends_belonging",
+      desireLane: "friendship_belonging",
       isAdultVerified: true,
     };
     analytics.ingestSimFunnelEvent({ ...base, seq: 1, ts: MON_19H_EST, city: "nyc" });

@@ -2,7 +2,7 @@
 
 For isolated staging builds, set `PLATFORM_ENV=staging`, an explicit staging `BACKEND_ORIGIN`,
 and `STAGING_SITE_ORIGINS` as JSON mapping all four app IDs to distinct HTTPS origins.
-For example: `{"ntwrk":"https://hub-stage.example.test","slop":"https://slop-stage.example.test","peon":"https://peon-stage.example.test","friends":"https://friends-stage.example.test"}`.
+For example: `{"ntwrk":"https://hub-stage.example.test","love":"https://love-stage.example.test","career":"https://career-stage.example.test","friendship":"https://friendship-stage.example.test"}`.
 The full map keeps hub navigation and published skills from linking back to production.
 Leave `MCP_URL` unset or at its default template; each staging MCP URL is its configured origin plus `/mcp`.
 Do not set `DEPLOY_TARGET=production` with staging origins. Canonical app names, source paths,
@@ -23,9 +23,9 @@ brands: the tokens are in `packages/design-system` and the React components are 
 | App | Site | Dev port | Join |
 |---|---|---|---|
 | `ntwrk` | ntwrk.party | 5101 | Invite-only. Join through the agent skill with an invitation, or by text. No `/join` page. |
-| `slop` | slop.date | 5102 | Open. 13+ join; matching and photos 18+ only. Join through the agent skill or by text. No `/join` page. |
-| `peon` | peon.biz | 5103 | Open. 13+ join; matching 18+ only. The only site with a browser join page (`/join`). |
-| `friends` | friends.help | 5104 | Open. 13+ join; matching and group plans 18+ only. Join through the agent skill or by text. No `/join` page. |
+| `love` | slop.date | 5102 | Open. 13+ join; matching and photos 18+ only. Join through the agent skill or by text. No `/join` page. |
+| `career` | peon.biz | 5103 | Open. 13+ join; matching 18+ only. The only site with a browser join page (`/join`). |
+| `friendship` | friends.help | 5104 | Open. 13+ join; matching and group plans 18+ only. Join through the agent skill or by text. No `/join` page. |
 
 Ages on the pages equal the platform registry (`packages/platform/src/apps.ts` `minJoinAge`,
 `minMatchAge`); a test checks it. Members aged 13 to 17 are never matched or introduced.
@@ -83,7 +83,7 @@ join page needs it and says so in `<noscript>`.
 
 ```bash
 pnpm run sites:dev                 # all four sites; backend paths proxied to PLATFORM_API_ORIGIN (default http://127.0.0.1:8790)
-pnpm run sites:dev slop            # one site
+pnpm run sites:dev love            # one site
 pnpm run sites:build            # build every site into sites/<domain>/dist
 DEPLOY_TARGET=production TURNSTILE_SITE_KEY=... pnpm run sites:build   # production build: refuses draft legal text
 pnpm exec tsc --noEmit -p sites/tsconfig.json   # typecheck (the root tsconfig does not include sites/)

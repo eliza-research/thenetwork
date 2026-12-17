@@ -152,7 +152,7 @@ function buildYoutubeMultipartBody(
   return Buffer.concat([head, mediaBytes, tail]);
 }
 
-function datingMockSlug(platform: SocialPlatform): string {
+function loveMockSlug(platform: SocialPlatform): string {
   return platform === "bumble_bff" ? "bumble-bff" : platform;
 }
 
@@ -279,15 +279,15 @@ export class SocialAdapterRegistry {
         case "bumble":
         case "tinder":
         case "bumble_bff": {
-          const slug = datingMockSlug(input.platform);
+          const slug = loveMockSlug(input.platform);
           const matchTarget = encodeURIComponent(
             input.matchId ?? input.recipientId ?? input.recipientHandle ?? "match-1",
           );
           return {
             url:
               input.matchId || input.isDm
-                ? `${mockBase}/dating/${slug}/v1/matches/${matchTarget}/messages`
-                : `${mockBase}/dating/${slug}/v1/like`,
+                ? `${mockBase}/love/${slug}/v1/matches/${matchTarget}/messages`
+                : `${mockBase}/love/${slug}/v1/like`,
             mockMode: true,
             configured: true,
           };
@@ -1462,7 +1462,7 @@ export class SocialAdapterRegistry {
     }
   }
 
-  async fetchDatingFeed(
+  async fetchLoveFeed(
     app: "hinge" | "bumble" | "tinder" | "bumble_bff",
     opts: { readonly city?: string; readonly limit?: number } = {},
   ): Promise<{ ok: boolean; status: number; profiles: Array<Record<string, unknown>> }> {
@@ -1473,8 +1473,8 @@ export class SocialAdapterRegistry {
     const qs = new URLSearchParams();
     if (opts.city) qs.set("city", opts.city);
     if (opts.limit) qs.set("limit", String(opts.limit));
-    const slug = datingMockSlug(app);
-    const url = `${mockBase}/dating/${slug}/v1/feed${qs.toString() ? `?${qs.toString()}` : ""}`;
+    const slug = loveMockSlug(app);
+    const url = `${mockBase}/love/${slug}/v1/feed${qs.toString() ? `?${qs.toString()}` : ""}`;
     try {
       const res = await this.fetchFn(url, {
         method: "GET",

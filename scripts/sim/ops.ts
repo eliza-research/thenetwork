@@ -45,54 +45,54 @@ const noCost: OpsMetrics["cost"] = { day: "2026-10-08", totalUsd: 0, byApp: {}, 
 export async function opsBlock(b: Block): Promise<void> {
   // ---------------------------------------------------------------- alert rules
   await b.run("alerts: a healthy network raises none; each condition raises its own alert at its level", () => {
-    expect(evaluate({ networks: [healthy("slop:nyc", "slop")], cost: noCost }, CFG)).toEqual([]);
+    expect(evaluate({ networks: [healthy("love:nyc", "love")], cost: noCost }, CFG)).toEqual([]);
     const sick: NetworkMetrics = {
-      ...healthy("slop:nyc", "slop"), lastTickAgoMs: 20 * MIN,
+      ...healthy("love:nyc", "love"), lastTickAgoMs: 20 * MIN,
       backlog: { review: 40, reviewOverdue: 2, deferred: 0, outboundWaiting: 80 },
       sends24h: { attempted: 100, failed: 6, refused: 0, dryRun: 0, smsFallback: 0 }, reviewExpired24h: 1,
       safety24h: { reports: 2, urgentReports: 1, minorAfterContact: 1, holds: 1, bans: 1 }, safetySignalsWaiting: 2, biasAlerts24h: 1,
     };
-    const cost: OpsMetrics["cost"] = { day: "2026-10-08", totalUsd: 9, byApp: { slop: 9 }, budgets: budgetLines({ slop: 9 }, { daily: 10, byApp: { slop: 8 } }) };
+    const cost: OpsMetrics["cost"] = { day: "2026-10-08", totalUsd: 9, byApp: { love: 9 }, budgets: budgetLines({ love: 9 }, { daily: 10, byApp: { love: 8 } }) };
     const got = Object.fromEntries(evaluate({ networks: [sick], cost }, CFG).map(a => [a.key, a.level]));
     expect(got).toEqual({
-      "tick_late:slop:nyc": "bad", "send_failures:slop:nyc": "bad", "review_sla:slop:nyc": "bad", "safety_minor:slop:nyc": "bad", "safety_report:slop:nyc": "bad",
-      "safety_signal:slop:nyc": "bad", "bias_report:slop:nyc": "warn", "safety_action:slop:nyc": "warn", "queue_outbound:slop:nyc": "warn", "queue_review:slop:nyc": "warn", "budget:total": "warn", "budget:slop": "bad",
+      "tick_late:love:nyc": "bad", "send_failures:love:nyc": "bad", "review_sla:love:nyc": "bad", "safety_minor:love:nyc": "bad", "safety_report:love:nyc": "bad",
+      "safety_signal:love:nyc": "bad", "bias_report:love:nyc": "warn", "safety_action:love:nyc": "warn", "queue_outbound:love:nyc": "warn", "queue_review:love:nyc": "warn", "budget:total": "warn", "budget:love": "bad",
     });
     // Under the minimum count, or under the rate, failures are not an alert; a report that is not urgent is a warning.
-    const few = { ...healthy("peon:nyc", "peon"), sends24h: { attempted: 10, failed: 4, refused: 0, dryRun: 0, smsFallback: 0 } };
-    const rare = { ...healthy("peon:nyc", "peon"), sends24h: { attempted: 1000, failed: 10, refused: 0, dryRun: 0, smsFallback: 0 } };
-    const mild = { ...healthy("peon:nyc", "peon"), safety24h: { reports: 1, urgentReports: 0, minorAfterContact: 0, holds: 0, bans: 0 } };
+    const few = { ...healthy("career:nyc", "career"), sends24h: { attempted: 10, failed: 4, refused: 0, dryRun: 0, smsFallback: 0 } };
+    const rare = { ...healthy("career:nyc", "career"), sends24h: { attempted: 1000, failed: 10, refused: 0, dryRun: 0, smsFallback: 0 } };
+    const mild = { ...healthy("career:nyc", "career"), safety24h: { reports: 1, urgentReports: 0, minorAfterContact: 0, holds: 0, bans: 0 } };
     expect(evaluate({ networks: [few, rare], cost: noCost }, CFG)).toEqual([]);
-    expect(evaluate({ networks: [mild], cost: noCost }, CFG).map(a => `${a.key}=${a.level}`)).toEqual(["safety_report:peon:nyc=warn"]);
+    expect(evaluate({ networks: [mild], cost: noCost }, CFG).map(a => `${a.key}=${a.level}`)).toEqual(["safety_report:career:nyc=warn"]);
     // No tick ever stored is late too, once the process has run for TICK_LATE (not at boot); an unreadable network is a warning, not silence.
-    const never = { ...healthy("friends:nyc", "friends"), lastTickAgoMs: null };
-    expect(evaluate({ networks: [never], cost: noCost, uptimeMs: 16 * MIN }, CFG).map(a => a.key)).toEqual(["tick_late:friends:nyc"]);
+    const never = { ...healthy("friendship:nyc", "friendship"), lastTickAgoMs: null };
+    expect(evaluate({ networks: [never], cost: noCost, uptimeMs: 16 * MIN }, CFG).map(a => a.key)).toEqual(["tick_late:friendship:nyc"]);
     expect(evaluate({ networks: [never], cost: noCost, uptimeMs: MIN }, CFG)).toEqual([]);
-    expect(evaluate({ networks: [{ ...healthy("friends:nyc", "friends"), error: "timeout" }], cost: { error: "x" } }, CFG).map(a => a.key)).toEqual(["ops_read:friends:nyc", "cost_read"]);
+    expect(evaluate({ networks: [{ ...healthy("friendship:nyc", "friendship"), error: "timeout" }], cost: { error: "x" } }, CFG).map(a => a.key)).toEqual(["ops_read:friendship:nyc", "cost_read"]);
   });
 
   await b.run("alerts: a Blooio safety action on the shared line is bad; texts held for leak review warn per app; no number in either", () => {
-    const line = { restricted: [{ action: "pause_new", since: T0 }], leakReview: { slop: 2, peon: 0 } };
-    const got = evaluate({ networks: [healthy("slop:nyc", "slop")], cost: noCost, line }, CFG);
-    expect(got.map(a => `${a.key}=${a.level}:${a.count}`)).toEqual(["line_safety=bad:1", "leak_review:slop=warn:2"]);
-    expect(got.find(a => a.key === "leak_review:slop")!.bump).toBe(true);
+    const line = { restricted: [{ action: "pause_new", since: T0 }], leakReview: { love: 2, career: 0 } };
+    const got = evaluate({ networks: [healthy("love:nyc", "love")], cost: noCost, line }, CFG);
+    expect(got.map(a => `${a.key}=${a.level}:${a.count}`)).toEqual(["line_safety=bad:1", "leak_review:love=warn:2"]);
+    expect(got.find(a => a.key === "leak_review:love")!.bump).toBe(true);
     expect(JSON.stringify(got)).not.toMatch(PHONE);
-    expect(evaluate({ networks: [healthy("slop:nyc", "slop")], cost: noCost, line: { restricted: [], leakReview: {} } }, CFG)).toEqual([]);
+    expect(evaluate({ networks: [healthy("love:nyc", "love")], cost: noCost, line: { restricted: [], leakReview: {} } }, CFG)).toEqual([]);
     expect(evaluate({ networks: [], cost: noCost, line: { error: "timeout" } }, CFG).map(a => a.key)).toEqual(["line_read"]);
   });
 
   await b.run("alerts: shadow precision under the 80% gate warns once there are 20 person decisions in 7 days (PRD 32.8, 34.6)", () => {
-    const at = (decided: number, clean: number) => evaluate({ networks: [{ ...healthy("slop:nyc", "slop"), precision7d: { decided, clean } }], cost: noCost }, CFG);
+    const at = (decided: number, clean: number) => evaluate({ networks: [{ ...healthy("love:nyc", "love"), precision7d: { decided, clean } }], cost: noCost }, CFG);
     expect(at(19, 0)).toEqual([]);
     expect(at(20, 16)).toEqual([]);
     const low = at(20, 15);
-    expect(low.map(a => `${a.key}=${a.level}:${a.count}`)).toEqual(["precision:slop:nyc=warn:75"]);
+    expect(low.map(a => `${a.key}=${a.level}:${a.count}`)).toEqual(["precision:love:nyc=warn:75"]);
     expect(low[0]!.text).toMatch(/15 of 20/);
   });
 
   await b.run("alerts: send outcomes count failures against what reached the provider (dry-run, refusals and waiting rows excluded)", async () => {
     const probe: NetworkProbe = {
-      id: "slop:nyc", app: "slop",
+      id: "love:nyc", app: "love",
       health: async () => ({ lastTick: { stored: T0 - 30_000, savedAt: T0 - 20_000 }, backlog: { review: 0, reviewOverdue: 0, deferred: 0, outboundWaiting: 0 } }),
       since: async () => ({
         statuses: { delivered: 90, read: 4, failed: 3, failed_no_address: 2, parked_error: 1, fell_back: 5, dry_run: 50, refused_opted_out: 7, suppressed_opt_out: 1, queued: 9 },
@@ -122,41 +122,41 @@ export async function opsBlock(b: Block): Promise<void> {
   await b.run("dispatcher: one post per round; dedupe (also after a restart), escalation, safety bumps, repeat, resolve once", async () => {
     const store = new MemoryAlertStore(), clock = { t: T0 };
     let { d, posts } = fakeDispatcher(store, clock);
-    const r1 = await d.dispatch([A("tick_late:slop:nyc", "warn"), A("safety_report:slop:nyc", "warn", 1, true)]);
+    const r1 = await d.dispatch([A("tick_late:love:nyc", "warn"), A("safety_report:love:nyc", "warn", 1, true)]);
     expect([posts.length, r1!.notices.length]).toEqual([1, 2]);
     expect(posts[0]!.alerts.map((a: any) => a.state)).toEqual(["firing", "firing"]);
     clock.t += MIN;
-    await d.dispatch([A("tick_late:slop:nyc", "warn"), A("safety_report:slop:nyc", "warn", 1, true)]);
+    await d.dispatch([A("tick_late:love:nyc", "warn"), A("safety_report:love:nyc", "warn", 1, true)]);
     expect(posts.length).toBe(1);
     // A restart (a new dispatcher on the same stored state) does not post again.
     ({ d, posts } = fakeDispatcher(store, clock));
     clock.t += MIN;
-    await d.dispatch([A("tick_late:slop:nyc", "warn"), A("safety_report:slop:nyc", "warn", 1, true)]);
+    await d.dispatch([A("tick_late:love:nyc", "warn"), A("safety_report:love:nyc", "warn", 1, true)]);
     expect(posts.length).toBe(0);
     // warn -> bad posts; a count that grows posts only for a safety alert (bump).
     clock.t += MIN;
-    await d.dispatch([A("tick_late:slop:nyc", "bad", 5), A("safety_report:slop:nyc", "warn", 1, true)]);
-    expect(posts.map(p => p.alerts.map((a: any) => a.key))).toEqual([["tick_late:slop:nyc"]]);
+    await d.dispatch([A("tick_late:love:nyc", "bad", 5), A("safety_report:love:nyc", "warn", 1, true)]);
+    expect(posts.map(p => p.alerts.map((a: any) => a.key))).toEqual([["tick_late:love:nyc"]]);
     clock.t += MIN;
-    await d.dispatch([A("tick_late:slop:nyc", "bad", 9), A("safety_report:slop:nyc", "warn", 2, true)]);
-    expect(posts.at(-1)!.alerts.map((a: any) => `${a.key}:${a.count}`)).toEqual(["safety_report:slop:nyc:2"]);
+    await d.dispatch([A("tick_late:love:nyc", "bad", 9), A("safety_report:love:nyc", "warn", 2, true)]);
+    expect(posts.at(-1)!.alerts.map((a: any) => `${a.key}:${a.count}`)).toEqual(["safety_report:love:nyc:2"]);
     expect(posts.length).toBe(2);
     // Still firing after ALERT_REPEAT_MS: posted again.
     clock.t += 6 * HOUR;
-    await d.dispatch([A("tick_late:slop:nyc", "bad", 9), A("safety_report:slop:nyc", "warn", 2, true)]);
+    await d.dispatch([A("tick_late:love:nyc", "bad", 9), A("safety_report:love:nyc", "warn", 2, true)]);
     expect(posts.length).toBe(3);
     // It ends: one "resolved" notice, then silence.
     clock.t += MIN;
-    await d.dispatch([A("safety_report:slop:nyc", "warn", 2, true)]);
-    expect(posts.at(-1)!.alerts).toEqual([{ key: "tick_late:slop:nyc", level: "bad", count: 9, text: "tick_late:slop:nyc text", state: "resolved" }]);
+    await d.dispatch([A("safety_report:love:nyc", "warn", 2, true)]);
+    expect(posts.at(-1)!.alerts).toEqual([{ key: "tick_late:love:nyc", level: "bad", count: 9, text: "tick_late:love:nyc text", state: "resolved" }]);
     clock.t += MIN;
-    await d.dispatch([A("safety_report:slop:nyc", "warn", 2, true)]);
+    await d.dispatch([A("safety_report:love:nyc", "warn", 2, true)]);
     expect(posts.length).toBe(4);
     // It comes back: a new alert.
     clock.t += MIN;
-    await d.dispatch([A("tick_late:slop:nyc", "bad", 1), A("safety_report:slop:nyc", "warn", 2, true)]);
-    expect(posts.at(-1)!.alerts.map((a: any) => `${a.key}:${a.state}`)).toEqual(["tick_late:slop:nyc:firing"]);
-    expect(posts.at(-1)!.text).toMatch(/^\[sim\] The Network: 1 alert\(s\)\nBAD: tick_late:slop:nyc text$/);
+    await d.dispatch([A("tick_late:love:nyc", "bad", 1), A("safety_report:love:nyc", "warn", 2, true)]);
+    expect(posts.at(-1)!.alerts.map((a: any) => `${a.key}:${a.state}`)).toEqual(["tick_late:love:nyc:firing"]);
+    expect(posts.at(-1)!.text).toMatch(/^\[sim\] The Network: 1 alert\(s\)\nBAD: tick_late:love:nyc text$/);
   });
 
   await b.run("dispatcher: the hourly rate limit holds posts, which go out when the hour passes; a failed post is retried", async () => {
@@ -173,13 +173,13 @@ export async function opsBlock(b: Block): Promise<void> {
     const s2 = new MemoryAlertStore();
     let up = false;
     const f = fakeDispatcher(s2, clock, { ok: () => up });
-    const r = await f.d.dispatch([A("send_failures:slop:nyc", "bad", 7)]);
+    const r = await f.d.dispatch([A("send_failures:love:nyc", "bad", 7)]);
     expect([r!.posted, r!.ok]).toEqual([true, false]);
     up = true; clock.t += MIN;
-    await f.d.dispatch([A("send_failures:slop:nyc", "bad", 7)]);
+    await f.d.dispatch([A("send_failures:love:nyc", "bad", 7)]);
     expect(f.posts.length).toBe(2);
     clock.t += MIN;
-    await f.d.dispatch([A("send_failures:slop:nyc", "bad", 7)]);
+    await f.d.dispatch([A("send_failures:love:nyc", "bad", 7)]);
     expect(f.posts.length).toBe(2);
     // Slack format: { text } only.
     const slack = new AlertDispatcher({ store: new MemoryAlertStore(), post: async () => true, now: () => T0, repeatMs: HOUR, maxPostsPerHour: 1, format: "slack", env: "production", build: "b" });
@@ -189,7 +189,7 @@ export async function opsBlock(b: Block): Promise<void> {
   await b.run("alerts and metrics carry counts and network ids only: no phone number, member id or message text", async () => {
     const store = new MemoryAlertStore(), posts: Record<string, unknown>[] = [], lines: string[] = [];
     const probe: NetworkProbe = {
-      id: "slop:nyc", app: "slop",
+      id: "love:nyc", app: "love",
       health: async () => ({ lastTick: { stored: null, savedAt: null }, backlog: { review: 50, reviewOverdue: 3, deferred: 0, outboundWaiting: 70 } }),
       since: async () => ({ statuses: { failed: 30, delivered: 10 }, events: [{ type: "minor_after_contact", action: null, n: 1 }], reports: [{ kind: "minor" }], sms: { today: 0, yesterday: 0 } }),
     };
@@ -216,9 +216,9 @@ export async function opsBlock(b: Block): Promise<void> {
     let t = T0;
     const sink = new MemoryCostSink();
     const ledger = new CostLedger({ sink, clock: { now: () => t }, rates: { ...DEFAULT_RATES, blooioLineMonthlyUsd: 30 } });
-    const slop = APPS.slop as AppInfo, peon = APPS.peon as AppInfo;
+    const love = APPS.love as AppInfo, career = APPS.career as AppInfo;
     const twilio = ledger.meterOtp({ name: "twilio_verify", send: async () => ({ ref: "VE1" }), check: async () => true });
-    await twilio.send("+15550100", slop); await twilio.send("+15550101", slop); await twilio.send("+15550102", peon);
+    await twilio.send("+15550100", love); await twilio.send("+15550101", love); await twilio.send("+15550102", career);
     expect(await twilio.check!("+15550100", "123456", "VE1")).toBe(true);
     const dev = { name: "dev_console", send: async () => ({ code: "000000" }) };
     expect(ledger.meterOtp(dev)).toBe(dev);
@@ -228,24 +228,24 @@ export async function opsBlock(b: Block): Promise<void> {
     await rater.rate({} as never, photos);
     mode = "refuse"; await rater.rate({} as never, photos);
     mode = "error"; await rater.rate({} as never, [{}] as never).catch(() => {});
-    const hooks = ledger.llmHooks("slop", "understand");
+    const hooks = ledger.llmHooks("love", "understand");
     hooks.onResponse!({ costMicro: 1500, costKnown: true, baseUrl: "https://api.surplusintelligence.ai/v1", model: "gpt-6-luna", usage: { promptTokens: 300, completionTokens: 50, reasoningTokens: 0 }, attempt: 0 } as never);
     hooks.onResponse!({ costMicro: 0, costKnown: true, baseUrl: "https://api.surplusintelligence.ai/v1", model: "gpt-6-luna", usage: { promptTokens: 0, completionTokens: 0, reasoningTokens: 0 }, attempt: 1 } as never);
     await waitForMs(0);
-    await ledger.accrue("2026-10-08", { slop: 10 });
-    await ledger.accrue("2026-10-08", { slop: 12 });
+    await ledger.accrue("2026-10-08", { love: 10 });
+    await ledger.accrue("2026-10-08", { love: 12 });
     const rows = [...sink.rows.values()];
     const by = (k: string) => rows.filter(r => r.kind === k);
-    expect(by("otp_verify").map(r => `${r.app}:${r.costUsd}`)).toEqual(["slop:0.058", "slop:0.058", "peon:0.058"]);
+    expect(by("otp_verify").map(r => `${r.app}:${r.costUsd}`)).toEqual(["love:0.058", "love:0.058", "career:0.058"]);
     expect(by("photo_rating").map(r => [r.quantity, Math.round(r.costUsd * 1e6)])).toEqual([[4, 1700], [1, 425]]);
-    expect(by("llm").map(r => [r.app, r.costUsd, r.estimated])).toEqual([["slop", 0.0015, false]]);
+    expect(by("llm").map(r => [r.app, r.costUsd, r.estimated])).toEqual([["love", 0.0015, false]]);
     expect(by("blooio_line").map(r => [r.app, r.costUsd])).toEqual([["shared", 1]]);
     expect(by("sms_fallback").map(r => [r.quantity, Math.round(r.costUsd * 1e4)])).toEqual([[12, 996]]);
     expect(rows.every(r => !PHONE.test(JSON.stringify(r)))).toBe(true);
     const totals = await ledger.totals("2026-10-08");
-    expect(Math.round((totals.slop ?? 0) * 1e6)).toBe(Math.round((0.116 + 0.0017 + 0.000425 + 0.0015 + 12 * 0.0083) * 1e6));
-    const lines = budgetLines(totals, { daily: 1.5, byApp: { slop: 0.2, peon: 1 } });
-    expect(lines.map(l => [l.scope, l.share >= 1 ? "over" : l.share >= 0.8 ? "warn" : "ok"])).toEqual([["total", "warn"], ["slop", "over"], ["peon", "ok"]]);
+    expect(Math.round((totals.love ?? 0) * 1e6)).toBe(Math.round((0.116 + 0.0017 + 0.000425 + 0.0015 + 12 * 0.0083) * 1e6));
+    const lines = budgetLines(totals, { daily: 1.5, byApp: { love: 0.2, career: 1 } });
+    expect(lines.map(l => [l.scope, l.share >= 1 ? "over" : l.share >= 0.8 ? "warn" : "ok"])).toEqual([["total", "warn"], ["love", "over"], ["career", "ok"]]);
     expect(() => costRatesFromEnv({ COST_SMS_USD: "-1" })).toThrow();
     expect(costRatesFromEnv({ COST_TWILIO_VERIFY_USD: "0.05" }).twilioVerifyUsd).toBe(0.05);
     t += 1;
@@ -260,7 +260,7 @@ export async function opsBlock(b: Block): Promise<void> {
     const svc: ServiceLike = {
       fetch: async () => Response.json({ ok: true }), publicFetch: async () => Response.json({ ok: true }), close: async () => {},
       inboxTick: async () => {}, purge: async () => {},
-      runtimes: new Map([["slop:nyc", { id: "slop:nyc", lastStoredTickAt: async () => undefined,
+      runtimes: new Map([["love:nyc", { id: "love:nyc", lastStoredTickAt: async () => undefined,
         tick: async () => { if (hang) await new Promise<void>(r => { release = r; }); return true; } }]]),
     };
     let now = T0;
@@ -373,13 +373,13 @@ export async function opsBlock(b: Block): Promise<void> {
       const now = Date.now();
       const clock = new SimClock(now - 16 * MIN);
       const service = new NetworkService({
-        url: srcUrl, clock, networks: [{ id: "ntwrk:nyc" }, { id: "friends:nyc" }],
+        url: srcUrl, clock, networks: [{ id: "ntwrk:nyc" }, { id: "friendship:nyc" }],
         env: { PLATFORM_ENV: "dev" }, notify: false, log: () => {},
       });
       const sql = new SQL({ url: srcUrl, max: 1 });
       try {
         const stalled = service.runtimes.get("ntwrk:nyc")!;
-        const never = service.runtimes.get("friends:nyc")!;
+        const never = service.runtimes.get("friendship:nyc")!;
         const runtimes = [stalled, never];
         const ops = createOps({
           config: CFG, probes: () => runtimes.map(runtimeProbe), store: new PgAlertStore(sql),
@@ -392,13 +392,13 @@ export async function opsBlock(b: Block): Promise<void> {
 
         const late = await ops.tick();
         expect({ ages: (await ops.metrics()).networks.map(n => n.lastTickAgoMs), notices: late?.notices.map(n => [n.key, n.state]) })
-          .toEqual({ ages: [16 * MIN, null], notices: [["tick_late:ntwrk:nyc", "firing"], ["tick_late:friends:nyc", "firing"]] });
+          .toEqual({ ages: [16 * MIN, null], notices: [["tick_late:ntwrk:nyc", "firing"], ["tick_late:friendship:nyc", "firing"]] });
 
         clock.set(now + MIN);
         for (const rt of runtimes) expect(await rt.tick()).toBe(true);
         const recovered = await ops.tick();
         expect(recovered?.notices.map(n => [n.key, n.state]).sort())
-          .toEqual([["tick_late:friends:nyc", "resolved"], ["tick_late:ntwrk:nyc", "resolved"]]);
+          .toEqual([["tick_late:friendship:nyc", "resolved"], ["tick_late:ntwrk:nyc", "resolved"]]);
       } finally {
         await service.close();
         await sql.close();
@@ -412,17 +412,17 @@ export async function opsBlock(b: Block): Promise<void> {
         await sql.begin(async tx => {
           await tx`set local role network_service`;
           const sink = new PgCostSink(tx as unknown as SQL);
-          await sink.write([{ id: "c1", app: "slop", day: "2026-10-08", at: T0, kind: "otp_verify", provider: "twilio_verify", quantity: 1, unitCostUsd: 0.058, costUsd: 0.058, estimated: true, detail: {} },
-            { id: "c2", app: "peon", day: "2026-10-08", at: T0, kind: "otp_verify", provider: "twilio_verify", quantity: 1, unitCostUsd: 0.058, costUsd: 0.058, estimated: true, detail: {} },
+          await sink.write([{ id: "c1", app: "love", day: "2026-10-08", at: T0, kind: "otp_verify", provider: "twilio_verify", quantity: 1, unitCostUsd: 0.058, costUsd: 0.058, estimated: true, detail: {} },
+            { id: "c2", app: "career", day: "2026-10-08", at: T0, kind: "otp_verify", provider: "twilio_verify", quantity: 1, unitCostUsd: 0.058, costUsd: 0.058, estimated: true, detail: {} },
             { id: "c3", app: "shared", day: "2026-10-08", at: T0, kind: "blooio_line", provider: "blooio", quantity: 1, unitCostUsd: 1, costUsd: 1, estimated: true, detail: { monthlyUsd: 30 } }]);
           await sink.write([{ id: "c3", app: "shared", day: "2026-10-08", at: T0, kind: "blooio_line", provider: "blooio", quantity: 1, unitCostUsd: 1, costUsd: 1, estimated: true, detail: { monthlyUsd: 30 } }]);
-          expect(await sink.totals("2026-10-08")).toEqual({ peon: 0.058, shared: 1, slop: 0.058 });
+          expect(await sink.totals("2026-10-08")).toEqual({ career: 0.058, shared: 1, love: 0.058 });
         });
-        // slop's console role sees slop and the shared line, never peon.
-        const seen = await sql.begin(async tx => { await tx`set local role network_observatory_slop`; return (await tx`select app_id from network.cost_ledger order by app_id`).map((r: any) => r.app_id); });
-        expect(seen).toEqual(["shared", "slop"]);
+        // love's console role sees love and the shared line, never career.
+        const seen = await sql.begin(async tx => { await tx`set local role network_observatory_love`; return (await tx`select app_id from network.cost_ledger order by app_id`).map((r: any) => r.app_id); });
+        expect(seen).toEqual(["shared", "love"]);
         const denied = await sql.begin(async tx => {
-          await tx`set local role network_observatory_slop`;
+          await tx`set local role network_observatory_love`;
           await tx`select 1 from network.ops_alerts`;
         }).then(() => "read", error => String(error.message));
         expect(denied).toMatch(/permission denied for table ops_alerts/);
@@ -432,17 +432,17 @@ export async function opsBlock(b: Block): Promise<void> {
         try {
           const mkD = () => new AlertDispatcher({ store: new PgAlertStore(svcSql), post: async x => { posts.push(x); return true; }, now: () => T0, repeatMs: HOUR, maxPostsPerHour: 5, format: "json", env: "sim", build: "b" });
           await svcSql`set role network_service`;
-          await mkD().dispatch([A("tick_late:slop:nyc", "bad", 3)]);
-          await mkD().dispatch([A("tick_late:slop:nyc", "bad", 3)]);
+          await mkD().dispatch([A("tick_late:love:nyc", "bad", 3)]);
+          await mkD().dispatch([A("tick_late:love:nyc", "bad", 3)]);
           expect(posts.length).toBe(1);
-          const [row] = await svcSql`select open, last_sent_level from network.ops_alerts where key = 'tick_late:slop:nyc'`;
+          const [row] = await svcSql`select open, last_sent_level from network.ops_alerts where key = 'tick_late:love:nyc'`;
           expect([row?.open, row?.last_sent_level]).toEqual([true, "bad"]);
         } finally { await svcSql.close(); }
         // The probe's reads, as the service role with app.app_id set (what NetworkRuntime.scoped does).
         const probe = runtimeProbe({
-          id: "slop:nyc", app: { id: "slop" },
+          id: "love:nyc", app: { id: "love" },
           health: async () => ({ lastTick: { stored: T0, savedAt: T0 }, backlog: { review: 0, reviewOverdue: 0, deferred: 0, outboundWaiting: 0 } }),
-          scoped: fn => sql.begin(async tx => { await tx`set local role network_service`; await tx`select set_config('app.app_id', 'slop', true)`; return fn(tx as unknown as SQL); }) as never,
+          scoped: fn => sql.begin(async tx => { await tx`set local role network_service`; await tx`select set_config('app.app_id', 'love', true)`; return fn(tx as unknown as SQL); }) as never,
         });
         const m = await collectNetwork(probe, T0 + MIN);
         expect(m.error).toBeUndefined();
@@ -459,12 +459,12 @@ export async function opsBlock(b: Block): Promise<void> {
         await sql`insert into platform.line_safety (line, action, event_type, at) values ('+12125550100', 'review', 'safety.review', ${new Date(T0)})`;
         for (const [id, status] of [["ob1", "parked_leak_review"], ["ob2", "parked_leak_review"], ["ob3", "delivered"]] as const) {
           await sql`insert into platform.outbound (id, app_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
-            values (${id}, 'slop', '+12125550100', '+12125550101', 'proactive', 'synthetic text', ${id}, 'America/New_York', ${status}, ${new Date(T0)}, ${new Date(T0)}, ${new Date(T0)})`;
+            values (${id}, 'love', '+12125550100', '+12125550101', 'proactive', 'synthetic text', ${id}, 'America/New_York', ${status}, ${new Date(T0)}, ${new Date(T0)}, ${new Date(T0)})`;
         }
         const m = await lineMetrics(sql);
-        expect(m).toEqual({ restricted: [{ action: "review", since: T0 }], leakReview: { slop: 2 } });
+        expect(m).toEqual({ restricted: [{ action: "review", since: T0 }], leakReview: { love: 2 } });
         const alerts = evaluate({ networks: [], cost: noCost, line: m }, CFG);
-        expect(alerts.map(a => `${a.key}=${a.level}:${a.count}`)).toEqual(["line_safety=bad:1", "leak_review:slop=warn:2"]);
+        expect(alerts.map(a => `${a.key}=${a.level}:${a.count}`)).toEqual(["line_safety=bad:1", "leak_review:love=warn:2"]);
         expect(JSON.stringify(alerts)).not.toMatch(PHONE);
         await sql`delete from platform.line_safety`;
         await sql`update platform.outbound set status = 'dropped' where status = 'parked_leak_review'`;
@@ -478,7 +478,7 @@ export async function opsBlock(b: Block): Promise<void> {
       const store = new PgAlertStore(sql);
       let now = T0;
       let round: "firing" | "unread" | "healthy" = "firing";
-      const probe = (app: "ntwrk" | "peon"): NetworkProbe => ({
+      const probe = (app: "ntwrk" | "career"): NetworkProbe => ({
         id: `${app}:nyc`, app,
         health: async () => {
           if (round === "unread" && app === "ntwrk") throw new Error("network unavailable");
@@ -489,7 +489,7 @@ export async function opsBlock(b: Block): Promise<void> {
       });
       const ops = createOps({
         config: { ...CFG, budgets: { daily: 10, byApp: {} } },
-        probes: () => [probe("ntwrk"), probe("peon")], store, now: () => now, log: jsonLogger(() => {}),
+        probes: () => [probe("ntwrk"), probe("career")], store, now: () => now, log: jsonLogger(() => {}),
         line: async (): Promise<LineMetrics> => {
           if (round === "unread") throw new Error("line unavailable");
           return round === "firing" ? { restricted: [{ action: "review", since: now }], leakReview: { ntwrk: 1 } }
@@ -506,13 +506,13 @@ export async function opsBlock(b: Block): Promise<void> {
       try {
         const firing = await ops.tick();
         expect(firing?.notices.filter(n => n.state === "firing").map(n => n.key).sort())
-          .toEqual([...retained, "tick_late:peon:nyc"]);
+          .toEqual([...retained, "tick_late:career:nyc"]);
         await store.exclusive(tx => tx.save([{ key: unsent, level: "warn", count: 1, text: "Unsent fixture", open: true, firstAt: now, lastAt: now }]));
 
         round = "unread";
         now += MIN;
         const outage = await ops.tick();
-        expect(outage?.notices.filter(n => n.state === "resolved").map(n => n.key)).toEqual(["tick_late:peon:nyc"]);
+        expect(outage?.notices.filter(n => n.state === "resolved").map(n => n.key)).toEqual(["tick_late:career:nyc"]);
         expect(outage?.open.map(n => n.key).sort()).toEqual([...retained, ...warnings, unsent].sort());
 
         round = "healthy";
@@ -554,14 +554,14 @@ export async function opsBlock(b: Block): Promise<void> {
 async function seed(sql: SQL) {
   const at = new Date(T0 - HOUR);
   for (let i = 0; i < 6; i++) {
-    await sql`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at) values ('slop', ${`m${i}`}, ${`Sim${i}`}, 'nyc', 'active', ${25 + i}, ${at})`;
+    await sql`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at) values ('love', ${`m${i}`}, ${`Sim${i}`}, 'nyc', 'active', ${25 + i}, ${at})`;
   }
   const msgs: [string, string][] = [["delivered", "a"], ["failed", "b"], ["fell_back", "c"], ["dry_run", "d"], ["refused_opted_out", "e"], ["queued", "f"]];
-  for (const [status, id] of msgs) await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, ts) values ('slop', ${id}, 'm1', 'outbound', 'imessage', 'synthetic text', ${status}, ${at})`;
+  for (const [status, id] of msgs) await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, ts) values ('love', ${id}, 'm1', 'outbound', 'imessage', 'synthetic text', ${status}, ${at})`;
   for (const [type, payload] of [["minor_after_contact", { memberId: "m2" }], ["safety_action", { action: "ban", memberId: "m3" }], ["review_expired", { oppId: "o1" }]] as const) {
-    await sql`insert into network.events (app_id, at, actor_type, type, object_type, object_id, payload) values ('slop', ${at}, 'agent', ${type}, 'member', 'm2', ${payload as Record<string, unknown>}::jsonb)`;
+    await sql`insert into network.events (app_id, at, actor_type, type, object_type, object_id, payload) values ('love', ${at}, 'agent', ${type}, 'member', 'm2', ${payload as Record<string, unknown>}::jsonb)`;
   }
-  await sql`insert into network.network_state (id, version, state, saved_at) values ('slop:nyc', 1, ${{ reports: [{ id: "r1", kind: "scam", at: T0 - HOUR }, { id: "r2", kind: "no_show", at: T0 - 2 * HOUR }, { id: "r0", kind: "minor", at: T0 - 3 * 24 * HOUR }] }}::jsonb, ${at})`;
+  await sql`insert into network.network_state (id, version, state, saved_at) values ('love:nyc', 1, ${{ reports: [{ id: "r1", kind: "scam", at: T0 - HOUR }, { id: "r2", kind: "no_show", at: T0 - 2 * HOUR }, { id: "r0", kind: "minor", at: T0 - 3 * 24 * HOUR }] }}::jsonb, ${at})`;
   await sql`insert into platform.people (id, lowest_age, created_at) values ('00000000-0000-4000-8000-000000000001', 30, ${at})`;
 }
 

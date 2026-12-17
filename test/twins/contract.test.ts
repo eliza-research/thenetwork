@@ -80,7 +80,7 @@ import {
 import { svcVerify } from "../../packages/core/src/svc/svc-auth.ts";
 import { parseDeepVerdict } from "../../packages/engine/src/judgeDeep.ts";
 import { parseScreenVerdict } from "../../packages/engine/src/judgeScreen.ts";
-import { clefRun, WorkersAIClefRater } from "../../packages/engine/src/packs/dating/clef.ts";
+import { clefRun, WorkersAIClefRater } from "../../packages/engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../packages/engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewPacket } from "../../packages/engine/src/reviewJudge.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../packages/network/service/calendar-scheduling.ts";
@@ -174,14 +174,14 @@ const SAMPLE_DRAFT: ExternalEventDraft = {
 };
 
 const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
-  app: "friends",
-  networkId: "friends-nyc",
+  app: "friendship",
+  networkId: "friendship-nyc",
   oppId: "opp_twin_1",
   revision: 1,
   deadline: START_MS + 3_600_000,
   origin: "scheduled",
   kind: "intro",
-  category: "friends",
+  category: "friendship",
   lane: "Friend",
   objective: "Coffee chat between two neighbors who like indie bookstores.",
   score: 0.88,
@@ -471,7 +471,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     fleet.twilioVerify.setRejectCustomFriendlyName(false);
     fleet.twilioVerify.setNextCode("111222");
-    const sent2 = await providerWithCustom.send("+15551002001", APPS.slop);
+    const sent2 = await providerWithCustom.send("+15551002001", APPS.love);
     for (let i = 0; i < 5; i++) {
       expect(await providerWithCustom.check("+15551002001", "999999", sent2.ref)).toBe(false);
     }
@@ -479,7 +479,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(fleet.traffic("twilio-verify").at(-1)?.status).toBe(429);
 
     fleet.fault("twilio-verify", { path: `/v2/Services/${fleet.twilioVerify.serviceSid}/Verifications`, status: 429, times: 1 });
-    await expect(providerWithCustom.send("+15551002002", APPS.friends)).rejects.toThrow(/429/);
+    await expect(providerWithCustom.send("+15551002002", APPS.friendship)).rejects.toThrow(/429/);
 
     fleet.twilioVerify.setNextCode("654321");
     const ttlSent = await providerWithCustom.send("+15551002003", APPS.ntwrk);
@@ -501,9 +501,9 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       "error-codes": ["timeout-or-duplicate"],
     });
 
-    fleet.turnstile.registerSite("secret-slop", { hostname: "slop.date", singleUse: true });
+    fleet.turnstile.registerSite("secret-love", { hostname: "slop.date", singleUse: true });
 
-    const fromEnv = turnstileFromEnv({ ...env, TURNSTILE_SECRET_KEY: "secret-slop" });
+    const fromEnv = turnstileFromEnv({ ...env, TURNSTILE_SECRET_KEY: "secret-love" });
     expect(fromEnv).toBeInstanceOf(CloudflareTurnstile);
     expect(await fromEnv.verify("tok-env-1", "1.2.3.4", ["slop.date"])).toBe(true);
     expect(await fromEnv.verify("tok-env-1", "1.2.3.4", ["slop.date"])).toBe(false);
@@ -512,7 +512,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     const badSecretVerifier = turnstileFromEnv({ ...env, TURNSTILE_SECRET_KEY: "unknown-secret" });
     expect(await badSecretVerifier.verify("tok-3", "1.2.3.4", ["slop.date"])).toBe(false);
 
-    const shortTimeoutVerifier = new CloudflareTurnstile("secret-slop", fetch, 300, fleet.turnstile.verifyUrl);
+    const shortTimeoutVerifier = new CloudflareTurnstile("secret-love", fetch, 300, fleet.turnstile.verifyUrl);
     fleet.turnstile.setMode("fail");
     expect(await shortTimeoutVerifier.verify("tok-4", "1.2.3.4", ["slop.date"])).toBe(false);
 
@@ -656,7 +656,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
 
     const screen = photoScreenFromEnv(env);
     const safeImg = { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" as const };
-    const safeRes = await screen.screen(safeImg, "slop");
+    const safeRes = await screen.screen(safeImg, "love");
     expect(safeRes).toMatchObject({ kind: "answered" });
     if (safeRes.kind === "answered") expect(safeRes.riskPerMille).toBeLessThan(100);
 
@@ -668,7 +668,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       return out;
     });
     const riskyImg = { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9]), contentType: "image/png" as const };
-    const riskyRes = await screen.screen(riskyImg, "slop");
+    const riskyRes = await screen.screen(riskyImg, "love");
     expect(riskyRes).toEqual({ kind: "answered", riskPerMille: 950 });
 
     const rater = WorkersAIClefRater.fromEnv(env);
@@ -1004,11 +1004,11 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
   test("Meetup GraphQL twin via dispatchMeetupCreateEvent and dispatchMeetupPollRsvps using MEETUP_GRAPHQL_URL", async () => {
     const env = devEnv();
 
-    const badAuth = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", "bad-token", { allowLiveNetwork: true, env });
+    const badAuth = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friendship", "bad-token", { allowLiveNetwork: true, env });
     expect(badAuth.ok).toBe(false);
     expect(badAuth.status).toBe(401);
 
-    const created = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", fleet.meetup.oauthAccessToken, {
+    const created = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friendship", fleet.meetup.oauthAccessToken, {
       allowLiveNetwork: true,
       env,
     });
@@ -1509,12 +1509,12 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(ebApiRes.candidates[0]!.title).toContain("NYC");
 
     const ebWebRes = await new EventbriteEventsProvider().fetchCandidates(
-      { city: "chicago", domain: "dating", kind: "ExtDatingSingles", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "chicago", domain: "love", kind: "ExtLoveSingles", publicTags: ["coffee"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx({ EVENTBRITE_API_TOKEN: undefined, EVENTBRITE_ORG_ID: undefined }),
     );
     expect(ebWebRes.ok).toBe(true);
     expect(ebWebRes.candidates.length).toBeGreaterThanOrEqual(1);
-    expect(ebWebRes.candidates[0]!.kind).toBe("ExtDatingSingles");
+    expect(ebWebRes.candidates[0]!.kind).toBe("ExtLoveSingles");
 
     const partifulRes = await new PartifulMemberEventsProvider({
       submittedUrlsByCity: { nyc: ["https://partiful.com/e/twinBoardGames123"] },
@@ -1531,7 +1531,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       { system: "lever", slug: "plaid", companyName: "Plaid" },
       { system: "ashby", slug: "ramp", companyName: "Ramp" },
     ]).fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 6 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 6 },
       makeCtx(),
     );
     expect(atsRes.ok).toBe(true);
@@ -1543,7 +1543,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     ]);
 
     const indeedMcpRes = await new IndeedMcpJobsProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:systems"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:systems"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx(),
     );
     expect(indeedMcpRes.ok).toBe(true);
@@ -1551,7 +1551,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(indeedMcpRes.candidates[0]!.id).toBe("indeed-mcp:indeed_twin_job_01");
 
     const adzunaRes = await new IndeedMcpJobsProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx({ INDEED_MCP_URL: undefined }),
     );
     expect(adzunaRes.ok).toBe(true);
@@ -1560,7 +1560,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(adzunaRes.candidates[0]!.url).toBe("https://www.adzuna.com/land/ad/adz_twin_501?utm_medium=api");
 
     const hnRes = await new HnHiringProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx(),
     );
     expect(hnRes.ok).toBe(true);
@@ -1568,7 +1568,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(hnRes.candidates[0]!.url).toBe("https://news.ycombinator.com/item?id=43001988");
 
     const gigsRes = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["handyman"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["handyman"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx(),
     );
     expect(gigsRes.ok).toBe(true);
@@ -1576,7 +1576,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(gigsRes.candidates.map((c) => c.id)).toEqual(["taskrabbit:nyc:tr_nyc_101", "thumbtack:nyc:tt_nyc_202"]);
 
     const hnSeekingRes = await new HnSeekingWorkProvider().fetchCandidates(
-      { city: "sf", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "sf", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx(),
     );
     expect(hnSeekingRes.ok).toBe(true);
@@ -1584,7 +1584,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(hnSeekingRes.candidates[0]!.url).toBe("https://news.ycombinator.com/item?id=43001989");
 
     const rahRes = await new RentAHumanBountiesProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["venue"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["venue"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx({ RENTAHUMAN_API_BASE_URL: fleet.externalRecs.rentahumanMcpUrl }),
     );
     expect(rahRes.ok).toBe(true);
@@ -1635,7 +1635,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(upworkPost.status).toBe(201);
 
     const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(
-      { city: "sf", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "sf", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx({ YC_API_BASE_URL: fleet.externalRecs.ycBaseUrl }),
     );
     expect(ycRes.ok).toBe(true);
@@ -1648,7 +1648,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(ycIntroPost.status).toBe(201);
 
     const ghRes = await new GithubPublicTalentProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:typescript"], audienceCeiling: "AudienceAdult18", limit: 5 },
       makeCtx({ GITHUB_API_BASE_URL: fleet.externalRecs.githubBaseUrl }),
     );
     expect(ghRes.ok).toBe(true);
@@ -1712,7 +1712,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
         maxResponseBytes: 65_536,
       };
       const qFriend = { city: "nyc" as const, domain: "friendship" as const, kind: "ExtPublicEvent" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 3 };
-      const qBiz = { city: "nyc" as const, domain: "business" as const, kind: "ExtJobOrGig" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 3 };
+      const qCareer = { city: "nyc" as const, domain: "career" as const, kind: "ExtJobOrGig" as const, publicTags: [], audienceCeiling: "AudienceAdult18" as const, limit: 3 };
 
       await new MeetupEventsProvider().fetchCandidates(qFriend, extCtx);
       expect(spyUrls.at(-1)).toBe("https://api.meetup.com/gql-ext");
@@ -1728,17 +1728,17 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
         { system: "greenhouse", slug: "stripe" },
         { system: "lever", slug: "plaid" },
         { system: "ashby", slug: "ramp" },
-      ]).fetchCandidates(qBiz, extCtx);
+      ]).fetchCandidates(qCareer, extCtx);
       expect(spyUrls.slice(-3)).toEqual([
         "https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true",
         "https://api.lever.co/v0/postings/plaid?mode=json",
         "https://api.ashbyhq.com/posting-api/job-board/ramp?includeCompensation=true",
       ]);
-      await new IndeedMcpJobsProvider().fetchCandidates(qBiz, extCtx);
+      await new IndeedMcpJobsProvider().fetchCandidates(qCareer, extCtx);
       expect(spyUrls.at(-1)?.startsWith("https://api.adzuna.com/v1/api/jobs/us/search/1")).toBe(true);
-      await new HnHiringProvider().fetchCandidates(qBiz, extCtx);
+      await new HnHiringProvider().fetchCandidates(qCareer, extCtx);
       expect(spyUrls.at(-1)?.startsWith("https://hn.algolia.com/api/v1/search_by_date")).toBe(true);
-      await new TaskRabbitThumbtackGigProvider().fetchCandidates(qBiz, extCtx);
+      await new TaskRabbitThumbtackGigProvider().fetchCandidates(qCareer, extCtx);
       expect(spyUrls.slice(-2)[0]?.startsWith("https://partner-api.taskrabbit.com/v1/taskers")).toBe(true);
       expect(spyUrls.at(-1)?.startsWith("https://pro-api.thumbtack.com/v2/pros")).toBe(true);
       await new MunicipalOpenDataProvider().fetchCandidates({ ...qFriend, kind: "ExtPublicMunicipalEvent" }, extCtx);
@@ -1747,7 +1747,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       await dispatchLumaCreateEvent(SAMPLE_DRAFT, fleet.luma.apiKey, { fetchImpl: spyFetch, env: nonDev });
       expect(spyUrls.at(-1)?.startsWith("https://public-api.luma.com/")).toBe(true);
 
-      await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", fleet.meetup.oauthAccessToken, { fetchImpl: spyFetch, env: nonDev });
+      await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friendship", fleet.meetup.oauthAccessToken, { fetchImpl: spyFetch, env: nonDev });
       expect(spyUrls.at(-1)).toBe("https://api.meetup.com/gql-ext");
 
       await productionCloudDelegation({ secret: fleet.elizaCloud.serviceSecret, now: () => clock.now(), env: nonDev, fetch: spyFetch }).exchange("ntwrk", "c", "v");
@@ -2811,7 +2811,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     ).json()) as { ok: boolean; status: string };
     expect(lumaCancelDo).toMatchObject({ ok: true, status: "cancelled" });
 
-    const meetupCreated = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friends", fleet.meetup.oauthAccessToken, {
+    const meetupCreated = await dispatchMeetupCreateEvent(SAMPLE_DRAFT, "nyc-friendship", fleet.meetup.oauthAccessToken, {
       allowLiveNetwork: true,
       env: devEnv(),
     });

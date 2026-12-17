@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 // spec/photosCheckPage.md, "The page sends only the proposal that the person saw, and only when the person taps "Send""
 // spec/photosCheckPage.md, "Story: A closed proposal sends nothing"
 // spec/photosCheckPage.md, "Story: Reach every outcome"
@@ -59,7 +60,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   let seq = 0;
   const turn = async (phone: string, text: string) => {
     const messageId = `photo-check-page-${++seq}`;
-    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "slop" };
+    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: publicAppId("love") };
     const raw = JSON.stringify(body);
     const res = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) }, body: raw }));
     expect(res.status).toBe(200);
@@ -69,30 +70,30 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   };
   const checkToken = (reply: string) => /\/photos\/check#([A-Za-z0-9_-]+)/.exec(reply)?.[1];
   const member = async (phone: string) => {
-    const [row] = await sql`select p.person_id, m.member_id from platform.phone_identities p join platform.memberships m on m.person_id = p.person_id and m.app_id = 'slop' where p.e164 = ${phone}`;
+    const [row] = await sql`select p.person_id, m.member_id from platform.phone_identities p join platform.memberships m on m.person_id = p.person_id and m.app_id = 'love' where p.e164 = ${phone}`;
     return { personId: row!.person_id as string, memberId: row!.member_id as string };
   };
   const offersOf = async (personId: string) =>
     (await sql`select phase, photo_ids from platform.photo_offers where sender_person_id = ${personId}::uuid order by created_at`) as unknown as { phase: string; photo_ids: string[] }[];
   const photoIdsOf = async (personId: string) =>
-    ((await sql`select id from platform.photos where person_id = ${personId}::uuid and app_id = 'slop' and deleted_at is null order by created_at`) as unknown as { id: string }[]).map((r) => r.id);
+    ((await sql`select id from platform.photos where person_id = ${personId}::uuid and app_id = 'love' and deleted_at is null order by created_at`) as unknown as { id: string }[]).map((r) => r.id);
 
   let pairSeq = 0;
   const pair = async (photoCount: number) => {
     const ari = newPhone(), maya = newPhone();
-    const joined = await webJoin(st, "slop", ari, { age: 29, firstName: "Ari" });
+    const joined = await webJoin(st, "love", ari, { age: 29, firstName: "Ari" });
     expect(joined.res.status).toBe(200);
-    expect((await webJoin(st, "slop", maya, { age: 30, firstName: "Maya" })).res.status).toBe(200);
+    expect((await webJoin(st, "love", maya, { age: 30, firstName: "Maya" })).res.status).toBe(200);
     const sender = await member(ari), receiver = await member(maya);
     const threadId = `e2e-photo-check-${++pairSeq}`;
-    await st.svc.runtimeFor("slop")!.unitOfWork(n => {
+    await st.svc.runtimeFor("love")!.unitOfWork(n => {
       const s = n.exportState(), now = st.clock.now(), ids = [sender.memberId, receiver.memberId];
       s.opps = s.opps.filter(op => op.id !== threadId);
       s.opps.push({ id: threadId, origin: "engine", kind: "intro", category: "romance", objective: "drinks", detail: "drinks", participants: ids, alternates: [], primed: [], status: ids.map(id => [id, "yes"]), explanations: {}, stage: "scheduled", deadline: now + 30 * DAY, createdAt: now, score: .8, generator: "fixture", components: { fit: 0, mutualBenefit: 0, warmPath: 0, novelty: 0, timingFit: 0, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0 }, exploration: false, review: { queuedAt: now, deadline: now + 30 * DAY, decision: "approve", reviewer: "fixture" }, sameDay: false, contacted: ids, reminded: [], feedbackFrom: [], tags: [], replacements: 0 } as NetworkState["opps"][number]);
       n.importState(s);
     });
     for (let i = 1; i <= photoCount; i++) {
-      expect((await st.svc.photos.upload(sender.personId, "slop", png(`check-${pairSeq}-${i}`), PHOTO_CONSENT.version)).ok).toBe(true);
+      expect((await st.svc.photos.upload(sender.personId, "love", png(`check-${pairSeq}-${i}`), PHOTO_CONSENT.version)).ok).toBe(true);
       st.clock.advance(MINUTE);
     }
     return { ari, maya, sender, receiver, senderBrowser: joined.b };
@@ -170,7 +171,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
     const token = checkToken(proposal.reply);
     expect(token).toBeDefined();
 
-    phoneOn("slop");
+    phoneOn("love");
     const p = new CheckPage();
     await p.open(token!);
     expect([p.page.screen, p.page.proposedCount, p.page.seen, p.proposed]).toEqual(["ProposalShown", 1, true, [1]]);
@@ -179,7 +180,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
     expect(p.proposal!.notice).not.toContain("{{recipient}}");
     expect(await offersOf(sender.personId)).toEqual([]);
 
-    phoneOn("slop", new Browser());
+    phoneOn("love", new Browser());
     const elsewhere = new CheckPage();
     await elsewhere.open(token!);
     expect(elsewhere.page.screen).toBe("ProposalOtherDevice");
@@ -190,7 +191,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   test("Send on the page is the consent: one offer of the photo that the page showed, and a reopened link is closed", async () => {
     const { ari, sender } = await pair(2);
     const token = checkToken((await turn(ari, "send Maya my first photo")).reply)!;
-    const phone = phoneOn("slop");
+    const phone = phoneOn("love");
     const p = new CheckPage();
     await p.open(token);
     expect(await p.tapSend()).toBe(true);
@@ -201,7 +202,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
     expect(offers[0]!.photo_ids).toEqual([(await photoIdsOf(sender.personId))[0]]);
     expect(await p.tapSend()).toBe(false);
 
-    phoneOn("slop", phone);
+    phoneOn("love", phone);
     const again = new CheckPage();
     await again.open(token);
     expect(again.page.screen).toBe("ProposalClosed");
@@ -212,7 +213,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   test("Send stays off until every named photo loaded, so a photo that the page did not show is never sent", async () => {
     const { ari, sender } = await pair(1);
     const token = checkToken((await turn(ari, "send Maya my first photo")).reply)!;
-    phoneOn("slop");
+    phoneOn("love");
     const p = new CheckPage();
     await p.open(token);
     p.loaded = [];
@@ -226,12 +227,12 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
     const { ari, sender, senderBrowser } = await pair(2);
     const [first, second] = await photoIdsOf(sender.personId);
     const token = checkToken((await turn(ari, "send Maya my first photo")).reply)!;
-    phoneOn("slop");
+    phoneOn("love");
     const { proposal } = await openPhotoCheck(token);
     expect(proposal?.proposed).toEqual([1]);
     expect((await loadCheckPhoto(token, 1))?.size).toBeGreaterThan(0);
 
-    const removed = await st.site("slop", "/api/photos/delete", { browser: senderBrowser, json: { id: first } });
+    const removed = await st.site("love", "/api/photos/delete", { browser: senderBrowser, json: { id: first } });
     expect(removed.status).toBe(200);
     expect(await photoIdsOf(sender.personId)).toEqual([second]);
 
@@ -249,7 +250,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   test("Not this one: a pick asks for a new proposal, sends nothing, and only the next Send offers the picked photo", async () => {
     const { ari, sender } = await pair(3);
     const token = checkToken((await turn(ari, "send Maya my first photo")).reply)!;
-    phoneOn("slop");
+    phoneOn("love");
     const p = new CheckPage();
     await p.open(token);
     p.notThis();
@@ -273,7 +274,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   test("a correction by text makes the open page's proposal old: Send shows the changed step and offers nothing", async () => {
     const { ari, sender } = await pair(2);
     const token = checkToken((await turn(ari, "send Maya my first photo")).reply)!;
-    phoneOn("slop");
+    phoneOn("love");
     const p = new CheckPage();
     await p.open(token);
     expect(p.page.seen).toBe(true);
@@ -288,13 +289,13 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   test("after 15 minutes the open page and a new page both show the timed-out step and offer nothing", async () => {
     const { ari, sender } = await pair(1);
     const token = checkToken((await turn(ari, "send Maya my first photo")).reply)!;
-    const phone = phoneOn("slop");
+    const phone = phoneOn("love");
     const p = new CheckPage();
     await p.open(token);
     st.clock.advance(16 * MINUTE);
     expect(await p.tapSend()).toBe(true);
     expect(p.page.screen).toBe("ProposalLapsed");
-    phoneOn("slop", phone);
+    phoneOn("love", phone);
     const later = new CheckPage();
     await later.open(token);
     expect(later.page.screen).toBe("ProposalLapsed");
@@ -302,7 +303,7 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
   }, T);
 
   test("a malformed token sends no request; an unknown token and another site show the closed step", async () => {
-    phoneOn("slop");
+    phoneOn("love");
     calls = 0;
     const malformed = new CheckPage();
     await malformed.open("short");
@@ -328,14 +329,14 @@ describe.skipIf(!pgAvailable)("photo check page (the /photos/check shell and mac
     const p = new CheckPage();
     await p.open(token);
     expect([p.page.screen, p.page.error, p.page.linkOpen]).toEqual(["ProposalOpenFailed", "ProposalUnreachable", true]);
-    phoneOn("slop");
+    phoneOn("love");
     await p.retry();
     expect([p.page.screen, p.page.seen]).toEqual(["ProposalShown", true]);
   }, T);
 
   test("a member under 18 gets no check link", async () => {
     const teen = newPhone();
-    expect((await webJoin(st, "slop", teen, { age: 16 })).res.status).toBe(200);
+    expect((await webJoin(st, "love", teen, { age: 16 })).res.status).toBe(200);
     expect(checkToken((await turn(teen, "send Maya my first photo")).reply)).toBeUndefined();
   }, T);
 });

@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 import { gatheringMaxCapacity, monthlyGatheringStaffAllowed } from "../../core/src/generated/monthlyGathering.ts";
 import { gatheringInvitationReviewAllowed, gatheringSelectionInOrder, gatheringSelectionReplay } from "../../core/src/generated/monthlyGatheringInvitationReview.ts";
@@ -71,7 +72,7 @@ async function recordGatheringInvitationReview(
     from network.monthly_gatherings where app_id=${app} and city=${ctx.city} and id=${key.id} for update`;
   if (!event) return failure("not_found", 404);
 
-  const hash = createHash("sha256").update(JSON.stringify(["monthly-gathering-invitation", app, key.id, key.revision, memberIds])).digest("hex");
+  const hash = createHash("sha256").update(JSON.stringify(["monthly-gathering-invitation", publicAppId(app), key.id, key.revision, memberIds])).digest("hex");
   const [saved] = await tx<RecordedReview[]>`select selection_hash,recipient_count,reviewed_at,reviewed_by
     from network.monthly_gathering_invitation_reviews where app_id=${app} and gathering_id=${key.id} and revision=${key.revision}`;
   const replay = gatheringSelectionReplay(!!saved, saved?.selection_hash === hash);

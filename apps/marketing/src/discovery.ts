@@ -75,7 +75,7 @@ export type DiscoverySource =
   | "tiktok"
   | "discord"
   | "yc"
-  | "dating";
+  | "love";
 
 export type DiscoverySourceTrust = "official_api" | "public_filing" | "public_html";
 
@@ -92,7 +92,7 @@ export type IntentSignalKind =
   | "hiring_role"
   | "seeking_role"
   | "seeking_cofounder"
-  | "seeking_friends"
+  | "seeking_friendship"
   | "new_in_city"
   | "hosting_event"
   | "seeking_date"
@@ -326,7 +326,7 @@ const INTENT_SIGNAL_RULES: ReadonlyArray<{
     urgency: 0.84,
     offerKind: "gig_task",
     phrase: "seeking or offering a local sprint gig",
-    laneHint: "peon_gigs",
+    laneHint: "career_gigs",
   },
   {
     kind: "new_in_city",
@@ -337,7 +337,7 @@ const INTENT_SIGNAL_RULES: ReadonlyArray<{
     laneHint: "ideal_friends",
   },
   {
-    kind: "seeking_friends",
+    kind: "seeking_friendship",
     re: /\b(?:looking\s+for\s+(?:friends|a\s+run\s+club|a\s+dinner\s+group|a\s+supper\s+club|a\s+book\s+club|climbing\s+partners?)|make\s+friends\s+in|anyone\s+want\s+to\s+(?:grab|join|hang))\b/i,
     urgency: 0.82,
     offerKind: "event_seat",
@@ -428,7 +428,7 @@ export function buildDiscoveryQueriesFromDeficits(
   ).slice(0, 3);
   const tagClause = topTags.join(" ");
   const hasWorkDeficit = priorityLanes.some((l) =>
-    l === "money_work" || l === "cofounder_venture" || l === "peon_gigs" || l === "local_services",
+    l === "money_work" || l === "cofounder_venture" || l === "career_gigs" || l === "local_services",
   );
   const hasFriendDeficit = priorityLanes.some((l) =>
     l === "ideal_friends" || l === "sport_wellness_crew" || l === "community_classes_events" || l === "community_volunteers",
@@ -586,13 +586,13 @@ export function inferVerticalFromText(
 ): MarketingVertical {
   const hay = text.toLowerCase();
   if (/(dating|single|hinge|bumble|tinder|matchmaker|romance|date night|cocktail bar|wine bar|speakeasy)/.test(hay)) {
-    return "slop";
+    return "love";
   }
   if (/(founder|startup|engineer|developer|ai agent|machine learning|researcher|arxiv|github|hiring|freelance|saas|vc|pitch|hackathon|builder)/.test(hay)) {
-    return "peon";
+    return "career";
   }
   if (/(friend|meetup|run club|running club|social club|supper club|community|book club|pickleball|trivia|new to |hangout)/.test(hay)) {
-    return "friends";
+    return "friendship";
   }
   return fallback;
 }
@@ -810,8 +810,8 @@ export function parseGenericOpenDataVenues(
     const vertical = inferVerticalFromText(
       combined,
       connector.kind === "liquor_licenses" || connector.kind === "liquor_principals" || isSocialVenue
-        ? "slop"
-        : "friends",
+        ? "love"
+        : "friendship",
     );
     const desires = resolveDesireTagging(combined, vertical, connector.defaultDesireLanes);
     const keyId = rawId
@@ -953,7 +953,7 @@ export function parseNycOpenDataVenues(
     const isSocialVenue = /(bar|lounge|wine|cocktail|coffee|cafe|bakery|bistro|tapas|italian|mexican|japanese)/i.test(
       `${name} ${cuisine}`,
     );
-    const vertical = inferVerticalFromText(combined, isSocialVenue ? "slop" : "friends");
+    const vertical = inferVerticalFromText(combined, isSocialVenue ? "love" : "friendship");
     const desires = resolveDesireTagging(combined, vertical, ["soulmate_dating", "ideal_friends"]);
     const keyId = row.camis ? `camis:${row.camis}` : `dba:${slugPart(name)}:${slugPart(row.zipcode ?? "")}`;
     let score = 55;
@@ -1031,7 +1031,7 @@ export function parseNysSlaVenues(
     const neighborhood = detectNeighborhood(combined, city);
     const isOnPremises = !/\boff[\s-]+premises?\b/i.test(method) &&
       (licenseClass?.toUpperCase() === "OP" || /\b(op|on[\s-]+premises?|bar|tavern|lounge|restaurant|club|wine)\b/i.test(method));
-    const vertical = inferVerticalFromText(combined, isOnPremises ? "slop" : "ntwrk");
+    const vertical = inferVerticalFromText(combined, isOnPremises ? "love" : "ntwrk");
     const desires = resolveDesireTagging(combined, vertical, ["soulmate_dating", "bespoke_irl_experience"]);
     const serial = row.legacyserialnumber || row.license_serial_number;
     const permit = row.licensepermitid;
@@ -1082,7 +1082,7 @@ export function parseNysSlaNamedPrincipals(
     const method = cleanText(row.method_of_operation || row.license_type_code, 80);
     const combined = `${name} ${principal} ${addr} ${method}`;
     const neighborhood = detectNeighborhood(combined, city);
-    const vertical = inferVerticalFromText(combined, "slop");
+    const vertical = inferVerticalFromText(combined, "love");
     const desires = resolveDesireTagging(combined, vertical, ["soulmate_dating", "bespoke_irl_experience"]);
     const key = row.license_serial_number
       ? `sla_principal:${row.license_serial_number}`
@@ -1197,7 +1197,7 @@ export function parseHnStories(
       combined.toLowerCase().includes(cityToken) ||
       combined.toLowerCase().includes(profile.code) ||
       detectNeighborhood(combined, profile.code) !== undefined;
-    const vertical = inferVerticalFromText(combined, "peon");
+    const vertical = inferVerticalFromText(combined, "career");
     const desires = resolveDesireTagging(combined, vertical, ["cofounder_venture", "money_work"]);
     const intentSignal = extractIntentSignal(combined, "hn", vertical);
     const score =
@@ -1264,13 +1264,13 @@ export function parseHnHiringComments(
     const id = hit.objectID ?? slugPart(rawComment.slice(0, 64));
     const headline = rawComment.split(/[|\n]/)[0]?.trim().slice(0, 120) || storyTitle || `HN Hiring Post ${id}`;
     const fallbackLanes: DesireLaneId[] = isFreelancer
-      ? ["peon_gigs", "money_work"]
+      ? ["career_gigs", "money_work"]
       : ["money_work", "cofounder_venture"];
-    const desires = resolveDesireTagging(combined, "peon", fallbackLanes);
+    const desires = resolveDesireTagging(combined, "career", fallbackLanes);
     const intentSignal = extractIntentSignal(
       `${isSeekingHired ? "Who wants to be hired " : isFreelancer ? "Freelancer? " : isHiring ? "Who is hiring " : ""}${combined}`,
       "hn",
-      "peon",
+      "career",
     );
     const hnContact = hit.author ? `hn:${hit.author}` : null;
     const score =
@@ -1283,7 +1283,7 @@ export function parseHnHiringComments(
       dedupeKey: `hn-hiring:${id}`,
       city: profile.code,
       neighborhood: detectNeighborhood(combined, profile.code),
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "hn",
       sourceTrust: "official_api",
@@ -1385,12 +1385,12 @@ export function parseGithubUsers(
     const login = cleanText(item.login, 80);
     if (!login) continue;
     const combined = `${login} ${cleanText(item.name, 80)} ${cleanText(item.company, 80)} ${cleanText(item.bio, 180)} ${cleanText(item.location, 80)}`;
-    const desires = resolveDesireTagging(combined, "peon", ["money_work", "cofounder_venture"]);
+    const desires = resolveDesireTagging(combined, "career", ["money_work", "cofounder_venture"]);
     out.push({
       dedupeKey: `github:${login.toLowerCase()}`,
       city: profile.code,
       neighborhood: detectNeighborhood(combined, profile.code),
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "github",
       title: `GitHub Builder @${login}`,
@@ -1501,13 +1501,13 @@ export function parseArxivAtom(
     const primaryAuthor = authorMatch ? decodeXmlEntities(authorMatch[1] ?? "") : undefined;
     const paperKey = slugPart(idUrl || title);
     const isAgentPaper = /(agent|social|matching|graph|llm|multi-agent|autonomous)/i.test(`${title} ${summary}`);
-    const desires = resolveDesireTagging(`${title} ${summary}`, "peon", ["cofounder_venture", "mentorship_mastery"]);
+    const desires = resolveDesireTagging(`${title} ${summary}`, "career", ["cofounder_venture", "mentorship_mastery"]);
 
     const arxivContact = primaryAuthor ? `arxiv:${primaryAuthor}` : null;
     out.push({
       dedupeKey: `arxiv:${paperKey}`,
       city: profile.code,
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "arxiv",
       title,
@@ -1580,12 +1580,12 @@ export function parseRedditFeed(
     const combined = `${sub} ${title} ${body}`;
     const postScore = typeof post.score === "number" ? post.score : 0;
     const comments = typeof post.num_comments === "number" ? post.num_comments : 0;
-    const subFallback: MarketingVertical = /dating/i.test(sub)
-      ? "slop"
+    const subFallback: MarketingVertical = /dating|love/i.test(sub)
+      ? "love"
       : /startup|founder|tech/i.test(sub)
-        ? "peon"
+        ? "career"
         : /meetup|friend|social/i.test(sub)
-          ? "friends"
+          ? "friendship"
           : "ntwrk";
     const vertical = inferVerticalFromText(combined, subFallback);
     const desires = resolveDesireTagging(combined, vertical);
@@ -1721,7 +1721,7 @@ export function parseYoutubeRss(
     const isStreetInterview = /(street interview|vox pop|dating in|ask |sidetalk|on the street)/i.test(
       combined,
     );
-    const vertical = inferVerticalFromText(combined, "slop");
+    const vertical = inferVerticalFromText(combined, "love");
     const desires = resolveDesireTagging(combined, vertical, ["creative_collab"]);
     const score = 60 + (isStreetInterview ? 25 : 0) + (views >= 5000 && views <= 150000 ? 15 : views > 0 ? 5 : 0);
 
@@ -1986,7 +1986,7 @@ export function parseEventbriteEvents(
         const venue = cleanText(ev.venue ?? ev.location, 140);
         const combined = `${title} ${venue} ${cleanText(ev.summary, 160)}`;
         const neighborhood = detectNeighborhood(combined, profile.code);
-        const vertical = inferVerticalFromText(combined, "friends");
+        const vertical = inferVerticalFromText(combined, "friendship");
         const desires = resolveDesireTagging(combined, vertical, ["ideal_friends", "bespoke_irl_experience"]);
         const idStr = safeString(ev.id) || url || title;
         const startStr = safeString(ev.start);
@@ -2025,7 +2025,7 @@ export function parseEventbriteEvents(
     const locText = cleanText(locObj?.name, 140);
     const combined = `${title} ${locText} ${cleanText(ev.description, 160)}`;
     const neighborhood = detectNeighborhood(combined, profile.code);
-    const vertical = inferVerticalFromText(combined, "friends");
+    const vertical = inferVerticalFromText(combined, "friendship");
     const desires = resolveDesireTagging(combined, vertical, ["ideal_friends", "bespoke_irl_experience"]);
     const startDateStr = safeString(ev.startDate);
     out.push({
@@ -2089,7 +2089,7 @@ export function parsePartifulEvents(
     const host = cleanText(organizerObj?.name, 80) || null;
     const combined = `${title} ${locText} ${cleanText(ev.description, 160)}`;
     const neighborhood = detectNeighborhood(combined, profile.code);
-    const vertical = inferVerticalFromText(combined, "friends");
+    const vertical = inferVerticalFromText(combined, "friendship");
     const desires = resolveDesireTagging(combined, vertical, ["ideal_friends", "bespoke_irl_experience"]);
     out.push({
       dedupeKey: `partiful:${slugPart(normalizedUrl)}`,
@@ -2123,7 +2123,7 @@ export function parsePartifulEvents(
       const desc = cleanText(ogDesc, 200);
       const combined = `${title} ${desc}`;
       const neighborhood = detectNeighborhood(combined, profile.code);
-      const vertical = inferVerticalFromText(combined, "friends");
+      const vertical = inferVerticalFromText(combined, "friendship");
       const desires = resolveDesireTagging(combined, vertical, ["ideal_friends"]);
       out.push({
         dedupeKey: `partiful:${slugPart(normalizedUrl)}`,
@@ -2262,13 +2262,13 @@ export function parseSecFormDFilings(
     const sourceUrl = cik
       ? `https://www.sec.gov/edgar/browse/?CIK=${encodeURIComponent(cik)}`
       : PUBLIC_DISCOVERY_ENDPOINTS.secFormDSearchBase;
-    const desires = resolveDesireTagging(`${entityName} ${loc}`, "peon", ["cofounder_venture", "investors_patrons"]);
+    const desires = resolveDesireTagging(`${entityName} ${loc}`, "career", ["cofounder_venture", "investors_patrons"]);
 
     out.push({
       dedupeKey: `sec_form_d:${slugPart(adsh || entityName)}`,
       city: profile.code,
       neighborhood: detectNeighborhood(`${entityName} ${loc}`, profile.code),
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "sec_form_d",
       title: `${entityName} (SEC Form D)`,
@@ -2335,12 +2335,12 @@ export function parseOpenAlexResearchers(
     const cites = typeof author.cited_by_count === "number" ? author.cited_by_count : 0;
     const key = slugPart(author.id ?? name);
     const contactHint = author.orcid ? cleanText(author.orcid, 80) : null;
-    const desires = resolveDesireTagging(`${name} ${inst}`, "peon", ["mentorship_mastery", "cofounder_venture"]);
+    const desires = resolveDesireTagging(`${name} ${inst}`, "career", ["mentorship_mastery", "cofounder_venture"]);
 
     out.push({
       dedupeKey: `openalex:${key}`,
       city: profile.code,
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "openalex",
       title: inst ? `${name} (${inst})` : name,
@@ -2607,11 +2607,11 @@ export async function fetchLinkedInPeopleLeads(
       typeof p.linkedinUrl === "string" && p.linkedinUrl
         ? p.linkedinUrl
         : `https://www.linkedin.com/in/${encodeURIComponent(handle || slugPart(name))}`;
-    const desires = resolveDesireTagging(`${role} ${company} linkedin`, "peon");
+    const desires = resolveDesireTagging(`${role} ${company} linkedin`, "career");
     out.push({
       dedupeKey: `linkedin:${slugPart(handle || name)}`,
       city: profile.code,
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "linkedin",
       sourceTrust: "official_api",
@@ -2670,7 +2670,7 @@ export async function fetchSocialCitizenLeads(
     const name = cleanText(asStr(c.name, handle));
     const role = cleanText(asStr(c.role));
     const vertical: BrandAppId =
-      platform === "discord" ? "friends" : platform === "x" ? "ntwrk" : "slop";
+      platform === "discord" ? "friendship" : platform === "x" ? "ntwrk" : "love";
     const desires = resolveDesireTagging(`${role} ${platform}`, vertical);
     out.push({
       dedupeKey: `${platform}:${slugPart(handle)}`,
@@ -2724,11 +2724,11 @@ export async function fetchYcDiscoveryLeads(
     const id = cleanText(asStr(item.id, slugPart(name)));
     const company = cleanText(asStr(item.company ?? item.startup));
     const contact = cleanText(asStr(item.email ?? item.linkedinHandle ?? item.handle, name));
-    const desires = resolveDesireTagging(`${name} ${company} yc founder hiring`, "peon");
+    const desires = resolveDesireTagging(`${name} ${company} yc founder hiring`, "career");
     out.push({
       dedupeKey: `yc:${slugPart(id)}`,
       city: profile.code,
-      vertical: "peon",
+      vertical: "career",
       category: "vip",
       source: "yc",
       sourceTrust: "official_api",
@@ -2751,7 +2751,7 @@ export async function fetchYcDiscoveryLeads(
   return out;
 }
 
-export async function fetchDatingDiscoveryLeads(
+export async function fetchLoveDiscoveryLeads(
   opts: Pick<DiscoveryOptions, "fetchImpl" | "clock" | "city" | "limitPerSource" | "env">,
 ): Promise<DiscoveredLead[]> {
   const mockBase = resolveMockBaseUrl(opts.env ?? process.env);
@@ -2766,7 +2766,7 @@ export async function fetchDatingDiscoveryLeads(
       app,
       data: await fetchOptionalJson(
         fetchImpl,
-        `${mockBase}/dating/${app}/v1/feed?city=${encodeURIComponent(profile.code)}&limit=${limit}`,
+        `${mockBase}/love/${app}/v1/feed?city=${encodeURIComponent(profile.code)}&limit=${limit}`,
       ),
     })),
   );
@@ -2786,14 +2786,15 @@ export async function fetchDatingDiscoveryLeads(
       const id = cleanText(asStr(p.id ?? p.profileId));
       const name = cleanText(asStr(p.firstName ?? p.name ?? p.displayName, id));
       if (!name) continue;
-      const vertical: BrandAppId = app === "bumble-bff" ? "friends" : "slop";
+      const vertical: BrandAppId = app === "bumble-bff" ? "friendship" : "love";
       const desires = resolveDesireTagging(`${name} ${asStr(p.bio)} ${app}`, vertical);
       out.push({
+        // Retain the original provider key so an imported contact cannot reappear as a new lead.
         dedupeKey: `dating:${app}:${slugPart(id || name)}`,
         city: profile.code,
         vertical,
         category: "community",
-        source: "dating",
+        source: "love",
         sourceTrust: "official_api",
         title: `${name} (${app})`,
         summary: cleanText(asStr(p.bio ?? p.prompt, `${app} profile in ${profile.code}`)),
@@ -2804,8 +2805,8 @@ export async function fetchDatingDiscoveryLeads(
         discoveredAt,
         desireLane: desires.desireLane,
         desireLanes: desires.desireLanes,
-        tags: ["dating", app, profile.code],
-        rawMeta: { ...p, datingApp: app },
+        tags: ["love", app, profile.code],
+        rawMeta: { ...p, loveApp: app },
       });
     }
   }
@@ -3061,7 +3062,7 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
     (Boolean(opts.includeHnHiring) ||
       Boolean(
         demandQueries?.priorityLanes.some(
-          (l) => l === "money_work" || l === "cofounder_venture" || l === "peon_gigs",
+          (l) => l === "money_work" || l === "cofounder_venture" || l === "career_gigs",
         ),
       ));
   if (shouldFetchHnHiring) {
@@ -3157,11 +3158,11 @@ export async function discoverCityLeads(options: DiscoveryOptions): Promise<Disc
       run: async () => ({ leads: await fetchYcDiscoveryLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
     });
   }
-  if (enabled.has("dating") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
+  if (enabled.has("love") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
     jobs.push({
-      source: "dating",
-      url: mockBaseForDiscovery ? `${mockBaseForDiscovery}/dating/hinge/v1/feed` : "https://hinge.co",
-      run: async () => ({ leads: await fetchDatingDiscoveryLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
+      source: "love",
+      url: mockBaseForDiscovery ? `${mockBaseForDiscovery}/love/hinge/v1/feed` : "https://hinge.co",
+      run: async () => ({ leads: await fetchLoveDiscoveryLeads({ ...opts, city, env: effectiveEnv }), errors: [] }),
     });
   }
   if (enabled.has("apollo_search") || (!opts.includeSources && Boolean(mockBaseForDiscovery))) {
@@ -3363,7 +3364,7 @@ export function parseMeetupGraphqlEvents(
       .filter(Boolean)
       .join(" — ");
     const combined = `${title} ${summaryText}`;
-    const vertical = inferVerticalFromText(combined, "friends");
+    const vertical = inferVerticalFromText(combined, "friendship");
     const desires = resolveDesireTagging(combined, vertical);
     const intentSignal = extractIntentSignal(combined, "meetup", vertical);
     const count = isJsonRecord(ev.rsvps) ? ev.rsvps.totalCount : undefined;

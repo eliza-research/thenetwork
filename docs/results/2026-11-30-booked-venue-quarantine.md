@@ -1,6 +1,6 @@
 # Booked venue swaps respect catalog quarantine
 
-The signed Friends booking flow saved a ranked fallback for a later venue
+The signed Friendship booking flow saved a ranked fallback for a later venue
 objection. It could reuse that fallback after the catalog quarantined it.
 The swap now checks each stored candidate against the current venue authority
 before it ranks the replacements. The check uses the same catalog and local

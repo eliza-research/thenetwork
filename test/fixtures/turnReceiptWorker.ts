@@ -38,7 +38,7 @@ await withSignedTurnFixture(async ({ createMember, sendTurn, sendReceipt, servic
     const existing = turns.get(key);
     if (existing) return existing;
     const { phone } = await createMember();
-    const { response, messageId } = await sendTurn(phone, "STOP", { app: "slop" });
+    const { response, messageId } = await sendTurn(phone, "STOP", { app: "love" });
     if (response.outcome !== "handled" || response.delivery !== "collected" || response.replyIds.length !== 1) {
       throw new Error("The STOP turn must collect one reply");
     }
@@ -58,7 +58,7 @@ await withSignedTurnFixture(async ({ createMember, sendTurn, sendReceipt, servic
     const [row] = await service.sql<{ receipt: TurnReceiptRequest | null; status: string }[]>`
       select i.receipt, m.status from platform.inbound i
       join network.messages m on m.inbound_id = i.id
-      where i.id = ${`msg:blooio:${turn.messageId}`} and m.app_id = 'slop' and m.id = ${turn.replyId}`;
+      where i.id = ${`msg:blooio:${turn.messageId}`} and m.app_id = 'love' and m.id = ${turn.replyId}`;
     if (!row) throw new Error("The collected receipt or reply row is missing");
     return row;
   }

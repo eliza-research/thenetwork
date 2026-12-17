@@ -12,15 +12,15 @@ This runbook is for staff who answer help@ntwrk.party ([Story F24](../spec/produ
 
 The member must prove that they hold the number. Staff never act on an email alone.
 
-1. Ask the member for the phone number and, for an export, the app (`ntwrk`, `slop`, `peon` or `friends`) or all apps.
+1. Ask the member for the phone number and, for an export, the app (`ntwrk`, `love`, `career` or `friendship`) or all apps.
 2. Open the request. A code goes to that number by text.
 
    ```bash
    curl -sS -X POST http://backend.railway.internal:4848/privacy/requests \
      -H "authorization: Bearer $STAFF_TOKEN" -H 'content-type: application/json' \
-     -d '{"phone":"+12125550100","operation":"erase","app":"slop","reason":"help@ request #42"}'
-   # export of one app:  "operation":"export","app":"slop","scope":"app"
-   # export of all apps: "operation":"export","app":"slop","scope":"all"  (app names the brand of the code text)
+     -d '{"phone":"+12125550100","operation":"erase","app":"love","reason":"help@ request #42"}'
+   # export of one app:  "operation":"export","app":"love","scope":"app"
+   # export of all apps: "operation":"export","app":"love","scope":"all"  (app names the brand of the code text)
    ```
 
    The answer gives `requestId`, `personId` (or `null` when the number has no account), the masked number and the live memberships. Check that the masked number matches the email. `409 phone_held`: the number is on hold, decide it first with `/holds`.

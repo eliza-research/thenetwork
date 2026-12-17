@@ -86,7 +86,7 @@ Validation: 111 site/OAuth checks pass; typecheck and four-site build pass.
 
 ## Founder page removal pass
 
-Deleted support and guidelines pages across all four apps, plus the slop safety page.
+Deleted support and guidelines pages across all four apps, plus the love safety page.
 Removed their navigation, skill URLs, app-info links and studio entries. Privacy and Terms remain.
 The OAuth permission screen and approval endpoint are removed. A valid existing session or successful
 phone verification now issues the requested scoped grant and returns to the assistant. Cancel remains

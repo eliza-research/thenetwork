@@ -53,7 +53,7 @@ Items that have not been tested on a real phone are marked **(unverified)**.
 | Can it push to the user? | **Yes** (budgets and quiet hours apply) | No. MCP Events (Work chats, new, buggy); shared scheduled tasks (`chatgpt.com/s/task_*`) | No. Only a user-made scheduled task in Cowork | Automations notify by email or app push; calling custom connectors from them is unverified | Only replies after the user engages | Yes, after /start |
 | Deeplink back in | n/a (the thread) | `chatgpt.com/?prompt=` (fills only) opens the iOS app; `/plugins/<id>` | `claude.ai/new?q=` opens the iOS app (whether the app keeps the prompt is unverified) | `grok.com/?q=` shows a "Send this message?" confirm; opens the iOS app | x.com DM link | t.me link |
 | Ages | All apps; minors never matched | Must suit 13-17; we age-gate ourselves | Directory policy says nothing about dating | Unknown | X is 13+ | 13+ |
-| Dating (slop.date) | Yes | Risky in review: use the paste-prompt pattern instead | Not addressed in policy: likely OK for an unlisted connector; directory unclear | Unknown | Avoid | Possible |
+| Love (slop.date) | Yes | Risky in review: use the paste-prompt pattern instead | Not addressed in policy: likely OK for an unlisted connector; directory unclear | Unknown | Avoid | Possible |
 | Cost | Blooio per line; SMS per segment | Free | Free | Free | ~$0.010 per reply, ~$0.015 per DM; reads billed | Free |
 | Main risk | Apple bans a line (all four apps share it) | Review rejection; no push | Little reach without a directory listing | Small user base | Automation rules; AI replies need X's prior approval | Low reach in the US |
 
@@ -67,7 +67,7 @@ Items that have not been tested on a real phone are marked **(unverified)**.
 
   Each records the surface label, the device class if known, and when it was last used.
 - **The confirmation text** goes to the member's iMessage thread on every new link: "ChatGPT is now connected to your Network. Reply DISCONNECT to remove it." Keep this; it also tells us their preferred thread.
-- **Keyword routing** (from the multi-app decision) applies to the first iMessage. For assistants, the OAuth page carries `app=slop|peon|friends|network` from the link that sent the person there, so the right app's onboarding starts.
+- **Keyword routing** (from the multi-app decision) applies to the first iMessage. For assistants, the OAuth page carries `app=love|career|friends|network` from the link that sent the person there, so the right app's onboarding starts.
 - **One account per phone across apps.** Cross-app privacy follows the platform-architecture doc §2.4. A dating profile is never visible to peon.biz.
 
 ## 3. Onboarding flows
@@ -76,7 +76,7 @@ Items that have not been tested on a real phone are marked **(unverified)**.
 
 1. **The person texts the line**, for example "slop.date", "join peon.biz" or "hi". The keyword sets the app; with no keyword, the agent asks friends, dating or work.
 2. **Consent and age.** The agent sends one message with the terms and privacy links. It asks for date of birth or age range, and records STOP/HELP consent. Under-18s join but are flagged never-matched.
-3. **The interview.** A short, voice-friendly conversation tuned to the app's pack (dating: what you're looking for, dealbreakers, a typical weekend; friends: your people, what you like doing; work: role, what you're hiring for or seeking).
+3. **The interview.** A short, voice-friendly conversation tuned to the app's pack (love: what you're looking for, dealbreakers, a typical weekend; friendship: your people, what you like doing; work: role, what you're hiring for or seeking).
    - It stays short because step 4 does most of the work.
 4. **"Ask your AI about you" (the best enrichment).** The agent offers:
    > "Want to skip the questions? If you use ChatGPT or Claude, tap one of these. It'll ask your AI to write a summary of you. Paste what it says back here."
@@ -132,7 +132,7 @@ This is the same import prompt as step 4, reversed. A landing page on slop.date 
    - then call `share_profile_with_network` with typed fields only.
 4. **Never send:** a city field (ChatGPT sends a coarse location hint instead); sensitive categories unless the person states them; chat transcripts.
 5. **Everything after** uses the five-tool surface (PRD 11.2). `get_network_updates` marks inbox items seen (Section 5).
-6. **Teen-safe profile.** The listing covers friends, help and work. Dating stays out of the ChatGPT listing until adult mode exists or OpenAI clarifies its policy. An adult member asking about dating in ChatGPT gets: "slop.date runs by text. Here's the link."
+6. **Teen-safe profile.** The listing covers friends, help and work. Love stays out of the ChatGPT listing until adult mode exists or OpenAI clarifies its policy. An adult member asking about dating in ChatGPT gets: "slop.date runs by text. Here's the link."
 7. **Reviewer access:** a test account that logs in without SMS (a fixed test phone with a known code, enabled only for the reviewer client).
 8. **Later:** MCP Events, so a subscribed chat receives new items (Section 5.5).
 
@@ -242,7 +242,7 @@ The last line is the consent marker: we accept a paste only if it is present and
 
 | Risk | Mitigation |
 |---|---|
-| Apple bans the shared Blooio line, cutting all four apps | Warm spare line; Twilio 10DLC fallback; RCS for Business later; stay well inside rate limits; no cold outbound |
+| Apple bans the shared Blooio line, cutting all four apps | Warm spare line; Twilio 10DLC fallback; RCS for Career later; stay well inside rate limits; no cold outbound |
 | The import prompt pulls in sensitive data anyway | Extract into typed facets with a sensitive-category filter; show the person before saving; delete the raw paste |
 | Someone pastes another person's AI summary | Low harm (it's their own account), but confirm "is this you?"; reliability signals catch fakes later |
 | Prompt injection through a pasted summary or screenshot | Treat it as data, extract with a fixed schema, and never let pasted text trigger actions |
@@ -263,7 +263,7 @@ The last line is the consent marker: we accept a paste only if it is present and
 | # | Decision | Resolution |
 |---|---|---|
 | 1 | PRD 11.5 | **Adopted.** Listed hosted assistants (ChatGPT, Claude directory, Grok) use OAuth 2.1, and our sign-in page asks for the phone number and SMS code. Code-in-chat stays only for local agents and unlisted custom connectors. PRD 11.5 and the decision log are updated |
-| 2 | Dating and the ChatGPT listing | **Adopted.** The ChatGPT plugin is The Network (friends, help, work) with a teen-safe profile. slop.date's AI entry is the paste prompt plus iMessage (3.2) |
+| 2 | Love and the ChatGPT listing | **Adopted.** The ChatGPT plugin is The Network (friends, help, work) with a teen-safe profile. slop.date's AI entry is the paste prompt plus iMessage (3.2) |
 | 3 | Enrichment sources | **Adopted** as ranked in 3.1. No Gmail scopes. No scraping of any kind without legal sign-off, and never LinkedIn or non-members |
 | 4 | Single inbox and scheduler | **Built and wired** as `packages/notify` (branch `platform/notify`): Postgres store and schema, outbound-queue sink and suppression, `update_token` on `get_network_updates`, and a `GET_UPDATES` plugin action. The platform migration, gateway hook and cron remain for the platform owner (see the package README) |
 | 5 | Device test day | **Started.** Desktop web column filled in. The phone columns need real devices: `docs/runbook-deeplink-test.md` |

@@ -313,7 +313,7 @@ export function canActivateCityExpansion(
   };
 }
 
-const VALID_BRAND_APPS: ReadonlySet<BrandAppId> = new Set(["slop", "peon", "friends", "ntwrk"]);
+const VALID_BRAND_APPS: ReadonlySet<BrandAppId> = new Set(["love", "career", "friendship", "ntwrk"]);
 const VALID_DENSITY_TIERS: ReadonlySet<CityDensityTier> = new Set(["sparse", "medium", "dense"]);
 
 function sanitizeNonNegativeInt(value: number): number {

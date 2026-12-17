@@ -13,7 +13,7 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
   const clock = new SimClock(Date.UTC(2026, 10, 16, 16));
   const replica = () => new NetworkService({
     url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
-    env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
   });
   const first = replica();
   let restarted: NetworkService | undefined;
@@ -22,7 +22,7 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
     ({ id: `member_joined:${member}`, t, type: "member_joined", member, age: 30, ...(vouchedBy ? { vouchedBy } : {}) });
   try {
     await first.start();
-    const rt = first.runtimes.get("friends:nyc")!;
+    const rt = first.runtimes.get("friendship:nyc")!;
     const commit = (events: CapitalEvent[]) => rt.unitOfWork(() => { rt.unit.capital.push(...events); });
     await commit([joined("cap_voucher", t0), joined("cap_provider", t0)]);
     await commit([joined("cap_invitee", t1, "cap_voucher"), { id: "member_activated:cap_invitee", t: t1, type: "member_activated", member: "cap_invitee" }]);
@@ -32,16 +32,16 @@ test.skipIf(!pgAvailable)("a restart replays the stored capital events into the 
 
     await commit([joined("cap_late", t0)]);
     expect(rt.capital.rejects().map(r => r.id)).toContain("member_joined:cap_late");
-    expect(await sql`select id from network.capital_events where app_id = 'friends' and id = 'member_joined:cap_late'`).toEqual([]);
+    expect(await sql`select id from network.capital_events where app_id = 'friendship' and id = 'member_joined:cap_late'`).toEqual([]);
 
     restarted = replica();
     await restarted.start();
-    const replayed = restarted.runtimes.get("friends:nyc")!.capital;
+    const replayed = restarted.runtimes.get("friendship:nyc")!.capital;
     expect(replayed.ledger.all().map(e => [e.member, e.category, e.amount])).toEqual(live);
     expect(replayed.rejects()).toEqual([]);
 
     // Live capital reader is wired into ConsentNetwork and reflects recorded capital across restarts.
-    const liveRt = restarted.runtimes.get("friends:nyc")!;
+    const liveRt = restarted.runtimes.get("friendship:nyc")!;
     expect(liveRt.capital.capital).toBeDefined();
     const baseCap = liveRt.capital.capital!.vouchCapacity("cap_nobody", t2);
     const voucherCap = liveRt.capital.capital!.vouchCapacity("cap_voucher", t2);

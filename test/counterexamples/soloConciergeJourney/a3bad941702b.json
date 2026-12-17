@@ -3,7 +3,7 @@
   "seed": 1,
   "trace": [
     [
-      "friends-solo",
+      "friendship-solo",
       {
         "type": "askForIdeas",
         "who": "AdultMember"

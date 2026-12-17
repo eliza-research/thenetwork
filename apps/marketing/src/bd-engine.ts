@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { publicAppId } from "../../../packages/core/src/types.ts";
 import { RealClock } from "../../../packages/core/src/clock.ts";
 import { detectExternalPromptInjection } from "../../../packages/core/src/externalEvents.ts";
 import {
@@ -165,9 +166,9 @@ const ALLOWED_BD_TRANSITIONS: Readonly<Record<BdDealStage, readonly BdDealStage[
 };
 
 const APP_SHORT_DOMAINS: Record<AppId, string> = {
-  slop: "go.slop.date",
-  peon: "go.peon.biz",
-  friends: "go.friends.help",
+  love: "go.slop.date",
+  career: "go.peon.biz",
+  friendship: "go.friends.help",
   ntwrk: "go.ntwrk.party",
   all: "go.ntwrk.party",
 };
@@ -215,19 +216,19 @@ export function buildBdVenuePitch(
       ? ` We can also cover up to ${formatMoney(deal.offeredCents, cityCfg.currency)} for a small set of custom coasters.`
       : "";
 
-  if (deal.vertical === "slop") {
+  if (deal.vertical === "love") {
     return {
       subject: `Quiet weeknight dates at ${venue}`,
       body: `Hi ${venue} team — we set up reviewed 18+ local date nights in ${location}, and guests cover their own tabs. Would love to send a few weeknight pairs your way.${offerClause} Open to a quick note on dates?`,
     };
   }
-  if (deal.vertical === "peon") {
+  if (deal.vertical === "career") {
     return {
       subject: `Small builder coffees at ${venue}`,
       body: `Hi ${venue} team — we host quiet, off-the-record morning coffees for local engineers and founders in ${location} (zero pitching, everyone buys their own drinks). Would love to bring a small table through on a weekday.${offerClause} Open to a quick note?`,
     };
   }
-  if (deal.vertical === "friends") {
+  if (deal.vertical === "friendship") {
     return {
       subject: `Small neighborhood tables at ${venue}`,
       body: `Hi ${venue} team — we seat 4-to-6-person platonic neighborhood groups in ${location} on quieter weeknights, and everyone covers their own tab. Would love to bring a regular table to ${venue}.${offerClause} Open to a quick note on dates?`,
@@ -1277,7 +1278,7 @@ export async function dispatchDueBdAudits(input: {
 
 export interface BringAFriendQrBatchInput {
   readonly city: string;
-  readonly appId: "slop" | "friends";
+  readonly appId: "love" | "friendship";
   readonly campaignId: string;
   readonly sequenceNumber: number;
   readonly neighborhood?: string;
@@ -1285,7 +1286,7 @@ export interface BringAFriendQrBatchInput {
 }
 
 export interface BringAFriendQrBatchPlan {
-  readonly appId: "slop" | "friends";
+  readonly appId: "love" | "friendship";
   readonly loopKind: "nominate_one_friend" | "three_plus_three_table";
   readonly city: string;
   readonly batchCode: string;
@@ -1300,11 +1301,11 @@ export function buildBringAFriendQrBatchPlan(
 ): BringAFriendQrBatchPlan {
   const cityCfg = getCityConfig(input.city);
   const seq = String(Math.max(1, Math.floor(input.sequenceNumber))).padStart(3, "0");
-  const batchCode = `${cityCfg.code.toUpperCase()}-BAF-${input.appId.toUpperCase()}-${seq}`;
-  const isSlop = input.appId === "slop";
-  const baseDomain = isSlop ? "https://slop.date" : "https://friends.help";
+  const batchCode = `${cityCfg.code.toUpperCase()}-BAF-${publicAppId(input.appId).toUpperCase()}-${seq}`;
+  const isLove = input.appId === "love";
+  const baseDomain = isLove ? "https://slop.date" : "https://friends.help";
   const shortDomain = APP_SHORT_DOMAINS[input.appId];
-  const loopKind = isSlop ? "nominate_one_friend" : "three_plus_three_table";
+  const loopKind = isLove ? "nominate_one_friend" : "three_plus_three_table";
   const params = new URLSearchParams({
     utm_source: "bring_a_friend_qr",
     utm_medium: "offline_card",
@@ -1315,7 +1316,7 @@ export function buildBringAFriendQrBatchPlan(
   });
   const destinationUrl = `${baseDomain}/?${params.toString()}`;
   const hood = input.neighborhood?.trim() || cityCfg.corridors[0]?.neighborhood || cityCfg.label;
-  const cardHeadline = isSlop
+  const cardHeadline = isLove
     ? `Nominate one great single friend in ${hood} — real offline dates, zero swiping.`
     : `Bring a friend to a ${hood} 3+3 dinner table — 6 locals who actually show up.`;
   return {

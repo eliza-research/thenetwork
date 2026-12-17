@@ -504,7 +504,7 @@ export class MarketingGameSession {
         };
       }
       const nextScenario = (requestedScenario as UnifiedScenarioId | undefined) ?? this.scenarioId;
-      const validApps = new Set<AppId>(["ntwrk", "slop", "peon", "friends"]);
+      const validApps = new Set<AppId>(["ntwrk", "love", "career", "friendship"]);
       if (raw.appId !== undefined && raw.appId !== null) {
         if (typeof raw.appId !== "string" || !validApps.has(raw.appId as AppId)) {
           return {

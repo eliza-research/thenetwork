@@ -304,7 +304,7 @@ pure def lawWithdrawnSeatCannotEnterFeedbackHistory(status: str): bool =
 
 ### Learn a dating availability slot from the booked time
 
-Slop uses completed meeting evidence when it ranks future time options. Read the booked start in the time zone recorded at booking: the meeting venue's time zone, else the zone of the planned meeting, else the New York zone for a place that the Network picked in New York. Keep the time feedback was received for feedback history. An older interaction can use the booked start from its stored opportunity. A completed interaction whose booked meeting is not known gives no slot. An interaction without a booked meeting field (an input from an older caller) uses its own time in the time zone of the member's home city. The synthetic dating world records the booked start and the time zone of the date's city.
+Love uses completed meeting evidence when it ranks future time options. Read the booked start in the time zone recorded at booking: the meeting venue's time zone, else the zone of the planned meeting, else the New York zone for a place that the Network picked in New York. Keep the time feedback was received for feedback history. An older interaction can use the booked start from its stored opportunity. A completed interaction whose booked meeting is not known gives no slot. An interaction without a booked meeting field (an input from an older caller) uses its own time in the time zone of the member's home city. The synthetic dating world records the booked start and the time zone of the date's city.
 
 ```quint
 pure def completedMeetingSlot(localWeekday: int, localHour: int): int =
@@ -319,26 +319,26 @@ pure def lawWeekdayMeetingSlotNeedsEvening(localWeekday: int, localHour: int): b
 
 ### Count one attendance outcome per person and booked date
 
-Slop counts each booked date once in a member's history, even when both people reply. It keeps each reply and learns the booked slot once per attendee. Count an absence only for a participant with direct attribution. An exact self-reported absence takes precedence over completed-date evidence for that participant and booking. For an older reply, use the saved opportunity, feedback author and self-reported attendance when they are available. An absence with no attribution does not affect either member. A simulated attendance outcome without the member's own evidence also leaves absence unattributed in the engine input. A standalone interaction without an opportunity ID uses its own record ID.
+Love counts each booked date once in a member's history, even when both people reply. It keeps each reply and learns the booked slot once per attendee. Count an absence only for a participant with direct attribution. An exact self-reported absence takes precedence over completed-date evidence for that participant and booking. For an older reply, use the saved opportunity, feedback author and self-reported attendance when they are available. An absence with no attribution does not affect either member. A simulated attendance outcome without the member's own evidence also leaves absence unattributed in the engine input. A standalone interaction without an opportunity ID uses its own record ID.
 
 ```quint
-pure def slopCompletedDateCounts(completed: bool, exactAbsence: bool): bool =
+pure def loveCompletedDateCounts(completed: bool, exactAbsence: bool): bool =
   completed and not(exactAbsence)
 
-pure def slopNoShowCounts(exactAttribution: bool, onRoster: bool): bool =
+pure def loveNoShowCounts(exactAttribution: bool, onRoster: bool): bool =
   exactAttribution and onRoster
 
-pure def lawSlopCannotCountCompletionAndAbsence(completed: bool, exactAttribution: bool, onRoster: bool): bool =
-  not(slopCompletedDateCounts(completed, slopNoShowCounts(exactAttribution, onRoster)) and
-      slopNoShowCounts(exactAttribution, onRoster))
+pure def lawLoveCannotCountCompletionAndAbsence(completed: bool, exactAttribution: bool, onRoster: bool): bool =
+  not(loveCompletedDateCounts(completed, loveNoShowCounts(exactAttribution, onRoster)) and
+      loveNoShowCounts(exactAttribution, onRoster))
 
-pure def lawSlopUnattributedAbsenceCannotCount(onRoster: bool): bool =
-  not(slopNoShowCounts(false, onRoster))
+pure def lawLoveUnattributedAbsenceCannotCount(onRoster: bool): bool =
+  not(loveNoShowCounts(false, onRoster))
 ```
 
 ### A liked date paces new proposals from its booked start
 
-Slop measures its existing post-date pause from the start of the completed date the member liked. A later feedback timestamp does not move that start. The pause ends at the configured age of the booking, ten days by default. An older engine record without a separate booking time keeps its recorded event time.
+Love measures its existing post-date pause from the start of the completed date the member liked. A later feedback timestamp does not move that start. The pause ends at the configured age of the booking, ten days by default. An older engine record without a separate booking time keeps its recorded event time.
 
 ```quint
 pure def completedDatePacingAt(knownBooking: bool, bookedAt: int, feedbackAt: int): int =
@@ -350,7 +350,7 @@ pure def lawKnownDatePacingUsesBooking(bookedAt: int, feedbackAt: int): bool =
 
 ### Pacing feedback follows its own date
 
-Slop reads the member's feedback about their latest completed date when it applies the proposal pause. When the feedback carries an opportunity ID, require the exact opportunity. For older feedback that has no opportunity ID, use the counterpart. The feedback must be at or after the booked start. Feedback about other dates remains part of the member's private feedback history.
+Love reads the member's feedback about their latest completed date when it applies the proposal pause. When the feedback carries an opportunity ID, require the exact opportunity. For older feedback that has no opportunity ID, use the counterpart. The feedback must be at or after the booked start. Feedback about other dates remains part of the member's private feedback history.
 
 ```quint
 pure def completedDateFeedbackMatches(feedbackAt: int, meetingAt: int, hasOpportunity: bool, sameOpportunity: bool, isCounterpart: bool): bool =
@@ -397,20 +397,20 @@ pure def countAttendance(evidence: AttendanceEvidence): AttendanceFinding =
     reliabilityNoShow: mark != Attended and not(evidence.hasFeedback) and corroboratedMissing }
 ```
 
-### A settled Friends plan teaches the actual booked time
+### A settled Friendship plan teaches the actual booked time
 
-When attendance settles for a booked Friends plan, record the final booked start as private availability evidence once for each participant classified as attended. The same exact booking receipt required for attendance applies. Keep accepted slots as separate evidence. Keep the latest 40 availability observations. The new evidence can inform plans that still go through review, current availability checks, and fresh consent.
+When attendance settles for a booked Friendship plan, record the final booked start as private availability evidence once for each participant classified as attended. The same exact booking receipt required for attendance applies. Keep accepted slots as separate evidence. Keep the latest 40 availability observations. The new evidence can inform plans that still go through review, current availability checks, and fresh consent.
 
 ```quint
 type AttendanceAvailability = { recorded: bool, at: int }
 pure val availabilityHistoryLimit: int = 40
 
-pure def friendsPlanAttendanceAvailability(friendsPlan: bool, mark: AttendanceMark, bookedAt: int): AttendanceAvailability =
-  { recorded: friendsPlan and mark == Attended, at: bookedAt }
+pure def friendshipPlanAttendanceAvailability(friendshipPlan: bool, mark: AttendanceMark, bookedAt: int): AttendanceAvailability =
+  { recorded: friendshipPlan and mark == Attended, at: bookedAt }
 
-pure def lawLearnedAttendanceUsesBookedStart(friendsPlan: bool, mark: AttendanceMark, bookedAt: int): bool =
-  val observation = friendsPlanAttendanceAvailability(friendsPlan, mark, bookedAt)
-  observation.recorded iff (friendsPlan and mark == Attended and observation.at == bookedAt)
+pure def lawLearnedAttendanceUsesBookedStart(friendshipPlan: bool, mark: AttendanceMark, bookedAt: int): bool =
+  val observation = friendshipPlanAttendanceAvailability(friendshipPlan, mark, bookedAt)
+  observation.recorded iff (friendshipPlan and mark == Attended and observation.at == bookedAt)
 ```
 
 ### A host's check-in uses the host's response

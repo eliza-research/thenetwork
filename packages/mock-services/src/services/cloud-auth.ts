@@ -23,7 +23,8 @@ import {
 } from "../../../core/src/generated/calendarFreeBusy.ts";
 import { DELIVER_PATH, type DeliverRequest } from "../../../core/src/svc/contract.ts";
 import { NETWORK_LOGIN_PATH, networkTarget, parseNetworkDelegation, parseNetworkTarget, type NetworkDelegation } from "../../../core/src/svc/network-delegation.ts";
-import { isAppId } from "../../../core/src/types.ts";
+import { publicAppId, toAppId } from "../../../core/src/types.ts";
+import { cloudJson, parseCloudJson } from "../../../core/src/svc/cloud.ts";
 import {
   PROFILE_REVIEW_DISCONNECT_PROOF_PATH,
   parseProfileReviewDisconnectProofRequest,
@@ -389,7 +390,7 @@ export async function handleCloudAuthRequest(
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(bodyText);
+      parsed = parseCloudJson(bodyText);
     } catch {
       return { service: "cloud_auth", response: jsonResponse({ error: "invalid_json" }, 400) };
     }
@@ -461,7 +462,8 @@ export async function handleCloudAuthRequest(
         commandSha256: sha256Hex(`withdraw:${reqObj.request.withdrawalId}`),
       };
     }
-    const replyBody = JSON.stringify(proofObj);
+    if (!proofObj) return { service: "cloud_auth", response: jsonResponse({ error: "unknown_proof" }, 404) };
+    const replyBody = cloudJson(proofObj);
     const replyHeaders = await svcSign(st.serviceSecret, {
       method: "POST",
       path: p,
@@ -499,9 +501,9 @@ export async function handleCloudLogin(
   const nowS = Math.floor(nowMs / 1000);
   if ((p === "/authorize" || p === "/network/sign-in") && (req.method === "GET" || req.method === "POST")) {
     const fields = req.method === "POST" ? new URLSearchParams(input.bodyText ?? await req.text()) : url.searchParams;
-    const app = fields.get("app");
+    const app = toAppId(fields.get("app"));
     const realm = fields.get("realm");
-    const target = isAppId(app) && (realm === "canonical" || realm === "fresh-person-20261015")
+    const target = app && (realm === "canonical" || realm === "fresh-person-20261015")
       ? networkTarget(app, realm) : undefined;
     if ((fields.has("app") || fields.has("realm")) && !target) {
       return { service: "cloud_auth", response: jsonResponse({ error: "invalid_target" }, 400) };
@@ -562,7 +564,7 @@ export async function handleCloudLogin(
       <input type="hidden" name="challenge" value="${escapeHtml(challenge)}" />
       <input type="hidden" name="state" value="${escapeHtml(stateParam)}" />
       <input type="hidden" name="networkSite" value="${escapeHtml(networkSite)}" />
-      ${target ? `<input type="hidden" name="app" value="${target.app}" /><input type="hidden" name="realm" value="${target.realm}" />` : ""}
+      ${target ? `<input type="hidden" name="app" value="${publicAppId(target.app)}" /><input type="hidden" name="realm" value="${target.realm}" />` : ""}
       <label for="cloud-phone">Verified phone</label>
       <input id="cloud-phone" name="phone" type="tel" value="${escapeHtml(phone)}" required />
       <button type="submit">Approve Cloud Sign-In</button>
@@ -646,7 +648,7 @@ export async function handleCloudLogin(
       });
       return {
         service: "cloud_auth",
-        response: jsonResponse(signed ? { ok: true, identity, proof } : { ok: true, ...identity, identity, proof }),
+        response: jsonResponse(target ? { ok: true, identity: { ...identity, app: publicAppId(target.app) }, proof } : { ok: true, ...identity, identity, proof }),
         responseSummary: { userId: rec.userId, issuedProof: true },
       };
     }
@@ -659,7 +661,7 @@ export async function handleCloudLogin(
     }
     return {
       service: "cloud_auth",
-      response: jsonResponse({ ok: true, identity: rec.identity }),
+      response: jsonResponse({ ok: true, identity: target ? { ...rec.identity, app: publicAppId(target.app) } : rec.identity }),
       responseSummary: { ok: true },
     };
   }

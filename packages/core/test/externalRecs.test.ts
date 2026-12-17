@@ -33,7 +33,7 @@ describe("Sanitized external recommendation query builder", () => {
       candidateTags: [
         "interest:bouldering",
         "lifestyle:420_friendly",
-        "dating_preference:monogamous",
+        "love_preference:monogamous",
         "art_type:illustration",
         "ethnicity:south_asian",
       ],
@@ -49,7 +49,7 @@ describe("Sanitized external recommendation query builder", () => {
   test("enforces zero member PII and blocks forbidden tokens via LeakGuard", () => {
     const blocked = buildSanitizedExternalQuery({
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       category: "acme_corp",
       candidateTags: ["skill:software_eng"],
@@ -60,13 +60,13 @@ describe("Sanitized external recommendation query builder", () => {
 
     const clean = buildSanitizedExternalQuery({
       city: "sf",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       category: "engineering",
       candidateTags: [
         "skill:software_eng",
         "work_mode:remote",
-        "dating_preference:monogamous",
+        "love_preference:monogamous",
         "lifestyle:drinks",
         "nationality:mexican",
         "ethnicity:east_asian",
@@ -303,9 +303,9 @@ describe("5-stage deterministic external recommendation safety screener", () => 
       expect(externalRecAllowedForAge(barEvent.rec.kind, barEvent.rec.audienceCeiling, barEvent.rec.vettedAllAges, 16)).toBe(false);
     }
 
-    // Peon app isolation from Dating external recs
-    expect(externalRecAllowedInApp("peon", "ExtDatingSingles")).toBe(false);
-    expect(externalRecAllowedInApp("peon", "ExtJobOrGig")).toBe(true);
+    // Career app isolation from Love external recs
+    expect(externalRecAllowedInApp("career", "ExtLoveSingles")).toBe(false);
+    expect(externalRecAllowedInApp("career", "ExtJobOrGig")).toBe(true);
   });
 });
 

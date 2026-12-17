@@ -15,7 +15,7 @@
 
 - Command: live HTTP captures + `pnpm run spec:emulate refresh-hashes && pnpm run spec:emulate audit && pnpm run spec:emulate status` + `pnpm exec vitest run packages/mock-services/test/ test/twins/contract.test.ts`.
 - Result: **23 / 63** external services captured live with mandatory secret redaction (`assertNoSecrets` passed on 23/23 files under `emulators/captures/<service>/`), **0 stale**, **0 uncovered** across 962 scanned source files, and **8/8** contract/parity test files passing (`emulate-parity.test.ts` 14/14).
-- Verified live services (23): `arxiv`, `ashby`, `cf-access`, `clinicaltrials`, `dating`, `eventbrite`, `exchange`, `github`, `greenhouse`, `hn-algolia`, `lever`, `luma`, `openai`, `openalex`, `openstreetmap`, `partiful`, `propublica`, `public-events`, `sec`, `surplus`, `turnstile`, `workers-ai`, `youtube`.
+- Verified live services (23): `arxiv`, `ashby`, `cf-access`, `clinicaltrials`, `love`, `eventbrite`, `exchange`, `github`, `greenhouse`, `hn-algolia`, `lever`, `luma`, `openai`, `openalex`, `openstreetmap`, `partiful`, `propublica`, `public-events`, `sec`, `surplus`, `turnstile`, `workers-ai`, `youtube`.
 - Wire-contract drift fixed in `packages/mock-services/src/services/{llm,ops,jobs,discovery}.ts`:
   - `llm.ts`: added `service_tier`, `obfuscation`, `usage.prompt_tokens_details.{audio_tokens,cache_write_tokens}`, and `usage.completion_tokens_details.{audio_tokens,accepted_prediction_tokens,rejected_prediction_tokens}`.
   - `ops.ts`: added Turnstile `metadata.result_with_testing_key`.

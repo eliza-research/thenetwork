@@ -185,8 +185,8 @@ export function sampleLaplace(rng: Rng, scale: number): number {
 }
 
 export function classifySpanDataDomain(span: TrajectorySpan, explicitDomain?: DataDomainKind): DataDomainKind {
-  if (span.app === "friends") return "FriendsPrivateDm";
-  if (span.app === "slop") return "SlopPrivateDm";
+  if (span.app === "friendship") return "FriendshipPrivateDm";
+  if (span.app === "love") return "LovePrivateDm";
   if (explicitDomain) return explicitDomain;
   return "ApprovedAdultCoordinationOutcome";
 }
@@ -409,7 +409,7 @@ export class ModelFlywheelEngine {
   /**
    * Ingests an adult opt-in trajectory span, encrypting its payload via real AES-256-GCM
    * (`TrajectoryKeyRing`). Hard-blocks minors, age-conflicts, closed-lab CoT distillation,
-   * shredded keys, and `FriendsPrivateDm`/`SlopPrivateDm` spans.
+   * shredded keys, and `FriendshipPrivateDm`/`LovePrivateDm` spans.
    */
   async ingestTrajectorySpan(input: {
     span: TrajectorySpan;
@@ -453,7 +453,7 @@ export class ModelFlywheelEngine {
       };
     }
 
-    // 2. Forbid FriendsPrivateDm / SlopPrivateDm data domains.
+    // 2. Forbid FriendshipPrivateDm / LovePrivateDm data domains.
     const domainKind = classifySpanDataDomain(input.span, input.domainKind);
     if (!dataDomainExportAllowed(domainKind)) {
       return {

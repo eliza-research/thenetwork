@@ -477,7 +477,7 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
               campaignId,
               city: "nyc",
               venueName: "Mercer Roast QA",
-              vertical: "friends",
+              vertical: "friendship",
               contactEmail: "venue.qa@mercerroast.test",
               businessPhone: "+12125550199",
               offeredCents: 15000,
@@ -625,10 +625,10 @@ describe.skipIf(!pgAvailable || !isQaPlaywrightAvailable())(
           title: "Growth & Analytics + Fleet & Ops 60-service Emulators Manifest, Fault Armory, Inbound Simulators, and Reset Recovery",
           stories: [STORY_BRAND_VIDEO_K5, STORY_DEVICE_SAFETY],
           async run({ page: activePage }) {
-            expect(brandsCompatibleForCampaign("BrandSlop", "BrandPeon")).toBe(false);
-            expect(brandsCompatibleForCampaign("BrandPeon", "BrandSlop")).toBe(false);
-            expect(brandsCompatibleForCampaign("BrandSlop", "BrandSlop")).toBe(true);
-            expect(brandsCompatibleForCampaign("BrandFriends", "BrandNtwrk")).toBe(true);
+            expect(brandsCompatibleForCampaign("BrandLove", "BrandCareer")).toBe(false);
+            expect(brandsCompatibleForCampaign("BrandCareer", "BrandLove")).toBe(false);
+            expect(brandsCompatibleForCampaign("BrandLove", "BrandLove")).toBe(true);
+            expect(brandsCompatibleForCampaign("BrandFriendship", "BrandNtwrk")).toBe(true);
             expect(canTransitionVideoStage("VideoScript", "VideoVoiceRender", false, false)).toBe(false);
             expect(canTransitionVideoStage("VideoScript", "VideoVoiceRender", true, false)).toBe(true);
             expect(canTransitionVideoStage("VideoQa", "VideoPublished", true, false)).toBe(false);

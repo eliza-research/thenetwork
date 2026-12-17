@@ -49,9 +49,9 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
 
     const deficits: SupplyDeficitSignal[] = [
       {
-        appId: "slop",
+        appId: "love",
         city: "nyc",
-        domain: "dating",
+        domain: "love",
         desireLane: "soulmate_dating",
         activeAdultBucket: 10,
         unmetAdultBucket: 10,
@@ -63,7 +63,7 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
     ];
     const demandMultipliers = computeDemandSteeringWeights(deficits);
     expect(demandMultipliers["nyc:soulmate_dating"]).toBeGreaterThan(2.0);
-    expect(demandMultipliers["nyc:slop"]).toBeGreaterThan(2.0);
+    expect(demandMultipliers["nyc:love"]).toBeGreaterThan(2.0);
 
     const steered = computeBanditAllocations({
       campaignId: "camp-nyc-1",
@@ -177,10 +177,10 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
     expect(frozen.decisions.every((d) => d.bucket === "locked" && d.killReason === "cashflow_throttle_freeze_paid_growth")).toBe(true);
   });
 
-  it("ranks external prospects with Wave 1B PPS informed by supply deficits and fail-closes minors/peon/scam", () => {
+  it("ranks external prospects with Wave 1B PPS informed by supply deficits and fail-closes minors/career/scam", () => {
     const deficits: SupplyDeficitSignal[] = [
       {
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         domain: "friendship",
         desireLane: "ideal_friends",
@@ -193,11 +193,11 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       },
     ];
     const candidates = [
-      { id: "adult-nyc", city: "nyc", appId: "friends" as const, age: 27, bio: "Runner and coffee fan in Brooklyn", lane: "ideal_friends" },
-      { id: "adult-la", city: "la", appId: "friends" as const, age: 27, bio: "Runner and coffee fan in Venice", lane: "ideal_friends" },
-      { id: "minor-nyc", city: "nyc", appId: "friends" as const, age: 16, bio: "High school runner", lane: "ideal_friends" },
-      { id: "scam-nyc", city: "nyc", appId: "friends" as const, age: 29, bio: "DM telegram @cryptovip for crypto signals and guaranteed returns!", lane: "ideal_friends" },
-      { id: "peon-block", city: "nyc", appId: "peon" as const, age: 30, bio: "Senior engineer", lane: "money_work" },
+      { id: "adult-nyc", city: "nyc", appId: "friendship" as const, age: 27, bio: "Runner and coffee fan in Brooklyn", lane: "ideal_friends" },
+      { id: "adult-la", city: "la", appId: "friendship" as const, age: 27, bio: "Runner and coffee fan in Venice", lane: "ideal_friends" },
+      { id: "minor-nyc", city: "nyc", appId: "friendship" as const, age: 16, bio: "High school runner", lane: "ideal_friends" },
+      { id: "scam-nyc", city: "nyc", appId: "friendship" as const, age: 29, bio: "DM telegram @cryptovip for crypto signals and guaranteed returns!", lane: "ideal_friends" },
+      { id: "career-block", city: "nyc", appId: "career" as const, age: 30, bio: "Senior engineer", lane: "money_work" },
     ];
 
     const ranked = rankProspectsWithDeficitPps(
@@ -231,9 +231,9 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       getSupplyDeficits: () =>
         Promise.resolve([
           {
-            appId: "slop",
+            appId: "love",
             city: "nyc",
-            domain: "dating",
+            domain: "love",
             desireLane: "soulmate_dating",
             activeAdultBucket: 5,
             unmetAdultBucket: 15,
@@ -402,7 +402,7 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       const clock = new SimClock(EPOCH_MS);
       // Below k=5 without explicitColdStart must NOT persist
       const skipped = await recordSupplyGapSignalToMarketing(sql, {
-        appId: "friends",
+        appId: "friendship",
         city: "miami",
         domain: "friendship",
         tags: ["chess"],
@@ -414,7 +414,7 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
 
       // k>=5 adult pocket persists and is readable via PgNetworkCoreBridge.getSupplyDeficits
       const stored = await recordSupplyGapSignalToMarketing(sql, {
-        appId: "friends",
+        appId: "friendship",
         city: "miami",
         domain: "friendship",
         tags: ["running", "coffee"],
@@ -427,14 +427,14 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       const bridge = new PgNetworkCoreBridge({ sql, clock });
       const deficits = await bridge.getSupplyDeficits("miami");
       const pocket = deficits.find(
-        (d) => d.city === "miami" && d.appId === "friends" && d.signalSource === "fallback_pocket_k5",
+        (d) => d.city === "miami" && d.appId === "friendship" && d.signalSource === "fallback_pocket_k5",
       );
       expect(pocket).toBeDefined();
       expect(pocket!.unmetAdultBucket).toBe(5); // floored to multiple of 5
       expect(pocket!.topTags).toContain("running");
       expect(pocket!.urgencyScore).toBeGreaterThan(0);
 
-      await sql`delete from marketing.supply_gap_signals where city = 'miami' and app_id = 'friends' and domain = 'friendship'`;
+      await sql`delete from marketing.supply_gap_signals where city = 'miami' and app_id = 'friendship' and domain = 'friendship'`;
     } finally {
       await sql.close();
     }
@@ -447,7 +447,7 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       slug: "nyc-attr-dedupe",
       name: "NYC Attribution Dedupe",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
     });
     const secret = "webhook-dedupe-secret-0123456789abcdef";
     const blooioSecret = "blooio-dedupe-secret-0123456789abcdef";
@@ -472,7 +472,7 @@ describe("Wave 2A: Closed-Loop Network <-> Marketing Steering & Attribution", ()
       // 1. /api/webhooks/attribution hashes memberId and dedupes cross-route with /api/webhooks/network-attribution
       const rawMemberId = "mbr_raw_sensitive_999";
       const attrBody = JSON.stringify({
-        app: "friends",
+        app: "friendship",
         city: "nyc",
         memberId: rawMemberId,
         isAdultVerified: true,

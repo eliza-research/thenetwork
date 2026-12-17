@@ -119,6 +119,6 @@ Before arming payout dispatch, drain old Marketing processes and record the oper
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Chadwick** | `slop.date` | `soulmate_dating` | `chatgpt` -> `claude` | Blunt anti-swipe wingman | Street-interview creator briefs, dating comedy videos, bar & singles event activation |
 | **Sloane** | `slop.date` | `soulmate_dating` | `claude` -> `chatgpt` | Razor-sharp red-flag auditor | Street-interview YouTuber/TikTok collabs, Nominate-a-Friend loops, unsent-draft & case-file shorts |
-| **Peon** | `peon.biz` | `money_work` | `gemini` -> `claude` | Deadpan anti-LinkedIn fixer | Open-web GitHub/arXiv/Form-D/HN scouting, VC & employer BD, MCP/skill directory SEO, corporate jargon parodies |
+| **Career** | `peon.biz` | `money_work` | `gemini` -> `claude` | Deadpan anti-LinkedIn fixer | Open-web GitHub/arXiv/Form-D/HN scouting, VC & employer BD, MCP/skill directory SEO, corporate jargon parodies |
 | **Venn** | `friends.help` | `ideal_friends` | `claude` -> `gemini` | Warm local social director | Ticket-funded neighborhood dinners, Luma host partnerships, relocation & run-club activation (strict platonic framing) |
 | **The Operator / Eliza** | `ntwrk.party` + `eliza.app` (Cross-App Ops) | `elite_serendipity` | `chatgpt` -> `claude` | Quiet high-trust concierge & ops coordinator | 28-archetype VIP bilateral & salon outreach (`< 75` words), Apollo enrichment, 10-platform playbooks, quality intake bridge, clickwrap contracting & proof verification |

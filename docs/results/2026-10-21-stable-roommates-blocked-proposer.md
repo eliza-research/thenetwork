@@ -2,7 +2,7 @@
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/results/2026-10-21-stable-roommates-blocked-proposer.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 
-`packages/engine/src/packs/slop/assign.ts`, function `stableRound`. Base revision `98d8ada0aa76251872751910837e6a63157ba6c4` (current `main`). **No LLM calls, $0.** Every run used API keys unset and no `LIVE_TESTS`. Validation on this tree is `pnpm run sim`.
+`packages/engine/src/packs/love/assign.ts`, function `stableRound`. Base revision `98d8ada0aa76251872751910837e6a63157ba6c4` (current `main`). **No LLM calls, $0.** Every run used API keys unset and no `LIVE_TESTS`. Validation on this tree is `pnpm run sim`.
 
 ## Reproduced problem
 
@@ -13,7 +13,7 @@ The implementation did not deliver that property. On the real engine pipeline th
 Command (the new gate, seeds 1-5, 60 personas per city):
 
 ```sh
-pnpm run sim --only slop
+pnpm run sim --only love
 ```
 
 | | candidates | matched pairs | blocking pairs |
@@ -46,7 +46,7 @@ fixed:     phase1: nyc-004 -> la-017 accepted (rejected la-009) | free=[..., la-
 
 Phase 1 ends with a list emptied by a rejection rather than by the algorithm. Phase 2 reads that as "no stable matching exists", so `stableRound` falls through to `greedyRound` on the whole edge set. The caller cannot tell: `SelectionResult` carries `selected` and `budgetSkips` only, and no log field says the fallback ran. The result is a greedy matching sold under the name `stable`.
 
-This is why the base repository is green. `options.ts` defaults `assignment: "greedy"`, so the 38/38 slop gates and the full 304/304 gate run never call `stableRound`. The only callers are the `rejected` and `ablations` presets in `packages/sim/src/apps/slop/packEval.ts`, which report metrics but assert nothing about stability.
+This is why the base repository is green. `options.ts` defaults `assignment: "greedy"`, so the 38/38 love gates and the full 304/304 gate run never call `stableRound`. The only callers are the `rejected` and `ablations` presets in `packages/sim/src/apps/love/packEval.ts`, which report metrics but assert nothing about stability.
 
 ## Fix
 
@@ -87,7 +87,7 @@ That trade-off is inherent, not an artifact. A stable matching is not a maximum 
 
 ## The gate
 
-`scripts/sim/slop.ts`, one `b.run`. It calls the real engine with `makeSlopPack({ assignment: "stable" })`, captures the arguments `stableRound` saw by wrapping `pack.selection.assign`, and asserts `0` blocking pairs over seeds 1-5 at 60 per city. Per `docs/tests-policy.md` the validation layer is the simulation CLI, so this is a sim gate and not a unit test.
+`scripts/sim/love.ts`, one `b.run`. It calls the real engine with `makeLovePack({ assignment: "stable" })`, captures the arguments `stableRound` saw by wrapping `pack.selection.assign`, and asserts `0` blocking pairs over seeds 1-5 at 60 per city. Per `docs/tests-policy.md` the validation layer is the simulation CLI, so this is a sim gate and not a unit test.
 
 The blocking-pair test compares own benefit (`Candidate.benefit[member]`) strictly. An exact tie is not a block, so the assertion does not depend on the value or id tie-break inside `stableRound`, and it cannot fail on a tie-break change. The gate also asserts a matched-pair floor, so it cannot pass vacuously on an empty run.
 
@@ -113,6 +113,6 @@ The base fails it with `expected 5 to be 0`. This branch passes.
 | base `98d8ada0` | 304/304 | 20 |
 | this branch | 305/305 | 20 |
 
-The slop block reports 39/39 with `PASS assignment stable: no matched pair blocks another on own benefit (0 blocking pairs)`. No other gate changed state.
+The love block reports 39/39 with `PASS assignment stable: no matched pair blocks another on own benefit (0 blocking pairs)`. No other gate changed state.
 
 Four cases report tracked in both runs because the local Postgres 16 build has no `psql` and no `pg_dump`: the backup drill, the pipeline, `observatory-6` and `network-service-M1`. This is a property of this machine and affects base and branch identically. `pnpm run test:integration`, `pnpm run test:e2e` and `pnpm run security` were not run; CI remains the executed gate for those.

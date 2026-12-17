@@ -14,7 +14,7 @@ All **65/65** external services in `emulators/manifest.json`, both local twin im
 | Comms, Telephony, Email, Work-Comms & Devices | 10 | 15 | 46 |
 | AI/LLM, Cloudflare Infra, Storage & Maps/Venues | 10 | 7 | 24 |
 | Events & Social Platforms | 12 | 21 | 16 |
-| Jobs, Gigs, Recruiting, Dating & Exchange | 12 | 24 | 17 |
+| Jobs, Gigs, Recruiting, Love & Exchange | 12 | 24 | 17 |
 | Payments, Payouts, Video/Voice AI, Print, Links & Apollo | 12 | 22 | 43 |
 | Paid Ads & Public Research/Discovery Feeds | 9 | 15 | 17 |
 | **Total** | **65** | **104** | **163** |
@@ -39,7 +39,7 @@ All **65/65** external services in `emulators/manifest.json`, both local twin im
 ## 4. Notable Official npm SDKs & MCP Servers Identified (P2 Reference)
 
 All 65 services currently use dependency-free `fetch` adapters (zero vendor bloat, deterministic `Clock`/twin interception). Notable official SDKs/MCPs evaluated during audit for future optional adoption:
-- `@modelcontextprotocol/sdk` (`StreamableHTTPClientTransport` for Indeed MCP, Yelp MCP, RentAHuman MCP), `@blooio/sdk` / `blooio/blooio-mcp`, `twilio` / `@twilio-alpha/mcp`, `resend` / `mcp.resend.com`, `agentmail` / `mcp.agentmail.to`, `stripe` / `@stripe/agent-toolkit`, `@elevenlabs/elevenlabs-js` / `api.elevenlabs.io/v1/mcp`, `@runwayml/sdk` / `dev.runwayml.com/mcp`, `dub`, `openai`, `@aws-sdk/client-s3`, `@octokit/rest` / `github/github-mcp-server`, `google-ads-api` / `googleads/google-ads-mcp`, `facebook-nodejs-business-sdk`, `mcp.openalex.org`.
+- `@modelcontextprotocol/sdk` (`StreamableHTTPClientTransport` for Indeed MCP, Yelp MCP, RentAHuman MCP), `@blooio/sdk` / `blooio/blooio-mcp`, `twilio` / `@twilio-alpha/mcp`, `resend` / `mcp.resend.com`, `agentmail` / `mcp.agentmail.to`, `stripe` / `@stripe/agent-toolkit`, `@elevenlabs/elevenlabs-js` / `api.elevenlabs.io/v1/mcp`, `@runwayml/sdk` / `dev.runwayml.com/mcp`, `dub`, `openai`, `@aws-sdk/client-s3`, `@octokit/rest` / `github/github-mcp-server`, `google-ads-api` / `googleads/google-ads-mcp`, `facebook-nodejs-career-sdk`, `mcp.openalex.org`.
 
 ## 5. Verification Receipts
 

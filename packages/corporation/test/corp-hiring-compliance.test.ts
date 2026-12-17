@@ -160,7 +160,7 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
     expect(engine.verifyInvariants()).toBe(true);
   });
 
-  it("enforces NYC LL 144 10-business-day candidate notice, one-tap human opt-out, zero candidate fees, minor exclusion, and BrandSlop != BrandPeon isolation", () => {
+  it("enforces NYC LL 144 10-business-day candidate notice, one-tap human opt-out, zero candidate fees, minor exclusion, and BrandLove != BrandCareer isolation", () => {
     const clock = new SimClock(START_MS);
     const corp = new AutonomousCorporation({ clock });
     const engine = corp.hiring;
@@ -183,23 +183,23 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
     expect(minorNotice.ok).toBe(false);
     if (!minorNotice.ok) expect(minorNotice.code).toBe("MINOR_HIRING_PROHIBITED");
 
-    // BrandSlop / slop.date sender identity hard-blocked
-    const slopNotice = engine.deliverCandidateAedtNotice({
+    // BrandLove / slop.date sender identity hard-blocked
+    const loveNotice = engine.deliverCandidateAedtNotice({
       candidateId: "cand_1",
       candidateAge: 28,
-      senderBrand: "BrandSlop",
+      senderBrand: "BrandLove",
     });
-    expect(slopNotice.ok).toBe(false);
-    if (!slopNotice.ok) expect(slopNotice.code).toBe("BRAND_ISOLATION_VIOLATION");
+    expect(loveNotice.ok).toBe(false);
+    if (!loveNotice.ok) expect(loveNotice.code).toBe("BRAND_ISOLATION_VIOLATION");
 
-    const slopDomain = engine.deliverCandidateAedtNotice({
+    const loveDomain = engine.deliverCandidateAedtNotice({
       candidateId: "cand_1",
       candidateAge: 28,
       senderBrand: "BrandNetworkTalent",
       senderDomain: "https://slop.date",
     });
-    expect(slopDomain.ok).toBe(false);
-    if (!slopDomain.ok) expect(slopDomain.code).toBe("BRAND_ISOLATION_VIOLATION");
+    expect(loveDomain.ok).toBe(false);
+    if (!loveDomain.ok) expect(loveDomain.code).toBe("BRAND_ISOLATION_VIOLATION");
 
     // Valid adult notice delivered on Monday 2026-11-02
     const notice1 = engine.deliverCandidateAedtNotice({
@@ -248,7 +248,7 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
       engine.deliverCandidateAedtNotice({
         candidateId: "cand_2",
         candidateAge: 33,
-        senderBrand: "BrandPeon",
+        senderBrand: "BrandCareer",
         jurisdiction: "co",
       }).ok,
     ).toBe(true);
@@ -370,13 +370,13 @@ describe("Issue #1691: Enterprise B2B Hiring Wedge (ntwrk.work, NY GBL Art. 11, 
     const atsAdapter = new SanctionedAtsIntakeAdapter({ clock, fetchImpl: mockFetch });
 
     // ntwrk.work portal routes: slop.date Origin header blocked 403
-    const slopReq = await handleNtwrkWorkPortalRequest(
+    const loveReq = await handleNtwrkWorkPortalRequest(
       engine,
       { method: "GET", path: "/ntwrk-work/info", headers: { origin: "https://slop.date" } },
       { atsAdapter },
     );
-    expect(slopReq?.status).toBe(403);
-    expect(slopReq?.body.code).toBe("BRAND_ISOLATION_VIOLATION");
+    expect(loveReq?.status).toBe(403);
+    expect(loveReq?.body.code).toBe("BRAND_ISOLATION_VIOLATION");
 
     // GET /ntwrk-work/info returns Network Talent branding
     const infoRes = await handleNtwrkWorkPortalRequest(

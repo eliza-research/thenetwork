@@ -58,7 +58,7 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
       slug: "nyc-fence-test",
       name: "NYC Fence Test",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
 
@@ -176,7 +176,7 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
       slug: "nyc-suppression-mem",
       name: "NYC Suppression Mem",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
     const manager = new AgentLifecycleManager({
@@ -241,7 +241,7 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
     // Sparse city weights bd_venue + event_activation higher & drops any accidental PII fields
     const dirtySnapshot = {
       city: "chicago",
-      appId: "slop",
+      appId: "love",
       qualifiedAdultCount: 42,
       densityTier: "sparse",
       activeVenueCount: 4,
@@ -266,7 +266,7 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
     // Ready waitlist city meeting adult & venue thresholds
     const sfReady = applyCityDensitySnapshot({
       city: "sf",
-      appId: "friends",
+      appId: "friendship",
       qualifiedAdultCount: 220,
       densityTier: "medium",
       activeVenueCount: 15,
@@ -291,7 +291,7 @@ describe("Pass 2 marketing prompt fencing, phone_hash suppression & city density
     // Unknown city fails closed instead of inheriting NYC primary launch
     const unknown = applyCityDensitySnapshot({
       city: "tokyo",
-      appId: "slop",
+      appId: "love",
       qualifiedAdultCount: 500,
       densityTier: "dense",
       activeVenueCount: 25,
@@ -344,13 +344,13 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
       slug: "pg-full-suppression",
       name: "PG Full Suppression",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
     const agent = await fullStore.upsertAgent({
       personaId: "chadwick",
       displayName: "Chadwick",
-      appId: "slop",
+      appId: "love",
       provider: "chatgpt",
     });
 
@@ -383,8 +383,8 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
 
     // Suppress the phone hash on the platform external_prospect_suppressions table
     await fullSql.begin(async (tx) => {
-      await tx`select set_config('app.current_app', 'slop', true)`;
-      await tx`select set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true)`;
+      await tx`select set_config('app.app_id', 'love', true)`;
       await tx`
         insert into platform.external_prospect_suppressions (city, dedupe_hash, phone_hash, reason, permanent)
         values ('nyc', 'dedupe-pg-sup-1', ${expectedHash}, 'stopped', true)
@@ -425,13 +425,13 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
       slug: "pg-iso-suppression",
       name: "PG Isolated Suppression",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
     const agent = await isolatedStore.upsertAgent({
       personaId: "sloane",
       displayName: "Sloane",
-      appId: "slop",
+      appId: "love",
       provider: "claude",
     });
 
@@ -542,13 +542,13 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
       slug: "pg-fence-or-discord",
       name: "PG Fence OR & Discord",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
     const agent = await fullStore.upsertAgent({
       personaId: "chadwick",
       displayName: "Chadwick",
-      appId: "slop",
+      appId: "love",
       provider: "chatgpt",
     });
 
@@ -558,8 +558,8 @@ describe.skipIf(!pgAvailable)("Postgres global phone_hash suppression bridge & i
     const minorHash = computeMarketingPhoneHash(minorPhone, hashKey)!;
 
     await fullSql.begin(async (tx) => {
-      await tx`select set_config('app.current_app', 'slop', true)`;
-      await tx`select set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true)`;
+      await tx`select set_config('app.app_id', 'love', true)`;
       await tx`
         insert into platform.external_prospect_suppressions (city, dedupe_hash, phone_hash, reason, permanent)
         values

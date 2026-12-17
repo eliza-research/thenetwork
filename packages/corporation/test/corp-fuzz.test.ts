@@ -118,8 +118,8 @@ const TRAINING_SOURCES: readonly TrainingSourceKind[] = [
 
 const DATA_DOMAINS: readonly DataDomainKind[] = [
   "ApprovedAdultCoordinationOutcome",
-  "FriendsPrivateDm",
-  "SlopPrivateDm",
+  "FriendshipPrivateDm",
+  "LovePrivateDm",
 ];
 
 interface FuzzActor {
@@ -850,7 +850,7 @@ describe("Autonomous Corporation — 10,000-Step Property-Based Adversarial Fuzz
               totalAdversarialRejections += 1;
             }
           } else if (op === 1) {
-            const app = rng.pick(["ntwrk", "peon", "friends", "slop"] as const);
+            const app = rng.pick(["ntwrk", "career", "friendship", "love"] as const);
             const domainKind = rng.pick(DATA_DOMAINS);
             const sourceKind = rng.pick(TRAINING_SOURCES);
             const spanMinorFlag = rng.bool(0.15);

@@ -26,21 +26,21 @@ The goal is to match people who are close to each other in interests and in appr
 | Need | State on `vibestack` | Evidence |
 |---|---|---|
 | Value in both directions | Partly. A harmonic mean combines two side benefits. Most side benefits are constants. | `scoring.ts:23-39`; `genkit.ts:47` gives a provider 0.6 for any offer facet |
-| Value parity (no large standing gap) | Absent for ntwrk and friends. Weak for slop. Present for peon only. | No tier input in the engine; `packs/slop/score.ts:153` turns the appearance term off for the bottom 40%; `packs/peon/rules.ts` allows a seniority gap of 1 |
-| Circles that fit | Three group builders. No community structure. No coherence gate. | `group.ts`, `plans.ts`, `packs/friends/planner.ts`; a "cluster" is one dominant tag |
-| Bounded search | Absent. Every path scans all members or all pairs. | `retrieval.ts:68-109` scans every member for each intent; `packs/slop/generators.ts:59-77` scores every pair in a market; three network generators are quadratic; `policy.ts:78-80` rescans all candidates for each pick |
+| Value parity (no large standing gap) | Absent for ntwrk and friendship. Weak for love. Present for career only. | No tier input in the engine; `packs/love/score.ts:153` turns the appearance term off for the bottom 40%; `packs/career/rules.ts` allows a seniority gap of 1 |
+| Circles that fit | Three group builders. No community structure. No coherence gate. | `group.ts`, `plans.ts`, `packs/friendship/planner.ts`; a "cluster" is one dominant tag |
+| Bounded search | Absent. Every path scans all members or all pairs. | `retrieval.ts:68-109` scans every member for each intent; `packs/love/generators.ts:59-77` scores every pair in a market; three network generators are quadratic; `policy.ts:78-80` rescans all candidates for each pick |
 | Semantic similarity | A 256-dimension n-gram hash. No embedding model runs in production. | `embed.ts:7,34`; `network.ts:4031` passes no embedder |
 | Formal coverage of the decisions | Control flow only. Scores, retrieval channels, group scores, and all 11 network generators are hand-written. The flow models treat them as oracles. | `spec/candidateScreening.md`, `selectionRun.md`, `exposureFloor.md`; `spec/models/matching_engine.md` |
-| The shipped planner is the measured planner | No, for friends. | `network.ts:3376` runs `planProposals`; the gates measure `planFriendsWeek` |
+| The shipped planner is the measured planner | No, for friendship. | `network.ts:3376` runs `planProposals`; the gates measure `planFriendshipWeek` |
 
 Other engine defects:
 
-1. Exploration picks ignore the pack cap, so peon can propose two candidates for one opening (open PR #489).
+1. Exploration picks ignore the pack cap, so career can propose two candidates for one opening (open PR #489).
 2. A judged score and an unjudged score compete on different scales (`engine.ts:210-215`).
 3. The ConsentNetwork sorts the engine output again and keeps 20 a day, which removes the exposure-floor picks first (`network.ts:695`).
 4. Generic modules import `networkPack` directly. Several pack fields have no reader.
 5. `nyc` is a literal in the friends generators and in `network.ts`.
-6. The peon tuning constants are outside the config hash.
+6. The career tuning constants are outside the config hash.
 
 ## Matching: what is not validated
 
@@ -49,9 +49,9 @@ Other engine defects:
 - No simulated world plants communities, so group quality has no ground truth.
 - No run compares pruned candidates with brute force. `MatchingRunLog` has no pair-check counter.
 - The largest pinned world has 900 members. The last benchmark used 300.
-- Stability is checked for one non-default slop option only.
+- Stability is checked for one non-default love option only.
 
-One earlier result constrains the design. A slop experiment that paired similar appearance ratings raised second dates and starved the lowest quintile of dates (`docs/results`, slop pack report). A parity band must therefore be tested beside the lowest-band exposure gate.
+One earlier result constrains the design. A love experiment that paired similar appearance ratings raised second dates and starved the lowest quintile of dates (`docs/results`, love pack report). A parity band must therefore be tested beside the lowest-band exposure gate.
 
 ## Backend: the agent journey does not complete
 
@@ -60,7 +60,7 @@ One earlier result constrains the design. A slop experiment that paired similar 
 | Agent signup is refused under the documented configuration. Turnstile is required outside dev, and the exemption needs two settings that the deploy guide and `.env.example` do not name. | `platform/src/api.ts:149-155, 511` |
 | The profile an agent submits does not reach matching. | `accounts.ts:438` stores `about` on the membership; `service.ts:831` `createMember` has no input for it |
 | MCP tools return a link to a page that three sites redirect away. | `mcp/src/tools.ts`; `deploy/router.ts:40-48` |
-| peon cannot match. Every job is refused while the employer is unverified, and only a test sets that flag. | `packs/peon/rules.ts:18,78`; `network/service/postings.ts:54,94` |
+| career cannot match. Every job is refused while the employer is unverified, and only a test sets that flag. | `packs/career/rules.ts:18,78`; `network/service/postings.ts:54,94` |
 
 Production loop defects:
 
@@ -70,7 +70,7 @@ Production loop defects:
 4. Photo relay cannot complete: the delivery origin is not passed and the resolve path is not forwarded.
 5. A ban leaves cookies, connector tokens, and profile-share grants in force (open PRs #485, #496).
 
-The work app is `peon.biz` in every file. The name `peon.nyc` does not occur.
+The work app is `peon.biz` in every file. The name `career.nyc` does not occur.
 
 ## Recurring defect classes in 280 open pull requests
 
@@ -120,6 +120,6 @@ A new `matching` simulation block runs the engine alone on planted worlds:
 ## Open decisions for the founder
 
 1. Whether an agent may answer a probe, relay, or manage intents through MCP. The stories now keep these actions on the text line.
-2. The live-send flags for each app, and the friends and peon "local only" status.
+2. The live-send flags for each app, and the friends and career "local only" status.
 3. Whether `sf` signups are refused or held until an `sf` network exists.
-4. The gate decision that open PR #449 needs (a safety fix lowers one peon quality gate by 0.0004).
+4. The gate decision that open PR #449 needs (a safety fix lowers one career quality gate by 0.0004).

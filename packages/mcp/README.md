@@ -6,13 +6,13 @@ This package is the MCP server (Model Context Protocol) for the four apps, and t
 
 ## 1. What it serves
 
-Each site's Pages router forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` to the shared backend. So each site is its own issuer. ntwrk.party serves the connector of every app, each app at its own path: `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for slop, peon and friends. The skills name these endpoints. The path is the OAuth resource, so it fixes the app of the authorization request, the grant and each token. Each other site serves only its own app at `/mcp`.
+Each site's Pages router forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` to the shared backend. So each site is its own issuer. ntwrk.party serves the connector of every app, each app at its own path: `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for love, career and friendship. The skills name these endpoints. The path is the OAuth resource, so it fixes the app of the authorization request, the grant and each token. Each other site serves only its own app at `/mcp`.
 
 | Path (on each site, for example `https://slop.date`) | What it does |
 |---|---|
 | `POST /mcp` | The MCP endpoint (Streamable HTTP). A client registered on this site is bound to this site's app. |
-| `POST /mcp/openai` | The same server on the OpenAI surface (ChatGPT, Codex). On the OpenAI surface, only `https://ntwrk.party/mcp/slop/openai` lists slop.date; the endpoint of each other app names neither slop.date nor dating. slop.date answers 404 here. |
-| `POST /mcp/<app>[/openai]` | ntwrk.party only: the endpoint of another app (`slop`, `peon` or `friends`). Other sites answer 404. |
+| `POST /mcp/openai` | The same server on the OpenAI surface (ChatGPT, Codex). On the OpenAI surface, only `https://ntwrk.party/mcp/slop/openai` lists slop.date; the endpoint of each other app names neither slop.date nor love. slop.date answers 404 here. |
+| `POST /mcp/<app>[/openai]` | ntwrk.party only: the endpoint of another app (`love`, `career` or `friendship`). Other sites answer 404. |
 | `GET /.well-known/oauth-protected-resource/mcp[/<app>][/openai]` | RFC 9728 metadata of each endpoint. |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata. The issuer is the site origin. |
 | `POST /oauth/register` | RFC 7591 dynamic client registration. |
@@ -26,11 +26,11 @@ Each site's Pages router forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` 
 |---|---|---|
 | `app_info` | none | Public facts about one app or all apps on this surface. Never anything about a person. |
 | `start_signup` | none | The join link, the text keyword and plain instructions for the person. It takes only `app`. |
-| `check_status` | `membership:read` | The signed-in person's own state in the client's one app: `not_joined`, `invited`, `onboarding`, `active`, `stopped` or `on_hold`, plus a short-lived `finish_signup_url` when `not_joined` or `invited` on browser-signup apps (`ntwrk`, `friends`, `slop`). No age, no member id, no other app. |
+| `check_status` | `membership:read` | The signed-in person's own state in the client's one app: `not_joined`, `invited`, `onboarding`, `active`, `stopped` or `on_hold`, plus a short-lived `finish_signup_url` when `not_joined` or `invited` on browser-signup apps (`ntwrk`, `friendship`, `love`). No age, no member id, no other app. |
 | `get_context` | `membership:read` | Returns status, unseen updates (passed through the output leak gate), and `finish_signup_url` when `not_joined`/`invited`. Populates `profile` and `looking_for` only when the grant also carries `profile:read` (`profile_read_granted: true`); otherwise returns `null` for both. |
 | `read_profile` | `profile:read` | The active member's own saved first name, about text, interests, general location and private red lines in the connected app. The browser requires explicit approval for this permission. This call leaves the profile and conversation unchanged. |
 | `get_updates` | `membership:read` | The member's unseen updates for the connected app. Reading them marks them seen. |
-| `prepare_signup` | `profile:write` | Network/Friends only, for a person who is not joined or invited: the approved first name and optional `homeCity` (`nyc`, `sf`, `la`, `chicago`, or `miami`), one draft per grant, for at most 10 minutes, returning a single-use `finish_signup_url` (alongside `signup_url`) so the person can finish signup directly in their browser without disconnecting or reconnecting. Opening `finish_signup_url` verifies browser identity against the grant's phone, prefills the form once and deletes the draft, and attaches the created membership to the live grant. It holds no age, text consent, phone, gender or match preferences, and never creates a person or membership by itself. |
+| `prepare_signup` | `profile:write` | Network/Friendship only, for a person who is not joined or invited: the approved first name and optional `homeCity` (`nyc`, `sf`, `la`, `chicago`, or `miami`), one draft per grant, for at most 10 minutes, returning a single-use `finish_signup_url` (alongside `signup_url`) so the person can finish signup directly in their browser without disconnecting or reconnecting. Opening `finish_signup_url` verifies browser identity against the grant's phone, prefills the form once and deletes the draft, and attaches the created membership to the live grant. It holds no age, text consent, phone, gender or match preferences, and never creates a person or membership by itself. |
 | `submit_profile` | `profile:write` | Sends the person's approved `about` text of 10–1200 characters to their active or onboarding membership in the connected app. The service treats it as profile intake. Keep phone numbers, email addresses and codes out of the text. The server limits profile, preference and draft calls to five per grant in a 24-hour window. Sending a profile only adds: it never pauses or closes anything the person asked for, even when the text leaves it out. The answer lists what is active (`looking_for`) and, in `check_with_person`, each thing that the text said the person no longer wants or that the person closed in the last 30 days. The agent asks the person about each one and changes nothing by itself. |
 | `set_availability` | `profile:write` | Saves structured recurring `days`, `windows`, `quietHours` (`{ start, end }`), `timezone`, or `notes` for a live (`onboarding` or `active`) member within the daily profile cap. |
 | `set_red_lines` | `profile:write` | Saves canonical private venue red lines (`strict_sober`, `non_drinker`, `halal`, `kosher`, `gluten_free`, `vegetarian`, `vegan`, `severe_allergen`, `wheelchair`, `smoke_free`, `low_noise`, `daytime_only`) with `mode` (`merge` or `replace`) for a live member within the daily profile cap. |
@@ -42,7 +42,7 @@ Each site's Pages router forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` 
 
 Every input schema has `additionalProperties: false`. Public tools take `app` only, `prepare_signup` accepts `firstName` and optional `homeCity`, `submit_profile` accepts `about`, `set_availability` accepts `days`/`windows`/`quietHours`/`timezone`/`notes`, `set_red_lines` accepts canonical `redLines` and optional `mode`, `get_context` accepts `include` and `update_token`, `get_updates` accepts `update_token`, `pause_looking_for` and `resume_looking_for` accept `ref`, and `photo_request` accepts `words`. A call with any other field (for example `phone` or `code`) is refused. It is not ignored.
 
-Ntwrk, Friends and Slop use the native connector authorization link or a single-use `finish_signup_url` step-up link for browser enrollment. The person verifies their phone, confirms the app enrollment and text consent, and—when finishing signup via `finish_signup_url`—the newly created membership links directly onto their existing live grant with no disconnect/reconnect required. See [the signup handoff](../../spec/agentPhoneHandoff.md), [signup drafts](../../spec/mcpSignupDraft.md), [connector browser authorization](../../spec/oauthBrowserAuthorization.md) and [connector tools](../../spec/connectorTools.md).
+Ntwrk, Friendship and Love use the native connector authorization link or a single-use `finish_signup_url` step-up link for browser enrollment. The person verifies their phone, confirms the app enrollment and text consent, and—when finishing signup via `finish_signup_url`—the newly created membership links directly onto their existing live grant with no disconnect/reconnect required. See [the signup handoff](../../spec/agentPhoneHandoff.md), [signup drafts](../../spec/mcpSignupDraft.md), [connector browser authorization](../../spec/oauthBrowserAuthorization.md) and [connector tools](../../spec/connectorTools.md).
 
 
 ## 3. Rules it keeps
@@ -51,9 +51,9 @@ Ntwrk, Friends and Slop use the native connector authorization link or a single-
 - **OAuth.** PKCE S256 only. Redirect URIs are https, or http on a loopback host only; no fragment, no wildcard. An unknown client or redirect URI gets an error page, never a redirect. Every redirect carries `iss` (RFC 9207). Access tokens last 15 minutes. Refresh tokens rotate; a reused refresh token or code ends the whole grant. A grant lasts at most 90 days.
 - **Storage.** Tokens, codes and client secrets are stored as sha256 hashes only. A grant keeps the platform's keyed hash of the number (`phone_key`, HMAC with PLATFORM_HASH_KEY), never the number; check_status finds the person through `platform.people.phone_hash`. A sign-in request keeps the number only while it is open (at most 10 minutes, then swept). Leaving an app or deleting everything deletes that app's grants; revoked and expired grants are deleted after 30 days, and registered clients that never got a grant after a day.
 - **A grant made before the number had a person** never follows a person made later (who may be a new owner of the number): it answers `invalid_grant`, and the person connects again.
-- **One app per client.** A token is valid only at the resource it was issued for (RFC 8707). A token is for the app of its path: a peon token is refused at slop.date, at `https://ntwrk.party/mcp/slop` and at `/mcp/openai`.
+- **One app per client.** A token is valid only at the resource it was issued for (RFC 8707). A token is for the app of its path: a career token is refused at slop.date, at `https://ntwrk.party/mcp/slop` and at `/mcp/openai`.
 - **New owner.** If the phone now belongs to another person than when access was granted, the grant is revoked.
-- **OpenAI surface.** `/mcp/openai` serves every client whose redirect URI is on chatgpt.com or openai.com. Only the slop.date endpoint of this surface, `https://ntwrk.party/mcp/slop/openai`, lists slop.date (owner decision 2026-11-23). The endpoint of each other app, `/mcp/openai` (the one server of the OpenAI plugin) included, names neither slop.date nor dating. slop.date's own site has no OpenAI surface; a ChatGPT connector added at the full `https://slop.date/mcp` endpoint is a full-surface connection open to everyone (owner decision 2026-11-22).
+- **OpenAI surface.** `/mcp/openai` serves every client whose redirect URI is on chatgpt.com or openai.com. Only the slop.date endpoint of this surface, `https://ntwrk.party/mcp/slop/openai`, lists slop.date (owner decision 2026-11-23). The endpoint of each other app, `/mcp/openai` (the one server of the OpenAI plugin) included, names neither slop.date nor love. slop.date's own site has no OpenAI surface; a ChatGPT connector added at the full `https://slop.date/mcp` endpoint is a full-surface connection open to everyone (owner decision 2026-11-22).
 - **Abuse.** An MCP call with a verified token counts against its grant, a call without one against its address; a token request counts against the grant of its code or refresh token. A coarse per-address ceiling sits above these, so many people behind one hosted assistant do not share one budget. Registration counts per address, with a higher hourly limit when every redirect URI belongs to a known assistant. The browser authorization pages keep their per-address limit ([connector tools](../../spec/connectorTools.md), "Request limits count each person's grant"). The platform OTP limits apply to the sign-in. The "text me a code" answer is the same for every number and takes at least 700 ms.
 - **Audit.** `oauth.audit` keeps one row for each registration, consent, denial, code, token, refresh, revocation and replay. It never holds a token, a code, a secret or a phone number.
 
@@ -81,7 +81,7 @@ an explicit isolated backend origin and mappings for their linked apps.
 See [the deployment guide](../../docs/deploy.md#isolated-staging-site-authorities).
 No deployment, credentials or phone provider is enabled by this setting.
 The normal account, age, consent and OAuth checks remain in force.
-The public Slop OpenAI plugin remains unavailable.
+The public Love OpenAI plugin remains unavailable.
 Cloud SSO keeps its separate origin and callback restrictions.
 
 ### Private ChatGPT development pilot
@@ -90,8 +90,8 @@ Cloud SSO keeps its separate origin and callback restrictions.
 in an owned, declared development runtime. slop.date does not need it: its ChatGPT
 connector is open in every environment. It defaults off. Production, staging,
 unknown environments, and `NODE_ENV=production` refuse this setting.
-This does not enable the hosted Slop service or its public OpenAI plugin.
-The public Slop `/mcp/openai` endpoint remains unavailable.
+This does not enable the hosted Love service or its public OpenAI plugin.
+The public Love `/mcp/openai` endpoint remains unavailable.
 
 The pilot uses the existing phone account, OAuth sign-in, app/resource binding,
 and profile tools. It adds no model service or account store. Use fictional phones,

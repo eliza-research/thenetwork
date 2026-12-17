@@ -16,14 +16,14 @@ describe("CI performance tooling", () => {
       "packages/network/test/review-judge.integration.test.ts",
       "packages/network/test/line-routing.integration.test.ts",
       "packages/platform/test/db.test.ts",
-      "tests/e2e/browser-agent-dating.e2e.test.ts",
+      "tests/e2e/browser-agent-love.e2e.test.ts",
       "tests/qa/marketing-stories.qa.test.ts",
       "apps/marketing/test/gmail-draft.integration.test.ts",
     ];
     const browser = sample.filter(isBrowserTestFile);
     const node = sample.filter((f) => !isBrowserTestFile(f));
     expect(browser).toEqual([
-      "tests/e2e/browser-agent-dating.e2e.test.ts",
+      "tests/e2e/browser-agent-love.e2e.test.ts",
       "tests/qa/marketing-stories.qa.test.ts",
       "apps/marketing/test/gmail-draft.integration.test.ts",
     ]);

@@ -26,6 +26,7 @@ import {
 } from "../../packages/core/src/externalEvents.ts";
 import type { FallbackInfo } from "../../packages/core/src/llm.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
+import { toAppId } from "../../packages/core/src/types.ts";
 import type { NetworkRouteAuthorityV1 } from "../../packages/core/src/svc/contract.ts";
 import {
   PROFILE_REVIEW_OWNER_PATH,
@@ -135,13 +136,13 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       const phone = newPhone();
       const browser = new Browser();
 
-      const peonJoinRes = await st.site("peon", "/join");
-      expect(peonJoinRes.status).toBe(200);
-      const peonJoinHtml = await peonJoinRes.text();
-      expect(peonJoinHtml).toContain(`<meta name="turnstile-sitekey" content="${fleet.turnstile.defaultSiteKey}">`);
-      expect(peonJoinHtml).toContain(`<meta name="turnstile-script-url" content="${fleet.turnstile.scriptUrl}">`);
-      expect(peonJoinRes.headers.get("content-security-policy")).toContain(`script-src 'self' ${fleet.turnstile.server.origin};`);
-      expect(peonJoinRes.headers.get("content-security-policy")).not.toContain("challenges.cloudflare.com");
+      const careerJoinRes = await st.site("career", "/join");
+      expect(careerJoinRes.status).toBe(200);
+      const careerJoinHtml = await careerJoinRes.text();
+      expect(careerJoinHtml).toContain(`<meta name="turnstile-sitekey" content="${fleet.turnstile.defaultSiteKey}">`);
+      expect(careerJoinHtml).toContain(`<meta name="turnstile-script-url" content="${fleet.turnstile.scriptUrl}">`);
+      expect(careerJoinRes.headers.get("content-security-policy")).toContain(`script-src 'self' ${fleet.turnstile.server.origin};`);
+      expect(careerJoinRes.headers.get("content-security-policy")).not.toContain("challenges.cloudflare.com");
 
       const widgetRes = await fetch(`${fleet.turnstile.scriptUrl}?render=explicit`);
       expect(widgetRes.status).toBe(200);
@@ -157,7 +158,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
           const page = await pwContext.newPage();
           const probes = attachQaProbes(page, { ignoreUrlPatterns: [/\/api\/me$/] });
           try {
-            await page.goto(`${st.sites.peon.origin}/join`);
+            await page.goto(`${st.sites.career.origin}/join`);
             await page.waitForSelector(`[data-turnstile-twin][data-sitekey="${fleet.turnstile.defaultSiteKey}"]`, { state: "attached" });
             const widgetPhone = newPhone();
             fleet.twilioVerify.setNextCode("778899");
@@ -186,11 +187,11 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
         }
       }
 
-      const noTurnstile = await st.site("friends", "/api/auth/otp/start", { browser, json: { phone } });
+      const noTurnstile = await st.site("friendship", "/api/auth/otp/start", { browser, json: { phone } });
       expect(noTurnstile.status).toBe(400);
       expect(await noTurnstile.json()).toMatchObject({ ok: false, error: "turnstile" });
 
-      const failedTurnstile = await st.site("friends", "/api/auth/otp/start", {
+      const failedTurnstile = await st.site("friendship", "/api/auth/otp/start", {
         browser,
         json: { phone, turnstileToken: "fail-bot" },
       });
@@ -198,7 +199,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(await failedTurnstile.json()).toMatchObject({ ok: false, error: "turnstile" });
 
       fleet.twilioVerify.setNextCode("654321");
-      const started = await st.site("friends", "/api/auth/otp/start", {
+      const started = await st.site("friendship", "/api/auth/otp/start", {
         browser,
         json: { phone, turnstileToken: "human-token-j1" },
       });
@@ -206,28 +207,28 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(fleet.traffic("turnstile").length).toBeGreaterThanOrEqual(2);
       expect(fleet.traffic("twilio-verify").some((t) => t.path.endsWith("/Verifications") && t.status === 201)).toBe(true);
 
-      const badOtp = await st.site("friends", "/api/auth/otp/verify", { browser, json: { phone, code: "000000" } });
+      const badOtp = await st.site("friendship", "/api/auth/otp/verify", { browser, json: { phone, code: "000000" } });
       expect(badOtp.status).toBe(400);
 
       st.clock.advance(31_000);
-      const resend = await st.site("friends", "/api/auth/otp/start", {
+      const resend = await st.site("friendship", "/api/auth/otp/start", {
         browser,
         json: { phone, turnstileToken: "human-token-j1-resend" },
       });
       expect(resend.status).toBe(200);
-      const goodOtp = await st.site("friends", "/api/auth/otp/verify", { browser, json: { phone, code: "654321" } });
+      const goodOtp = await st.site("friendship", "/api/auth/otp/verify", { browser, json: { phone, code: "654321" } });
       expect(goodOtp.status).toBe(200);
       expect(fleet.traffic("twilio-verify").some((t) => t.path.endsWith("/VerificationCheck") && t.status === 200)).toBe(true);
 
-      const replay = await st.site("friends", "/api/auth/otp/verify", {
+      const replay = await st.site("friendship", "/api/auth/otp/verify", {
         browser: new Browser(),
         json: { phone, code: "654321" },
       });
       expect(replay.status).toBe(400);
       expect(replay.headers.has("set-cookie")).toBe(false);
 
-      const info = (await (await st.site("friends", "/api/app")).json()) as { consent: { version: string } };
-      const joined = await st.site("friends", "/api/join", {
+      const info = (await (await st.site("friendship", "/api/app")).json()) as { consent: { version: string } };
+      const joined = await st.site("friendship", "/api/join", {
         browser,
         json: {
           firstName: "Elena",
@@ -247,7 +248,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
         expect(fleet.webhooksSink.attributions.length).toBeGreaterThanOrEqual(1);
       });
       expect(fleet.webhooksSink.attributions.at(-1)!.body).toMatchObject({
-        app: "friends",
+        app: "friendship",
         isAdultVerified: true,
         attribution: {
           utmSource: "twins-e2e",
@@ -299,12 +300,12 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       fleet.r2.setPublicLeak(fleet.r2.backupsBucket.bucket, false);
 
       const phone = newPhone();
-      const { browser, res } = await twinJoin(st, "slop", phone, "223344", { age: 28, firstName: "Nadia" });
+      const { browser, res } = await twinJoin(st, "love", phone, "223344", { age: 28, firstName: "Nadia" });
       expect(res.status).toBe(200);
 
       const pngBytes = makePng("nadia-r2");
       const beforeClef = fleet.traffic("workers-ai").length;
-      const uploadRes = await st.site("slop", "/api/photos", {
+      const uploadRes = await st.site("love", "/api/photos", {
         browser,
         method: "POST",
         headers: { "content-type": "image/png", "x-photo-consent": PHOTO_CONSENT.version },
@@ -322,7 +323,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(fleet.traffic("workers-ai").length).toBeGreaterThan(beforeClef);
 
       const screen = photoScreenFromEnv(devEnv);
-      const screenRes = await screen.screen({ bytes: pngBytes, contentType: "image/png" }, "slop");
+      const screenRes = await screen.screen({ bytes: pngBytes, contentType: "image/png" }, "love");
       expect(screenRes).toMatchObject({ kind: "answered" });
 
       const relay = clefRelayClassifierFromEnv(devEnv);
@@ -334,7 +335,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       await st.text(phone, "DELETE PHOTOS");
       await st.svc.inboxTick();
 
-      const listAfter = (await (await st.site("slop", "/api/photos", { browser })).json()) as { photos: unknown[] };
+      const listAfter = (await (await st.site("love", "/api/photos", { browser })).json()) as { photos: unknown[] };
       expect(listAfter.photos).toHaveLength(0);
       expect(fleet.r2.objects(fleet.r2.photosBucket.bucket).has(`photos/${photoRow!.storage_key}`)).toBe(false);
     }, T);
@@ -388,7 +389,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       await st.svc.meetup.upsertExternalEvent({
         id: draft.id,
         city: "nyc",
-        appId: "friends",
+        appId: "friendship",
         source: "official_api",
         platform: "luma",
         externalEventId: lumaCreated.eventExternalId,
@@ -459,7 +460,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
 
       const meetupCreated = await dispatchMeetupCreateEvent(
         { ...draft, id: "evt_e2e_meetup_1", platform: "meetup" },
-        "nyc-friends",
+        "nyc-friendship",
         fleet.meetup.oauthAccessToken,
         { allowLiveNetwork: true, env: devEnv },
       );
@@ -582,8 +583,8 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
 
       const p1 = newPhone();
       const p2 = newPhone();
-      expect((await twinJoin(st, "friends", p1, "331122", { age: 29, firstName: "Maya", neighborhood: "Williamsburg" })).res.status).toBe(200);
-      expect((await twinJoin(st, "friends", p2, "442233", { age: 30, firstName: "Liam", neighborhood: "Williamsburg" })).res.status).toBe(200);
+      expect((await twinJoin(st, "friendship", p1, "331122", { age: 29, firstName: "Maya", neighborhood: "Williamsburg" })).res.status).toBe(200);
+      expect((await twinJoin(st, "friendship", p2, "442233", { age: 30, firstName: "Liam", neighborhood: "Williamsburg" })).res.status).toBe(200);
 
       for (const phone of [p1, p2]) {
         await st.text(phone, "I want to find people to go bouldering with this weekend and play board games.");
@@ -592,15 +593,15 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       }
 
       const members = await sql<{ member_id: string }[]>`
-        select member_id from platform.memberships where app_id = 'friends'
+        select member_id from platform.memberships where app_id = 'friendship'
       `;
       for (const row of members) {
         for (const check of ["age", "liveness"]) {
-          expect((await st.staff(`/apps/friends/members/${row.member_id}/verify`, { check, result: "pass", note: "e2e twin check" })).status).toBe(200);
+          expect((await st.staff(`/apps/friendship/members/${row.member_id}/verify`, { check, result: "pass", note: "e2e twin check" })).status).toBe(200);
         }
       }
 
-      expect((await st.staff("/apps/friends/matching", { on: true })).status).toBe(200);
+      expect((await st.staff("/apps/friendship/matching", { on: true })).status).toBe(200);
       await st.text(p1, "Find me someone to go bouldering with in Williamsburg this Saturday afternoon");
       for (const rt of st.svc.runtimes.values()) await rt.tick();
 
@@ -616,8 +617,10 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(fleet.elizaCloud.deliveries.size).toBeGreaterThan(0);
 
       const firstDelivery = [...fleet.elizaCloud.deliveries.values()][0]!;
+      const deliveryApp = toAppId(firstDelivery.request.app);
+      if (!deliveryApp) throw new Error("Unknown Cloud delivery app");
       const cloudAdapter = new CloudChannelAdapter({
-        app: firstDelivery.request.app,
+        app: deliveryApp,
         from: fleet.blooio.defaultLine,
         origin: fleet.elizaCloud.origin,
         secret: fleet.elizaCloud.serviceSecret,
@@ -634,7 +637,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
         idempotencyKey: firstDelivery.id,
         context: {
           id: firstDelivery.id,
-          app: firstDelivery.request.app,
+          app: deliveryApp,
           memberId: firstDelivery.request.memberId,
           kind: "proactive",
           createdAt: Date.parse(firstDelivery.acceptedAt),
@@ -649,7 +652,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
           idempotencyKey: "dlv_absent_e2e",
           context: {
             id: "dlv_absent_e2e",
-            app: firstDelivery.request.app,
+            app: deliveryApp,
             memberId: firstDelivery.request.memberId,
             kind: "proactive",
             createdAt: st.clock.now(),
@@ -664,7 +667,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
     let sql: SQL;
 
     beforeAll(async () => {
-      st = await startStack({ twins: true, twinCloudAuthApp: "peon" });
+      st = await startStack({ twins: true, twinCloudAuthApp: "career" });
       sql = new SQL({ url: st.url, max: 2 });
     }, T);
 
@@ -678,11 +681,11 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       const cloud = fleet.elizaCloud;
       const browser = new Browser();
 
-      const modeRes = await st.site("peon", "/api/auth/mode", { browser });
+      const modeRes = await st.site("career", "/api/auth/mode", { browser });
       expect(modeRes.status).toBe(200);
       expect(await modeRes.json()).toEqual({ mode: "cloud" });
 
-      const startRes = await st.site("peon", "/api/auth/cloud/start", { browser, json: { returnPath: "/join" } });
+      const startRes = await st.site("career", "/api/auth/cloud/start", { browser, json: { returnPath: "/join" } });
       expect(startRes.status).toBe(200);
       const authUrl = new URL(((await startRes.json()) as { url: string }).url);
       expect(authUrl.origin).toBe(cloud.origin);
@@ -694,14 +697,14 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       expect(login.status).toBe(303);
       const callback = new URL(login.headers.get("location")!);
       expect(callback.origin).toBe(authUrl.searchParams.get("networkSite"));
-      const cbRes = await st.site("peon", callback.pathname + callback.search, { browser });
+      const cbRes = await st.site("career", callback.pathname + callback.search, { browser });
       expect(cbRes.status).toBe(303);
 
-      const meOk = await st.site("peon", "/api/me", { browser });
+      const meOk = await st.site("career", "/api/me", { browser });
       expect(meOk.status).toBe(200);
 
       cloud.revokeLogin(phone);
-      const meRevoked = await st.site("peon", "/api/me", { browser });
+      const meRevoked = await st.site("career", "/api/me", { browser });
       expect(meRevoked.status).toBe(401);
 
       const proofCall = profileReviewProofTransport({
@@ -721,7 +724,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
         version: 1,
         channel: "blooio",
         messageId: "msg_e2e_owner_5",
-        app: "peon",
+        app: "career",
         memberId: "m_e2e_5",
         batchId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         action: "preview",
@@ -748,7 +751,7 @@ describe.skipIf(!pgAvailable)("Full-stack E2E over real Postgres + real HTTP + T
       );
       expect(calBridge).toBeDefined();
       const calObs = await calBridge!.load({
-        app: "peon",
+        app: "career",
         personId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
         memberId: "m_e2e_5",
       });

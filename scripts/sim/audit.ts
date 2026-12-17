@@ -289,7 +289,7 @@ async function sitesGates(b: Block) {
 
     await b.run("platform-5: the peon.biz join page carries the Turnstile site key and loads the page script that renders the check; agent-only sites ship no Join form", () => {
       for (const s of SITES) {
-        if (s.app === "peon") {
+        if (s.app === "career") {
           const out = built[s.domain]!.out;
           const page = readFileSync(join(out, "join.html"), "utf8");
           const script = page.match(/<script type="module"[^>]* src="\/([^"]+\.js)"/)?.[1];
@@ -300,7 +300,7 @@ async function sitesGates(b: Block) {
     });
 
     await b.run("sites-infra-14: a production build with draft legal text fails", async () => {
-      const s = SITES.find(x => x.app === "slop")!;
+      const s = SITES.find(x => x.app === "love")!;
       const copy = mkdtempSync(join(tmpdir(), "audit-draft-"));
       try {
         // A scratch site (no scripts) whose terms say "Draft. Not yet in effect."; the real files are not touched.
@@ -326,7 +326,7 @@ async function sitesGates(b: Block) {
         const skillEndpoints = new Set(skill.match(/https:\/\/[\w.-]+\/mcp(?:\/[\w-]+)*/g));
         expect([s.domain, skillEndpoints.has(siteEndpoint)]).toEqual([s.domain, true]);
         expect([s.domain, [...skillEndpoints].filter(endpoint => endpoint !== siteEndpoint && endpoint !== openAiEndpoint)]).toEqual([s.domain, []]);
-        if (["friends", "slop", "ntwrk"].includes(s.app)) {
+        if (["friendship", "love", "ntwrk"].includes(s.app)) {
           expect(skill).toContain(`https://${s.domain}/api/app`);
           expect(skill).toMatch(/native (?:connector )?OAuth (?:flow|handoff)/);
           expect(skill).toContain("<!-- agentSignup: offerHandoff -->");
@@ -454,9 +454,9 @@ async function serviceLogin(b: Block) {
     await b.run("network-service-M1, network-consent-12, plugin-prototypes-22: the service runs under a network_service-only login: joins, onboarding, an under-13 decline and STOP store their rows; a restart loads the state; a stated 16 reaches the person and the next app; an agent-submitted profile age too", async () => {
       await svc!.start();
       const said: string[] = [];
-      for (const t of ["friends", "Ana, 29", "I love climbing and hiking, I live in Greenpoint", "Weekends, mostly. Greenpoint", "One-on-one is good."]) said.push(await say(A, t));
-      for (const t of ["slop", "Bea, 30"]) said.push(await say(B, t));
-      for (const t of ["friends", "Cy, 12"]) said.push(await say(C, t));
+      for (const t of ["friendship", "Ana, 29", "I love climbing and hiking, I live in Greenpoint", "Weekends, mostly. Greenpoint", "One-on-one is good."]) said.push(await say(A, t));
+      for (const t of ["love", "Bea, 30"]) said.push(await say(B, t));
+      for (const t of ["friendship", "Cy, 12"]) said.push(await say(C, t));
       await H.run(svc!, clock, fake, 30 * MINUTE);
       said.push(await say(B, "STOP"));
       expect(said).toEqual(["join_asked", "joined", "handled", "handled", "handled", "join_asked", "joined", "join_asked", "under_age", "handled"]);
@@ -464,53 +464,53 @@ async function serviceLogin(b: Block) {
       // A new process on the same database, the same login.
       svc = H.pipelineService(svcUrl, clock, fake, "audit-b", {}, x => log.push(x));
       await svc.start();
-      const rt = svc.runtimeFor("friends" as never)!;
+      const rt = svc.runtimeFor("friendship" as never)!;
       await rt.identities();
       const ana = rt.memberOf(A);
       expect(ana).toBeTruthy();
       expect(rt.memberOf(C)).toBeUndefined();
       expect(rt.net.memberList().some(m => m.id === ana)).toBe(true);
       const members = await admin<{ app_id: string; n: number }[]>`select app_id, count(*)::int as n from network.members group by 1 order by 1`;
-      expect([...members]).toEqual([{ app_id: "friends", n: 1 }, { app_id: "slop", n: 1 }]);
-      expect((await admin`select id, jsonb_array_length(state->'members')::int as n from network.network_state where id in ('friends:nyc', 'slop:nyc') order by 1`).map((r: any) => r.n)).toEqual([1, 1]);
+      expect([...members]).toEqual([{ app_id: "friendship", n: 1 }, { app_id: "love", n: 1 }]);
+      expect((await admin`select id, jsonb_array_length(state->'members')::int as n from network.network_state where id in ('friendship:nyc', 'love:nyc') order by 1`).map((r: any) => r.n)).toEqual([1, 1]);
       expect((await admin`select state from platform.consent_events where e164 = ${B} and app_id is null`).map((r: any) => r.state)).toEqual(["opted_out"]);
       expect(fake.to(A).length).toBeGreaterThanOrEqual(4);
       expect(log.filter(l => /permission denied|row-level security|bypassrls/i.test(l))).toEqual([]);
       // network-consent-12: an age stated in chat reaches the person (the lowest age) and every app's member.
       said.length = 0;
       said.push(await say(A, "actually I'm 16, sorry"));
-      said.push(await say(A, "slop"));
+      said.push(await say(A, "love"));
       said.push(await say(A, "Ana, 25"));
       const [person] = await admin`select p.lowest_age from platform.people p join platform.phone_identities i on i.person_id = p.id where i.e164 = ${A}`;
       expect(person?.lowest_age).toBe(16);
       expect(rt.net.member(ana!).minor).toBe(true);
       expect(said).toEqual(["handled", "join_asked", "joined"]);
-      // Joining slop later as "25": the person's lowest age (16) wins; a minor on slop too, never matched.
-      const srt = svc.runtimeFor("slop" as never)!;
+      // Joining love later as "25": the person's lowest age (16) wins; a minor on love too, never matched.
+      const srt = svc.runtimeFor("love" as never)!;
       await srt.identities();
-      const onSlop = srt.memberOf(A);
-      expect(onSlop).toBeTruthy();
-      expect([srt.net.member(onSlop!).minor, srt.net.member(onSlop!).age]).toEqual([true, 16]);
-      expect((await admin`select age from network.members where app_id = 'friends' and id = ${ana!}`)[0].age).toBe(16);
+      const onLove = srt.memberOf(A);
+      expect(onLove).toBeTruthy();
+      expect([srt.net.member(onLove!).minor, srt.net.member(onLove!).age]).toEqual([true, 16]);
+      expect((await admin`select age from network.members where app_id = 'friendship' and id = ${ana!}`)[0].age).toBe(16);
       // plugin-prototypes-22 (the MCP connector): an age in a profile the person's own agent submits is read like a text.
       const D = "+12125550194";
-      for (const t of ["peon", "Dee, 34"]) await say(D, t);
+      for (const t of ["career", "Dee, 34"]) await say(D, t);
       const [dee] = await admin`select person_id from platform.phone_identities where e164 = ${D}`;
-      expect(await svc.submitProfile(dee.person_id, "peon", D, "I'm 15 and I build robots after school")).toBe("accepted");
+      expect(await svc.submitProfile(dee.person_id, "career", D, "I'm 15 and I build robots after school")).toBe("accepted");
       expect((await admin`select lowest_age from platform.people where id = ${dee.person_id}`)[0].lowest_age).toBe(15);
-      const prt = svc.runtimeFor("peon" as never)!;
+      const prt = svc.runtimeFor("career" as never)!;
       await prt.identities();
       expect(prt.net.member(prt.memberOf(D)!).minor).toBe(true);
       const E = "+12125550195";
-      for (const t of ["peon", "Eli, 31"]) await say(E, t);
+      for (const t of ["career", "Eli, 31"]) await say(E, t);
       const [eli] = await admin`select person_id from platform.phone_identities where e164 = ${E}`;
-      const eliEnable = await svc.manageMemberDomains({ personId: eli.person_id, e164: E, originBrand: "peon", source: "api", enable: ["friendship"] });
+      const eliEnable = await svc.manageMemberDomains({ personId: eli.person_id, e164: E, originBrand: "career", source: "api", enable: ["friendship"] });
       expect(eliEnable.blocked).toEqual([]);
-      expect(eliEnable.enabledDomains).toEqual(["friendship", "business"]);
-      expect((await admin`select app_id from network.members where person_id = ${eli.person_id}::uuid order by app_id`).map((r: any) => r.app_id)).toEqual(["friends", "peon"]);
+      expect(eliEnable.enabledDomains).toEqual(["friendship", "career"]);
+      expect((await admin`select app_id from network.members where person_id = ${eli.person_id}::uuid order by app_id`).map((r: any) => r.app_id)).toEqual(["career", "friendship"]);
       const [anaPerson] = await admin`select person_id from platform.phone_identities where e164 = ${A}`;
-      const anaBlocked = await svc.manageMemberDomains({ personId: anaPerson.person_id, e164: A, originBrand: "friends", source: "api", enable: ["dating", "business"] });
-      expect(anaBlocked.blocked).toEqual([{ domain: "dating", reason: "minor_restricted" }, { domain: "business", reason: "minor_restricted" }]);
+      const anaBlocked = await svc.manageMemberDomains({ personId: anaPerson.person_id, e164: A, originBrand: "friendship", source: "api", enable: ["love", "career"] });
+      expect(anaBlocked.blocked).toEqual([{ domain: "love", reason: "minor_restricted" }, { domain: "career", reason: "minor_restricted" }]);
       expect(log.filter(l => /permission denied|row-level security|bypassrls/i.test(l))).toEqual([]);
       // The login really is held to row-level security: it sees no row without an app in the transaction.
       const raw = new SQL({ url: svcUrl, max: 1 });

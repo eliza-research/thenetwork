@@ -4,20 +4,20 @@ Historical record. The [original revision](https://github.com/eliza-research/the
 
 ## Problem and scope
 
-In a real, already connected Friends conversation, a simple status/next-step question received a
+In a real, already connected Friendship conversation, a simple status/next-step question received a
 long answer that offered editing interests in account settings and promised future texts. Current
 settings edits home and account controls, not interests; that isolated acceptance service had
 delivery disabled. Earlier technical tool tables were explicitly requested and are not the failure
 being claimed here. The private account screenshots and conversation contents are not published.
 
 The user requested short, ordinary-language replies and truthful next steps. This change adds one
-shared instruction block to the canonical Network, Slop and Friends skills. Both site generation
+shared instruction block to the canonical Network, Love and Friendship skills. Both site generation
 and plugin snapshot generation expand it. Tool instructions, connection addresses, authorization,
-app boundaries and consent/safety restrictions are otherwise unchanged. Peon's skill is unchanged.
+app boundaries and consent/safety restrictions are otherwise unchanged. Career's skill is unchanged.
 
 ## Before and after the instruction change
 
-At base `4ecfd9aa76efbde011da01826669661bbcd02e1a`, generated Friends instructions have no shared
+At base `4ecfd9aa76efbde011da01826669661bbcd02e1a`, generated Friendship instructions have no shared
 reply-style block. The candidate adds these directions:
 
 - Default to one short paragraph of one to three sentences, usually at most 60 words: useful status
@@ -49,7 +49,7 @@ did not retrieve a newly deployed skill. No personal screenshots or raw profile 
 
 The owner later published the reviewed staging assembly and checked ordinary explanation-only prompts.
 The Network response cited skill version 1.1.3 but used 117 words across five paragraphs and asked
-a personal onboarding question despite the request not to sign up or change anything. Slop cited
+a personal onboarding question despite the request not to sign up or change anything. Love cited
 version 1.1.2 but used 168 words across six text blocks, announced the guide version, and described
 private onboarding with operator and connection jargon. These are observed failures, not style passes.
 

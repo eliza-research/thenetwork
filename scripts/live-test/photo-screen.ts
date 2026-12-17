@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { photoScreenOutcomeFor, photoScreenVerdictFor } from "../../packages/core/src/generated/photoRelayReview.ts";
-import { CLEF_MODEL_IDS, CLEF_PRICE_PER_M_INPUT } from "../../packages/engine/src/packs/dating/clef.ts";
+import { CLEF_MODEL_IDS, CLEF_PRICE_PER_M_INPUT } from "../../packages/engine/src/packs/love/clef.ts";
 import { photoScreenFromEnv, type PhotoScreenResult } from "../../packages/platform/src/photo-screen.ts";
 import type { ProbeHandler } from "./probes.ts";
 
@@ -89,11 +89,11 @@ export const photoScreenLiveProbe: ProbeHandler = async ctx => {
     },
   });
 
-  const safe = await screen.screen(safeImage, "slop");
+  const safe = await screen.screen(safeImage, "love");
   step = "cache";
-  const cached = safe.kind === "answered" ? await screen.screen(safeImage, "slop") : undefined;
+  const cached = safe.kind === "answered" ? await screen.screen(safeImage, "love") : undefined;
   step = "contact";
-  const contact = await screen.screen(contactImage, "slop");
+  const contact = await screen.screen(contactImage, "love");
 
   let localTimeout = false;
   const localScreen = photoScreenFromEnv({ CLOUDFLARE_AI_TOKEN: "fixture", CLOUDFLARE_ACCOUNT_ID: "fixture" }, {
@@ -107,7 +107,7 @@ export const photoScreenLiveProbe: ProbeHandler = async ctx => {
       }, { once: true });
     }),
   });
-  const timeout = await localScreen.screen(safeImage, "slop");
+  const timeout = await localScreen.screen(safeImage, "love");
   const cacheHit = safe.kind === "answered" && cached?.kind === "answered" &&
     cached.riskPerMille === safe.riskPerMille && cacheRequests === 0;
   const passed = requested === 2 && screenOutcome(safe) === "ReleasePhoto" && cacheHit &&

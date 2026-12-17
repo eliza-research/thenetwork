@@ -1,8 +1,8 @@
 # Project meetup reliability to the verified person
 
-The signed Friends service recorded two provisional no-show strikes on the booking member. A signed first self-report without an arrival report did the same. On develop `129b47b5`, both journeys left the person's PostgreSQL reliability row absent. A separate app could not read the strike in matching.
+The signed Friendship service recorded two provisional no-show strikes on the booking member. A signed first self-report without an arrival report did the same. On develop `129b47b5`, both journeys left the person's PostgreSQL reliability row absent. A separate app could not read the strike in matching.
 
-The runtime now writes the scoped booking result and person reliability in one transaction. A later signed report of the same provisional absence still leaves two strikes through attendance settlement. Peon matching reads those strikes for the same person. Older, more restrictive app history stays in use until its applicable evidence projects. This change makes no bulk historical estimate.
+The runtime now writes the scoped booking result and person reliability in one transaction. A later signed report of the same provisional absence still leaves two strikes through attendance settlement. Career matching reads those strikes for the same person. Older, more restrictive app history stays in use until its applicable evidence projects. This change makes no bulk historical estimate.
 
 The same person re-enrolls after an ordinary erasure and retains the reliability row. Verified phone changes preserve the person and matching readback. A new owner of the old number and a new owner after staff release each get their own person record and no previous strike. [Reliability rule](../../spec/qualityAndLeague.md#weighted-strikes-preserve-first-no-show-grace-and-decay-after-two-clean-attendances) · [Account erasure](../../spec/accountPrivacy.md#erasure-follows-the-authorized-person-across-a-number-change)
 

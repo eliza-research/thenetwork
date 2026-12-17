@@ -43,7 +43,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
       slug: "pass3-cache-iso",
       name: "Pass 3 Cache Isolation",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
 
@@ -369,14 +369,14 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
       slug: "pass3-linkedin",
       name: "Pass 3 LinkedIn Outreach",
       city: "sf",
-      appId: "peon",
+      appId: "career",
       status: "active",
     });
     const engine = new CrowdsourcingEngine({ store, clock, env: {} });
-    const peonAgent = await store.upsertAgent({
-      personaId: "peon",
+    const careerAgent = await store.upsertAgent({
+      personaId: "career",
       displayName: "Peon",
-      appId: "peon",
+      appId: "career",
       provider: "gemini",
     });
     const founder = await store.upsertHuman({
@@ -388,7 +388,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
       lowestAge: 31,
     });
 
-    const opener = renderSocialPlaybookReply("peon", "linkedin", "");
+    const opener = renderSocialPlaybookReply("career", "linkedin", "");
     expect(opener.disclosedAi).toBe(true);
     expect(opener.includesLink).toBe(false);
     expect(opener.reply).toContain("Peon");
@@ -398,7 +398,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
 
     const queued = await engine.queueOutreach({
       campaignId: campaign.id,
-      agentId: peonAgent.id,
+      agentId: careerAgent.id,
       humanId: founder.id,
       channel: linkedInChannel,
       tier: 1,
@@ -411,7 +411,7 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     expect(dispatched.dryRun).toBe(1);
 
     // Every canonical persona has X & LinkedIn playbooks that pass LeakGuard & safety rules
-    const personas: PersonaId[] = ["chadwick", "sloane", "peon", "venn", "operator"];
+    const personas: PersonaId[] = ["chadwick", "sloane", "career", "venn", "operator"];
     for (const personaId of personas) {
       const spec = CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === personaId)!;
       const playbook = PERSONA_SOCIAL_PLAYBOOKS[personaId];
@@ -654,16 +654,16 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     ).toBeNull();
 
     // E. Role disclosure accepts "not a recruiting agency" & "not a recruiter"; social cold touch allows brand names but blocks domains/URLs
-    const peonLinkedinClean = evaluateReportRisk({
+    const careerLinkedinClean = evaluateReportRisk({
       platform: "linkedin",
       text: "Hi Priya — I'm Peon, an AI agent for Peon (part of The Network), not a recruiting agency. Candidates never pay. Loved your open-source distributed queue!",
       isFirstTouch: true,
       hasRecipientSpecificReference: true,
     });
-    expect(peonLinkedinClean.pass).toBe(true);
-    expect(peonLinkedinClean.score).toBeLessThanOrEqual(24);
-    expect(peonLinkedinClean.flags).not.toContain("missing_upfront_role_disclosure");
-    expect(peonLinkedinClean.flags).not.toContain("unsolicited_url_or_brand_spam");
+    expect(careerLinkedinClean.pass).toBe(true);
+    expect(careerLinkedinClean.score).toBeLessThanOrEqual(24);
+    expect(careerLinkedinClean.flags).not.toContain("missing_upfront_role_disclosure");
+    expect(careerLinkedinClean.flags).not.toContain("unsolicited_url_or_brand_spam");
 
     const notARecruiterClean = evaluateReportRisk({
       platform: "linkedin",
@@ -693,15 +693,15 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
     expect(unsolicitedDomain.pass).toBe(false);
     expect(unsolicitedDomain.flags).toContain("unsolicited_url_or_brand_spam");
 
-    // Dating apps keep full brand-name strictness
-    const datingAppBrand = evaluateReportRisk({
+    // Love apps keep full brand-name strictness
+    const loveAppBrand = evaluateReportRisk({
       platform: "hinge",
       text: "Hi Maya — I'm a matchmaker with The Network, not dating here myself. Loved your Brooklyn coffee prompt!",
       isFirstTouch: true,
       hasRecipientSpecificReference: true,
     });
-    expect(datingAppBrand.pass).toBe(false);
-    expect(datingAppBrand.flags).toContain("unsolicited_url_or_brand_spam");
+    expect(loveAppBrand.pass).toBe(false);
+    expect(loveAppBrand.flags).toContain("unsolicited_url_or_brand_spam");
 
     // F. All 5 canonical persona prompts embed free-to-join, double-opt-in, zero-pressure & STOP facts
     for (const spec of CANONICAL_MARKETING_AGENTS) {
@@ -711,11 +711,11 @@ describe("Pass 3 Wave 1: marketing cache isolation, retry accounting, determinis
       expect(xPrompt).toMatch(/zero pressure/i);
       expect(xPrompt).toMatch(/STOP/i);
     }
-    const peonPrompt = resolveSystemPrompt(
-      CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === "peon")!,
+    const careerPrompt = resolveSystemPrompt(
+      CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === "career")!,
       { channel: "linkedin" },
     );
-    expect(peonPrompt).toMatch(/candidates never pay/i);
+    expect(careerPrompt).toMatch(/candidates never pay/i);
 
     const vennPrompt = resolveSystemPrompt(
       CANONICAL_MARKETING_AGENTS.find((a) => a.personaId === "venn")!,

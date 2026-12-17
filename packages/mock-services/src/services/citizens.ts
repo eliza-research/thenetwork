@@ -91,7 +91,7 @@ export interface CitizenScheduledAction {
   invitationId?: string;
   callSid?: string;
   matchId?: string;
-  datingApp?: "hinge" | "bumble" | "tinder" | "bumble-bff";
+  loveApp?: "hinge" | "bumble" | "tinder" | "bumble-bff";
   emailProvider?: EmailMessageRecord["provider"];
   emailId?: string;
   executed: boolean;
@@ -121,7 +121,7 @@ export interface ExternalCitizenIdentities {
   discordHandle: string;
   githubLogin: string;
   hnHandle: string;
-  datingHandles: {
+  loveHandles: {
     hinge?: string;
     bumble?: string;
     tinder?: string;
@@ -183,7 +183,7 @@ export interface ExternalCitizensRegistry {
   byApolloId: Map<string, string>;
   bySocialHandle: Map<string, string>;
   byGithubLogin: Map<string, string>;
-  byDatingProfileId: Map<string, string>;
+  byLoveProfileId: Map<string, string>;
   seq: number;
 }
 
@@ -400,8 +400,8 @@ function indexCitizen(reg: ExternalCitizensRegistry, c: ExternalCitizen): void {
   if (c.identities.redditHandle) reg.bySocialHandle.set(`reddit:${normalizeHandle(c.identities.redditHandle)}`, c.citizenId);
   if (c.identities.discordHandle) reg.bySocialHandle.set(`discord:${normalizeHandle(c.identities.discordHandle)}`, c.citizenId);
   if (c.identities.githubLogin) reg.byGithubLogin.set(c.identities.githubLogin.toLowerCase(), c.citizenId);
-  for (const dpId of Object.values(c.identities.datingHandles)) {
-    if (dpId) reg.byDatingProfileId.set(dpId, c.citizenId);
+  for (const dpId of Object.values(c.identities.loveHandles)) {
+    if (dpId) reg.byLoveProfileId.set(dpId, c.citizenId);
   }
 }
 
@@ -415,7 +415,7 @@ export function createCitizensRegistry(seed: number, startMs: number): ExternalC
     byApolloId: new Map(),
     bySocialHandle: new Map(),
     byGithubLogin: new Map(),
-    byDatingProfileId: new Map(),
+    byLoveProfileId: new Map(),
     seq: 0,
   };
 
@@ -445,8 +445,8 @@ export function createCitizensRegistry(seed: number, startMs: number): ExternalC
     isAdversarial?: boolean;
     adversarialKind?: "scam" | "injection" | "minor";
     venuePlaceId?: string;
-    datingProfileId?: string;
-    datingApp?: "hinge" | "bumble" | "tinder" | "bumbleBff";
+    loveProfileId?: string;
+    loveApp?: "hinge" | "bumble" | "tinder" | "bumbleBff";
     convertedMemberId?: string;
   }): ExternalCitizen => {
     counter += 1;
@@ -457,12 +457,12 @@ export function createCitizensRegistry(seed: number, startMs: number): ExternalC
     const shortHandle = liHandle.replace(/-/g, "_");
     const isMinor = input.age < 18 || input.archetype === "underage_minor_13_17";
     const emailStatus = input.emailStatus ?? emailStatusForArchetype(input.archetype, counter);
-    const datingHandles: ExternalCitizenIdentities["datingHandles"] = {};
-    if (input.datingProfileId && input.datingApp) {
-      datingHandles[input.datingApp] = input.datingProfileId;
+    const loveHandles: ExternalCitizenIdentities["loveHandles"] = {};
+    if (input.loveProfileId && input.loveApp) {
+      loveHandles[input.loveApp] = input.loveProfileId;
     } else if (input.archetype === "dating_prospect_connector") {
-      datingHandles.hinge = `hinge_${shortHandle}`;
-      datingHandles.bumble = `bumble_${shortHandle}`;
+      loveHandles.hinge = `hinge_${shortHandle}`;
+      loveHandles.bumble = `bumble_${shortHandle}`;
     }
 
     return {
@@ -504,7 +504,7 @@ export function createCitizensRegistry(seed: number, startMs: number): ExternalC
         discordHandle: `${shortHandle}#${String(1000 + (counter % 8999))}`,
         githubLogin: liHandle,
         hnHandle: shortHandle,
-        datingHandles,
+        loveHandles,
         ...(input.venuePlaceId ? { venuePlaceId: input.venuePlaceId } : {}),
       },
       state: {
@@ -730,7 +730,7 @@ export function resolveCitizen(
     platform?: SocialPlatform;
     handle?: string;
     githubLogin?: string;
-    datingProfileId?: string;
+    loveProfileId?: string;
     firstName?: string;
     lastName?: string;
     domain?: string;
@@ -783,8 +783,8 @@ export function resolveCitizen(
     const cid = reg.byGithubLogin.get(query.githubLogin.trim().toLowerCase());
     if (cid) return reg.citizens.get(cid);
   }
-  if (query.datingProfileId) {
-    const cid = reg.byDatingProfileId.get(query.datingProfileId);
+  if (query.loveProfileId) {
+    const cid = reg.byLoveProfileId.get(query.loveProfileId);
     if (cid) return reg.citizens.get(cid);
   }
   if (query.firstName) {
@@ -942,9 +942,9 @@ export async function performDubLinkClick(
   let city = citizen?.city ?? "nyc";
   try {
     const dest = new URL(link.destinationUrl);
-    if (dest.hostname.includes("slop")) brand = "slop";
-    else if (dest.hostname.includes("peon")) brand = "peon";
-    else if (dest.hostname.includes("friends")) brand = "friends";
+    if (dest.hostname.endsWith("slop.date")) brand = "love";
+    else if (dest.hostname.endsWith("peon.biz")) brand = "career";
+    else if (dest.hostname.endsWith("friends.help")) brand = "friendship";
     utmCampaign = dest.searchParams.get("utm_campaign") ?? "";
     armId = dest.searchParams.get("arm_id") ?? "";
     city = (dest.searchParams.get("city") as ExternalCitizen["city"]) || city;
@@ -1013,8 +1013,8 @@ export interface CitizenTouchInput {
     | "work_email"
     | "social_dm"
     | "social_comment"
-    | "dating_like"
-    | "dating_message"
+    | "love_like"
+    | "love_message"
     | "twilio_sms"
     | "twilio_call"
     | "blooio"
@@ -1031,7 +1031,7 @@ export interface CitizenTouchInput {
   invitationId?: string;
   callSid?: string;
   matchId?: string;
-  datingApp?: "hinge" | "bumble" | "tinder" | "bumble-bff";
+  loveApp?: "hinge" | "bumble" | "tinder" | "bumble-bff";
   emailProvider?: EmailMessageRecord["provider"];
   emailId?: string;
 }
@@ -1094,7 +1094,7 @@ export function onCitizenOutboundTouch(
       invitationId: input.invitationId,
       callSid: input.callSid,
       matchId: input.matchId,
-      datingApp: input.datingApp,
+      loveApp: input.loveApp,
       emailProvider: input.emailProvider,
       emailId: input.emailId,
       executed: false,
@@ -1303,7 +1303,7 @@ export function onCitizenOutboundTouch(
   }
 
   if (arch === "dating_prospect_connector") {
-    if (input.surface === "dating_message") {
+    if (input.surface === "love_message") {
       if (citizen.state.touchesReceived >= 2) {
         scheduledActionIds.push(schedule("sms_opt_in", 15 * 60_000));
       } else {
@@ -2225,7 +2225,7 @@ export async function handleCitizensControlRequest(
         discordHandle: `${normalizeHandle(liHandle).replace(/-/g, "_")}#4201`,
         githubLogin: normalizeHandle(liHandle),
         hnHandle: normalizeHandle(liHandle).replace(/-/g, "_"),
-        datingHandles: {},
+        loveHandles: {},
       },
       state: {
         linkedinConnection: "none",

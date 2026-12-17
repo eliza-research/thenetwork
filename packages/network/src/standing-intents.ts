@@ -1,3 +1,4 @@
+import { publicAppId, type AppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 
 const referenceAlphabet = "ABCDEFGHIJKLMNOP";
@@ -64,8 +65,8 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
   if (/^undo[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
 
-export function standingIntentReference(app: string, member: string, key: string): string {
-  const digest = createHash("sha256").update(JSON.stringify([app, member, key])).digest("hex");
+export function standingIntentReference(app: AppId, member: string, key: string): string {
+  const digest = createHash("sha256").update(JSON.stringify([publicAppId(app), member, key])).digest("hex");
   return encodeReference(digest.slice(0, 12));
 }
 

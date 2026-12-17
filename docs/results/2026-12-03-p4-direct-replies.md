@@ -1,10 +1,10 @@
 # P4 direct onboarding replies
 
-The rules-only Slop onboarding run missed direct answers to the distance and age-range questions. It asked for distance again after the member said “5 max ig.” It also missed “anwhere in the city” and “btween 18 and 26.” The parser now reads these forms when they are complete replies to the applicable question. The normal radius bounds and age-range checks still apply.
+The rules-only Love onboarding run missed direct answers to the distance and age-range questions. It asked for distance again after the member said “5 max ig.” It also missed “anwhere in the city” and “btween 18 and 26.” The parser now reads these forms when they are complete replies to the applicable question. The normal radius bounds and age-range checks still apply.
 
 ## Paired scripted run
 
-Run `pnpm run sim --only onboard --json /tmp/slop-onboard.json` under Node 26.13 with no model provider keys. Both runs use seeds 13 and 14. The complete-profile gate scores the 564 simulated adults by their true age. The separate declared-adult cohort has 576 personas, including 12 minors who report an adult age. No model requests were made.
+Run `pnpm run sim --only onboard --json /tmp/love-onboard.json` under Node 26.13 with no model provider keys. Both runs use seeds 13 and 14. The complete-profile gate scores the 564 simulated adults by their true age. The separate declared-adult cohort has 576 personas, including 12 minors who report an adult age. No model requests were made.
 
 | Measure | Develop `511529252` | Initial revision `e1770b5d5` |
 | --- | ---: | ---: |
@@ -25,7 +25,7 @@ With a local disposable PostgreSQL 16 server, run the signed Blooio HTTP service
 ```sh
 node node_modules/vitest/vitest.mjs run --configLoader runner --no-cache --maxWorkers=1 \
   --project integration packages/network/test/service-apps.test.ts \
-  --testNamePattern 'slop onboarding is the engine|slop read-back'
+  --testNamePattern 'love onboarding is the engine|love read-back'
 ```
 
 On develop, “5 max ig” followed by the ZIP caused another distance question. The unit-bearing control went to the read-back. With the fix, the service accepted “btween 28 and 38,” then “5 max ig” and the ZIP. The read-back showed ages 28 to 38, five miles and the correct ZIP. The profile stored the structured values and confirmed only after a separate yes. All three selected signed cases passed.

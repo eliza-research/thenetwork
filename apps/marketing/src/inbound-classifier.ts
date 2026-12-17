@@ -11,7 +11,7 @@ export type InboundChannel =
   | "gmail_local"
   | "work_email"
   | "social"
-  | "dating"
+  | "love"
   | "sms"
   | "imessage"
   | "voice";

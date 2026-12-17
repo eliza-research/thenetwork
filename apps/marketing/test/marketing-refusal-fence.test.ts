@@ -13,7 +13,7 @@ describe("marketing refusal fence", () => {
       slug: "refusal-fence",
       name: "Refusal Fence",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       status: "active",
     });
 

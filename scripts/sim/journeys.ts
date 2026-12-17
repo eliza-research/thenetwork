@@ -143,12 +143,12 @@ export async function journeysBlock(
     `leaks=${totalLeaks}, rankingLeaks=${totalRankingLeaks}`,
   );
   b.gate(
-    "all 6 bad-actor defenses (flakes, creeps/SD-072, vampires, slop, injectors, ranking guard) hold",
+    "all 6 bad-actor defenses (flakes, creeps/SD-072, vampires, love, injectors, ranking guard) hold",
     outcomePassed(runs, "J-BAD-ACTORS"),
     `bad_actor containment ok across seeds ${seeds.join(",")}`,
   );
   b.gate(
-    "league-gap bilateral value, peon firewall & aesthetic wall hold",
+    "league-gap bilateral value, career firewall & aesthetic wall hold",
     outcomePassed(runs, "J-LEAGUE-BILATERAL"),
     `strata=${first.strataCovered}, bilateral+firewalls ok`,
   );

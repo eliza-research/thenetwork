@@ -70,7 +70,7 @@ describe("Marketing Engine Wave 2 Overhaul", () => {
       id: "agent-prod-cli",
       personaId: "sloane",
       displayName: "Sloane",
-      appId: "slop",
+      appId: "love",
       provider: "claude",
       authMode: "cli",
       sessionRef: "cli:claude",
@@ -335,7 +335,7 @@ describe("Marketing Engine Wave 2 Overhaul", () => {
         fetch(`${serverHandle.url}/api/webhooks/luma`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ city: "nyc", appId: "friends", guestId: "guest-1" }),
+          body: JSON.stringify({ city: "nyc", appId: "friendship", guestId: "guest-1" }),
         }),
         fetch(`${serverHandle.url}/api/webhooks/beacon`, {
           method: "POST",

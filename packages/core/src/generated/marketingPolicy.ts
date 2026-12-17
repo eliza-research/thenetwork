@@ -4,7 +4,7 @@
 /** Story: Send and review local-device Gmail outreach safely / An operator can review an expected operational email in local Gmail (spec/marketingPolicy.md) */
 export type GmailReviewState = "GmailPending" | "GmailOpening" | "GmailReview" | "GmailUncertain" | "GmailSent" | "GmailDiscarded";
 /** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped (spec/marketingPolicy.md) */
-export type MarketingBrand = "BrandSlop" | "BrandPeon" | "BrandFriends" | "BrandNtwrk";
+export type MarketingBrand = "BrandLove" | "BrandCareer" | "BrandFriendship" | "BrandNtwrk";
 /** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) */
 export type VideoStage = "VideoTrend" | "VideoScript" | "VideoVoiceRender" | "VideoQa" | "VideoPublished" | "VideoMeasured" | "VideoKilled";
 
@@ -504,14 +504,14 @@ export function lawUntrackedPersonalEmailNeverTriggersSuppression(isSelfAuthor: 
 /** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped (spec/marketingPolicy.md) @throws {never} */
 //@ pure
 export function brandsCompatibleForCampaign(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): boolean {
-  return !((sourceBrand === "BrandSlop" && targetBrand === "BrandPeon") || (sourceBrand === "BrandPeon" && targetBrand === "BrandSlop"));
+  return !((sourceBrand === "BrandLove" && targetBrand === "BrandCareer") || (sourceBrand === "BrandCareer" && targetBrand === "BrandLove"));
 }
 
 /** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Brand isolation keeps slop.date and peon.biz strictly air-gapped (spec/marketingPolicy.md) @throws {never} */
 //@ pure
-export function lawSlopAndPeonStrictlyIsolated(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): boolean {
+export function lawLoveAndCareerStrictlyIsolated(sourceBrand: MarketingBrand, targetBrand: MarketingBrand): boolean {
   //@ ensures \result === true
-  return !((sourceBrand === "BrandSlop" && targetBrand === "BrandPeon") || (sourceBrand === "BrandPeon" && targetBrand === "BrandSlop")) || !brandsCompatibleForCampaign(sourceBrand, targetBrand);
+  return !((sourceBrand === "BrandLove" && targetBrand === "BrandCareer") || (sourceBrand === "BrandCareer" && targetBrand === "BrandLove")) || !brandsCompatibleForCampaign(sourceBrand, targetBrand);
 }
 
 /** Story: Enforce brand isolation, video QA gates, BD kit verification, bandit reallocation bounds, and k-anonymous demand reporting / Short-form video stage transitions require safety lint before voice render and both safety lint and QA approval before publish (spec/marketingPolicy.md) @throws {never} */

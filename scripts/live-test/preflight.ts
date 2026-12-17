@@ -2,7 +2,7 @@ import { createConnection } from "node:net";
 import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
 import { isAbsolute } from "node:path";
 import { stagedCalendarTarget } from "./calendar.ts";
-import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDS_SIGNED_PLAN_CASE, MATCHMAKER_ROUTING_CASE_ID, TEEN_POLICY_CASE_ID } from "./manifest.ts";
+import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDSHIP_SIGNED_PLAN_CASE, MATCHMAKER_ROUTING_CASE_ID, TEEN_POLICY_CASE_ID } from "./manifest.ts";
 import { PUBLIC_PARKS_CASE_ID } from "./public-parks-receipt.ts";
 import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
 import { parseMarketingPersonaPostgresPort } from "./marketing-personas-contract.ts";
@@ -117,7 +117,7 @@ export async function runPreflight(
       || c.probeKey === "external_event_review_acceptance"
       || c.probeKey === "venue_catalog_audit"
       || c.probeKey === "day_of_coordination_probe"
-      || c.id === FRIENDS_SIGNED_PLAN_CASE
+      || c.id === FRIENDSHIP_SIGNED_PLAN_CASE
       || c.id === TEEN_POLICY_CASE_ID
       || c.id === CORE_SHARED_LINE_CASE_ID
       || c.id === ACCOUNT_ERASURE_CASE_ID
@@ -232,7 +232,7 @@ export async function runPreflight(
         ? "Set OBSERVATORY_PG_PORT to a valid local PostgreSQL port other than 54329."
         : "Use a reachable loopback test Postgres on OBSERVATORY_PG_PORT (default 54339).");
     } else if (def.requiresPostgres) {
-      const requiresLocalPostgres = def.id === FRIENDS_SIGNED_PLAN_CASE
+      const requiresLocalPostgres = def.id === FRIENDSHIP_SIGNED_PLAN_CASE
         || def.id === TEEN_POLICY_CASE_ID
         || def.id === CORE_SHARED_LINE_CASE_ID
         || def.id === ACCOUNT_ERASURE_CASE_ID

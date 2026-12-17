@@ -40,12 +40,12 @@ export function toSpecBrandFamily(brand: BrandAppId): BrandFamily {
   switch (brand) {
     case "ntwrk":
       return "BrandNtwrk";
-    case "slop":
-      return "BrandSlop";
-    case "peon":
-      return "BrandPeon";
-    case "friends":
-      return "BrandFriends";
+    case "love":
+      return "BrandLove";
+    case "career":
+      return "BrandCareer";
+    case "friendship":
+      return "BrandFriendship";
   }
 }
 
@@ -53,12 +53,12 @@ export function fromSpecBrandFamily(brand: BrandFamily): BrandAppId {
   switch (brand) {
     case "BrandNtwrk":
       return "ntwrk";
-    case "BrandSlop":
-      return "slop";
-    case "BrandPeon":
-      return "peon";
-    case "BrandFriends":
-      return "friends";
+    case "BrandLove":
+      return "love";
+    case "BrandCareer":
+      return "career";
+    case "BrandFriendship":
+      return "friendship";
   }
 }
 

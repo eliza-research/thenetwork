@@ -1,43 +1,43 @@
 // The engine pack of each app, wired into its ConsentNetwork (AGENTS.md founder decision 5; the pack
-// results: docs/results/2026-10-08-slop-pack.md section 9, -peon-pack.md, -friends-pack.md).
+// results: docs/results/2026-10-08-love-pack.md section 9, -career-pack.md, -friendship-pack.md).
 //   ntwrk    networkPack (the engine default): nothing changes.
-//   slop     makeSlopPack({ verification: { required: false } }) (founder decision 9) with SLOP_ENGINE_CONFIG on nyc, and the
-//            slop hooks below: verified adults only, the engine's onboarding loop (extract, tags, read-back,
+//   love     makeLovePack({ verification: { required: false } }) (founder decision 9) with LOVE_ENGINE_CONFIG on nyc, and the
+//            love hooks below: verified adults only, the engine's onboarding loop (extract, tags, read-back,
 //            one question at a time, each asked at most twice), the anonymous date probe
 //            with an age band and a distance band, a public place near the midpoint, the booked
 //            date with the share-my-date tip, and the check-in that can file a report.
-//   peon     peonPack with PEON_ENGINE_CONFIG on nyc. Each open job posting is a job seat (snapshot.ts,
-//            engine peonSeats), and the hook below keeps the seat's capacity: openings minus the
-//            candidates who took one or are in flight (engine peonSeatCapacity), so a seat is never
+//   career     careerPack with CAREER_ENGINE_CONFIG on nyc. Each open job posting is a job seat (snapshot.ts,
+//            engine careerSeats), and the hook below keeps the seat's capacity: openings minus the
+//            candidates who took one or are in flight (engine careerSeatCapacity), so a seat is never
 //            over-filled and a filled or closed posting gets no new match. The Network routes a seat to
 //            its hiring manager (network.ts seatRoute): the candidate says yes first, then the manager
-//            reviews a blind summary, and the intro goes out only after both yeses (peonHooks below,
+//            reviews a blind summary, and the intro goes out only after both yeses (careerHooks below,
 //            src/jobs.ts). Managers post, update and close jobs by text (read back, saved on a yes).
-//   friends  friendsPack with its plans config (FRIENDS_PLANS).
+//   friendship  friendshipPack with its plans config (FRIENDSHIP_PLANS).
 import {
   canBeMatched, CITY_TZ, cityTimezone, DAY, HOUR, isCity, isLaunchCity, localParts, seedVenuesForCity, timeZoneOf, toDomainId,
   type City, type CityId, type DomainId, type LaunchCity, type MemberId, type MemberVenuePrefs, type VenuePriceTier, type VenueRecord,
 } from "@thenetwork/core";
 import {
-  businessPack, BUSINESS_ENGINE_CONFIG, businessSeatCapacity, DATING_ENGINE_CONFIG, datingProfiles, friendshipPack, FRIENDSHIP_PLANS, makeDatingPack, planFromInput,
+  careerPack, CAREER_ENGINE_CONFIG, careerSeatCapacity, LOVE_ENGINE_CONFIG, loveProfiles, friendshipPack, FRIENDSHIP_PLANS, makeLovePack, planFromInput,
   type AppPack, type EngineConfigInput, type EngineInput, type PlansConfigInput, type World,
 } from "@thenetwork/engine";
 import { classifyYesNo } from "@thenetwork/core";
 import {
-  ageBand, applyCorrection, distancePhrase, emptyOnboarding, extractSlopProfile, markAsked,
-  SLOP_ONBOARD_QUESTIONS, slopBookedText, slopCheckInText, slopOnboardTags, slopProbeText, type OnboardField, type SlopOnboarding,
-} from "@thenetwork/engine/src/packs/dating/index.ts";
-import { finalize } from "@thenetwork/engine/src/packs/dating/extract.ts";
-import { DateStandings, type DateStandingValidity } from "@thenetwork/engine/src/packs/dating/standing.ts";
-import { nextOnboardingPrompt, SLOP_READBACK } from "@thenetwork/engine/src/packs/dating/onboard.ts";
-import { slopHardPairCurrent } from "@thenetwork/engine/src/packs/dating/rules.ts";
-import { isNonDrinkerProfile } from "@thenetwork/engine/src/packs/dating/score.ts";
-import { ZIPS } from "@thenetwork/engine/src/packs/dating/zips.ts";
+  ageBand, applyCorrection, distancePhrase, emptyOnboarding, extractLoveProfile, markAsked,
+  LOVE_ONBOARD_QUESTIONS, loveBookedText, loveCheckInText, loveOnboardTags, loveProbeText, type OnboardField, type LoveOnboarding,
+} from "@thenetwork/engine/src/packs/love/index.ts";
+import { finalize } from "@thenetwork/engine/src/packs/love/extract.ts";
+import { LoveStandings, type LoveStandingValidity } from "@thenetwork/engine/src/packs/love/standing.ts";
+import { nextOnboardingPrompt, LOVE_READBACK } from "@thenetwork/engine/src/packs/love/onboard.ts";
+import { loveHardPairCurrent } from "@thenetwork/engine/src/packs/love/rules.ts";
+import { isNonDrinkerProfile } from "@thenetwork/engine/src/packs/love/score.ts";
+import { ZIPS } from "@thenetwork/engine/src/packs/love/zips.ts";
 import type { AppHooks, AppOnboarding, HookOpp, HookVenue } from "../src/apphooks.ts";
 import { mustMarks, seatJob, SEAT_COPY } from "../src/jobs.ts";
 import { GIG_COPY } from "../src/gigs.ts";
-import { isGigSeatId } from "@thenetwork/engine/src/packs/business/seats.ts";
-import { stripBusinessTag } from "@thenetwork/engine/src/packs/business/schema.ts";
+import { isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
+import { stripCareerTag } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
 import type { AppId } from "../../platform/src/apps.ts";
@@ -48,9 +48,9 @@ export interface AppWiring {
   engine?: EngineConfigInput;
   plansConfig?: PlansConfigInput;
   hooks?: AppHooks;
-  /** The Network's planner and plan lane (plans v1.1). Off for slop (romance never goes in plans) and peon. */
+  /** The Network's planner and plan lane (plans v1.1). Off for love (romance never goes in plans) and career. */
   plans?: boolean;
-  dateStanding?(w: World): DateStandingValidity;
+  loveStanding?(w: World): LoveStandingValidity;
   /** The member prefs a new member of this app starts with (createMember). Romance only for adults. */
   prefs(age: number): { categoriesOptIn: string[]; romanceOptIn: boolean };
 }
@@ -68,17 +68,17 @@ export type DomainWiringTarget = DomainId | "network" | "ntwrk";
 export function domainWiring(domain: DomainWiringTarget, city: CityId = "nyc", opts?: AppWiringOptions): AppWiring {
   const market = asEngineCity(city);
   switch (domain) {
-    case "dating": {
-      const pack = makeDatingPack({ verification: { required: false } });
+    case "love": {
+      const pack = makeLovePack({ verification: { required: false } });
       return {
-        pack, engine: { ...DATING_ENGINE_CONFIG, cities: [market] }, hooks: datingHooks(pack.options, market, opts?.venues), plans: false,
-        dateStanding: w => new DateStandings(w, pack.options).validity,
+        pack, engine: { ...LOVE_ENGINE_CONFIG, cities: [market] }, hooks: loveHooks(pack.options, market, opts?.venues), plans: false,
+        loveStanding: w => new LoveStandings(w, pack.options).validity,
         prefs: age => ({ categoriesOptIn: canBeMatched(age) ? ["romance"] : [], romanceOptIn: canBeMatched(age) }),
       };
     }
-    case "business":
+    case "career":
       return {
-        pack: businessPack, engine: { ...BUSINESS_ENGINE_CONFIG, cities: [market] }, plans: false, hooks: businessHooks(),
+        pack: careerPack, engine: { ...CAREER_ENGINE_CONFIG, cities: [market] }, plans: false, hooks: careerHooks(),
         prefs: () => ({ categoriesOptIn: ["professional"], romanceOptIn: false }),
       };
     case "friendship":
@@ -93,7 +93,7 @@ export function appWiring(app: AppId, city: CityId = "nyc", opts?: AppWiringOpti
   return domainWiring(toDomainId(app) ?? "network", city, opts);
 }
 
-// ==================================================================================== slop
+// ==================================================================================== love
 const zipsForCity = (city: City) => ZIPS.filter(z => z.market === city);
 
 /** The nearest zip in the pack's table to a neighborhood the member named (a coarse cell, never an address). */
@@ -105,54 +105,52 @@ export function zipForArea(area: string | undefined, city: City = "nyc"): string
   return best?.zip;
 }
 
-// ---- onboarding: the engine's loop (AGENTS.md "Clef ratings (2026-10-09)"; engine packs/slop/onboard.ts)
-// Every answer -> extractSlopProfile (applyCorrection after a read-back) -> slopOnboardTags, then the
+// ---- onboarding: the engine's loop (AGENTS.md "Clef ratings (2026-10-09)"; engine packs/love/onboard.ts)
+// Every answer -> extractLoveProfile (applyCorrection after a read-back) -> loveOnboardTags, then the
 // next message: the read-back once every hard field is set and not yet confirmed, else nextQuestion.
 // Rules only, no model. Orientation follows PRD 40.5: "bi", "pan", "queer", "both" and "a mix" leave
 // who they seek unset and the question is asked again (a founder decision may still change this).
 
 /** The read-back's reason: the member's next message confirms or corrects it. */
-export { SLOP_READBACK };
+export { LOVE_READBACK };
 /** The field each question is about (onboarding questions and the pack's own asks), so bare answers ("30s", "5") are read. */
-const ASKED: Record<string, OnboardField> = Object.fromEntries(Object.entries(SLOP_ONBOARD_QUESTIONS).map(([r, q]) => [r, q.field]));
+const ASKED: Record<string, OnboardField> = Object.fromEntries(Object.entries(LOVE_ONBOARD_QUESTIONS).map(([r, q]) => [r, q.field]));
 
 /** The stored state (MemberState.onboarding, plain JSON), with the age the member gave at join so it is not asked again. */
-function stateOf(s: unknown, age: number | undefined): SlopOnboarding {
-  const p = s && typeof s === "object" ? (s as SlopOnboarding) : emptyOnboarding();
+function stateOf(s: unknown, age: number | undefined): LoveOnboarding {
+  const p = s && typeof s === "object" ? (s as LoveOnboarding) : emptyOnboarding();
   if (p.age || age === undefined) return p;
   return finalize({ ...p, age: { value: age, confidence: 1, evidence: { turn: -1, start: 0, end: 0, text: "" }, source: "rules" } });
 }
 /** What is stored keeps values and spans, never the member's words. */
-const withoutWords = (p: SlopOnboarding): SlopOnboarding => JSON.parse(JSON.stringify(p), (k, v) => (k === "evidence" && v ? { ...v, text: "" } : v));
+const withoutWords = (p: LoveOnboarding): LoveOnboarding => JSON.parse(JSON.stringify(p), (k, v) => (k === "evidence" && v ? { ...v, text: "" } : v));
 
-/** The dating onboarding loop for one market (AppHooks.onboarding). */
-export function datingOnboardingForCity(city: City = "nyc"): AppOnboarding {
+/** The love onboarding loop for one market (AppHooks.onboarding). */
+export function loveOnboardingForCity(city: City = "nyc"): AppOnboarding {
   return {
     read(state, body, reasons, { now, age }) {
       let p = stateOf(state, age);
-      if (reasons.includes(SLOP_READBACK)) p = applyCorrection(p, body, { market: city });
+      if (reasons.includes(LOVE_READBACK)) p = applyCorrection(p, body, { market: city });
       else {
         const before = JSON.stringify(p.distance?.value);
-        p = extractSlopProfile([{ text: body, asked: reasons.map(r => ASKED[r]).find(Boolean) }], p, { market: city });
+        p = extractLoveProfile([{ text: body, asked: reasons.map(r => ASKED[r]).find(Boolean) }], p, { market: city });
         // "Would you consider people up to 25 miles away?" "Sure": the radius widens to 25.
-        if (reasons.includes("slop_widen") && JSON.stringify(p.distance?.value) === before && classifyYesNo(body) === "yes") {
+        if (reasons.includes("love_widen") && JSON.stringify(p.distance?.value) === before && classifyYesNo(body) === "yes") {
           p = finalize({ ...p, distance: { value: { mode: "radius", miles: 25 }, confidence: 0.9, evidence: { turn: p.turns - 1, start: 0, end: body.length, text: body }, source: "rules" } }, true);
         }
       }
-      // A minor or a declined person keeps no dating tags at all.
-      if (p.minor || p.declined) return { state: withoutWords(p), tags: [], replaces: ["romance:", "slop:"] };
-      const r = slopOnboardTags(p);
+      // A minor or a declined person keeps no love tags at all.
+      if (p.minor || p.declined) return { state: withoutWords(p), tags: [], replaces: ["romance:", "love:"] };
+      const r = loveOnboardTags(p);
       return { state: withoutWords(p), tags: r.tags.map(t => ({ tag: t.tag, kind: t.kind, scope: t.scope, at: now })), replaces: r.replaces };
     },
     next: (state, { age, skip }) => nextOnboardingPrompt(stateOf(state, age), skip),
     asked: (state, reasons, { age }) => reasons.reduce((p, r) => markAsked(p, r), stateOf(state, age)),
   };
 }
-export const slopOnboardingForCity = datingOnboardingForCity;
 
-/** The dating onboarding loop (AppHooks.onboarding; exported for the sims). */
-export const datingOnboarding: AppOnboarding = datingOnboardingForCity("nyc");
-export const slopOnboarding: AppOnboarding = datingOnboarding;
+/** The love onboarding loop (AppHooks.onboarding; exported for the sims). */
+export const loveOnboarding: AppOnboarding = loveOnboardingForCity("nyc");
 
 const ACTIVITY_PHRASE: Record<string, string> = {
   coffee: "coffee", drinks: "drinks", walk: "a walk", museum: "a museum visit", dinner: "dinner", live_music: "live music",
@@ -184,36 +182,35 @@ const EVENING_VENUES: HookVenue[] = [
   { id: "westfield-wtc", name: "Westfield World Trade Center", neighborhood: "Financial District", lat: 40.7109, lng: -74.0116 },
   { id: "columbus-circle-shops", name: "The Shops at Columbus Circle", neighborhood: "Midtown", lat: 40.7684, lng: -73.9828 },
 ];
-/** When each slot of the dating week starts, New York time. */
+/** When each slot of the love week starts, New York time. */
 const SLOT_TIME: Record<string, { day: string; hour: number }> = {
   mon_eve: { day: "Mon", hour: 19 }, tue_eve: { day: "Tue", hour: 19 }, wed_eve: { day: "Wed", hour: 19 }, thu_eve: { day: "Thu", hour: 19 }, fri_eve: { day: "Fri", hour: 19 },
   sat_day: { day: "Sat", hour: 14 }, sat_eve: { day: "Sat", hour: 19 }, sun_day: { day: "Sun", hour: 14 }, sun_eve: { day: "Sun", hour: 18 },
 };
 
-/** The concrete time of a dating-week slot: its next start at least a day away. */
+/** The concrete time of a love-week slot: its next start at least a day away. */
 export function slotStart(slot: string, now: number, city: City = "nyc"): number | undefined {
   const s = SLOT_TIME[slot];
   return s ? nextAt(now + DAY, s.hour, wd => wd === s.day, tzForCity(city)) : undefined;
 }
 
-export interface DatingVenueOptions {
+export interface LoveVenueOptions {
   excludeIds?: ReadonlySet<string>;
   nonDrinker?: boolean;
   maxBudgetTier?: VenuePriceTier;
   venues?: readonly VenueRecord[];
 }
-export type SlopVenueOptions = DatingVenueOptions;
 
 /** A public place near the midpoint of two members' cells that suits the activity. Never a home. */
-export function datingVenue(
+export function loveVenue(
   cells: { lat: number; lon: number }[],
   activity: string,
   at?: number,
   city: CityId = "nyc",
-  opts?: DatingVenueOptions | readonly VenueRecord[],
+  opts?: LoveVenueOptions | readonly VenueRecord[],
 ): HookVenue | undefined {
   if (!cells.length) return undefined;
-  const o: DatingVenueOptions | undefined = Array.isArray(opts) ? { venues: opts } : (opts as DatingVenueOptions | undefined);
+  const o: LoveVenueOptions | undefined = Array.isArray(opts) ? { venues: opts } : (opts as LoveVenueOptions | undefined);
   const timeZone = timeZoneOf(city);
   const want = new Set(ACTIVITY_TAGS[activity] ?? ["social"]);
   // After dark, a busy, lit public place, never a park or a waterfront.
@@ -259,7 +256,6 @@ export function datingVenue(
   }
   return best && { id: best.v.id, name: best.v.name, neighborhood: best.v.neighborhood, lat: best.v.lat, lng: best.v.lng, timeZone };
 }
-export const slopVenue = datingVenue;
 
 function memberVenueRedLines(input: EngineInput, memberId: MemberId): Partial<MemberVenuePrefs> {
   const tags = new Set(
@@ -268,8 +264,8 @@ function memberVenueRedLines(input: EngineInput, memberId: MemberId): Partial<Me
       .flatMap(f => f.tags.map(t => t.toLowerCase()))
   );
   const has = (...keys: string[]) => keys.some(k => tags.has(k));
-  const strictSober = has("strict_sober", "sober", "alcohol_free", "in_recovery", "aa", "slop:dealbreaker:strict_sober");
-  const nonDrinker = strictSober || has("non_drinker", "no_alcohol", "no_drinks", "slop:lifestyle:non_drinker");
+  const strictSober = has("strict_sober", "sober", "alcohol_free", "in_recovery", "aa", "love:dealbreaker:strict_sober");
+  const nonDrinker = strictSober || has("non_drinker", "no_alcohol", "no_drinks", "love:lifestyle:non_drinker");
   return {
     ...(strictSober ? { strictSober: true } : {}),
     ...(nonDrinker ? { drinksAlcohol: false } : {}),
@@ -303,8 +299,8 @@ function hasAnyRedLine(prefs: Partial<MemberVenuePrefs>): boolean {
   );
 }
 
-/** The dating hooks (exported for tests). */
-export function datingHooks(
+/** The love hooks (exported for tests). */
+export function loveHooks(
   options: Parameters<typeof planFromInput>[4],
   city: CityId = "nyc",
   venuesProvider?: () => readonly VenueRecord[]
@@ -346,26 +342,26 @@ export function datingHooks(
       for (const m of input.members) {
         const mine = facets.filter(f => f.memberId === m.id).flatMap(f => f.tags);
         // A zip the member gave, else the nearest table zip to the neighborhood they named.
-        let zip = mine.find(t => t.startsWith("slop:zip:"))?.slice(9);
+        let zip = mine.find(t => t.startsWith("love:zip:"))?.slice(9);
         if (!zip) {
           const homeAreas = presence.find(p => p.memberId === m.id && p.type === "home")?.areas ?? [];
           const area = market === "nyc"
             ? homeAreas.find(x => NEIGHBORHOOD.has(x))
             : homeAreas.find(x => !!findCityNeighborhood(x, market));
           zip = zipForArea(area, market);
-          if (zip) facets.push({ id: `${m.id}:slop:area-zip`, memberId: m.id, kind: "fact", value: zip, tags: [`slop:zip:${zip}`], scope: "agent_private", provenance: "inferred", confidence: 0.6, validFrom: now, source: "chat", observedAt: now, inferred: true, confirmedByMember: false });
+          if (zip) facets.push({ id: `${m.id}:love:area-zip`, memberId: m.id, kind: "fact", value: zip, tags: [`love:zip:${zip}`], scope: "agent_private", provenance: "inferred", confidence: 0.6, validFrom: now, source: "chat", observedAt: now, inferred: true, confirmedByMember: false });
         }
         const home = presence.find(p => p.memberId === m.id && p.type === "home");
         if (zip && home && !home.areas.includes(`zip:${zip}`)) home.areas.push(`zip:${zip}`);
         // One romance intent per member who opted in (the live want: their join, or their last "find me a date").
         if (m.prefs.romanceOptIn && m.prefs.categoriesOptIn.includes("romance") && !intents.some(i => i.memberId === m.id && i.category === "romance")) {
-          intents.push({ id: `${m.id}:slop:date`, memberId: m.id, objective: "go on a date", category: "romance", horizonDays: 60, status: "active", createdAt: m.joinedAt });
+          intents.push({ id: `${m.id}:love:date`, memberId: m.id, objective: "go on a date", category: "romance", horizonDays: 60, status: "active", createdAt: m.joinedAt });
         }
       }
       return { ...input, facets, presence, intents };
     },
-    hardDatingPairCurrent: (input, participants) => slopHardPairCurrent(input, participants, market, options),
-    onboarding: market === "nyc" ? datingOnboarding : datingOnboardingForCity(market),
+    hardLovePairCurrent: (input, participants) => loveHardPairCurrent(input, participants, market, options),
+    onboarding: market === "nyc" ? loveOnboarding : loveOnboardingForCity(market),
     timeOptions(o, now, input) {
       const p = plan(o, input());
       if (!p) return undefined;
@@ -377,13 +373,13 @@ export function datingHooks(
       const p = plan(o, input);
       const other = o.participants.find(x => x !== id)!;
       const age = input.members.find(m => m.id === other)?.age;
-      const P = datingProfiles(input);
+      const P = loveProfiles(input);
       const fact = P.get(other)?.shareableInterests.find(t => P.get(id)?.interests.includes(t)) ?? P.get(other)?.shareableInterests[0];
       const activity = ACTIVITY_PHRASE[p?.activity ?? "coffee"] ?? "coffee";
       const band = age !== undefined && canBeMatched(age) ? ageBand(age) : undefined;
       const agePhrase = band ? (/^\d/.test(band) ? `aged ${band}` : `in their ${band}`) : undefined;
       const about = [agePhrase, p ? distancePhrase(p.distance) : undefined].filter(Boolean).join(", ");
-      return slopProbeText({ when: ctx.times ?? ctx.when, times: !!ctx.times }, activity, fact?.replace(/_/g, " "), about || undefined);
+      return loveProbeText({ when: ctx.times ?? ctx.when, times: !!ctx.times }, activity, fact?.replace(/_/g, " "), about || undefined);
     },
     venue(o, input) {
       const inp = input();
@@ -401,32 +397,31 @@ export function datingHooks(
       if (o.participants.some(id => hasAnyRedLine(memberVenueRedLines(inp, id)))) {
         return undefined;
       }
-      const P = datingProfiles(inp);
+      const P = loveProfiles(inp);
       const cells = o.participants.map(id => P.get(id)?.cell).filter((c): c is NonNullable<typeof c> => !!c);
       const nonDrinker = o.participants.some(id => {
         const prof = P.get(id);
         return !!prof && isNonDrinkerProfile(prof);
       });
-      return datingVenue(cells, p?.activity ?? "coffee", o.meetingAt, city, {
+      return loveVenue(cells, p?.activity ?? "coffee", o.meetingAt, city, {
         ...(nonDrinker ? { nonDrinker: true } : {}),
         venues: venuePool(),
       });
     },
     booked(o, _id, ctx) {
       if (o.category !== "romance") return undefined;
-      return slopBookedText(ctx.others[0]!, ctx.when, ctx.where);
+      return loveBookedText(ctx.others[0]!, ctx.when, ctx.where);
     },
     checkIn(o, _id, others) {
       if (o.category !== "romance") return undefined;
-      return slopCheckInText(others);
+      return loveCheckInText(others);
     },
   };
 }
-export const slopHooks = datingHooks;
 
-// ==================================================================================== business
+// ==================================================================================== career
 /**
- * Business domain hooks: seat capacity (businessSeatCapacity), job posts by text, and seat copy.
+ * Career domain hooks: seat capacity (careerSeatCapacity), job posts by text, and seat copy.
  */
 const gigRateLabel = (raw: string | undefined): string => {
   const [unit, range] = (raw ?? "").split(":");
@@ -438,10 +433,10 @@ const gigRateLabel = (raw: string | undefined): string => {
   return unit === "hourly" ? `${amount}/hr` : unit === "daily" ? `${amount}/day` : `${amount} fixed`;
 };
 
-export function businessHooks(): AppHooks {
+export function careerHooks(): AppHooks {
   const seatOf = (o: HookOpp) => o.seat;
   return {
-    engineInput: businessSeatCapacity,
+    engineInput: careerSeatCapacity,
     postings: true,
     probe(o, id, ctx) {
       const seat = seatOf(o);
@@ -450,10 +445,10 @@ export function businessHooks(): AppHooks {
       const job = seatJob(input, seat.id);
       if (isGigSeatId(seat.id)) {
         const seatTags = input.facets.filter(f => f.memberId === seat.id).flatMap(f => f.tags);
-        const rateRaw = seatTags.map(t => stripBusinessTag(t, "gigRate")).find(v => v !== undefined);
+        const rateRaw = seatTags.map(t => stripCareerTag(t, "gigRate")).find(v => v !== undefined);
         const rateLabel = gigRateLabel(rateRaw);
-        const areaRaw = seatTags.map(t => stripBusinessTag(t, "area")).find(v => v !== undefined);
-        const modeRaw = seatTags.map(t => stripBusinessTag(t, "mode")).find(v => v !== undefined);
+        const areaRaw = seatTags.map(t => stripCareerTag(t, "area")).find(v => v !== undefined);
+        const modeRaw = seatTags.map(t => stripCareerTag(t, "mode")).find(v => v !== undefined);
         const where = areaRaw?.replace(/_/g, " ") ?? modeRaw ?? "local";
         const title = seat.title ?? job.title;
         if (id !== seat.manager) return GIG_COPY.workerProbe(title, rateLabel, where);
@@ -465,8 +460,8 @@ export function businessHooks(): AppHooks {
       }
       if (id !== seat.manager) return SEAT_COPY.candidateProbe(job);
       const cand = o.participants.find(p => p !== seat.manager)!;
-      const start = input.facets.filter(f => f.memberId === cand).flatMap(f => f.tags).find(t => t.startsWith("peon:start_weeks:"));
-      const weeks = start ? Number(start.slice("peon:start_weeks:".length)) : undefined;
+      const start = input.facets.filter(f => f.memberId === cand).flatMap(f => f.tags).find(t => t.startsWith("career:start_weeks:"));
+      const weeks = start ? Number(start.slice("career:start_weeks:".length)) : undefined;
       return SEAT_COPY.managerProbe(job, mustMarks(input, cand, job), Number.isInteger(weeks) ? weeks : undefined);
     },
     booked(o, id, ctx) {
@@ -482,4 +477,3 @@ export function businessHooks(): AppHooks {
     },
   };
 }
-export const peonHooks = businessHooks;

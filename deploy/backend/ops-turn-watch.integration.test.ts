@@ -11,7 +11,7 @@ import { dropTestDb, testDb } from "../../apps/observatory/test/pg.ts";
 import { createServer as createObservatory } from "../../apps/observatory/src/server.ts";
 import type { AuditEntry } from "../../apps/observatory/src/types.ts";
 import { turnWatchMetrics } from "../../packages/network/service/turn-watch.ts";
-import { APPS } from "../../packages/platform/src/apps.ts";
+import { APPS, publicAppId } from "../../packages/platform/src/apps.ts";
 import { createOps, opsConfigFromEnv, PgAlertStore, type Notice } from "./ops.ts";
 
 const secret = "synthetic-ops-turn-watch-secret-20261118";
@@ -33,7 +33,7 @@ beforeAll(async () => {
     url, clock, photoStorage: null, instance: "ops-turn-watch",
     env: { PLATFORM_ENV: "dev", PLATFORM_HASH_KEY: "synthetic-ops-turn-watch-hash-key", SERVICE_TURN_SECRET: secret },
     tokens: `admin@*:${consoleToken}`, consoleToken,
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }], network: { seed: 1 },
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }], network: { seed: 1 },
     adapter: () => new DryRunAdapter(() => {}), log: () => {},
   });
   await service.start();
@@ -72,7 +72,7 @@ test("unconfirmed replies, unresolved turns and unknown deliveries alert once ea
   try { expect((await post(turn("watch-fault", faultPhone, "hello again"))).status).toBe(409); } finally { service.inbound = original; }
   expect((await sql`select status from platform.inbound where id = 'msg:blooio:watch-fault'`)[0]!.status).toBe("unresolved");
   await sql`insert into platform.outbound (id, app_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
-    values ('watch-unknown', 'friends', '+12125550100', '+12125550144', 'reply', 'synthetic unknown text', 'watch-unknown', 'America/New_York',
+    values ('watch-unknown', 'friendship', '+12125550100', '+12125550144', 'reply', 'synthetic unknown text', 'watch-unknown', 'America/New_York',
       'unknown_acceptance', ${new Date(t0)}, ${new Date(t0)}, ${new Date(t0)})`;
 
   const posts: { alerts: Notice[]; text: string }[] = [];
@@ -121,24 +121,24 @@ test("unconfirmed replies, unresolved turns and unknown deliveries alert once ea
 }, 120_000);
 
 test("an erased turn that was handled first raises no unresolved-turn alert", async () => {
-  const consent = { sms: true as const, wording: APPS.friends.consent.text };
+  const consent = { sms: true as const, wording: APPS.friendship.consent.text };
   const inviterPhone = "+12125550146", inviteePhone = "+12125550147";
-  const inviter = await service.accounts.join(APPS.friends, { e164: inviterPhone, personId: null }, { firstName: "Ari", age: 31, homeCity: "nyc", consent });
-  const invitee = await service.accounts.join(APPS.friends, { e164: inviteePhone, personId: null }, { firstName: "Daria", age: 29, homeCity: "nyc", consent });
+  const inviter = await service.accounts.join(APPS.friendship, { e164: inviterPhone, personId: null }, { firstName: "Ari", age: 31, homeCity: "nyc", consent });
+  const invitee = await service.accounts.join(APPS.friendship, { e164: inviteePhone, personId: null }, { firstName: "Daria", age: 29, homeCity: "nyc", consent });
   if (!inviter.ok || !invitee.ok) throw new Error("The fixture's joins failed");
   const own = turn("watch-erased", inviterPhone, "HELP");
-  const ownResponse = await post({ ...own, app: "friends" });
+  const ownResponse = await post({ ...own, app: publicAppId("friendship") });
   expect(ownResponse.status).toBe(200);
   const ownBody = await ownResponse.json() as { outcome: string; replyIds: string[] };
   expect(ownBody.outcome).toBe("handled");
   expect((await receipt({ channel: "blooio", messageId: own.messageId, replyIds: ownBody.replyIds, outcome: "accepted", providerMessageIds: ["watch-erased-sent"], historyRecorded: true })).status).toBe(200);
   const [handled] = await sql`select app_id, status, handled_at from platform.inbound where id = 'msg:blooio:watch-erased'`;
-  expect(handled).toMatchObject({ app_id: "friends", status: "done", handled_at: expect.any(Date) });
+  expect(handled).toMatchObject({ app_id: "friendship", status: "done", handled_at: expect.any(Date) });
   await sql`insert into network.messages (id, app_id, member_id, direction, body, ts, inbound_id, invite_join_members)
-    values ('invite-notice:watch-erased', 'friends', ${inviter.membership.memberId}, 'outbound', 'Daria just joined.', ${new Date(clock.now())},
+    values ('invite-notice:watch-erased', 'friendship', ${inviter.membership.memberId}, 'outbound', 'Daria just joined.', ${new Date(clock.now())},
       'msg:blooio:watch-erased', ${sql.array([invitee.membership.memberId], "TEXT")})`;
   clock.advance(MINUTE);
-  const leave = await post({ ...turn("watch-leave", inviteePhone, "leave friends.help"), app: "friends" });
+  const leave = await post({ ...turn("watch-leave", inviteePhone, "leave friends.help"), app: publicAppId("friendship") });
   expect(leave.status).toBe(200);
   const [erased] = await sql`select status, sender_hash is not null as kept, handled_at from platform.inbound where id = 'msg:blooio:watch-erased'`;
   expect(erased).toMatchObject({ status: "unresolved", kept: true, handled_at: expect.any(Date) });
@@ -161,13 +161,13 @@ test("an erased turn that was handled first raises no unresolved-turn alert", as
 test("a signed turn disappears from the watch once and repeated staff actions audit a refusal", async () => {
   // spec/opsAlertDispatch.md, "Each unconfirmed turn condition becomes overdue after its threshold"
   clock.advance(DAY + MINUTE);
-  const admin = "synthetic-global-ops-admin", appAdmin = "synthetic-friends-ops-admin";
-  const scope = "friends", turnName = "watch-one-release";
+  const admin = "synthetic-global-ops-admin", appAdmin = "synthetic-friendship-ops-admin";
+  const scope = "friendship", turnName = "watch-one-release";
   const target = `msg:blooio:${turnName}`;
   const phone = "+12125550148";
   const observatory = await createObservatory({
     hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, platformEnv: "dev",
-    tokens: `admin@*:${admin},admin@friends:${appAdmin}`, minTokenLength: 10, staffRolesUrl: false, peopleUrl: false,
+    tokens: `admin@*:${admin},admin@friendship:${appAdmin}`, minTokenLength: 10, staffRolesUrl: false, peopleUrl: false,
     real: { url, service: { url: server.url.href, token: consoleToken } }, audit: { url },
   });
   const send = (path: string, token = admin, body?: object) => fetch(new URL(path, observatory.url), {
@@ -199,7 +199,7 @@ test("a signed turn disappears from the watch once and repeated staff actions au
       throw new Error("synthetic interruption before the signed reply was recorded");
     };
     try {
-      const failed = await post({ ...turn(turnName, phone, "hello"), app: scope });
+      const failed = await post({ ...turn(turnName, phone, "hello"), app: publicAppId(scope) });
       expect([failed.status, await failed.json()]).toEqual([409, { error: "turn_unresolved", retryable: false }]);
     } finally { service.inbound = original; }
     clock.advance(2 * MINUTE);
@@ -213,7 +213,7 @@ test("a signed turn disappears from the watch once and repeated staff actions au
     const repeat = await send(resolvePath, admin, { id: target });
     expect([repeat.status, await repeat.json()]).toEqual([409, { ok: false, reason: "not_stuck" }]);
     await watch(0);
-    const followup = await post({ ...turn("watch-after-release", phone, "hello again"), app: scope });
+    const followup = await post({ ...turn("watch-after-release", phone, "hello again"), app: publicAppId(scope) });
     expect(followup.status).toBe(200);
 
     const me = await send("/api/me");

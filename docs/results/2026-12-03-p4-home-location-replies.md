@@ -1,6 +1,6 @@
 # P4 home location replies
 
-The Slop onboarding run reached the scripted 80% complete-profile gate after two location changes. A direct answer can recover one missing letter when it identifies exactly one neighborhood in the known market. A four-digit ZIP reply uses the existing ZIP clarification and records no ZIP value.
+The Love onboarding run reached the scripted 80% complete-profile gate after two location changes. A direct answer can recover one missing letter when it identifies exactly one neighborhood in the known market. A four-digit ZIP reply uses the existing ZIP clarification and records no ZIP value.
 
 ## Scripted adults
 

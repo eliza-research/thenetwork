@@ -20,12 +20,12 @@ import { cloudflareAiToken } from "../../core/src/llm.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgeAt } from "./age.ts";
 import { ageFloorColumns, ageStandingOf, PgPeopleStore } from "./pg-store.ts";
-import { isDatingDomain, type AppId } from "./apps.ts";
+import { isLoveDomain, type AppId } from "./apps.ts";
 import { readCapped, readCappedText } from "./body.ts";
 import type { MembershipState, PeopleStore } from "./store.ts";
-import type { AppearanceRater, AppearanceScore, RatingSubject } from "../../engine/src/packs/slop/appearance.ts";
-import { makeClefRaterFromEnv, type ClefRaterOptions } from "../../engine/src/packs/slop/clef.ts";
-import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "../../engine/src/packs/slop/clefWeights.ts";
+import type { AppearanceRater, AppearanceScore, RatingSubject } from "../../engine/src/packs/love/appearance.ts";
+import { makeClefRaterFromEnv, type ClefRaterOptions } from "../../engine/src/packs/love/clef.ts";
+import { DEFAULT_CLEF_WEIGHTS, validateClefWeights, type ClefWeights } from "../../engine/src/packs/love/clefWeights.ts";
 import { isOpaquePhotoId } from "../../engine/src/relay.ts";
 
 type RaterStatus = "on" | "on_placeholder" | "off_env" | "refused_weights";
@@ -54,7 +54,7 @@ export async function photoRaterFromEnv(
 
 export type PhotoType = "image/jpeg" | "image/png" | "image/webp";
 export const PHOTO_TYPES: readonly PhotoType[] = ["image/jpeg", "image/png", "image/webp"];
-export const PHOTO_APPS: readonly AppId[] = ["slop"];
+export const PHOTO_APPS: readonly AppId[] = ["love"];
 export const PHOTO_MAX_BYTES = uploadMaxBytes;
 export const PHOTO_MAX_PER_PERSON = uploadMaxPerPerson;
 export const PHOTO_VIEW_TTL_MS = 5 * 60_000;
@@ -609,15 +609,15 @@ export class PhotoService {
     const standing = await people.ageStanding(personId, null);
     const live = !!standing.person && standing.person.deletedAt === null;
     const age = effectiveAgeAt(standing, this.now());
-    return { live, adult: live && age !== undefined && canBeMatched(age) && domainAllowsPhotos("Dating", age) };
+    return { live, adult: live && age !== undefined && canBeMatched(age) && domainAllowsPhotos("Love", age) };
   }
 
   private async photoAppAllowed(personId: string, app: AppId, tx?: SQL): Promise<boolean> {
-    if (isDatingDomain(app)) return true;
+    if (isLoveDomain(app)) return true;
     if (app !== "ntwrk") return false;
     const people = tx ? new PgPeopleStore(tx) : this.o.people;
     const domains = await people.listMemberDomains(personId);
-    return domains.some(d => d.domain === "dating" && d.enabled);
+    return domains.some(d => d.domain === "love" && d.enabled);
   }
 
   async adult(personId: string, app: AppId, tx?: SQL): Promise<PhotoRefusal | undefined> {

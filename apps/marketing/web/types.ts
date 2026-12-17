@@ -52,7 +52,7 @@ export type {
 };
 
 export type WorkspaceId = "command" | "analytics" | "outreach" | "trust" | "fleet";
-export type BrandTheme = "network" | "slop" | "peon" | "friends";
+export type BrandTheme = "network" | "love" | "career" | "friendship";
 export type AdPlatform = "meta" | "google" | "tiktok" | "reddit" | "x";
 
 export type AdCampaignRecord = {

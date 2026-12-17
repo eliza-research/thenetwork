@@ -14,8 +14,8 @@ The active-member hint said:
 
 The handler selected this text from membership state alone.
 It had no matching or delivery-enabled state to support the future-text claim.
-The real isolated Friends acceptance had active membership and only dry-run outbound rows.
-An ordinary agent response then told the person that Friends would text them.
+The real isolated Friendship acceptance had active membership and only dry-run outbound rows.
+An ordinary agent response then told the person that Friendship would text them.
 Private profile text, account identifiers and browser images are not published here.
 
 ## Change

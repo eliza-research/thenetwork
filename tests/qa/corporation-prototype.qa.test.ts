@@ -572,7 +572,7 @@ describe.skipIf(!isQaPlaywrightAvailable())(
           await page.locator('[data-proto-id="corp-evo-human-signed"]').waitFor({ state: "visible" });
           expect(await page.locator("#corp-evo-advance-canary").isEnabled()).toBe(true);
 
-          // 6. #flywheel: strict 60,000 vs 60,001 MAU crossover + FriendsPrivateDm block + Key-Erasure Shredding
+          // 6. #flywheel: strict 60,000 vs 60,001 MAU crossover + FriendshipPrivateDm block + Key-Erasure Shredding
           await page.locator('[data-proto-id="corp-tab-flywheel"]').click();
           await page.locator('[data-proto-id="corp-view-flywheel"]').waitFor({ state: "visible" });
 
@@ -592,11 +592,11 @@ describe.skipIf(!isQaPlaywrightAvailable())(
             "Inference: Self-Hosted CloudGPU",
           );
 
-          await page.locator('[data-proto-id="corp-fw-friends-dm-test"]').click();
+          await page.locator('[data-proto-id="corp-fw-friendship-dm-test"]').click();
           const dmAlert = page.locator('[data-proto-id="corp-fw-dm-alert"]');
           await dmAlert.waitFor({ state: "visible" });
           expect(await dmAlert.textContent()).toContain("PRIVATE_DM_DOMAIN_BLOCKED");
-          expect(await dmAlert.textContent()).toContain("FriendsPrivateDm");
+          expect(await dmAlert.textContent()).toContain("FriendshipPrivateDm");
 
           // Verify Minor-Safety judge cannot be downgraded even at >60,000 MAU
           await page.locator('[data-proto-id="corp-fw-downgrade-btn"]').click();

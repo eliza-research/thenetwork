@@ -30,7 +30,7 @@ Other implementations considered:
 - [After recording](assets/2026-10-15-agent-return/after.webm).
 
 These are **UI-only browser recordings**, not genuine phone verification or signup proof.
-Both use the real built Friends Join page and the same profile-submit steps.
+Both use the real built Friendship Join page and the same profile-submit steps.
 Only post-verification API replies are controlled to start at the profile step.
 No OTP code, provider, person, database or personal browser profile is used.
 Playwright recorded both videos directly. They were not constructed from screenshots.

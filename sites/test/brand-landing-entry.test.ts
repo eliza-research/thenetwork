@@ -43,7 +43,7 @@ import { renderLanding } from "../../apps/site/test/render.tsx";
 import { TEXT_LINE } from "../skills.config.ts";
 
 describe("brand identity: shared component set, color rules, and favicon media", () => {
-  test("every site uses the same parts with brand accent tokens, and only peon adds the browser join flow", () => {
+  test("every site uses the same parts with brand accent tokens, and only career adds the browser join flow", () => {
     const sharedParts: SharedPart[] = [
       "PartMark", "PartHeadline", "PartPrompt", "PartAgentRow", "PartMessages",
       "PartStatus", "PartFooter", "PartLegalText", "PartNotFound",
@@ -53,7 +53,7 @@ describe("brand identity: shared component set, color rules, and favicon media",
         expect(siteUsesPart(app, part), `${app} ${part}`).toBe(true);
         expect(partTokens(app, part)).toEqual(accentTokens(brandFor(app).accent));
       }
-      expect(siteUsesPart(app, "PartJoinFlow"), app).toBe(app === "Peon");
+      expect(siteUsesPart(app, "PartJoinFlow"), app).toBe(app === "Career");
     }
     expect(markTileFill("GraphMark")).toBe("PrimaryFill");
     expect(markTileFill("HeartMark")).toBe("PrimaryFill");
@@ -91,12 +91,12 @@ describe("landing entry: Copy fallback, agent tile statuses, Messages waiting/se
     const mounted = landingStep(landingInitial, { type: "mount", device: "OtherDesktop" });
     const installed = landingStep(mounted, { type: "chooseAgent", agent: "OpenClaw", copied: true });
     expect(installed.status).toBe("SendToAgentApp");
-    expect(renderLanding("Slop", installed, { textLine: TEXT_LINE }))
+    expect(renderLanding("Love", installed, { textLine: TEXT_LINE }))
       .toContain("Copied. If OpenClaw did not open, send it the prompt.");
 
     const byHand = landingStep(mounted, { type: "chooseAgent", agent: "Claude", copied: false });
     expect(byHand.status).toBe("CopyByHand");
-    expect(renderLanding("Slop", byHand, { textLine: TEXT_LINE }))
+    expect(renderLanding("Love", byHand, { textLine: TEXT_LINE }))
       .toContain("Copy the prompt, then paste it into your agent.");
   });
 
@@ -107,13 +107,13 @@ describe("landing entry: Copy fallback, agent tile statuses, Messages waiting/se
     const desktopCopied = landingStep(desktop, { type: "chooseMessages", copied: true });
     expect(desktopCopied.messages).toBe("MessagesFallback");
     expect(desktopCopied.status).toBe("MessageCopied");
-    expect(renderLanding("Friends", desktopCopied, { textLine: TEXT_LINE }))
+    expect(renderLanding("Friendship", desktopCopied, { textLine: TEXT_LINE }))
       .toContain(`Message copied. Text it to ${TEXT_LINE} if iMessage did not open.`);
 
     const desktopFailed = landingStep(desktop, { type: "chooseMessages", copied: false });
     expect(desktopFailed.status).toBe("TextTheNumber");
     expect(messagesFallbackTemplate(false)).toBe("Text “{message}” to {number}.");
-    expect(renderLanding("Friends", desktopFailed, { textLine: TEXT_LINE }))
+    expect(renderLanding("Friendship", desktopFailed, { textLine: TEXT_LINE }))
       .toContain(`Text “join friends” to ${TEXT_LINE}.`);
 
     // Phone waits for Messages, then opens if page goes hidden or falls back on timeout.
@@ -135,16 +135,16 @@ describe("landing entry: Copy fallback, agent tile statuses, Messages waiting/se
 });
 
 describe("agent entry: skill routes, update links, and channel delivery", () => {
-  test("site prompts start signup, OpenAI plugin refuses slop, and update references resolve without loading a skill", () => {
-    const fromSite = entryStep(entryStep(entryInitial, { type: "arrive", entryKind: "FromSite", app: "Slop" }), { type: "resolveSkill", wantsSignup: false });
-    expect(fromSite).toMatchObject({ phase: "FollowingSkill", skill: skillFor("Slop") });
+  test("site prompts start signup, OpenAI plugin refuses love, and update references resolve without loading a skill", () => {
+    const fromSite = entryStep(entryStep(entryInitial, { type: "arrive", entryKind: "FromSite", app: "Love" }), { type: "resolveSkill", wantsSignup: false });
+    expect(fromSite).toMatchObject({ phase: "FollowingSkill", skill: skillFor("Love") });
 
-    const fromCatalog = entryStep(entryStep(entryInitial, { type: "arrive", entryKind: "FromSkillCatalog", app: "Peon" }), { type: "resolveSkill", wantsSignup: false });
-    expect(fromCatalog).toMatchObject({ phase: "Explaining", skill: skillFor("Peon") });
+    const fromCatalog = entryStep(entryStep(entryInitial, { type: "arrive", entryKind: "FromSkillCatalog", app: "Career" }), { type: "resolveSkill", wantsSignup: false });
+    expect(fromCatalog).toMatchObject({ phase: "Explaining", skill: skillFor("Career") });
 
-    expect(routeFor("FromOpenAiPlugin", "Slop")).toBe("NoRoute");
-    const refusedSlop = entryStep(entryStep(entryInitial, { type: "arrive", entryKind: "FromOpenAiPlugin", app: "Slop" }), { type: "resolveSkill", wantsSignup: true });
-    expect(refusedSlop).toMatchObject({ phase: "EntryRefused", skill: "" });
+    expect(routeFor("FromOpenAiPlugin", "Love")).toBe("NoRoute");
+    const refusedLove = entryStep(entryStep(entryInitial, { type: "arrive", entryKind: "FromOpenAiPlugin", app: "Love" }), { type: "resolveSkill", wantsSignup: true });
+    expect(refusedLove).toMatchObject({ phase: "EntryRefused", skill: "" });
 
     const arrivedUpdate = entryStep(entryInitial, { type: "arrive", entryKind: "FromUpdateLink", app: "Ntwrk" });
     expect(entryStep(arrivedUpdate, { type: "resolveUpdate", connected: false, referenceOwn: true })).toMatchObject({ phase: "NeedsConnection", skill: "" });

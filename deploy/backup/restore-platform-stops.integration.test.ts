@@ -88,7 +88,7 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
       values (${oldStop}, 'operator_stop', ${backedUpAt}, ${backedUpAt}), (${keptStop}, 'marketing_stop', ${backedUpAt}, ${backedUpAt})`;
     await source`insert into platform.outbound (id, app_id, line, kind, fingerprint, time_zone, status,
       next_attempt_at, created_at, updated_at, sent_at, provider_message_id)
-      values (${settledOutboundId}, 'slop', '+12125550100', 'reply', 'fixture', 'America/New_York', 'sent',
+      values (${settledOutboundId}, 'love', '+12125550100', 'reply', 'fixture', 'America/New_York', 'sent',
         ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, ${backedUpAt}, 'fixture-settled-receipt')`;
     snapshot = await pendingStops(source);
     const snapshotBackup = await backup({ url: sourceUrl, outDir: dir, roles: false });
@@ -216,7 +216,7 @@ describe.skipIf(!pgAvailable)("Marketing STOP backup recovery", () => {
     const upgraded = "restore-prospect-upgrade";
     const phoneHash = "d".repeat(64);
     for (const [id, hash] of [[suppressed, phoneHash], [samePhone, phoneHash], [control, "e".repeat(64)]] as const) {
-      await expect(upsertExternalProspect(source, "slop", {
+      await expect(upsertExternalProspect(source, "love", {
         id, city, sourcePlatform: "hinge", assignedPersonaId: "nyc-f", dedupeHash: id, phoneHash: hash,
         firstName: "Synthetic", statedAge: 30, expiresAt: backedUpAt.getTime() + 86_400_000,
       }, backedUpAt.getTime())).resolves.toEqual({ ok: true, id });
@@ -371,7 +371,7 @@ test.skipIf(!pgAvailable)("a source-backed restore preserves outbound quiet hold
     for (const id of [queued, ordinary, uncertain, erased]) {
       await source`insert into platform.outbound
         (id, app_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
-        values (${id}, 'friends', '+12125550140', '+12125550143', 'transactional', 'Fixture text', ${id},
+        values (${id}, 'friendship', '+12125550140', '+12125550143', 'transactional', 'Fixture text', ${id},
           'America/New_York', 'pending', ${backedUpAt}, ${backedUpAt}, ${backedUpAt})`;
     }
     await source`update platform.outbound set quiet_held = true, admission_context_hash = ${"c".repeat(64)}

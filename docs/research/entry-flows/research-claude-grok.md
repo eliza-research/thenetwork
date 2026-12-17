@@ -62,7 +62,7 @@ Sources:
 
 ### 1.3 Directory policy points not in claude.md (H)
 Source: Software Directory Policy, dated **2026-04-15**, https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy (fetched 2026-10-07).
-- **Dating, people-matching, romance, adult content and minors are not mentioned** anywhere in the directory policy. Only the Usage Policy applies.
+- **Love, people-matching, romance, adult content and minors are not mentioned** anywhere in the directory policy. Only the Usage Policy applies.
 - **§1C** requires protecting "the privacy interests of third parties", which matters for other members' data. **§1D** limits collection to "data from the user's context that is necessary to perform their function", with no extraneous conversation data "even for logging".
 - **§1F**: "Software must not query or extract data from Claude's memory, chat history, conversation summaries, or user-generated or uploaded files."
 - **§2D/2F** apply to skills too: no coercing tool calls the user didn't ask for, and no pulling behavioural instructions from external sources.
@@ -283,7 +283,7 @@ Sources: https://docs.x.com/x-api/getting-started/pricing.md ; https://docs.x.co
 Sources: https://zapier.com/blog/zapier-connector-in-muse/ ; https://runtimewire.com/article/meta-opens-muse-connectors-developers ; https://parallel.ai/articles/meta-muse-custom-integrations
 
 **WhatsApp.**
-- WhatsApp Business Solution Terms (effective **2026-01-15**) bar "AI Providers" from offering LLMs or general-purpose assistants on the Business API "when such technologies are the primary (rather than incidental or ancillary) functionality". Meta decides what counts.
+- WhatsApp Career Solution Terms (effective **2026-01-15**) bar "AI Providers" from offering LLMs or general-purpose assistants on the Career API "when such technologies are the primary (rather than incidental or ancillary) functionality". Meta decides what counts.
 - The EU Commission issued interim measures (reported about June 2026) forcing restored access for EEA numbers. Meta said it would appeal. Brazil and the EEA are carved out.
 - For a **US** WhatsApp line, a Network agent whose primary function is an LLM conversation is at real risk of termination. A narrower "matching service with AI assistance" framing is arguable but at Meta's discretion.
 - Confidence M.
@@ -363,5 +363,5 @@ Sources: https://zapier.com/blog/zapier-connector-in-muse/ ; https://runtimewire
 - X DMs: https://docs.x.com/x-api/direct-messages/manage/introduction.md
 - X Chat API: https://docs.x.com/xchat/introduction.md
 - Telegram Bot API: https://core.telegram.org/bots/api
-- WhatsApp Business Solution Terms: https://www.whatsapp.com/legal/business-solution-terms
+- WhatsApp Career Solution Terms: https://www.whatsapp.com/legal/business-solution-terms
 - Other secondary sources are cited inline.

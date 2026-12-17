@@ -276,14 +276,14 @@ describe("Issue #1690: Real-world growth missions outcome-only, tax, SLA, CA AB 
     expect(isCaliforniaCity("nyc")).toBe(false);
 
     // slop.cash rail unconditionally blocked
-    const slopCamp = engine.createCampaign({
+    const loveCamp = engine.createCampaign({
       title: "Consumer Mission",
       city: "nyc",
       payoutRail: "SlopCashRail",
       tier1PayoutCents: 0,
     });
-    expect(slopCamp.ok).toBe(false);
-    if (!slopCamp.ok) expect(slopCamp.code).toBe("SLOP_CASH_FORBIDDEN");
+    expect(loveCamp.ok).toBe(false);
+    if (!loveCamp.ok) expect(loveCamp.code).toBe("SLOP_CASH_FORBIDDEN");
 
     // California campaign without W-2 agency blocked
     const caUncompliant = engine.createCampaign({

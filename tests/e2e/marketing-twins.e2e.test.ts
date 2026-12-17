@@ -95,7 +95,7 @@ describe.skipIf(!pgAvailable)(
               },
               {
                 city: "austin",
-                appId: "friends" as const,
+                appId: "friendship" as const,
                 matchingEnabled: true,
                 activeAdultBucket: 4,
                 openReviewCount: 1,
@@ -281,7 +281,7 @@ describe.skipIf(!pgAvailable)(
           campaignId,
           city: "nyc",
           venueName: "Twins Roastery SoHo",
-          vertical: "friends",
+          vertical: "friendship",
           businessPhone: "+12125550188",
         }),
       });
@@ -485,7 +485,7 @@ describe.skipIf(!pgAvailable)(
       // Nested Luma data.event_api_id & data.api_id
       const lumaRaw = JSON.stringify({
         type: "guest.registered",
-        data: { api_id: "gst_e2e_1", event_api_id: "evt_e2e_1", city: "nyc", appId: "friends" },
+        data: { api_id: "gst_e2e_1", event_api_id: "evt_e2e_1", city: "nyc", appId: "friendship" },
       });
       const lumaRes = await fetch(`${server.url}/api/webhooks/luma`, {
         method: "POST",
@@ -746,9 +746,9 @@ describe.skipIf(!pgAvailable)(
         demand: 23,
         suppressed: false,
       });
-      expect(sd.supplyDemandCells.find((c) => c.city === "austin" && c.lane === "friends")).toEqual({
+      expect(sd.supplyDemandCells.find((c) => c.city === "austin" && c.lane === "friendship")).toEqual({
         city: "austin",
-        lane: "friends",
+        lane: "friendship",
         supply: null,
         demand: null,
         suppressed: true,

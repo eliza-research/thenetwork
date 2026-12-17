@@ -1,3 +1,4 @@
+import { toAppId } from "../../../packages/core/src/types.ts";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { RealClock, type Clock } from "../../../packages/core/src/clock.ts";
 import {
@@ -230,21 +231,21 @@ interface BrandFooterSpec {
 
 function resolveBrandFooterSpec(brandName?: string, appId?: string): BrandFooterSpec {
   const explicit = brandName?.trim();
-  const normalizedExplicit = explicit?.toLowerCase();
-  const normalizedApp = appId?.trim().toLowerCase();
-  if (normalizedExplicit === "slop" || normalizedExplicit === "slop.date" || (!explicit && normalizedApp === "slop")) {
+  const normalizedExplicit = toAppId(explicit?.toLowerCase()) ?? explicit?.toLowerCase();
+  const normalizedApp = toAppId(appId?.trim().toLowerCase());
+  if (normalizedExplicit === "love" || normalizedExplicit === "slop.date" || (!explicit && normalizedApp === "love")) {
     return {
       label: "Slop",
       sentByLine: "Sent by the Slop AI assistant on behalf of Slop (slop.date).",
     };
   }
-  if (normalizedExplicit === "peon" || normalizedExplicit === "peon.biz" || (!explicit && normalizedApp === "peon")) {
+  if (normalizedExplicit === "career" || normalizedExplicit === "peon.biz" || (!explicit && normalizedApp === "career")) {
     return {
       label: "Peon",
       sentByLine: "Sent by the Peon AI assistant on behalf of Peon (peon.biz).",
     };
   }
-  if (normalizedExplicit === "friends" || normalizedExplicit === "friends.help" || (!explicit && normalizedApp === "friends")) {
+  if (normalizedExplicit === "friendship" || normalizedExplicit === "friends.help" || (!explicit && normalizedApp === "friendship")) {
     return {
       label: "Friends",
       sentByLine: "Sent by the Friends AI assistant on behalf of Friends (friends.help).",

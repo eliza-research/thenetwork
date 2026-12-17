@@ -10,7 +10,7 @@ import { BdPipelineEngine } from "../src/bd-engine.ts";
 import { DeviceBridge } from "../src/devices/bridge.ts";
 import {
   fetchApolloSearchLeads,
-  fetchDatingDiscoveryLeads,
+  fetchLoveDiscoveryLeads,
   fetchGithubNycBuilders,
   fetchHnBuilders,
   fetchHnHiringThreads,
@@ -55,14 +55,14 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
   test("BD Engine buildQrBatchPlan uses ext_ prefix when dubLinkId is absent or a URL", () => {
     const engine = new BdPipelineEngine();
     const planNoId = engine.buildQrBatchPlan({
-      deal: { id: "deal_1", city: "nyc", venueName: "Blue Bottle", vertical: "friends" },
+      deal: { id: "deal_1", city: "nyc", venueName: "Blue Bottle", vertical: "friendship" },
       sequenceNumber: 1,
       env: {},
     });
     expect(planNoId.dubPatchPayload.endpoint).toContain("/links/ext_bd%3Adeal_1%3ACOAST-NYC-BLUE-BOTTLE-001");
 
     const planWithUrl = engine.buildQrBatchPlan({
-      deal: { id: "deal_1", city: "nyc", venueName: "Blue Bottle", vertical: "friends" },
+      deal: { id: "deal_1", city: "nyc", venueName: "Blue Bottle", vertical: "friendship" },
       sequenceNumber: 1,
       dubLinkId: "https://go.friends.help/COAST-NYC-BLUE-BOTTLE-001",
       env: {},
@@ -70,7 +70,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
     expect(planWithUrl.dubPatchPayload.endpoint).toContain("/links/ext_bd%3Adeal_1%3ACOAST-NYC-BLUE-BOTTLE-001");
 
     const planWithRealId = engine.buildQrBatchPlan({
-      deal: { id: "deal_1", city: "nyc", venueName: "Blue Bottle", vertical: "friends" },
+      deal: { id: "deal_1", city: "nyc", venueName: "Blue Bottle", vertical: "friendship" },
       sequenceNumber: 1,
       dubLinkId: "cl_real_dub_id_42",
       env: {},
@@ -123,7 +123,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       slug: "p0-wire-parity",
       name: "P0 Wire Parity",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       billingArmed: true,
       monthlyBudgetCents: 100_000,
       dailyCapCents: 50_000,
@@ -296,7 +296,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       slug: "media-print-parity",
       name: "Media & Print Parity",
       city: "nyc",
-      appId: "slop",
+      appId: "love",
       billingArmed: true,
       monthlyBudgetCents: 100_000,
       dailyCapCents: 50_000,
@@ -729,7 +729,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
     expect(calls.at(-1)?.headers["user-agent"]).toBe("DiscordBot (https://ntwrk.party, 1.0)");
   });
 
-  test("Discovery & Apollo & WDA fixes: Apollo obfuscated last_name + body waterfall flags, GitHub token+headers+hydration, HN search_by_date+no OR, OpenAlex api_key, SEC UA, ClinicalTrials responsibleParty, Reddit OAuth, Dating firstName, WDA W3C actions+value.sessionId", async () => {
+  test("Discovery & Apollo & WDA fixes: Apollo obfuscated last_name + body waterfall flags, GitHub token+headers+hydration, HN search_by_date+no OR, OpenAlex api_key, SEC UA, ClinicalTrials responsibleParty, Reddit OAuth, Love firstName, WDA W3C actions+value.sessionId", async () => {
     const clock = new SimClock(BASE_MS);
     const store = new MemoryMarketingStore({ clock });
     const reqs: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
@@ -772,7 +772,7 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
       if (url.includes("oauth.reddit.com")) {
         return new Response(JSON.stringify({ data: { children: [] } }), { status: 200 });
       }
-      if (url.includes("/dating/")) {
+      if (url.includes("/love/")) {
         return new Response(JSON.stringify({ profiles: [{ id: "dp_1", firstName: "Maya", age: 27, bio: "Coffee lover" }] }), { status: 200 });
       }
       if (url.endsWith("/status")) {
@@ -871,14 +871,14 @@ describe("Phase 3 P0 API/Webhook/Adapter/Discovery/Device Regressions", () => {
     expect(rdReq.headers["authorization"]).toBe("Bearer rd_tok");
     expect(rdReq.headers["user-agent"]).toContain("(by /u/");
 
-    // Dating discovery reads p.firstName
-    const datingLeads = await fetchDatingDiscoveryLeads({
+    // Love discovery reads p.firstName
+    const loveLeads = await fetchLoveDiscoveryLeads({
       fetchImpl,
       clock,
       city: "nyc",
       env: { NODE_ENV: "test", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
     });
-    expect(datingLeads[0]?.title).toBe("Maya (hinge)");
+    expect(loveLeads[0]?.title).toBe("Maya (hinge)");
 
     // WDA bridge uses W3C POST /session/:id/actions + parses value.sessionId
     const bridge = new DeviceBridge({
@@ -1099,7 +1099,7 @@ describe("Phase 3 P0 Server Webhook Regressions", () => {
       slug: "trm-camp",
       name: "Trm Camp",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       billingArmed: true,
       monthlyBudgetCents: 10_000,
       dailyCapCents: 5_000,

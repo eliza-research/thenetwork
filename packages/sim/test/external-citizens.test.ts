@@ -218,7 +218,7 @@ describe("ExternalCitizens deterministic population & archetype state machine", 
     expect(rMinor.convertToJoin).toBe(false);
 
     const catfish = byArch("catfish_sybil_fraud")[0]!;
-    const rCat = evaluateCitizenReaction(catfish, { surface: "dating_message", text: "Hi", nowMs: startMs }, clock, rng.fork("cat"));
+    const rCat = evaluateCitizenReaction(catfish, { surface: "love_message", text: "Hi", nowMs: startMs }, clock, rng.fork("cat"));
     expect(rCat.outcome).toBe("scam");
     expect(rCat.antifraudReason).toBe("voip");
     expect(rCat.convertToJoin).toBe(false);

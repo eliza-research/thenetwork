@@ -9,17 +9,17 @@ const tmp = mkdtempSync(join(tmpdir(), "signup-model-test-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const site = (app: string): Site => SITES.find(s => s.app === app)!;
-const NATIVE = SITES.filter(s => s.app !== "peon");
+const NATIVE = SITES.filter(s => s.app !== "career");
 
 const NATIVE_STOPS: SignupReport[] = [
   "ReportSaved", "ReportUnsupported", "ReportOtherApp", "ReportUnderAge", "ReportDeclined", "ReportSaveUnconfirmed",
   "ReportAlreadyMember", "ReportInviteNeeded", "ReportInviteUnavailable", "ReportOnHold", "ReportStopped", "ReportNotSaved",
 ];
-const PEON_CONNECTOR_STOPS: SignupReport[] = [
+const CAREER_CONNECTOR_STOPS: SignupReport[] = [
   "ReportSaved", "ReportOtherApp", "ReportUnderAge", "ReportDeclined", "ReportSaveUnconfirmed",
   "ReportInviteNeeded", "ReportInviteUnavailable", "ReportOnHold", "ReportStopped", "ReportNotSaved",
 ];
-const PEON_MESSAGES_STOPS: SignupReport[] = ["ReportSendTheText", "ReportUnderAge", "ReportDeclined"];
+const CAREER_MESSAGES_STOPS: SignupReport[] = ["ReportSendTheText", "ReportUnderAge", "ReportDeclined"];
 
 describe("each served skill replays every path of the agentSignup model", () => {
   for (const s of SITES) {
@@ -27,15 +27,15 @@ describe("each served skill replays every path of the agentSignup model", () => 
       const { problems, paths } = replaySignupPaths(s, skillText(s.skill));
       expect(problems).toEqual([]);
       const setups = paths.filter(p => p.branch === null).map(p => `${p.setup} ${p.transport} ${p.report}`);
-      if (s.app === "peon") {
+      if (s.app === "career") {
         expect(setups).toEqual([
           "ToolsPresent ConnectorHandoff ReportSaved",
           "ConnectorAdded ConnectorHandoff ReportSaved",
           "ConnectorNotAdded MessagesHandoff ReportSendTheText",
           "ConnectorImpossible MessagesHandoff ReportSendTheText",
         ]);
-        expect(new Set(paths.filter(p => p.transport === "ConnectorHandoff").map(p => p.report))).toEqual(new Set(PEON_CONNECTOR_STOPS));
-        expect(new Set(paths.filter(p => p.transport === "MessagesHandoff").map(p => p.report))).toEqual(new Set(PEON_MESSAGES_STOPS));
+        expect(new Set(paths.filter(p => p.transport === "ConnectorHandoff").map(p => p.report))).toEqual(new Set(CAREER_CONNECTOR_STOPS));
+        expect(new Set(paths.filter(p => p.transport === "MessagesHandoff").map(p => p.report))).toEqual(new Set(CAREER_MESSAGES_STOPS));
       } else {
         expect(setups).toEqual([
           "ToolsPresent NativeConnectorHandoff ReportSaved",
@@ -69,30 +69,30 @@ test("a person who asks for changes drafts again, and a person who has not finis
     }
     expect(paths.some(p => p.branch?.startsWith("observeBrowser(BrowserWaiting, true)") && p.report === "ReportSaved"), s.domain).toBe(true);
   }
-  const peon = replaySignupPaths(site("peon"), skillText(site("peon").skill)).paths;
-  expect(peon.some(p => p.branch?.startsWith("checkSiteStatus(true, SiteNotJoined)") && p.report === "ReportSaved")).toBe(true);
-  expect(peon.some(p => p.report === "ReportAlreadyMember")).toBe(false);
+  const career = replaySignupPaths(site("career"), skillText(site("career").skill)).paths;
+  expect(career.some(p => p.branch?.startsWith("checkSiteStatus(true, SiteNotJoined)") && p.report === "ReportSaved")).toBe(true);
+  expect(career.some(p => p.report === "ReportAlreadyMember")).toBe(false);
   for (const s of NATIVE) {
     const native = replaySignupPaths(s, skillText(s.skill)).paths;
     expect(native.some(p => p.branch?.startsWith("checkSiteStatus(true, SiteNotJoined)") && p.report === "ReportSaveUnconfirmed"), s.domain).toBe(true);
   }
 });
 
-test("the Peon connector path cannot check the status before the browser step", () => {
-  const peon = site("peon");
-  const text = skillText(peon.skill);
+test("the Career connector path cannot check the status before the browser step", () => {
+  const career = site("career");
+  const text = skillText(career.skill);
   expect(text).toMatch(/<!--\s*agentSignup ConnectorHandoff:[^>]*\bobserveBrowser\b/);
   const withoutBrowser = text.replace(/(<!--\s*agentSignup ConnectorHandoff:[^>]*?)\bobserveBrowser\s+/g, "$1")
     .replace(/<!--\s*agentSignup ConnectorHandoff:\s*observeBrowser\s*-->/g, "");
   expect(withoutBrowser).not.toMatch(/\bobserveBrowser\b/);
-  expect(signupStepProblems(peon, withoutBrowser).join("\n"))
+  expect(signupStepProblems(career, withoutBrowser).join("\n"))
     .toContain('the agentSignup model does not allow "checkSiteStatus" in phase HandedOff (ConnectorHandoff)');
 });
 
 test("a native skill without the connector setup step fails the paths that do not have the connector tools", () => {
-  const slop = site("slop");
-  const text = skillText(slop.skill).replace("checkConnectorSetup resumeAfterConnector chooseTransport", "chooseTransport");
-  const { problems } = replaySignupPaths(slop, text);
+  const love = site("love");
+  const text = skillText(love.skill).replace("checkConnectorSetup resumeAfterConnector chooseTransport", "chooseTransport");
+  const { problems } = replaySignupPaths(love, text);
   expect(problems.join("\n")).toContain('the agentSignup model does not allow "chooseTransport" in phase CheckingCapability (NoTransport); path ConnectorNotAdded');
   expect(problems.join("\n")).toContain('the agentSignup model does not allow "chooseTransport" in phase CheckingCapability (NoTransport); path ConnectorImpossible');
   expect(problems.join("\n")).not.toContain("path ToolsPresent");

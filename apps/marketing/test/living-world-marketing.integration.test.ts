@@ -317,7 +317,7 @@ describe("Living World Marketing Engine Local Emulation & Edge Cases", () => {
       const campaign = await store.createCampaign({
         slug: "lw-unarmed-nyc",
         name: "Living World NYC",
-        appId: "peon",
+        appId: "career",
         city: "nyc",
         billingArmed: false,
         status: "active",
@@ -466,7 +466,7 @@ describe("Living World Marketing Engine Local Emulation & Edge Cases", () => {
         campaignId: campaign.id,
         city: "nyc",
         venueName: "Bleecker Roasters",
-        vertical: "friends",
+        vertical: "friendship",
         stage: "contracted",
         offeredCents: 25_000,
         contactEmail: "owner@bleecker.coffee",
@@ -527,7 +527,7 @@ describe("Living World Marketing Engine Local Emulation & Edge Cases", () => {
       const campaign = await store.createCampaign({
         slug: "lw-refusal-nyc",
         name: "Refusal Fanout NYC",
-        appId: "peon",
+        appId: "career",
         city: "nyc",
         billingArmed: false,
         status: "active",
@@ -818,7 +818,7 @@ describe("Living World Marketing Engine Local Emulation & Edge Cases", () => {
       const camp = await store.createCampaign({
         slug: "lw-daemon-followup",
         name: "Daemon Followup NYC",
-        appId: "peon",
+        appId: "career",
         city: "nyc",
         billingArmed: false,
         status: "active",

@@ -21,7 +21,7 @@ import {
 } from "./fiat-payout.ts";
 import {
   APOLLO_SETTLEMENT_KEY_PREFIX,
-  DATING_INTAKE_SOURCES,
+  LOVE_INTAKE_SOURCES,
   DEFAULT_DAILY_CAP_CENTS,
   DEFAULT_DAILY_OUTREACH_CAP,
   DEFAULT_DAILY_TURN_CAP,
@@ -29,7 +29,7 @@ import {
   DEFAULT_MONTHLY_BUDGET_CENTS,
   DEFAULT_SLOP_CASH_CHAIN,
   DEFAULT_SLOP_CASH_REPO,
-  isDatingIntakeSource,
+  isLoveIntakeSource,
   w9AnnualThresholdCents,
 } from "./constants.ts";
 import {
@@ -5024,8 +5024,8 @@ export class MemoryMarketingStore implements MarketingStore {
     const existingId = this.intakeByContactHash.get(input.contactHash);
     const existing = existingId ? this.intakeCandidates.get(existingId) : undefined;
     const minAge = minAgeReading(existing?.statedAge, input.statedAge);
-    const sourcePlatform = existing && !isDatingIntakeSource(existing.sourcePlatform) &&
-      isDatingIntakeSource(input.sourcePlatform)
+    const sourcePlatform = existing && !isLoveIntakeSource(existing.sourcePlatform) &&
+      isLoveIntakeSource(input.sourcePlatform)
       ? input.sourcePlatform
       : existing?.sourcePlatform ?? input.sourcePlatform;
     const record: IntakeCandidateRecord = {
@@ -10395,8 +10395,8 @@ export class PgMarketingStore implements MarketingStore {
         target_app_id = excluded.target_app_id,
         desire_lane = coalesce(excluded.desire_lane, marketing.intake_candidates.desire_lane),
         source_platform = case
-          when lower(excluded.source_platform) = any(${DATING_INTAKE_SOURCES}::text[])
-            and not (lower(marketing.intake_candidates.source_platform) = any(${DATING_INTAKE_SOURCES}::text[]))
+          when lower(excluded.source_platform) = any(${LOVE_INTAKE_SOURCES}::text[])
+            and not (lower(marketing.intake_candidates.source_platform) = any(${LOVE_INTAKE_SOURCES}::text[]))
           then excluded.source_platform
           else marketing.intake_candidates.source_platform
         end,

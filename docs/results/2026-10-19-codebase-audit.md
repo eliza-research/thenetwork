@@ -144,8 +144,8 @@ already lower. The retry returned success without repairing that app.
 `recordAge` now calls the idempotent reconciliation hook with the stored minimum after each age
 statement. This also repairs a retry that supplies the old, higher age. It removes one database read.
 
-The regression uses a Postgres trigger to fail the slop member update after the person age commits.
-The trigger is removed before the retry. Before the fix, slop stays at 30; after it, both apps are 16.
+The regression uses a Postgres trigger to fail the love member update after the person age commits.
+The trigger is removed before the retry. Before the fix, love stays at 30; after it, both apps are 16.
 The person-level send fence remains a separate check; this regression does not claim a live minor contact.
 
 ```sh
@@ -183,12 +183,12 @@ Log: `runs/audit/llm-personas.log`; generated run: `runs/run-2026-10-20T01-13-26
 
 ## Matching helper cleanup
 
-Removed unused world arguments from shareable-facet and provider-benefit helpers, and from peon
+Removed unused world arguments from shareable-facet and provider-benefit helpers, and from career
 candidate construction. Removed an unused probe context, summary wrapper, and slate type.
 The slate type had duplicated the match-check shape but had no consumer; deleting it avoids creating
 a new shared abstraction for unused code. Searches include all tracked source and documentation.
 
-`REQUIRE_PG=1 pnpm run sim --only peon --only evals` passes all 52 blocking gates before and after.
+`REQUIRE_PG=1 pnpm run sim --only career --only evals` passes all 52 blocking gates before and after.
 Reported gate output is identical after excluding durations. The official seeds and sample sizes
 are those of the existing blocks; no model is called. Typecheck passes.
 Logs: `runs/audit/engine-cleanup-before.log`, `engine-cleanup-after.log`, and `typecheck-engine-cleanup.log`.
@@ -199,7 +199,7 @@ Alternatives were retaining unused parameters or adding shared types for the unu
 Neither improves a live caller. The cleanup leaves matching arithmetic and copy unchanged.
 
 An AST scan of non-test TypeScript function bodies found two exact duplicates of at least 180
-characters: the friends/slop Gini calculation and the relay baseline context. The Gini calculation
+characters: the friendship/love Gini calculation and the relay baseline context. The Gini calculation
 remains a review candidate. This scan detects exact token matches, not every semantic duplicate.
 
 ## Relay fixtures and unused imports
@@ -250,7 +250,7 @@ The full 575-test suite above predates this last fix; the six backup tests and t
 
 ## Review candidates at that checkpoint
 
-- Consolidate the exact friends/slop Gini duplicate while preserving reported metrics and fingerprints.
+- Consolidate the exact friendship/love Gini duplicate while preserving reported metrics and fingerprints.
 - Consolidate proxy-header classification shared by the edge router and backend.
 - Continue the remaining source review and unused-parameter review. Do not remove intentional fixtures,
   CLI entry points, upstream contract mirrors, or the founder-approved Clef placeholder weights.
@@ -286,7 +286,7 @@ The chosen change removes the unused path and tests the existing deployment owne
 ## One Gini calculation
 
 Core now owns the Gini calculation. Engine policy, the network experiment harness, the run-log
-judge, and the friends and slop worlds import and re-export it. Existing import paths still work.
+judge, and the friends and love worlds import and re-export it. Existing import paths still work.
 This removes five parallel implementations. The shared version uses the engine's weighted sum
 and accepts a readonly input without changing it.
 
@@ -295,7 +295,7 @@ Empty, zero, equal, concentrated, and generated count populations are included. 
 absolute difference is 2.220446049250313e-16; 790 comparisons differ only in floating-point rounding.
 The comparison is an ignored audit script, not a new unit-test suite.
 
-Before and after `REQUIRE_PG=1 pnpm run sim --only slop --only friends`: all 56 blocking gates pass,
+Before and after `REQUIRE_PG=1 pnpm run sim --only love --only friendship`: all 56 blocking gates pass,
 with the same nine tracked metrics off target. Typecheck passes. No model is called.
 Logs: `runs/audit/gini-before.log`, `gini-after.log`, `gini-numeric-before.log`,
 `gini-numeric-after.log`, and `typecheck-gini.log`.
@@ -304,7 +304,7 @@ Alternatives were sharing only the two exact copies or making the simulators imp
 The first leaves three copies; the second couples a basic statistic to engine policy. A leaf core
 module gives every existing caller the same mathematical definition without a policy dependency.
 The reported gate output is unchanged except timing and raw fingerprints, which include the changed
-floating-point representation: slop `17120ad1dac399a1` -> `445afd705328fe54`, friends
+floating-point representation: love `17120ad1dac399a1` -> `445afd705328fe54`, friends
 `fb2abeda7169b765` -> `e5bf70e069eaa7e9`. No golden expectation or threshold was changed.
 
 ## Observatory uses shared payload types

@@ -357,9 +357,9 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     expect(canTransitionGmailDraftStatus("gmail_review", "sent", { operatorConfirmedSend: true })).toBe(true);
     expect(canTransitionGmailDraftStatus("gmail_review", "sent", { operatorConfirmedSend: false })).toBe(false);
 
-    expect(areBrandsCompatible("slop", "peon")).toBe(false);
-    expect(areBrandsCompatible("peon", "slop")).toBe(false);
-    expect(areBrandsCompatible("ntwrk", "friends")).toBe(true);
+    expect(areBrandsCompatible("love", "career")).toBe(false);
+    expect(areBrandsCompatible("career", "love")).toBe(false);
+    expect(areBrandsCompatible("ntwrk", "friendship")).toBe(true);
 
     expect(canTransitionVideoStage("script", "voice_render", { safetyLintPass: false, qaApproved: false }).allowed).toBe(false);
     expect(canTransitionVideoStage("qa", "published", { safetyLintPass: true, qaApproved: false }).allowed).toBe(false);
@@ -872,7 +872,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     const camp = await store.createCampaign({
       slug: "wire-twilio-wh",
       name: "Twilio Webhook Wire",
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       billingArmed: true,
       status: "active",
@@ -881,7 +881,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
       campaignId: camp.id,
       city: "nyc",
       venueName: "Twilio Callback Cafe",
-      vertical: "friends",
+      vertical: "friendship",
       businessPhone: "+12125550191",
       stage: "negotiating",
     });
@@ -1029,7 +1029,7 @@ describe("Digital Twins Wire-Contract & Dafny Policy Integration", () => {
     const camp = await store.createCampaign({
       slug: "wire-dub-luma-wh",
       name: "Dub & Luma Nested Webhooks",
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       billingArmed: true,
       status: "active",

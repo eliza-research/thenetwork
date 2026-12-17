@@ -50,9 +50,9 @@ const granularities: { value: "hour" | "day" | "week"; label: string }[] = [
 const appFilterOptions = [
   { value: "all", label: "All Apps" },
   { value: "ntwrk", label: "ntwrk.party" },
-  { value: "slop", label: "slop.date" },
-  { value: "peon", label: "peon.biz" },
-  { value: "friends", label: "friends.help" },
+  { value: "love", label: "slop.date" },
+  { value: "career", label: "peon.biz" },
+  { value: "friendship", label: "friends.help" },
 ];
 
 const sliceMetrics = [

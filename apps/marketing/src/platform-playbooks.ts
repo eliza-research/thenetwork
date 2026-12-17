@@ -1,6 +1,6 @@
 import {
-  buildDatingOpenerScript,
-  buildFriendsMeetupOpenerScript,
+  buildLoveOpenerScript,
+  buildFriendshipMeetupOpenerScript,
   containsUrlOrBrandSpam,
 } from "../../../packages/core/src/externalMatchmaker.ts";
 import {
@@ -53,7 +53,7 @@ export const EXTENDED_OUTREACH_PLATFORMS = [
 
 export type OutreachPlaybookPlatform = (typeof EXTENDED_OUTREACH_PLATFORMS)[number];
 
-export type PlatformCategory = "social" | "dating" | "events";
+export type PlatformCategory = "social" | "love" | "events";
 
 export type PlatformExecutionMode =
   | "official_api"
@@ -129,7 +129,7 @@ export const PLATFORM_PLAYBOOKS: Readonly<Record<OutreachPlaybookPlatform, Platf
   },
   tinder: {
     platform: "tinder",
-    category: "dating",
+    category: "love",
     executionMode: "human_operated",
     dailyOutboundCap: 8,
     coldDmAllowed: true,
@@ -145,7 +145,7 @@ export const PLATFORM_PLAYBOOKS: Readonly<Record<OutreachPlaybookPlatform, Platf
   },
   bumble: {
     platform: "bumble",
-    category: "dating",
+    category: "love",
     executionMode: "human_operated",
     dailyOutboundCap: 8,
     coldDmAllowed: true,
@@ -161,7 +161,7 @@ export const PLATFORM_PLAYBOOKS: Readonly<Record<OutreachPlaybookPlatform, Platf
   },
   hinge: {
     platform: "hinge",
-    category: "dating",
+    category: "love",
     executionMode: "human_operated",
     dailyOutboundCap: 8,
     coldDmAllowed: true,
@@ -664,7 +664,7 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
         : `Hi ${firstName} — saw your work on ${context}. Not recruiting or pitching tools. ${peer ? `Know ${peer} in ${pack.label} working on a closely related systems problem` : `Organize small 6-seat engineering dinners in ${hood}`} — open to an intro if useful?${signOff}`;
       break;
     case "tinder":
-      body = buildDatingOpenerScript({
+      body = buildLoveOpenerScript({
         prospectFirstName: firstName,
         cityName: pack.label,
         promptDetail: context,
@@ -673,7 +673,7 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
       break;
     case "bumble":
       body = input.isBff
-        ? buildFriendsMeetupOpenerScript({
+        ? buildFriendshipMeetupOpenerScript({
             prospectFirstName: firstName,
             hobbyOrNeighborhood: context,
             activity,
@@ -681,7 +681,7 @@ export function buildPlatformDraft(input: PlatformDraftInput): PlatformDraftResu
             dayLabel: day,
             timeLabel: time,
           })
-        : buildDatingOpenerScript({
+        : buildLoveOpenerScript({
             prospectFirstName: firstName,
             cityName: pack.label,
             promptDetail: context,

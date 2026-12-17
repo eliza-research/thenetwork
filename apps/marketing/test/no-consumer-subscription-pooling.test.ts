@@ -52,7 +52,7 @@ describe("Issue #1685: zero consumer-subscription OAuth/CLI/browser pooling in a
         parseCreateAgent({
           personaId: "sloane",
           displayName: "Sloane",
-          appId: "slop",
+          appId: "love",
           provider: "surplus",
           authMode: badMode,
         }),
@@ -62,7 +62,7 @@ describe("Issue #1685: zero consumer-subscription OAuth/CLI/browser pooling in a
       parseCreateAgent({
         personaId: "sloane",
         displayName: "Sloane",
-        appId: "slop",
+        appId: "love",
         provider: "surplus",
         authMode: "api",
       }).authMode,
@@ -100,7 +100,7 @@ describe("Issue #1685: zero consumer-subscription OAuth/CLI/browser pooling in a
         id: `legacy-${legacyMode}`,
         personaId: "sloane",
         displayName: "Legacy Sloane",
-        appId: "slop",
+        appId: "love",
         provider: "claude",
         authMode: legacyMode,
         sessionRef: `legacy:${legacyMode}`,

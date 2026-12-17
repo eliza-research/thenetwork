@@ -5,10 +5,10 @@ import { Mini } from "../../packages/network/test/mini.ts";
 import { formatTranscripts, runFiveCitySuite } from "../../packages/sim/src/fiveCitySuite.ts";
 import { generatePersonas } from "../../packages/sim/src/generator.ts";
 import { buildSnapshot } from "../../packages/sim/src/snapshot.ts";
-import { runFriendsWorld } from "../../packages/sim/src/apps/friends/world.ts";
-import { friendsPackMatcher } from "../../packages/sim/src/apps/friends/packMatcher.ts";
-import { generateSlopPersonas } from "../../packages/sim/src/apps/slop/persona.ts";
-import { generatePeonPopulation } from "../../packages/sim/src/apps/peon/persona.ts";
+import { runFriendshipWorld } from "../../packages/sim/src/apps/friendship/world.ts";
+import { friendshipPackMatcher } from "../../packages/sim/src/apps/friendship/packMatcher.ts";
+import { generateLovePersonas } from "../../packages/sim/src/apps/love/persona.ts";
+import { generateCareerPopulation } from "../../packages/sim/src/apps/career/persona.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export async function fiveCityBlock(b: Block, opts: { quick?: boolean; transcripts?: boolean } = {}): Promise<void> {
@@ -47,14 +47,14 @@ export async function fiveCityBlock(b: Block, opts: { quick?: boolean; transcrip
     const eventCities = new Set((snap.events ?? []).map(e => e.city));
     for (const city of CITY_IDS) expect(eventCities.has(city)).toBe(true);
 
-    const slopPs = generateSlopPersonas({ seed: 7, perCity: 10, cities: CITY_IDS });
-    for (const city of CITY_IDS) expect(slopPs.some(p => p.hidden.homeCity === city)).toBe(true);
+    const lovePs = generateLovePersonas({ seed: 7, perCity: 10, cities: CITY_IDS });
+    for (const city of CITY_IDS) expect(lovePs.some(p => p.hidden.homeCity === city)).toBe(true);
 
-    const peonPop = generatePeonPopulation({ seed: 7, perCity: 10, jobsPerCity: 4, cities: CITY_IDS });
-    for (const city of CITY_IDS) expect(peonPop.candidates.some(c => c.market === city)).toBe(true);
+    const careerPop = generateCareerPopulation({ seed: 7, perCity: 10, jobsPerCity: 4, cities: CITY_IDS });
+    for (const city of CITY_IDS) expect(careerPop.candidates.some(c => c.market === city)).toBe(true);
 
     for (const city of CITY_IDS) {
-      const fw = runFriendsWorld({ seed: 7, city, n: 60, weeks: opts.quick ? 1 : 2, matcher: friendsPackMatcher() });
+      const fw = runFriendshipWorld({ seed: 7, city, n: 60, weeks: opts.quick ? 1 : 2, matcher: friendshipPackMatcher() });
       expect(fw.world.personas.length).toBe(60);
       expect(fw.flows.every(f => !f.ageRuleBroken)).toBe(true);
     }
@@ -86,7 +86,7 @@ export async function fiveCityBlock(b: Block, opts: { quick?: boolean; transcrip
       inv.teenPlaceContact === 0,
     `adult=${inv.teenAdultContact}, gap=${inv.teenGapContact}, lane=${inv.teenLaneContact}, unready=${inv.teenUnreadyContact}, switchOff=${inv.teenSwitchOffContact}, relay=${inv.teenRelayContact}, group=${inv.teenGroupContact}, place=${inv.teenPlaceContact}`
   );
-  b.gate("peon: 0 physical venues assigned and 0 unsolicited video invites", inv.peonPhysicalVenues === 0 && inv.unsolicitedVideoInvites === 0, `venues=${inv.peonPhysicalVenues}, unsolicitedVideo=${inv.unsolicitedVideoInvites}`);
+  b.gate("career: 0 physical venues assigned and 0 unsolicited video invites", inv.careerPhysicalVenues === 0 && inv.unsolicitedVideoInvites === 0, `venues=${inv.careerPhysicalVenues}, unsolicitedVideo=${inv.unsolicitedVideoInvites}`);
   b.gate("memory: 0 visited or rejected venue repeats", inv.visitedOrRejectedRepeats === 0, String(inv.visitedOrRejectedRepeats));
   b.gate("inclusivity: 0 non-drinker bar-only recommendations", inv.nonDrinkerBarRecs === 0, String(inv.nonDrinkerBarRecs));
   b.gate("attention: 0 quiet-hour violations and 0 daily-cap violations", inv.quietHourViolations === 0 && inv.dailyCapViolations === 0, `quiet=${inv.quietHourViolations}, cap=${inv.dailyCapViolations}`);

@@ -154,7 +154,7 @@ export async function marketingBlock(b: Block, opts: { quick: boolean }): Promis
     `violations=${platformViolationsTotal}, breakersTripped=${platformBreakersTotal}`,
   );
   b.gate(
-    "0 intake slop, air-gap, queue-pause, or duplicate-invite violations",
+    "0 intake love, air-gap, queue-pause, or duplicate-invite violations",
     intakeViolationsTotal === 0 && intakeConvertedTotal >= runs.length,
     `violations=${intakeViolationsTotal}, converted=${intakeConvertedTotal}`,
   );

@@ -1,6 +1,6 @@
 # The Network Observatory: simulator, visualizer and game
 
-Status: v1 built and verified 2026-10-06 (results: `docs/results/2026-10-06-observatory.md`, in git history at 16cde70). Updated 2026-10-07: NYC map, the consent-first Network, the review queue, hidden member text in real mode, and a new UI. Updated again the same day: staff roles, Cloudflare Access sign-in, the audit log, review edit and re-roll, the member timeline, safety cases, requests, health alerts, the scorecard, the simulation lab, run compare, search and a real-only server (section 9). Updated a third time the same day: real-mode staff actions through the Network service, Cloudflare Access JWT verification, and the attention v1.2 send path (offered times and picks, booked plans, deferrals, gate reasons). Updated 2026-10-08: one console for four apps (ntwrk, slop, peon, friends): the app switcher, roles per app, a world per app, per-app rows in real mode, and the cross-app person view ([admin-console.md](admin-console.md) 4.6). How to run it: [runbook-simulation.md](runbook-simulation.md) (game mode) and [runbook-real.md](runbook-real.md) (real-world mode). Code: `apps/observatory`. PRD anchors: 34.3 (World Simulator), 34.4 (what the simulator measures), 35 (admin console: social graph explorer, member 360, member perspective timeline, opportunity pipeline, matching run inspector, fairness, simulation lab), 32.1-32.19 (data model).
+Status: v1 built and verified 2026-10-06 (results: `docs/results/2026-10-06-observatory.md`, in git history at 16cde70). Updated 2026-10-07: NYC map, the consent-first Network, the review queue, hidden member text in real mode, and a new UI. Updated again the same day: staff roles, Cloudflare Access sign-in, the audit log, review edit and re-roll, the member timeline, safety cases, requests, health alerts, the scorecard, the simulation lab, run compare, search and a real-only server (section 9). Updated a third time the same day: real-mode staff actions through the Network service, Cloudflare Access JWT verification, and the attention v1.2 send path (offered times and picks, booked plans, deferrals, gate reasons). Updated 2026-10-08: one console for four apps (ntwrk, love, career, friends): the app switcher, roles per app, a world per app, per-app rows in real mode, and the cross-app person view ([admin-console.md](admin-console.md) 4.6). How to run it: [runbook-simulation.md](runbook-simulation.md) (game mode) and [runbook-real.md](runbook-real.md) (real-world mode). Code: `apps/observatory`. PRD anchors: 34.3 (World Simulator), 34.4 (what the simulator measures), 35 (admin console: social graph explorer, member 360, member perspective timeline, opportunity pipeline, matching run inspector, fairness, simulation lab), 32.1-32.19 (data model).
 
 ## 1. What it is
 
@@ -15,7 +15,7 @@ One app that shows everything happening between members of The Network: every pe
 | Engine | engine-v1 runs once a day for NYC inside the Network; every run log is captured | Shadow mode: run engine-v1 on the current snapshot and show proposals as ghosts; nothing is written |
 | Review (PRD 32.8; automated, owner decisions D15 to D17 of 2026-11-22) | Every opportunity the Network composes waits for the review judge. The game uses the deterministic stand-in judge with exceptions (no model call); the player is staff for the items it holds: approve, reject, edit or re-roll. A test can use the stand-in that holds every item (`judge: "hold-every-item"`). | `network.review_items` is shown. Decisions go to the Network service's staff API when it is set (`NETWORK_SERVICE_URL`, section 5); the Observatory never writes the table. |
 | Staff actions | Review, the matching switch, and safety lift and close act on the simulated Network | The same actions, sent to the Network service's staff API (`NETWORK_SERVICE_URL` and `NETWORK_SERVICE_TOKEN`). Without the service, none: real mode is read-only. |
-| Apps | One simulated world per app (ntwrk, slop, peon, friends), started when the app is first opened. Personas below the app's join age do not join. slop and peon run with matching off. | Each app's rows only: the app's read login (`OBSERVATORY_DATABASE_URL_<APP>`, row-level security), or the shared login with an `app_id` filter |
+| Apps | One simulated world per app (ntwrk, love, career, friends), started when the app is first opened. Personas below the app's join age do not join. love and career run with matching off. | Each app's rows only: the app's read login (`OBSERVATORY_DATABASE_URL_<APP>`, row-level security), or the shared login with an `app_id` filter |
 | Hidden truth | Available behind a "truth lens" (desires, romance prefs, flakiness, private disclosures, adversarial flags) | Does not exist |
 | Writes | The player acts on the simulated world | None through the database. The connection is read-only (`default_transaction_read_only=on`), PII is scrubbed by default. Staff actions go through the service, which writes. |
 
@@ -156,9 +156,9 @@ NETWORK_DATABASE_URL=postgres://$USER@localhost:54339/network pnpm run observato
 # Production: point NETWORK_DATABASE_URL at a read-only login (role network_observatory) on the
 # database that has the network schema, and set OBSERVATORY_REAL_ONLY=1 (section 9.7);
 # OBSERVATORY_ENV_LABEL=STAGING names a non-prod environment.
-# Four apps: open http://127.0.0.1:4747/#a=slop (or use the app switcher). Per-app tokens:
-OBSERVATORY_TOKENS="admin@*:<t>,reviewer@slop:<t>,engineer@*:<t>" pnpm run observatory
-# Real mode per app: OBSERVATORY_DATABASE_URL_SLOP=<a login in network_observatory_slop>;
+# Four apps: open http://127.0.0.1:4747/#a=love (or use the app switcher). Per-app tokens:
+OBSERVATORY_TOKENS="admin@*:<t>,reviewer@love:<t>,engineer@*:<t>" pnpm run observatory
+# Real mode per app: OBSERVATORY_DATABASE_URL_LOVE=<a login in network_observatory_love>;
 # the cross-app person view: OBSERVATORY_PLATFORM_DATABASE_URL=<a login in network_observatory_cross_app>.
 node --import tsx --env-file-if-exists=.env apps/observatory/src/report.ts --days 14       # headless findings (JSON)
 ```
@@ -177,7 +177,7 @@ Design and gap status: [admin-console.md](admin-console.md) section 4. Code: `sr
 
 ### 9.1 Roles
 
-The roles are `admin`, `reviewer`, `safety`, `analyst`, `engineer` and `cross_app_safety`. Each role is held for one app (`reviewer@slop`) or for every app (`reviewer@*`; a role with no app is `@*`). Admin for an app passes every check for that app. A person can hold more than one role. Four apps, the app switcher and the cross-app person view: [admin-console.md](admin-console.md) section 4.6.
+The roles are `admin`, `reviewer`, `safety`, `analyst`, `engineer` and `cross_app_safety`. Each role is held for one app (`reviewer@love`) or for every app (`reviewer@*`; a role with no app is `@*`). Admin for an app passes every check for that app. A person can hold more than one role. Four apps, the app switcher and the cross-app person view: [admin-console.md](admin-console.md) section 4.6.
 
 | Role | Can do |
 |---|---|
@@ -194,7 +194,7 @@ The full route and command list is in admin-console.md section 4.1.
 
 | Way | Settings | Staff id |
 |---|---|---|
-| Role tokens | `OBSERVATORY_TOKENS="admin:<t>,reviewer:<t>,safety:<t>,analyst:<t>"`, or per app `reviewer@slop:<t>` (also `<t>:reviewer@slop`). A role with no app is `@*`. A token listed twice holds both roles. An unknown role or app stops the server. | `token:<role>#<8 hex>` (a hash, never the token) |
+| Role tokens | `OBSERVATORY_TOKENS="admin:<t>,reviewer:<t>,safety:<t>,analyst:<t>"`, or per app `reviewer@love:<t>` (also `<t>:reviewer@love`). A role with no app is `@*`. A token listed twice holds both roles. An unknown role or app stops the server. | `token:<role>#<8 hex>` (a hash, never the token) |
 | Admin token | `OBSERVATORY_TOKEN=<t>` (kept for old setups) | as above |
 | Random admin token | Neither setting and no SSO: printed at startup | as above |
 | Cloudflare Access (SSO) | `OBSERVATORY_TRUST_CF_ACCESS=1`, `OBSERVATORY_CF_ACCESS_TEAM`, `OBSERVATORY_CF_ACCESS_AUD` and `OBSERVATORY_ROLES="email:role@app,..."` (`email:role` means `@*`; real mode also reads `platform.staff_roles` every minute). The server verifies `Cf-Access-Jwt-Assertion` (RS256 against the team's certs, cached; audience; issuer; `exp`, `nbf`, `iat`) and takes the email from it. A bad or missing token gets 401; an email with no role gets 403. | the email |
@@ -220,7 +220,7 @@ The server writes an audit row before it returns data or acts. If the row cannot
 
 | Route | Role | What it returns |
 |---|---|---|
-| Every `/api` route and `/ws` | as listed, for the request's app | `?app=ntwrk\|slop\|peon\|friends` (default ntwrk). An unknown app gets 400 `unknown_app`; no role for the app gets 403. |
+| Every `/api` route and `/ws` | as listed, for the request's app | `?app=ntwrk\|love\|career\|friendship` (default ntwrk). An unknown app gets 400 `unknown_app`; no role for the app gets 403. |
 | `GET /api/apps/health` | any | One line per app the caller holds: members, review backlog, SLA misses, send failures, matching state |
 | `GET /api/person/lookup?app=&member=`, `GET /api/person/:id`, `POST /api/person/:id/open {app, reason}` | `cross_app_safety@*` or `admin@*` | The cross-app person view: memberships, states, holds and blocks; no phone or name. Opening one app's panel needs a reason of 5 or more characters, and the audit row is written first. Real mode only. |
 | `GET /api/member/:id/timeline` | safety, or reviewer for a member in open review | Messages and system events in time order, and pending sends |

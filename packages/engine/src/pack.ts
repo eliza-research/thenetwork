@@ -1,15 +1,15 @@
 // The AppPack contract: one engine, four apps (docs/research/2026-10-08-engine-generalization.md
 // section 2; docs/research/2026-10-08-platform-architecture.md 6.2).
 //
-//   ntwrk   The Network           networkPack (packs/network): today's behaviour, byte-identical
-//   slop    slop.date (dating)    slopPack (next; first priority)
-//   peon    peon.biz (hiring)     peonPack
-//   friends friends.help (NYC)    friendsPack
+//   ntwrk        networkPack
+//   love         lovePack
+//   career       careerPack
+//   friendship   friendshipPack
 //
 // BYTE IDENTITY (section 3.2). Pack identity travels BESIDE the config (`deps.pack`, the World
 // constructor), never inside it: EngineConfig / AttentionConfig / PlansConfig keep their shapes and
 // hashes. Run logs get no new fields for networkPack. Rule and generator order is the contract.
-import { isBusinessDomain, isDatingDomain, isFriendshipDomain, type AppId, type Category, type City, type Facet, type Intent, type MemberId, type OpportunityKind, type Proposal } from "@thenetwork/core";
+import { isCareerDomain, isLoveDomain, isFriendshipDomain, type AppId, type Category, type City, type Facet, type Intent, type MemberId, type OpportunityKind, type Proposal } from "@thenetwork/core";
 import { teenFriendCategory, type MatchLane } from "../../core/src/generated/matchLane.ts";
 import type { ActivityType } from "./packs/network/activities.ts";
 import type { AttentionConfig, EngineConfig } from "./config.ts";
@@ -75,14 +75,14 @@ export interface LaneDef {
 /** The want vocabulary of a pack (networkPack: packs/network/taxonomy.ts OBJECTIVES). */
 export interface ObjectiveDef {
   id: string; pattern: RegExp; needs: string[]; pool?: string; interests: string[];
-  /** Satisfied by mutual stated preferences (dating), not by tags. */
+  /** Satisfied by mutual stated preferences (love), not by tags. */
   romance?: boolean;
 }
 
 /** Per-member constraints parsed from boundary / preference facets (typed, instead of tag strings). */
 export interface MemberConstraints {
   dealbreakers: string[];
-  /** Mutual dating preferences (who I am / who I seek / age range). slopPack's mutual gender/orientation filter reads the same shape. */
+  /** Mutual love preferences (who I am / who I seek / age range). lovePack's mutual gender/orientation filter reads the same shape. */
   romance?: RomanceProfile;
 }
 
@@ -145,7 +145,7 @@ export interface EligibilityPolicy {
 export interface GeoOverlap { city: City; intervals: Interval[]; hours: number }
 /**
  * Where members are and whether a configuration can meet. networkPack: city buckets (sf / nyc ids
- * kept: they are inside seeds, tick ids and proposal keys). slopPack: radius around a zip or point,
+ * kept: they are inside seeds, tick ids and proposal keys). lovePack: radius around a zip or point,
  * with `pairReason` as the mutual-radius hard filter.
  */
 export interface GeoModel {
@@ -178,14 +178,14 @@ export interface ScoringPolicy {
 // ---------------------------------------------------------------------------------------- selection
 export interface SelectionPolicy {
   /**
-   * Optional pack refusal at selection time (peonPack: a job's slate cap and a candidate's weekly
+   * Optional pack refusal at selection time (careerPack: a job's slate cap and a candidate's weekly
    * cap). Returning -Infinity is a hard refusal: no phase, exploration included, reserves the
    * configuration (spec/selectionRun.md, packAllows). A refusal must stay a refusal as the run's
    * use grows. Any other return value is ignored: it never changes the greedy value or order.
    */
   adjust?(w: World, c: Candidate, value: number, timesSelectedInRun: (id: MemberId) => number): number;
   /**
-   * Optional global assignment that replaces the core greedy selection (slopPack: stable matching per
+   * Optional global assignment that replaces the core greedy selection (lovePack: stable matching per
    * tick, or a pack greedy with inbound caps). It receives the scored configurations after every
    * hard filter and must only choose among `eligible` ones; the core minors guard still runs on its
    * output (engine.ts). Absent for networkPack, so the core greedy (and its bytes) are unchanged.
@@ -203,9 +203,9 @@ export interface SelectionPolicy {
 export type ConsentFlow =
   /** networkPack: anonymous probe to the wanter first, then the partner; reveal = the booked plan with an opt-out. */
   | { kind: "probe_first"; order: "wanter_first" | "parallel"; reveal: "confirm" | "opt_out"; anonymousProbe: true }
-  /** slopPack: both sides asked blind at once; names only on mutual yes; expires. */
+  /** lovePack: both sides asked blind at once; names only on mutual yes; expires. */
   | { kind: "double_opt_in"; blind: true; revealOn: "mutual_yes"; expiresHours: number }
-  /** peonPack: the candidate opts in, the employer reviews a blind profile, then reveal. */
+  /** careerPack: the candidate opts in, the employer reviews a blind profile, then reveal. */
   | { kind: "application"; initiator: RoleId; reviewer: RoleId; blindReview: readonly string[]; stages: readonly string[] }
   /** Groups and plans: anonymous probes, names after quorum. */
   | { kind: "group_rsvp"; quorum: number; lateJoinHours: number };
@@ -261,7 +261,7 @@ export interface ExplainPack {
   safeFallback: string;
   /**
    * Generic lane words that are never private for this pack even though they occur in its private
-   * facet templates (slopPack: "date" in "first date idea: coffee"). Removed from the leak gate's
+   * facet templates (lovePack: "date" in "first date idea: coffee"). Removed from the leak gate's
    * private vocabulary; keep it to words that say nothing about a member. Absent for networkPack.
    */
   publicWords?: readonly string[];
@@ -288,7 +288,7 @@ export function validatePack(p: AppPack): AppPack {
     if ((t as { matchable: boolean }).matchable !== false) errs.push(`account tier ${t.label} must not be matchable`);
     if (t.maxAge >= 18 && t.minAge < 18) errs.push(`account tier ${t.label} straddles 18`);
   }
-  const packApp = isDatingDomain(p.id) ? "slop" : isBusinessDomain(p.id) ? "peon" : isFriendshipDomain(p.id) ? "friends" : p.id;
+  const packApp = isLoveDomain(p.id) ? "love" : isCareerDomain(p.id) ? "career" : isFriendshipDomain(p.id) ? "friendship" : p.id;
   for (const l of p.ontology.lanes) {
     const minors: unknown = l.minors;
     if (minors !== "never" && !(minors === "teenFriendship" && teenFriendCategory(packApp, l.id))) errs.push(`lane ${l.id} cannot admit minors`);

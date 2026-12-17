@@ -12,18 +12,18 @@ import {
   queuedEngineQuestionAllowed,
   requiredQuestionDue,
   requiredQuestionWaitMs,
-  slopQuestionSubject,
-  slopQuestionTrack,
+  loveQuestionSubject,
+  loveQuestionTrack,
   step,
   stepPublishedQuestionsStayClosed,
   widerRadiusQuestion,
   wideningPoolEligible,
 } from "../../core/src/generated/engineAsks.ts";
 import { runEngine } from "../src/engine.ts";
-import { makeSlopPack, SLOP_ENGINE_DEFAULTS } from "../src/packs/dating/index.ts";
+import { makeLovePack, LOVE_ENGINE_DEFAULTS } from "../src/packs/love/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 
-describe("engineAsks run lifecycle, Slop question tracks, and queued question validity", () => {
+describe("engineAsks run lifecycle, Love question tracks, and queued question validity", () => {
   test("AskRun enables adults in supported markets, counts reserved slots, and closes on publish", () => {
     const disabled = step(initial, { type: "setAvailability", configured: false });
     expect(disabled.phase).toBe("QuestionsPublished");
@@ -47,15 +47,15 @@ describe("engineAsks run lifecycle, Slop question tracks, and queued question va
     expect(after).toEqual(published);
   });
 
-  test("Slop required/optional track rules, spacing, caps, widening, compatibility, and queued open-turn hold", () => {
-    expect(slopQuestionSubject(true, true, false, false)).toBe(true);
-    expect(slopQuestionSubject(false, true, false, false)).toBe(false);
-    expect(slopQuestionSubject(true, false, false, false)).toBe(false);
-    expect(slopQuestionSubject(true, true, true, false)).toBe(false);
-    expect(slopQuestionSubject(true, true, false, true)).toBe(false);
+  test("Love required/optional track rules, spacing, caps, widening, compatibility, and queued open-turn hold", () => {
+    expect(loveQuestionSubject(true, true, false, false)).toBe(true);
+    expect(loveQuestionSubject(false, true, false, false)).toBe(false);
+    expect(loveQuestionSubject(true, false, false, false)).toBe(false);
+    expect(loveQuestionSubject(true, true, true, false)).toBe(false);
+    expect(loveQuestionSubject(true, true, false, true)).toBe(false);
 
-    expect(slopQuestionTrack(true)).toBe("RequiredQuestions");
-    expect(slopQuestionTrack(false)).toBe("OptionalQuestions");
+    expect(loveQuestionTrack(true)).toBe("RequiredQuestions");
+    expect(loveQuestionTrack(false)).toBe("OptionalQuestions");
 
     // 7-day required wait, positive cap vs 0 (unlimited)
     expect(requiredQuestionWaitMs).toBe(7 * DAY);
@@ -88,35 +88,35 @@ describe("engineAsks run lifecycle, Slop question tracks, and queued question va
     expect(lawEngineQuestionNeedsOpenTurn(true, askedAt, askedAt + HOUR)).toBe(true);
   });
 
-  test("runEngine with Slop pack asks required fields before optional compatibility/widening questions", async () => {
-    const pack = makeSlopPack({ asks: true, compatAsks: true, typeAsk: true, widen: { enabled: true, maxDegree: 2, miles: 25 } });
+  test("runEngine with Love pack asks required fields before optional compatibility/widening questions", async () => {
+    const pack = makeLovePack({ asks: true, compatAsks: true, typeAsk: true, widen: { enabled: true, maxDegree: 2, miles: 25 } });
     const input = emptyInput();
     // Member missing required fields (no seeks/age/location)
     input.members.push(baseMember("incomplete", { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     // Complete member missing basics & type, narrow 5mi radius
     input.members.push(baseMember("complete", { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
     input.facets.push(facet("complete", 0, "preference", "Dating prefs", [
-      "romance:is:woman", "romance:seeks:man", "romance:age:25-35", "slop:zip:11222", "slop:max_miles:5",
+      "romance:is:woman", "romance:seeks:man", "romance:age:25-35", "love:zip:11222", "love:max_miles:5",
     ], "agent_private"));
     // Minor in same market must receive zero asks
     input.members.push(baseMember("minor", { homeCity: "nyc", age: 16, prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
 
-    const result = await runEngine(input, SLOP_ENGINE_DEFAULTS, { pack });
+    const result = await runEngine(input, LOVE_ENGINE_DEFAULTS, { pack });
     const reasonsFor = (id: string) => result.asks.filter(a => a.memberId === id).map(a => a.reason);
 
     // Incomplete adult gets required asks only (no optional compat/widen asks)
     const incReasons = reasonsFor("incomplete");
     expect(incReasons.length).toBeGreaterThan(0);
-    expect(incReasons).not.toContain("slop_basics");
-    expect(incReasons).not.toContain("slop_type");
-    expect(incReasons).not.toContain("slop_widen");
+    expect(incReasons).not.toContain("love_basics");
+    expect(incReasons).not.toContain("love_type");
+    expect(incReasons).not.toContain("love_widen");
 
     // Complete adult gets widening + basics before type
     const compReasons = reasonsFor("complete");
-    expect(compReasons).toContain("slop_widen");
-    expect(compReasons).toContain("slop_basics");
-    expect(compReasons).toContain("slop_type");
-    expect(compReasons.indexOf("slop_basics")).toBeLessThan(compReasons.indexOf("slop_type"));
+    expect(compReasons).toContain("love_widen");
+    expect(compReasons).toContain("love_basics");
+    expect(compReasons).toContain("love_type");
+    expect(compReasons.indexOf("love_basics")).toBeLessThan(compReasons.indexOf("love_type"));
 
     // Minor receives zero asks
     expect(reasonsFor("minor")).toEqual([]);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DAY, isVenueAllAges, LeakGuard } from "@thenetwork/core";
-import { extractSlopProfile } from "@thenetwork/engine/src/packs/dating/extract.ts";
+import { extractLoveProfile } from "@thenetwork/engine/src/packs/love/extract.ts";
 import { classify, extractProfile } from "../src/classify.ts";
 import { buildBringAFriendInviteCopy } from "../src/copy.ts";
 import { parseExchangeCommand } from "../src/exchange.ts";
@@ -9,13 +9,13 @@ import { parseNaturalGigIntent } from "../src/gigs.ts";
 import { memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
 import { isPostingCommand, parsePosting } from "../src/jobs.ts";
 import { parseBringAFriendCommand } from "../src/network.ts";
-import { peonSearchCommand } from "../service/peon-candidate-search.ts";
-import { peonGigSearchCommand } from "../service/peon-gig-search.ts";
+import { careerSearchCommand } from "../service/career-candidate-search.ts";
+import { careerGigSearchCommand } from "../service/career-gig-search.ts";
 import { soloConciergeRequest, soloVenueFallbacks } from "../service/solo-concierge.ts";
 import { Mini } from "./mini.ts";
 
 describe("5 benchmark intent phrases (offline deterministic extraction + routing)", () => {
-  test("1. 'I need to make $500 this weekend' routes to gig income + Peon gig search draft", () => {
+  test("1. 'I need to make $500 this weekend' routes to gig income + Career gig search draft", () => {
     const phrase = "I need to make $500 this weekend";
     const c = classify(phrase);
     expect(c.kind).toBe("people_request");
@@ -32,7 +32,7 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
       turnaround: "this_week",
     });
 
-    const cmd = peonGigSearchCommand(phrase);
+    const cmd = careerGigSearchCommand(phrase);
     expect(cmd).toMatchObject({
       kind: "draft",
       terms: {
@@ -45,18 +45,18 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
 
     // Scam phrases are still blocked.
     expect(parseNaturalGigIntent("I need to make $500 this weekend via wire transfer check cashing")).toBeUndefined();
-    expect(peonGigSearchCommand("I need to make $500 this weekend via wire transfer")).toBeUndefined();
+    expect(careerGigSearchCommand("I need to make $500 this weekend via wire transfer")).toBeUndefined();
   });
 
-  test("1b. 'I need a paid gig' routes to gig income + Peon gig search draft", () => {
+  test("1b. 'I need a paid gig' routes to gig income + Career gig search draft", () => {
     // classify() already reads these as earn_gig_income, but the gig seeker
     // pattern only accepted a bare or plural gig after the verb, so the
-    // natural gig intent — and with it the Peon gig search draft — was
+    // natural gig intent — and with it the Career gig search draft — was
     // silently dropped for the singular "a gig" form members actually use.
     for (const phrase of ["I need a paid gig", "looking for a freelance gig", "I need a side gig", "find me a gig"]) {
       const gig = parseNaturalGigIntent(phrase);
       expect(gig, phrase).toMatchObject({ side: "seeking" });
-      expect(peonGigSearchCommand(phrase), phrase).toMatchObject({
+      expect(careerGigSearchCommand(phrase), phrase).toMatchObject({
         kind: "draft",
         terms: { categories: ["general_task"], modes: ["remote"] },
       });
@@ -118,7 +118,7 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     expect(draft.title).toBe("react dev");
 
     // Must not confuse employer hiring intent with candidate job search.
-    expect(peonSearchCommand(phrase)).toBeUndefined();
+    expect(careerSearchCommand(phrase)).toBeUndefined();
   });
 
   test("4. 'I want to find my future spouse' extracts serious long_term dating goal", () => {
@@ -129,11 +129,11 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
     ]) {
       const c = classify(phrase);
       expect(c.kind).toBe("people_request");
-      expect(c.desireId).toBe("dating");
+      expect(c.desireId).toBe("love");
       expect(c.category).toBe("romance");
 
-      const slop = extractSlopProfile([phrase]);
-      expect(slop.goal?.value).toBe("long_term");
+      const love = extractLoveProfile([phrase]);
+      expect(love.goal?.value).toBe("long_term");
     }
   });
 
@@ -159,13 +159,13 @@ describe("5 benchmark intent phrases (offline deterministic extraction + routing
   });
 });
 
-describe("LLM understand prompt & schema + NL Peon search + Exchange publish", () => {
-  test("understandPrompt exposes work, exchange, datingGoal, targetCity, eventAsk and validateUnderstood validates them", () => {
+describe("LLM understand prompt & schema + NL Career search + Exchange publish", () => {
+  test("understandPrompt exposes work, exchange, loveGoal, targetCity, eventAsk and validateUnderstood validates them", () => {
     const messages = understandPrompt("I want to hire a React dev", { city: "nyc" });
     const sys = messages[0]!.content;
     expect(sys).toContain('"work"');
     expect(sys).toContain('"exchange"');
-    expect(sys).toContain('"datingGoal"');
+    expect(sys).toContain('"loveGoal"');
     expect(sys).toContain('"targetCity"');
     expect(sys).toContain('"eventAsk"');
     expect(sys).toContain("earn_gig_income");
@@ -189,7 +189,7 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
       guilds: [],
       work: { mode: "jobs", side: "offering", role: "technical", remoteOk: true },
       exchange: { side: "offering", category: "services", priceCents: 15_000 },
-      datingGoal: "long_term",
+      loveGoal: "long_term",
       eventAsk: true,
     });
     expect(parsed).toMatchObject({
@@ -197,19 +197,19 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
       targetCity: "Austin",
       work: { mode: "jobs", side: "offering", role: "technical", remoteOk: true },
       exchange: { side: "offering", category: "services", priceCents: 15_000 },
-      datingGoal: "long_term",
+      loveGoal: "long_term",
       eventAsk: true,
     });
 
     expect(() => validateUnderstood({
-      wants: [], notWanted: [], interests: [], skills: [], datingGoal: "invalid_goal",
-    })).toThrow("bad_dating_goal");
+      wants: [], notWanted: [], interests: [], skills: [], loveGoal: "invalid_goal",
+    })).toThrow("bad_love_goal");
     expect(() => validateUnderstood({
       wants: [], notWanted: [], interests: [], skills: [], exchange: { side: "bad" },
     })).toThrow("bad_exchange_side");
   });
 
-  test("ConsentNetwork consumes extended LLM desires, eventAsk, redLines, work/exchange/datingGoal without crashing", async () => {
+  test("ConsentNetwork consumes extended LLM desires, eventAsk, redLines, work/exchange/loveGoal without crashing", async () => {
     const w = new Mini([{ id: "rae", name: "Rae Kim", age: 29, area: "Williamsburg" }], {
       understand: async () => ({
         wants: ["earn_gig_income"],
@@ -220,7 +220,7 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
         targetCity: "Austin",
         work: { mode: "gigs", side: "seeking", role: "technical" },
         exchange: { side: "offering", category: "services", priceCents: 20_000 },
-        datingGoal: "long_term",
+        loveGoal: "long_term",
         eventAsk: true,
       }),
     });
@@ -236,17 +236,17 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
       "llm:work:role:technical",
       "llm:exchange:cat:services",
       "llm:exchange:side:offering",
-      "llm:dating:goal:long_term",
+      "llm:love:goal:long_term",
     ]));
     expect(w.logs.some(l => l.kind === "learned" && l.detail.targetCity === "Austin")).toBe(true);
   });
 
   test("an out-of-scope want is not learned as a standing desire on friends", async () => {
-    const w = new Mini([{ id: "rae", name: "Rae Kim", age: 29, area: "Williamsburg" }], { app: "friends" });
+    const w = new Mini([{ id: "rae", name: "Rae Kim", age: 29, area: "Williamsburg" }], { app: "friendship" });
     await w.say("rae", "hi");
     await w.say("rae", "I want to meet someone to date");
     const member = w.net.memberList().find(m => m.id === "rae")!;
-    expect(member.learned.desires.has("dating")).toBe(false);
+    expect(member.learned.desires.has("love")).toBe(false);
   });
 
   test("parseExchangeCommand parses publish/confirm draft lifecycle commands and blocks MCP/minors", () => {
@@ -266,8 +266,8 @@ describe("LLM understand prompt & schema + NL Peon search + Exchange publish", (
     expect(minor).toMatchObject({ kind: "refused", reason: "adults_only" });
   });
 
-  test("peonSearchCommand accepts natural-language candidate job search into explicit draft", () => {
-    const cmd = peonSearchCommand("I'm looking for a remote senior software engineer job paying $165k with python and sql");
+  test("careerSearchCommand accepts natural-language candidate job search into explicit draft", () => {
+    const cmd = careerSearchCommand("I'm looking for a remote senior software engineer job paying $165k with python and sql");
     expect(cmd).toMatchObject({
       kind: "draft",
       terms: {

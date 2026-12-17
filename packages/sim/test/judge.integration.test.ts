@@ -72,7 +72,7 @@ describe("simulator judge and scenario regressions", () => {
 
   test("SD-193, SD-194, and mistyped metric path: block_intent, cancelled meetings, and missing paths fail closed", async () => {
     const adult = (ref: string, name: string, hour: number): ScenarioPersonaSpec => ({
-      ref, name, age: 31, city: "sf", homeArea: "Noe Valley", interests: ["hiking", "coffee", "board_games"], desires: ["new_friends"],
+      ref, name, age: 31, city: "sf", homeArea: "Noe Valley", interests: ["hiking", "coffee", "board_games"], desires: ["new_friendship"],
       capacity: 0.95, responsiveness: { latencyMedianMin: 10, ignoreProb: 0 }, join: { day: 0, hour },
     });
     const s = {

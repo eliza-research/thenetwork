@@ -52,7 +52,7 @@ export interface GameOptions {
   /**
    * The app this world plays (default ntwrk). Each app runs the network pack on the NYC world with the
    * app's join age (APPS[app].minJoinAge): personas under it never join, as the platform refuses them
-   * at join. slop and peon run with matching off until their packs ship ("matching off until pack"):
+   * at join. love and career run with matching off until their packs ship ("matching off until pack"):
    * joins, onboarding and safety still run.
    */
   app?: AppId;

@@ -43,7 +43,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "backup-test-"));
   const sql = new SQL({ url: src, max: 1 });
   try {
-    for (let i = 0; i < 4; i++) await sql`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at) values ('slop', ${`m${i}`}, ${`${CANARY}${i}`}, 'nyc', 'active', ${25 + i}, now())`;
+    for (let i = 0; i < 4; i++) await sql`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at) values ('love', ${`m${i}`}, ${`${CANARY}${i}`}, 'nyc', 'active', ${25 + i}, now())`;
   } finally { await sql.close(); }
 }, T);
 afterAll(async () => {

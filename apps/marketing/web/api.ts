@@ -914,14 +914,14 @@ export function createApiClient(getToken: () => string) {
       }),
     syncBdVenue: (id: string) =>
       request<Record<string, unknown>>("POST", `/api/bd/${encodeURIComponent(id)}/sync-venue`, {}),
-    postDogfoodPeonRole: (payload: {
+    postDogfoodCareerRole: (payload: {
       city: string;
       role: "venue_scout" | "event_host" | "flyer_captain" | "video_shooter";
       ownerId: string;
       neighborhood?: string;
       hourlyRateUsd?: number;
       shiftHours?: number;
-    }) => request<Record<string, unknown>>("POST", "/api/dogfood/peon-role", payload),
+    }) => request<Record<string, unknown>>("POST", "/api/dogfood/career-role", payload),
     postDogfoodExchangeTask: (payload: {
       city: string;
       kind: "cohost_dinner" | "venue_scouting" | "table_setup";
@@ -956,14 +956,14 @@ export function createApiClient(getToken: () => string) {
     createBringAFriendQrBatch: (payload: {
       campaignId: string;
       city: string;
-      appId: "slop" | "friends";
+      appId: "love" | "friendship";
       sequenceNumber?: number;
       neighborhood?: string;
     }) => request<Record<string, unknown>>("POST", "/api/qr-batches/bring-a-friend", payload),
     createAmbassadorPacket: (payload: {
       campaignId: string;
       city: string;
-      appId: "friends" | "peon" | "ntwrk" | "slop";
+      appId: "friendship" | "career" | "ntwrk" | "love";
       sequenceNumber?: number;
       ambassadorLabel?: string;
     }) => request<Record<string, unknown>>("POST", "/api/ambassadors/packet", payload),

@@ -274,7 +274,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         slug: "sf-inherit-1",
         name: "SF Inherit Campaign",
         city: "sf",
-        appId: "peon",
+        appId: "career",
         desireLane: "cofounder_venture",
         status: "active",
       }),
@@ -285,7 +285,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         await s.createBdDeal({
           campaignId: "camp-does-not-exist",
           venueName: "Ghost Bar",
-          vertical: "slop",
+          vertical: "love",
         });
         return "no_error";
       } catch (err) {
@@ -347,7 +347,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         id: "bd-inherit-1",
         campaignId: "camp-sf-inherit",
         venueName: "Valencia Coffee",
-        vertical: "peon",
+        vertical: "career",
       }),
     );
     expect(mBd.city).toBe("sf");
@@ -602,14 +602,14 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         slug: "lane-agg-1",
         name: "Lane Agg Test",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         desireLane: "soulmate_dating",
         status: "active",
       });
       await s.upsertBanditArm({
         id: "arm-lane-1",
         campaignId: "camp-lane-agg",
-        armKey: "lane-dating-1",
+        armKey: "lane-love-1",
         label: "Dating Arm",
         track: "creator_video",
         desireLane: "soulmate_dating",
@@ -624,7 +624,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         desireLane: "soulmate_dating",
         eventKind: "signup_verified_adult",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         count: 6,
       });
       await s.recordAttributionEvent({
@@ -633,7 +633,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         desireLane: "soulmate_dating",
         eventKind: "t3_match_verified",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         count: 4,
       });
     });
@@ -746,16 +746,16 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     expect(pPage2.map((c) => c.id)).toEqual(mPage2.map((c) => c.id));
 
     for (const [id, original, observed, retained] of [
-      ["parity-intake-dating-first", "Hinge", "luma", "Hinge"],
-      ["parity-intake-dating-later", "luma", "Hinge", "Hinge"],
-      ["parity-intake-dating-both", "Hinge", "tinder", "Hinge"],
+      ["parity-intake-love-first", "Hinge", "luma", "Hinge"],
+      ["parity-intake-love-later", "luma", "Hinge", "Hinge"],
+      ["parity-intake-love-both", "Hinge", "tinder", "Hinge"],
       ["parity-intake-neutral", "luma", "reddit", "luma"],
     ] as const) {
       const input = {
         id,
         campaignId: null,
         city: "nyc",
-        targetAppId: "peon",
+        targetAppId: "career",
         contactHash: id,
         statedAge: 30,
         qualityScore: 72,
@@ -815,29 +815,29 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
     await sql`
       insert into platform.networks (id, app_id, city, matching_enabled)
       values
-        ('slop:nyc', 'slop', 'nyc', true),
-        ('friends:nyc', 'friends', 'nyc', true)
+        ('love:nyc', 'love', 'nyc', true),
+        ('friendship:nyc', 'friendship', 'nyc', true)
       on conflict (app_id, city) do update set matching_enabled = true
     `;
 
     for (let i = 0; i < 6; i += 1) {
       await sql`
         insert into network.members (id, app_id, home_city, account_status, age)
-        values (${`k5-adult-${i}`}, 'slop', 'nyc', 'active', 27)
+        values (${`k5-adult-${i}`}, 'love', 'nyc', 'active', 27)
         on conflict (id) do nothing
       `;
     }
     for (let i = 0; i < 6; i += 1) {
       await sql`
         insert into network.members (id, app_id, home_city, account_status, age)
-        values (${`k5-null-age-${i}`}, 'friends', 'nyc', 'active', null)
+        values (${`k5-null-age-${i}`}, 'friendship', 'nyc', 'active', null)
         on conflict (id) do nothing
       `;
     }
     for (let i = 0; i < 6; i += 1) {
       await sql`
         insert into network.members (id, app_id, home_city, account_status, age)
-        values (${`k5-minor-${i}`}, 'friends', 'nyc', 'active', 16)
+        values (${`k5-minor-${i}`}, 'friendship', 'nyc', 'active', 16)
         on conflict (id) do nothing
       `;
     }
@@ -847,27 +847,27 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         id, app_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at
       )
       values (
-        'k5-out-slop-1', 'slop', 'line-slop-only', '+12125550101', 'reply', 'hi', 'fp-k5-1', 'America/New_York', 'sent', now(), now(), now()
+        'k5-out-love-1', 'love', 'line-love-only', '+12125550101', 'reply', 'hi', 'fp-k5-1', 'America/New_York', 'sent', now(), now(), now()
       )
       on conflict (id) do nothing
     `;
     await sql`
       insert into platform.line_safety (line, action, at)
-      values ('line-slop-only', 'throttle', now())
+      values ('line-love-only', 'throttle', now())
       on conflict (line) do update set action = 'throttle'
     `;
 
     const bridge = createNetworkCoreBridge({ sql, clock: pgClock });
     const signals = await bridge.getDemandAndPressure("nyc");
-    const slop = signals.find((s) => s.appId === "slop" && s.city === "nyc");
-    const friends = signals.find((s) => s.appId === "friends" && s.city === "nyc");
+    const love = signals.find((s) => s.appId === "love" && s.city === "nyc");
+    const friendship = signals.find((s) => s.appId === "friendship" && s.city === "nyc");
 
-    expect(slop).toBeDefined();
-    expect(friends).toBeDefined();
-    expect(slop?.activeAdultBucket).toBe(5);
-    expect(friends?.activeAdultBucket).toBe(0);
-    expect(slop?.lineRestricted).toBe(true);
-    expect(friends?.lineRestricted).toBe(false);
+    expect(love).toBeDefined();
+    expect(friendship).toBeDefined();
+    expect(love?.activeAdultBucket).toBe(5);
+    expect(friendship?.activeAdultBucket).toBe(0);
+    expect(love?.lineRestricted).toBe(true);
+    expect(friendship?.lineRestricted).toBe(false);
   }, TEST_TIMEOUT);
 
   test("13. bd_deals contactEmail persists on create and update identically in Memory and Postgres", async () => {
@@ -1290,7 +1290,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         slug: "pass7-bandit",
         name: "Pass-7 Bandit",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         desireLane: "soulmate_dating",
         monthlyBudgetCents: 500_000,
         dailyCapCents: 200_000,
@@ -1323,7 +1323,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         desireLane: "soulmate_dating",
         eventKind: "signup_verified_adult",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         count: 3,
         dedupeKey: "dedupe-p7-attr-1",
       }),
@@ -1348,7 +1348,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         desireLane: "soulmate_dating",
         eventKind: "signup_verified_adult",
         city: "nyc",
-        appId: "slop",
+        appId: "love",
         count: 3,
         dedupeKey: "dedupe-p7-attr-1",
       }),
@@ -1416,7 +1416,7 @@ describe.skipIf(!pgAvailable)("MemoryMarketingStore vs PgMarketingStore 1:1 pari
         id, campaign_id, human_id, tier, task_kind, app_id, city, title, brief_text,
         vendor_channel, worker_age_years, amount_cents, payout_rail, proof_verified, status, paid_at
       ) values (
-        'task-w9-prior-450', 'camp-pass7-bandit', ${w9Worker.id}, 4, 'street_fliering', 'slop', 'nyc',
+        'task-w9-prior-450', 'camp-pass7-bandit', ${w9Worker.id}, 4, 'street_fliering', 'love', 'nyc',
         'Prior paid shift', 'Prior shift', 'rentahuman', 30, 45000, 'fiat_stripe', true, 'paid', ${paidNow}
       )
     `;

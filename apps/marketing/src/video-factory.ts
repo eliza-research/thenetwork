@@ -1,3 +1,4 @@
+import { publicAppId } from "../../../packages/core/src/types.ts";
 import { fenceUntrusted, UNTRUSTED_NOTE } from "../../../packages/core/src/fence.ts";
 import {
   brandsCompatibleForCampaign,
@@ -251,10 +252,10 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
   chadwick: {
     personaId: "chadwick",
     displayName: "Chadwick",
-    appId: "slop",
+    appId: "love",
     defaultDesireLane: "soulmate_dating",
-    domain: BRAND_DOMAINS.slop,
-    accentToken: "slop-chartreuse",
+    domain: BRAND_DOMAINS.love,
+    accentToken: "love-chartreuse",
     visualIdentity:
       "Stylized matte acid-chartreuse 3D felt heart-creature puppet in Remotion PIP corner + handheld 9:16 selfie-cam clips.",
     voiceProfile: "Crisp, fast-talking blunt wingman with dry warmth and zero cringe.",
@@ -274,10 +275,10 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
   sloane: {
     personaId: "sloane",
     displayName: "Sloane",
-    appId: "slop",
+    appId: "love",
     defaultDesireLane: "soulmate_dating",
-    domain: BRAND_DOMAINS.slop,
-    accentToken: "slop-chartreuse",
+    domain: BRAND_DOMAINS.love,
+    accentToken: "love-chartreuse",
     visualIdentity:
       "Expressive stylized 2D/3D illustrated bestie avatar on stark B&W with clean iMessage and dossier stamp UI renders.",
     voiceProfile: "Dry, observant, sharp-witted friend with calm deadpan timing.",
@@ -294,13 +295,13 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
       "100% gender-neutral terms and pricing.",
     ],
   },
-  peon: {
-    personaId: "peon",
+  career: {
+    personaId: "career",
     displayName: "Peon",
-    appId: "peon",
+    appId: "career",
     defaultDesireLane: "money_work",
-    domain: BRAND_DOMAINS.peon,
-    accentToken: "peon-orange",
+    domain: BRAND_DOMAINS.career,
+    accentToken: "career-orange",
     visualIdentity:
       "Animated talking safety-orange necktie cubicle puppet paired with Remotion screen parodies of corporate job posts.",
     voiceProfile: "Weary deadpan baritone anti-LinkedIn fixer.",
@@ -315,17 +316,17 @@ export const PERSONA_VIDEO_BIBLES: Readonly<Record<PersonaId, PersonaVideoBible>
     ],
     safetyRules: [
       "Candidates never pay a fee.",
-      "Strict slop != peon air-gap: zero dating signal references.",
+      "Keep the career brand separate from love. Never use dating preferences or activity.",
       "Never collect or joke about protected-class attributes or SSNs.",
     ],
   },
   venn: {
     personaId: "venn",
     displayName: "Venn",
-    appId: "friends",
+    appId: "friendship",
     defaultDesireLane: "ideal_friends",
-    domain: BRAND_DOMAINS.friends,
-    accentToken: "friends-green",
+    domain: BRAND_DOMAINS.friendship,
+    accentToken: "friendship-green",
     visualIdentity:
       "Animated forest-and-bright-green overlapping Venn-circle puppet with carabiner + dead group-chat UI interventions.",
     voiceProfile: "Warm, grounded social director who actually gets plans onto calendars.",
@@ -372,7 +373,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-chadwick-01",
     personaId: "chadwick",
-    appId: "slop",
+    appId: "love",
     desireLane: "soulmate_dating",
     productionTier: 1,
     title: "The 400-Swipe Receipt",
@@ -395,7 +396,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-chadwick-02",
     personaId: "chadwick",
-    appId: "slop",
+    appId: "love",
     desireLane: "soulmate_dating",
     productionTier: 2,
     title: "11:42 PM 'wyd' Emergency Intercept",
@@ -418,7 +419,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-sloane-01",
     personaId: "sloane",
-    appId: "slop",
+    appId: "love",
     desireLane: "soulmate_dating",
     productionTier: 2,
     title: "Matchmaker Case File #19: The 3-Podcast Guy",
@@ -442,7 +443,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-sloane-02",
     personaId: "sloane",
-    appId: "slop",
+    appId: "love",
     desireLane: "soulmate_dating",
     productionTier: 1,
     title: "The Unsent Draft",
@@ -463,9 +464,9 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
     estimatedRenderCents: 80,
   },
   {
-    id: "script-peon-01",
-    personaId: "peon",
-    appId: "peon",
+    id: `script-${publicAppId("career")}-01`,
+    personaId: "career",
+    appId: "career",
     desireLane: "money_work",
     productionTier: 1,
     title: "Translating Corporate Posts Into English",
@@ -486,9 +487,9 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
     estimatedRenderCents: 85,
   },
   {
-    id: "script-peon-02",
-    personaId: "peon",
-    appId: "peon",
+    id: `script-${publicAppId("career")}-02`,
+    personaId: "career",
+    appId: "career",
     desireLane: "money_work",
     productionTier: 2,
     title: "Getting Hired Without Touching Easy Apply",
@@ -511,7 +512,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-venn-01",
     personaId: "venn",
-    appId: "friends",
+    appId: "friendship",
     desireLane: "ideal_friends",
     productionTier: 1,
     title: "The 'We Should Hang Out Soon' Lie Detector",
@@ -534,7 +535,7 @@ export const STARTER_COMEDY_SCRIPTS: readonly VideoScriptManifest[] = [
   {
     id: "script-venn-02",
     personaId: "venn",
-    appId: "friends",
+    appId: "friendship",
     desireLane: "ideal_friends",
     productionTier: 2,
     title: "Why Dinner With Six Strangers Usually Flops",
@@ -799,12 +800,12 @@ export function lintVideoScript(
 
   const toMarketingBrand = (app: BrandAppId): MarketingBrand => {
     switch (app) {
-      case "slop":
-        return "BrandSlop";
-      case "peon":
-        return "BrandPeon";
-      case "friends":
-        return "BrandFriends";
+      case "love":
+        return "BrandLove";
+      case "career":
+        return "BrandCareer";
+      case "friendship":
+        return "BrandFriendship";
       case "ntwrk":
         return "BrandNtwrk";
     }
@@ -1186,7 +1187,7 @@ export function computeWeeklyVideoPacing(
   const byPersona: Record<PersonaId, number> = {
     chadwick: 0,
     sloane: 0,
-    peon: 0,
+    career: 0,
     venn: 0,
     operator: 0,
   };
@@ -1251,18 +1252,18 @@ export function inferPersonaFromStoredVideo(
   const agentHint = (asset.agentId ?? "").toLowerCase();
   if (agentHint.includes("chadwick")) return "chadwick";
   if (agentHint.includes("sloane")) return "sloane";
-  if (agentHint.includes("peon")) return "peon";
-  if (agentHint.includes("venn") || agentHint.includes("friends")) return "venn";
+  if (agentHint.includes("career") || agentHint.includes(publicAppId("career"))) return "career";
+  if (agentHint.includes("venn") || agentHint.includes("friendship") || agentHint.includes(publicAppId("friendship"))) return "venn";
   if (agentHint.includes("operator") || agentHint.includes("ntwrk")) return "operator";
   if (asset.desireLane) {
     const lane = getDesireLane(asset.desireLane);
-    if (lane?.defaultAppId === "slop") return "chadwick";
-    if (lane?.defaultAppId === "peon") return "peon";
-    if (lane?.defaultAppId === "friends") return "venn";
+    if (lane?.defaultAppId === "love") return "chadwick";
+    if (lane?.defaultAppId === "career") return "career";
+    if (lane?.defaultAppId === "friendship") return "venn";
   }
   const text = `${asset.title} ${asset.script}`.toLowerCase();
   if (text.includes("slop.date")) return "chadwick";
-  if (text.includes("peon.biz")) return "peon";
+  if (text.includes("peon.biz")) return "career";
   if (text.includes("friends.help")) return "venn";
   return "operator";
 }
@@ -1374,7 +1375,7 @@ export function resolvePersonaVoiceId(
   env: Record<string, string | undefined> = process.env,
 ): string {
   const perPersonaKey = `ELEVENLABS_VOICE_ID_${personaId.toUpperCase()}`;
-  const perPersona = env[perPersonaKey]?.trim();
+  const perPersona = env[perPersonaKey]?.trim() || (personaId === "career" && env.ELEVENLABS_VOICE_ID_PEON?.trim());
   if (perPersona) return perPersona;
   const globalDefault = env["ELEVENLABS_VOICE_ID"]?.trim();
   if (globalDefault) return globalDefault;

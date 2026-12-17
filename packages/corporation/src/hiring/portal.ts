@@ -40,7 +40,7 @@ function asStringArray(value: unknown): string[] {
 
 /**
  * Pure request handler for the `ntwrk.work` / `Network Talent` enterprise employer portal.
- * Strictly separated from consumer `peon.biz` branding and firewalled from `slop.date` (`BrandSlop`).
+ * Strictly separated from consumer `peon.biz` branding and firewalled from `slop.date` (`BrandLove`).
  */
 export async function handleNtwrkWorkPortalRequest(
   engine: HiringComplianceEngine,

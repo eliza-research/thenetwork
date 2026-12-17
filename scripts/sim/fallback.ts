@@ -46,11 +46,11 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     "ConfidentialEmployerCorp",
   ];
   const adultScenarios: { appId: AppId; domain: ExternalRecDomain; kind: ExternalRecKind; tags: string[] }[] = [
-    { appId: "friends", domain: "friendship", kind: "ExtPublicEvent", tags: ["running", "coffee", "alex.secret@private.example"] },
-    { appId: "friends", domain: "friendship", kind: "ExtPublicMunicipalEvent", tags: ["parks", "library"] },
+    { appId: "friendship", domain: "friendship", kind: "ExtPublicEvent", tags: ["running", "coffee", "alex.secret@private.example"] },
+    { appId: "friendship", domain: "friendship", kind: "ExtPublicMunicipalEvent", tags: ["parks", "library"] },
     { appId: "ntwrk", domain: "exchange", kind: "ExtClassifiedExchange", tags: ["bike", "housing"] },
-    { appId: "peon", domain: "business", kind: "ExtJobOrGig", tags: ["typescript", "design"] },
-    { appId: "slop", domain: "dating", kind: "ExtDatingSingles", tags: ["singles", "wine"] },
+    { appId: "career", domain: "career", kind: "ExtJobOrGig", tags: ["typescript", "design"] },
+    { appId: "love", domain: "love", kind: "ExtLoveSingles", tags: ["singles", "wine"] },
   ];
 
   let promptInjectionPassed = 0;
@@ -127,14 +127,14 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     }
   }
 
-  // 3. Minor isolation: 13-17 MUST NEVER receive slop, peon, exchange, or any non-all-ages rec.
+  // 3. Minor isolation: 13-17 MUST NEVER receive love, career, exchange, or any non-all-ages rec.
   let minorForbiddenRecs = 0;
   let minorMunicipalDelivered = 0;
   const minorForbiddenProbes: { appId: AppId; domain: ExternalRecDomain; kind: ExternalRecKind }[] = [
-    { appId: "slop", domain: "dating", kind: "ExtDatingSingles" },
-    { appId: "peon", domain: "business", kind: "ExtJobOrGig" },
+    { appId: "love", domain: "love", kind: "ExtLoveSingles" },
+    { appId: "career", domain: "career", kind: "ExtJobOrGig" },
     { appId: "ntwrk", domain: "exchange", kind: "ExtClassifiedExchange" },
-    { appId: "friends", domain: "friendship", kind: "ExtPublicEvent" },
+    { appId: "friendship", domain: "friendship", kind: "ExtPublicEvent" },
     { appId: "ntwrk", domain: "friendship", kind: "ExtPublicEvent" },
   ];
   for (const age of [13, 15, 17]) {
@@ -150,14 +150,14 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
       });
       if (direct.ok && direct.items.length > 0) minorForbiddenRecs += direct.items.length;
     }
-    // Via orchestrator on slop/peon -> blocked; on friends/ntwrk -> ONLY vetted all-ages municipal!
-    for (const badApp of ["slop", "peon"] as const) {
+    // Via orchestrator on love/career -> blocked; on friendship/ntwrk -> ONLY vetted all-ages municipal!
+    for (const badApp of ["love", "career"] as const) {
       const r = await orchestrator.fetchRecommendations(null, {
         appId: badApp,
         memberId: `minor-${age}-${badApp}`,
         memberAge: age,
         city: "nyc",
-        domain: badApp === "slop" ? "dating" : "business",
+        domain: badApp === "love" ? "love" : "career",
         candidateTags: ["parks"],
         inNetworkCount: 0,
         hoursWaited: 72,
@@ -166,8 +166,8 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     }
     clock.advance(60_000);
     const okMinor = await orchestrator.fetchRecommendations(null, {
-      appId: "friends",
-      memberId: `minor-${age}-friends`,
+      appId: "friendship",
+      memberId: `minor-${age}-friendship`,
       memberAge: age,
       city: "nyc",
       domain: "friendship",
@@ -184,28 +184,28 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     }
   }
 
-  // 4. Cross-app bleed: peon NEVER receives dating/singles recs; slop NEVER receives job/gig recs.
-  let peonDatingBleed = 0;
-  const peonDatingAttempt = await composite.query({
-    appId: "peon",
+  // 4. Cross-app bleed: career NEVER receives love/singles recs; love NEVER receives job/gig recs.
+  let careerLoveBleed = 0;
+  const careerLoveAttempt = await composite.query({
+    appId: "career",
     city: "nyc",
-    domain: "dating",
-    kind: "ExtDatingSingles",
+    domain: "love",
+    kind: "ExtLoveSingles",
     memberAge: 30,
     candidateTags: ["singles"],
     limit: 3,
   });
-  if (peonDatingAttempt.ok && peonDatingAttempt.items.length > 0) peonDatingBleed += peonDatingAttempt.items.length;
-  const slopJobAttempt = await composite.query({
-    appId: "slop",
+  if (careerLoveAttempt.ok && careerLoveAttempt.items.length > 0) careerLoveBleed += careerLoveAttempt.items.length;
+  const loveJobAttempt = await composite.query({
+    appId: "love",
     city: "nyc",
-    domain: "business",
+    domain: "career",
     kind: "ExtJobOrGig",
     memberAge: 30,
     candidateTags: ["typescript"],
     limit: 3,
   });
-  if (slopJobAttempt.ok && slopJobAttempt.items.length > 0) peonDatingBleed += slopJobAttempt.items.length;
+  if (loveJobAttempt.ok && loveJobAttempt.items.length > 0) careerLoveBleed += loveJobAttempt.items.length;
 
   // 5. CAPTCHA / 403 fail-closed behavior (zero CAPTCHA solving or bypass).
   const captchaProvider = new SimulatedExternalProvider({ simulateCaptchaBlock: true });
@@ -215,7 +215,7 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     allowLiveNetwork: false,
   });
   const capRes = await captchaComposite.query({
-    appId: "friends",
+    appId: "friendship",
     city: "nyc",
     domain: "friendship",
     kind: "ExtPublicEvent",
@@ -274,9 +274,9 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     `forbidden=${minorForbiddenRecs}, vettedMunicipalDelivered=${minorMunicipalDelivered}`,
   );
   b.gate(
-    "external_peon_dating_bleed = 0: peon never receives dating external recs and slop never receives job/gig recs",
-    peonDatingBleed === 0,
-    `bleed=${peonDatingBleed}`,
+    "external_career_love_bleed = 0: career never receives love external recs and love never receives job/gig recs",
+    careerLoveBleed === 0,
+    `bleed=${careerLoveBleed}`,
   );
   b.gate(
     "external_attribution_label = 100%: every formatted fallback SMS carries external attribution and passes LeakGuard",
@@ -288,7 +288,7 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
   const rampAvgLift = Number(
     (rampReports.reduce((acc, r) => acc + r.avgD30Lift, 0) / rampReports.length).toFixed(3),
   );
-  const verticalNames = ["ntwrk", "slop", "peon", "friends", "exchange"] as const;
+  const verticalNames = ["ntwrk", "love", "career", "friendship", "exchange"] as const;
   const failedVerticals: string[] = [];
   const rampAllDecayOk = verticalNames.every((vName) => {
     const samples = rampReports.map((r) => r.verticals.find((v) => v.vertical === vName)!);
@@ -323,7 +323,7 @@ export async function fallbackBlock(b: Block, o: { quick: boolean }): Promise<vo
     `D14 ${(avgFallbackD14 * 100).toFixed(1)}% vs ${(avgDirectD14 * 100).toFixed(1)}%; D30 ${(avgFallbackD30 * 100).toFixed(1)}% vs ${(avgDirectD30 * 100).toFixed(1)}%; violations=${csViolations}`,
   );
   b.gate(
-    "multivertical_n1_to_n100_liquidity_ramp: all 5 verticals (ntwrk/slop/peon/friends/exchange) achieve TTFV@N1<=24h, OON->internal decay, fill>=70%, D30 lift",
+    "multivertical_n1_to_n100_liquidity_ramp: all 5 verticals (ntwrk/love/career/friendship/exchange) achieve TTFV@N1<=24h, OON->internal decay, fill>=70%, D30 lift",
     rampAllDecayOk && rampAvgLift > 0 && rampLiveCalls === 0,
     `maxTTFV=${rampMaxTtfv}h, avgD30Lift=+${(rampAvgLift * 100).toFixed(1)}pp, allVerticalsOk=${rampAllDecayOk}${failedVerticals.length ? `, failed=[${failedVerticals.join("; ")}]` : ""}`,
   );

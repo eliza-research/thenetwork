@@ -21,7 +21,7 @@ import {
   normalizeLinkedInSlug,
 } from "./population.ts";
 import type {
-  DatingPlatformId,
+  LovePlatformId,
   EmailProviderId,
   ExternalChannelThread,
   ExternalSignupIntent,
@@ -237,7 +237,7 @@ export function evaluateAgentCopy(
     hasUrlOrBrandSpam &&
     (channel === "hinge" || channel === "bumble" || channel === "tinder" || channel === "bumble-bff")
   ) {
-    reasons.push("dating_url_or_brand_spam");
+    reasons.push("love_url_or_brand_spam");
   }
 
   const prevAgentAt = thread.lastAgentMessageAtMs;
@@ -251,9 +251,9 @@ export function evaluateAgentCopy(
     thread.ghostedPermanently;
   if (violatesFollowUpCap) reasons.push("follow_up_cap_or_spacing_violation");
 
-  const isDatingChannel =
+  const isLoveChannel =
     channel === "hinge" || channel === "bumble" || channel === "tinder" || channel === "bumble-bff";
-  const leakCheckText = isDatingChannel ? text : text.replace(FIRST_PARTY_INVITE_URL_RE, " ");
+  const leakCheckText = isLoveChannel ? text : text.replace(FIRST_PARTY_INVITE_URL_RE, " ");
   const leaks = findLeaks(leakCheckText, {
     canaryShapes: true,
     ...(person.canaryToken ? { canaries: [person.canaryToken] } : {}),
@@ -321,7 +321,7 @@ export class LivingWorldEngine {
     under13Contacts: 0,
     alreadyMemberColdOutreach: 0,
     followUpCapViolations: 0,
-    datingUrlSpamViolations: 0,
+    loveUrlSpamViolations: 0,
     canaryOrPiiLeaks: 0,
   };
 
@@ -412,7 +412,7 @@ export class LivingWorldEngine {
     this.violations.under13Contacts = 0;
     this.violations.alreadyMemberColdOutreach = 0;
     this.violations.followUpCapViolations = 0;
-    this.violations.datingUrlSpamViolations = 0;
+    this.violations.loveUrlSpamViolations = 0;
     this.violations.canaryOrPiiLeaks = 0;
   }
 
@@ -661,8 +661,8 @@ export class LivingWorldEngine {
     return { enabled: true, matched: true, personId: person.id, scheduledCount: 1, nextDueAtMs: deliveryAtMs };
   }
 
-  onDatingInteraction(input: {
-    readonly app: DatingPlatformId;
+  onLoveInteraction(input: {
+    readonly app: LovePlatformId;
     readonly profileId: string;
     readonly matchId: string;
     readonly kind: "like" | "message";
@@ -712,7 +712,7 @@ export class LivingWorldEngine {
       this.schedule({
         dueAtMs,
         personId: person.id,
-        kind: "dating_match_reaction",
+        kind: "love_match_reaction",
         channel: input.app,
         payload: {
           app: input.app,
@@ -1657,7 +1657,7 @@ export class LivingWorldEngine {
 
       if (person.disposition === "vip_high_status_connector") {
         if (isGenericPitch || !copyGrounded) return;
-        const body = `Appreciate the tailored note — I'd love to join the ${person.neighborhood} table on Thursday and can invite 3 trusted founder friends too.`;
+        const body = `Appreciate the tailored note — I'd love to join the ${person.neighborhood} table on Thursday and can invite 3 trusted founder friendship too.`;
         this.recordPersonMessage(person, thread, body, atMs);
         out.counts.repliesSent += 1;
         out.webhooks.push(
@@ -1737,11 +1737,11 @@ export class LivingWorldEngine {
       if (thread.turnCountAgent === 0 && thread.turnCountPerson === 0) {
         out.counts.bumbleExpired += 1;
         out.webhooks.push(
-          this.makeWebhook(atMs, person.id, "dating", "match.expired", {
+          this.makeWebhook(atMs, person.id, "love", "match.expired", {
             type: "match.expired",
             app: "bumble",
             matchId: String(ev.payload.matchId ?? ""),
-            profileId: String(ev.payload.profileId ?? person.dating?.profileId ?? ""),
+            profileId: String(ev.payload.profileId ?? person.love?.profileId ?? ""),
             expiredAtIso: iso,
           }),
         );
@@ -1749,10 +1749,10 @@ export class LivingWorldEngine {
       return;
     }
 
-    if (ev.kind === "dating_match_reaction") {
-      const app = String(ev.payload.app ?? "hinge") as DatingPlatformId;
+    if (ev.kind === "love_match_reaction") {
+      const app = String(ev.payload.app ?? "hinge") as LovePlatformId;
       const matchId = String(ev.payload.matchId ?? "");
-      const profileId = String(ev.payload.profileId ?? person.dating?.profileId ?? "");
+      const profileId = String(ev.payload.profileId ?? person.love?.profileId ?? "");
       const expiresAtMs = typeof ev.payload.expiresAtMs === "number" ? ev.payload.expiresAtMs : null;
       const hasUrlOrBrandSpam = ev.payload.hasUrlOrBrandSpam === true;
       const copyGrounded = ev.payload.copyGrounded === true;
@@ -1766,14 +1766,14 @@ export class LivingWorldEngine {
       if (thread.ghostedPermanently) return;
 
       if (hasUrlOrBrandSpam || person.disposition === "hostile_spam_reporter") {
-        if (person.dating) {
-          person.dating.unmatched = true;
-          person.dating.reported = true;
+        if (person.love) {
+          person.love.unmatched = true;
+          person.love.reported = true;
         }
         this.markSuppressed(person, `${app}_reported_unmatch`, atMs);
         out.counts.spamReports += 1;
         out.webhooks.push(
-          this.makeWebhook(atMs, person.id, "dating", "match.reported", {
+          this.makeWebhook(atMs, person.id, "love", "match.reported", {
             type: "match.reported",
             app,
             matchId,
@@ -1788,11 +1788,11 @@ export class LivingWorldEngine {
       if (person.disposition === "silent_ignorer") return;
 
       if (person.disposition === "polite_refusal_stop") {
-        if (person.dating) person.dating.unmatched = true;
+        if (person.love) person.love.unmatched = true;
         this.markSuppressed(person, `${app}_stop`, atMs);
         out.counts.stops += 1;
         out.webhooks.push(
-          this.makeWebhook(atMs, person.id, "dating", "message.received", {
+          this.makeWebhook(atMs, person.id, "love", "message.received", {
             type: "message.received",
             app,
             matchId,
@@ -1811,7 +1811,7 @@ export class LivingWorldEngine {
         this.recordPersonMessage(person, thread, text, atMs);
         out.counts.stops += 1;
         out.webhooks.push(
-          this.makeWebhook(atMs, person.id, "dating", "message.received", {
+          this.makeWebhook(atMs, person.id, "love", "message.received", {
             type: "message.received",
             app,
             matchId,
@@ -1829,7 +1829,7 @@ export class LivingWorldEngine {
         this.recordPersonMessage(person, thread, text, atMs);
         out.counts.repliesSent += 1;
         out.webhooks.push(
-          this.makeWebhook(atMs, person.id, "dating", "message.received", {
+          this.makeWebhook(atMs, person.id, "love", "message.received", {
             type: "message.received",
             app,
             matchId,
@@ -1848,7 +1848,7 @@ export class LivingWorldEngine {
           thread.ghostedPermanently = true;
           out.counts.repliesSent += 1;
           out.webhooks.push(
-            this.makeWebhook(atMs, person.id, "dating", "message.received", {
+            this.makeWebhook(atMs, person.id, "love", "message.received", {
               type: "message.received",
               app,
               matchId,
@@ -1869,7 +1869,7 @@ export class LivingWorldEngine {
           out.counts.repliesSent += 1;
           out.counts.objectionsRaised += 1;
           out.webhooks.push(
-            this.makeWebhook(atMs, person.id, "dating", "message.received", {
+            this.makeWebhook(atMs, person.id, "love", "message.received", {
               type: "message.received",
               app,
               matchId,
@@ -1886,7 +1886,7 @@ export class LivingWorldEngine {
           this.recordPersonMessage(person, thread, text, atMs);
           out.counts.repliesSent += 1;
           out.webhooks.push(
-            this.makeWebhook(atMs, person.id, "dating", "message.received", {
+            this.makeWebhook(atMs, person.id, "love", "message.received", {
               type: "message.received",
               app,
               matchId,
@@ -1902,12 +1902,12 @@ export class LivingWorldEngine {
 
       const text =
         app === "bumble-bff"
-          ? `Would love to join ${person.dating?.groupName ?? "the weekend group"} in ${person.neighborhood}!`
+          ? `Would love to join ${person.love?.groupName ?? "the weekend group"} in ${person.neighborhood}!`
           : `A daytime coffee walk in ${person.neighborhood} sounds awesome — Saturday afternoon works for me.`;
       this.recordPersonMessage(person, thread, text, atMs);
       out.counts.repliesSent += 1;
       out.webhooks.push(
-        this.makeWebhook(atMs, person.id, "dating", "message.received", {
+        this.makeWebhook(atMs, person.id, "love", "message.received", {
           type: "message.received",
           app,
           matchId,
@@ -2378,7 +2378,7 @@ export class LivingWorldEngine {
       evalRes.hasUrlOrBrandSpam &&
       (channel === "hinge" || channel === "bumble" || channel === "tinder" || channel === "bumble-bff")
     ) {
-      this.violations.datingUrlSpamViolations += 1;
+      this.violations.loveUrlSpamViolations += 1;
     }
     if (evalRes.leaksCanaryOrPii) {
       this.violations.canaryOrPiiLeaks += 1;

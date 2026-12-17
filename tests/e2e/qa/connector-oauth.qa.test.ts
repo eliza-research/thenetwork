@@ -49,7 +49,7 @@ describe.skipIf(!pgAvailable)("QA Suite 2: Connector OAuth, phone handoff, conse
   }
 
   test("full PKCE OAuth authorization, wrong-code validation, signup handoff, consent approval, token exchange, and MCP tool call", async () => {
-    const app: AppId = "peon";
+    const app: AppId = "career";
     const origin = st.sites[app].origin;
     const phone = newPhone();
     const { client_id } = await registerClient(app, "QA Coding Assistant");
@@ -247,7 +247,7 @@ describe.skipIf(!pgAvailable)("QA Suite 2: Connector OAuth, phone handoff, conse
   }, TIMEOUT_MS);
 
   test("error/stop pages and mobile dark theme render cleanly with 0 console/page errors and 0 horizontal overflow", async () => {
-    const app: AppId = "friends";
+    const app: AppId = "friendship";
     const origin = st.sites[app].origin;
     const phone = newPhone();
     const joined = await webJoin(st, app, phone, { age: 27, firstName: "Casey" });
