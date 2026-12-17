@@ -28,7 +28,11 @@ export type SignInNoticeProps = Omit<ComponentProps<"section">, "children"> & {
  * The one panel of each sign-in phase before the console shows: loading, the token form, the single sign-on link, no staff role, the second factor, the refused site or the retry.
  * @model spec/staffSignIn.md
  */
-export function SignInNotice({ signIn, token, onTokenChange, onSubmitToken, onSignInAgain, onRetry, brand, className, ...props }: SignInNoticeProps) {
+export function signInNoticeLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function SignInNotice({ signIn, token, onTokenChange, onSubmitToken, onSignInAgain, onRetry, brand, className, "aria-label": ariaLabel, ...props }: SignInNoticeProps) {
   const view = signInView(signIn.phase);
   if (view === "ShowConsole") return null;
   const tokenForm = (
@@ -43,7 +47,7 @@ export function SignInNotice({ signIn, token, onTokenChange, onSubmitToken, onSi
   const again = canSignInAgain(signIn);
   const heading = (text: string) => <h2 className="text-base font-semibold">{text}</h2>;
   return (
-    <section className={cn("mx-auto flex w-full max-w-sm flex-col gap-4 rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm", className)} {...props}>
+    <section aria-label={signInNoticeLabelOf(ariaLabel)} className={cn("mx-auto flex w-full max-w-sm flex-col gap-4 rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm", className)} {...props}>
       {brand ? <div className="flex items-center gap-2 text-sm font-semibold">{brand}</div> : null}
       <div aria-live="polite" className="flex flex-col gap-4 empty:hidden">
         {view === "ShowLoading" ? (
