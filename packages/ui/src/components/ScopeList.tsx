@@ -21,9 +21,13 @@ function textOf(name: ScopeId): string {
  * What an assistant can do with each scope, as a short sentence per scope, never the raw scope name. A scope that the spec does not describe stops the render, so that no requested scope is hidden.
  * @model spec/authorizationPages.md
  */
-export function ScopeList({ scopes, className, ...props }: ScopeListProps) {
+export function scopeListLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function ScopeList({ scopes, className, "aria-label": ariaLabel, ...props }: ScopeListProps) {
   return (
-    <ul className={cn("flex list-disc flex-col gap-1 pl-5 text-sm", className)} {...props}>
+    <ul aria-label={scopeListLabelOf(ariaLabel)} className={cn("flex list-disc flex-col gap-1 pl-5 text-sm", className)} {...props}>
       {scopes.map((scope) => (
         <li key={scope}>{textOf(scope)}</li>
       ))}
