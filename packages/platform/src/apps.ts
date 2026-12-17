@@ -106,6 +106,9 @@ export function parseDomainCommand(text: string): DomainCommand | null {
   const hasDisable = DOMAIN_DISABLE_CUE.test(norm);
   const hasEnable = DOMAIN_ENABLE_CUE.test(norm);
   if (!hasDisable && !hasEnable) return null;
+  // One command carries one action. "stop dating and start business" asks for both, and picking
+  // disable would turn business off too; refuse to guess and let each half be said on its own.
+  if (hasDisable && hasEnable) return null;
   const action: "enable" | "disable" = hasDisable ? "disable" : "enable";
   const matched: Array<{ domain: DomainId; index: number }> = [];
   if (/\b(?:all\s+domains|all\s+three|everything)\b/.test(norm)) {
