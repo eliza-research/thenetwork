@@ -23,8 +23,12 @@ export function TableCaption({ className, ...props }: TableCaptionProps) {
 }
 
 /** The row of column names of a `Table`. */
-export function TableHeader({ className, ...props }: TableSectionProps) {
-  return <thead className={cn("border-b border-border", className)} {...props} />;
+export function tableHeaderLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function TableHeader({ className, "aria-label": ariaLabel, ...props }: TableSectionProps) {
+  return <thead aria-label={tableHeaderLabelOf(ariaLabel)} className={cn("border-b border-border", className)} {...props} />;
 }
 
 /** The records of a `Table`. */
