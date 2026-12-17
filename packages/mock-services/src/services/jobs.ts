@@ -488,10 +488,24 @@ export async function handleJobsRequest(
   const leverMatch = /^\/ats\/lever\/v0\/postings\/([^/]+)\/?$/.exec(path);
   if (leverMatch && method === "GET") {
     const slug = decodeURIComponent(leverMatch[1]!).toLowerCase();
+    const teams = url.searchParams.getAll("team");
+    const locations = url.searchParams.getAll("location");
+    const commitments = url.searchParams.getAll("commitment");
     const matched = [...l2.jobs.values()].filter(
-      (j) => j.platform === "lever" && (j.boardSlug.toLowerCase() === slug || slug === "all"),
+      (j) =>
+        j.platform === "lever" &&
+        (j.boardSlug.toLowerCase() === slug || slug === "all") &&
+        (teams.length === 0 || teams.includes(j.team)) &&
+        (locations.length === 0 || locations.includes(j.location)) &&
+        (commitments.length === 0 || commitments.includes("Full-time")),
     );
-    const postings = matched.map((job) => leverPosting(job));
+    const skipParam = Number(url.searchParams.get("skip") ?? "0");
+    const skip = Number.isFinite(skipParam) ? Math.max(0, Math.floor(skipParam)) : 0;
+    const limitParam = url.searchParams.get("limit");
+    const limitNumber = limitParam === null ? Number.NaN : Number(limitParam);
+    const limit = Number.isFinite(limitNumber) ? Math.max(0, Math.floor(limitNumber)) : undefined;
+    const page = limit === undefined ? matched.slice(skip) : matched.slice(skip, skip + limit);
+    const postings = page.map((job) => leverPosting(job));
     return {
       service: "jobs",
       response: jsonResponse(postings),
