@@ -593,12 +593,24 @@ export async function handleJobsRequest(
     const page = Math.max(1, Number(adzunaMatch[2] ?? "1") || 1);
     const where = url.searchParams.get("where") ?? "";
     const what = url.searchParams.get("what") ?? "";
+    const whatExclude = (url.searchParams.get("what_exclude") ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length > 0);
     const perPage = Math.max(1, Math.min(50, Number(url.searchParams.get("results_per_page") ?? "20") || 20));
     const allMatched = filterJobs(l2.jobs.values(), {
       city: where,
       keywords: what,
       limit: 200,
-    });
+    }).filter(
+      (j) =>
+        whatExclude.length === 0 ||
+        !whatExclude.some((t) =>
+          `${j.title} ${j.company} ${j.team} ${j.description} ${j.tags.join(" ")}`
+            .toLowerCase()
+            .includes(t),
+        ),
+    );
     const offset = (page - 1) * perPage;
     const matched = allMatched.slice(offset, offset + perPage);
     const results = matched.map((j, idx) => {
