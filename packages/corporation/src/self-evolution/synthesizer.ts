@@ -10,6 +10,7 @@ import {
 import {
   classifyChangeTier,
   detectPromptInjection,
+  fenceUntrusted,
   maxHalfYearCapabilities,
   minAlternativeDesigns,
   SelfEvolutionEngine,
@@ -269,7 +270,7 @@ export class HumanGatedSynthesizer {
       verifierAgentId: verifierId,
       authorSandboxDigest: authorSandbox.envDigestSha256,
       verifierSandboxDigest: verifierSandbox.envDigestSha256,
-      fencedIncidentPayload: `<untrusted_input label="${proposalId}">\n${input.memo.topic}\n</untrusted_input>`,
+      fencedIncidentPayload: fenceUntrusted(proposalId, input.memo.topic),
       artifactSignatureSha256,
       proposal: gateRes.proposal,
       createdAtMs: nowMs,
