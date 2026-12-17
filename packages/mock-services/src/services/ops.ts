@@ -1257,6 +1257,16 @@ export async function handleOpsRequest(
     const denominationUsd = Number(valueObj.denomination ?? body.amount_usd ?? 0) || 0;
     const currencyCode = strField(valueObj, "currency_code", "USD");
     const amountCents = denominationUsd > 0 ? Math.round(denominationUsd * 100) : numField(body, "amount_cents", 2500);
+    // A non-positive amount is not an order: a negative amount_cents would pass the
+    // balance check below and then credit the funding source when it is debited,
+    // and a denomination that rounds to zero cents would execute for free.
+    if (denominationUsd < 0 || !Number.isSafeInteger(amountCents) || amountCents <= 0) {
+      return {
+        service: "tremendous",
+        response: jsonResponse({ errors: { message: "Order amount must be a positive amount" } }, 400),
+        responseSummary: { error: "invalid_amount" },
+      };
+    }
     if (amountCents > ctx.state.tremendousBalanceCents) {
       return {
         service: "tremendous",
