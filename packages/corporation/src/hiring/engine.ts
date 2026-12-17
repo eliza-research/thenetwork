@@ -572,7 +572,15 @@ export class HiringComplianceEngine {
       treasuryBooked = true;
     }
 
-    const invoiceId = input.invoiceId ?? this.nextId("hire_inv");
+    // A caller-supplied id may already sit in the auto-id sequence
+    // (e.g. "hire_inv_1"); skip taken ids so a generated invoice id
+    // never duplicates an existing invoice.
+    let invoiceId = input.invoiceId;
+    if (!invoiceId) {
+      do {
+        invoiceId = this.nextId("hire_inv");
+      } while (this.invoiceIds.has(invoiceId));
+    }
     this.state = stepHiring(this.state, ev);
     this.invoiceIds.add(invoiceId);
 
