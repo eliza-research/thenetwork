@@ -460,8 +460,24 @@ export async function handleEmailRequest(
             rateLimit: rateMeta,
           };
         }
+        const fromFilters = url.searchParams
+          .getAll("from")
+          .map((value) => value.trim().toLowerCase())
+          .filter(Boolean);
+        const toFilters = url.searchParams
+          .getAll("to")
+          .map((value) => value.trim().toLowerCase())
+          .filter(Boolean);
+        const subjectFilter = url.searchParams.get("subject")?.trim().toLowerCase() ?? "";
         const messages = [...ctx.state.emailMessages.values()]
-          .filter((m) => m.provider === "agentmail" && agentMailMessageBelongsToInbox(m, inboxId))
+          .filter(
+            (m) =>
+              m.provider === "agentmail" &&
+              agentMailMessageBelongsToInbox(m, inboxId) &&
+              fromFilters.every((filter) => m.from.toLowerCase().includes(filter)) &&
+              toFilters.every((filter) => m.to.some((recipient) => recipient.toLowerCase().includes(filter))) &&
+              (!subjectFilter || m.subject.toLowerCase().includes(subjectFilter)),
+          )
           .map((m) => ({
             message_id: m.id,
             thread_id: m.inReplyTo ?? `thr_${m.id}`,
