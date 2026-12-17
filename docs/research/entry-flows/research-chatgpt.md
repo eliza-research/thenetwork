@@ -17,7 +17,7 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
    - The tool docs add that elicitation must not "collect secrets or bypass normal authentication" [S2]. Tool results must not contain "secrets, access tokens" [S2]. A `verify_phone_code` that returns an agent key violates that.
    - ChatGPT "cannot present custom API keys" [S3]. The key would therefore have to travel as a model-visible tool argument.
    - **Conclusion:** a public Plugin Directory listing needs OAuth 2.1. Our authorization server's login page can still be phone + SMS code, which PRD 11.5's last bullet already allows. Reviewers additionally need a no-OTP demo login.
-   - The chat-based flow can only run in unlisted or developer-mode use, which today means Business/Enterprise/Edu web (Pro is read-only). That makes it effectively unusable for consumers in ChatGPT.
+   - The chat-based flow can only run in unlisted or developer-mode use, which today means Career/Enterprise/Edu web (Pro is read-only). That makes it effectively unusable for consumers in ChatGPT.
 2. **Re-engagement got real on 2026-09-29 (DevDay)** (H/M). **MCP Events** let a plugin push signed webhooks into a subscribed ChatGPT chat or task. The user must ask ChatGPT to subscribe [S4, S5].
    - The docs say Events run in **Work chats (web, desktop Cloud) and dots**. The DevDay recap says "Available to all plans."
    - An open bug (2026-09-30) reports that subscriptions don't appear even when events are discovered [S6].
@@ -25,7 +25,7 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 3. **Memory: the documented behavior matches our hope** (H). Apps can't read memory or history directly. But OpenAI's own help page and install sheet say that when an app is used, "ChatGPT may share relevant chats and memories with this app" [S8, S9]. So "build my profile from what you know about me" is a sanctioned pattern, as long as the tool schema stays narrow (no transcript or "just in case" fields) [S1].
 4. **Custom GPTs are being retired** (H). Retirement is 2026-12-11, and Enterprise creation ends 2026-10-26. Custom Actions don't migrate [S10]. Scheduled tasks don't support GPTs [S7]. **Don't build on GPTs.**
 5. **Deeplinks were verified** (H). On the web, `chatgpt.com/?q=` auto-sends and `?prompt=` only prefills. On iOS, `/?q=`, `/?prompt=`, `/?hints=`, `/plugins/*`, `/g/*` and `/s/task_*` are universal links into the ChatGPT app [S11, test].
-6. **Dating/matchmaking:** no explicit ban, but no precedent either (H). No dating plugins appear in the directory, and the 13–17 "general audiences" rule is unchanged [S1, test].
+6. **Love/matchmaking:** no explicit ban, but no precedent either (H). No dating plugins appear in the directory, and the 13–17 "general audiences" rule is unchanged [S1, test].
    - Usage policies prohibit profiling or inferring sensitive attributes "without their authorization" and "automation of high-stakes decisions… employment… without human review" [S12]. That second clause matters for peon.biz.
    - Adult mode is reported paused indefinitely (M), so the "18+ later" carve-out isn't coming soon.
 7. **Demand signal:** 16 forum threads requested opt-in AI matchmaking, 13 of them between May and Sep 2026. Engagement is tiny: about 1,040 total views and 0–2 likes each. Staff replies are canned ("we'll pass it along… no timeline") [S13].
@@ -34,7 +34,7 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 
 ---
 
-## 1. Plugins, directory review, and policies for dating/people apps
+## 1. Plugins, directory review, and policies for love/people apps
 
 ### 1.1 New since the 2026-10-05 doc
 | Item | Detail | Conf | Src |
@@ -49,8 +49,8 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 | "Sign in with ChatGPT" | DevDay: "sign in to a range of tools with your ChatGPT account to connect plugins faster." Identity is global. **Not investigated further.** It could serve as an optional IdP, but it doesn't give a phone number. | M | [S5] |
 | ChatGPT has Chat and Work tabs | Quickstart has developers test in "Work". Work rolled out by plan around DevDay. | M | [S2, S16] |
 
-### 1.2 Dating, matchmaking and people-search policy
-- **No explicit rule on dating or matchmaking** in the plugin guidelines or the usage policies (effective 2025-10-29) (H) [S1, S12]. The prohibited-goods list covers "Adult content & sexual services" (pornography, live-cam, adult subscriptions, sex products), not dating.
+### 1.2 Love, matchmaking and people-search policy
+- **No explicit rule on dating or matchmaking** in the plugin guidelines or the usage policies (effective 2025-10-29) (H) [S1, S12]. The prohibited-goods list covers "Adult content & sexual services" (pornography, live-cam, adult subscriptions, sex products), not love.
 - **Teens** (H) [S1]: "Plugins must be suitable for general audiences, including users aged 13–17… Support for mature (18+) experiences will arrive once appropriate age verification and controls are in place." Accounts identified as under 18 automatically get "ChatGPT for Teens" [S17]. **Apps receive no age signal** in `_meta` (H; none listed in [S2]). Our own server must age-gate, which our phone/invite/age flow already does.
   - A slop.date listing visible to 13–17-year-olds is the main review risk.
   - On adult mode: FT/TechCrunch-level reporting says it was "paused indefinitely" (around 2026-03); a Sept 2026 explainer shows no change (M) [S18]. Don't wait for the 18+ carve-out.
@@ -65,19 +65,19 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 - **Correction to the existing doc (R3, location).** The guidelines say "Avoid requesting raw location fields (for example, **city** or coordinates) in your input schema." Location should come from the client side channel (`openai/userLocation`) [S1, S2]. The existing doc says "City or neighborhood only" is fine as input, which is partly wrong.
   - A home city that the user states as a profile attribute is arguably task data. It still carries risk, so prefer the side-channel hint plus a user confirmation.
 - **Directory precedent (tested 2026-10-07, logged out, US)** (H):
-  - No results for `dating`, `romance`, `introductions`, `meet people`.
+  - No results for `love`, `romance`, `introductions`, `meet people`.
   - `relationship` → Super Carl, Levitate, Rings AI, SigParser, Village (all relationship CRMs), and "Astera Bond – Analyze relationship episodes".
   - `love` → two tarot apps ("Love Match"), so romantic-themed *entertainment* exists.
-  - `friends` → trip planning and games.
+  - `friendship` → trip planning and games.
   - `match` → many marketplace matchers (tutors, crew, realtors, events).
-  - **Framing as "introductions / matching for friends, work, events" has precedent. "Dating" has none.**
+  - **Framing as "introductions / matching for friends, work, events" has precedent. "Love" has none.**
 
 ### 1.3 Developer mode (resolves open item 1 in the existing doc) (H) [S19]
-- Full MCP (write) and developer mode: **Business and Enterprise/Edu, web only**. "Are MCP apps available on mobile? **No – web only.**"
+- Full MCP (write) and developer mode: **Career and Enterprise/Edu, web only**. "Are MCP apps available on mobile? **No – web only.**"
 - "Pro users can connect MCPs with read/fetch permissions in developer mode." That's read-only.
-- Business: only admins/owners can use developer mode.
+- Career: only admins/owners can use developer mode.
 - Published workspace apps are a "frozen" tool snapshot until an admin refreshes.
-- **Implication:** a consumer pilot through developer mode isn't possible. The pilot paths are (a) a Business workspace for internal testers, or (b) a public directory listing.
+- **Implication:** a consumer pilot through developer mode isn't possible. The pilot paths are (a) a Career workspace for internal testers, or (b) a public directory listing.
 
 ---
 
@@ -118,7 +118,7 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 **Share links that land a user in the app:**
 - **Plugin page:** `https://chatgpt.com/plugins/<plugin_id>`. It shows Install and the example prompts. Tested logged out with LinkedIn's `plugin_asdk_app_69949aa…`. OpenAI's own docs append `?open_in_app` [S2]. iOS universal link: `/plugins/*` [S11].
 - **Deep link into a plugin's sidebar app:** `https://chatgpt.com/plugins/<plugin-id>/app/<tool-name>?path=<encoded>`, or `chatgpt://plugins/<pluginId>/app/<tool>?path=…` on mobile. Supported on desktop, web and iOS; **not Android** [S15]. Requires a sidebar (global) entrypoint.
-- **Personal (unlisted) plugins** can be shared only inside Business/Enterprise workspaces. A migrated or personal plugin "starts private. Making it public requires a separate plugin submission process" [S10, S24]. **No public unlisted-link distribution exists for consumers.**
+- **Personal (unlisted) plugins** can be shared only inside Career/Enterprise workspaces. A migrated or personal plugin "starts private. Making it public requires a separate plugin submission process" [S10, S24]. **No public unlisted-link distribution exists for consumers.**
 - **GPT links** `chatgpt.com/g/g-…` still resolve and are iOS universal links [S11], but they die on 2026-12-11.
 
 ---
@@ -132,7 +132,7 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 | **Scheduled tasks** | Indirectly. The user (or our shared task link) creates "Every morning, check The Network for new introductions." Tasks "can use supported apps," and notifications go by **push and/or email**. | Limits: Free/Go 3 active (≤1/day, flexible windows); Plus 5; Pro 15; hourly needs a paid plan. **Shareable task links** (`chatgpt.com/s/task_*`, iOS universal link) include title, instructions and schedule but no creator data. Whether third-party plugins (vs Gmail/Slack/GitHub) work inside tasks: "supported apps" (unverified for ours). | H (feature) / M (our plugin) | [S7, S11] |
 | Event-triggered tasks | No. Only Gmail, Slack and GitHub, in Work, on Plus+ | Not usable for us | H | [S7] |
 | Pulse | No public developer API. I found no 2026 help article (searching "pulse" on help.openai.com returned nothing). Launch-era Pulse used only Gmail/Calendar. | Treat as unavailable | M | [S25] |
-| Dots | Pro/Business Premium/Enterprise agents that "reach out." Can use plugins. | Niche audience | M | [S26] |
+| Dots | Pro/Career Premium/Enterprise agents that "reach out." Can use plugins. | Niche audience | M | [S26] |
 | "Proactive suggestions" of plugins | OpenAI-controlled, for high-quality plugins | Not controllable | H | [S2] |
 | Push API for apps | **None.** | — | H | [S2] |
 
@@ -166,14 +166,14 @@ How I read sources: official developer docs via WebFetch and `llms-full.txt`. he
 ### 5.1 The six requested threads (all in the Feature requests category) [S13]
 | Thread | Created | Views/likes | Gist | OpenAI reply |
 |---|---|---|---|---|
-| 1395161 "ChatGPT Dating: …Useless Data" | 2026-09-06 | 96/0 | Use years of chat data, with explicit consent, for a private compatibility profile. Users never see each other's chats. ChatGPT says "you have a 91% compatibility…" | none |
+| 1395161 "ChatGPT Love: …Useless Data" | 2026-09-06 | 96/0 | Use years of chat data, with explicit consent, for a private compatibility profile. Users never see each other's chats. ChatGPT says "you have a 91% compatibility…" | none |
 | 1390372 "Husband Acquisition Algorithm™" | 2026-08-14 | 89/0 | Marriage-minded 35+ users and Christians. Compatibility on values, faith, conflict style. | OpenAI_Support 2026-09-08: will "pass along… opt-in matchmaking… privacy and mutual-consent controls. We don't have a rollout or beta timeline" |
 | 1398968 "Opt-In… Conversational Compatibility" | 2026-09-18 | 37/0 | For people who hate apps and bars. Learn through conversation, ask about gaps. "I would not want ChatGPT silently analyzing private conversations." | none |
 | 1395249 "Matchmaker That Knows the Person" | 2026-09-06 | 28/0 | Two-sided matchmaker. Photos optional. Intro only with mutual consent. | none |
 | 1391630 "Matchmaking with Emotional Intelligence" | 2026-08-21 | 68/1 | Separates prefers / important / indispensable / compromisable / offers | OpenAI_Support 2026-09-08: canned "pass along… no timeline" |
 | 1392099 "Opt-In AI Matchmaker for ChatGPT" | 2026-08-23 | 63/0 | "I found someone I think you might genuinely enjoy meeting. Would you like to know more?" | OpenAI_Support 2026-09-08: "pass it to the product team… no timeline" |
 
-Wider search (forum search API, titles containing "matchmak*"/"dating"): **16 threads** in total. 13 date from 2026-05-13 to 2026-09-18, with a burst in Aug–Sep 2026. Others: 1397298 (goal matchmaking), 1396199, 1396232, 1394237, 1392331, 1395245, 1390055, 1380789, plus 1369506 (2025-12) and 1064470 (2024-12). Total about 1,040 views, at most 2 likes each, almost no third-party replies. Staff replies are uniform templates (2026-08-12, 2026-09-08, 2026-09-10).
+Wider search (forum search API, titles containing "matchmak*"/"love"): **16 threads** in total. 13 date from 2026-05-13 to 2026-09-18, with a burst in Aug–Sep 2026. Others: 1397298 (goal matchmaking), 1396199, 1396232, 1394237, 1392331, 1395245, 1390055, 1380789, plus 1369506 (2025-12) and 1064470 (2024-12). Total about 1,040 views, at most 2 likes each, almost no third-party replies. Staff replies are uniform templates (2026-08-12, 2026-09-08, 2026-09-10).
 
 **Demand signals:**
 - Users want the matchmaker to use the context the assistant *already has*.
@@ -189,7 +189,7 @@ Wider search (forum search API, titles containing "matchmak*"/"dating"): **16 th
   - A secondary source claims a "DM-style Messages tab" accompanied the retirement (L, unverified).
   - DevDay 2026 "Shareable profiles" showcase *creations* (Sites, plugins), not people [S5] (H).
   - Teams and Spaces are work collaboration.
-- OpenAI's stated direction is "collaborative," and it has the data moat (memory). **Risk: low near-term, medium long-term.** The safety and teen posture plus the adult-mode pause make OpenAI-run romantic matching unlikely soon. Friends and professional intros are the more plausible overlap.
+- OpenAI's stated direction is "collaborative," and it has the data moat (memory). **Risk: low near-term, medium long-term.** The safety and teen posture plus the adult-mode pause make OpenAI-run romantic matching unlikely soon. Friendship and professional intros are the more plausible overlap.
 
 ---
 
@@ -202,7 +202,7 @@ Wider search (forum search API, titles containing "matchmak*"/"dating"): **16 th
 | Returning the agent key in a tool result | Violates "Do not put secrets, access tokens… in tool results." | H | [S2] |
 | Sending the key in an Authorization header | ChatGPT can't: it can't "present custom API keys." Only OAuth tokens. | H | [S3] |
 | Auth requirement for review | "If your MCP server requires authentication, the flow must be transparent and explicit." Supported: OAuth 2.1 (CIMD/DCR, PKCE) or noauth. Reviewers need a demo account working "without MFA, email codes, or magic links." | H | [S1, baseline] |
-| Custom MCP / dev mode | Auth options: OAuth, none, mixed. A noauth server could run our in-chat OTP flow privately, but only for Business/Enterprise/Edu (writes) or Pro (read-only), on web only. That still breaks the spirit of the restricted-data rule. | H | [S19, S27] |
+| Custom MCP / dev mode | Auth options: OAuth, none, mixed. A noauth server could run our in-chat OTP flow privately, but only for Career/Enterprise/Edu (writes) or Pro (read-only), on web only. That still breaks the spirit of the restricted-data rule. | H | [S19, S27] |
 
 **Recommendation.** For ChatGPT, keep PRD 11.5's fallback as the primary path. OAuth 2.1 authorization server; its login page asks for the phone number and SMS code (the code is typed on *our* page, never in chat); it issues a token bound to the member (our "agent key" equivalent). Add a reviewer password login.
 
@@ -216,7 +216,7 @@ Optional idea (M): ChatGPT sends a stable anonymized `openai/subject` on every c
 
 1. **connectors/chatgpt.md R3, and Sec 3.3 location fields:** the guidelines say to avoid raw `city` in input schemas and use `openai/userLocation` [S1, S2].
 2. **connectors/chatgpt.md Sec 5.3:** "Optional… screenshots" are no longer shown in the directory [S1].
-3. **connectors/chatgpt.md Sec 7.4 / open item 1:** resolved. Developer mode with write is Business/Enterprise/Edu, web only. Pro is read-only. **No mobile** [S19].
+3. **connectors/chatgpt.md Sec 7.4 / open item 1:** resolved. Developer mode with write is Career/Enterprise/Edu, web only. Pro is read-only. **No mobile** [S19].
 4. **connectors/chatgpt.md "Recommendation: pilot through developer mode":** only workspace members can use it, not consumers.
 5. **The baseline is missing:** MCP Events, plugin extensions (onboarding skill, settings, deep links, rich forms), scheduled-task sharing, GPT retirement, the `openai/subject` meta field, the install-page memory disclosure, and "main pages only if selected."
 6. **PRD 11.5:** in-chat OTP plus a key in conversation isn't acceptable for a listed ChatGPT plugin (Sec 6).

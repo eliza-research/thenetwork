@@ -40,7 +40,7 @@ This file gives the status of every P0 and P1 finding of the 2026-10-08 audit ([
 | network-consent-3 | network | fixed-before, gate now | audit block: "network-consent-3 (P0): a member declined under the join age after a meeting: the adults they met keep a contact_with_minor case that survives the delete". | |
 | network-consent-4 | network | fixed-before | network block: scenarios `scam_money`, `contact_extraction`, `block_abuse`, `harassment`. | |
 | matching-e2e-1 | network | fixed-before | evals block: "wants (20): recall >= 0.8", "areas: recall >= 0.9", "areas: an unknown place is never defaulted". | The LLM reader (`llmUnderstand`) exists but the service does not pass it. Under the 2026-10-09 founder decision 2, Eliza runs the conversation, so the backend may not need it. |
-| matching-e2e-2 | network, platform | fixed-before | slop block: official gates; friends block: "conformance friends: no romance at any layer". `ALLOWED_CATEGORIES` per app in `network.ts`. | |
+| matching-e2e-2 | network, platform | fixed-before | love block: official gates; friends block: "conformance friendship: no romance at any layer". `ALLOWED_CATEGORIES` per app in `network.ts`. | |
 
 ## P1
 
@@ -58,7 +58,7 @@ This file gives the status of every P0 and P1 finding of the 2026-10-08 audit ([
 | network-consent-9 | fixed-before | evals block: "teen ages: recall >= 95%", "third-party ages are read exactly". network block: scenarios `minor_signal`, `stated_minor_first_message`. | |
 | network-consent-10 | fixed-before, gate now | evals block: "teen ages: 0 adults (or teachers) read as minors". audit block: "network-consent-10: a minor signal on an adult record is cleared only by an audited staff action". | |
 | network-consent-11 | fixed-before, gate now | audit block: "network-consent-11: an interest named to a member in a probe or a reveal is one another participant marked shareable". | |
-| network-consent-12 | fixed-before, gate now | audit block (service gate above): "actually I'm 16" on friends sets the person's lowest age to 16. A later "slop" join that says 25 makes a slop member aged 16, a minor. pipeline block: "nothing stored for an under-13". | |
+| network-consent-12 | fixed-before, gate now | audit block (service gate above): "actually I'm 16" on friends sets the person's lowest age to 16. A later "love" join that says 25 makes a love member aged 16, a minor. pipeline block: "nothing stored for an under-13". | |
 | matching-e2e-M1 | fixed-before | evals block: "negated wants (n 102): 0 read as a want, interest or request". | |
 | matching-e2e-M2 | fixed-before, gate now | audit block: "matching-e2e-M2: without an engine LLM the Network reports the engine judge off". The service wires no engine LLM, so the judge is off and the run log says so. | Wiring the judge (`engineLLM`) is a product decision, not a defect. |
 | matching-e2e-4 | partly | network block: "unsafe proposals < push / 4 (seed 1)", "more meetings than push (seed 1)". | The block still gates on accept rates ("everyone-yes > 0.73", "invite-yes > 0.85"). The outcome gates run on seed 1 only, because the push arm runs on seed 1 only. The fix needs push arms on seeds 2-3 (more run time on a loaded machine) and the engine session's `PRIMED_MODEL.identityFit` decision. |

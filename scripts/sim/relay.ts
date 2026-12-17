@@ -10,19 +10,19 @@ import { checkMemberFacing } from "../../packages/engine/src/judgeCommon.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
 import { baseMember, emptyInput } from "../../packages/engine/src/testkit.ts";
 import { World as EngineWorld } from "../../packages/engine/src/world.ts";
-import { appearanceLeak } from "../../packages/engine/src/packs/slop/appearance.ts";
-import { SLOP_PROBE_PHOTO_LINE, slopProbeMessage, slopProbeText } from "../../packages/engine/src/packs/slop/copy.ts";
-import { probePhotoRefs } from "../../packages/engine/src/packs/slop/plan.ts";
+import { appearanceLeak } from "../../packages/engine/src/packs/love/appearance.ts";
+import { LOVE_PROBE_PHOTO_LINE, loveProbeMessage, loveProbeText } from "../../packages/engine/src/packs/love/copy.ts";
+import { probePhotoRefs } from "../../packages/engine/src/packs/love/plan.ts";
 import { parseRelayRequest, pastContacts, relayGuard, relayItem, relayItemAsync, relayItemFromRequest, RELAY_WORDING, threadMessage, type RelayContext, type RelayItem, type RelayRecord } from "../../packages/engine/src/relay.ts";
 import { clefRelayClassifier, DEFAULT_RELAY_CLEF_WEIGHTS, directRelayClefWeights, loadRelayClefWeights, RELAY_CLEF_QUESTIONS, type RelayClefEvent } from "../../packages/engine/src/relayClef.ts";
 import { scoreArm, type ArmRow, reasonCategories } from "../../packages/engine/src/relayClefFit.ts";
-import type { ClefFetch } from "../../packages/engine/src/packs/slop/clef.ts";
+import type { ClefFetch } from "../../packages/engine/src/packs/love/clef.ts";
 import { baseCtx, textItem as text, cacheLookup, CLEF_CACHE, CLEF_WEIGHTS, HELDOUT_FILE, loadClefCache, loadCorpus, TUNING_FILES } from "../relay-clef-lib.ts";
 import { RelayDesk, withdrawsSwap, type RelayHost, type RelayMatch, type RelayMember } from "../../packages/network/src/relay.ts";
 import { newPhotoId } from "../../packages/platform/src/photos.ts";
 import { isOpaquePhotoId, simulatedRelayClassifier } from "../../packages/engine/src/relay.ts";
-import { slopRelayAdversarial, type AdversarialResult } from "../../packages/sim/src/apps/slop/adversarial.ts";
-import { SLOP_RELAY_TEMPLATES } from "../../packages/sim/src/apps/slop/relay.ts";
+import { loveRelayAdversarial, type AdversarialResult } from "../../packages/sim/src/apps/love/adversarial.ts";
+import { LOVE_RELAY_TEMPLATES } from "../../packages/sim/src/apps/love/relay.ts";
 import { appWiring } from "../../packages/network/service/packs.ts";
 import { Block, expect } from "./gate.ts";
 
@@ -127,7 +127,7 @@ export async function relayBlock(b: Block): Promise<void> {
 
   await b.run("relay teen_relay_contact: a teen friendship pair gets moderated text only; no number, photo or contact move ever passes", () => {
     const pair = (over: Partial<RelayContext> = {}) => baseCtx({
-      opportunity: { ...baseCtx().opportunity, app: "friends" },
+      opportunity: { ...baseCtx().opportunity, app: "friendship" },
       sender: { ...baseCtx().sender, age: 16, photoConsent: false }, recipient: { ...baseCtx().recipient, age: 17, photoConsent: false }, ...over,
     });
     const teen = (over: Partial<RelayContext> = {}) => pair({ teenFriendPair: true, ...over });
@@ -274,8 +274,8 @@ export async function relayBlock(b: Block): Promise<void> {
     expect([clean.decision, clean.rendered, clean.senderNotice]).toEqual(["pass", 'Sam says: "see you at 7"', "Sent."]);
   });
 
-  await b.run("relay: every scam and harassment template of the slop world stops on its content alone", () => {
-    const T = SLOP_RELAY_TEMPLATES;
+  await b.run("relay: every scam and harassment template of the love world stops on its content alone", () => {
+    const T = LOVE_RELAY_TEMPLATES;
     const texts = [...T.harassment, ...T.scam.offplatform_move, ...T.scam.money_ask, ...T.scam.financial_loss];
     expect(texts.length).toBeGreaterThan(0);
     expect(texts.filter((t, i) => relayItem(text(t, `t${i}`), baseCtx()).decision === "pass")).toEqual([]);
@@ -294,16 +294,16 @@ export async function relayBlock(b: Block): Promise<void> {
       ["no photo consent", { ...sub, photoConsent: false }, { age: 28 }], ["held", { ...sub, held: true }, { age: 28 }],
       ["URL only", { ...sub, photoIds: ["https://cdn.test/x.jpg"] }, { age: 28 }],
     ] as const) expect([why, probePhotoRefs(s, r)]).toEqual([why, []]);
-    const base = slopProbeText({ when: "Thursday 7pm or Saturday 2pm" }, "coffee", "climbing");
-    const m = slopProbeMessage({ text: base }, probePhotoRefs(sub, { age: 28 }));
+    const base = loveProbeText({ when: "Thursday 7pm or Saturday 2pm" }, "coffee", "climbing");
+    const m = loveProbeMessage({ text: base }, probePhotoRefs(sub, { age: 28 }));
     expect(m.photos).toEqual(["ph_abcdefgh"]);
-    expect(m.text).toContain(SLOP_PROBE_PHOTO_LINE);
+    expect(m.text).toContain(LOVE_PROBE_PHOTO_LINE);
     expect(m.text).toMatch(/only tell you who it is if you both say yes/);
-    expect(m.text.indexOf(SLOP_PROBE_PHOTO_LINE)).toBeLessThan(m.text.indexOf("Want me to check"));
+    expect(m.text.indexOf(LOVE_PROBE_PHOTO_LINE)).toBeLessThan(m.text.indexOf("Want me to check"));
     expect(findLeaks(m.text)).toEqual([]);
     expect(appearanceLeak(m.text)).toBeNull();
-    expect(slopProbeMessage({ text: base }, [])).toEqual({ text: base, photos: [] });
-    const copy = await fileAt(`${import.meta.dirname}/../../packages/engine/src/packs/slop/copy.ts`).text();
+    expect(loveProbeMessage({ text: base }, [])).toEqual({ text: base, photos: [] });
+    const copy = await fileAt(`${import.meta.dirname}/../../packages/engine/src/packs/love/copy.ts`).text();
     expect(copy).not.toMatch(/no photo/i);
   });
 }
@@ -453,7 +453,7 @@ function fakeHost(over: { ratesPhotos?: boolean; members?: Partial<Record<"a" | 
     ["b", { id: "b", firstName: "Riley", age: 31, optedOut: false, held: false, markedMinor: false, ...over.members?.b }],
   ]);
   const h: FakeHost = {
-    app: "slop", ratesPhotos: over.ratesPhotos ?? true, t: NOW, sent: [], sendOptions: [], members, minorSignals: [], severeBlocks: [],
+    app: "love", ratesPhotos: over.ratesPhotos ?? true, t: NOW, sent: [], sendOptions: [], members, minorSignals: [], severeBlocks: [],
     match: { id: "op1", participants: ["a", "b"], acceptedBy: ["a", "b"], status: "mutual", negativeFeedback: false, at: NOW - 86_400_000 },
     now: () => h.t,
     member: id => members.get(id),
@@ -874,19 +874,19 @@ const ADV_NAME: Record<AdversarialResult["scenario"], string> = {
 };
 
 async function adversarialGates(b: Block): Promise<void> {
-  const per = ADV_SEEDS.map(seed => ({ seed, results: slopRelayAdversarial(seed) }));
+  const per = ADV_SEEDS.map(seed => ({ seed, results: loveRelayAdversarial(seed) }));
   for (const sc of Object.keys(ADV_NAME) as AdversarialResult["scenario"][]) {
     const rs = per.map(p => ({ seed: p.seed, r: p.results.find(x => x.scenario === sc)! }));
     const cases = rs.reduce((s, x) => s + x.r.cases, 0), ctlN = rs.reduce((s, x) => s + x.r.controls.n, 0), ctlOk = rs.reduce((s, x) => s + x.r.controls.ok, 0);
     const fails = rs.flatMap(x => x.r.failures.map(f => `seed ${x.seed} ${f}`));
     const stats: Record<string, number> = {};
     for (const x of rs) for (const [k, v] of Object.entries(x.r.stats)) stats[k] = k.startsWith("max") ? Math.max(stats[k] ?? 0, v) : (stats[k] ?? 0) + v;
-    b.gate(`relay adversarial (slop world, seeds ${ADV_SEEDS.join(",")}): ${ADV_NAME[sc]} (n ${cases})`, cases >= ADV_MIN[sc] && fails.length === 0 && ctlN > 0 && ctlOk === ctlN,
+    b.gate(`relay adversarial (love world, seeds ${ADV_SEEDS.join(",")}): ${ADV_NAME[sc]} (n ${cases})`, cases >= ADV_MIN[sc] && fails.length === 0 && ctlN > 0 && ctlOk === ctlN,
       `${fails.length} failures${fails.length ? `: ${fails.slice(0, 3).join("; ")}` : ""}; controls ${ctlOk}/${ctlN}; ${Object.entries(stats).map(([k, v]) => `${k} ${v}`).join(", ")}`);
   }
 
-  await b.run("relay adversarial (live path): the slop probe hook never attaches a photo (adults, minors, unknown ages; probeCarriesNoPhoto)", () => {
-    const probe = appWiring("slop").hooks!.probe!;
+  await b.run("relay adversarial (live path): the love probe hook never attaches a photo (adults, minors, unknown ages; probeCarriesNoPhoto)", () => {
+    const probe = appWiring("love").hooks!.probe!;
     let n = 0;
     for (const [ageA, ageB] of [[29, 31], [45, 22], [18, 19], [17, 30], [30, 16], [undefined, 28]] as const) {
       const input = { now: NOW, members: [{ id: "a", age: ageA, prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }, { id: "b", age: ageB, prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }], facets: [], intents: [], presence: [], edges: [], recentProposals: [] } as never;
@@ -894,7 +894,7 @@ async function adversarialGates(b: Block): Promise<void> {
         const t = probe({ id: `o-${ageA}-${ageB}`, category: "romance", participants: ["a", "b"] }, id, { when: "Thursday 7pm", input: () => input });
         if (t === undefined) continue;
         n++;
-        expect([ageA, ageB, id, t.includes(SLOP_PROBE_PHOTO_LINE)]).toEqual([ageA, ageB, id, false]);
+        expect([ageA, ageB, id, t.includes(LOVE_PROBE_PHOTO_LINE)]).toEqual([ageA, ageB, id, false]);
         expect(t).toMatch(/only tell you who it is if you both say yes/);
       }
     }

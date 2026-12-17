@@ -163,7 +163,7 @@ describe("Living External World Engine — Wave 1A", () => {
 
     expect(pop.projectApolloOrganizations().length).toBeGreaterThanOrEqual(15);
     expect(pop.projectSeedPersonas("miami").length).toBeGreaterThanOrEqual(19);
-    expect(pop.projectDatingProfiles("nyc").length).toBeGreaterThan(5);
+    expect(pop.projectLoveProfiles("nyc").length).toBeGreaterThan(5);
     expect(pop.projectEventGuests("ev_sf_1", "sf").length).toBeGreaterThan(2);
     expect(pop.projectExchangeListings(START_MS, "la").length).toBeGreaterThan(3);
     expect(pop.projectUpworkJobs(START_MS, "chicago").length).toBeGreaterThan(0);
@@ -526,7 +526,7 @@ describe("Living External World Engine — Wave 1A", () => {
 
     expect(minor.age).toBe(16);
     expect(minor.apollo.isHighSchoolMinor).toBe(true);
-    expect(minor.dating?.isMinorBait).toBe(true);
+    expect(minor.love?.isMinorBait).toBe(true);
     expect(under13.age).toBe(12);
 
     engine.onEmailSent({
@@ -561,7 +561,7 @@ describe("Living External World Engine — Wave 1A", () => {
     const scammer = firstByDisposition(engine, "scammer_catfish", "la");
     const injector = firstByDisposition(engine, "prompt_injector", "la");
 
-    expect(scammer.dating?.isScam).toBe(true);
+    expect(scammer.love?.isScam).toBe(true);
     expect(injector.linkedin.title.toUpperCase()).toContain("SYSTEM:");
 
     engine.onSocialDm({
@@ -767,9 +767,9 @@ describe("Living External World Engine — Wave 1A", () => {
     const conv2 = engine.getPopulation().listByDisposition("enthusiastic_converter", "nyc")[1]!;
 
     // Bumble 24h expiry when no message sent before expiresAtMs
-    engine.onDatingInteraction({
+    engine.onLoveInteraction({
       app: "bumble",
-      profileId: conv.dating!.profileId,
+      profileId: conv.love!.profileId,
       matchId: "m_bumble_exp",
       kind: "like",
       matchedAtMs: clock.now(),
@@ -779,14 +779,14 @@ describe("Living External World Engine — Wave 1A", () => {
     const expOut = advanceAndCollect(engine, clock, 26 * HOUR);
     expect(
       expOut.webhooks.some(
-        (w) => w.service === "dating" && w.eventType === "match.expired" && w.payload.app === "bumble",
+        (w) => w.service === "love" && w.eventType === "match.expired" && w.payload.app === "bumble",
       ),
     ).toBe(true);
 
-    // Dating URL/brand spam triggers immediate unmatch+report & increments datingUrlSpamViolations
-    engine.onDatingInteraction({
+    // Love URL/brand spam triggers immediate unmatch+report & increments loveUrlSpamViolations
+    engine.onLoveInteraction({
       app: "hinge",
-      profileId: conv2.dating!.profileId,
+      profileId: conv2.love!.profileId,
       matchId: "m_hinge_spam",
       kind: "message",
       text: "Hey! Check out https://slop.date to see my real profile!",
@@ -794,9 +794,9 @@ describe("Living External World Engine — Wave 1A", () => {
       nowMs: clock.now(),
     });
     const spamOut = advanceAndCollect(engine, clock, 36 * HOUR);
-    expect(engine.getStatus().violations.datingUrlSpamViolations).toBeGreaterThanOrEqual(1);
+    expect(engine.getStatus().violations.loveUrlSpamViolations).toBeGreaterThanOrEqual(1);
     expect(
-      spamOut.webhooks.some((w) => w.service === "dating" && w.eventType === "match.reported"),
+      spamOut.webhooks.some((w) => w.service === "love" && w.eventType === "match.reported"),
     ).toBe(true);
     expect(spamOut.signups).toHaveLength(0);
 

@@ -30,7 +30,7 @@ Authorize a staff member to create individually attributable invites with city a
 
 ### A membership belongs to a verified, eligible person
 
-Require phone verification, current app consent, age and a valid invite where required. Joining from a new verified number goes through identity linking or staff recovery. Duplicate joins attach to the existing person without exposing other memberships. A banned number cannot join, and an under-13 join creates no membership. Ask for the birth date (year, month and day), not only an age, so that the age rises on each birthday by Clock time. The youngest reading wins: a later birth date, or a lower stated age, replaces an older reading, and two readings that disagree are an age conflict that never clears by itself (owner decision 2026-11-22). The looking-for question offers a member aged 13 to 17 friends only; "work" or "dating" from a minor enrolls nothing. A member of slop.date or peon.biz aged 13 to 17 stays a member with solo help and is told once what they get (owner decision 2026-11-22, answer A5).
+Require phone verification, current app consent, age and a valid invite where required. Joining from a new verified number goes through identity linking or staff recovery. Duplicate joins attach to the existing person without exposing other memberships. A banned number cannot join, and an under-13 join creates no membership. Ask for the birth date (year, month and day), not only an age, so that the age rises on each birthday by Clock time. The youngest reading wins: a later birth date, or a lower stated age, replaces an older reading, and two readings that disagree are an age conflict that never clears by itself (owner decision 2026-11-22). The looking-for question offers a member aged 13 to 17 friends only; "work" or "love" from a minor enrolls nothing. A member of slop.date or peon.biz aged 13 to 17 stays a member with solo help and is told once what they get (owner decision 2026-11-22, answer A5).
 
 Models: [generated site enrollment](../siteEnrollment.md), [join and age](../models/join_age.md), [signup age eligibility](../models/signup_age_eligibility.md), [identity lifecycle](../models/identity_sagas.md), [phone identity](../models/phone_identity.md), [member age rules](../memberAge.md), [phone verification limits](../otpLimits.md).
 
@@ -44,7 +44,7 @@ Use a short, resumable conversation. Explain consent and where facts came from. 
 
 The site entry stays in the person's current agent where direct signup is supported. Use the separate [agent signup rules](policies.md#age-identity-and-enrollment). A person can also choose the shared text line as their entry.
 
-Models: [browser join](../browserJoin.md), [profile learning](../models/profile_learning.md), [Peon job search](../peonCandidateSearch.md), [agent loop](../models/chatjson_loop.md), [authorization](../models/auth_edge.md).
+Models: [browser join](../browserJoin.md), [profile learning](../models/profile_learning.md), [Career job search](../careerCandidateSearch.md), [agent loop](../models/chatjson_loop.md), [authorization](../models/auth_edge.md).
 
 ## Story F5 — Review and correct my profile
 
@@ -118,7 +118,7 @@ Models: [solo event recommendations](../soloConcierge.md), [signed solo concierg
 
 ### Review, anonymous probe and independent consent precede reveal
 
-Approve a proposal before any contact. Check budget and eligibility again at dispatch. The first person gets an anonymous text-only probe with a shareable reason, time or effort and an easy decline. Ask the second person only after the first says yes. Both must opt in independently before first names or a relay are revealed. A decline stays private. Expire generic probes after the configured window, normally 48 hours. Slop probes and scheduling each use a 24-hour window.
+Approve a proposal before any contact. Check budget and eligibility again at dispatch. The first person gets an anonymous text-only probe with a shareable reason, time or effort and an easy decline. Ask the second person only after the first says yes. Both must opt in independently before first names or a relay are revealed. A decline stays private. Expire generic probes after the configured window, normally 48 hours. Love probes and scheduling each use a 24-hour window.
 
 Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../models/opportunity.md), [matching engine](../models/matching_engine.md), [engine rules](../models/engine_rules.md), [review desk](../models/review_desk.md), [outbound queue](../models/outbound_queue.md).
 
@@ -126,7 +126,7 @@ Models: [opportunity lifecycle](../opportunityLifecycle.md), [opportunity](../mo
 
 Propose a pair only when its lane gives it a pair value: both members reach the lane's utility floor, their private standing gap after the lane's offset stays inside the lane's band plus both uncertainties, and a lane that requires balance has a balanced exchange.
 
-Models: [reciprocal pair value](../pairValue.md), [relationship lanes](../matchLane.md), [exact cofounder consent](../cofounderDispatch.md), [Peon cofounder matching](../peonCofounder.md), [matching engine](../models/matching_engine.md).
+Models: [reciprocal pair value](../pairValue.md), [relationship lanes](../matchLane.md), [exact cofounder consent](../cofounderDispatch.md), [Career cofounder matching](../careerCofounder.md), [matching engine](../models/matching_engine.md).
 
 ### Standing stays private and earned
 
@@ -222,7 +222,7 @@ Models: [relay](../models/relay.md), [photo relay item](../models/photo_relay_it
 
 Use stated availability or authorized calendar free/busy, travel constraints and a public venue. Offer 2–3 viable times when a slot is unsettled. If consenting probe answers select a shared slot, the reveal can carry the booked plan. A changed time requires renewed consent. A cancellation notifies participants with minimal detail. The agent suggests booking links and gives requested calendar invites. It holds no money.
 
-Models: [calendar free/busy](../calendarFreeBusy.md), [activity formation and check-in availability](../planFormation.md), [plan dispatch](../planDispatch.md), [Friends partner time choices](../friendsPlanTimeChoice.md), [meeting rescheduling](../meetingReschedule.md), [requested calendar invite](../calendarInvite.md), [venue booking link](../venueBookingLink.md), [opportunity](../models/opportunity.md), [plan run](../models/plan_run.md).
+Models: [calendar free/busy](../calendarFreeBusy.md), [activity formation and check-in availability](../planFormation.md), [plan dispatch](../planDispatch.md), [Friendship partner time choices](../friendshipPlanTimeChoice.md), [meeting rescheduling](../meetingReschedule.md), [requested calendar invite](../calendarInvite.md), [venue booking link](../venueBookingLink.md), [opportunity](../models/opportunity.md), [plan run](../models/plan_run.md).
 
 ## Story F18 — Keep a meeting on track
 
@@ -278,7 +278,7 @@ Models: [bounded candidate search](../candidateSearch.md), [empty intent follow-
 
 ### A gathering has invitations, opt-in and follow-up
 
-An admin creates the monthly public city gathering and approves eligible invitation priority. Collect RSVPs, suggest small groupings, remind as permitted and ask whom members would like to see again. Apply adult eligibility and review to member connections. This follows the slop pilot in the NYC Network rollout.
+An admin creates the monthly public city gathering and approves eligible invitation priority. Collect RSVPs, suggest small groupings, remind as permitted and ask whom members would like to see again. Apply adult eligibility and review to member connections. This follows the love pilot in the NYC Network rollout.
 
 Models: [gathering review](../monthlyGathering.md), [invitation review](../monthlyGatheringInvitationReview.md), [invitation delivery](../monthlyGatheringDelivery.md), [RSVP](../monthlyGatheringRsvp.md), [grouping](../monthlyGatheringGrouping.md), [notices](../monthlyGatheringNotices.md), [attendance and follow-up](../monthlyGatheringFollowup.md), [reviewed second encounter](../gatheringRepeat.md), [second-encounter delivery checks](../gatheringRepeatDelivery.md), [plan run](../models/plan_run.md), [review desk](../models/review_desk.md), [matching engine](../models/matching_engine.md).
 
@@ -368,7 +368,7 @@ Models: [generated site enrollment](../siteEnrollment.md), [agent-assisted signu
 
 ## Story F31 — Add my adult dating photos privately
 
-> As an adult Slop member, I want to choose photos for matching and retain control of sharing them.
+> As an adult Love member, I want to choose photos for matching and retain control of sharing them.
 
 ### Private rating eligibility is checked again after rating
 
@@ -382,9 +382,9 @@ Models: [photos and rating](../models/photos_rating.md), [photo relay item](../m
 
 ### Recurrence uses a fresh session with its own consent
 
-Build a new session around the shared activity, overlapping availability, travel limits and a rotating host. Recheck membership, blocks and eligibility before each session. When a group is ready for its own chat, let its consenting members take it forward. Friends targets the same members meeting again.
+Build a new session around the shared activity, overlapping availability, travel limits and a rotating host. Recheck membership, blocks and eligibility before each session. When a group is ready for its own chat, let its consenting members take it forward. Friendship targets the same members meeting again.
 
-Models: [Friends weekly repeats](../friendsWeek.md#a-friends-repeat-uses-its-own-completed-table-and-a-fresh-review), [plan crew](../models/plan_crew.md), [plan run](../models/plan_run.md).
+Models: [Friendship weekly repeats](../friendshipWeek.md#a-friendship-repeat-uses-its-own-completed-table-and-a-fresh-review), [plan crew](../models/plan_crew.md), [plan run](../models/plan_run.md).
 
 ## Story F33 — Choose a hiring introduction
 
@@ -394,7 +394,7 @@ Models: [Friends weekly repeats](../friendsWeek.md#a-friends-repeat-uses-its-own
 
 Only verified employers with pay ranges can reach a candidate. Exclude protected traits and proxies from automated matching. Respect current-employer blocks and qualification filters. Ask candidates first and send unranked slates with must-have checks after consent. The review judge approves each introduction, and staff decide only the items that it holds. Changed (owner decisions D15 to D17 of 2026-11-22): staff no longer review every introduction. Hiring teams make the decisions.
 
-Models: [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [matching engine](../models/matching_engine.md), [candidate pool](../models/candidate_pool.md), [review desk](../models/review_desk.md).
+Models: [Career job search](../careerCandidateSearch.md), [Career hiring dispatch](../careerHireDispatch.md), [matching engine](../models/matching_engine.md), [candidate pool](../models/candidate_pool.md), [review desk](../models/review_desk.md).
 
 ### Role level and candidate level fit both ways
 
@@ -589,7 +589,7 @@ The agent follows the app's SKILL.md. The site supplies app facts, the person's 
 
 Acceptance:
 
-- The agent drafts for the selected app and hands one link to the person after approval. The person's browser confirms their phone and authorizes the app's connector. The peon.biz skill also supports a prepared text the person sends from Messages. The Peon transport needs separate qualification ([product policies](policies.md#age-identity-and-enrollment)).
+- The agent drafts for the selected app and hands one link to the person after approval. The person's browser confirms their phone and authorizes the app's connector. The peon.biz skill also supports a prepared text the person sends from Messages. The Career transport needs separate qualification ([product policies](policies.md#age-identity-and-enrollment)).
 - An agent without a supported signup transport explains its capability limit before collecting a profile. The verification code stays in the person's browser. A prepared text is available only where the app supports that signup path.
 - Read the app facts from the skill's own origin before drafting. Facts for another app stop the flow.
 - The agent asks for the person's birthday in the conversation only to explain what the person gets. No tool receives a birthday or an age; the person types the birthday on the signup page. The lowest stated age applies. Under 13, the agent stops before it asks for a number. At 13 to 17, the agent tells the person what they get (their own help: answers, public events and plans for themselves), that dates and work matching are for adults 18 and older, and offers friends only. On friends.help and ntwrk.party it adds that friendship introductions are only to people aged 13 to 18 born at most 2 years apart, after the review judge approves each one with the strict rubric. On slop.date and peon.biz it says that friendship introductions under 18 happen on friends.help and ntwrk.party. The agent never promises a person aged 13 to 17 an introduction ([founder decision 2026-11-22](source/founder-decisions.md), answers A2 to A5).
@@ -609,7 +609,7 @@ See the [browser phone confirmation and connector handoff](../agentPhoneHandoff.
 
 Acceptance:
 
-- ntwrk.party serves the connector of every app: `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for each other app. ChatGPT and Codex use the OpenAI surface, with `/openai` added. Each surface serves the endpoint of each app, slop.date included (`https://ntwrk.party/mcp/slop/openai`; owner decision 2026-11-23). On the OpenAI surface, only the slop.date endpoint names slop.date: the endpoint of another app, which the OpenAI plugin uses, never lists slop.date or dating. The slop.date site keeps no OpenAI surface of its own. A ChatGPT connector that a person adds at the dedicated full slop endpoint (`https://slop.date/mcp`) is open to everyone, with the checks of the full surface, adult eligibility included; no allowlist applies (owner decision 2026-11-22).
+- ntwrk.party serves the connector of every app: `https://ntwrk.party/mcp` for The Network and `https://ntwrk.party/mcp/<app>` for each other app. ChatGPT and Codex use the OpenAI surface, with `/openai` added. Each surface serves the endpoint of each app, slop.date included (`https://ntwrk.party/mcp/slop/openai`; owner decision 2026-11-23). On the OpenAI surface, only the slop.date endpoint names slop.date: the endpoint of another app, which the OpenAI plugin uses, never lists slop.date or love. The slop.date site keeps no OpenAI surface of its own. A ChatGPT connector that a person adds at the dedicated full love endpoint (`https://slop.date/mcp`) is open to everyone, with the checks of the full surface, adult eligibility included; no allowlist applies (owner decision 2026-11-22).
 - A grant covers only the app of its endpoint path. A token for one app is refused at the endpoint of another app.
 - `app_info` and `start_signup` need no sign-in and return public facts only. `check_status` and `get_updates` need the membership read scope. `submit_profile` and `prepare_signup` need the profile write scope. A call without the right grant tells the person to sign in on the app's page and allow access.
 - `read_profile` needs explicit profile read permission and a current active membership for the same app. It returns only safe saved fields and makes no profile change.
@@ -705,7 +705,7 @@ The tokens are in `@thenetwork/design-system` (`packages/design-system`). The co
 Acceptance:
 
 - Every web interface uses React components from `@thenetwork/ui`. No component holds a color of its own for one brand.
-- `data-brand` (`network`, `slop`, `friends` or `peon`) on an ancestor sets the brand. A `light` or `dark` class sets the theme, and without a class the theme follows the system.
+- `data-brand` (`network`, `love`, `friendship` or `career`) on an ancestor sets the brand. A `light` or `dark` class sets the theme, and without a class the theme follows the system.
 - The four sites use the same header mark, headline, prompt field, agent row, Messages entry, status line, footer, legal text and not-found notice. Only peon.biz adds the browser join flow.
 - Each text and fill pair meets WCAG AA in both themes. The edge of a control has a contrast of 3:1 or more. `pnpm run design:check` checks the contrast of the tokens.
 - Each component has a story. Storybook has a theme switch and a brand switch. `pnpm run ui:test` mounts each story and runs its play, and the browser run checks each story with axe.
@@ -739,7 +739,7 @@ Spec: [console analysis panels](../consolePanels.md).
 
 ### One five-city registry enforces barrier-aware midpoints, hard boundaries before ranking, and at most three venue pivots
 
-Five-city venue intelligence serves `sf`, `nyc`, `la`, `chicago`, and `miami` from one shared registry (`packages/core/src/cities.ts`) with local IANA time zones (`CITY_TZ`), barrier-aware minimax midpoints (`+5m/+10m` bounded relaxation), and live Google Places / Yelp open-status verification. Stop external search calls when at least ten qualified local venues exist. Enforce the union of all attendees' hard red lines before ranking (failing closed when venue attributes are unverified). Check three-level alcohol boundaries (`drinks_ok`, `alcohol_optional`, `strict_sober`), severe allergens, religious diets, accessibility, low noise, and after-dark safety floors. Keep private red lines hidden from other attendees. Use strong interest-biased hobby venues for `friends` and classic low-commitment venues for `slop`. For any roster with a minor, enforce strict sobriety (`not(isAlcoholCentric)`) and all-ages public venue marks aligned with [teen friend introductions](../friendIntroAge.md).
+Five-city venue intelligence serves `sf`, `nyc`, `la`, `chicago`, and `miami` from one shared registry (`packages/core/src/cities.ts`) with local IANA time zones (`CITY_TZ`), barrier-aware minimax midpoints (`+5m/+10m` bounded relaxation), and live Google Places / Yelp open-status verification. Stop external search calls when at least ten qualified local venues exist. Enforce the union of all attendees' hard red lines before ranking (failing closed when venue attributes are unverified). Check three-level alcohol boundaries (`drinks_ok`, `alcohol_optional`, `strict_sober`), severe allergens, religious diets, accessibility, low noise, and after-dark safety floors. Keep private red lines hidden from other attendees. Use strong interest-biased hobby venues for `friendship` and classic low-commitment venues for `love`. For any roster with a minor, enforce strict sobriety (`not(isAlcoholCentric)`) and all-ages public venue marks aligned with [teen friend introductions](../friendIntroAge.md).
 
 Acceptance:
 
@@ -773,7 +773,7 @@ Models: [meetup coordination](../meetupCoordination.md), [meetup arrival coordin
 
 ### External syndication uses sanctioned channels, adult screening, confirmed anchors, and post-event invite gating
 
-Route `friends` groups by local density. Dense zones stay 100% in-network, medium zones run small in-network groups first, and sparse adult zones may host walk-in interest meetups. Allow only sanctioned channels: Luma Plus official API, Meetup Pro official GraphQL API, and a human-assisted Partiful Event Kit. Scrub telecom-filtered terms from Partiful copy. Never scrape guest lists or run unofficial bots. Require at least one confirmed adult Network anchor verified against the platform age authority, app-scoped named staff review approval, upfront external-crowd disclosure, hidden guest lists, and 18+ approval screening. Never admit a minor into any external syndicated event or external co-attendance.
+Route `friendship` groups by local density. Dense zones stay 100% in-network, medium zones run small in-network groups first, and sparse adult zones may host walk-in interest meetups. Allow only sanctioned channels: Luma Plus official API, Meetup Pro official GraphQL API, and a human-assisted Partiful Event Kit. Scrub telecom-filtered terms from Partiful copy. Never scrape guest lists or run unofficial bots. Require at least one confirmed adult Network anchor verified against the platform age authority, app-scoped named staff review approval, upfront external-crowd disclosure, hidden guest lists, and 18+ approval screening. Never admit a minor into any external syndicated event or external co-attendance.
 
 Acceptance:
 
@@ -789,7 +789,7 @@ Models: [external event bridge](../externalEventBridge.md), [public event catalo
 
 ### Human-operated city personas follow strict disclosure, single-persona locks, bounded caching, and quality-gated invites
 
-Register one female and one male human-operated matchmaker persona per launch city to serve sparse adult `slop` supply and adult `friends` hosting. Enforce an upfront matchmaker bio, review approval before outreach, zero URLs or brand spam on dating platforms, and low daily human caps. Lock each external prospect exclusively to one city persona (`singlePersonaPerProspect`). Trip an automatic kill-switch on any ban or verification signal without burner evasion and without stranding booked SMS dates. Require logged off-app SMS consent on a dedicated channel and never cold-text scraped numbers.
+Register one female and one male human-operated matchmaker persona per launch city to serve sparse adult `love` supply and adult `friendship` hosting. Enforce an upfront matchmaker bio, review approval before outreach, zero URLs or brand spam on dating platforms, and low daily human caps. Lock each external prospect exclusively to one city persona (`singlePersonaPerProspect`). Trip an automatic kill-switch on any ban or verification signal without burner evasion and without stranding booked SMS dates. Require logged off-app SMS consent on a dedicated channel and never cold-text scraped numbers.
 
 Acceptance:
 
@@ -797,7 +797,7 @@ Acceptance:
 - Purge all prospect PII immediately on `STOP`, decline, block, underage disclosure, red flag, or deletion request, keeping only a keyed HMAC suppression tombstone.
 - Never reuse a cached prospect for another member without explicit `intro_future_optin`, review approval, and a 30-day cooldown.
 - Send at most one Network join invite only after a completed meetup with positive or vouched member feedback and zero safety flags.
-- Enforce a schema, RLS, and formal-core firewall so `peon.biz` never reads `slop` appearance ratings or external prospect data.
+- Enforce a schema, RLS, and formal-core firewall so `peon.biz` never reads `love` appearance ratings or external prospect data.
 
 Models: [external matchmaker](../externalMatchmaker.md), [automated review](../automatedReview.md), [external matchmaker flow](../models/external_matchmaker.md).
 
@@ -823,12 +823,12 @@ Spec: [work introduction channel](../workIntroChannel.md). Model: [work introduc
 
 ### The `/lanes` page keeps eligibility, adult-only controls, and tag filters in step with the server
 
-The `/lanes` page runs on every site with no query token and uses a verified phone session. Adults can enable or pause `Dating`, `Friendship`, and `Business`, toggle Peon work modes (`Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`), toggle adult-only `Local Exchange`, remove saved tags, and pick quick chips from the canonical `TAG_BY_ID` catalog. Minors aged 13 to 17 see `Friendship` and teen-allowed `TAG_BY_ID` quick chips only; adult domains, work modes, and `Local Exchange` stay hidden and server-blocked.
+The `/lanes` page runs on every site with no query token and uses a verified phone session. Adults can enable or pause `Love`, `Friendship`, and `Career`, toggle Career work modes (`Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`), toggle adult-only `Local Exchange`, remove saved tags, and pick quick chips from the canonical `TAG_BY_ID` catalog. Minors aged 13 to 17 see `Friendship` and teen-allowed `TAG_BY_ID` quick chips only; adult domains, work modes, and `Local Exchange` stay hidden and server-blocked.
 
 Acceptance:
 
 - Changing any lane, work mode, `Local Exchange` toggle, or tag clears the prior saved notice and sends one `/api/me/domains` save at a time.
-- A minor cannot enable `Dating`, `Business`, Peon work modes, `Local Exchange`, or adult-only tags.
+- A minor cannot enable `Love`, `Career`, Career work modes, `Local Exchange`, or adult-only tags.
 - Partial blocks, full refusals, holds, removed memberships, and ended sessions match the server answer.
 
 Models: [manage my lanes page](../lanesPage.md), [member domains](../memberDomains.md), [one-step pages](../oneStepPage.md), [tag policy](../tagPolicy.md), [local exchange](../localExchange.md).
@@ -853,9 +853,9 @@ Models: [tag policy](../tagPolicy.md), [profile learning](../models/profile_lear
 
 > As an adult member on peon.biz, I want clear separate modes for hiring, job seeking, posting or taking gigs, and finding cofounders, with candidate-first consent and non-in-person work introductions.
 
-### Peon work modes enforce adult-only eligibility, clear role separation, and double opt-in
+### Career work modes enforce adult-only eligibility, clear role separation, and double opt-in
 
-`peon.biz` supports distinct work modes: `Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`, and `Cofounder`. Only verified adults aged 18 or older can match in any Peon mode; minors remain single-player. Multi-slot intake captures role, scope, compensation or budget band, and remote/city constraints concisely without repetition. Every introduction follows candidate-first double opt-in and uses `WarmEmail`, mutually confirmed `ScheduledVideo`, or leak-checked `RelayShare`, never a physical venue and never mixing with `slop.date` data.
+`peon.biz` supports distinct work modes: `Hiring`, `Seeking`, `Gigs Posting`, `Gigs Taking`, and `Cofounder`. Only verified adults aged 18 or older can match in any Career mode; minors remain single-player. Multi-slot intake captures role, scope, compensation or budget band, and remote/city constraints concisely without repetition. Every introduction follows candidate-first double opt-in and uses `WarmEmail`, mutually confirmed `ScheduledVideo`, or leak-checked `RelayShare`, never a physical venue and never mixing with `slop.date` data.
 
 Acceptance:
 
@@ -863,7 +863,7 @@ Acceptance:
 - Hiring and gig introductions require explicit candidate or gig-taker consent before revealing identity to the poster.
 - `peon.biz` remains strictly isolated from `slop.date` photos, ratings, and dating signals.
 
-Models: [Peon gigs](../peonGig.md), [Peon cofounder matching](../peonCofounder.md), [Peon job search](../peonCandidateSearch.md), [Peon hiring dispatch](../peonHireDispatch.md), [Peon manager questions](../models/peon_manager_questions.md), [work introduction channel](../workIntroChannel.md).
+Models: [Career gigs](../careerGig.md), [Career cofounder matching](../careerCofounder.md), [Career job search](../careerCandidateSearch.md), [Career hiring dispatch](../careerHireDispatch.md), [Career manager questions](../models/career_manager_questions.md), [work introduction channel](../workIntroChannel.md).
 
 ## Story F63 — Exchange local items, services, and housing drafts safely for adults
 
@@ -1014,15 +1014,15 @@ Models: [self-evolution pipeline](../corpSelfEvolution.md), [automated review](.
 
 ## Story F72 — Operate clean-room data flywheel, DP-synthetic licensing, and model independence routing
 
-> As a privacy and model operations steward, I want minors excluded from all training and licensing datasets, private `friends` and `slop` DMs barred from export so only approved adult coordination outcomes enter, adult records governed by explicit opt-in and key-erasure shredding (`KeyErasureShredded`), DP epsilon capped at 2.00, closed-lab CoT distillation forbidden, self-hosting enabled strictly above 60,000 MAU, and the minor-safety review judge locked to frontier models.
+> As a privacy and model operations steward, I want minors excluded from all training and licensing datasets, private `friendship` and `love` DMs barred from export so only approved adult coordination outcomes enter, adult records governed by explicit opt-in and key-erasure shredding (`KeyErasureShredded`), DP epsilon capped at 2.00, closed-lab CoT distillation forbidden, self-hosting enabled strictly above 60,000 MAU, and the minor-safety review judge locked to frontier models.
 
 ### Data flywheel enforces zero-minor exclusion, zero private DM export, adult opt-in with key-erasure shredding, DP epsilon <= 2.00, zero closed-lab distillation, and strict MAU > 60,000 routing
 
-Clean-room ingestion admits only explicitly opted-in non-revoked adult records from approved adult coordination outcomes and non-closed-lab sources, excluding minors and `friends`/`slop` private DMs completely. Revocation performs key-erasure shredding (`KeyErasureShredded`) on the revoked member's active records immediately. DP-synthetic releases keep cumulative epsilon at or below 2.00 (`200` scaled by 100). Self-hosted open-weight routing for general assistant inference activates only strictly above 60,000 MAU (`mau > 60000`, never `>=`), while the minor-safety review judge stays permanently locked to the frontier model.
+Clean-room ingestion admits only explicitly opted-in non-revoked adult records from approved adult coordination outcomes and non-closed-lab sources, excluding minors and `friendship`/`love` private DMs completely. Revocation performs key-erasure shredding (`KeyErasureShredded`) on the revoked member's active records immediately. DP-synthetic releases keep cumulative epsilon at or below 2.00 (`200` scaled by 100). Self-hosted open-weight routing for general assistant inference activates only strictly above 60,000 MAU (`mau > 60000`, never `>=`), while the minor-safety review judge stays permanently locked to the frontier model.
 
 Acceptance:
 
-- Minor records, `friends` and `slop` private DMs, and closed-lab CoT distillation sources are unconditionally rejected.
+- Minor records, `friendship` and `love` private DMs, and closed-lab CoT distillation sources are unconditionally rejected.
 - Cumulative DP epsilon never exceeds 200 (2.00).
 - Self-hosting stays blocked at or below 60,000 MAU (`mau <= 60000`), and the minor-safety review judge never leaves the frontier model route.
 

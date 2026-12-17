@@ -20,11 +20,11 @@ import {
 } from "../service/exchange-store.ts";
 import {
   PgMeetupStore,
-  convertPeonExternalReferral,
+  convertCareerExternalReferral,
   getAnonymizedSourcingDemand,
   listCompletedExternalEventPostInviteCandidates,
   markExternalEventRsvpInvited,
-  upsertPeonExternalReferral,
+  upsertCareerExternalReferral,
 } from "../service/meetup-store.ts";
 import type { ParsedExchangeDraft } from "../src/exchange.ts";
 
@@ -63,7 +63,7 @@ const ISO_SERVICE: ParsedExchangeDraft = {
 function makeStubEventsProvider(): ExternalRecProvider {
   return {
     id: "luma",
-    supportedDomains: ["friendship", "dating"],
+    supportedDomains: ["friendship", "love"],
     supportedKinds: ["ExtPublicEvent"],
     allowsMinors: false,
     pacing: {
@@ -108,15 +108,15 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
     try {
       await sql`
         insert into network.members (app_id, id, name, home_city, age)
-        values ('friends', 'mem_fb_1', 'Maya', 'nyc', 29)
+        values ('friendship', 'mem_fb_1', 'Maya', 'nyc', 29)
       `;
       const provider1 = new CompositeExternalRecProvider({ providers: [makeStubEventsProvider()], clock });
       const orch1 = new ExternalFallbackOrchestrator({ provider: provider1, clock });
 
       const first = await sql.begin(async (tx) => {
-        await tx`select set_config('app.current_app', 'friends', true)`;
+        await tx`select set_config('app.current_app', 'friendship', true)`;
         return orch1.fetchRecommendations(tx as unknown as SQL, {
-          appId: "friends",
+          appId: "friendship",
           memberId: "mem_fb_1",
           city: "nyc",
           domain: "friendship",
@@ -132,10 +132,10 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(first.recs.length).toBe(2);
 
       const persisted = await sql.begin(async (tx) => {
-        await tx`select set_config('app.current_app', 'friends', true)`;
+        await tx`select set_config('app.current_app', 'friendship', true)`;
         return tx<{ member_id: string }[]>`
           select member_id from network.external_fallback_sessions
-          where app_id = 'friends' and member_id = 'mem_fb_1'
+          where app_id = 'friendship' and member_id = 'mem_fb_1'
         `;
       });
       expect(persisted.length).toBe(1);
@@ -145,15 +145,15 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       const orch2 = new ExternalFallbackOrchestrator({ provider: provider2, clock });
 
       const hasSession = await sql.begin(async (tx) => {
-        await tx`select set_config('app.current_app', 'friends', true)`;
-        return orch2.hasActiveSessionAsync(tx as unknown as SQL, "friends", "mem_fb_1");
+        await tx`select set_config('app.current_app', 'friendship', true)`;
+        return orch2.hasActiveSessionAsync(tx as unknown as SQL, "friendship", "mem_fb_1");
       });
       expect(hasSession).toBe(true);
 
       const moreReply = await sql.begin(async (tx) => {
-        await tx`select set_config('app.current_app', 'friends', true)`;
+        await tx`select set_config('app.current_app', 'friendship', true)`;
         return orch2.handleSmsCommand(tx as unknown as SQL, {
-          appId: "friends",
+          appId: "friendship",
           memberId: "mem_fb_1",
           memberAge: 29,
           command: { kind: "more" },
@@ -162,7 +162,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(moreReply?.body).toContain("Brooklyn Supper");
 
       const score = await orch2.estimateBestExternalRecScore({
-        appId: "friends",
+        appId: "friendship",
         memberId: "mem_fb_1",
         city: "nyc",
         domain: "friendship",
@@ -336,7 +336,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
     }
   });
 
-  test("contactHash conversion, firewalled peon_external_referrals, zero-PII sourcing demand, and once-only post-event invites", async () => {
+  test("contactHash conversion, firewalled career_external_referrals, zero-PII sourcing demand, and once-only post-event invites", async () => {
     const url = await migratedDb("growth_oon_meetup_bridge");
     const sql = new SQL({ url, max: 4 });
     const store = new PgMeetupStore(sql);
@@ -345,12 +345,12 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       await sql`
         insert into network.members (app_id, id, name, home_city, age)
         values
-          ('slop', 'mem_slop_1', 'Jordan', 'nyc', 30),
-          ('slop', 'mem_slop_2', 'Alex', 'nyc', 27),
-          ('slop', 'mem_slop_3', 'Morgan', 'nyc', 29),
-          ('slop', 'mem_slop_4', 'Quinn', 'nyc', 31),
-          ('slop', 'mem_slop_5', 'Avery', 'nyc', 28),
-          ('friends', 'mem_fr_1', 'Taylor', 'nyc', 28)
+          ('love', 'mem_love_1', 'Jordan', 'nyc', 30),
+          ('love', 'mem_love_2', 'Alex', 'nyc', 27),
+          ('love', 'mem_love_3', 'Morgan', 'nyc', 29),
+          ('love', 'mem_love_4', 'Quinn', 'nyc', 31),
+          ('love', 'mem_love_5', 'Avery', 'nyc', 28),
+          ('friendship', 'mem_fr_1', 'Taylor', 'nyc', 28)
       `;
 
       // Use existing seeded NYC matchmaker persona from migrations
@@ -396,7 +396,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(venue.id).toBe("venue-domino-cafe");
 
       // 1. External prospect with contactHash converts cleanly by contactHash
-      const prospect = await store.upsertExternalProspect("slop", {
+      const prospect = await store.upsertExternalProspect("love", {
         city: "nyc",
         sourcePlatform: "luma",
         assignedPersonaId: personaId,
@@ -412,48 +412,48 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
 
       const converted = await store.convertExternalProspectByPhoneHash(
         "unrelated-phone-hash",
-        "mem_slop_1",
-        "slop",
+        "mem_love_1",
+        "love",
         NOW,
         ["email-hmac-xyz"],
       );
       expect(converted.convertedProspectIds.length).toBe(1);
 
-      // 2. Firewalled peon_external_referrals: strictly peon-scoped
-      const peonRef = await upsertPeonExternalReferral(sql, {
+      // 2. Firewalled career_external_referrals: strictly career-scoped
+      const careerRef = await upsertCareerExternalReferral(sql, {
         city: "nyc",
         sourcePlatform: "github",
-        contactHash: "peon-email-hmac-1",
+        contactHash: "career-email-hmac-1",
         nowMs: NOW,
       });
-      expect(peonRef.ok).toBe(true);
-      const peonConv = await convertPeonExternalReferral(
+      expect(careerRef.ok).toBe(true);
+      const careerConv = await convertCareerExternalReferral(
         sql,
         "",
-        "mem_peon_joined",
+        "mem_career_joined",
         NOW + 1000,
-        ["peon-email-hmac-1"],
+        ["career-email-hmac-1"],
       );
-      expect(peonConv.convertedReferralIds.length).toBe(1);
+      expect(careerConv.convertedReferralIds.length).toBe(1);
 
-      // Verify peon cannot upsert/read external_prospects
-      const peonAttemptSlop = await store.upsertExternalProspect("peon", {
+      // Verify career cannot upsert/read external_prospects
+      const careerAttemptLove = await store.upsertExternalProspect("career", {
         city: "nyc",
         sourcePlatform: "luma",
         assignedPersonaId: personaId,
-        dedupeHash: "blocked-peon-attempt",
+        dedupeHash: "blocked-career-attempt",
         firstName: "Blocked",
         statedAge: 30,
         expiresAt: NOW + 7 * DAY,
         nowMs: NOW,
       });
-      expect(peonAttemptSlop.ok).toBe(false);
+      expect(careerAttemptLove.ok).toBe(false);
 
       // 3. Anonymized sourcing demand enforces k>=5 floor and returns zero PII
-      await store.upsertSourcingTicket("slop", {
-        id: "ticket-slop-1",
+      await store.upsertSourcingTicket("love", {
+        id: "ticket-love-1",
         city: "nyc",
-        memberId: "mem_slop_1",
+        memberId: "mem_love_1",
         assignedPersonaId: personaId,
         state: "scouting",
         nowMs: NOW,
@@ -461,10 +461,10 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       // Below k=5 anonymity floor, bucket is suppressed
       expect(await getAnonymizedSourcingDemand(sql, "nyc")).toEqual([]);
       for (let i = 2; i <= 5; i += 1) {
-        await store.upsertSourcingTicket("slop", {
-          id: `ticket-slop-${i}`,
+        await store.upsertSourcingTicket("love", {
+          id: `ticket-love-${i}`,
           city: "nyc",
-          memberId: `mem_slop_${i}`,
+          memberId: `mem_love_${i}`,
           assignedPersonaId: personaId,
           state: "scouting",
           nowMs: NOW,
@@ -472,17 +472,17 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       }
       const demand = await getAnonymizedSourcingDemand(sql, "nyc");
       expect(demand.length).toBeGreaterThanOrEqual(1);
-      expect(JSON.stringify(demand)).not.toContain("mem_slop_");
+      expect(JSON.stringify(demand)).not.toContain("mem_love_");
       expect(JSON.stringify(demand)).not.toContain("Riley");
       expect(demand[0]?.city).toBe("nyc");
-      expect(demand[0]?.appId).toBe("slop");
+      expect(demand[0]?.appId).toBe("love");
       expect(demand[0]?.openTicketCount).toBe(5);
 
       // 4. Completed external event post-invite candidates are adult-only and once-only
       const savedEvt = await store.upsertExternalEvent({
         id: "ext-evt-completed-1",
         city: "nyc",
-        appId: "friends",
+        appId: "friendship",
         source: "host_native",
         platform: "luma",
         externalEventId: "luma-completed-1",
@@ -496,7 +496,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(savedEvt.id).toBe("ext-evt-completed-1");
 
       await sql.begin(async (tx) => {
-        await tx`select set_config('app.current_app', 'friends', true)`;
+        await tx`select set_config('app.current_app', 'friendship', true)`;
         await tx`
           insert into platform.external_event_rsvps (
             id, event_id, platform, guest_external_id, contact_hash, first_name, stated_age,
@@ -508,13 +508,13 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
         `;
       });
 
-      const candidatesBefore = await listCompletedExternalEventPostInviteCandidates(sql, "friends", NOW);
+      const candidatesBefore = await listCompletedExternalEventPostInviteCandidates(sql, "friendship", NOW);
       expect(candidatesBefore.length).toBe(1);
       expect(candidatesBefore[0]?.firstName).toBe("Casey");
 
       expect(await markExternalEventRsvpInvited(sql, "rsvp-unvouched-1", NOW)).toBe(false);
       expect(await markExternalEventRsvpInvited(sql, candidatesBefore[0]!.rsvpId, NOW)).toBe(true);
-      const candidatesAfter = await listCompletedExternalEventPostInviteCandidates(sql, "friends", NOW);
+      const candidatesAfter = await listCompletedExternalEventPostInviteCandidates(sql, "friendship", NOW);
       expect(candidatesAfter.length).toBe(0);
     } finally {
       await sql.end({ timeout: 2 });

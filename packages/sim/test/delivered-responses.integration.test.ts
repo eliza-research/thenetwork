@@ -82,7 +82,7 @@ test("response metrics count replies that reached the channel, retaining legacy 
 test("delivery history: a failed invitation is not an unanswered invitation", async () => {
     const scenario = {
       name: "delivery-history", description: "Only delivered invitations create response history.", seed: 83, days: 5,
-      personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc" as const, interests: ["film", "books", "coffee"], desires: ["new_friends"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
+      personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc" as const, interests: ["film", "books", "coffee"], desires: ["new_friendship"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
       actions: [
         ...["a", "b"].map(persona => ({ at: { day: 0, hour: 12 }, do: "go_silent" as const, persona })),
         { at: { day: 0, hour: 13 }, do: "propose" as const, kind: "intro" as const, participants: ["a", "b"], objective: "coffee", city: "nyc" as const },

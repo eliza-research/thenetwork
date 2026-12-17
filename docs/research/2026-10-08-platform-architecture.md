@@ -2,7 +2,7 @@
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/research/2026-10-08-platform-architecture.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 
-> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friends`, `friendsPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
+> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friendship`, `friendshipPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
 
 Status: research and plan, 2026-10-08. Nothing in this document is built or deployed. A Claude agent wrote it by hand from code reading and web research. Web prices and rules were fetched on 2026-10-07 and 2026-10-08 (UTC); each one names its source. Items marked **unverified** could not be confirmed on a primary page.
 
@@ -31,8 +31,8 @@ Names used here:
 | App id | Domain | Product |
 |---|---|---|
 | `ntwrk` | ntwrk.club (ntwrk.party is live today) | The Network |
-| `slop` | slop.date | Dating |
-| `peon` | peon.biz | Hiring |
+| `love` | slop.date | Love |
+| `career` | peon.biz | Hiring |
 | `buddies` | buddies.nyc | Friend-finding in New York City |
 
 Other terms:
@@ -48,10 +48,10 @@ Other terms:
 1. **ntwrk.club belongs to someone else.** RDAP shows it registered at GoDaddy since 2025-02-03, with all changes locked, expiring 2027-02-03. If the founder does not own it, keep ntwrk.party as The Network's domain, or buy ntwrk.club through a broker. Nothing was bought.
 2. **slop.date and peon.biz are registered at Cloudflare** (created 2026-10-08 and 2026-10-06), on Cloudflare nameservers, and are probably the founder's. Confirm that they are in the same Cloudflare account as ntwrk.party.
 3. **buddies.nyc is probably available** (RDAP 404). The `.nyc` nexus rule needs a registrant whose home or business street address is in NYC. Privacy proxies are not allowed, so the registrant address is public.
-4. **Dating and 10DLC may not mix.** Twilio's rejection code 30953 lists a website with "dating" content as a SHAFT (sex/adult) violation. A campaign rejected under it cannot be resubmitted. slop.date may not get A2P SMS. It would then depend on Blooio iMessage only, or on a different sender type. Ask Twilio or the aggregator before anyone submits a slop campaign.
+4. **Love and 10DLC may not mix.** Twilio's rejection code 30953 lists a website with "love" content as a SHAFT (sex/adult) violation. A campaign rejected under it cannot be resubmitted. slop.date may not get A2P SMS. It would then depend on Blooio iMessage only, or on a different sender type. Ask Twilio or the aggregator before anyone submits a love campaign.
 5. **peon.biz is probably an AEDT under NYC Local Law 144.** A matching engine that ranks candidates for NYC jobs needs an independent bias audit, a public summary and a candidate notice 10 business days before use. NYC enforcement increases in 2026. Illinois HB 3773 has applied since 2026-01-01. The Colorado replacement law (SB 26-189) starts 2027-01-01.
 6. **The Eliza auth code already has Twilio Verify.** `packages/auth/src/server/auth/src/sms-provider.ts` in the elizaOS monorepo has a `TwilioVerifyProvider` (SMS and WhatsApp) next to the plain `TwilioSmsProvider`. Phone OTP through Steward is the path with the least new code.
-7. **Most of today's Network code is already keyed by a network id.** `PgStore` stores one state document per id (`network.network_state.id`, default `"nyc"`). Its advisory lock is `hashtext('network-tick-<id>')`. An id such as `slop:nyc` gives each app and city its own state and its own lock with no change to the lock logic. The problem is elsewhere. The snapshot loader, the members table, the copy and the STOP/HELP texts all assume one product.
+7. **Most of today's Network code is already keyed by a network id.** `PgStore` stores one state document per id (`network.network_state.id`, default `"nyc"`). Its advisory lock is `hashtext('network-tick-<id>')`. An id such as `love:nyc` gives each app and city its own state and its own lock with no change to the lock logic. The problem is elsewhere. The snapshot loader, the members table, the copy and the STOP/HELP texts all assume one product.
 8. **Blooio bans spread inside an org.** Blooio's `sibling_ban` slows every line in an org for 72 hours when one line in it is banned. An Apple ban on the dating line could slow the hiring line. Put each app's lines in its own Blooio org, or get Blooio to confirm in writing that keys isolate this.
 
 ---
@@ -64,8 +64,8 @@ Other terms:
 | `network-state.sql` and `PgStore` | One JSON state document per network id, normalized console rows, an advisory lock per id | Works per id. The console rows (`opportunities`, `requests`) have no app column. `city: "nyc"` is hard-coded in `consoleRows`. |
 | `packages/network/service` | One `ConsentNetwork` per process. A tick every minute; the Blooio webhook; the staff API with role tokens and `network.staff_audit` | One network per process (`id` option). `loadSnapshot` reads every member. An unknown sender is dropped. STOP sets `members.opted_out`, which is one flag for everything. 11 hard-coded `"nyc"` strings. |
 | `packages/network/src/copy.ts`, `packages/sim/src/channel.ts` | All member-facing text, STOP and HELP confirmations | Brand text ("the Network's agent", "unsubscribed from The Network") |
-| `packages/core/src/policy.ts` | One age policy: under 13 declined, 13-17 single-player, 18+ full | It has no app argument. Dating and hiring need 18+ to join. |
-| `packages/core/src/types.ts` | `City = "sf" \| "nyc"`, `Category` includes `romance` and `professional`, 12 edge types, 9 opportunity kinds | One ontology. Hiring needs roles and companies. Dating needs reciprocal preferences. |
+| `packages/core/src/policy.ts` | One age policy: under 13 declined, 13-17 single-player, 18+ full | It has no app argument. Love and hiring need 18+ to join. |
+| `packages/core/src/types.ts` | `City = "sf" \| "nyc"`, `Category` includes `romance` and `professional`, 12 edge types, 9 opportunity kinds | One ontology. Hiring needs roles and companies. Love needs reciprocal preferences. |
 | Observatory (`apps/observatory`) | Game mode, real mode (read-only), staff roles `admin/reviewer/safety/analyst`, Cloudflare Access JWT, PII reveal, audit, simulation lab | No app dimension in any route, role or view |
 | `packages/plugin-network` | Eliza plugin with no state of its own: member context, `SET_STATE`, signals. The host injects the store and the authority (`memberId`) | No app in `NetworkTurnAuthority`. One character in Eliza Cloud (eliza-integration 3a). |
 | `packages/blooio` | Signed webhook, keyword ledger (E.164), `FileConsentStore`, outbound queue with pre-send checks, one line (`BLOOIO_FROM`) | One line. The consent ledger is keyed by address only, so a STOP on one app would stop all apps. |
@@ -87,7 +87,7 @@ Other options considered:
 |---|---|
 | One global member id with `app_id` on every facet, intent and edge | Every engine query and every judge must filter by app. One missed filter leaks dating data to hiring. Too easy to get wrong. |
 | A database per app | Breaks "same database", same admin panel and one engine. Cross-app safety (a ban on one app) needs a second system. |
-| A Postgres schema per app (`slop.*`, `peon.*`) | Better isolation, but four copies of every migration and of every console query. Keep this option for simulation worlds (section 6.4), not for production apps. |
+| A Postgres schema per app (`love.*`, `career.*`) | Better isolation, but four copies of every migration and of every console query. Keep this option for simulation worlds (section 6.4), not for production apps. |
 
 ### 2.2 New `platform` schema (cross-app)
 
@@ -98,7 +98,7 @@ create schema if not exists platform;
 
 -- The four apps and their policy switches.
 create table platform.apps (
-  id            text primary key check (id in ('ntwrk','slop','peon','buddies')),
+  id            text primary key check (id in ('ntwrk','love','career','buddies')),
   name          text not null,
   domain        text not null,
   min_join_age  int  not null,          -- ntwrk 13, the others 18 (section 2.6)
@@ -189,24 +189,24 @@ alter table platform.audit add column app_id text;
 
 - Add `app_id text not null` to `members`, `opportunities`, `requests`, `matching_runs`, `events`, `messages` and `review_items`. Set the default to `'ntwrk'` only during the migration, then drop the default.
 - Add `person_id uuid` to `members`, with a foreign key to `platform.people`.
-- Add a composite unique key `(app_id, id)` on `members`. Change the foreign keys on facets, intents, presence, edges and participations to `(app_id, member_id)`, and add `app_id` to those tables. Then an edge from a `slop` member to a `peon` member is a constraint error, not a code review item.
+- Add a composite unique key `(app_id, id)` on `members`. Change the foreign keys on facets, intents, presence, edges and participations to `(app_id, member_id)`, and add `app_id` to those tables. Then an edge from a `love` member to a `career` member is a constraint error, not a code review item.
 - Change `members.home_city` from a check list to a reference table `platform.cities` (buddies is NYC only; ntwrk is SF and NYC).
 - Keep `channel_identities` only as a mapping from a member to a line and a channel. The phone moves to `platform.phone_identities`. The read-only console role keeps no `select` on either table.
-- `network_state.id` becomes `<app>:<city>` (`ntwrk:nyc`, `slop:nyc`, `buddies:nyc`, `peon:nyc`). `PgStore` needs no logic change; the lock key changes with the id.
+- `network_state.id` becomes `<app>:<city>` (`ntwrk:nyc`, `love:nyc`, `buddies:nyc`, `career:nyc`). `PgStore` needs no logic change; the lock key changes with the id.
 - Facets: keep `privacy_scope`. Add `sensitive_class` for app-specific sensitive data: dating orientation and preferences, and the voluntary demographic data collected for a hiring bias audit. A sensitive class is never `shareable` and never leaves its app.
 - App-specific objects get app-scoped tables in the `network` schema, keyed by `(app_id, ...)`:
-  - `peon`: `orgs`, `roles` (job openings), `applications`.
-  - `slop`: `dating_prefs` (who they want to meet, age range, dealbreakers). These are hard filters in both directions.
+  - `career`: `orgs`, `roles` (job openings), `applications`.
+  - `love`: `love_prefs` (who they want to meet, age range, dealbreakers). These are hard filters in both directions.
   - Do not create a schema per app for these. Each table names its app in a check constraint.
 
 ### 2.4 Cross-app privacy
 
 Rules (proposed defaults; founders decide):
 
-1. **Nothing crosses apps by default.** The engine snapshot for `peon:nyc` loads only `app_id = 'peon'` rows. The snapshot builder (`service/snapshot.ts`) takes the app as a required argument and filters every query.
+1. **Nothing crosses apps by default.** The engine snapshot for `career:nyc` loads only `app_id = 'career'` rows. The snapshot builder (`service/snapshot.ts`) takes the app as a required argument and filters every query.
 2. **Base profile by explicit grant only.** At join, the person can share a base profile from an existing membership: first name, city, age band, and optionally interests. The person sees the list of fields and confirms each grant. A grant copies nothing. The snapshot builder reads granted fields through a view that joins `share_grants`. Revoking the grant removes the fields from the next snapshot.
 3. **Sensitive classes never cross,** even with a grant (dating preferences, orientation, hiring demographics, safety notes).
-4. **Blocks cross apps.** A block is person to person, so a person blocked on slop is never matched with the blocker on buddies or peon. This reveals nothing to the blocked person.
+4. **Blocks cross apps.** A block is person to person, so a person blocked on love is never matched with the blocker on buddies or career. This reveals nothing to the blocked person.
 5. **Safety is partly global.** A safety case stays in its app. A safety hold at `removed` level (for example harassment or a minor contact attempt) also holds the person on every app. Only the `cross_app_safety` role can see the origin app. App staff see only "hold from another app". Founder decision: hiring may need a narrower rule (a dating complaint should not cost someone a job introduction without review).
 6. **No enumeration.** The OTP flow, the join flow and the agent never tell anyone that a phone number is a member of another app. Same responses, same timing.
 7. **New judge invariant: `cross_app_leak = 0`.** The simulator plants canary facts in one app (for example a dating preference) for a person who is in two apps. A canary that reaches the other app's messages, reviewer views or engine explanations fails the run, like today's canary leaks.
@@ -227,7 +227,7 @@ The engine service sets `set local app.app_id = '<app>'` in each unit of work. R
 | Delete everything | Leave every app, then delete `phone_identities`, `share_grants` and the person's blocks as blocker. Keep a tombstone: `people.deleted_at`, plus a hash of the phone in a suppression list, so a STOP is never forgotten (the ntwrk.party privacy page already says that a minimal deletion record is kept). Backups expire within 30 days, as the current privacy page says. |
 | Export one app | A JSON file with the member's own facets, intents, presence, opportunities, messages and consent events for that app. It never includes other members' private data. |
 | Export everything | The union of the per-app exports, plus the person row and grants. |
-| Hiring records | An employment agency may have to keep records for a set time. Ask counsel before deleting `peon` application and decision records on request. Keep the AEDT audit log (section 8) apart from member data. |
+| Hiring records | An employment agency may have to keep records for a set time. Ask counsel before deleting `career` application and decision records on request. Keep the AEDT audit log (section 8) apart from member data. |
 
 The text interface ("delete my data") must ask which app or all apps. The web settings page shows each membership.
 
@@ -236,14 +236,14 @@ The text interface ("delete my data") must ask which app or all apps. The web se
 | App | Join | Matched with others | Note |
 |---|---|---|---|
 | ntwrk | 13+ | 18+ (today's rule) | Unchanged |
-| slop | 18+ | 18+, mutual opt-in | Industry norm. No single-player mode for minors. |
-| peon | 18+ (founders may choose 16+) | 18+ | Teen jobs add work-permit rules. Keep 18+ for the first version. |
+| love | 18+ | 18+, mutual opt-in | Industry norm. No single-player mode for minors. |
+| career | 18+ (founders may choose 16+) | 18+ | Teen jobs add work-permit rules. Keep 18+ for the first version. |
 | buddies | 18+ | 18+ | Meeting strangers. Do not copy the 13-17 single-player mode. |
 
 - `policy.ts` gets an app argument: `canJoin(age, app)` reads `platform.apps.min_join_age`; `canBeMatched(age, app)` reads `min_match_age`. AGENTS.md says not to hard-code ages, and this keeps that rule.
-- **Age is a person-level fact.** `people.lowest_age` holds the lowest age the person ever stated or that a record held, on any app. A person who says "I'm 15" on ntwrk cannot join slop later by saying 25. The rule is the same as today's "lowest age known" rule in network.md 6.3.
-- An under-18 who tries to join slop, peon or buddies gets a kind decline, and nothing is stored for that app. Do not delete their ntwrk membership.
-- Age verification (an ID check) stays post-MVP in the PRD. For slop, the founders should decide whether to require it before launch. Several states have age-verification laws for adult sites. Dating is not adult content, but check this with counsel (**not researched**).
+- **Age is a person-level fact.** `people.lowest_age` holds the lowest age the person ever stated or that a record held, on any app. A person who says "I'm 15" on ntwrk cannot join love later by saying 25. The rule is the same as today's "lowest age known" rule in network.md 6.3.
+- An under-18 who tries to join love, career or buddies gets a kind decline, and nothing is stored for that app. Do not delete their ntwrk membership.
+- Age verification (an ID check) stays post-MVP in the PRD. For love, the founders should decide whether to require it before launch. Several states have age-verification laws for adult sites. Love is not adult content, but check this with counsel (**not researched**).
 
 ### 2.7 Migration from today's schema
 
@@ -319,11 +319,11 @@ Start with A. Add B only if people use more than one app on the web. The SMS mag
 | Decision | Recommendation | Why |
 |---|---|---|
 | One line per app, or shared? | **One dedicated Blooio line per app** (and per city for ntwrk: SF and NYC) | The line's contact card (name and photo) is per line, so each app shows its own name in iMessage. Inbound routing is by line (4.4). STOP is per line (4.3). Apple's per-line safety limits (3 unanswered, 1 re-engagement after 14 days, about 20-50 new conversations a day) apply per app, not shared. |
-| One Blooio org, or several? | **A separate org (or at least a separate key and pool) per app** | `sibling_ban` slows every line in the org for 72 hours when one line is banned (blooio.md). Dating lines carry the most ban risk. Ask Blooio whether a separate key in one org avoids `sibling_ban`. |
+| One Blooio org, or several? | **A separate org (or at least a separate key and pool) per app** | `sibling_ban` slows every line in the org for 72 hours when one line is banned (blooio.md). Love lines carry the most ban risk. Ask Blooio whether a separate key in one org avoids `sibling_ban`. |
 | The existing line +1 808-788-1821 | Do not use it for any app | It already has real Eliza conversations (blooio.md, 2026-10-07 live check) |
 | SMS fallback | Twilio 10DLC numbers per app, where a campaign is approved (4.2) | Blooio's own SMS fallback is P2P from an iPhone and is not registered A2P traffic |
 
-Cost: Commercial Dedicated is $289 per line per month; Enterprise is $195 per line at 6 or more lines ([pricing](https://www.blooio.com/pricing), 2026-10-07). Five lines (ntwrk SF and NYC, slop, peon, buddies) cost $1,445/mo on Commercial, or about $975/mo on Enterprise if Blooio allows Enterprise pricing across orgs. Custom area codes cost $75 each, one time.
+Cost: Commercial Dedicated is $289 per line per month; Enterprise is $195 per line at 6 or more lines ([pricing](https://www.blooio.com/pricing), 2026-10-07). Five lines (ntwrk SF and NYC, love, career, buddies) cost $1,445/mo on Commercial, or about $975/mo on Enterprise if Blooio allows Enterprise pricing across orgs. Custom area codes cost $75 each, one time.
 
 Alternatives for a line: Sendblue ($100/mo per line, but outbound-first messaging needs the Enterprise plan) and LoopMessage (from $20/mo; **unverified** on its own site).
 
@@ -336,8 +336,8 @@ Rules (as of 2026-10-07; [Tychron guide](https://www.tychron.com/guides/10dlc-re
 - **One campaign per app.** Each campaign costs $15 per vetting attempt (a rejection is billed too) and $10/mo for the Standard or Mixed use case. A brand can have several campaigns, and many numbers can share a campaign.
 - Each campaign's brand name, website, sample messages, opt-in flow, privacy policy and terms must match each other. The privacy policy must say that mobile numbers and opt-in data are not shared with third parties or affiliates for marketing ([Twilio 30908](https://www.twilio.com/docs/api/errors/30908)). The ntwrk.party privacy page already has this sentence; copy it to every app.
 - Timeline: 24-72 hours for a clean submission; a rejection adds 1-2 weeks.
-- **slop.date risk:** Twilio 30953 rejects websites with dating content as SHAFT, with no resubmission. Do not submit slop's campaign until Twilio or the aggregator says in writing how a non-adult dating service is classified. Whether a rejection of one campaign affects the brand's other campaigns is **unverified**. A safe order is: ntwrk, buddies, peon, then slop.
-- Separate brands (separate legal entities) per app are an option if slop puts the brand at risk. Founder and counsel decision.
+- **slop.date risk:** Twilio 30953 rejects websites with dating content as SHAFT, with no resubmission. Do not submit love's campaign until Twilio or the aggregator says in writing how a non-adult dating service is classified. Whether a rejection of one campaign affects the brand's other campaigns is **unverified**. A safe order is: ntwrk, buddies, career, then love.
+- Separate brands (separate legal entities) per app are an option if love puts the brand at risk. Founder and counsel decision.
 - Alternatives: toll-free verification (number $2.15/mo, about 2-4 weeks; a submission fee is **unverified**); short codes (about $1,000-1,500/mo and 8-12 weeks, secondary sources).
 
 ### 4.3 STOP per app or global
@@ -346,7 +346,7 @@ Rules today:
 
 - CTIA treats opt-out per program (campaign). Carriers and Twilio enforce it per sender number or Messaging Service.
 - Since 2025-04-11 the FCC TCPA rule requires honoring an opt-out sent by "any reasonable means".
-- A further FCC rule would apply one opt-out to all of a sender's unrelated messages. It is **reportedly delayed to January 2027 (unverified).** When it applies, a STOP on slop may legally have to stop peon too if both apps are the same sender (the same legal entity).
+- A further FCC rule would apply one opt-out to all of a sender's unrelated messages. It is **reportedly delayed to January 2027 (unverified).** When it applies, a STOP on love may legally have to stop career too if both apps are the same sender (the same legal entity).
 
 Proposal:
 
@@ -356,12 +356,12 @@ Proposal:
 4. **Keep a switch for the FCC rule.** `PLATFORM_STOP_SCOPE = app | global`. When counsel says the revoke-all rule applies, set it to `global`. Each app's line then treats STOP as STOP ALL.
 5. The consent ledger moves from `FileConsentStore` to `platform.consent_events`, as the prototype comment already plans ("Production should use Postgres").
 6. **One owner per inbound message** (service README, rule 1). The founder must decide whether the gateway or the Network service answers STOP/HELP before any live send. With four lines, use the same owner for all four.
-7. A bare "CANCEL" is STOP (network.md 11). Dating and hiring texts will invite "cancel" replies (a date, an interview). Each app's copy must avoid asking people to reply "cancel".
+7. A bare "CANCEL" is STOP (network.md 11). Love and hiring texts will invite "cancel" replies (a date, an interview). Each app's copy must avoid asking people to reply "cancel".
 
 ### 4.4 Inbound routing by line
 
 - Add a table `platform.app_lines(line_e164, app_id, city, provider, env)`. The Blooio webhook payload names the receiving line, which maps to the app.
-- Use one webhook URL per app (`/webhooks/blooio/<app>`), each with its own secret. Eliza's gateway already routes by project (`/webhook/:project/:platform`, env prefix `<PROJECT>_BLOOIO_*`; eliza-integration 0 and 3d). So `slop`, `peon` and `buddies` become gateway projects with no new adapter.
+- Use one webhook URL per app (`/webhooks/blooio/<app>`), each with its own secret. Eliza's gateway already routes by project (`/webhook/:project/:platform`, env prefix `<PROJECT>_BLOOIO_*`; eliza-integration 0 and 3d). So `love`, `career` and `buddies` become gateway projects with no new adapter.
 - **Unknown sender on an app line:** today the service drops it and stores nothing. With four apps, an unknown sender is the join funnel:
   - On an `open` app, the message starts that app's onboarding.
   - On an `invite` app (ntwrk), the agent sends a short invite-only reply and stores nothing.
@@ -371,8 +371,8 @@ Proposal:
 
 Eliza Cloud has one hard-coded character and plugin list (eliza-integration 0). Per app:
 
-- **Character.** `networkSharedAgent(identity, app)` returns an inline character per app pack (name, voice, bio, rules). Example voices: "the Network's agent" (ntwrk), a dating matchmaker (slop), a recruiter (peon), and a NYC friend (buddies).
-- **Agent id namespace per app** (`slop:<uuidv5(org:user)>`), so each app has its own Durable Object room and history. A dating conversation must never be in the hiring agent's context.
+- **Character.** `networkSharedAgent(identity, app)` returns an inline character per app pack (name, voice, bio, rules). Example voices: "the Network's agent" (ntwrk), a dating matchmaker (love), a recruiter (career), and a NYC friend (buddies).
+- **Agent id namespace per app** (`love:<uuidv5(org:user)>`), so each app has its own Durable Object room and history. A dating conversation must never be in the hiring agent's context.
 - **Plugin.** `NetworkTurnAuthority` gets `appId` next to `memberId`, set by the host from the line, never from model output. `NetworkStore` calls are app-scoped.
 - **Copy.** `packages/network/src/copy.ts` and the STOP/HELP texts become per app-pack files. Every new text needs the CONTRIBUTING.md 3.5 videos.
 
@@ -384,12 +384,12 @@ Build on the Observatory (`apps/observatory`) and the service staff API. Do not 
 
 | Feature | Change |
 |---|---|
-| App switcher | A top-bar control (`ntwrk / slop / peon / buddies / all`). Every API route takes `app`. Real mode connects with the app's RLS read role (`network_observatory_<app>`). The banner shows the app and the environment ("SLOP · PRODUCTION · read-only"). |
-| Per-app views | The current modules (review queue, Member 360, timeline, pipeline, run inspector, safety, requests, metrics, configuration, audit, lab) run per app with no change, because they already work on one network. Each app pack adds its own Member 360 panels: a hiring role and applications for peon, dating preferences (hidden by default) for slop. |
+| App switcher | A top-bar control (`ntwrk / love / career / buddies / all`). Every API route takes `app`. Real mode connects with the app's RLS read role (`network_observatory_<app>`). The banner shows the app and the environment ("LOVE · PRODUCTION · read-only"). |
+| Per-app views | The current modules (review queue, Member 360, timeline, pipeline, run inspector, safety, requests, metrics, configuration, audit, lab) run per app with no change, because they already work on one network. Each app pack adds its own Member 360 panels: a hiring role and applications for career, dating preferences (hidden by default) for love. |
 | Cross-app person view | A new page, reachable only with `cross_app_safety` or `admin`. It shows the person's memberships, per-app states, global holds and blocks. Each app's data is a separate, collapsed panel. Opening one needs a typed reason and writes an audit row first (the current PII reveal rule, admin-console 4.4). No reviewer ever sees it. |
-| Per-app review queues | One queue per app, each with its own rubric and reason codes (for example `not_qualified` for peon and `preference_mismatch` for slop), and its own SLA. A reviewer holds a role per app. A hiring reviewer never sees dating items. |
+| Per-app review queues | One queue per app, each with its own rubric and reason codes (for example `not_qualified` for career and `preference_mismatch` for love), and its own SLA. A reviewer holds a role per app. A hiring reviewer never sees dating items. |
 | Per-app experiments | The simulation lab runs `experiment.ts` with an app pack and shows that app's judge counts, including `cross_app_leak`. The run diff compares arms within one app. |
-| Matching switch | One switch per network id (`slop:nyc`), admin only, logged (today's `POST /matching`). |
+| Matching switch | One switch per network id (`love:nyc`), admin only, logged (today's `POST /matching`). |
 | Health | Per app: review backlog, SLA misses, send failures, line safety state (Blooio `safety.*` webhooks), LLM spend. |
 
 ### 5.1 RBAC
@@ -408,7 +408,7 @@ Build on the Observatory (`apps/observatory`) and the service staff API. Do not 
 
 ### 6.1 One service, many networks
 
-- **Registry.** Add `platform.networks(id, app_id, city, matching_enabled, run_hour, pack_version)`. Rows: `ntwrk:sf`, `ntwrk:nyc`, `slop:nyc`, `peon:nyc`, `buddies:nyc`.
+- **Registry.** Add `platform.networks(id, app_id, city, matching_enabled, run_hour, pack_version)`. Rows: `ntwrk:sf`, `ntwrk:nyc`, `love:nyc`, `career:nyc`, `buddies:nyc`.
 - **Service.** `NetworkService` holds a map from network id to `ConsentNetwork`, not one network. The one-minute tick loop goes through the networks. Each network ticks under its own advisory lock. A slow network does not block the others: give each network its own tick, so a second process can take another network while one is busy.
 - **Snapshot.** `loadSnapshot(sql, now, { app, city })` filters by app (and by city through presence).
 - **Inbound.** The receiving line gives the app (4.4). The phone gives the person, then the membership, then the member id. The message is one unit of work on that app's network.
@@ -422,12 +422,12 @@ An app pack is a typed module per app, in `packages/apps/<app>/` (new) or as a f
 
 ```ts
 interface AppPack {
-  id: "ntwrk" | "slop" | "peon" | "buddies";
+  id: "ntwrk" | "love" | "career" | "buddies";
   version: string;
   ontology: { facetKinds: FacetKind[]; categories: Category[]; taxonomy: InterestDef[]; extraObjects?: string[] };
   onboarding: { questions: OnboardingStep[]; readBack: boolean };
-  opportunityKinds: OpportunityKind[];      // slop: "date"; peon: "candidate_intro", "role_match"; buddies: "group", "plan", "crew"
-  hardFilters: Filter[];                    // slop: reciprocal preferences, both 18+, mutual opt-in; peon: role location, work authorization
+  opportunityKinds: OpportunityKind[];      // love: "date"; career: "candidate_intro", "role_match"; buddies: "group", "plan", "crew"
+  hardFilters: Filter[];                    // love: reciprocal preferences, both 18+, mutual opt-in; career: role location, work authorization
   scoring: Partial<EngineConfigInput>;      // weights per pack
   outreach: { capPerWeek: number; quietHours: [number, number] };
   reviewRubric: { reasons: string[]; slaHours: number };
@@ -441,13 +441,13 @@ interface AppPack {
 What each pack needs from the engine:
 
 - **buddies:** closest to today's engine (groups, plans, crews, NYC). Build it second, after ntwrk. It reuses `plans.ts`, the attention budget and the booked-plan flow almost unchanged.
-- **slop:**
+- **love:**
   - 1:1 dates.
   - Two-way hard filters: each side's gender and orientation preferences and age range must accept the other.
   - Double opt-in. The current consent-first probe and booked plan fit.
   - A safety layer: report, block, and a check-in after the date.
   - The `romance` category and the "romance only between adult mutual opt-ins" filter are already in PRD 33.5.
-- **peon:**
+- **career:**
   - Two-sided: candidates and orgs with roles.
   - New objects (roles, applications).
   - The engine ranks candidates for a role. That ranking is what makes it an AEDT (section 8).
@@ -471,8 +471,8 @@ What each pack needs from the engine:
 - **Separate schemas, not namespaces in shared tables.** A namespace column (`world = 'sim'`) puts synthetic rows next to real ones, and one missed filter mixes them. A schema per world is dropped in one statement and cannot join to real rows by accident.
 - **Production never holds sim data.** PRD 31.5 already forbids sim traffic in production. Keep the existing guards (`seed.ts` refuses non-local hosts; the service refuses `review: "auto"`), and add one more: a check constraint that refuses synthetic phone ranges (+1 555 01xx) in production `phone_identities`.
 - **Persona generators per app.** `packages/sim/src/taxonomy.ts` holds Network interests and skills. Each pack needs its own hidden truth:
-  - slop: attraction, preferences, dealbreakers.
-  - peon: skills, seniority, wanted roles, and employer needs.
+  - love: attraction, preferences, dealbreakers.
+  - career: skills, seniority, wanted roles, and employer needs.
   - buddies: neighborhoods, routines, social energy.
 - The oracle and the judges read the pack's truth. The adversarial personas must include app-specific attacks: romance scams, fake recruiters asking for money or SSNs, and minors who claim to be 18.
 
@@ -504,7 +504,7 @@ The staging and production Cloudflare deploys go through `scripts/wrangler.sh`. 
 
 ### 8.2 slop.date (dating)
 
-- **State dating-safety laws.** NY GBL 394-cc, the NJ Internet Dating Safety Act, Illinois 815 ILCS 518, Texas Bus. & Com. Code ch. 106 and the Utah Online Dating Safety Act require a safety-awareness notice. They also require a clear statement of whether the service runs criminal background checks. Texas requires bold capitals in 12-point type or larger. Illinois requires the words "not foolproof" if you screen. ([NJ](https://www.njconsumeraffairs.gov/statutes/internet-dating-safety-act.pdf), [TX](https://tcss.legis.texas.gov/resources/BC/htm/BC.106.htm).) A California equivalent is **unverified**.
+- **State love-safety laws.** NY GBL 394-cc, the NJ Internet Love Safety Act, Illinois 815 ILCS 518, Texas Bus. & Com. Code ch. 106 and the Utah Online Love Safety Act require a safety-awareness notice. They also require a clear statement of whether the service runs criminal background checks. Texas requires bold capitals in 12-point type or larger. Illinois requires the words "not foolproof" if you screen. ([NJ](https://www.njconsumeraffairs.gov/statutes/internet-dating-safety-act.pdf), [TX](https://tcss.legis.texas.gov/resources/BC/htm/BC.106.htm).) A California equivalent is **unverified**.
 - **Safety reports.** Report and block by text in every conversation. A safety case per report, with evidence kept (the current safety console). A check-in after each date. Romance-scam signals (money requests, moving off-platform fast) go to the safety classifier.
 - **Sensitive data.** Orientation and sexual preferences are sensitive personal information under CPRA. Store them in `sensitive_class` facets, encrypted at the column level. They never leave the app and are never shown to reviewers without a reveal.
 - **Age.** 18+ to join (2.6). Decide on ID verification before launch.
@@ -516,13 +516,13 @@ The staging and production Cloudflare deploys go through `scripts/wrangler.sh`. 
   - A public summary of the audit.
   - Notice to candidates at least 10 business days before use.
   - Penalties up to $1,500 per violation. The 2025-12-02 State Comptroller audit pushed the city agency (DCWP) toward proactive enforcement in 2026 ([DLA Piper](https://knowledge.dlapiper.com/dlapiperknowledge/globalemploymentlatestdevelopments/2026/New-York-Critical-audit-of-New-York-Citys-AI-hiring-law-signals-increased-risk-for-employers)).
-- **Illinois** (HB 3773, from 2026-01-01): notice when AI is used in employment decisions, no discriminatory effect, and no zip codes as a proxy. The AI Video Interview Act applies only if peon uses video. **Colorado** SB 26-189 starts 2027-01-01.
+- **Illinois** (HB 3773, from 2026-01-01): notice when AI is used in employment decisions, no discriminatory effect, and no zip codes as a proxy. The AI Video Interview Act applies only if career uses video. **Colorado** SB 26-189 starts 2027-01-01.
 - **What to build:**
   - A decision log per candidate-role ranking: the inputs used, the score, the explanation and the reviewer's decision. Make it append-only and keep it apart from member data.
   - Voluntary demographic self-identification for the bias audit, stored apart, used only for the audit, and never given to the engine or to reviewers.
   - A candidate notice and an opt-out to a human-only process.
   - A per-org record of which roles are NYC roles.
-  - Leave peon matching off for NYC roles until the audit is done.
+  - Leave career matching off for NYC roles until the audit is done.
 - Fake recruiters are the main abuse: verify each org before its roles go live. Never let an org ask a candidate for money or an SSN through the agent (leak-guard patterns).
 
 ### 8.4 buddies.nyc
@@ -540,10 +540,10 @@ Owners are packages. "Founder" marks a decision or a credential only the founder
 
 - Approve the scope and add it to the PRD (AGENTS.md hard rule).
 - Domains: ntwrk.club (owned or not), buddies.nyc (nexus address), and a neutral parent domain for the console and option B auth.
-- Legal entity per app, or one entity. Counsel on the slop 10DLC classification, the FCC revoke-all date, AEDT for peon and the dating notices.
+- Legal entity per app, or one entity. Counsel on the love 10DLC classification, the FCC revoke-all date, AEDT for career and the dating notices.
 - STOP scope (4.3) and the STOP/HELP owner (gateway or service).
 - Age per app (2.6). Cross-app safety holds (2.4 rule 5).
-- Launch order. Proposal: ntwrk, then buddies, slop and peon.
+- Launch order. Proposal: ntwrk, then buddies, love and career.
 
 ### Phase 1: platform core with no change in behavior (weeks 1-3)
 
@@ -582,7 +582,7 @@ Milestone: 30 simulated days at the launch gates. Shadow mode on staff seeds. Fo
 
 | Work | Owner |
 |---|---|
-| slop pack: two-way preference filters, date flow, check-ins, safety classifier signals, dating notices | `packages/engine`, `packages/network`, `packages/core` |
+| love pack: two-way preference filters, date flow, check-ins, safety classifier signals, dating notices | `packages/engine`, `packages/network`, `packages/core` |
 | Sensitive-class encryption, cross-app person view, `cross_app_safety` role | schema, `apps/observatory` |
 | 10DLC answer from counsel and the aggregator; ID-verification decision | Founder |
 
@@ -603,7 +603,7 @@ Milestone: the audit summary is published before any NYC role is matched.
 | Risk | Effect | Mitigation |
 |---|---|---|
 | Scope against the MVP | The ntwrk pilot slips | Phase 1 changes no behavior. Do the ntwrk launch gates first. |
-| slop 10DLC rejected (SHAFT) | No A2P SMS for slop. A possible brand effect (**unverified**). | Ask first. Submit slop last, or under a separate brand. Use iMessage first. |
+| love 10DLC rejected (SHAFT) | No A2P SMS for love. A possible brand effect (**unverified**). | Ask first. Submit love last, or under a separate brand. Use iMessage first. |
 | Apple bans a dating line | Other lines slowed by `sibling_ban` | Separate Blooio orgs. Keep under the 20-50 new conversations per day. |
 | Cross-app leak | Trust and legal harm | Member ids per app, composite keys, RLS, the `cross_app_leak` invariant |
 | Account enumeration and recycled numbers | Someone learns or takes over another person's accounts | Same responses on every path; a lookup and a challenge on dormant numbers |
@@ -623,7 +623,7 @@ Milestone: the audit summary is published before any NYC role is matched.
 | Inference (gpt-6-luna) | about $20/mo billed, up to about $180 at list price | $3/mo billed (up to $27 worst case) per 300 members, measured in the PoC validation (summary in `docs/results/SUMMARY.md`); scaled linearly to 2,000 |
 | Hosting | about $60-150 | Railway Pro $20 + Postgres and 2 the former runtime services (about $10-30 each); Cloudflare Workers Paid $5; Neon or Fly as alternatives (Fly Postgres from $38) |
 | Domains | under $10/mo | Renewals |
-| One-time | Bias audit for peon: an outside auditor (cost **not researched**); counsel; $75 per custom area code | — |
+| One-time | Bias audit for career: an outside auditor (cost **not researched**); counsel; $75 per custom area code | — |
 
 Total: about $1,100-1,900 a month. Blooio lines are 75-85% of it. Human reviewers and safety on-call staff are the larger real cost, and they are not in this table.
 
@@ -635,9 +635,9 @@ Total: about $1,100-1,900 a month. Blooio lines are 75-85% of it. Human reviewer
 2. Should each app be a separate legal entity (10DLC brand, FCC "sender", liability)?
 3. Can Blooio give each app its own org, or confirm that `sibling_ban` stays inside one key?
 4. How does Twilio classify a non-adult dating service under the SHAFT rules, and does a rejected campaign affect the brand?
-5. Are joins invite-only on every app, or open on slop, peon and buddies?
+5. Are joins invite-only on every app, or open on love, career and buddies?
 6. Should a safety removal on one app apply to hiring?
-7. Is peon an employment agency for record-keeping purposes?
+7. Is career an employment agency for record-keeping purposes?
 
 ---
 
@@ -649,17 +649,17 @@ Total: about $1,100-1,900 a month. Blooio lines are 75-85% of it. Human reviewer
 4. Data model: a `platform` schema (apps, people, phone identities, memberships, consent, grants, blocks, staff roles, audit) plus `app_id` in `network`.
 5. A member id belongs to one app. Composite keys, an app-filtered snapshot and RLS keep dating data out of hiring by construction.
 6. Only a base profile crosses apps, and only by explicit grant. Sensitive classes never cross. Blocks are global.
-7. Age is a person-level fact (lowest age known). ntwrk stays 13+ single-player; slop, peon and buddies are 18+ to join.
+7. Age is a person-level fact (lowest age known). ntwrk stays 13+ single-player; love, career and buddies are 18+ to join.
 8. Migration: add a runner first, backfill `app_id = 'ntwrk'`, rename state `nyc` to `ntwrk:nyc`, and prove the same sim result with the same seed.
 9. Identity: text to join is the main proof (free). Web OTP is Steward with Twilio Verify (about $0.058 per login), which the Eliza auth code already has.
 10. Anti-pumping: `+1` only, Turnstile, 3 sends per number and 10 per IP per hour, and refusal of VoIP numbers.
 11. Sessions: a first-party cookie per domain with the auth API on each domain; a central auth origin only later. Same phone, same person on the server.
 12. Messaging: one dedicated Blooio line per app ($195-289/mo each), ideally in separate Blooio orgs because of `sibling_ban`.
-13. 10DLC: one brand, one campaign per app ($15 vetting + $10/mo). Twilio rejects dating websites as SHAFT, so ask before submitting slop.
+13. 10DLC: one brand, one campaign per app ($15 vetting + $10/mo). Twilio rejects dating websites as SHAFT, so ask before submitting love.
 14. STOP stops one app, and STOP ALL stops every app. A switch makes STOP global if the FCC revoke-all rule applies (reportedly January 2027).
 15. Inbound routes by receiving line. On an open app, an unknown sender starts onboarding. Each app has its own Eliza character and agent-id namespace.
 16. Admin: the Observatory gets an app switcher, per-app roles (`role@app`), per-app review queues and a reason-gated, audited cross-app person view.
 17. Engine: one service runs a ConsentNetwork per `<app>:<city>` under its own lock. App packs carry ontology, filters, copy, persona and sim.
 18. Sims: a Postgres schema per sim world in dev and staging, static demo replays on landing pages, never sim data in production, and a new `cross_app_leak = 0` invariant.
-19. Compliance: peon needs an LL144 bias audit before NYC matching. slop needs state dating-safety notices. All apps share an append-only audit.
-20. Order: platform core, identity and lines, buddies, slop, then peon (about 14 weeks). About $1,100-1,900/mo, mostly Blooio lines; reviewers cost more.
+19. Compliance: career needs an LL144 bias audit before NYC matching. love needs state love-safety notices. All apps share an append-only audit.
+20. Order: platform core, identity and lines, buddies, love, then career (about 14 weeks). About $1,100-1,900/mo, mostly Blooio lines; reviewers cost more.

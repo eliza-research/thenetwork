@@ -1,5 +1,5 @@
 #!/usr/bin/env -S node --import=tsx
-// Compare Networks on the NYC world (the 250 synthetic NYC members, plus friends they invite):
+// Compare Networks on the NYC world (the 250 synthetic NYC members, plus friendship they invite):
 //   push baseline : StubNetwork + engine-v1 (what we had)
 //   push v2       : ConsentNetwork with probes and gates off
 //   consent       : ConsentNetwork (probes, selective gates, requests, safety, growth)

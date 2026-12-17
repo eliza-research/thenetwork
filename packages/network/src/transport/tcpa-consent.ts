@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Clock } from "@thenetwork/core";
+import { toAppId, type Clock } from "@thenetwork/core";
 import { channelExpressConsentAllows } from "../../../core/src/generated/channelTransport.ts";
 import { refusalStopsLine } from "../../../core/src/generated/carrierConsent.ts";
 import type { SQL } from "../../../core/src/runtime/postgres.ts";
@@ -448,7 +448,7 @@ interface PgTcpaRow {
   person_id_hash: string | null;
   phone_hash: string;
   channel_type: TransportChannelId;
-  brand_family: BrandAppId;
+  brand_family: string;
   action: TcpaProofAction;
   source: string;
   ip_hash: string | null;
@@ -461,13 +461,16 @@ interface PgTcpaRow {
 }
 
 function rowToRecord(r: PgTcpaRow): TcpaConsentProofRecord {
+  // Historical proofs retain the signed brand family, including its original hash.
+  const brandFamily = toAppId(r.brand_family);
+  if (!brandFamily) throw new Error("Unknown consent proof brand");
   return {
     id: r.id,
     ...(r.idempotency_key !== null ? { idempotencyKey: r.idempotency_key } : {}),
     ...(r.person_id_hash ? { personIdHash: r.person_id_hash } : {}),
     phoneHash: r.phone_hash,
     channelType: r.channel_type,
-    brandFamily: r.brand_family,
+    brandFamily,
     action: r.action,
     source: r.source,
     ...(r.ip_hash ? { ipHash: r.ip_hash } : {}),

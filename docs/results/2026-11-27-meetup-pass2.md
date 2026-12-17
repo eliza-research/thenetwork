@@ -25,17 +25,17 @@ Design reference: [2026-11-27-pass2-audit-and-architecture.md](../design/2026-11
 - **Hand-written:**
   - Specs and whole-flow Quint models: `spec/{venueSelection,suggestionFlow,meetupCoordination,externalEventBridge,externalMatchmaker,staffPermissions}.md` and `spec/models/{venue_lifecycle,meetup_coordination,external_event_bridge,external_matchmaker}.md` (`spec/lock.json` kept byte-identical to `origin/develop` pending product-owner `pnpm accept`).
   - Additive idempotent migration: `packages/db/migrations/0100_meetup_pass2_hardening.sql` (`0098_meetup_venues_external_matchmaking.sql` and `0099_five_cities_venues_followups.sql` kept byte-identical to `origin/develop`).
-  - Core, engine, network, service, marketing, observatory, CLI, sim, and tests: `packages/core/src/{cities,externalEvents,externalMatchmaker,guard,index,smsCopy,time,types,venues}.ts`, `packages/blooio/src/quiet-hours.ts`, `packages/engine/src/{engine,judge,judgeCommon,judgeDeep,judgeScreen,relay,relayClef,reviewJudge}.ts`, `packages/engine/src/packs/{network/{judgeContext,prompts},peon/{copy,judge},slop/{extract,judge,plan,score}}.ts`, `packages/network/src/{copy,extract,group-late-arrival,network,relay}.ts`, `packages/network/service/{meetup-store,monthly-gatherings,packs,public-events,runtime,serve,service,solo-concierge,travel-presence}.ts`, `packages/platform/src/accounts.ts`, `apps/marketing/{db/schema.sql,src/{agent-lifecycle,cities,store}.ts}`, `apps/observatory/src/staffSteps.ts`, `scripts/city-seed.ts`, `packages/sim/src/apps/meetup/*`, `scripts/sim/{meetup,evals,relay}.ts`, and new/updated test suites.
+  - Core, engine, network, service, marketing, observatory, CLI, sim, and tests: `packages/core/src/{cities,externalEvents,externalMatchmaker,guard,index,smsCopy,time,types,venues}.ts`, `packages/blooio/src/quiet-hours.ts`, `packages/engine/src/{engine,judge,judgeCommon,judgeDeep,judgeScreen,relay,relayClef,reviewJudge}.ts`, `packages/engine/src/packs/{network/{judgeContext,prompts},career/{copy,judge},love/{extract,judge,plan,score}}.ts`, `packages/network/src/{copy,extract,group-late-arrival,network,relay}.ts`, `packages/network/service/{meetup-store,monthly-gatherings,packs,public-events,runtime,serve,service,solo-concierge,travel-presence}.ts`, `packages/platform/src/accounts.ts`, `apps/marketing/{db/schema.sql,src/{agent-lifecycle,cities,store}.ts}`, `apps/observatory/src/staffSteps.ts`, `scripts/city-seed.ts`, `packages/sim/src/apps/meetup/*`, `scripts/sim/{meetup,evals,relay}.ts`, and new/updated test suites.
 
 ## Pass 1 vs. Pass 2 Before/After Metrics
 
 | Metric / Gate | Pass 1 Baseline (`0a65071f4`) | Pass 2 Result (Post-Merge) |
 |---|---|---|
 | `0098`+`0100` Postgres production callers | `0` (test-only raw SQL) | Live `PgMeetupStore` + `runtime.ts` atomic `Unit` + `svc.purge()` + 8 HTTP/webhook routes + `scripts/city-seed.ts` |
-| Red-line venue enforcement (`slop`, `friends`, `ntwrk`, `peon`) | Bypassed on `slop` & `friends`; silent unfiltered fallback | `0/491 (0.0%)` red-line breaches; fail-closed on empty pool |
+| Red-line venue enforcement (`love`, `friendship`, `ntwrk`, `career`) | Bypassed on `love` & `friendship`; silent unfiltered fallback | `0/491 (0.0%)` red-line breaches; fail-closed on empty pool |
 | External 18+ age screening (`evals/meetup/external-age-screening.jsonl`, `n = 48`) | Accepted `"yes, 12"`, `"not 18"`, `"turning 18"`; rejected `"18+"`/`"21+"` | `0` minors accepted, `0` negated/injected accepted, `100.0%` adult recall |
 | Dietary/allergen `LeakGuard` (`evals/guard/leaks.jsonl`, `n = 264`) | Missed 1-word `halal`/`kosher`/`celiac`/`allergy` leaks | `100.0%` recall, `0` false positives |
-| Matchmaker anti-spam & injection screening (`n = 48` spam + `n = 36` adversarial) | Bypassed by `slop[.]date`, `the n3twork`, `bit.ly/...`, unscreened webhooks | `100.0%` recall, `0` false positives, `100.0%` fenced with `fenceUntrusted()` |
+| Matchmaker anti-spam & injection screening (`n = 48` spam + `n = 36` adversarial) | Bypassed by `love[.]date`, `the n3twork`, `bit.ly/...`, unscreened webhooks | `100.0%` recall, `0` false positives, `100.0%` fenced with `fenceUntrusted()` |
 | Production `fenceUntrusted()` & strict `reasoningFirst` enforcement | `0` production callers; forgeable `<<<MESSAGE>>>`; `reasoningFirst` ignored | Enforced across engine judges, `relayClef`, extractors, `reviewJudge`, external webhooks, and `apps/marketing` |
 | `relay` simulation block | FAIL (`72/73`: `"My son is a 16-year-old"` false positive) | **PASS `74/74`** blocking gates (`0.9s`, incl. arrival window + panic halt) |
 | `evals` simulation block | `40/40` (0 meetup adversarial corpora) | **PASS `48/48`** blocking gates (`0.9s`, +132 meetup/guard rows + 8 review packets) |
@@ -77,11 +77,11 @@ pnpm exec vitest run packages/core/ packages/blooio/ packages/engine/ apps/marke
   apps/observatory/test/five-cities.integration.test.ts
 # PASS: 36/36 test files, 345/345 tests (re-verified post-fix on 5 affected files: 5/5 files, 40/40 tests)
 
-pnpm run sim --only evals,onboard,slop,relay,peon,peon-seats,friends,meetup,five-city,marketing,clef,safety,ops,pipeline,pipeline-slop,audit
+pnpm run sim --only evals,onboard,love,relay,career,career-seats,friendship,meetup,five-city,marketing,clef,safety,ops,pipeline,pipeline-love,audit
 # PASS: 464/464 blocking gates across all 16 blocks:
-#   evals 48/48, onboard 23/23, slop 57/57, relay 74/74, peon 30/30, peon-seats 23/23,
-#   friends 67/67, meetup 14/14, five-city 29/29, marketing 12/12, clef 10/10,
-#   safety 18/18, ops 12/12, pipeline 15/15, pipeline-slop 14/14, audit 18/18
+#   evals 48/48, onboard 23/23, love 57/57, relay 74/74, career 30/30, career-seats 23/23,
+#   friendship 67/67, meetup 14/14, five-city 29/29, marketing 12/12, clef 10/10,
+#   safety 18/18, ops 12/12, pipeline 15/15, pipeline-love 14/14, audit 18/18
 #   (0 teen-gate violations, 0 canary leaks, 0 invariant violations)
 
 pnpm run sim --only network --quick

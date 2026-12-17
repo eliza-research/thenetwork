@@ -77,7 +77,7 @@ export const NTWRK_WORK_BRAND_NAME = "Network Talent";
 export const NTWRK_WORK_DOMAIN = "ntwrk.work";
 export const NTWRK_WORK_SENDER_BRAND: HiringSenderBrand = "BrandNetworkTalent";
 
-const FORBIDDEN_DATING_SENDER_RE = /\b(slop\.date|brandslop|chadwick|sloane)\b/i;
+const FORBIDDEN_LOVE_SENDER_RE = /\b(slop\.date|brandlove|chadwick|sloane)\b/i;
 
 /**
  * Count UTC business days (Monday-Friday) elapsed between `startMs` and `endMs`.
@@ -245,10 +245,10 @@ export function assertEnterpriseSenderIsolation(
     return {
       ok: false,
       code: "BRAND_ISOLATION_VIOLATION",
-      reason: `Brand '${brand}' is prohibited in enterprise hiring (BrandSlop != BrandPeon / Network Talent firewall).`,
+      reason: `Brand '${brand}' is prohibited in enterprise hiring (BrandLove != BrandCareer / Network Talent firewall).`,
     };
   }
-  if (senderLineOrDomain && FORBIDDEN_DATING_SENDER_RE.test(senderLineOrDomain)) {
+  if (senderLineOrDomain && FORBIDDEN_LOVE_SENDER_RE.test(senderLineOrDomain)) {
     return {
       ok: false,
       code: "BRAND_ISOLATION_VIOLATION",
@@ -749,7 +749,7 @@ export class HiringComplianceEngine {
 
   /**
    * Record a candidate match (either via compliant AEDT after 10 business days or via human-review opt-out).
-   * Enforces permanent $0 candidate fee and BrandSlop != BrandPeon isolation.
+   * Enforces permanent $0 candidate fee and BrandLove != BrandCareer isolation.
    */
   recordCandidateMatch(input: {
     candidateId: string;

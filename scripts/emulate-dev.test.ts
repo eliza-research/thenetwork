@@ -183,7 +183,7 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
       expect(apiHealth.status).toBe(200);
       expect(obsState.status).toBe(200);
 
-      for (const appId of ["ntwrk", "slop", "peon", "friends"] as const) {
+      for (const appId of ["ntwrk", "love", "career", "friendship"] as const) {
         const site = stack.sites[appId];
         expect(site, `missing site ${appId}`).toBeDefined();
         const [rootRes, skillRes, appRes] = await Promise.all([

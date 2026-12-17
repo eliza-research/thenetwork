@@ -118,7 +118,7 @@ export class SanctionedAtsIntakeAdapter {
     const res = await provider.fetchCandidates(
       {
         city: input.city,
-        domain: "business",
+        domain: "career",
         kind: "ExtJobOrGig",
         publicTags: [...(input.tags ?? [])],
         audienceCeiling: "AudienceAdult18",

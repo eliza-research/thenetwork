@@ -20,7 +20,7 @@ pnpm run observatory [--port 4747] [--mode game|real] [--seed 1] [--personas 0] 
 
 ## Apps and roles
 
-Every route and the socket take `?app=ntwrk|slop|peon|friends` (default ntwrk). Roles are per app (`role@app` or `role@*`): admin, reviewer, safety, analyst, engineer (simulated worlds only) and cross_app_safety (`@*` only). The route and command checks come from [spec/staffPermissions.md](../../spec/staffPermissions.md). An analyst gets counts only: members carry no name, age, minor flag, under-13 decline, weekly or calendar opt-in, community, trust level or occupation.
+Every route and the socket take `?app=ntwrk|love|career|friendship` (default ntwrk). Roles are per app (`role@app` or `role@*`): admin, reviewer, safety, analyst, engineer (simulated worlds only) and cross_app_safety (`@*` only). The route and command checks come from [spec/staffPermissions.md](../../spec/staffPermissions.md). An analyst gets counts only: members carry no name, age, minor flag, under-13 decline, weekly or calendar opt-in, community, trust level or occupation.
 
 The app list, the names, the domains and the ages come from the platform registry (`packages/platform/src/apps.ts`). A change there also changes the console. `src/apps.ts` adds only the review reason codes and the review SLA of each app.
 

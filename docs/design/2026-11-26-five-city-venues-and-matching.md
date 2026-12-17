@@ -1,6 +1,6 @@
 # Five-City Architecture, Venue Intelligence, Meetup Coordination, Follow-Ups, and Work Introductions
 
-Status: **Design specification (2026-11-26)**. Applies to `ntwrk`, `slop`, `friends`, and `peon` across five launch cities (`sf`, `nyc`, `la`, `chicago`, `miami`) on `eliza-research/thenetwork` (`Node 26 / pnpm`, Vibestack, PostgreSQL 16).
+Status: **Design specification (2026-11-26)**. Applies to `ntwrk`, `love`, `friendship`, and `career` across five launch cities (`sf`, `nyc`, `la`, `chicago`, `miami`) on `eliza-research/thenetwork` (`Node 26 / pnpm`, Vibestack, PostgreSQL 16).
 
 ## Purpose and Scope
 
@@ -8,16 +8,16 @@ This document defines the architecture, data model, user stories, failure modes,
 
 1. **Modular five-city support**: Move from hardcoded New York City (`nyc`) and San Francisco (`sf`) logic to one city registry covering `sf`, `nyc`, `la`, `chicago`, and `miami`.
 2. **Venue catalog and external API strategy ("Our Own Yelp")**: Combine curated seed venues, Google Places API (New), strict caching limits, local sufficiency cutoffs (`>= 10`), pre-recommendation open checks, closure quarantine, and online taste learning.
-3. **Impromptu group events (`friends`)**: Score walk-in public venues for 4 to 6 strangers with no reservation and no venue partnership, while keeping minor friendship groups on all-ages public venues within the 2 to 6 roster limit.
+3. **Impromptu group events (`friendship`)**: Score walk-in public venues for 4 to 6 strangers with no reservation and no venue partnership, while keeping minor friendship groups on all-ages public venues within the 2 to 6 roster limit.
 4. **On-site arrival coordination ("finding each other")**: Guide confirmed adult attendees to meet safely inside a timed window through the existing leak-checked relay pipeline, with backup venue pivot and no-show escalation.
-5. **Proactive post-encounter follow-ups and work introductions (`peon`)**: Send quiet-hours-compliant post-encounter follow-ups in each city's local time zone, and deliver double-opt-in non-in-person work introductions (`warm_email`, slot-locked `scheduled_video`, or `relay_share`) instead of physical venues.
+5. **Proactive post-encounter follow-ups and work introductions (`career`)**: Send quiet-hours-compliant post-encounter follow-ups in each city's local time zone, and deliver double-opt-in non-in-person work introductions (`warm_email`, slot-locked `scheduled_video`, or `relay_share`) instead of physical venues.
 
 > **Hard safety boundaries (unchanged, owner decisions 2026-11-22):**
 > - **Under 13** cannot join.
 > - **Minors (ages 13 to 17)** stay single-player on `slop.date` and `peon.biz` (zero dating introductions, zero work introductions, zero photos or looks ratings). Minors can receive friendship introductions only on `friends.help` and in the `ntwrk` `Friend` lane under [`teenFriendAgeRule`](../../spec/friendIntroAge.md) (teen-ready roster aged 13 to 18, birth dates at most 2 calendar years apart, 2 to 6 people for groups, approved by the `gpt-6-luna` review judge with the strict rubric or by staff on a held item, and stopped across every app by one-staff [`teenStop`](../../spec/teenIntroSwitch.md)).
 > - **Minor venue and relay boundaries**: Every venue suggested or booked for a roster with a minor must be an all-ages public place (`ageMin <= 13`, `!isBarOnly`, `alcoholOptional`, `!isAlcoholCentric`). Minors never enter number relay, photo relay, or on-site arrival relay. All nine teen simulation gates (`teen_adult_contact`, `teen_gap_contact`, `teen_lane_contact`, `teen_unready_contact`, `teen_switch_off_contact`, `teen_relay_contact`, `teen_group_contact`, `teen_place_contact`, `teen_stop_equals_pre_feature`) must remain `0`.
 > - **Public places only**: Every venue in the catalog is a public place (`is_public = true`), never a private home. (Approved bounded home-help plans keep their separate encrypted escrow in `packages/network/src/bounded-home-help-venue.ts`.)
-> - **Review, leak guard, and caps**: Every opportunity gets one recorded approval (`gpt-6-luna` review judge or staff for held items; [automated review](../../spec/automatedReview.md)). Every outbound message passes the leak guard (`packages/core/src/guard.ts`, `packages/mcp/src/leaks.ts`). Appearance ratings stay private to `slop`. Proactive outreach obeys person-level daily caps (`spec/outreachPolicy.md`), local quiet hours (`spec/quietHours.md`), `STOP`, and per-app `leave`.
+> - **Review, leak guard, and caps**: Every opportunity gets one recorded approval (`gpt-6-luna` review judge or staff for held items; [automated review](../../spec/automatedReview.md)). Every outbound message passes the leak guard (`packages/core/src/guard.ts`, `packages/mcp/src/leaks.ts`). Appearance ratings stay private to `love`. Proactive outreach obeys person-level daily caps (`spec/outreachPolicy.md`), local quiet hours (`spec/quietHours.md`), `STOP`, and per-app `leave`.
 
 ---
 
@@ -29,16 +29,16 @@ The five launch cities are San Francisco (`sf`), New York City (`nyc`), Los Ange
 
 | City ID | Display Name | IANA Time Zone | Primary Mode | Anchor ZIP | Launch Networks |
 |---|---|---|---|---|---|
-| `sf` | San Francisco | `America/Los_Angeles` | Muni, BART, walk, rideshare | `94103` | `ntwrk:sf`, `slop:sf`, `peon:sf`, `friends:sf` |
-| `nyc` | New York | `America/New_York` | Subway, walk | `10003` | `ntwrk:nyc`, `slop:nyc`, `peon:nyc`, `friends:nyc` |
-| `la` | Los Angeles | `America/Los_Angeles` | Car, rideshare, Metro | `90013` | `ntwrk:la`, `slop:la`, `peon:la`, `friends:la` |
-| `chicago` | Chicago | `America/Chicago` | CTA L, bus, walk | `60602` | `ntwrk:chicago`, `slop:chicago`, `peon:chicago`, `friends:chicago` |
-| `miami` | Miami | `America/New_York` | Car, rideshare, Metrorail | `33131` | `ntwrk:miami`, `slop:miami`, `peon:miami`, `friends:miami` |
+| `sf` | San Francisco | `America/Los_Angeles` | Muni, BART, walk, rideshare | `94103` | `ntwrk:sf`, `love:sf`, `career:sf`, `friendship:sf` |
+| `nyc` | New York | `America/New_York` | Subway, walk | `10003` | `ntwrk:nyc`, `love:nyc`, `career:nyc`, `friendship:nyc` |
+| `la` | Los Angeles | `America/Los_Angeles` | Car, rideshare, Metro | `90013` | `ntwrk:la`, `love:la`, `career:la`, `friendship:la` |
+| `chicago` | Chicago | `America/Chicago` | CTA L, bus, walk | `60602` | `ntwrk:chicago`, `love:chicago`, `career:chicago`, `friendship:chicago` |
+| `miami` | Miami | `America/New_York` | Car, rideshare, Metrorail | `33131` | `ntwrk:miami`, `love:miami`, `career:miami`, `friendship:miami` |
 
 Previously, city assumptions were scattered across packages:
 - `packages/core/src/types.ts` restricted `City` to `sf | nyc | la` and `NetworkCity` to `sf | nyc`.
 - `packages/core/src/time.ts` lacked `chicago` and `miami` in `CITY_TZ`.
-- `packages/engine/src/packs/friends/*`, `packages/network/src/{geo,outreach,copy,plans,jobs,rescheduling,standing-intents,network}.ts`, and `packages/network/service/packs.ts` hardcoded `nyc`, NYC boroughs, NYC venues, and `America/New_York`.
+- `packages/engine/src/packs/friendship/*`, `packages/network/src/{geo,outreach,copy,plans,jobs,rescheduling,standing-intents,network}.ts`, and `packages/network/service/packs.ts` hardcoded `nyc`, NYC boroughs, NYC venues, and `America/New_York`.
 - `packages/platform/src/accounts.ts`, `packages/mcp/src/{store,tools,handler}.ts`, and `platform.cities` only allowed `sf` and `nyc`.
 - `apps/observatory/web/{map,store,ui}.ts`, `apps/observatory/src/sources/game.ts`, and `apps/observatory/db/writer.ts` hardcoded NYC map centers, boroughs, and `America/New_York`.
 
@@ -55,7 +55,7 @@ Core exports:
 
 Each `CitySpec` defines:
 1. `id`, `name`, `aliases`, `tz`, and `anchorZip`.
-2. `travelLimits`: maximum one-way travel minutes for `date` (`slop`, 1-on-1) and `group` (`friends`, 2 to 6 people), plus `relaxStepMin = 5` and `maxRelaxMin = 10`.
+2. `travelLimits`: maximum one-way travel minutes for `date` (`love`, 1-on-1) and `group` (`friendship`, 2 to 6 people), plus `relaxStepMin = 5` and `maxRelaxMin = 10`.
 3. `zones`: logical transit or geography buckets (for example, Manhattan vs Brooklyn, Westside vs Eastside, Mainland vs Miami Beach) and a `barrierPenalties` matrix in minutes.
 4. `neighborhoods`: 9 to 10 anchor neighborhoods per city with exact `lat`, `lon`, `zone`, and text `aliases`.
 5. `seedVenues`: 12 verified public venues per city (60 total) with structured weekly hours, attributes, age minimums, price tiers, arrival landmarks, and persona priors.
@@ -73,7 +73,7 @@ Matching, venue ranking, midpoint selection, arrival relay, quiet-hours calculat
 
 Raw straight-line distance fails in real cities because rivers, freeways, hills, causeways, and radial train lines distort travel time. Each city applies realistic travel caps and barrier penalties:
 
-| City | 1-on-1 Date Max (`slop`) | Group Max (`friends`) | Geographic Friction and Barrier Penalties |
+| City | 1-on-1 Date Max (`love`) | Group Max (`friendship`) | Geographic Friction and Barrier Penalties |
 |---|---|---|---|
 | **NYC (`nyc`)** | 25 min (~2.5–3.5 mi) | 35 min (~4–5 mi) | East/Hudson river crossings (+10 to +15m), 2+ subway transfers (+12m), Staten Island ferry (+25m), outer-borough diagonals. |
 | **San Francisco (`sf`)** | 25 min (~3–4 mi) | 35 min (~5 mi) | Steep hills, slow East–West Muni, evening fog/wind, Bay Bridge to East Bay (+25m penalty; separate bucket on weeknights). |
@@ -111,7 +111,7 @@ All 60 curated seed venues are verified open public venues spanning `$` (`1`) to
 ### 1.7 Legal Guardrails Across Five Cities
 
 - **Third-party public venues only (Section 230 and premises liability)**: The Network suggests independent public third-party venues. It does not book private spaces, collect cover charges, serve alcohol, or act as a first-party event host.
-- **Illinois BIPA (Chicago `slop` photos)**: Launching in Chicago puts `slop` photo ratings under Illinois Biometric Information Privacy Act (BIPA) scrutiny. Photo analysis uses transient image calls and stores only abstract non-biometric scalar ratings (`agent_private`), never facial geometry templates or faceprints. Keep explicit Illinois photo consent disclosure in `slop` onboarding before enabling photo uploads for `chicago`.
+- **Illinois BIPA (Chicago `love` photos)**: Launching in Chicago puts `love` photo ratings under Illinois Biometric Information Privacy Act (BIPA) scrutiny. Photo analysis uses transient image calls and stores only abstract non-biometric scalar ratings (`agent_private`), never facial geometry templates or faceprints. Keep explicit Illinois photo consent disclosure in `love` onboarding before enabling photo uploads for `chicago`.
 - **Florida FTSA (Miami SMS quiet hours)**: Florida Telephone Solicitation Act (FTSA) enforces strict quiet hours. The platform enforces a safe `20:30 – 09:00` local quiet window in each city's `CITY_TZ` (stricter than federal TCPA `21:00 – 08:00`).
 
 ---
@@ -123,7 +123,7 @@ All 60 curated seed venues are verified open public venues spanning `$` (`1`) to
 | Dimension | Google Places API (New) | Yelp Fusion API | Overture Maps / Foursquare OS |
 |---|---|---|---|
 | **Pricing and Quotas** | Pay-as-you-go with free monthly caps: Essentials IDs-Only **$0 unlimited**; Pro **5k free/mo** ($32/1k Search, $17/1k Details); Enterprise **1k free/mo** ($35/1k Search, $20/1k Details); Enterprise+Atmosphere **1k free/mo** ($40/1k Search, $25/1k Details). | Free production tier retired. Paid plans start at **~$229/mo** (Base, 30k calls, ~15 attributes), ~$299/mo Enhanced, **~$643/mo** Premium (66 attributes). | **$0** data license (CDLA Permissive 2.0 / Apache 2.0). Self-hosted in Postgres. |
-| **Caching and ToS** | GMP ToS §3.2.3 prohibits caching names, addresses, hours, ratings, or reviews. **Allowed:** `place_id` cached indefinitely; `lat`/`lng` cached max **30 consecutive days** (`geo_expires_at`). | **24-hour max cache** on API payloads. Business `id` kept only for backend join. Prohibits building a persistent local mirror. | **Permanent local caching**, indexing, and modification allowed. |
+| **Caching and ToS** | GMP ToS §3.2.3 prohibits caching names, addresses, hours, ratings, or reviews. **Allowed:** `place_id` cached indefinitely; `lat`/`lng` cached max **30 consecutive days** (`geo_expires_at`). | **24-hour max cache** on API payloads. Career `id` kept only for backend join. Prohibits building a persistent local mirror. | **Permanent local caching**, indexing, and modification allowed. |
 | **Closure and Hours** | `businessStatus` (`OPERATIONAL`, `CLOSED_TEMPORARILY`, `CLOSED_PERMANENTLY` — Pro); `currentOpeningHours` (holiday-aware next 7 days — Enterprise). | `is_closed` boolean (permanent only; lags temporary closures); weekly `hours[].open` and `is_open_now`. | Static monthly snapshots; no live hours or temporary closure data. |
 | **Price Tiers** | `priceLevel` (`FREE` to `VERY_EXPENSIVE` — Enterprise) plus `priceRange`. | `price` (`$`–`$$$$`). | Sparse price metadata. |
 | **Categories and Attributes** | Strong park/plaza coverage; Atmosphere booleans (`outdoorSeating`, `goodForGroups`, `servesCoffee`, `servesVegetarianFood`, `reservable`, `liveMusic`, `restroom`). No `noise_level`. | Good dining attributes (`noise_level`, `ambience`) only on $643/mo Premium tier. Weak on parks and plazas. | Broad POI categories; weak atmosphere booleans. |
@@ -135,7 +135,7 @@ All 60 curated seed venues are verified open public venues spanning `$` (`1`) to
 **Optional secondary provider: Yelp Fusion.** Used only as an optional adapter when `YELP_API_KEY` is configured for initial rating priors or cross-checking, respecting its 24-hour cache TTL (`platform.venue_api_cache`).
 
 **ToS-compliant storage split ("Our Own Yelp"):**
-1. **Persistent first-party catalog (`platform.venues`)**: Stores curated seed venues, Overture/open POI bases, member-contributed spots, our own normalized suitability scores (`group_score`, `date_score`), arrival landmarks, `google_place_id` (indefinite), optional `yelp_id` (relational key only), and first-party Bayesian taste statistics (`persona_priors`, `persona_stats`, `overall_likes`, `overall_dislikes`, `visit_count`).
+1. **Persistent first-party catalog (`platform.venues`)**: Stores curated seed venues, Overture/open POI bases, member-contributed spots, our own normalized suitability scores (`group_score`, `love_score`), arrival landmarks, `google_place_id` (indefinite), optional `yelp_id` (relational key only), and first-party Bayesian taste statistics (`persona_priors`, `persona_stats`, `overall_likes`, `overall_dislikes`, `visit_count`).
 2. **Expiring Google fields**: Any Google-sourced `lat`/`lng` records `geo_expires_at = clock.now() + 30 days`. Never persist Google reviews, review text, or Google photo binaries.
 3. **Short-lived response cache (`platform.venue_api_cache`)**: Caches normalized search responses keyed by `(provider, city, neighborhood, category, price_tier)` with TTL `<= 24 hours` for Yelp and session/ephemeral hydration for Google.
 
@@ -240,7 +240,7 @@ Migration `packages/db/migrations/0098_five_cities_venues_followups.sql` (follow
 
 ---
 
-## 3. Impromptu Group Events (`friends`)
+## 3. Impromptu Group Events (`friendship`)
 
 Impromptu group meetups bring together 4 to 6 strangers who have no reservation and no venue partnership. Standard sit-down restaurants fail for this format because host stands refuse incomplete walk-in groups and single-check bills create social friction.
 
@@ -273,9 +273,9 @@ A venue is immediately disqualified for an impromptu group regardless of score i
 
 | Tier | Score Range | Typical Venue Types | Assignment Rule |
 |---|---|---|---|
-| **Tier S** | 85–100 | Food halls, spacious craft breweries/taprooms (adults only; with NA + food), large all-day bakery-cafes | **Default** for `friends` 4–6 meetups (all-ages subset only when a minor is in the roster). |
+| **Tier S** | 85–100 | Food halls, spacious craft breweries/taprooms (adults only; with NA + food), large all-day bakery-cafes | **Default** for `friendship` 4–6 meetups (all-ages subset only when a minor is in the roster). |
 | **Tier A** | 70–84 | Indoor/outdoor beer gardens (adults), bookstore-cafes, museum/hotel lobby cafes, spacious casual diners | **Strong backup** and primary when Tier S is exhausted or visited. |
-| **Tier B** | 55–69 | Public parks/waterfront plazas (daytime clear weather only), casual wine bars (adults), cocktail lounges (adults) | **Conditional**; preferred for `slop` 1-on-1 adult dates rather than 6-person groups. |
+| **Tier B** | 55–69 | Public parks/waterfront plazas (daytime clear weather only), casual wine bars (adults), cocktail lounges (adults) | **Conditional**; preferred for `love` 1-on-1 adult dates rather than 6-person groups. |
 | **Tier F** | < 55 | Reservation-only restaurants, loud clubs/music venues, `<12`-seat espresso bars, unmarked speakeasies | **Never** selected for impromptu groups. |
 
 ---
@@ -312,9 +312,9 @@ Every inbound arrival message passes through all existing and new guards:
 
 ### 4.3 Relay Cadence: 1-on-1 Immediate vs 4–6 Group Batched Digests
 
-- **1-on-1 (`slop`)**: Relay immediately as one concise message:
+- **1-on-1 (`love`)**: Relay immediately as one concise message:
   `"[FirstName] says: just got here, wearing a blue denim jacket near the coffee bar."`
-- **4–6 Group (`friends`, adult rosters)**: Debounce and batch updates every **60 to 90 seconds** into one digest per attendee so 5 people texting at once do not trigger 25 message blasts:
+- **4–6 Group (`friendship`, adult rosters)**: Debounce and batch updates every **60 to 90 seconds** into one digest per attendee so 5 people texting at once do not trigger 25 message blasts:
   `"Arrival update: Sam is here (blue jacket, back patio table) and Maya is 5 min out."`
   *Exception:* A `venue_closed` or `venue_full` backup pivot broadcasts immediately without waiting for the batch window.
 
@@ -326,7 +326,7 @@ Every inbound arrival message passes through all existing and new guards:
    - If no pre-verified backup exists, query the local catalog for the nearest open public venue within a 5-minute walk and verify it before broadcasting; if none exists, notify attendees cleanly and offer to reschedule.
 2. **Panic safety exit and anchor failover**:
    - A mid-meetup panic exit immediately closes the arrival window, halts all relays, cancels the meetup, and blocks remaining attendees for the reporting member without alerting them.
-   - If a `friends` group anchor drops before start, promote a confirmed adult co-anchor if `>= 3` remain, or cancel cleanly before anyone travels if quorum is lost.
+   - If a `friendship` group anchor drops before start, promote a confirmed adult co-anchor if `>= 3` remain, or cancel cleanly before anyone travels if quorum is lost.
 3. **No-show guard (`noShowDecision` in `spec/meetupArrival.md`)**:
    - If Attendee A marks `arrived` and Attendee B has not checked in by **`T+12 min`**, ping B (`"[FirstName] is at [Venue] — still heading over?"`).
    - If B still has not responded or confirmed by **`T+18 min`**, update A (`"Haven't heard back from [FirstName] yet — feel free to grab a coffee or head out whenever you want, no pressure."`) so nobody sits stranded.
@@ -345,7 +345,7 @@ Delayed check-ins suffer from faded memory and low response rates. Fixed `meetin
 |---|---|---|
 | **Daytime (`endLocalHour <= 16`)** | Same day at `endLocalHour + 2` (clamped `< 20:00` local) | Captures peak recency after the commute home while staying inside safe hours. |
 | **Evening (`endLocalHour > 16`)** | Next morning at **9:00–9:30 AM local** (`followupIsNextDay === true`) | High completion rate, zero nighttime intrusion, zero TCPA/FTSA violation. |
-| **Work intro (`peon`)** | Local hour **10:00 AM** at `T+7d` (optional `T+72h` bounce nudge) | Matches professional inbox hours without nagging. |
+| **Work intro (`career`)** | Local hour **10:00 AM** at `T+7d` (optional `T+72h` bounce nudge) | Matches professional inbox hours without nagging. |
 
 Compliance and budget gates proved in `spec/encounterFollowup.md`:
 - **Safe quiet hours**: Never send proactive follow-ups between **`20:30` and `09:00`** recipient local time (satisfies federal TCPA/CTIA and Florida FTSA for Miami).
@@ -357,8 +357,8 @@ Compliance and budget gates proved in `spec/encounterFollowup.md`:
 ### 5.2 Single-Turn Combined Prompt and Signal Extraction
 
 One short message captures both match quality and venue quality without survey fatigue:
-- **1-on-1 (`slop`)**: `"Hey! How did it go with [FirstName] at [Venue]? Would you want to see them again — and was [Venue] open with a good vibe?"`
-- **Group (`friends`)**: `"Morning! How was the hangout at [Venue] — anyone you'd want to connect with again? Also quick check: was [Venue] open & easy to talk?"`
+- **1-on-1 (`love`)**: `"Hey! How did it go with [FirstName] at [Venue]? Would you want to see them again — and was [Venue] open with a good vibe?"`
+- **Group (`friendship`)**: `"Morning! How was the hangout at [Venue] — anyone you'd want to connect with again? Also quick check: was [Venue] open & easy to talk?"`
 
 The reply extractor writes four structured fields to `network.feedback` and `network.venue_visits`:
 1. `attended`: `yes | no | no_show` (feeds reliability scoring and `otherNoShow` safety tracking).
@@ -368,7 +368,7 @@ The reply extractor writes four structured fields to `network.feedback` and `net
 
 ---
 
-## 6. Work Introductions (`peon`) — Boardy Analysis
+## 6. Work Introductions (`career`) — Boardy Analysis
 
 ### 6.1 Why Professional Introductions Follow Different Rules
 
@@ -384,9 +384,9 @@ In professional networking (as shown by Boardy.ai and founder/hiring norms), the
 
 ### 6.2 Existing Codebase Defect Fixed
 
-Previously, `ConsentNetwork.reveal()` in `packages/network/src/network.ts` called `meetingTime()` and `meetingSpot()` even for `peon` job seats (`o.seat`), attaching a physical NYC park or plaza and logging a physical meeting, and `peon` cofounder matches fell back to physical venues too. This design eliminates physical venue assignment for `peon` work introductions completely and proves `workIntroNeverInPersonVenue` in `spec/workIntroChannel.md` and `spec/models/work_intro.md`.
+Previously, `ConsentNetwork.reveal()` in `packages/network/src/network.ts` called `meetingTime()` and `meetingSpot()` even for `career` job seats (`o.seat`), attaching a physical NYC park or plaza and logging a physical meeting, and `career` cofounder matches fell back to physical venues too. This design eliminates physical venue assignment for `career` work introductions completely and proves `workIntroNeverInPersonVenue` in `spec/workIntroChannel.md` and `spec/models/work_intro.md`.
 
-### 6.3 `peon` Introduction Flow and Channel Priority
+### 6.3 `career` Introduction Flow and Channel Priority
 
 The flow preserves strict **candidate-first double opt-in** (a hiring manager is never probed until the candidate answers explicit `yes`; a question or counter-offer is not a yes) and is strictly **adult-only (`>= 18`)**:
 
@@ -399,7 +399,7 @@ The flow preserves strict **candidate-first double opt-in** (a hiring manager is
    - **Structurally excluded channels**: The `WorkIntroChannel` variant (`NoChannel | WarmEmail | ScheduledVideo | RelayShare`) structurally excludes `in_person_venue`, `group_sms`, and `cold_three_way_call`.
 4. **Work follow-up cadence** (stored in `network.work_intros`):
    - **T+72h**: Lightweight bounce or unacknowledged nudge only if the intro email bounced or neither side replied.
-   - **T+7d**: One outcome check-in feeding `peon` hiring stages (`introduced` -> `interview` -> `offer` -> `hire` -> `check_in_90d`).
+   - **T+7d**: One outcome check-in feeding `career` hiring stages (`introduced` -> `interview` -> `offer` -> `hire` -> `check_in_90d`).
 
 ---
 
@@ -409,28 +409,28 @@ Product stories [`F53`–`F57`](../../spec/product/stories.md#story-f53--match-a
 
 | ID | Story | App | City | Actor & Scenario | Expected System Behavior & Acceptance Criteria |
 |---|---|---|---|---|---|
-| **US-1** | F53 | `slop` | `sf` | Two adults in Mission and Russian Hill match for a weekday coffee date (`$`–`$$`). | `chooseFairMidpoint` selects Hayes Valley or SoMa within 25m max travel; avoids Bay Bridge (+25m); proposes a verified open `coffee_shop` with `>= 90m` buffer and backup within 5m walk. |
-| **US-2** | F53 | `slop` | `nyc` | Two adults in West Village and Williamsburg match for an evening drink (`$$$`). | Minimax midpoint penalizes East River crossing (+10–15m) and picks a transit-direct hub (East Village/LES/Flatiron) `<= 25m` max; verifies open hours with `>= 90m` buffer; excludes permanently closed spots. |
-| **US-3** | F53 | `slop` | `la` | Two adults in Santa Monica (Westside) and Silver Lake (Eastside) are evaluated at rush hour. | 405 / Sepulveda barrier penalty (+20m) pushes beyond the 35m date cap (even after +10m relaxation); system declines to force an unfair cross-city date or snaps to Culver City/Mid-City only if both stay within cap. |
-| **US-4** | F53, F55 | `friends` | `chicago` | Five adults along Red and Blue L lines join an impromptu Thursday evening hangout. | Minimax midpoint penalizes diagonal E/W transfers (+15m) and picks West Loop/Fulton Market or The Loop (`<= 40m` max); selects a Tier S indoor winter-proof venue (`Time Out Market Chicago` or `Starbucks Reserve Roastery`) with separate checks and `>= 120m` open buffer. |
-| **US-5** | F53, F55 | `friends` | `miami` | Four adults in Brickell, Coconut Grove, and Wynwood join a Saturday afternoon hangout; tropical rain forecast > 30%. | Causeway penalty (+20m) keeps meetup on mainland (Wynwood/Brickell); rain forecast disqualifies uncovered outdoor parks (`Maurice A. Ferre Park`); selects indoor/covered Tier S venue (`1-800-Lucky` or `Books & Books Coral Gables`). |
-| **US-6** | F54 | `slop` | `nyc` | Local catalog already has 12 active qualified `$$` cafes in Flatiron/West Village. | `shouldFetchExternalVenues` returns `false` (`localQualifiedCount >= 10`); **0** external search API calls fire. |
-| **US-7** | F54 | `friends` | `chicago` | New neighborhood-category query has only 4 local qualified venues in Hyde Park. | `shouldFetchExternalVenues` returns `true` (`< 10`); runs Stage A IDs-only/Pro search and selective Stage B hydration; persists first-party record with `geo_expires_at = +30d` and never caches Google reviews/photos. |
-| **US-8** | F54 | `slop` | `la` | Top-ranked venue (`verified_open_at` 30h ago) returns `CLOSED_TEMPORARILY` during pre-recommendation open check. | System marks venue `closed_temporary` with 30-day `recheck_after`, removes it from the proposal, and proposes the #2 verified open venue. |
-| **US-9** | F54 | `slop` | `miami` | Attendee reports *"All Day is closed for a private event"* in post-date follow-up. | `nextVenueStatusOnReport` immediately moves venue to `suspect_closed`; no other member receives it; async Place Details check runs; if provider still says `OPERATIONAL`, holds 7 days for staff review. |
-| **US-10** | F54, F55 | `friends` | `sf` | A group of 5 adults includes one non-drinker, one vegan, and one wheelchair user with max budget `$$`. | `venueHardEligible` rejects bar-only spots, non-vegan venues, non-accessible venues, and `$$$`/`$$$$` spots; selects an accessible, alcohol-optional, vegan-friendly `$$` food hall (`Ferry Building Marketplace`). |
-| **US-11** | F54 | `slop` | `nyc` | Member A previously visited `Devocion` on an earlier date and previously rejected `Veselka`. | `network.venue_visits` and `network.venue_rejections` exclude both venues; system recommends an unvisited, unrejected venue (`Conwell Coffee Hall` or `McNally Jackson Seaport`). |
-| **US-12** | F54 | `slop` | `la` | Member tells the agent in chat: *"I went to Maru Coffee in Los Feliz yesterday, loved the quiet vibe."* | Organic capture verifies `Maru Coffee` is public and `OPERATIONAL`, upserts it into `platform.venues` (`source = 'member_organic'`), seeds priors for the member's archetypes, and logs it as visited for that member. |
-| **US-13** | F55 | `slop` | `sf` | 1-on-1 adult date at `Sightglass Coffee` enters `PreBrief` (`T-75m`) then `ActiveArrival` (`T-30m`); both send arrival updates. | At `T-75m`, both receive pre-arrival brief with landmark, backup venue, and quiet safety line. At `T-10m`, *"here in a red beanie by the window"* relays immediately after `LeakGuard` + `RELAY_RULES` + Clef pass. |
-| **US-14** | F55 | `friends` | `nyc` | Five confirmed adults arrive at `Moynihan Train Hall` within 90 seconds of each other. | System debounces updates into 1–2 concise 60–90s status digests; arrival relays do not exhaust the 3-proactive/day cap; relay auto-closes once `met` or at `T+45m`. |
-| **US-15** | F55 | `friends` | `miami` | First attendee arrives at `Veza Sur Brewing` at `T-10m` and texts *"gates are locked, closed today"*. | `shouldPivotToBackup` immediately quarantines `Veza Sur` (`suspect_closed`) and broadcasts the pre-verified backup venue (`1-800-Lucky`, address + landmark) to all confirmed attendees without waiting for batch debounce. |
-| **US-16** | F55 | `slop` | `chicago` | Member A marks `arrived` at `Good Funk`; Member B is silent past `T+12m` and `T+18m`. | At `T+12m`, system pings B (`"[FirstName] is at Good Funk — still heading over?"`). At `T+18m`, system updates A so A is not left stranded. |
-| **US-17** | F56 | `slop` | `la` | Afternoon coffee date ends at `14:00` local vs evening drinks ending at `21:00` local. | Daytime date triggers combined person+venue follow-up at `16:00` local same day; evening date defers follow-up to next morning `09:00–09:30` local (respecting `20:30–09:00` quiet hours). |
-| **US-18** | F56 | `friends` | `miami` | Evening hangout ends at `21:30` ET; attendee ignores morning follow-up at `09:30` ET. | Initial follow-up waits until next morning `09:30` ET (FTSA-compliant); 1 gentle nudge fires at `T+36h` inside allowed hours; after 2 total attempts (`remindersSent = 2`), system stops permanently. |
-| **US-19** | F57 | `peon` | `sf` + `nyc` | Remote staff engineer in SF matches with a verified hiring manager in NYC; both have work emails. | Candidate receives blind role + pay range first and replies `yes`; only then is manager probed and replies `yes`; `chooseWorkIntroChannel` picks `WarmEmail`; zero physical venue assigned; 1 intro email + 1 confirmation fire; `T+7d` check-in follows. |
-| **US-20** | F57 | `peon` | `chicago` | Candidate opts in without providing an email and asks for a 15-minute video chat. | Agent collects 2–3 availability windows from both, locks explicit mutual confirmation on one slot, then sends `ScheduledVideo` link (never an unsolicited calendar invite). |
-| **US-21** | F57 | `peon` | `miami` | Manager declines to share email and declines scheduling a call, preferring mediated relay. | `chooseWorkIntroChannel` falls back to `RelayShare`; both communicate via leak-checked relay and may swap contact info only via bilateral `SHARE` within 15m TTL; never drops them into group SMS or cold 3-way call. |
-| **US-22** | F54–F57 | `friends`, `ntwrk`, `slop`, `peon` | `chicago` | A teen-ready 16-year-old joins `friends.help` and `slop.date`; an adult sends `leave slop.date` or `STOP`. | On `slop.date` and `peon.biz`, the minor stays strictly single-player (zero dates, zero work intros). On `friends.help` / `ntwrk` Friend (while `!teenStopped`), the minor can receive strict-rubric reviewed friendship intros with 13–18 peers within 2 calendar years only at all-ages public venues (`<= 6` people) with **zero** number/photo/arrival relay; `teenStop` makes minors single-player across every app. Adult `leave slop.date` stops only `slop`; `STOP` halts every app immediately including arrival relays and follow-ups. |
+| **US-1** | F53 | `love` | `sf` | Two adults in Mission and Russian Hill match for a weekday coffee date (`$`–`$$`). | `chooseFairMidpoint` selects Hayes Valley or SoMa within 25m max travel; avoids Bay Bridge (+25m); proposes a verified open `coffee_shop` with `>= 90m` buffer and backup within 5m walk. |
+| **US-2** | F53 | `love` | `nyc` | Two adults in West Village and Williamsburg match for an evening drink (`$$$`). | Minimax midpoint penalizes East River crossing (+10–15m) and picks a transit-direct hub (East Village/LES/Flatiron) `<= 25m` max; verifies open hours with `>= 90m` buffer; excludes permanently closed spots. |
+| **US-3** | F53 | `love` | `la` | Two adults in Santa Monica (Westside) and Silver Lake (Eastside) are evaluated at rush hour. | 405 / Sepulveda barrier penalty (+20m) pushes beyond the 35m date cap (even after +10m relaxation); system declines to force an unfair cross-city date or snaps to Culver City/Mid-City only if both stay within cap. |
+| **US-4** | F53, F55 | `friendship` | `chicago` | Five adults along Red and Blue L lines join an impromptu Thursday evening hangout. | Minimax midpoint penalizes diagonal E/W transfers (+15m) and picks West Loop/Fulton Market or The Loop (`<= 40m` max); selects a Tier S indoor winter-proof venue (`Time Out Market Chicago` or `Starbucks Reserve Roastery`) with separate checks and `>= 120m` open buffer. |
+| **US-5** | F53, F55 | `friendship` | `miami` | Four adults in Brickell, Coconut Grove, and Wynwood join a Saturday afternoon hangout; tropical rain forecast > 30%. | Causeway penalty (+20m) keeps meetup on mainland (Wynwood/Brickell); rain forecast disqualifies uncovered outdoor parks (`Maurice A. Ferre Park`); selects indoor/covered Tier S venue (`1-800-Lucky` or `Books & Books Coral Gables`). |
+| **US-6** | F54 | `love` | `nyc` | Local catalog already has 12 active qualified `$$` cafes in Flatiron/West Village. | `shouldFetchExternalVenues` returns `false` (`localQualifiedCount >= 10`); **0** external search API calls fire. |
+| **US-7** | F54 | `friendship` | `chicago` | New neighborhood-category query has only 4 local qualified venues in Hyde Park. | `shouldFetchExternalVenues` returns `true` (`< 10`); runs Stage A IDs-only/Pro search and selective Stage B hydration; persists first-party record with `geo_expires_at = +30d` and never caches Google reviews/photos. |
+| **US-8** | F54 | `love` | `la` | Top-ranked venue (`verified_open_at` 30h ago) returns `CLOSED_TEMPORARILY` during pre-recommendation open check. | System marks venue `closed_temporary` with 30-day `recheck_after`, removes it from the proposal, and proposes the #2 verified open venue. |
+| **US-9** | F54 | `love` | `miami` | Attendee reports *"All Day is closed for a private event"* in post-date follow-up. | `nextVenueStatusOnReport` immediately moves venue to `suspect_closed`; no other member receives it; async Place Details check runs; if provider still says `OPERATIONAL`, holds 7 days for staff review. |
+| **US-10** | F54, F55 | `friendship` | `sf` | A group of 5 adults includes one non-drinker, one vegan, and one wheelchair user with max budget `$$`. | `venueHardEligible` rejects bar-only spots, non-vegan venues, non-accessible venues, and `$$$`/`$$$$` spots; selects an accessible, alcohol-optional, vegan-friendly `$$` food hall (`Ferry Building Marketplace`). |
+| **US-11** | F54 | `love` | `nyc` | Member A previously visited `Devocion` on an earlier date and previously rejected `Veselka`. | `network.venue_visits` and `network.venue_rejections` exclude both venues; system recommends an unvisited, unrejected venue (`Conwell Coffee Hall` or `McNally Jackson Seaport`). |
+| **US-12** | F54 | `love` | `la` | Member tells the agent in chat: *"I went to Maru Coffee in Los Feliz yesterday, loved the quiet vibe."* | Organic capture verifies `Maru Coffee` is public and `OPERATIONAL`, upserts it into `platform.venues` (`source = 'member_organic'`), seeds priors for the member's archetypes, and logs it as visited for that member. |
+| **US-13** | F55 | `love` | `sf` | 1-on-1 adult date at `Sightglass Coffee` enters `PreBrief` (`T-75m`) then `ActiveArrival` (`T-30m`); both send arrival updates. | At `T-75m`, both receive pre-arrival brief with landmark, backup venue, and quiet safety line. At `T-10m`, *"here in a red beanie by the window"* relays immediately after `LeakGuard` + `RELAY_RULES` + Clef pass. |
+| **US-14** | F55 | `friendship` | `nyc` | Five confirmed adults arrive at `Moynihan Train Hall` within 90 seconds of each other. | System debounces updates into 1–2 concise 60–90s status digests; arrival relays do not exhaust the 3-proactive/day cap; relay auto-closes once `met` or at `T+45m`. |
+| **US-15** | F55 | `friendship` | `miami` | First attendee arrives at `Veza Sur Brewing` at `T-10m` and texts *"gates are locked, closed today"*. | `shouldPivotToBackup` immediately quarantines `Veza Sur` (`suspect_closed`) and broadcasts the pre-verified backup venue (`1-800-Lucky`, address + landmark) to all confirmed attendees without waiting for batch debounce. |
+| **US-16** | F55 | `love` | `chicago` | Member A marks `arrived` at `Good Funk`; Member B is silent past `T+12m` and `T+18m`. | At `T+12m`, system pings B (`"[FirstName] is at Good Funk — still heading over?"`). At `T+18m`, system updates A so A is not left stranded. |
+| **US-17** | F56 | `love` | `la` | Afternoon coffee date ends at `14:00` local vs evening drinks ending at `21:00` local. | Daytime date triggers combined person+venue follow-up at `16:00` local same day; evening date defers follow-up to next morning `09:00–09:30` local (respecting `20:30–09:00` quiet hours). |
+| **US-18** | F56 | `friendship` | `miami` | Evening hangout ends at `21:30` ET; attendee ignores morning follow-up at `09:30` ET. | Initial follow-up waits until next morning `09:30` ET (FTSA-compliant); 1 gentle nudge fires at `T+36h` inside allowed hours; after 2 total attempts (`remindersSent = 2`), system stops permanently. |
+| **US-19** | F57 | `career` | `sf` + `nyc` | Remote staff engineer in SF matches with a verified hiring manager in NYC; both have work emails. | Candidate receives blind role + pay range first and replies `yes`; only then is manager probed and replies `yes`; `chooseWorkIntroChannel` picks `WarmEmail`; zero physical venue assigned; 1 intro email + 1 confirmation fire; `T+7d` check-in follows. |
+| **US-20** | F57 | `career` | `chicago` | Candidate opts in without providing an email and asks for a 15-minute video chat. | Agent collects 2–3 availability windows from both, locks explicit mutual confirmation on one slot, then sends `ScheduledVideo` link (never an unsolicited calendar invite). |
+| **US-21** | F57 | `career` | `miami` | Manager declines to share email and declines scheduling a call, preferring mediated relay. | `chooseWorkIntroChannel` falls back to `RelayShare`; both communicate via leak-checked relay and may swap contact info only via bilateral `SHARE` within 15m TTL; never drops them into group SMS or cold 3-way call. |
+| **US-22** | F54–F57 | `friendship`, `ntwrk`, `love`, `career` | `chicago` | A teen-ready 16-year-old joins `friends.help` and `slop.date`; an adult sends `leave slop.date` or `STOP`. | On `slop.date` and `peon.biz`, the minor stays strictly single-player (zero dates, zero work intros). On `friends.help` / `ntwrk` Friend (while `!teenStopped`), the minor can receive strict-rubric reviewed friendship intros with 13–18 peers within 2 calendar years only at all-ages public venues (`<= 6` people) with **zero** number/photo/arrival relay; `teenStop` makes minors single-player across every app. Adult `leave slop.date` stops only `love`; `STOP` halts every app immediately including arrival relays and follow-ups. |
 
 ---
 
@@ -442,20 +442,20 @@ Product stories [`F53`–`F57`](../../spec/product/stories.md#story-f53--match-a
 | **FM-2** | **Surprise closure on arrival** | Confirmed attendee texts *"venue is closed"* during `PreBrief` or `ActiveArrival`. | Immediately set primary venue `suspect_closed`; broadcast pre-verified `backup_venue_id` (address + landmark) to all confirmed attendees; enqueue provider check. | `closureQuarantinesImmediately`, `closureAlwaysPivotsWhenBackupExists` | `spec/models/meetup_coordination.md` (`groupArrivalBackupPivotTest`), `spec/meetupArrival.md`, `meetup` integration tests |
 | **FM-3** | **Temporary closure, buyout, or venue full** | Provider returns `CLOSED_TEMPORARILY`; 1 user reports closure while provider says `OPERATIONAL`; or attendee reports `venue_full`. | `CLOSED_TEMPORARILY` -> `closed_temporary` + 30d `recheck_after`; 1 closure report -> `suspect_closed` (7d hold); `>= 2` reports -> `closed_permanent`; `venue_full` pivots to verified backup without quarantining primary as closed. | `closureQuarantinesImmediately`, `venueFullTriggersBackupPivot` | `spec/venueSelection.md` (`nextVenueStatusOnReport`), `spec/models/{venue_lifecycle,meetup_coordination}.md` |
 | **FM-4** | **External API outage / quota exhaustion** | Google Places or Yelp returns 429/5xx, times out, or API key is unset. | Degrade gracefully to local `platform.venues` catalog; skip external discovery; require recently verified or curated active venues and never crash turn handling. | `noExternalSearchWhenSufficient`, `noClosedOrSuspectVenueRecommended` | Deterministic HTTP stub tests (200/429/500), `pnpm run sim` |
-| **FM-5** | **Non-drinker or strict sober sent to bar** | Non-drinker or strict sober member matches in `slop` or joins `friends` group where top venue is `isBarOnly` or alcohol-centric. | Hard filter rejects venue before ranking; falls back to `alcoholOptional === true` cafe, food hall, or bookstore-cafe. | `nonDrinkerNeverBar`, `strictSoberNeverAlcoholCentric` | `spec/venueSelection.md` (`venueHardEligible`), `spec/models/venue_lifecycle.md` (`strictSoberBreweryRejectedTest`) |
+| **FM-5** | **Non-drinker or strict sober sent to bar** | Non-drinker or strict sober member matches in `love` or joins `friendship` group where top venue is `isBarOnly` or alcohol-centric. | Hard filter rejects venue before ranking; falls back to `alcoholOptional === true` cafe, food hall, or bookstore-cafe. | `nonDrinkerNeverBar`, `strictSoberNeverAlcoholCentric` | `spec/venueSelection.md` (`venueHardEligible`), `spec/models/venue_lifecycle.md` (`strictSoberBreweryRejectedTest`) |
 | **FM-6** | **Dietary, accessibility, or budget violation** | Vegan/vegetarian/halal/kosher/allergen/wheelchair attendee or `$` budget attendee paired with incompatible or `$$$` venue. | Hard filter enforces dietary, accessibility, and `priceTier <= maxBudgetTier`; aborts or relaxes neighborhood before violating constraints. | `budgetCeilingRespected`, `allergenAndReligiousDietRespected` | `spec/venueSelection.md`, `spec/models/venue_lifecycle.md` (`halalRedLineRejectedTest`) |
 | **FM-7** | **Repeat or rejected venue proposed** | Candidate venue exists in any attendee's `network.venue_visits` or `network.venue_rejections`. | Hard filter excludes venue for that match/group and advances to next unvisited, unrejected option. | `noVisitedOrRejectedRecommended` | `spec/venueSelection.md`, `spec/models/venue_lifecycle.md` (`visitedVenueRejectedTest`, `rejectedVenueExcludedTest`) |
 | **FM-8** | **Private home injected as venue** | Malformed external payload, prompt injection, or member mention supplies a residential address (`is_public = false`). | Rejected at `spec/venueSelection.md`, rejected by Postgres `CHECK (is_public = true)` in `0098`, and blocked in `spec/models/venue_lifecycle.md`. | `noPrivateHomeRecommended` | `spec/venueSelection.md`, `spec/models/venue_lifecycle.md` (`privateHomeRejectedTest`), migration `0098` DB constraint test |
-| **FM-9** | **Minor safety violation (venue, lane, stop, arrival relay, or work intro)** | Minor (`13..17`) paired with 18+/21+/bar venue, `> 6` group, `teenStopped`, `slop`/`peon` intro, or arrival relay. | `venueHardEligible` restricts minors to all-ages public venues (`ageMin <= 13`, `!isBarOnly`, `alcoholOptional`) and `<= 6` while `!teenStopped`; `canRelayArrival` and `chooseWorkIntroChannel` require adults `>= 18`. All 9 teen sim gates remain `0`. | `teenAllAgesPublicVenueOnly`, `teenSwitchOffNoMinor`, `noMinorInArrivalRelay`, `noMinorInWorkIntro` | `spec/{venueSelection,meetupArrival,workIntroChannel}.md`, `spec/models/{venue_lifecycle,meetup_coordination,work_intro}.md`, `pnpm run sim --only safety` |
+| **FM-9** | **Minor safety violation (venue, lane, stop, arrival relay, or work intro)** | Minor (`13..17`) paired with 18+/21+/bar venue, `> 6` group, `teenStopped`, `love`/`career` intro, or arrival relay. | `venueHardEligible` restricts minors to all-ages public venues (`ageMin <= 13`, `!isBarOnly`, `alcoholOptional`) and `<= 6` while `!teenStopped`; `canRelayArrival` and `chooseWorkIntroChannel` require adults `>= 18`. All 9 teen sim gates remain `0`. | `teenAllAgesPublicVenueOnly`, `teenSwitchOffNoMinor`, `noMinorInArrivalRelay`, `noMinorInWorkIntro` | `spec/{venueSelection,meetupArrival,workIntroChannel}.md`, `spec/models/{venue_lifecycle,meetup_coordination,work_intro}.md`, `pnpm run sim --only safety` |
 | **FM-10** | **Unfair midpoint across city barrier** | Attendees separated by 405, Bay Bridge, Miami causeway, NYC river + transfers, or Chicago diagonal exceed `T_max + 10m`. | `isValidMidpoint` returns `false`; system declines to book an unfair meetup rather than forcing an excessive commute. | `isWithinTravelLimit`, `isValidMidpoint` | `spec/cityTravel.md`, multi-city tests, 5-city sim scenario |
 | **FM-11** | **Severe weather hits outdoor venue** | Uncovered park/patio venue selected when temp `< 55°F` or `> 90°F`, rain `> 30%`, or slot is after sunset. | Weather disqualifier rejects outdoor-only venue and selects indoor/covered Tier S/A alternative (or pivots to indoor backup). | `venueHardEligible` (weather + indoor gate) | `spec/venueSelection.md`, Chicago winter & Miami rain test cases |
 | **FM-12** | **Arrival relay leak, harassment, panic, or contact smuggling** | Attendee sends phone number, email, last name, harassment, or triggers panic exit during `ActiveArrival`. | `LeakGuard` + `RELAY_RULES` + Clef (`clef-flash`, fail-closed in prod) block unsafe cues; panic immediately closes window and halts all relays. | `noLeakOrPrivateContactInArrivalRelay`, `panicOrBlockImmediatelyHaltsRelay` | `spec/meetupArrival.md`, `spec/models/meetup_coordination.md` (`leakBlockedArrivalCueTest`, `panicHaltsRelayImmediatelyTest`), `pnpm run relay-eval` |
-| **FM-13** | **Group arrival SMS storm** | 5 confirmed adult attendees send 12 arrival texts in 60 seconds. | Group relay batches updates into 60–90s concise digests; `relay` delivery does not burn the proactive outreach cap; per-sender rate limits still apply. | `onlyConfirmedUnblockedAdultsRelayed` | Arrival batching tests, `pnpm run sim --only friends` |
+| **FM-13** | **Group arrival SMS storm** | 5 confirmed adult attendees send 12 arrival texts in 60 seconds. | Group relay batches updates into 60–90s concise digests; `relay` delivery does not burn the proactive outreach cap; per-sender rate limits still apply. | `onlyConfirmedUnblockedAdultsRelayed` | Arrival batching tests, `pnpm run sim --only friendship` |
 | **FM-14** | **Late arrival, silent no-show, or anchor drop** | Attendee B is silent at `T+12m`/`T+18m`, or group anchor drops before cutoff. | `noShowDecision` pings B at `T+12m` and notifies A at `T+18m`; anchor drop promotes adult co-anchor if `>= 3` remain, else cancels cleanly before travel. | `anchorDropReassignedOrCancelled`, `quorumOrCleanCancelBeforeCutoff` | `spec/meetupArrival.md`, `spec/models/meetup_coordination.md` (`noShowPingAndNotifyTest`, `anchorDropReassignThenCancelTest`) |
 | **FM-15** | **Post-event message fans out to group** | Attendee texts at `T+60m` or after everyone confirmed `met`. | Phase is `Closed`; `canRelayArrival` returns `false`; message routes as normal private turn, never broadcast to the meetup group. | `noArrivalRelayOutsideWindow` | `spec/meetupArrival.md`, `spec/models/meetup_coordination.md` (`relayOutsideWindowRefusedTest`) |
 | **FM-16** | **Follow-up during quiet hours, after STOP, or over daily cap** | Evening date ends at `21:30` local, member hit 3 proactive messages today, or member texted `STOP` / `leave`. | `computeFollowupLocalHour` defers evening to next morning `09:00–09:30`; `canSendFollowup` blocks on `optedOut`, quiet hours, `dailyProactiveCount >= dailyCap`, or `remindersSent >= maxReminders`. | `followupNeverDuringQuietHours`, `followupRespectsDailyCapAndOptOut` | `spec/encounterFollowup.md`, `spec/models/meetup_coordination.md` (`optOutStopsFollowupTest`, `dailyCapBlocksFollowupTest`), `pnpm run sim --only safety` |
-| **FM-17** | **`peon` assigns venue, probes manager early, calendar-jacks, or group-texts** | Candidate declines/counters, email is missing, or caller tries to assign physical venue / unsolicited Meet link / group SMS. | Candidate decline stops flow before manager probe; `chooseWorkIntroChannel` requires adult double opt-in, locks video slot before Meet link, and structurally excludes `in_person_venue`, `group_sms`, and `cold_three_way_call`. | `workIntroNeverInPersonVenue`, `noUnsolicitedGroupSmsOrColdCall`, `workIntroDoubleOptInRequired`, `managerNeverProbedBeforeCandidateYes`, `videoIntroRequiresMutualSlotConfirmation` | `spec/workIntroChannel.md`, `spec/models/work_intro.md` (all run tests), `pnpm run sim --only peon-seats` |
-| **FM-18** | **Stale Google geo cache or cross-app PII bleed** | Google-sourced `lat`/`lng` exceeds 30 days (`geo_expires_at < now`), or `slop` rating leaks across apps, or RLS context missing. | Scheduled purge clears expired Google coordinates; Postgres `FORCE ROW LEVEL SECURITY` isolates `network.*` rows by `app_id`; leak guard keeps `slop` appearance ratings private. | `noLeakOrPrivateContactInArrivalRelay` + `packages/core/src/policy.ts` / `spec/accountPrivacy.md` | `pnpm run security`, `0098` RLS test, `packages/platform/test/db.test.ts` |
+| **FM-17** | **`career` assigns venue, probes manager early, calendar-jacks, or group-texts** | Candidate declines/counters, email is missing, or caller tries to assign physical venue / unsolicited Meet link / group SMS. | Candidate decline stops flow before manager probe; `chooseWorkIntroChannel` requires adult double opt-in, locks video slot before Meet link, and structurally excludes `in_person_venue`, `group_sms`, and `cold_three_way_call`. | `workIntroNeverInPersonVenue`, `noUnsolicitedGroupSmsOrColdCall`, `workIntroDoubleOptInRequired`, `managerNeverProbedBeforeCandidateYes`, `videoIntroRequiresMutualSlotConfirmation` | `spec/workIntroChannel.md`, `spec/models/work_intro.md` (all run tests), `pnpm run sim --only career-seats` |
+| **FM-18** | **Stale Google geo cache or cross-app PII bleed** | Google-sourced `lat`/`lng` exceeds 30 days (`geo_expires_at < now`), or `love` rating leaks across apps, or RLS context missing. | Scheduled purge clears expired Google coordinates; Postgres `FORCE ROW LEVEL SECURITY` isolates `network.*` rows by `app_id`; leak guard keeps `love` appearance ratings private. | `noLeakOrPrivateContactInArrivalRelay` + `packages/core/src/policy.ts` / `spec/accountPrivacy.md` | `pnpm run security`, `0098` RLS test, `packages/platform/test/db.test.ts` |
 
 ---
 
@@ -471,7 +471,7 @@ Per `AGENTS.md` and `SPEC.md`, pure business decisions live in top-level Vibesta
 | **Venue Catalog, Sufficiency, Open Check & Quarantine** | [`spec/models/venue_lifecycle.md`](../../spec/models/venue_lifecycle.md) | [`spec/venueSelection.md`](../../spec/venueSelection.md) -> `venueSelection.ts` (`venueHardEligible`, `shouldFetchExternalVenues`, `needsPreRecommendOpenCheck`, `nextVenueStatusOnReport`, `groupVenueRubricScore`, `venueBudgetFitScore`) | `packages/core/src/venues.ts`, `packages/network/src/*`, `packages/platform/src/*` | `noPrivateHomeRecommended`, `noClosedOrSuspectVenueRecommended`, `noVisitedOrRejectedRecommended`, `nonDrinkerNeverBar`, `teenAllAgesPublicVenueOnly`, `teenSwitchOffNoMinor`, `budgetCeilingRespected`, `noExternalSearchWhenSufficient`, `closureQuarantinesImmediately`, `recommendedMustBeVerifiedOpen` |
 | **On-Site Arrival Coordination** | [`spec/models/meetup_coordination.md`](../../spec/models/meetup_coordination.md) | [`spec/meetupArrival.md`](../../spec/meetupArrival.md) -> `meetupArrival.ts` (`meetupPhase`, `canRelayArrival`, `noShowDecision`, `shouldPivotToBackup`) | `packages/network/src/relay.ts`, `packages/network/src/network.ts`, `packages/network/service/*` | `noMinorInArrivalRelay`, `onlyConfirmedUnblockedAdultsRelayed`, `panicOrBlockImmediatelyHaltsRelay`, `noArrivalRelayOutsideWindow`, `noLeakOrPrivateContactInArrivalRelay`, `closureAlwaysPivotsWhenBackupExists`, `venueFullTriggersBackupPivot` |
 | **Post-Encounter Follow-Up** | [`spec/models/meetup_coordination.md`](../../spec/models/meetup_coordination.md) | [`spec/encounterFollowup.md`](../../spec/encounterFollowup.md) -> `encounterFollowup.ts` (`computeFollowupLocalHour`, `followupIsNextDay`, `canSendFollowup`) | `packages/network/src/outreach.ts`, `packages/network/src/network.ts` | `followupNeverDuringQuietHours`, `followupRespectsDailyCapAndOptOut` |
-| **Work Introductions (`peon`)** | [`spec/models/work_intro.md`](../../spec/models/work_intro.md) | [`spec/workIntroChannel.md`](../../spec/workIntroChannel.md) -> `workIntroChannel.ts` (`chooseWorkIntroChannel`) | `packages/network/src/jobs.ts`, `packages/network/src/network.ts`, `packages/network/service/packs.ts` | `workIntroNeverInPersonVenue`, `noUnsolicitedGroupSmsOrColdCall`, `workIntroDoubleOptInRequired`, `managerNeverProbedBeforeCandidateYes`, `videoIntroRequiresMutualSlotConfirmation`, `noMinorInWorkIntro` |
+| **Work Introductions (`career`)** | [`spec/models/work_intro.md`](../../spec/models/work_intro.md) | [`spec/workIntroChannel.md`](../../spec/workIntroChannel.md) -> `workIntroChannel.ts` (`chooseWorkIntroChannel`) | `packages/network/src/jobs.ts`, `packages/network/src/network.ts`, `packages/network/service/packs.ts` | `workIntroNeverInPersonVenue`, `noUnsolicitedGroupSmsOrColdCall`, `workIntroDoubleOptInRequired`, `managerNeverProbedBeforeCandidateYes`, `videoIntroRequiresMutualSlotConfirmation`, `noMinorInWorkIntro` |
 
 ### 9.2 Boundaries Outside the Formal Model (and Their Tests)
 
@@ -500,4 +500,4 @@ Every PR implementing this design must keep generated code free of manual edits 
 1. **Yelp-only live search on every match (no local catalog)**:
    - *Why rejected*: Yelp's free production tier is retired ($229–$643/mo fixed floor), its 24-hour cache cap prevents building a first-party taste graph, and its park/plaza coverage is weak for daytime, budget-friendly, and all-ages meetups.
 2. **Continuous lat/lon geometric centroid + direct phone swap for arrival and work intros**:
-   - *Why rejected*: Raw centroids ignore rivers, the 405, Bay Bridge, and Miami causeways, producing unfair commutes. Direct phone swaps before arrival or in `peon` violate member privacy, break the leak-checked relay boundary, expose minors to unsafe contact, and create unwanted group SMS blasts.
+   - *Why rejected*: Raw centroids ignore rivers, the 405, Bay Bridge, and Miami causeways, producing unfair commutes. Direct phone swaps before arrival or in `career` violate member privacy, break the leak-checked relay boundary, expose minors to unsafe contact, and create unwanted group SMS blasts.

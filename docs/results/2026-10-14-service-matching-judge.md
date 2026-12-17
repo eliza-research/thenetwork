@@ -13,7 +13,7 @@ Matching switches, human review, consent, age rules and send flags are unchanged
 
 ## Method
 
-The existing Slop date-path integration uses a throwaway local Postgres database and the real NetworkService.
+The existing Love date-path integration uses a throwaway local Postgres database and the real NetworkService.
 Two fictional adults use signed webhook requests. The clock is simulated. Delivery uses DryRunAdapter.
 The script acts as the reviewer and as each fictional member. This is not real-person consent.
 No member text, OTP, photo, or provider delivery was sent.
@@ -23,7 +23,7 @@ Command, the former runtime 1.4.2, seed 1:
 ```bash
 NETWORK_ENGINE_JUDGE=1 NETWORK_ENGINE_JUDGE_BUDGET_USD=0.25 NETWORK_ENGINE_JUDGE_MAX_REQUESTS=12 \
   pnpm exec vitest run --testTimeout 300000 \
-  packages/network/test/slop-date-path.integration.test.ts --test-name-pattern 'join, onboard'
+  packages/network/test/love-path.integration.test.ts --test-name-pattern 'join, onboard'
 ```
 
 The live runs used the existing Surplus key, `surplus/gpt-6-luna`, and no OpenAI key.
@@ -61,7 +61,7 @@ The existing staging account and history must be preserved. Never point the dest
 Use the normal staging source release and its release checks. Keep matching and sends off during deployment.
 
 Judge failures or budget exhaustion can leave heuristic candidates eligible under the existing engine policy.
-Inspect `matchingJudge` coverage before calling a run AI-qualified. Friends has no judge pack and makes no judge calls.
+Inspect `matchingJudge` coverage before calling a run AI-qualified. Friendship has no judge pack and makes no judge calls.
 The service still matches NYC candidates only. Bay Area profile intake does not prove Bay Area matching.
 
 Full offline validation: `pnpm run sim` passed 326/326 blocking gates in 1014.2 seconds. Fourteen tracked targets remain off target.

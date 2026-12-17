@@ -22,13 +22,13 @@
 | 4 | **Stop wasted checks, add bound monitors** (R3 P1 + P11; mechanism confirmed in `search.ts`, R11 section 1). Details below. | Friend about −25% time at 100k (the drain of about 472 checks). Date checks 438 → 100-250 (estimate). Kept lists identical. | Before/after counter of checks after settle (must reach 0). Edge diff identical on the same seeds. | 1 | S |
 | 5 | **Date: symmetric segment and mutual acceptance masks at touch** (R10 A1/A2, R3 P2/P3, R8 P8). Details below. | Removes the measured 40% `segment_unreachable` and 12% `age_range` refusals (N 5,000). Window for gay men and lesbians about 0.15-0.2x. Budget goes to feasible partners, so small pools gain. | Refusal share below 10%. Exact share and window size by orientation and age group. Fairness ratio (first find which group fell 0.506 → 0.324). | 1, 4 | M |
 | 6 | **Signifiers, stated and never inferred** (R6 P1, P2, P3, P5, P6, P8, P9; R5 P2/P12; R3 4.4). Details below. | Stated exclusions stop being ignored. Bi, pan and queer members get matched. Trans and nonbinary members are protected. New rules are exact (masks and segment). | Blocking gates: 0 pairs violating either side's stated gender, orientation, trans or friend-gender setting. Per-group exact share and fill. | 5, 2 (for evaluation) | M |
-| 7 | **Integer Date pack value with a provable upper bound** (R1 P1, R3 P5, R10 A5/C6). Details below. | Removes the measured 28% arithmetic refusals. Lets Date posting walks close (today 96% walk the whole window). Date checks to about `limit +` refusals (estimate 20-60). | Bound-slack histogram. Pack-bound violations = 0. Date exact share at 10k and 100k. AUC unchanged if bit-identical. | 4, 5 | M |
+| 7 | **Integer Lovepack value with a provable upper bound** (R1 P1, R3 P5, R10 A5/C6). Details below. | Removes the measured 28% arithmetic refusals. Lets Date posting walks close (today 96% walk the whole window). Date checks to about `limit +` refusals (estimate 20-60). | Bound-slack histogram. Pack-bound violations = 0. Date exact share at 10k and 100k. AUC unchanged if bit-identical. | 4, 5 | M |
 | 8 | **Friend: exact cheap search** (R10 A3, A4, C1, C2, Q1; R11 G1, G4; R1 P4 / R3 P6 only if needed). Details below. | Friend from 22% exact to near 100% at 100k (estimate), CPU from about 620-1,474 s to tens of seconds. Correct complement coverage. | Exact share, bounds and touches per profile, CPU, kernel pairs per run, against the brute-force oracle. | 1, 4 | M (L with c-subsets) |
 | 9 | **Clef honesty** (R7 P1, P2, P3, P7, P8, P9). Details below. | Honest uncertainty per member. Standing on a known scale. Standing switched off where it predicts nothing. | Uncertainty distribution. Calibration and validity monitors. Date outcome deltas with expected-value metrics at the Joel-calibrated knob. | 2, R9 P4/R7 P4 sim taste | S-M |
 | 10 | **Route member requests through the lane index and pair gate** (R1 P9, R5 P5, R10 A6 steps 2-3, R4 P2, R11 G7). Details below. | Request search becomes bounded, exact or reported. Same gate, minors, blocks and caps for both paths. Quality effect unknown: the Intro AUC 0.73 arm lost meetings inside noise. | Meetings and everyone-yes rate with CRN, 20+ seeds, non-inferiority margin. Checks per request. | 2, 3, 5 | M-L |
-| 11 | **Stable identity and capacity decoupling** (R8 P3, P5, P9; R10 C3; R3 P10 precondition). Details below. | Prerequisite for any cache. Profile build (slop about 30 s CPU at 100k) becomes proportional to changes. | Profiles rebuilt per run. Results identical to today on pinned seeds (or a documented change). | 1 | M |
+| 11 | **Stable identity and capacity decoupling** (R8 P3, P5, P9; R10 C3; R3 P10 precondition). Details below. | Prerequisite for any cache. Profile build (love about 30 s CPU at 100k) becomes proportional to changes. | Profiles rebuilt per run. Results identical to today on pinned seeds (or a documented change). | 1 | M |
 | 12 | **Incremental add and remove, exact** (R8 P4/P6/P10, R1 P8, R3 P10, R10 A7, R2 P8, R5 P13). Details below. | Daily work about (changed members) × one search plus reverse checks, instead of N searches. | Incremental = full diff gate (100% on exact searches). Work at 1% and 10% churn against a full run. | 11, item 1 ladder (and item 8 summaries) | L |
-| 13 | **Friends quality terms that match the truth** (R4 P6, R6 P7, R3 P8, R9 P7, R10 Q2, R11 G5). Details below. | Friends pair AUC can rise only a little: the systematic pair term is 8.9% of the latent. The gain is in expected meetup enjoyment and repeats. | Expected-value metrics (item 2): expected meetup enjoyment, repeat rate, V14. AUC is a secondary metric. | 2, 8 | M |
+| 13 | **Friendship quality terms that match the truth** (R4 P6, R6 P7, R3 P8, R9 P7, R10 Q2, R11 G5). Details below. | Friendship pair AUC can rise only a little: the systematic pair term is 8.9% of the latent. The gain is in expected meetup enjoyment and repeats. | Expected-value metrics (item 2): expected meetup enjoyment, repeat rate, V14. AUC is a secondary metric. | 2, 8 | M |
 | 14 | **Learned private taste for Date** (R4 P4/P5/P9, R7 P4/P5/P6, R9 P6, R2 P3/P7). Details below. | In the simulator, potentially large (oracle ceiling 0.963 against 0.59 for stated data). In reality probably small (Joel et al. 2017). Count it as a gain only if it wins at the low knob. | AUC against soft labels by history length and knob. Second-date rate. Group exposure. | 2, 7, 9 | M-L |
 | 15 | **Circles and crews** (R5 P4/P8/P9/P11, R2 P5, R1 P10 last, R11 G3; G2 for Hire). Details below. | Higher mean and least pair value in circles at the same floor. More repeat crews. Measured packing gap. | Greedy/ILP packing ratio, circle size distribution, attendance and repeat (expected-value), ARI on graded planted rungs. | 2, 8 | M |
 
@@ -41,7 +41,7 @@
   - a de-leaked graded rung;
   - Zipf tags and heavy-tailed tag counts;
   - an adversarial dense-tag world;
-  - a slop world with lifestyle variety.
+  - a love world with lifestyle variety.
 - Counters per lane:
   - touches and bound evaluations;
   - checks, refusals by reason, and checks after the result is settled;
@@ -59,7 +59,7 @@
 
 ### 2. Paired, low-variance quality evaluation
 - Common random numbers: key every member decision by meaning (member, counterpart, week, activity), never by proposal index or message id.
-- Expected-value engine metrics with fixed Monte Carlo draws: the slop `softLabel`, plus friends and ntwrk equivalents.
+- Expected-value engine metrics with fixed Monte Carlo draws: the love `softLabel`, plus friends and ntwrk equivalents.
 - Paired confidence intervals, non-inferiority gates and sequential seeds.
 - Exact logged propensities for later off-policy evaluation.
 
@@ -75,10 +75,10 @@
 - Report a touch-limit close separately from a check-limit close.
 
 ### 5. Date: symmetric segment and mutual acceptance masks at touch
-- Date segment: own = is | seek-set | cell (+ radius class). Partners must be mutual.
+- Lovesegment: own = is | seek-set | cell (+ radius class). Partners must be mutual.
 - `windowSpans` iterates the member's partner list through a map.
-- Cheap mutual masks are tested at touch: age buckets both ways, stated dealbreakers, and in peon mode, area, authorization, credentials and pay bucket.
-- Run the slop gate before the arithmetic.
+- Cheap mutual masks are tested at touch: age buckets both ways, stated dealbreakers, and in career mode, area, authorization, credentials and pay bucket.
+- Run the love gate before the arithmetic.
 - New laws: `lawMaskBoundSound` and `lawMaskBlockingComplete`.
 
 ### 6. Signifiers, stated and never inferred
@@ -105,8 +105,8 @@
 - How is "unstated" handled?
 - Is friend-gender openness in scope?
 
-### 7. Integer Date pack value with a provable upper bound
-- `datePackValue` moves to integer permille factor tables in a generated function.
+### 7. Integer Lovepack value with a provable upper bound
+- `lovePackValue` moves to integer permille factor tables in a generated function.
 - `packBoundPair` at touch, and `packClassCap` per (goal × known-lifestyle) class as block-max over a categorical sort key.
 - New law: `packValue ≤ cap`.
 - Compute both directions in one call.
@@ -131,7 +131,7 @@
 - Validity, calibration and drift monitors with a switch-off rule.
 - Forgive the parity penalty inside the uncertainties, `max(0, gap − ua − ub)`. This is still monotone, so it can still prune.
 - A static gate: no identity questions in the Clef bank.
-- Reword the rating question away from "most dating-app users".
+- Reword the rating question away from "most love-app users".
 
 ### 10. Route member requests through the lane index and pair gate
 - A request becomes a temporary membership searched in its lane's block. `askFit` re-ranks only the kept list.
@@ -154,7 +154,7 @@
 - A `candidateCache` Quint and Dafny model.
 - A weekly full rebuild.
 
-### 13. Friends quality terms that match the truth
+### 13. Friendship quality terms that match the truth
 - Transit minutes and slot overlap.
 - Incumbent-crew repetition priority.
 - Age, life stage and group-size preference as traits (parsed today and ignored).

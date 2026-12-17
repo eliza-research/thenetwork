@@ -40,9 +40,9 @@ Confidence: **high** = primary source fetched today (official docs or a vendor's
    events into a digest, and spend from a per-phone interruption budget that already sits inside Blooio's conversation limits.
 6. **Task tokens in prefilled prompts are fine if they are references, not credentials**: short, opaque,
    owner-bound, expiring. The assistant's authenticated connection proves identity, not the token.
-7. **Apple risk:** Blooio is unofficial P2P iMessage. Apple Messages for Business is the sanctioned route, but it is
+7. **Apple risk:** Blooio is unofficial P2P iMessage. Apple Messages for Career is the sanctioned route, but it is
    inbound-first, uses an opaque id instead of the phone number, and reportedly bans bot-only service (requires live
-   agents). Stay on Blooio with strict discipline, keep Twilio 10DLC (and RCS for Business later) as the sanctioned fallback.
+   agents). Stay on Blooio with strict discipline, keep Twilio 10DLC (and RCS for Career later) as the sanctioned fallback.
 
 ---
 
@@ -103,7 +103,7 @@ Test on an iPhone (app installed and not installed), an Android phone, and deskt
 - **Rich link previews.** Messages builds the preview from the page's Open Graph tags. Blooio sends a message whose
   `text` is exactly a URL as a URL balloon, auto-fetching OG, and lets us override `title` (max 200 chars) and
   `image_url` (max 16 MB) with `link_preview`; `parts` sends several URL balloons in order. `rich_link` is a separate
-  card type (Blooio and Apple Messages for Business). Source: https://docs.blooio.com/guides/link-previews (docs v4
+  card type (Blooio and Apple Messages for Career). Source: https://docs.blooio.com/guides/link-previews (docs v4
   beta, fetched 2026-10-08). **High.**
 - **Preview of an assistant link.** A bare `https://chatgpt.com/?q=…` will render ChatGPT's own OG card (title and
   icon). That card is honest (the domain is real) but does not show our context, so put one line of our text in a
@@ -147,15 +147,15 @@ Test on an iPhone (app installed and not installed), an Android phone, and deskt
   (Inference, **low**.) Since we also need a short link on SMS, use the branded interstitial there anyway.
 
 ### 2.3 RCS
-- Apple has supported RCS since iOS 18 (2024-09); RCS for Business on iPhone began with iOS 18.1 with select carriers
+- Apple has supported RCS since iOS 18 (2024-09); RCS for Career on iPhone began with iOS 18.1 with select carriers
   (Sinch; Twilio blog, updated 2025-02, said 2 of 3 major US carriers as of January 2025). Several 2026 vendor sources
   say AT&T, T-Mobile and Verizon support it, but **I found no primary 2026 carrier list** (**med/low**).
 - **Twilio** supports RCS (docs dated 2026-09-14: "compatible with Android and iOS 18 devices"), with rich cards and
   up to 11 suggested actions including "Open URL", which is a native "Continue in ChatGPT" button. https://www.twilio.com/docs/rcs
-- **Blooio** lists an `rcs_business` channel type in v4 (docs), and its iMessage lines report `rcs` as a protocol; on a
-  Blooio line that is P2P RCS from the device, not branded RCS for Business. Whether Blooio offers RCS for Business
+- **Blooio** lists an `rcs_career` channel type in v4 (docs), and its iMessage lines report `rcs` as a protocol; on a
+  Blooio line that is P2P RCS from the device, not branded RCS for Career. Whether Blooio offers RCS for Career
   onboarding in the US was **not verified**; ask.
-- RCS for Business needs brand verification per agent and carrier approval (vendor sources, timeline unverified). It
+- RCS for Career needs brand verification per agent and carrier approval (vendor sources, timeline unverified). It
   is a good later upgrade for Android members (branded sender, buttons) and is sanctioned, unlike P2P iMessage.
 
 ---
@@ -342,11 +342,11 @@ for that connection, returns the items, and marks them acted.
 - Mitigations: member texts first; contact card; no repeated openers; strict budget; quiet hours; fast STOP;
   personalised digests; never cold outreach.
 
-### 6.2 Apple Messages for Business (AMB) as an alternative
+### 6.2 Apple Messages for Career (AMB) as an alternative
 - Sanctioned, branded (logo, verified check), with rich features (list pickers, forms, Apple Pay, OAuth sign-in).
   Blooio supports it as channel type `amb` (docs, fetched 2026-10-08).
 - **Inbound-first**: the customer starts from a Messages button, Maps, Spotlight, a QR code or a link. The only
-  business-first message is an Apple-approved **invitation** template to an opted-in phone number.
+  career-first message is an Apple-approved **invitation** template to an opted-in phone number.
 - **Opaque customer id, not a phone number.** This breaks "phone number = identity" unless we link it, e.g. with
   AMB's OAuth sign-in to our phone-verified account, or by sending the invitation to the phone.
 - Requirements (Bird, read against Apple's pages 2026-09-04; Infobip; Bitrix24; **med**): registered company and
@@ -360,7 +360,7 @@ for that connection, returns the items, and marks them acted.
   rules. Revisit if Apple relaxes the bot rules or if a ban makes P2P untenable.
 
 ### 6.3 Sanctioned fallbacks
-- Twilio A2P 10DLC SMS (registration is in the architecture doc), then **RCS for Business** via Twilio for branded
+- Twilio A2P 10DLC SMS (registration is in the architecture doc), then **RCS for Career** via Twilio for branded
   Android (and carrier-enabled iPhone) delivery with "Open URL" buttons.
 
 ---
@@ -382,7 +382,7 @@ for that connection, returns the items, and marks them acted.
    nothing personal in the URL; no reliance on auto-send.
 6. **Feedback loop**: token redemption, tool calls, tapbacks and interstitial clicks update the surface scores.
 7. **Risk**: one shared Blooio line is a single point of failure for all four apps. Keep a warm spare line, Twilio
-   10DLC, and later RCS for Business. AMB is not a fit now.
+   10DLC, and later RCS for Career. AMB is not a fit now.
 
 ## 8. Unverified items (to test or ask)
 - Whether the ChatGPT, Claude and Grok **mobile apps** honour `?q=` (prefill) and whether they auto-send.
@@ -392,5 +392,5 @@ for that connection, returns the items, and marks them acted.
 - `x.com/i/grok?text=` (no evidence), Meta AI and Gemini prefill parameters.
 - Whether a button tap on our interstitial reliably opens each native app (expected yes).
 - Android: which paths each assistant's app claims (assetlinks only proves the domain).
-- Blooio RCS for Business availability in the US; current US carrier list for RCS for Business on iPhone.
+- Blooio RCS for Career availability in the US; current US carrier list for RCS for Career on iPhone.
 - The exact text of Apple's terms on commercial iMessage use, and AMB's current bot-only policy wording.

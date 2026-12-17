@@ -133,51 +133,51 @@ jobs:
           path: .cache/sim-pass/matching-ntwrk.json
           lookup-only: true
           key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-ntwrk-${{ steps.plan.outputs.matching_hash }}
-      - name: Probe matching receipt cache (slop-core-1)
-        id: probe-m-slop-core-1
+      - name: Probe matching receipt cache (love-core-1)
+        id: probe-m-love-core-1
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.packs == 'true' && steps.plan.outputs.matching_hash != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/sim-pass/matching-slop-core-1.json
+          path: .cache/sim-pass/matching-love-core-1.json
           lookup-only: true
-          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-slop-core-1-${{ steps.plan.outputs.matching_hash }}
-      - name: Probe matching receipt cache (slop-core-2)
-        id: probe-m-slop-core-2
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-love-core-1-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (love-core-2)
+        id: probe-m-love-core-2
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.packs == 'true' && steps.plan.outputs.matching_hash != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/sim-pass/matching-slop-core-2.json
+          path: .cache/sim-pass/matching-love-core-2.json
           lookup-only: true
-          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-slop-core-2-${{ steps.plan.outputs.matching_hash }}
-      - name: Probe matching receipt cache (slop-hard)
-        id: probe-m-slop-hard
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-love-core-2-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (love-hard)
+        id: probe-m-love-hard
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.packs == 'true' && steps.plan.outputs.matching_hash != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/sim-pass/matching-slop-hard.json
+          path: .cache/sim-pass/matching-love-hard.json
           lookup-only: true
-          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-slop-hard-${{ steps.plan.outputs.matching_hash }}
-      - name: Probe matching receipt cache (peon)
-        id: probe-m-peon
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-love-hard-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (career)
+        id: probe-m-career
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.packs == 'true' && steps.plan.outputs.matching_hash != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/sim-pass/matching-peon.json
+          path: .cache/sim-pass/matching-career.json
           lookup-only: true
-          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-peon-${{ steps.plan.outputs.matching_hash }}
-      - name: Probe matching receipt cache (friends)
-        id: probe-m-friends
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-career-${{ steps.plan.outputs.matching_hash }}
+      - name: Probe matching receipt cache (friendship)
+        id: probe-m-friendship
         if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && steps.plan.outputs.packs == 'true' && steps.plan.outputs.matching_hash != ''
         continue-on-error: true
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: .cache/sim-pass/matching-friends.json
+          path: .cache/sim-pass/matching-friendship.json
           lookup-only: true
-          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-friends-${{ steps.plan.outputs.matching_hash }}
+          key: sim-matching-v3-${{ runner.os }}-${{ runner.arch }}-friendship-${{ steps.plan.outputs.matching_hash }}
       - name: Select cold simulation runners
         id: sim-select
         shell: bash
@@ -186,11 +186,11 @@ jobs:
           PACKS: ${{ steps.plan.outputs.packs }}
           HIT_NET: ${{ steps.probe-network.outputs.cache-hit }}
           HIT_NTWRK: ${{ steps.probe-m-ntwrk.outputs.cache-hit }}
-          HIT_SC1: ${{ steps.probe-m-slop-core-1.outputs.cache-hit }}
-          HIT_SC2: ${{ steps.probe-m-slop-core-2.outputs.cache-hit }}
-          HIT_SH: ${{ steps.probe-m-slop-hard.outputs.cache-hit }}
-          HIT_PEON: ${{ steps.probe-m-peon.outputs.cache-hit }}
-          HIT_FRIENDS: ${{ steps.probe-m-friends.outputs.cache-hit }}
+          HIT_LOVE_CORE_1: ${{ steps.probe-m-love-core-1.outputs.cache-hit }}
+          HIT_LOVE_CORE_2: ${{ steps.probe-m-love-core-2.outputs.cache-hit }}
+          HIT_LOVE_HARD: ${{ steps.probe-m-love-hard.outputs.cache-hit }}
+          HIT_CAREER: ${{ steps.probe-m-career.outputs.cache-hit }}
+          HIT_FRIENDSHIP: ${{ steps.probe-m-friendship.outputs.cache-hit }}
         run: |
           node <<'NODE'
           const fs = require("node:fs");
@@ -198,11 +198,11 @@ jobs:
           const runNetwork = process.env.PACKS === "true" && (cold || process.env.HIT_NET !== "true");
           const allMatching = [
             { label: "ntwrk", pack: "ntwrk", phase: "", hit: process.env.HIT_NTWRK === "true" },
-            { label: "slop-core-1", pack: "slop", phase: "core-1", hit: process.env.HIT_SC1 === "true" },
-            { label: "slop-core-2", pack: "slop", phase: "core-2", hit: process.env.HIT_SC2 === "true" },
-            { label: "slop-hard", pack: "slop", phase: "hard", hit: process.env.HIT_SH === "true" },
-            { label: "peon", pack: "peon", phase: "", hit: process.env.HIT_PEON === "true" },
-            { label: "friends", pack: "friends", phase: "", hit: process.env.HIT_FRIENDS === "true" },
+            { label: "love-core-1", pack: "love", phase: "core-1", hit: process.env.HIT_LOVE_CORE_1 === "true" },
+            { label: "love-core-2", pack: "love", phase: "core-2", hit: process.env.HIT_LOVE_CORE_2 === "true" },
+            { label: "love-hard", pack: "love", phase: "hard", hit: process.env.HIT_LOVE_HARD === "true" },
+            { label: "career", pack: "career", phase: "", hit: process.env.HIT_CAREER === "true" },
+            { label: "friendship", pack: "friendship", phase: "", hit: process.env.HIT_FRIENDSHIP === "true" },
           ];
           const selected = process.env.PACKS === "true"
             ? allMatching.filter((m) => cold || !m.hit).map(({ label, pack, phase }) => ({ label, pack, phase }))
@@ -451,7 +451,7 @@ jobs:
 
   sims:
     # "offline" means no network calls and no secrets. The simulations get the pinned Postgres, so the Postgres blocks
-    # (pipeline, pipeline-slop, safety, ops, audit) run and block.
+    # (pipeline, pipeline-love, safety, ops, audit) run and block.
     needs: plan
     if: needs.plan.outputs.sims == 'true'
     runs-on: ubuntu-24.04
@@ -529,7 +529,7 @@ jobs:
         # A Postgres block that cannot reach Postgres records a tracked "skipped" gate. With REQUIRE_PG=1
         # that is a failure.
         run: |
-          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-slop", "safety", "ops", "audit", "full-app")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
+          skipped="$(jq -r '.gates[] | select((.blocking | not) and (.block | IN("pipeline", "pipeline-love", "safety", "ops", "audit", "full-app")) and (((.name + " " + (.detail // "")) | test("skipped"; "i")))) | "[\(.block)] \(.name)"' sim-gates.json)"
           if [ -n "$skipped" ]; then echo "Postgres gates skipped with REQUIRE_PG=1:"; echo "$skipped"; exit 1; fi
       - name: Save per-block simulation cache
         if: steps.sim-blocks-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'schedule')

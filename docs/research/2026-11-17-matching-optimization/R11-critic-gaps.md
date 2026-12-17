@@ -11,9 +11,9 @@ Citation keys: **[opened]** means I fetched the page in this session. **[search 
 | Claim (report) | Verdict | Evidence |
 |---|---|---|
 | Once the walk is spent, the search keeps checking candidates that can no longer enter the kept list (R3 D1). | **Confirmed.** | `search.ts` loop (lines ~190-211). The walk branch needs `untouched > topBound && !walkSpent`. After `walkSpent`, `closeExact` is never enabled while `untouched` stays high. The loop then pops the heap until `checks >= searchBudget` or the heap is empty. Nothing tests whether `top.bound` still beats the worst kept value. `closeBudgeted` gets `touchedLeft: top !== undefined`. |
-| Clef never sets `photos`, so every rated member gets the uncertainty for one photo (R7). | **Confirmed.** | `packs/slop/clef.ts` `WorkersAIClefRater.rate` returns `{face, body, overall, confidence, model, bodyType?}` with no `photos`. `packs/slop/generators.ts:154` uses `standingUncertainty(rating.photos ?? 1)`. The older raters in `appearance.ts:111,138` do set `photos`. |
-| Friends takes every tag of seek and offer facets, including structural `key:value` tags (R10 1.4). | **Confirmed in code. Production impact probable.** | `packs/friends/vectors.ts` `tags()`: `seeks = match.filter(SEEK_KINDS).flatMap(f => f.tags)` with no filter. `packs/network/vectors.ts:59` says that the onboarding agent writes `lane:<Lane>` tags. So this is probably a production defect, not only a planted-world one. Someone must check real facet rows before claiming it. |
-| A Friend touched bound equals the value, apart from the gate (R3, R10). | **Confirmed.** | `fullPack = hasPackValue ? 1000 : undefined`. Friends supplies no pack value, so `pairSideOf(..., undefined)` is the exact arithmetic. |
+| Clef never sets `photos`, so every rated member gets the uncertainty for one photo (R7). | **Confirmed.** | `packs/love/clef.ts` `WorkersAIClefRater.rate` returns `{face, body, overall, confidence, model, bodyType?}` with no `photos`. `packs/love/generators.ts:154` uses `standingUncertainty(rating.photos ?? 1)`. The older raters in `appearance.ts:111,138` do set `photos`. |
+| Friendship takes every tag of seek and offer facets, including structural `key:value` tags (R10 1.4). | **Confirmed in code. Production impact probable.** | `packs/friendship/vectors.ts` `tags()`: `seeks = match.filter(SEEK_KINDS).flatMap(f => f.tags)` with no filter. `packs/network/vectors.ts:59` says that the onboarding agent writes `lane:<Lane>` tags. So this is probably a production defect, not only a planted-world one. Someone must check real facet rows before claiming it. |
+| A Friend touched bound equals the value, apart from the gate (R3, R10). | **Confirmed.** | `fullPack = hasPackValue ? 1000 : undefined`. Friendship supplies no pack value, so `pairSideOf(..., undefined)` is the exact arithmetic. |
 | Random stable-roommates instances have a stable matching with probability at most n^(-1/17) (R5). | **Confirmed.** | Chin and Michelen, "The random stable roommates problem typically has no solution", arXiv:2601.07612 [opened]. |
 | Blair and Hoskin (2019): 87.5% of people exclude trans people from their dating pool (R5, R6, R9). | **Secondary source only.** | R9 used a Psychology Today article. The journal page (doi 10.1177/0265407518779139) returned 403 to me. Check the journal text before the number goes into a spec. |
 
@@ -25,8 +25,8 @@ Citation keys: **[opened]** means I fetched the page in this session. **[search 
    - c = 4: 70 × 13,800 × 0.0013 ≈ 1,260 touches.
    - Both are estimates. `scripts/sim/matching.ts` already records `budgeted.window`, so this is one cheap measurement.
 3. **The D1 counter (checks after the result is settled) was never measured.** The mechanism is confirmed in code (section 1), but its share of the 472 and 438 checks is not known.
-4. **Nobody found which group is the slop "lowest group" (0.506 to 0.324).** If it is an orientation group, the Date segment and mask work (plan item 5) is also a fairness fix. That must be shown, not assumed.
-5. **Nobody ran an offline check on real data.** R9 lists the Columbia speed-dating data and the Joel et al. 2017 data (UK Data Service reshare 852716) as a check of the harmonic reciprocal value against mutual yes. Nobody did it. It is the only quality test not built on our own generator.
+4. **Nobody found which group is the love "lowest group" (0.506 to 0.324).** If it is an orientation group, the Lovesegment and mask work (plan item 5) is also a fairness fix. That must be shown, not assumed.
+5. **Nobody ran an offline check on real data.** R9 lists the Columbia speed-love data and the Joel et al. 2017 data (UK Data Service reshare 852716) as a check of the harmonic reciprocal value against mutual yes. Nobody did it. It is the only quality test not built on our own generator.
 6. **Nobody measured the cost of a brute-force window scan** with an integer kernel. Section 3, G1 argues that this is the missing baseline.
 
 ---
@@ -179,7 +179,7 @@ R3 and R5 argue that a 40-point slack cannot be seen, given noise of 174 against
 - Keep `Within` as a phase separate from `Exact`.
 - Keep slack 0 for Hire and Invest.
 
-### C6. The slop quality ceiling: chemistry (migration report, R4) or learnable taste (R9)?
+### C6. The love quality ceiling: chemistry (migration report, R4) or learnable taste (R9)?
 R9 measured that the simulator's own pre-meeting quantities rank good dates at AUC 0.963, against 0.59 for stated data. So in the simulator, the gap is the hidden taste × traits term, which behaviour can reveal. R4 and R7 cite Joel et al. 2017: in real speed dating, desire specific to the pair was not predictable from 100+ stated traits.
 
 **Both are right about different things.**
@@ -188,7 +188,7 @@ R9 measured that the simulator's own pre-meeting quantities rank good dates at A
 
 R9 P6's knob (the share of predictable taste, set by default to a Joel-calibrated low value) is the right resolution. A taste-learning change (R4 P4, R7 P5) counts as a gain only if it wins at the low setting.
 
-### C7. Date standing: prune with the least penalty (R1 P2), or soften the penalty (R7 P7)?
+### C7. Lovestanding: prune with the least penalty (R1 P2), or soften the penalty (R7 P7)?
 These two proposals pull in opposite directions:
 - R1 wants the standing-gap penalty to prune outer standing slices.
 - R7 wants to forgive the penalty inside measurement noise, citing evidence that band mode cost 30% of dates and that ratings never raised second dates.

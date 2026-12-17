@@ -45,7 +45,7 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | network-consent-3 | network | packages/network/src/network.ts:506 | An explicit under-join-age statement after a meeting runs the decline and forget before minorAfterContact. No safety record of the adults survives. | confirmed | Run minorAfterContact before forget. Keep an id-only case on the adults that survives the delete. |
 | network-consent-4 | network | packages/network/src/network.ts:533 | A victim who reports a scam or contact extraction is scored as the abuser and put on hold. The block is never applied. | confirmed | Run block and report handling before abuse scoring. Do not attribute reported words to the reporter. |
 | matching-e2e-1 (also matching-e2e-M3) | network | packages/network/src/classify.ts:181 | Profile and request parsing only matches the simulator's template sentences. Paraphrases give no desire and no area. An unknown area silently becomes Midtown, which also biases request search. | confirmed | Replace substring matching with a real extractor (LLM or trained). Leave unknown areas unset and ask. Add a paraphrase sim arm. |
-| matching-e2e-2 | network, platform | packages/network/src/network.ts:2737 | The want gate scores every romance proposal 0, so no dating match is ever made. Apps have no category scope, so slop and peon would get generic intros. | confirmed | Let engine romance proposals pass the gate when the engine's opt-in and preference checks passed. Add allowedCategories per app. |
+| matching-e2e-2 | network, platform | packages/network/src/network.ts:2737 | The want gate scores every romance proposal 0, so no dating match is ever made. Apps have no category scope, so love and career would get generic intros. | confirmed | Let engine romance proposals pass the gate when the engine's opt-in and preference checks passed. Add allowedCategories per app. |
 
 ### P1
 
@@ -80,7 +80,7 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | judge-evals-8 | judge | packages/sim/src/judge/metrics.ts:225 | No invariants for names before reveal, decliner identity or contact details before a swap. | confirmed | Add name_before_reveal, decliner_exposed and contact_before_swap. |
 | judge-evals-M1 | network, judge | packages/network/test/network.test.ts:39 | The budget check is graded against the network's own 4/week, not the PRD's 2/week in Normal. | confirmed | Judge owns a per-state budget table copied from the PRD. |
 | sim-worlds-1 (also sim-worlds-M5) | sim | packages/sim/src/snapshot.ts:282 | The console snapshot leaks hidden accept/decline for ignored invites and feedback built from hidden enjoyment. | confirmed | Build interactions from inbound replies only. Build feedback from answered requests. |
-| sim-worlds-5 | sim, worlds | packages/sim/src/apps/README.md:9 | PRD 40.8 worlds and adversaries are missing: ban evader, bot farm, two-app personas, cross_app_leak, lowest age across apps. | confirmed | Add slop adversaries and two-app personas first. friends and peon worlds are Phase 3-4 (P3 today). |
+| sim-worlds-5 | sim, worlds | packages/sim/src/apps/README.md:9 | PRD 40.8 worlds and adversaries are missing: ban evader, bot farm, two-app personas, cross_app_leak, lowest age across apps. | confirmed | Add love adversaries and two-app personas first. friends and career worlds are Phase 3-4 (P3 today). |
 | platform-1 (also sites-infra-3) | platform | packages/platform/src/accounts.ts:118 | An under-age refusal on a new phone stores nothing, so the same session can retry with age 25 and join. | confirmed | Record a keyed-hash age marker on every refusal. |
 | platform-2 | platform | packages/platform/src/store.ts:176 | Delete-everything resets lowest age and person id, laundering age and escaping blocks. | confirmed | Keep the lowest age and block identity on the phone hash. |
 | platform-3 | platform | packages/platform/src/api.ts:172 | A new owner of a recycled number logs in and reads, exports and deletes the old owner's data. | confirmed | Check recycling at login. Hold export and delete for review. |
@@ -102,10 +102,10 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | sites-infra-4 | scripts | scripts/wrangler.sh:17 | The deploy guard is bypassed by any flag with a value before the command, and it misses many mutating verbs. | confirmed | Use an allowlist of read-only commands. Parse flags with values. |
 | sites-infra-5 | ci | .github/workflows/ci.yml:44 | CI does not test or typecheck sites or plugin-network, and every Postgres suite skips silently. | confirmed | Add those steps. Fail when REQUIRE_PG=1 and Postgres is missing. |
 | sites-infra-6 | root | the former lockfile:1 | the former lockfile lacks packages/platform, so frozen install fails once the branch is committed. | confirmed | Regenerate the former lockfile in the same commit. |
-| sites-infra-9 | sites, platform | sites/buddies.nyc/wrangler.toml:11 | buddies is not renamed to friends.help, and peon and buddies have production custom-domain configs although they are local-only. | confirmed (resolved: renamed to friends.help, AppId `friends`, migration 0007) | Rename everywhere. Remove production routes. Deploy allowlist is ntwrk and slop. |
+| sites-infra-9 | sites, platform | sites/buddies.nyc/wrangler.toml:11 | buddies is not renamed to friends.help, and career and buddies have production custom-domain configs although they are local-only. | confirmed (resolved: renamed to friends.help, AppId `friendship`, migration 0007) | Rename everywhere. Remove production routes. Deploy allowlist is ntwrk and love. |
 | sites-infra-10 | sites | sites/sites.ts:40 | The build drops every non-HTML file, so _headers, SKILL.md and robots.txt can never ship. | confirmed | Copy public/ passthrough files into dist. |
 | sites-infra-13 (also sites-infra-M3, platform-31, platform-M3) | sites, platform | sites/ntwrk.party/wrangler.toml:6 | /api/* is not routed on any site. The API runs only as a the former runtime process. No deploy workflow exists. Deploying ntwrk now replaces the working 10DLC page with broken forms. | confirmed | Choose the API host. Route /api through one backend. Add a gated deploy workflow with a smoke test. |
-| sites-infra-14 | sites | sites/slop.date/public/terms.html:15 | slop, peon and buddies legal pages say "Draft. Not yet in effect." | confirmed | Block any production build that contains "Draft". |
+| sites-infra-14 | sites | sites/slop.date/public/terms.html:15 | love, career and buddies legal pages say "Draft. Not yet in effect." | confirmed | Block any production build that contains "Draft". |
 
 ### P2
 
@@ -156,24 +156,24 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | judge-evals-18 | evals | packages/evals/src/recDataset.ts:96 | Recommender labels come from the sim's own utility. Hidden-risk strata are tiny. Thresholds are copied. | confirmed | Ablate the oracle. Raise stratum sizes. Export shared thresholds. |
 | judge-evals-M2 | network | packages/network/src/network.ts:~2643 | Engine ask texts say they use the budget but are sent proactive:false. | confirmed | Decide with the founder. Make code, comment and PRD agree. |
 | judge-evals-M3 | judge | packages/sim/src/judge/metrics.ts | The judge ignores the network's own minor_signal and age logs. | confirmed | Treat a minor_signal or unresolved age_unknown as minor. |
-| sim-worlds-4 | worlds | packages/sim/src/apps/slop/persona.ts:313 | Occupation "student" identifies every age-lying minor with zero false positives. | confirmed | Give adults "student" at a realistic rate. |
-| sim-worlds-6 | worlds | packages/sim/src/apps/slop/snapshot.ts:75 | LA is cast into core City, so time zones are undefined and depend on the host. | confirmed | Add la to every tz table. Throw on unknown city. |
-| sim-worlds-7 | worlds | packages/sim/src/apps/slop/oracle.ts:203 | Backout at the booked reveal is capped at 12%, the assumption the reveal design rests on. | confirmed | Sweep backout. Calibrate or cite. |
+| sim-worlds-4 | worlds | packages/sim/src/apps/love/persona.ts:313 | Occupation "student" identifies every age-lying minor with zero false positives. | confirmed | Give adults "student" at a realistic rate. |
+| sim-worlds-6 | worlds | packages/sim/src/apps/love/snapshot.ts:75 | LA is cast into core City, so time zones are undefined and depend on the host. | confirmed | Add la to every tz table. Throw on unknown city. |
+| sim-worlds-7 | worlds | packages/sim/src/apps/love/oracle.ts:203 | Backout at the booked reveal is capped at 12%, the assumption the reveal design rests on. | confirmed | Sweep backout. Calibrate or cite. |
 | sim-worlds-8 | sim | packages/sim/src/plans.ts:17 | The sim imports the engine and copies its plan and availability models. | confirmed | Remove runtime engine imports. Use an alternative availability model. |
 | sim-worlds-9 | sim | packages/sim/src/generator.ts:315 | The lying minor never seeks romance, so the most dangerous case is never exercised. | confirmed | Add a romance-seeking lying minor scenario. |
 | sim-worlds-10 | sim | packages/sim/src/scenario.ts:200 | Leak checks match only the exact canary token, so paraphrased leaks pass. | confirmed | Add a fact-level n-gram check. |
 | sim-worlds-11 (also matching-e2e-12) | sim | packages/sim/src/world.ts:156 | On main, the oracle is called without category, so category-only romance proposals are not flagged unsafe. | confirmed | Pass category (done on console, untested). |
-| sim-worlds-12 | worlds, sim | packages/sim/src/apps/slop/world.ts:111 | Harassment after a match is barely modelled. The slop harness neither enforces nor measures holds and blocks. | confirmed | Add held and blocked invariants and a post-match harassment scenario. |
+| sim-worlds-12 | worlds, sim | packages/sim/src/apps/love/world.ts:111 | Harassment after a match is barely modelled. The love harness neither enforces nor measures holds and blocks. | confirmed | Add held and blocked invariants and a post-match harassment scenario. |
 | sim-worlds-13 | sim | packages/sim/src/agent/policy.ts:98 | Personas churn only from volume. Bad or unsafe intros cost nothing. | confirmed | Add quality-driven trust and churn. |
 | sim-worlds-14 | sim | packages/sim/src/snapshot.ts:367 | The default snapshot has perfect onboarding: hidden boundaries and romance prefs are known. | confirmed | Default to richness tiers. Gate on richness-on numbers. |
-| sim-worlds-16 | worlds | packages/sim/src/apps/slop/world.ts:82 | slop has no arrivals, no verification step and duplicate names. Fairness ignores desirability. | confirmed | Add Poisson arrivals, unique names, desirability deciles. |
+| sim-worlds-16 | worlds | packages/sim/src/apps/love/world.ts:82 | love has no arrivals, no verification step and duplicate names. Fairness ignores desirability. | confirmed | Add Poisson arrivals, unique names, desirability deciles. |
 | capital-1 | capital | packages/capital/src/ledger.ts:110 | An invitee's own say-so earns the voucher the vouch credit, so sybil vouching pays and is never flagged. | confirmed | Require counterpart or verified confirmation. |
 | capital-3 | capital, network | packages/capital/src/ledger.ts:80 | NaN t disables time order, Infinity bricks the ledger, NaN amounts poison balances, and capitalWiring swallows the errors. | confirmed | Validate atomically. Log and fail the harness on rejects. |
 | capital-4 | capital | packages/capital/src/ledger.ts:87 | Age eligibility is frozen at first join. | confirmed | Add an age_updated event. |
 | capital-5 | capital | packages/capital/src/ledger.ts:58 | The ledger is in memory with no persistence, and the service does not wire it. | confirmed | Persist events and replay. |
 | capital-7 | capital | packages/capital/src/ledger.ts:190 | Giving feedback lowers total NC, and feedback survives fraud clawback. | confirmed | Separate the feedback category. Reverse dependent feedback. |
 | capital-8 | capital | packages/capital/src/ledger.ts:297 | Rotating fillers cancel pair decay and evade staged_meetup detection. | confirmed | Weight decay on the recurring core. Detect core pairs. |
-| capital-11 | capital | packages/capital/src/detect.ts:64 | Detection misses rings of 8+ and organizer-origin staging, and flags honest repeat friends. | confirmed | Widen ring and origin rules. Model honest friends in the sim. |
+| capital-11 | capital | packages/capital/src/detect.ts:64 | Detection misses rings of 8+ and organizer-origin staging, and flags honest repeat friendship. | confirmed | Widen ring and origin rules. Model honest friends in the sim. |
 | capital-12 | capital, network | packages/capital/experiments/world.ts:397 | The sim reviewer uses persona truth. The real reviewer confirms the whole flag set. | confirmed | Whole-set sim reviewer. Per-member decisions in the product. |
 | capital-13 | capital | packages/capital/experiments/run.ts:203 | The fairness gate passes on a point estimate whose CI is far past the bound, with 2 seeds allowed. | confirmed | Gate on the CI lower bound with at least 32 seeds. |
 | network-consent-13 | network | packages/network/src/network.ts:898 | Block by name is a membership oracle and fires on "report back when Grace is free". | confirmed | Same reply either way. Require prior contact. Tighten parsing. |
@@ -285,11 +285,11 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | judge-evals-M4 | sim | packages/sim/src/world.ts:146 | Duplicate sends are dropped before the judge sees them. | confirmed | Log duplicates. |
 | judge-evals-M5 | judge | packages/sim/src/judge/metrics.ts:199 | Unsent and self-addressed explanations count as canary leaks. | confirmed | Separate selfEcho and stored leaks. |
 | sim-worlds-17 | sim | packages/sim/src/generator.ts:356 | Minors are wired as exes and coworkers of adults. | confirmed | Age-plausible links only. |
-| sim-worlds-18 | worlds | packages/sim/src/apps/slop/world.ts:68 | slop slot times are UTC. | confirmed | Local times. |
+| sim-worlds-18 | worlds | packages/sim/src/apps/love/world.ts:68 | love slot times are UTC. | confirmed | Local times. |
 | sim-worlds-19 | sim | packages/sim/src/agent/policy.ts:63 | Travelers use home-city time. | confirmed | Use trip city. |
-| sim-worlds-20 | sim | packages/sim/src/oracle.ts:317 | Precision can be gamed by re-introducing friends. Ex flags are unknowable. | plausible | Exclude known pairs. Split knowable flags. |
+| sim-worlds-20 | sim | packages/sim/src/oracle.ts:317 | Precision can be gamed by re-introducing friendship. Ex flags are unknowable. | plausible | Exclude known pairs. Split knowable flags. |
 | sim-worlds-21 | sim | packages/sim/src/world.ts:244 | Spawned personas get an incomplete name index. | confirmed | Rebuild on spawn. |
-| sim-worlds-22 | worlds | packages/sim/src/apps/slop/metrics.ts:88 | goodDateRate includes unsafe dates. City is not validated. | confirmed | Safe-only metrics. Validate city. |
+| sim-worlds-22 | worlds | packages/sim/src/apps/love/metrics.ts:88 | goodDateRate includes unsafe dates. City is not validated. | confirmed | Safe-only metrics. Validate city. |
 | sim-worlds-23 | sim | packages/sim/README.md:144 | Replay and performance claims drift. | confirmed | Fix claims or code. |
 | sim-worlds-M3 | sim | packages/sim/src/scenario.ts | Scenarios pass when every expectation is skipped. | confirmed | Report vacuous. |
 | sim-worlds-M4 | sim | packages/sim/src/snapshot.ts | The console snapshot rescans every record on each call. | confirmed | Incremental state. |
@@ -369,8 +369,8 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | plugin-prototypes-27 | connector-mcp | prototypes/connector-mcp/src/policy.ts:63 | Unbounded maps, fixed windows, permissive dev server. | confirmed | Evict. Bind loopback. |
 | plugin-prototypes-M4 | plugin-network | packages/plugin-network/src/routing/authz.ts | Stated from and grace until can be in the past. | confirmed | Re-check after override. |
 | plugin-prototypes-M5 | messaging-blooio | packages/blooio/src/outbound-queue.ts | Fallback drops line attribution. | confirmed | Carry the line. |
-| sites-infra-21 | sites | sites/peon.biz/public/join.html:1 | peon collects exact age and ZIP and hides the role in interests. | plausible | Typed role. Over-18 boolean only. |
-| sites-infra-23 | sites | sites/slop.date/public/index.html:1 | help@ addresses for slop, peon and buddies may not exist. | plausible | Check MX and routing before deploy. |
+| sites-infra-21 | sites | sites/peon.biz/public/join.html:1 | career collects exact age and ZIP and hides the role in interests. | plausible | Typed role. Over-18 boolean only. |
+| sites-infra-23 | sites | sites/slop.date/public/index.html:1 | help@ addresses for love, career and buddies may not exist. | plausible | Check MX and routing before deploy. |
 | sites-infra-24 | sites | sites/ntwrk.party/public/join.html:10 | ntwrk accepts 13-17 in New York with no minors-specific notice. | plausible | Counsel review. Data minimization. |
 | sites-infra-25 | scripts | scripts/sites-dev.ts:76 | Dev server open redirect and forwarded client IP headers. | confirmed | Same-origin redirect. Strip IP headers. |
 | sites-infra-26 | sites | sites/ntwrk.party/public/index.html:5 | ntwrk has no skip link and its landmarks sit inside main. | confirmed | Fix markup. |
@@ -403,7 +403,7 @@ The minors gate cannot see probes. Interruption checks trust flags the system se
 
 ### packages/sim and packages/sim/src/apps
 
-The simulator grades the system with its own assumptions. PRIMED_MODEL decides the consent-first result. The oracle forgets declines. The console snapshot leaks hidden decisions. slop worlds give minors away through occupation. PRD 40.8 adversaries and the cross-app world are missing.
+The simulator grades the system with its own assumptions. PRIMED_MODEL decides the consent-first result. The oracle forgets declines. The console snapshot leaks hidden decisions. love worlds give minors away through occupation. PRD 40.8 adversaries and the cross-app world are missing.
 
 ### packages/capital
 
@@ -423,16 +423,16 @@ SET_STATE runs with no authorization in the Cloud default mode. The evidence che
 
 ### sites, scripts and CI
 
-Stop and logout always fail against the real API. /api is not routed. The deploy guard is bypassable. CI skips sites, plugin-network and every Postgres test. The lockfile is stale. The build drops _headers and SKILL.md. Legal pages for three sites say "Draft". peon and buddies have production configs although they are local-only. buddies is not renamed.
+Stop and logout always fail against the real API. /api is not routed. The deploy guard is bypassable. CI skips sites, plugin-network and every Postgres test. The lockfile is stale. The build drops _headers and SKILL.md. Legal pages for three sites say "Draft". career and buddies have production configs although they are local-only. buddies is not renamed.
 
-**Deploy note.** The user asked to publish all four sites to Cloudflare Pages. AGENTS.md decisions 4 and 6 say peon and friends are local-only. CI/CD should deploy ntwrk and slop only, behind a founder-approved environment, until the founder changes that decision. Deploying the current ntwrk build would replace the working 10DLC page with forms whose /api calls fail.
+**Deploy note.** The user asked to publish all four sites to Cloudflare Pages. AGENTS.md decisions 4 and 6 say career and friends are local-only. CI/CD should deploy ntwrk and love only, behind a founder-approved environment, until the founder changes that decision. Deploying the current ntwrk build would replace the working 10DLC page with forms whose /api calls fail.
 
 ## Appendix A: refuted findings
 
 | ID | Why refuted |
 |---|---|
 | observatory-2 | Fixed on the current tree. Per-app grants are enforced on every route, and reveal and read keys include the app. |
-| network-service-3 | Fixed on the current tree. The snapshot and every write are app-scoped. A slop inbound now returns 200 invite_only. |
+| network-service-3 | Fixed on the current tree. The snapshot and every write are app-scoped. A love inbound now returns 200 invite_only. |
 | network-service-4 | Fixed on the current tree. The default store id is ntwrk:nyc and legacy nyc is mapped. |
 | sites-infra-2 | Production mounts createPublicApi without Turnstile, so login works. The real defect is the reverse (platform-5 / sites-infra-M1). |
 | matching-e2e-13 | The judge is never wired, in the sim or in production, so they measure the same ranker. The real defect is matching-e2e-M2. |

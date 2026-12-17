@@ -49,12 +49,12 @@ The launch city is New York City.
     <td width="50%" valign="top">
       <img src="docs/readme/slop-date.png" width="390" alt="The slop.date landing page. Headline: Let your agent find you the perfect date."><br>
       <b>slop.date</b><br>
-      Dating by text. Only adults are matched.
+      Love by text. Only adults are matched.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/friends-help.png" width="390" alt="The friends.help landing page. Headline: Let your agent find your best friends."><br>
+      <img src="docs/readme/friends-help.png" width="390" alt="The friends.help landing page. Headline: Let your agent find your best friendship."><br>
       <b>friends.help</b><br>
       Group activities near home and repeat meetups, at public places.
     </td>
@@ -162,7 +162,7 @@ Star and fork this repository with your own GitHub account. Open every pull
 request from your fork into `develop`, the default branch.
 
 This repository is a [Slop](https://slop.cash) bounty repository with a
-monthly pool of 1,000 USDC. Maintainers accept outcomes on GitHub. Slop
+monthly pool of 1,000 USDC. Maintainers accept outcomes on GitHub. Love
 scores accepted merges and pays after maintainer review. Nothing is
 guaranteed or held in escrow.
 
@@ -258,7 +258,7 @@ from The Network root.
 | | `pnpm run spec:sync` | Generate the TypeScript snapshots and compile the serving VibeLang shells. |
 | | `pnpm run spec:check-generated` | Compare checked-in TypeScript and VibeLang output with fresh generation. |
 | | `pnpm run spec:conformance <module>` | Run one spec's simulation and compare it with the app through its driver or recorded trace. |
-| | `pnpm run spec:explore` | Explore the real Peon signup page in Chromium. |
+| | `pnpm run spec:explore` | Explore the real Career signup page in Chromium. |
 | | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
 | | `pnpm run mocks:dev` | Start the local loopback Digital Twins server (`packages/mock-services`). |
@@ -278,7 +278,7 @@ Acceptance and nightly checks start with an empty cache.
 | Journey, as the `<module>` of `spec:conformance` | What it compares |
 |---|---|
 | [`sharedLineConsentJourney`](spec/sharedLineConsentJourney.md), [`savedProfileJourney`](spec/savedProfileJourney.md), [`turnReceiptJourney`](spec/turnReceiptJourney.md) | Shared-line consent, the saved profile, and the gateway turn receipt, through signed HTTP and isolated local Postgres databases on port 54339. |
-| [`reviewContactJourney`](spec/reviewContactJourney.md) | A signed Friends request, scoped staff review, and dry-run probe records against the review-to-contact rules. |
+| [`reviewContactJourney`](spec/reviewContactJourney.md) | A signed Friendship request, scoped staff review, and dry-run probe records against the review-to-contact rules. |
 | [`mutualConsentJourney`](spec/mutualConsentJourney.md) | The review-to-contact flow, extended from separate yes replies through booking and the gateway receipt. |
 | [`travelPresenceJourney`](spec/travelPresenceJourney.md) | Signed trip saves, exact expiry in the matching snapshot, and replay after app leave. |
 | [`soloConciergeJourney`](spec/soloConciergeJourney.md) | Current Parks recommendations, age eligibility, and replay after catalog changes. |

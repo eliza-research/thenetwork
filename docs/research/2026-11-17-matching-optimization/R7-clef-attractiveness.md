@@ -1,6 +1,6 @@
 # R7: Attractiveness, Clef and the decision model
 
-Research angle: what Clef gives us, how it reaches the Date lane today, what the literature says about a single attractiveness number, and what to change so that "attractive to me" is not one global number. Read-only research on worktree `/Users/nubs/thenetwork-matching` at commit 3f0f8586. No simulation, test, type check, Quint or Dafny was run. Hand-written; the few numbers I derived by arithmetic are marked "(derived)".
+Research angle: what Clef gives us, how it reaches the Lovelane today, what the literature says about a single attractiveness number, and what to change so that "attractive to me" is not one global number. Read-only research on worktree `/Users/nubs/thenetwork-matching` at commit 3f0f8586. No simulation, test, type check, Quint or Dafny was run. Hand-written; the few numbers I derived by arithmetic are marked "(derived)".
 
 Source tags: **[opened]** = I fetched and read the page or file. **[search]** = the claim comes from a search-engine summary of the page, and I did not open the full text. **[unverified]** = recalled from memory, not opened in this session.
 
@@ -9,10 +9,10 @@ Source tags: **[opened]** = I fetched and read the page or file. **[search]** = 
 ## 0. Summary
 
 1. **Clef gives answer probabilities, not an embedding.** We ask 13 fixed questions per photo. That gives 18 features in 0..1: 3 gate answers, 3 zero-shot rating answers, 6 auxiliary answers and 6 body-type options. A linear head per dimension (face, body, overall) turns them into a calibrated z. The shipped head is **the placeholder**: `overall = 0.5 rate.overall + 0.25 rate.face + 0.25 rate.body`. Its calibration (mean 0.5, SD 0.2) is assumed, not measured. No fitted weights exist; P2 (labels from human raters) has not run.
-2. **Standing for the Date lane is one global number.** `standingFromRating(ratingPermille(overall))` maps z in -3..3 linearly to 0..100, so one SD is about 16.7 points (derived). **Defect found:** `WorkersAIClefRater.rate` does not set `photos`, so `standingUncertainty(rating.photos ?? 1)` gives every Clef-rated member uncertainty 18, whatever the number of photos or their agreement. Rater confidence is only a gate (>= 0.3).
-3. **For search, the Date standing window is close to the whole population.** The half-width is band 15 + own uncertainty (18) + ceiling (20) = 53 points, about 3.2 SD (derived). Standing therefore cannot make Date search cheap. The parity band refuses only pairs more than 15 + 18 + 18 = 51 points apart, which is a small share of random pairs. Most of the effect of standing comes from the penalty past the free gap (10 points per point past 10). The penalty ignores uncertainty.
+2. **Standing for the Lovelane is one global number.** `standingFromRating(ratingPermille(overall))` maps z in -3..3 linearly to 0..100, so one SD is about 16.7 points (derived). **Defect found:** `WorkersAIClefRater.rate` does not set `photos`, so `standingUncertainty(rating.photos ?? 1)` gives every Clef-rated member uncertainty 18, whatever the number of photos or their agreement. Rater confidence is only a gate (>= 0.3).
+3. **For search, the Lovestanding window is close to the whole population.** The half-width is band 15 + own uncertainty (18) + ceiling (20) = 53 points, about 3.2 SD (derived). Standing therefore cannot make Date search cheap. The parity band refuses only pairs more than 15 + 18 + 18 = 51 points apart, which is a small share of random pairs. Most of the effect of standing comes from the penalty past the free gap (10 points per point past 10). The penalty ignores uncertainty.
 4. **The literature says a consensus rating is about half the story at best.** Private taste is about as large as shared taste in face attractiveness: Hönekopp 2006; Germine et al. 2015 report about 50% agreement between two people. Relationship-specific variance exceeds target variance once people know each other (Eastwick and Hunt 2014). Pair-specific desire could not be predicted from more than 100 pre-meeting measures (Joel, Eastwick and Finkel 2017). Still, people do sort by desirability. They aim about 25% above their own level, and replies fall with the gap (Bruch and Newman 2018). They prefer partners moderately more attractive than themselves (Lee et al. 2008). So a coarse parity band is defensible; a fine one is not.
-5. **Our own measurements agree.** Iteration 3: ratings did not raise the second-date rate and cost volume. Iteration 4: every rater-on arm tied rater-off within 1-2 SE. Turning the rater on moved the lowest quintile's dates from 0.86-0.89x to 0.74-0.76x. The Date lane's free gap of 10 traded second dates (1.811 to 1.541 vs random) for the lowest quintile (0.839 to 0.928).
+5. **Our own measurements agree.** Iteration 3: ratings did not raise the second-date rate and cost volume. Iteration 4: every rater-on arm tied rater-off within 1-2 SE. Turning the rater on moved the lowest quintile's dates from 0.86-0.89x to 0.74-0.76x. The Lovelane's free gap of 10 traded second dates (1.811 to 1.541 vs random) for the lowest quintile (0.839 to 0.928).
 6. **What to change, in order:**
    - set `photos` and derive an honest uncertainty;
    - use percentile standing per (market, pool) instead of the assumed z;
@@ -26,7 +26,7 @@ Source tags: **[opened]** = I fetched and read the page or file. **[search]** = 
 
 ## Part A. What exists in the code
 
-### A.1 What Clef outputs (packages/engine/src/packs/slop/clef.ts) [opened]
+### A.1 What Clef outputs (packages/engine/src/packs/love/clef.ts) [opened]
 
 - **The model.** `@cf/cloudflare/clef` (27B) or `clef-flash`, called through the Workers AI REST API (`clefRun`). Clef is a multimodal decision model. The request takes:
   - a `state`;
@@ -36,7 +36,7 @@ Source tags: **[opened]** = I fetched and read the page or file. **[search]** = 
   The Cloudflare model page confirms these limits: 1-64 questions; up to 4 images of at most 4 MiB and 16 MP each; a 65,536-token context; each image capped at 1,024 tokens; $0.24 per million input tokens; output not billed. It does not mention embeddings [opened: https://developers.cloudflare.com/workers-ai/models/clef].
 - **Our photo bank (`CLEF_QUESTIONS`).** One call per photo, at most 4 photos.
   - Gates: `gate.one_adult`, `gate.face_visible`, `gate.body_visible`.
-  - Ratings: `rate.face`, `rate.body`, `rate.overall`. Each is "How attractive would *most dating-app users* find ..." on 7 levels.
+  - Ratings: `rate.face`, `rate.body`, `rate.overall`. Each is "How attractive would *most love-app users* find ..." on 7 levels.
   - Auxiliary: `aux.photo_quality`, `aux.grooming`, `aux.fitness`, `aux.style`, `aux.expression` (5 levels each) and `aux.smile` (noul).
   - Body type: `body.type`, a choice over slim, athletic, average, curvy, plus_size and unclear.
   - The bank asks nothing about race, ethnicity, age, gender or disability.
@@ -74,7 +74,7 @@ Source tags: **[opened]** = I fetched and read the page or file. **[search]** = 
 
   "Ratings do not help" if accuracy is under 60% or alpha is under 0.2.
 
-### A.3 How standing is derived today (generators.ts `slopVectors.standing`; spec/memberStanding.md) [opened]
+### A.3 How standing is derived today (generators.ts `loveVectors.standing`; spec/memberStanding.md) [opened]
 
 ```ts
 if (p && rating && rating.confidence >= o.appearance.minConfidence /*0.3*/ && standingReadable(p.adult, p.optedIn))
@@ -98,7 +98,7 @@ return { standing: standingFromRating(standingRatingScale / 2), uncertainty: sta
 
 ### A.4 How packValue uses compatibility (score.ts) [opened]
 
-`datePackValue(a,b) = round(1000 × clamp(directional(a,b) × logistics × bodyTypeFactor))`. Each part is directed:
+`lovePackValue(a,b) = round(1000 × clamp(directional(a,b) × logistics × bodyTypeFactor))`. Each part is directed:
 
 - **`directional`** is the product of:
   - `compatEstimate`: goals, lifestyle clashes, inferred dealbreakers when none are stated, shared interests;
@@ -125,7 +125,7 @@ return { standing: standingFromRating(standingRatingScale / 2), uncertainty: sta
   - drift when Cloudflare updates the Clef model.
 - **The relay reuses Clef** as a text classifier, with a separate question bank. It includes a `rating_probe` category ("Does the message ask about ratings, scores ... of anyone's looks"). `appearanceLeak` patterns guard every member-facing text.
 
-### A.6 Prior measurements that bear on the decision [opened: docs/results/2026-10-08-slop-pack.md, 2026-11-16-slop-low-quintile.md, 2026-11-17-matching-engine-migration.md]
+### A.6 Prior measurements that bear on the decision [opened: docs/results/2026-10-08-love-pack.md, 2026-11-16-love-low-quintile.md, 2026-11-17-matching-engine-migration.md]
 
 - **Iteration 3 (held-out seeds 13-16).** Appearance ratings, in band or soft mode, "did not raise the second-date rate and cost volume". The recommendation was off; the founder reversed it.
 - **Iteration 4 (tuning seeds 1-12).**
@@ -137,9 +137,9 @@ return { standing: standingFromRating(standingRatingScale / 2), uncertainty: sta
   - Lowest quintile: 0.928.
   - Second dates per seed against random fell from 1.811 to 1.541.
   - Dates per member-month against random: 0.834.
-  - Pair-value AUC against the simulator's good pairs: 0.58 for slop.
+  - Pair-value AUC against the simulator's good pairs: 0.58 for love.
 
-### A.7 The simulator's truth (packages/sim/src/apps/slop/oracle.ts, snapshot.ts) [opened]
+### A.7 The simulator's truth (packages/sim/src/apps/love/oracle.ts, snapshot.ts) [opened]
 
 - **Perceived latent.** `L(a→b) = −1.25 + warmth_a + 0.9·D_b + 1.8·taste_a·traits_b − 0.3·ageOut − 0.4·D_a + gender gate + body term`. Then symmetric chemistry N(0, 0.9) and side noise N(0, 0.35) apply after meeting.
 - **Truth and rater.** `trueAppearance = D + N(0,0.5)` for face and `D + N(0,0.7)` for body. The simulated rater adds N(0,0.5) per dimension, so corr(rating, D) is about 0.87 (derived).
@@ -164,7 +164,7 @@ return { standing: standingFromRating(standingRatingScale / 2), uncertainty: sta
   - Men are less affected by their own attractiveness when choosing.
 
   [search: https://people.duke.edu/~dandan/webfiles/PapersUpside/Hot%20or%20Not.pdf].
-- **Hitsch, Hortaçsu and Ariely (2010)**, "Matching and sorting in online dating", *AER* 100(1):130-163. Preferences estimated from site behaviour, run through Gale-Shapley, reproduce the observed matches and marriage sorting without search frictions [search: https://econpapers.repec.org/RePEc:aea:aecrev:v:100:y:2010:i:1:p:130-63].
+- **Hitsch, Hortaçsu and Ariely (2010)**, "Matching and sorting in online love", *AER* 100(1):130-163. Preferences estimated from site behaviour, run through Gale-Shapley, reproduce the observed matches and marriage sorting without search frictions [search: https://econpapers.repec.org/RePEc:aea:aecrev:v:100:y:2010:i:1:p:130-63].
 - **Bruch and Newman (2018)**, "Aspirational pursuit of mates in online dating markets", *Science Advances* 4:eaap9815, arXiv 1808.04840.
   - Heterosexual markets in 4 US cities; desirability measured by a PageRank over messages.
   - Users message partners about 25% more desirable than themselves.
@@ -206,11 +206,11 @@ return { standing: standingFromRating(standingRatingScale / 2), uncertainty: sta
 - A consensus rating can at best explain the shared half of facial preference, and the partner (target) part of desire.
 - The private half is learnable only from a member's own choices: the Whitehill and Movellan and MetaFBP evidence below.
 - The pair-specific "chemistry" part is not learnable before meeting. That is exactly the simulator's chemistry term.
-- So the ceiling on pre-meeting ranking quality is low (slop AUC 0.58 today). Gains will come from private taste and from post-meeting learning, not from a better global score.
+- So the ceiling on pre-meeting ranking quality is low (love AUC 0.58 today). Gains will come from private taste and from post-meeting learning, not from a better global score.
 
 ### B.3 Personalised attractiveness prediction (private taste from one person's ratings)
 
-- **Whitehill and Movellan (2008)**, "Personalized facial attractiveness prediction", IEEE FG 2008, doi 10.1109/AFGR.2008.4813332. ε-SVR on image features, trained per user from dating-site photos, reached Pearson correlation up to about 0.45 with each user's own ratings [search: https://sciweavers.org/node/75403]. The same group filed patent US9104905B2 on analysing individual attractiveness preferences for matching [search: https://patents.google.com/patent/US9104905B2].
+- **Whitehill and Movellan (2008)**, "Personalized facial attractiveness prediction", IEEE FG 2008, doi 10.1109/AFGR.2008.4813332. ε-SVR on image features, trained per user from love-site photos, reached Pearson correlation up to about 0.45 with each user's own ratings [search: https://sciweavers.org/node/75403]. The same group filed patent US9104905B2 on analysing individual attractiveness preferences for matching [search: https://patents.google.com/patent/US9104905B2].
 - **Lin et al. (2023)**, "MetaFBP: learning to learn high-order predictor for personalized facial beauty prediction", ACM MM 2023, arXiv 2311.13929. Each user is a meta-task: a universal extractor captures the shared part, and a fast-adapting predictor captures the individual part from "only a few images rated by each user" [opened abstract: https://arxiv.org/abs/2311.13929]. This is the exact decomposition we want: a shared part (consensus standing) plus a per-member part (taste vector) with shrinkage.
 - **Industry precedent.** Tinder's help centre says it uses "anonymized cues from photos" to tailor recommendations, alongside Likes and Nopes [search: https://www.help.tinder.com/hc/en-us/articles/7606685697037]. Third-party sources describe this as "photos similar to ones you've liked" [search; not Tinder's wording].
 
@@ -234,7 +234,7 @@ return { standing: standingFromRating(standingRatingScale / 2), uncertainty: sta
 
   [opened abstract: https://arxiv.org/abs/2509.24138].
 - **"Exploring racial bias in rating facial attractiveness among artificial intelligence platforms"** (Thieme, doi 10.1055/a-2945-2437). Commercial AI raters scored standardised White female faces 8.18, Asian 7.79, Latino 7.72 and Black 6.91 on a 10-point scale. The White-Black gap was +1.27 (p < 0.001), and platforms differed by up to 1.85 points [search: https://www.citedrive.com/en/discovery/exploring-racial-bias-in-rating-facial-attractiveness-among-artificial-intelligence-platforms/; journal not confirmed].
-- **The question wording invites it.** Our question asks Clef what "most dating-app users" would find attractive. Dating-site data have documented racial preference patterns: OkCupid's "Race and attraction" posts (2009 and 2014) [unverified]. A model that reproduces "most users" reproduces those patterns. Age is a documented predictor in humans and MLLMs (B.4). Body size and visible disability are known bias axes [unverified for disability specifically].
+- **The question wording invites it.** Our question asks Clef what "most love-app users" would find attractive. Love-site data have documented racial preference patterns: OkCupid's "Race and attraction" posts (2009 and 2014) [unverified]. A model that reproduces "most users" reproduces those patterns. Age is a documented predictor in humans and MLLMs (B.4). Body size and visible disability are known bias axes [unverified for disability specifically].
 - **Our own synthetic result** (A.2): Clef-side bias passes straight through a fitted head. The audit flags it at 0.7 SD (selection ratio 0.60). At 0.35 SD the ratio is 0.74, and with no bias 0.86. At about 200 members per group, the selection ratio is too noisy to flag smaller biases.
 
 ### B.6 Ethics and legal exposure (not legal advice; counsel must review)
@@ -310,7 +310,7 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
   - A narrower uncertainty tightens the band for well-rated members, so the lowest quintile could lose dates. Watch the 0.85 gate.
   - The residual from P2 labels may not transfer to the live population.
 - **How to measure.**
-  - `sim --only slop`: the lowest-quintile ratio, second-date rate, and the parity-gate counter (must stay 0).
+  - `sim --only love`: the lowest-quintile ratio, second-date rate, and the parity-gate counter (must stay 0).
   - Unit-free check: the distribution of u across members in the Observatory.
   - A Dafny law: `ratingUncertainty` is in [3, 20] and non-increasing in n.
 - **Exactness.** It survives: `lawWindowComplete` holds while u <= the ceiling.
@@ -318,7 +318,7 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
 ### P2. Percentile standing per (market, pool) instead of the assumed z — area: quality, effort M
 
 - **What it changes.**
-  - Date standing becomes the member's percentile rank (0..100) of the calibrated overall rating among rated members of the same dating pool (the coarse `is` gender) in the same market.
+  - Lovestanding becomes the member's percentile rank (0..100) of the calibrated overall rating among rated members of the same dating pool (the coarse `is` gender) in the same market.
   - Kept incrementally in a Fenwick tree over permille bins (1,001 counters per pool), at O(log 1000) per insert, update or delete.
   - `standing = (count below + count equal/2) × 100 / N`, in integers.
   - Fewer than 50 rated members in a pool keeps the unrated midpoint and u = 20.
@@ -345,12 +345,12 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
   - Scaling the free gap with uncertainty charges well-measured large gaps fully and leaves noise free.
   - Literature: people accept moderately higher partners (Lee et al. 2008; Bruch and Newman 2018), so small gaps should be free.
 - **What could go wrong.** It weakens parity for uncertain members, which is by design. Monotonicity (`lawSmallerGapNeverWorse`) still holds for fixed uncertainties, but the value now depends on uncertainty, so the symmetry and bound proofs need updating.
-- **How to measure.** `sim --only slop` on the same seeds: the lowest quintile (gate 0.85), second dates/seed against random, back-outs at reveal.
+- **How to measure.** `sim --only love` on the same seeds: the lowest quintile (gate 0.85), second dates/seed against random, back-outs at reveal.
 - **Exactness.** The search bound must use the smaller penalty (u at the ceiling for the unseen partner), which is still sound.
 
 ### P4. A private taste term in packValue (the main quality change) — area: quality, effort L
 
-**What it changes.** Add a directed `taste(a,b)` term to `datePackValue`, learned only from a's own decisions.
+**What it changes.** Add a directed `taste(a,b)` term to `lovePackValue`, learned only from a's own decisions.
 
 1. **The taste bank (allowed attributes only).**
    - A second Clef question group per photo, about *presentation*, not protected traits.
@@ -360,7 +360,7 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
    - Each attribute decodes three-valued as in jevector (yes at p >= 0.7, no at p(no) >= 0.7, else unknown), giving `x_b,k ∈ {−1, 0, +1}`.
    - The attribute list lives in a spec table, and each entry carries a written justification and a bias-audit result.
 2. **Observations.**
-   - y = +1 for a "yes" to a probe that showed b's photo, −1 for a "no". Silence is not counted (silence is about the week, not the person; slop already treats it so for re-probes).
+   - y = +1 for a "yes" to a probe that showed b's photo, −1 for a "no". Silence is not counted (silence is about the week, not the person; love already treats it so for re-probes).
    - Post-date ratings count as ±2.
    - **A stated preference** ("I like tattoos", "no smokers" is already a dealbreaker) adds a prior of s = 3 pseudo-observations on that attribute.
 3. **Integer estimator with shrinkage.**
@@ -424,7 +424,7 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
 
 ### P6. Plant appearance taste and realistic rater quality in the simulator — area: benchmark, effort M
 
-- **What it changes.** Add to the slop world (hidden truth only):
+- **What it changes.** Add to the love world (hidden truth only):
   - K = 8-12 visible presentational attributes per persona;
   - a per-persona appearance taste vector, with variance set so that shared and private parts are about equal (Hönekopp; Germine);
   - a consensus part D;
@@ -474,8 +474,8 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
 ### P8. Self-stated signifiers only; nothing about identity from photos — area: signifiers, effort S
 
 - **What it changes.**
-  - Orientation, gender identity, trans status and "open to dating trans people" come only from the member's own words. `slop:identity` is already agent_private and unused in matching.
-  - Add an explicit, self-stated `slop:open_to:trans` (yes / no / unstated) as a hard pair rule in the segment and gate, symmetric with `is` / `seeks`.
+  - Orientation, gender identity, trans status and "open to dating trans people" come only from the member's own words. `love:identity` is already agent_private and unused in matching.
+  - Add an explicit, self-stated `love:open_to:trans` (yes / no / unstated) as a hard pair rule in the segment and gate, symmetric with `is` / `seeks`.
   - Never add a Clef question that could infer any of these. Add a static gate: the bank must not contain the words orientation, gay, straight, trans, ethnicity, race, religion, age.
 - **Why it should help.**
   - EU AI Act Art. 5(1)(g) prohibits photo-based orientation inference.
@@ -485,14 +485,14 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
 - **How to measure.** Conformance: a bank-word gate. Sim: the trans-unaware rejection rate at reveal, if planted.
 - **Exactness.** It survives: a new segment rule, with the same blocking-completeness proof shape.
 
-### P9. Reword the rating question away from "most dating-app users" — area: safety, effort S
+### P9. Reword the rating question away from "most love-app users" — area: safety, effort S
 
 - **What it changes.** Two arms decided by P2 labels:
   - (i) "How clear, well-lit and flattering is this photo of this person?", which separates presentation from looks;
   - (ii) a neutral "How physically attractive is this person?".
 
   Keep the question that wins on held-out accuracy *and* on the label-side bias residual.
-- **Why it should help.** "Most dating-app users" asks Clef to reproduce aggregate dating-market preferences, which carry documented racial and age patterns (B.5).
+- **Why it should help.** "Most love-app users" asks Clef to reproduce aggregate love-market preferences, which carry documented racial and age patterns (B.5).
 - **What could go wrong.** It may lower accuracy against our raters if our raters share those patterns. That is the audit's job to expose, not hide.
 - **How to measure.** P2 label-side residuals by opt-in group for each wording; selection ratio; tau.
 - **Exactness.** Not affected.
@@ -501,7 +501,7 @@ Our hard constraints shape every proposal: integer arithmetic; deterministic; an
 
 ## Part D. What will not work for us, and why
 
-1. **A single global attractiveness score as the main Date signal.** About half of face preference is private, pair variance is unpredictable before meeting, and our sim and pack runs show no second-date gain from the rater. It can only be a coarse band.
+1. **A single global attractiveness score as the main Love signal.** About half of face preference is private, pair variance is unpredictable before meeting, and our sim and pack runs show no second-date gain from the rater. It can only be a coarse band.
 2. **Elo or acceptance-derived desirability** (Tinder's old approach). It is the popularity loop the spec bans, Tinder retired it publicly, and it concentrates exposure (OkCupid 2009).
 3. **An HNSW or ANN index over Clef/jevector vectors.** jevector's own 1,024-profile test recovers only 41-88% of the exact top-5. That breaks "exact or an honest bound", and HNSW is not deterministic across insert orders without care.
 4. **Learning taste from received yeses or "people like you liked X" counts of who was liked.** That reintroduces popularity through the back door. Only pool what people like (attributes), never who is liked.

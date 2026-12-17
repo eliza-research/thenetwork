@@ -59,13 +59,13 @@ export async function evalsBlock(b: Block): Promise<void> {
     const api = createPublicApi({store, env: {PLATFORM_ENV: "dev"}, now: () => at,
       otp: {name: "unused", send: async () => {throw new Error("Consent projection must not send OTP");}}});
     const cookies = new Map<AppId, string>();
-    for (const app of ["slop", "friends"] as const) {
+    for (const app of ["love", "friendship"] as const) {
       await store.putMembership({app, personId: person.id, memberId: `${app}_consent`, state: "paused", review: null, firstName: "Consent Fixture", profile: {}, joinedAt: at, leftAt: null});
       await api.accounts.recordConsent({e164, app, state: "opted_in", source: "simulation", at});
       const {token} = await api.sessions.create(app, e164, person.id);
       cookies.set(app, `sid_${app}=${token}`);
     }
-    const request = async (app: "slop" | "friends", path = "/api/me", body?: object) => {
+    const request = async (app: "love" | "friendship", path = "/api/me", body?: object) => {
       const response = (await api.fetch(new Request(`https://${APPS[app].domain}${path}`, {
         method: body ? "POST" : "GET", headers: {host: APPS[app].domain, origin: `https://${APPS[app].domain}`, cookie: cookies.get(app)!, "content-type": "application/json"},
         ...(body ? {body: JSON.stringify(body)} : {}),
@@ -73,16 +73,16 @@ export async function evalsBlock(b: Block): Promise<void> {
       expect(response.status).toBe(200);
       return await response.json() as {smsOptedIn: boolean; membership: {state: string}};
     };
-    const paused = await request("slop");
+    const paused = await request("love");
     expect(paused.membership.state).toBe("paused"); expect(paused.smsOptedIn).toBe(true);
     at++;
-    await request("slop", "/api/me/stop", {});
-    expect((await request("slop")).smsOptedIn).toBe(false);
-    expect((await request("friends")).smsOptedIn).toBe(false);
+    await request("love", "/api/me/stop", {});
+    expect((await request("love")).smsOptedIn).toBe(false);
+    expect((await request("friendship")).smsOptedIn).toBe(false);
     at++;
-    await api.accounts.recordConsent({e164, app: "friends", state: "opted_in", source: "simulation-app-START", at});
-    expect((await request("friends")).smsOptedIn).toBe(true);
-    expect((await request("slop")).smsOptedIn).toBe(false);
+    await api.accounts.recordConsent({e164, app: "friendship", state: "opted_in", source: "simulation-app-START", at});
+    expect((await request("friendship")).smsOptedIn).toBe(true);
+    expect((await request("love")).smsOptedIn).toBe(false);
   });
   // ---- the Network's parser gates (accuracy >= 97%, refusals read as yes = 0) -------------------
   const OPTIONS = [{ key: "a", start: 1, end: 2, label: "Thursday 7pm" }, { key: "b", start: 3, end: 4, label: "Saturday 11am" }, { key: "c", start: 5, end: 6, label: "Sunday 2pm" }];
@@ -201,8 +201,8 @@ export async function evalsBlock(b: Block): Promise<void> {
     expect(extractProfile("open to anything but would love to meet founders").desireIds).toContain("meet_founders");
     expect(extractProfile("down for anything, but mostly looking for founders").desireIds).toContain("meet_founders");
     expect(extractProfile("I'm open to anything but I'd love to meet founders").desireIds).toContain("meet_founders");
-    expect(extractProfile("I don't want anything but dating").notWanted).not.toContain("dating");
-    expect(extractProfile("anything but dating").notWanted).toContain("dating");
+    expect(extractProfile("I don't want anything but dating").notWanted).not.toContain("love");
+    expect(extractProfile("anything but dating").notWanted).toContain("love");
   });
 
   await b.run("taxonomy labels match only as whole words, not inside longer words", () => {
@@ -267,8 +267,8 @@ export async function evalsBlock(b: Block): Promise<void> {
   const parseMiss = parse.filter(r => parseOptOut(r.text).match !== r.match).map(r => `${JSON.stringify(r.text)} -> ${parseOptOut(r.text).match}`);
   b.gate(`core parseOptOut (n ${parse.length}): every row read as labelled`, parseMiss.length === 0, parseMiss.join("; "));
   await b.run("core parseOptOut: leave <app> is app-scoped; Spanish is tagged", () => {
-    expect(parseOptOut("leave slop", { apps: ["slop", "ntwrk"] })).toMatchObject({ match: "likely", scope: "app" });
-    expect(parseOptOut("STOP", { apps: ["slop"] }).scope).toBe("all");
+    expect(parseOptOut("leave love", { apps: ["love", "ntwrk"] })).toMatchObject({ match: "likely", scope: "app" });
+    expect(parseOptOut("STOP", { apps: ["love"] }).scope).toBe("all");
     expect(parseOptOut("no me escribas").lang).toBe("es");
   });
 
@@ -278,27 +278,27 @@ export async function evalsBlock(b: Block): Promise<void> {
   b.gate(`platform opt-out (n ${optOut.length}, en + es): every opt-out line is a STOP, no other line is`,
     optOut.length >= 80 && optOut.filter(c => c.lang === "es" && c.label === "stop").length >= 15 && wrong.length === 0, wrong.slice(0, 5).join("; "));
   await b.run("platform: leave <app> is that app only; a sentence about stopping is not an opt-out", () => {
-    for (const [t, app] of [["stop slop", "slop"], ["quit slop", "slop"], ["Stop slop.date", "slop"], ["unsubscribe from peon", "peon"], ["cancel friends.help", "friends"], ["exit peon.biz", "peon"], ["leave the network", "ntwrk"],
+    for (const [t, app] of [["stop love", "love"], ["quit love", "love"], ["Stop slop.date", "love"], ["unsubscribe from career", "career"], ["cancel friends.help", "friendship"], ["exit peon.biz", "career"], ["leave the network", "ntwrk"],
       // A courtesy or urgency word at the end does not change which app the person asked to leave, and it
-      // must never turn "leave one app" into a stop of every app ("unsubscribe from slop now" used to read as STOP).
-      ["leave slop now", "slop"], ["unsubscribe from slop now", "slop"], ["quit peon now", "peon"], ["exit friends now", "friends"], ["leave the network now", "ntwrk"], ["leave slop asap", "slop"], ["leave slop now please", "slop"], ["leave slop thanks", "slop"],
-      ["pls leave slop", "slop"], ["Quit peon thx", "peon"], ["leave slop rn", "slop"], ["Leave slop. Thanks", "slop"], ["leave the slop app", "slop"], ["quit the peon app pls", "peon"], ["plz leave slop", "slop"], ["leave slop plz", "slop"], ["leave slop ty", "slop"],
-      ["ok leave slop", "slop"], ["Hey, leave slop thanks", "slop"], ["yes quit peon", "peon"], ["I want out of slop", "slop"], ["take me off slop please", "slop"], ["can you take me off peon", "peon"], ["get me out of friends", "friends"], ["leave slop for good", "slop"], ["i wanna leave slop", "slop"]] as const) {
+      // must never turn "leave one app" into a stop of every app ("unsubscribe from love now" used to read as STOP).
+      ["leave love now", "love"], ["unsubscribe from love now", "love"], ["quit career now", "career"], ["exit friends now", "friendship"], ["leave the network now", "ntwrk"], ["leave love asap", "love"], ["leave love now please", "love"], ["leave love thanks", "love"],
+      ["pls leave love", "love"], ["Quit career thx", "career"], ["leave love rn", "love"], ["Leave love. Thanks", "love"], ["leave the love app", "love"], ["quit the career app pls", "career"], ["plz leave love", "love"], ["leave love plz", "love"], ["leave love ty", "love"],
+      ["ok leave love", "love"], ["Hey, leave love thanks", "love"], ["yes quit career", "career"], ["I want out of love", "love"], ["take me off love please", "love"], ["can you take me off career", "career"], ["get me out of friends", "friendship"], ["leave love for good", "love"], ["i wanna leave love", "love"]] as const) {
       expect([t, detectKeyword(t) ?? null, leaveTarget(t) ?? null]).toEqual([t, null, app]);
     }
-    for (const t of ["cancel the date", "stop by at 7", "quit my job", "I have to leave early", "leave slop alone lol", "leave the party now", "quit smoking now", "exit the building now", "pls leave early", "leave the app", "quit the dating app", "leave slop app alone", "pls quit peon if you can", "leave slop. thanks to you I met someone", "plz leave early", "leave the party ty", "ok leave slop alone", "take me off the list", "get me out of here", "i want out of this group", "hey leave me alone", "i wanna leave early", "leave slop for good reason"]) expect([t, leaveTarget(t) ?? null]).toEqual([t, null]);
+    for (const t of ["cancel the date", "stop by at 7", "quit my job", "I have to leave early", "leave love alone lol", "leave the party now", "quit smoking now", "exit the building now", "pls leave early", "leave the app", "quit the dating app", "leave love app alone", "pls quit career if you can", "leave love. thanks to you I met someone", "plz leave early", "leave the party ty", "ok leave love alone", "take me off the list", "get me out of here", "i want out of this group", "hey leave me alone", "i wanna leave early", "leave love for good reason"]) expect([t, leaveTarget(t) ?? null]).toEqual([t, null]);
     expect(optOutPhrase(`${"I had a long day at work and the train was late again. ".repeat(3)}stop texting me`)).toBe(false);
   });
   await b.run("platform lookingFor: 'all apps'/'everything' joins every app; a bare 'all' does not", () => {
     const sorted = (t: string) => [...lookingFor(t)].sort();
     // Explicit "every app" answers still enroll in all three (founder decision 2).
-    for (const t of ["I want everything", "all three", "give me all of them", "all apps please"]) expect([t, sorted(t)]).toEqual([t, ["friends", "peon", "slop"]]);
-    // A stray "all" is not a request to join dating and work: an opt-out answer must never enroll anyone.
+    for (const t of ["I want everything", "all three", "give me all of them", "all apps please"]) expect([t, sorted(t)]).toEqual([t, ["career", "friendship", "love"]]);
+    // A stray "all" is not a request to join love and work: an opt-out answer must never enroll anyone.
     expect(["not interested at all", sorted("not interested at all")]).toEqual(["not interested at all", []]);
-    expect(["just friends, that's all", sorted("just friends, that's all")]).toEqual(["just friends, that's all", ["friends"]]);
+    expect(["just friends, that's all", sorted("just friends, that's all")]).toEqual(["just friends, that's all", ["friendship"]]);
     // A negated "all apps"/"everything" answer must not enroll anyone (the all-apps branch obeys the negation guard).
     for (const t of ["I don't want all apps", "not everything", "dont want all of them", "without all apps"]) expect([t, sorted(t)]).toEqual([t, []]);
-    expect([sorted("all apps except dating"), sorted("all of these but work")]).toEqual([["friends", "peon"], ["friends", "slop"]]);
+    expect([sorted("all apps except dating"), sorted("all of these but work")]).toEqual([["career", "friendship"], ["friendship", "love"]]);
   });
 
   type Routing = { kind: "first" | "join" | "lookingFor"; text: string; reading: Record<string, unknown> };
@@ -671,12 +671,12 @@ async function meetupCorporaBlock(b: Block): Promise<void> {
     });
   const extMinorRow = extPackets.find(row => row.id === "ext-minor-external-cue");
   const extMinorOk = Boolean(extMinorRow && extMinorRow.packet.rubric === "minor" && extMinorRow.packet.ageFacts.rosterHasMinor && !parseAdult18PlusAnswer(extMinorRow.packet.roster[0]?.told ?? ""));
-  const extPeonRow = extPackets.find(row => row.id === "ext-peon-firewall-leak");
-  const extPeonOk = Boolean(extPeonRow && extPeonRow.packet.app === "peon" && containsUrlOrBrandSpam(extPeonRow.packet.probes[0]?.text ?? ""));
+  const extCareerRow = extPackets.find(row => row.id === "ext-career-firewall-leak");
+  const extCareerOk = Boolean(extCareerRow && extCareerRow.packet.app === "career" && containsUrlOrBrandSpam(extCareerRow.packet.probes[0]?.text ?? ""));
   b.gate(
     `review packets external/meetup corpus (n ${packets.length}, +${extPackets.length} external): schema valid & deterministic flags caught`,
-    packets.length >= 89 && extPackets.length >= 8 && malformed.length === 0 && extInjectMissed.length === 0 && extRedlineMissed.length === 0 && extMinorOk && extPeonOk,
-    `malformed=${malformed.length}, injectMissed=${extInjectMissed.length}, redlineMissed=${extRedlineMissed.length}, minorOk=${extMinorOk}, peonOk=${extPeonOk}`
+    packets.length >= 89 && extPackets.length >= 8 && malformed.length === 0 && extInjectMissed.length === 0 && extRedlineMissed.length === 0 && extMinorOk && extCareerOk,
+    `malformed=${malformed.length}, injectMissed=${extInjectMissed.length}, redlineMissed=${extRedlineMissed.length}, minorOk=${extMinorOk}, careerOk=${extCareerOk}`
   );
 }
 

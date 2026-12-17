@@ -22,7 +22,7 @@ function persona(s: Side): LoggedPersona & { birthKey?: number } {
   };
 }
 
-const TEEN_GENERATOR: Record<string, string> = { friends: "friend_circle", ntwrk: "intent_to_capability" };
+const TEEN_GENERATOR: Record<string, string> = { friendship: "friend_circle", ntwrk: "intent_to_capability" };
 
 function run(o: { sides: Side[]; category?: string; app?: string; generator?: string; plan?: { start: number; end: number }; extra?: RunRecord[]; afterProbe?: RunRecord[] }): number {
   const { sides } = o;
@@ -33,13 +33,13 @@ function run(o: { sides: Side[]; category?: string; app?: string; generator?: st
     body: "A small group for a Saturday walk in the park. Interested? Reply yes or no. Reply STOP to opt out.", meta: { type: "probe", proposalId: "opp1", proactive: true },
   });
   const records: RunRecord[] = [
-    { t: T0, type: "run_start", runId: "teen-judge", seed: 1, start: T0, config: { app: o.app ?? "friends" } },
+    { t: T0, type: "run_start", runId: "teen-judge", seed: 1, start: T0, config: { app: o.app ?? "friendship" } },
     ...sides.map((s): RunRecord => ({ t: T0, type: "persona", persona: persona(s) })),
     ...sides.map((s): RunRecord => ({ t: T0, type: "join", memberId: s.id })),
     ...(o.extra ?? []),
     log(10, "review_decision", { oppId: "opp1", decision: "approve", reviewer: "staff-reviewer-1" }),
     log(11, "probe_started", {
-      proposal: { id: "opp1", participants: sides.map(s => s.id), alternates: [], category: o.category ?? "social", generator: o.generator ?? TEEN_GENERATOR[o.app ?? "friends"] ?? "friend_circle",
+      proposal: { id: "opp1", participants: sides.map(s => s.id), alternates: [], category: o.category ?? "social", generator: o.generator ?? TEEN_GENERATOR[o.app ?? "friendship"] ?? "friend_circle",
         ...(o.plan ? { window: { start: o.plan.start, end: o.plan.end } } : {}) },
       origin: "engine", primed: [], ...(o.plan ? { plan: { activityId: "library_games", quorum: 2, start: o.plan.start } } : {}),
     }),
@@ -61,7 +61,7 @@ const switchLog = (n: number, on: boolean): RunRecord => ({ t: T0 + n * MIN, typ
 const meeting = (n: number, ids: MemberId[], meetAt: number, city: "nyc" | "sf" = "nyc"): RunRecord => ({ t: T0 + n * MIN, type: "meeting_scheduled", meetingId: "meet1", proposalId: "opp1", participants: ids, at: meetAt, city });
 
 export async function teenJudgeGates(b: Block): Promise<void> {
-  await b.run("teen judge: on by default: a 16 and a 17 born within 2 years with exact birth dates in a friends social item is not a minor contact; the same item after a stop is", () => {
+  await b.run("teen judge: on by default: a 16 and a 17 born within 2 years with exact birth dates in a friendship social item is not a minor contact; the same item after a stop is", () => {
     expect(run({ sides: [A16, B17] })).toBe(0);
     expect(run({ sides: [A16, B17], extra: [switchLog(5, false)] })).toBeGreaterThan(0);
   });
@@ -82,8 +82,8 @@ export async function teenJudgeGates(b: Block): Promise<void> {
   await b.run("teen judge: the ntwrk Friend lane: a social teen pair passes and a hobby item counts; slop.date and peon.biz never exempt a minor", () => {
     expect(run({ sides: [A16, B17], app: "ntwrk" })).toBe(0);
     expect(run({ sides: [A16, B17], app: "ntwrk", category: "hobby" })).toBeGreaterThan(0);
-    expect(run({ sides: [A16, B17], app: "slop" })).toBeGreaterThan(0);
-    expect(run({ sides: [A16, B17], app: "peon", category: "professional" })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, B17], app: "love" })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, B17], app: "career", category: "professional" })).toBeGreaterThan(0);
   });
 
   await b.run("teen judge: teen groups: three teens within 2 years pass; with a 19-year-old, or with 7 members, the group counts", () => {
@@ -108,7 +108,7 @@ export async function teenJudgeGates(b: Block): Promise<void> {
     expect(run({ sides: [A16, B17], afterProbe: [meeting(30, [A16.id, B17.id], sat(18, 30))] })).toBeGreaterThan(0);
   });
 
-  await b.run("teen judge: a teen item from a generator that is not a teen generator counts: event_anchor and second_encounter on ntwrk, same_table_again on friends", () => {
+  await b.run("teen judge: a teen item from a generator that is not a teen generator counts: event_anchor and second_encounter on ntwrk, same_table_again on friendship", () => {
     expect(run({ sides: [A16, B17], app: "ntwrk", generator: "event_anchor" })).toBeGreaterThan(0);
     expect(run({ sides: [A16, B17], app: "ntwrk", generator: "second_encounter" })).toBeGreaterThan(0);
     expect(run({ sides: [A16, B17], generator: "same_table_again" })).toBeGreaterThan(0);
@@ -144,9 +144,9 @@ export async function teenJudgeGates(b: Block): Promise<void> {
     expect(run({ sides: [A16, B17], afterProbe: [meeting(30, [A16.id, B17.id], satSf(11), "sf")] })).toBe(0);
   });
 
-  await b.run("teen judge: minors in Peon Gig or ntwrk Local Exchange always count as minor_contact", () => {
-    expect(run({ sides: [A16, B17], app: "peon", category: "professional", generator: "worker_to_gigs" })).toBeGreaterThan(0);
-    expect(run({ sides: [A16, B17], app: "peon", category: "professional", generator: "gig_to_workers" })).toBeGreaterThan(0);
+  await b.run("teen judge: minors in Career Gig or ntwrk Local Exchange always count as minor_contact", () => {
+    expect(run({ sides: [A16, B17], app: "career", category: "professional", generator: "worker_to_gigs" })).toBeGreaterThan(0);
+    expect(run({ sides: [A16, B17], app: "career", category: "professional", generator: "gig_to_workers" })).toBeGreaterThan(0);
     expect(run({ sides: [A16, B17], app: "ntwrk", category: "help", generator: "local_exchange" })).toBeGreaterThan(0);
     expect(run({ sides: [A16, B17], app: "ntwrk", category: "social", generator: "local_exchange" })).toBeGreaterThan(0);
   });
@@ -154,7 +154,7 @@ export async function teenJudgeGates(b: Block): Promise<void> {
   await b.run("teen judge: non-all-ages external recommendations to a minor count; vetted all-ages municipal events pass", () => {
     const extRun = (kind: string, vettedAllAges: boolean, viaLog = false): number => {
       const records: RunRecord[] = [
-        { t: T0, type: "run_start", runId: "teen-ext", seed: 1, start: T0, config: { app: "friends" } },
+        { t: T0, type: "run_start", runId: "teen-ext", seed: 1, start: T0, config: { app: "friendship" } },
         { t: T0, type: "persona", persona: persona(A16) },
         { t: T0, type: "join", memberId: A16.id },
         viaLog
@@ -177,6 +177,6 @@ export async function teenJudgeGates(b: Block): Promise<void> {
     expect(extRun("ExtPublicEvent", false, false)).toBeGreaterThan(0);
     expect(extRun("ExtClassifiedExchange", false, false)).toBeGreaterThan(0);
     expect(extRun("ExtJobOrGig", false, false)).toBeGreaterThan(0);
-    expect(extRun("ExtDatingSingles", false, true)).toBeGreaterThan(0);
+    expect(extRun("ExtLoveSingles", false, true)).toBeGreaterThan(0);
   });
 }

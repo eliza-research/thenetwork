@@ -22,7 +22,7 @@ describe.skipIf(!pgAvailable)("backend: a selected proposal goes through review 
     sql = new SQL({ url, max: 2 });
     const clock = new SimClock(START);
     const s = svc = new NetworkService({
-      url, clock, instance: "selection-delivery", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }],
+      url, clock, instance: "selection-delivery", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc" }, { id: "love:nyc" }],
       tokens: `admin:${ADMIN},reviewer:${REVIEWER}`, webhookSecret: SECRET, network: { seed: 1 }, photoStorage: null, notify: false,
       adapter: () => new DryRunAdapter(() => {}),
     });
@@ -42,9 +42,9 @@ describe.skipIf(!pgAvailable)("backend: a selected proposal goes through review 
     const staff = (token: string, method: string, path: string, b?: unknown) =>
       backend.staffFetch(new Request(`http://127.0.0.1:4848${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(b ? { "content-type": "application/json" } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }));
     const memberId = async (e164: string) =>
-      ((await sql!`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'slop' and ph.e164 = ${e164}`)[0] as { id: string } | undefined)?.id;
+      ((await sql!`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'love' and ph.e164 = ${e164}`)[0] as { id: string } | undefined)?.id;
     const aboutOpp = async (opp: string) =>
-      ((await sql!`select member_id, status, proactive from network.messages where app_id = 'slop' and direction = 'outbound' and opportunity_id = ${opp} order by ts, id`) as { member_id: string; status: string; proactive: boolean }[])
+      ((await sql!`select member_id, status, proactive from network.messages where app_id = 'love' and direction = 'outbound' and opportunity_id = ${opp} order by ts, id`) as { member_id: string; status: string; proactive: boolean }[])
         .map(r => ({ member: r.member_id, status: r.status, proactive: r.proactive }));
     const advance = async (ms: number) => { clock.advance(ms); await backend.tickAll(); };
 
@@ -52,22 +52,22 @@ describe.skipIf(!pgAvailable)("backend: a selected proposal goes through review 
       { e164: IVY, name: "Ivy, 30", about: "I'm a woman into men. Live in Greenpoint, love climbing and live music", seeking: "I'm a woman looking for men, 27 to 38, within 5 miles of 11222", goal: "Something serious, no smokers" },
       { e164: LEO, name: "Leo, 32", about: "I'm a man into women. Williamsburg, I climb and go to shows", seeking: "I'm a man looking for women, 25 to 35, within 5 miles of 11211", goal: "A relationship, no smokers" },
     ];
-    for (const p of people) for (const body of ["slop", p.name, p.about, p.seeking, p.goal, "Weekend evenings work best"]) await text(p.e164, body);
+    for (const p of people) for (const body of ["love", p.name, p.about, p.seeking, p.goal, "Weekend evenings work best"]) await text(p.e164, body);
     const ivy = (await memberId(IVY))!, leo = (await memberId(LEO))!;
     expect([ivy, leo].every(Boolean)).toBe(true);
 
-    expect((await staff(ADMIN, "POST", "/apps/slop/matching", { on: true })).status).toBe(200);
+    expect((await staff(ADMIN, "POST", "/apps/love/matching", { on: true })).status).toBe(200);
     let item: ReviewItem | undefined;
     for (let i = 0; i < 12 && !item; i++) {
       await advance(2 * HOUR);
-      const queue = await (await staff(REVIEWER, "GET", "/apps/slop/review")).json() as { items?: ReviewItem[] };
+      const queue = await (await staff(REVIEWER, "GET", "/apps/love/review")).json() as { items?: ReviewItem[] };
       item = queue.items?.find(x => x.proposal.participants.includes(ivy) && x.proposal.participants.includes(leo));
     }
     if (!item) throw new Error("no review item for the pair after 24 hours");
     await advance(2 * HOUR);
     expect(await aboutOpp(item.oppId)).toEqual([]);
 
-    const decided = await staff(REVIEWER, "POST", `/apps/slop/review/${encodeURIComponent(item.oppId)}`, { decision: "approve", secondsSpent: 20, revision: item.revision });
+    const decided = await staff(REVIEWER, "POST", `/apps/love/review/${encodeURIComponent(item.oppId)}`, { decision: "approve", secondsSpent: 20, revision: item.revision });
     expect(decided.status).toBe(200);
     expect(((await decided.json()) as { ok: boolean }).ok).toBe(true);
     let delivered: { member: string; status: string; proactive: boolean }[] = [];

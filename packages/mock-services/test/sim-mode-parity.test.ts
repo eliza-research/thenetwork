@@ -4,7 +4,7 @@ import { isSimulationLoopbackAllowed } from "../../core/src/dev-loopback.ts";
 import { ObjectStore } from "../../core/src/runtime/object-store.ts";
 import { DELIVER_PATH } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { clefRun } from "../../engine/src/packs/dating/clef.ts";
+import { clefRun } from "../../engine/src/packs/love/clef.ts";
 import { RELAY_CLEF_QUESTIONS, relayClefState } from "../../engine/src/relayClef.ts";
 import { resolveMcpTurnstileScript } from "../../mcp/src/pages.ts";
 import { calendarSchedulingBridgeFromEnv } from "../../network/service/calendar-scheduling.ts";
@@ -82,7 +82,7 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
   test("Verify rejects a mismatched account, token or service without sending or consuming a code", async () => {
     const phone = "+12125550109";
     const provider = new TwilioVerifyProvider(sim.env);
-    const { ref } = await provider.send(phone, APPS.peon);
+    const { ref } = await provider.send(phone, APPS.career);
     const state = sim.mock.registry.session("default").twilioVerify;
     const pending = state.bySid.get(ref!);
     expect(pending?.status).toBe("pending");
@@ -92,7 +92,7 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
       ["TWILIO_VERIFY_SERVICE_SID", "VA_OTHER", 404],
     ] as const) {
       const other = new TwilioVerifyProvider({ ...sim.env, [field]: value });
-      await expect(other.send(phone, APPS.peon)).rejects.toThrow(`twilio verify send failed (${status})`);
+      await expect(other.send(phone, APPS.career)).rejects.toThrow(`twilio verify send failed (${status})`);
       expect(await other.check(phone, pending!.code, ref)).toBe(false);
     }
     expect(state.records).toHaveLength(1);
@@ -429,7 +429,7 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
 
     const daily = videoMeetingTransportFromEnv({ PLATFORM_ENV: "dev", DAILY_API_KEY: "daily-test-key" }, clock)!;
     const firstAt = clock.now() + 24 * 3_600_000;
-    const room = await daily.create({ oppId: "opp-wc-daily", app: "peon", candidateId: "c1", managerId: "m1", startAt: firstAt, title: "Video intro" });
+    const room = await daily.create({ oppId: "opp-wc-daily", app: "career", candidateId: "c1", managerId: "m1", startAt: firstAt, title: "Video intro" });
     expect(room).toMatchObject({ ok: true, url: expect.stringMatching(/^https:\/\/ntwrk\.daily\.co\/ntwrk-opp-wc-daily\?t=/) });
     let meetingId = room.ok ? room.id : undefined;
     for (const startAt of [firstAt + 24 * 3_600_000, firstAt + 48 * 3_600_000]) {

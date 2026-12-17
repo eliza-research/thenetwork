@@ -27,7 +27,7 @@ Eleven research agents covered ten angles and a completeness check. Each report 
 
 **"Similar people match similar others."** This is a three-hop walk (member, partner, the member's twin, the twin's partner). It is safe as a seed and as a cached term from mutual positive outcomes inside the parity window. It must not use likes received, because that spreads a popularity order.
 
-**Pre-filtering by dealbreakers.** This is the largest speed gain for dating. Today 80% of Date pair checks return no value: 40% fail segment reach, 12% fail the age window, 28% fail the floor because the bound assumed a full pack value. Mutual acceptance masks tested when a candidate is touched, and a segment that includes who the member seeks, remove most of these checks and keep exactness.
+**Pre-filtering by dealbreakers.** This is the largest speed gain for love. Today 80% of Date pair checks return no value: 40% fail segment reach, 12% fail the age window, 28% fail the floor because the bound assumed a full pack value. Mutual acceptance masks tested when a candidate is touched, and a segment that includes who the member seeks, remove most of these checks and keep exactness.
 
 **Why Friend and Date miss exactness at 100,000.** Friend: 42 activity tags, each held by about 19% of members; 70% of random pairs share a tag; the closeness term is bounded at full value; the touch limit ends the walk. Each search computes about 525 bounds to keep 12. Date: no shared tag is needed and the pack term is bounded at 1,000, so an untagged partner bounds at 375, above the floor of 350.
 
@@ -51,7 +51,7 @@ Eleven research agents covered ten angles and a completeness check. Each report 
 
 The audit found what exists and what is missing.
 
-- **Present.** Dating has a correct mutual-openness rule on one dimension: each member's gender is in the other's seeking set. Bi and pan members work through a seeking set of several genders.
+- **Present.** Love has a correct mutual-openness rule on one dimension: each member's gender is in the other's seeking set. Bi and pan members work through a seeking set of several genders.
 - **Defect.** The seek parser drops the words "trans" and "cis". A stated exclusion is ignored.
 - **Defect.** A member who stated bi, pan or queer can get the straight default after two unclear answers.
 - **Missing.** Openness to trans partners; friendship with men, women or anyone; cofounder role, commitment and idea state; politics and faith dealbreakers in production.
@@ -65,13 +65,13 @@ The audit found what exists and what is missing.
 4. Stop checks that cannot change the kept list; count each bound violation (must be 0).
 5. Date: symmetric segment and mutual acceptance masks at touch.
 6. Signifiers, stated and not inferred, with gates of zero violations.
-7. Integer Date pack value with a proved upper bound.
+7. Integer Lovepack value with a proved upper bound.
 8. Friend: exact closeness per segment, block-max, a symmetric pair memo; filter the structural tags.
 9. Clef honesty: photo count, uncertainty, percentile standing, monitors.
 10. Route member requests through the lane index and the pair gate.
 11. Stable identity; weekly capacity applied in selection.
 12. Incremental add and remove with an "incremental equals full" gate.
-13. Friends quality terms that match what builds a friendship: transit, slot overlap, repetition, age and life stage.
+13. Friendship quality terms that match what builds a friendship: transit, slot overlap, repetition, age and life stage.
 14. Learned private taste for Date, simulator first, with a calibration knob.
 15. Circles and crews: wedge closing, size about four, swap improvement, an offline packing oracle.
 

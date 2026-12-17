@@ -21,7 +21,7 @@ This report is hand-written from saved command output. Every number names its fi
 
 ## Results
 
-Friends Friend, micro-benchmark, same tags function on both sides (`w1/bench-oldbase-4.txt` -> `w1/bench-newbase-4.txt`):
+Friendship Friend, micro-benchmark, same tags function on both sides (`w1/bench-oldbase-4.txt` -> `w1/bench-newbase-4.txt`):
 
 | N | exact share | checks per profile | bounds per profile | touches per profile | checksAfterSettled | boundViolations | memoHits |
 |---|---|---|---|---|---|---|---|
@@ -30,16 +30,16 @@ Friends Friend, micro-benchmark, same tags function on both sides (`w1/bench-old
 
 Kept lists: 4902 of 4902 and 19602 of 19602 identical (`w1/keptcmp-base-fix1.txt`).
 
-Slop Date, micro-benchmark (`w1/bench-old-slop.txt` -> `w1/bench-new-3.txt`):
+Love Date, micro-benchmark (`w1/bench-old-love.txt` -> `w1/bench-new-3.txt`):
 
 | N | exact share | checks per profile | bounds per profile | touches per profile | checksAfterSettled | boundViolations | memoHits |
 |---|---|---|---|---|---|---|---|
 | 5,000 | 0.9971 -> 0.9971 | 90.6 -> 90.5 | 270.1 -> 270.1 | 997.2 -> 997.2 | 328 -> 0 | 0 -> 0 | - -> 71210 |
 | 20,000 | 0.7729 -> 0.7729 | 211.5 -> 130.7 | 864.2 -> 864.2 | 2590.5 -> 2590.5 | 1584149 -> 0 | 0 -> 0 | - -> 357021 |
 
-Kept lists identical: `w1/kept-old-slop-5000.txt` and `w1/kept-new-slop-5000.txt` are byte-identical, and so are the two N 20,000 files.
+Kept lists identical: `w1/kept-old-love-5000.txt` and `w1/kept-new-love-5000.txt` are byte-identical, and so are the two N 20,000 files.
 
-Quick matching block (`base/sim-matching-quick.txt` -> `w1/sim-matching-5.txt`): 32/32 -> 32/32 blocking gates; exact != brute force 0 for all four packs. Friends Friend N 1,000: exact 100% -> 100%, checks 12.0 -> 12.0, touches 330.7 -> 330.7; N 10,000: exact 84.5% -> 84.5%, checks 103.5 -> 12.2, touches 2312.0 -> 2312.0. Slop Date N 1,000: exact 100% -> 100%, checks 41.7 -> 41.7, touches 218.9 -> 218.9; N 10,000: exact 93.9% -> 93.9%, checks 129.7 -> 112.9, touches 1698.1 -> 1698.1. Circles: friends ARI 0.712 -> 0.712.
+Quick matching block (`base/sim-matching-quick.txt` -> `w1/sim-matching-5.txt`): 32/32 -> 32/32 blocking gates; exact != brute force 0 for all four packs. Friendship Friend N 1,000: exact 100% -> 100%, checks 12.0 -> 12.0, touches 330.7 -> 330.7; N 10,000: exact 84.5% -> 84.5%, checks 103.5 -> 12.2, touches 2312.0 -> 2312.0. Love Date N 1,000: exact 100% -> 100%, checks 41.7 -> 41.7, touches 218.9 -> 218.9; N 10,000: exact 93.9% -> 93.9%, checks 129.7 -> 112.9, touches 1698.1 -> 1698.1. Circles: friends ARI 0.712 -> 0.712.
 
 The saved outputs above come from the code before the two deletions below. In every planted world, bounds and touches were identical with and without the deleted parts, so the deletions should not change these numbers. The commands in "To verify" re-measure the final code.
 
@@ -51,7 +51,7 @@ The saved outputs above come from the code before the two deletions below. In ev
 
 ## Not verified
 
-- The integration suite has no clean run in this worktree: 751 passed, 9 failed (`w1/integration-4.txt`). Eight failures need asset builds that the worktree does not have; `peon-candidate-search` fails the same way on the baseline code (`w1/peon-search-5.txt`, `w1/peon-search-old-5.txt`).
+- The integration suite has no clean run in this worktree: 751 passed, 9 failed (`w1/integration-4.txt`). Eight failures need asset builds that the worktree does not have; `career-candidate-search` fails the same way on the baseline code (`w1/career-search-5.txt`, `w1/career-search-old-5.txt`).
 - No pack supplies `packBound` or `masks` yet. The monitor `maskRefusesAdmitted` is removed from production; `packages/engine/test/candidate-search.integration.test.ts` now asserts `eligiblePair` `"mask_refused"` with `pairReason` null.
 
 ## To verify

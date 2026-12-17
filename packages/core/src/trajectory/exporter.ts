@@ -25,8 +25,8 @@ export type CleanRoomExportSource =
 
 export type CleanRoomExportDomain =
   | "approved_adult_coordination_outcome"
-  | "friends_private_dm"
-  | "slop_date_raw_chat";
+  | "friendship_private_dm"
+  | "love_date_raw_chat";
 
 const SOURCE_TO_SPEC: Readonly<Record<CleanRoomExportSource, TrainingSourceKind>> = {
   first_party_adult_outcome: "OptInFirstPartyAdult",
@@ -37,8 +37,8 @@ const SOURCE_TO_SPEC: Readonly<Record<CleanRoomExportSource, TrainingSourceKind>
 
 const DOMAIN_TO_SPEC: Readonly<Record<CleanRoomExportDomain, DataDomainKind>> = {
   approved_adult_coordination_outcome: "ApprovedAdultCoordinationOutcome",
-  friends_private_dm: "FriendsPrivateDm",
-  slop_date_raw_chat: "SlopPrivateDm",
+  friendship_private_dm: "FriendshipPrivateDm",
+  love_date_raw_chat: "LovePrivateDm",
 };
 
 const CLOSED_LAB_COT_AND_RAW_CHAT_KEYS: ReadonlySet<string> = new Set([
@@ -295,13 +295,13 @@ export async function exportCleanRoomTrajectoryBatch(
     const { record } = item;
     const source = item.source ?? defaultSource;
     const inferredDomain: CleanRoomExportDomain =
-      record.app === "slop"
-        ? "slop_date_raw_chat"
-        : record.app === "friends"
-          ? "friends_private_dm"
+      record.app === "love"
+        ? "love_date_raw_chat"
+        : record.app === "friendship"
+          ? "friendship_private_dm"
           : defaultDomain;
     const domain =
-      record.app === "slop" || record.app === "friends"
+      record.app === "love" || record.app === "friendship"
         ? inferredDomain
         : (item.domain ?? inferredDomain);
 

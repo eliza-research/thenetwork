@@ -816,7 +816,7 @@ export async function runCorpSimulation(opts: CorpSimOptions): Promise<CorpSimMe
         schemaVersion: 1,
         traceId: `dm_tr_${day}`,
         spanId: `dm_sp_${day}`,
-        app: day % 20 === 8 ? "friends" : "slop",
+        app: day % 20 === 8 ? "friendship" : "love",
         city,
         kind: "turn",
         name: "private_dm",

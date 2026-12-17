@@ -6,9 +6,9 @@ import {
   ACCOUNT_ERASURE_TESTS,
   EXTERNAL_EVENT_REVIEW_CASE_ID,
   EXTERNAL_EVENT_REVIEW_TEST_TITLES,
-  FRIENDS_SIGNED_PLAN_CASE,
-  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
-  FRIENDS_SIGNED_PLAN_TITLES,
+  FRIENDSHIP_SIGNED_PLAN_CASE,
+  FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDSHIP_SIGNED_PLAN_TITLES,
   CORE_SHARED_LINE_CASE_ID,
   CORE_SHARED_LINE_TEST_TITLES,
   MATCHMAKER_ROUTING_CASE_ID,
@@ -22,10 +22,10 @@ import { BACKEND_HEALTH_CASE_ID, BACKEND_HEALTH_TESTS, stagedBackendHealthReceip
 import { isStagedCalendarCase, stagedCalendarReceipt } from "./calendar.ts";
 import { hasDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import {
-  FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
-  FRIENDS_SIGNED_PLAN_PROMPT_SHA256,
-  matchesRecordedFriendsPlanPrompts,
-} from "./friends-plan-receipt.ts";
+  FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256,
+  FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256,
+  matchesRecordedFriendshipPlanPrompts,
+} from "./friendship-plan-receipt.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { getCaseById, OBSERVATORY_COST_CASE_ID, OBSERVATORY_COST_TESTS, OBSERVATORY_READ_LOGIN_CASE_ID, OBSERVATORY_READ_LOGIN_TESTS, SIGNED_MEETUP_FEEDBACK_TESTS, VENUE_AUDIT_TESTS } from "./manifest.ts";
 import {
@@ -554,11 +554,11 @@ export function markManualCase(
   if (def.probeKey === "nyc_pair_acceptance" && outcome === "pass") {
     throw new Error("LT-CORE-14 requires its dedicated signed service and model evidence.");
   }
-  if (def.id === FRIENDS_SIGNED_PLAN_CASE && outcome === "pass") {
-    if (!hasFriendsSignedQualification(state.cases[def.id])) {
+  if (def.id === FRIENDSHIP_SIGNED_PLAN_CASE && outcome === "pass") {
+    if (!hasFriendshipSignedQualification(state.cases[def.id])) {
       throw new Error("LT-CORE-17 requires its three signed local test receipts and the current live Review Judge qualification.");
     }
-    if (!referencesFriendsLiveReceipt(notes)) {
+    if (!referencesFriendshipLiveReceipt(notes)) {
       throw new Error("LT-CORE-17 requires the recorded live signed evidence URL in its notes.");
     }
   }
@@ -747,9 +747,9 @@ export function effectiveCheckpointStatus(checkpoint: CaseCheckpoint | undefined
       (!hasSignedMeetupFeedbackRun(checkpoint) || !checkpoint.manualNotes?.trim())))) {
     return "pending";
   }
-  if (checkpoint?.id === FRIENDS_SIGNED_PLAN_CASE && (checkpoint.status === "passed" ||
-    (checkpoint.status === "manual_passed" && (!hasFriendsSignedQualification(checkpoint) ||
-      !referencesFriendsLiveReceipt(checkpoint.manualNotes))))) return "pending";
+  if (checkpoint?.id === FRIENDSHIP_SIGNED_PLAN_CASE && (checkpoint.status === "passed" ||
+    (checkpoint.status === "manual_passed" && (!hasFriendshipSignedQualification(checkpoint) ||
+      !referencesFriendshipLiveReceipt(checkpoint.manualNotes))))) return "pending";
   if (checkpoint?.id === "LT-CORE-10" && checkpoint.probeKey !== "photo_screen_live" &&
     (checkpoint.status === "passed" || checkpoint.status === "manual_passed")) {
     return "pending";
@@ -827,23 +827,23 @@ function hasDayOfCoordinationReceipt(checkpoint: CaseCheckpoint | undefined): bo
   }
 }
 
-function referencesFriendsLiveReceipt(notes: string | undefined): boolean {
-  return notes?.trim().split(/\s+/).includes(FRIENDS_SIGNED_PLAN_LIVE_RECEIPT) ?? false;
+function referencesFriendshipLiveReceipt(notes: string | undefined): boolean {
+  return notes?.trim().split(/\s+/).includes(FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT) ?? false;
 }
 
-function hasFriendsSignedQualification(checkpoint: CaseCheckpoint | undefined): boolean {
-  if (!matchesRecordedFriendsPlanPrompts() || !checkpoint?.logFile
-    || checkpoint.probeKey !== "friends_signed_plan_acceptance" || checkpoint.memoizedFromCaseId) return false;
+function hasFriendshipSignedQualification(checkpoint: CaseCheckpoint | undefined): boolean {
+  if (!matchesRecordedFriendshipPlanPrompts() || !checkpoint?.logFile
+    || checkpoint.probeKey !== "friendship_signed_plan_acceptance" || checkpoint.memoizedFromCaseId) return false;
   try {
     const log = readCaseLog(checkpoint.logFile);
     const tests = log?.details?.verifiedTests;
-    return log?.id === FRIENDS_SIGNED_PLAN_CASE && log.probeKey === checkpoint.probeKey
+    return log?.id === FRIENDSHIP_SIGNED_PLAN_CASE && log.probeKey === checkpoint.probeKey
       && log.phase === 0 && !log.memoizedFromCaseId && log.status === "manual_pending" && log.exitCode === 0
-      && Array.isArray(tests) && tests.length === FRIENDS_SIGNED_PLAN_TITLES.length
-      && FRIENDS_SIGNED_PLAN_TITLES.every((title, index) => tests[index] === title)
-      && log.details?.liveReceipt === FRIENDS_SIGNED_PLAN_LIVE_RECEIPT
-      && log.details.reviewPromptSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SHA256
-      && log.details.reviewPromptSetSha256 === FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256;
+      && Array.isArray(tests) && tests.length === FRIENDSHIP_SIGNED_PLAN_TITLES.length
+      && FRIENDSHIP_SIGNED_PLAN_TITLES.every((title, index) => tests[index] === title)
+      && log.details?.liveReceipt === FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT
+      && log.details.reviewPromptSha256 === FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256
+      && log.details.reviewPromptSetSha256 === FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256;
   } catch {
     return false;
   }

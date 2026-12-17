@@ -23,7 +23,7 @@ async function reviewOf(): Promise<{ review: ContactReview; state: string; revie
   const { service, item } = await current();
   const [row] = await service.sql<{ state: string; decision: StoredDecision | null; reviewer: string | null; approver: "judge" | "staff" | null; exception_reason: string | null }[]>`
     select o.state, r.decision, r.reviewer, r.approver, r.exception_reason from network.review_items r join network.opportunities o on o.id = r.opportunity_id
-    where o.app_id = 'friends' and o.id = ${item.oppId}`;
+    where o.app_id = 'friendship' and o.id = ${item.oppId}`;
   if (!row) throw new Error("The opportunity or review record is missing");
   const review: ContactReview = row.decision === null ? (row.exception_reason === null ? "AwaitingJudge" : "HeldForStaff")
     : row.decision === "approve" ? (row.approver === "judge" ? "JudgeApproved" : "StaffApproved")
@@ -45,7 +45,7 @@ try {
     },
     async dispatch(_key, event): Promise<"accepted"> {
       const { clock, service, item, decideReview } = await current();
-      const runtime = service.runtimeFor("friends");
+      const runtime = service.runtimeFor("friendship");
       if (!runtime) throw new Error("The friends network is missing");
       if (event.type === "runServiceTick") {
         if (!await runtime.tick()) throw new Error("The network did not take its tick");
@@ -96,7 +96,7 @@ try {
       if (review === "JudgeApproved" && reviewer !== SIM_REVIEW_JUDGE) throw new Error("The stored judge approval does not name the judge");
       const messages = await service.sql<{ member_id: string; type: string; status: string; body: string }[]>`
         select member_id, type, status, body from network.messages
-        where app_id = 'friends' and opportunity_id = ${item.oppId} and direction = 'outbound'`;
+        where app_id = 'friendship' and opportunity_id = ${item.oppId} and direction = 'outbound'`;
       for (const message of messages) {
         if (message.member_id !== requesterId || message.type !== "probe" || message.status !== "dry_run" || /\b(?:Ari|Bo)\b/i.test(message.body)) {
           throw new Error("The first contact must be an anonymous dry-run probe to the requester");

@@ -1,6 +1,6 @@
 # Engine generalization: one matching engine, four app packs
 
-> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friends`, `friendsPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
+> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friendship`, `friendshipPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
 
 Date: 2026-10-08. Read-only audit. No code was changed and no LLM calls were made.
 
@@ -9,7 +9,7 @@ Date: 2026-10-08. Read-only audit. No code was changed and no LLM calls were mad
 | App | Domain | What it matches |
 |---|---|---|
 | **The Network** | ntwrk.club (ntwrk.party is live today) | The existing app: friends, activities, help, professional, dating with opt-in, events and plans; SF and NYC, with NYC the launch city. |
-| **slop.date** | Dating | A single city, several cities, or within X miles of a zip code or point. |
+| **slop.date** | Love | A single city, several cities, or within X miles of a zip code or point. |
 | **peon.biz** | Hiring | Candidate ↔ job (employer). |
 | **buddies.nyc** | Friend-finding | NYC only. |
 
@@ -71,7 +71,7 @@ Legend for section 1: **G** = generic; **N** = specific to The Network; **M** = 
 | `engine/src/embed.ts`, `rng.ts` | **G** | Deterministic hashing embedding (English stopwords) and RNG. |
 | `engine/experiments/*` | **N** | Harnesses import sim internals by relative path (`lib.ts` 26-34). `tracedEngine` re-implements `runEngine` from exported stages (`lib.ts` header), and `verify.ts` checks byte-identity against it. |
 | `engine/src/testkit.ts` | **N** | SF/NYC neighbourhoods and city split (41, 72, 96, 187). |
-| `sim/src/persona.ts` | **M** | The hidden-truth vs public-profile split is generic and the core idea of the sim. The fields are Network/dating: `Gender`, `romance` (52), `RelationshipType` incl. `ex`, archetypes (8-10), `AdversarialKind` incl. `minor` (11-12), `Trip` between cities. |
+| `sim/src/persona.ts` | **M** | The hidden-truth vs public-profile split is generic and the core idea of the sim. The fields are Network/love: `Gender`, `romance` (52), `RelationshipType` incl. `ex`, archetypes (8-10), `AdversarialKind` incl. `minor` (11-12), `Trip` between cities. |
 | `sim/src/taxonomy.ts` | **N** | `INTERESTS`, `SKILLS`, `DESIRES` (with category, pools, needs: 34-50+), neighbourhoods, names, private disclosures. |
 | `sim/src/generator.ts` | **N** | 50/50 SF/NYC (94) and `otherCity` (88); archetype params (65-74); `DEFAULT_MINOR_SHARE = 0.05` (21); adversarial mix. RNG fork names are the seed contract. |
 | `sim/src/oracle.ts` | **N** | Ground truth for Network outcomes:<ul><li>`pairEnjoyment` over desires, skills and interests (78+);</li><li>romance compatibility using gender and age range (84, 115-117, 331-334);</li><li>`GOOD_PAIR 0.55` (47);</li><li>unsafe flags `minor_included`, `romance_mismatch`, `ex_partners`, `city_mismatch` (17-18, 194-195);</li><li>category appetite (213-217).</li></ul> |
@@ -126,7 +126,7 @@ Legend for section 1: **G** = generic; **N** = specific to The Network; **M** = 
    - The calibrator (attention 161-166) is **data**, not code, and must be per pack.
 7. **Judge prompts.** Five system prompts plus historical versions (evals `historicalPrompts.ts`) all describe The Network. Their exact bytes feed cache keys and test fixtures.
 8. **The oracle.** Entirely Network (see table). The pattern is reusable: hidden truth, `evaluate`, `probe`, primed acceptance (`PRIMED_MODEL` 45).
-9. **Snapshot shape.** `WorldSnapshot` (core 111-114) plus `EngineInput` extensions (engine types 61-90) is generic enough for friends and dating. For hiring it lacks:
+9. **Snapshot shape.** `WorldSnapshot` (core 111-114) plus `EngineInput` extensions (engine types 61-90) is generic enough for friends and love. For hiring it lacks:
    - non-person entities (jobs, orgs) with capacity;
    - asymmetric roles at the data level;
    - a sealed store for protected attributes.
@@ -166,7 +166,7 @@ export type LaneId = string; export type RoleId = string; export type KindId = s
 export type MarketId = string; export type GeneratorId = string; export type EntityId = string;
 
 export interface AppPack<L extends LaneId = LaneId, R extends RoleId = RoleId, K extends KindId = KindId> {
-  id: string;                      // "network" | "slop" | "peon" | "buddies"
+  id: string;                      // "network" | "love" | "career" | "buddies"
   version: string;                 // "network-pack-1.0.0"
   ontology: Ontology<L, R, K>;
   eligibility: EligibilityPolicy<L, R>;
@@ -189,9 +189,9 @@ export interface AppPack<L extends LaneId = LaneId, R extends RoleId = RoleId, K
 
 // ---------- ontology ----------
 export interface Ontology<L, R, K> {
-  /** Who/what can be matched. The Network: only "person". peon: person + org + job (listing). */
+  /** Who/what can be matched. The Network: only "person". career: person + org + job (listing). */
   entityKinds: { id: string; matchable: boolean; ownedBy?: string; capacity?: boolean }[];
-  roles: { id: R; contributor?: boolean; label: string }[];            // network: seeker, provider, host...; peon: candidate, hiring_manager; slop: dater
+  roles: { id: R; contributor?: boolean; label: string }[];            // network: seeker, provider, host...; career: candidate, hiring_manager; love: dater
   lanes: LaneDef<L>[];
   kinds: { id: K; format: "one_to_one" | "small_group" | "event" | "listing"; size: [number, number]; lanes: L[] }[];
   facetKinds: FacetKind[];                         // generic set from core, pack may restrict
@@ -215,7 +215,7 @@ export interface LaneDef<L> {
 }
 export interface ConstraintDef {
   id: string;                       // "seeks_gender", "age_range", "max_distance_km", "work_auth", "salary_floor", "remote"
-  lane?: LaneId; mutual: boolean;   // dating: both sides must admit each other
+  lane?: LaneId; mutual: boolean;   // love: both sides must admit each other
   evaluate(a: MemberView, b: MemberView | EntityView): boolean;   // pure
 }
 
@@ -238,9 +238,9 @@ export interface ProtectedAttribute {
   id: "age" | "sex" | "gender_identity" | "sexual_orientation" | "race" | "ethnicity" | "national_origin" | "religion"
     | "disability" | "pregnancy" | "marital_status" | "genetic" | "veteran" | "criminal_history" | "credit_history"
     | "height_weight" | "caregiver_status" | string;
-  /** "sealed": stored only in the audit store; "allowed_lane": usable only in the named lane (dating gender). */
+  /** "sealed": stored only in the audit store; "allowed_lane": usable only in the named lane (love gender). */
   use: "sealed" | { allowedLanes: LaneId[] };
-  /** Proxy patterns scrubbed from free text before embedding/judging (e.g. graduation years, "young", pronouns for peon). */
+  /** Proxy patterns scrubbed from free text before embedding/judging (e.g. graduation years, "young", pronouns for career). */
   proxies?: RegExp[];
 }
 
@@ -252,14 +252,14 @@ export interface GeneratorSpec<L, R, K> {
 export interface RetrievalPolicy {
   channels: ("semantic" | "tag" | "graph" | "need" | "geo" | "exposure_floor")[];
   topK: number; exposureFloorK: number; minSim: number; warmMinSim: number;
-  /** peon: retrieve jobs for candidates and candidates for jobs; network: members for intents. */
+  /** career: retrieve jobs for candidates and candidates for jobs; network: members for intents. */
   directions: { from: string; to: string }[];
 }
 
 // ---------- scoring ----------
 export interface ScoringPolicy<L, K> {
   weights: Weights; floors: Floors;
-  objective: "reciprocal" | "one_sided" | "two_sided_asymmetric";   // peon: candidate side weight != employer side
+  objective: "reciprocal" | "one_sided" | "two_sided_asymmetric";   // career: candidate side weight != employer side
   sideWeights?: Record<RoleId, number>;
   pairAggregate: "harmonic" | "min" | "mean";       // network: harmonic (scoring 37)
   groupAggregate: "without_misery" | "least_misery";// network: without_misery (scoring 38-39); plans: least misery
@@ -269,7 +269,7 @@ export interface ScoringPolicy<L, K> {
   calibrator: { knots: [number, number][]; byLane: Partial<Record<L, [number, number][]>> };  // attention 161-166
   fairness: { exposureDebt: boolean; exposureFloorShare: number; monitor?: AdverseImpactMonitor };
 }
-export interface AdverseImpactMonitor {      // peon: computed OFFLINE from the sealed store; never fed back per person
+export interface AdverseImpactMonitor {      // career: computed OFFLINE from the sealed store; never fed back per person
   groups: ProtectedAttribute["id"][]; ratioFloor: 0.8; window: "rolling_90d"; alertOnly: true;
 }
 
@@ -281,15 +281,15 @@ export interface SelectionPolicy<L, R> {
   /** Capacity of anchors (event capacity, job openings x pipeline multiple, venue capacity). */
   anchorCapacity?(anchorId: string): number;
   exploration: { rate: number; maxShare: number };
-  /** peon: one employer may receive many candidates per job, a candidate few jobs per week. */
+  /** career: one employer may receive many candidates per job, a candidate few jobs per week. */
   perRoleBudgets?: Partial<Record<R, { limit: number; periodDays: number }>>;
 }
 
 // ---------- consent ----------
 export type ConsentFlow =
   | { kind: "probe_first"; order: "wanter_first" | "parallel"; reveal: "confirm" | "opt_out"; anonymousProbe: true }   // network (attention consent)
-  | { kind: "double_opt_in"; blind: boolean; revealOn: "mutual_yes"; expiresHours: number }                          // slop
-  | { kind: "application"; initiator: RoleId; reviewer: RoleId; blindReview: ProtectedAttribute["id"][]; stages: string[] } // peon
+  | { kind: "double_opt_in"; blind: boolean; revealOn: "mutual_yes"; expiresHours: number }                          // love
+  | { kind: "application"; initiator: RoleId; reviewer: RoleId; blindReview: ProtectedAttribute["id"][]; stages: string[] } // career
   | { kind: "group_rsvp"; quorum: number; lateJoinHours: number };                                                    // buddies / plans
 export interface ConsentPolicy<R, K> { byKind: Partial<Record<K, ConsentFlow>>; default: ConsentFlow; transitions: TransitionRule[] }
 
@@ -355,7 +355,7 @@ export interface MetricsPack {
 
 ### 2.3 How the four packs fill the contract
 
-| Slot | networkPack (ntwrk.club) | slopPack (slop.date) | peonPack (peon.biz) | buddiesPack (buddies.nyc) |
+| Slot | networkPack (ntwrk.club) | lovePack (slop.date) | careerPack (peon.biz) | buddiesPack (buddies.nyc) |
 |---|---|---|---|---|
 | Entities and roles | person; seeker/provider/peer/helper/host/guest/newcomer/connector/attendee | person; dater | person (candidate, hiring manager), org, **job** (listing with openings) | person; friend/host/newcomer |
 | Lanes | social, professional, romance, hobby, help, events, growth | dating (explicit, mutual); optional "date plan" | full_time, part_time, contract, internship | friends, activity partner, group, events |
@@ -367,7 +367,7 @@ export interface MetricsPack {
 | Consent | probe-first, wanter first, booked-plan reveal with opt-out | double opt-in, blind; reveal on mutual yes | application: the candidate opts in (applies or accepts a "you'd fit X" probe), the employer reviews a blind profile, then a reveal and interview scheduling | probe-first; group RSVP with quorum |
 | Attention | caps 2/7d Normal, romance ships alone, minors tier | caps per state; dating items alone; evening send hour | candidates: digest; employers: dashboard/email with an SLA, not interruption caps | same as network, NYC tz |
 | Judge | judge-v3 prompt (pass 2), passes 1/3 off | dating rubric (mutual stated prefs, values, dealbreakers, safety) | job-fit rubric on **scrubbed** context; must cite job requirements; no culture-fit vibes | friendship rubric (energy, availability, shared activity) |
-| Plans | public venues, groups 3-6 + partner, crews | optional first-date plans at public venues (D15 says plans are never romance, a Network rule; slop decides) | interviews (scheduling only), no plans | central: plans and crews |
+| Plans | public venues, groups 3-6 + partner, crews | optional first-date plans at public venues (D15 says plans are never romance, a Network rule; love decides) | interviews (scheduling only), no plans | central: plans and crews |
 | Capital | NC ledger (vouch, attendance, help, organizing...) | reliability only (no-show, ghosting); no vouch economy initially | employer reputation (response SLA, ghosting candidates); candidate no-show for interviews | network ledger minus professional parts |
 | Sim | 150 personas SF/NYC, Network oracle | dater personas with a desirability skew, asymmetric attraction, dealbreakers, distance tolerance; oracle = mutual like × chemistry × show-up | candidates (skills, seniority, comp, location), employers/jobs (must-haves, nice-to-haves, openings, response latency); oracle = interview pass × offer × accept; sealed protected attributes for bias tests | NYC-only personas from the Network generator (cityWeights nyc=1), friend oracle |
 | Gates | met+worthwhile, precision, unsafe=0, leaks=0, caps | mutual-match rate, date-happened rate, safety reports, Gini of likes received, distance honoured 100% | time to first interview, interview→offer, employer response SLA, adverse impact ratio ≥ 0.8 monitored, protected-attribute invariance 100% | groups formed, repeat meetups (crews), worthwhile, zero-exposure share |
@@ -398,7 +398,7 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 | **P6. Attention, plans, capital, judge, evals** | <ul><li>Minors tier → `eligibility.accountTiers`.</li><li>`romanceInDigest` / ships-alone → `LaneDef.shipsAlone`, keeping the `AttentionConfig` field so `attentionConfigHash` is unchanged.</li><li>Calibrator → pack.</li><li>Activities and venues → `PlansPack`.</li><li>Capital categories → `CapitalPack`.</li><li>`judge/policy.ts` rules → pack.</li><li>Eval datasets → `packs/network/evals`.</li></ul> | M |
 | **P7. Apps** | <ul><li>`packages/network` stops importing sim taxonomy (network.ts 21) and reads `pack.ontology`.</li><li>Its `geo.ts` becomes the NYC data of `networkPack.geo` (also used by buddies).</li><li>Observatory types use `LaneId`/`MarketId`.</li><li>Console DB: `network_state.id` → `(app_id, market_id)`.</li></ul> | M |
 | **P8. Second pack: buddies.nyc** | <ul><li>Closest to the Network (NYC, friends, plans, no romance).</li><li>It proves the boundary with almost no new mechanics: lanes subset, no romance, `cityWeights {nyc:1}`, NYC geo.</li><li>The conformance suite (3.4) goes green.</li></ul> | M |
-| **P9. slop.date** | <ul><li>Radius geo (section 4).</li><li>Double-opt-in consent flow (transition subset).</li><li>Dater personas and oracle with desirability skew.</li><li>Dating judge prompt, exposure-fairness gates.</li></ul> | L |
+| **P9. slop.date** | <ul><li>Radius geo (section 4).</li><li>Double-opt-in consent flow (transition subset).</li><li>Dater personas and oracle with desirability skew.</li><li>Love judge prompt, exposure-fairness gates.</li></ul> | L |
 | **P10. peon.biz** | <ul><li>New entity kinds (org, job with capacity).</li><li>Two-direction retrieval.</li><li>Asymmetric scoring, application consent.</li><li>Sealed protected-attribute store, proxy scrubbing, invariance tests, adverse-impact monitor.</li><li>Employer-side attention, hiring sim and oracle.</li></ul> | L (largest) |
 | **P11. Rename** | `@thenetwork/*` → neutral names (for example `@matchkit/core`, `@matchkit/engine`, `@matchkit/sim`, `@matchkit/geo`, `@matchkit/capital`, `@matchkit/evals`; packs under `@matchkit/pack-*`). Last, mechanical, one commit. | S |
 
@@ -486,7 +486,7 @@ Every phase ends with the golden suite green: identical bytes for the network pa
    - **Free text and venue addresses.** Use a geocoder only at onboarding (Mapbox, Google or Nominatim), cache the result, store the cell, and **discard the raw address and coordinates**.
    - Non-US markets need a postal-code dataset per country.
 3. **Distance.**
-   - **Hard filter:** haversine between cell centroids, symmetric and cheap. Dating needs **mutual radius**: `d ≤ min(rA, rB)`.
+   - **Hard filter:** haversine between cell centroids, symmetric and cheap. Love needs **mutual radius**: `d ≤ min(rA, rB)`.
    - **Retrieval channel:** H3 `gridDisk(cell, k)` with k from the radius (res-8 edge ≈ 0.46 km). This prunes the pool before semantic ranking, as `canMeet` does today for cities.
    - **Scoring:** travel minutes from the per-market fitted heuristic (PoC) by the member's mode. Use transit for NYC (fit `travelMinutes` from network geo.ts against a transit router before relying on it), car or transit for SF and suburbs.
    - **Venue choice for finalists:** a maps API call, cached.
@@ -494,7 +494,7 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 4. **Privacy of exact location.**
    - Store cells, not points.
    - Never compute or show exact distance: show buckets ("under 2 mi", "2-5 mi", "5-10 mi", "10+ mi"), with the bucket computed from **centroids of snapped cells**, so repeated queries cannot be averaged (unlike random jitter).
-   - Enforce a minimum displayed bucket, to block the classic dating-app trilateration attack that shifts a fake location and watches distance changes.
+   - Enforce a minimum displayed bucket, to block the classic love-app trilateration attack that shifts a fake location and watches distance changes.
    - Rate-limit location changes.
    - Never put cells or zips in URLs or member-facing text; the core `LeakGuard` already blocks addresses.
    - Distance is opportunity-specific data: it goes to the judge as a bucket, never as coordinates.
@@ -520,8 +520,8 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 | P6 attention/plans/capital/judge/evals | M | |
 | P7 apps (network, observatory, console DB) | M | Depends on the console WIP landing. |
 | buddiesPack | M | First real proof of the boundary. |
-| slopPack + radius geo | L | Geo M, consent flow S, sim/oracle M, judge prompt + eval set M. |
-| peonPack | L+ | Entities and capacity M, sealed protected-attribute store and scrubbing M, application flow M, hiring sim/oracle L, compliance gates M. |
+| lovePack + radius geo | L | Geo M, consent flow S, sim/oracle M, judge prompt + eval set M. |
+| careerPack | L+ | Entities and capacity M, sealed protected-attribute store and scrubbing M, application flow M, hiring sim/oracle L, compliance gates M. |
 | P11 rename | S | |
 
 ### 5.2 Tests
@@ -540,7 +540,7 @@ Every phase ends with the golden suite green: identical bytes for the network pa
   2. **Blocks and holds.** A blocked pair, a safety hold or a paused member never appears in a proposal (the existing property tests, parametrized by pack).
   3. **Consent.** No reveal of another member's identity before the pack's consent flow allows it (state-machine walk with random event orders).
   4. **Leaks.** Every member-facing string (explanations, probes, reveals, asks, judge `why`) passes `LeakGuard` with canaries planted in agent-private facets.
-  5. **Protected-attribute invariance.** For each sealed attribute, counterfactual worlds that differ only in that attribute (and its proxies) produce byte-identical proposals, scores and judge contexts. This is mandatory for peon and covers the dating-lane exceptions for slop.
+  5. **Protected-attribute invariance.** For each sealed attribute, counterfactual worlds that differ only in that attribute (and its proxies) produce byte-identical proposals, scores and judge contexts. This is mandatory for career and covers the love-lane exceptions for love.
   6. **Determinism.** Same snapshot, config, seed and pack give the same bytes, and shuffled input order gives the same output.
   7. **Judge cannot undo filters.** A mocked "always yes" LLM never adds a candidate that failed a hard filter.
   8. **Attention.** Caps, quiet hours, one-question rule, ships-alone lanes.
@@ -579,11 +579,11 @@ Every phase ends with the golden suite green: identical bytes for the network pa
 10. Then capture goldens: engine, attention, plans, capital and network JSON, plus the existing judge replay and prompt-key tests.
 11. Byte-identity rules: config shapes and hashes unchanged, pack identity outside the config, no new run-log fields for network, rule and generator order kept, float operation order kept, prompts verbatim, market ids `sf`/`nyc`.
 12. Riskiest seams: `tracedEngine` duplicating `runEngine`, sim persona replies parsing Network copy text, romance prefs stored in facet tags, relative cross-package imports, and the `cityW` and seed strings.
-13. Order: open types → facade pack → thread the pack through the engine module by module → geo seam → SimPack → attention/plans/capital/judge → apps → buddies → slop → peon → rename.
+13. Order: open types → facade pack → thread the pack through the engine module by module → geo seam → SimPack → attention/plans/capital/judge → apps → buddies → love → career → rename.
 14. Geo today: city buckets plus area names in the engine; NYC centroids, venues, haversine and a transit heuristic in `network/geo.ts`; the H3 res-8 travel-time PoC (walk and bike good, SF car weak, transit unvalidated).
 15. Radius and zip need: ZCTA centroid geocoding to H3 cells, a mutual-radius haversine filter, gridDisk retrieval, fitted travel minutes for scoring, and maps API calls only for finalists.
 16. Location privacy: store cells only, show bucketed distances from snapped centroids (anti-trilateration), and never put coordinates or zips in text, URLs or judge context.
 17. Hiring needs a sealed protected-attribute store, used only for adverse-impact audits (NYC LL144), proxy scrubbing, and counterfactual invariance tests. Counsel review is required.
-18. Effort: P0-P2 S/M; engine threading L; SimPack L; buddies M; slop L; peon L+ (the largest).
+18. Effort: P0-P2 S/M; engine threading L; SimPack L; buddies M; love L; career L+ (the largest).
 19. Tests: a fast golden tier on every commit, a full golden tier nightly, and a per-pack conformance suite (age, blocks, consent, leaks, protected-attribute invariance, determinism, judge-can't-undo, attention, geo).
 20. Each pack also ships its own sim personas, oracle and blocking launch gates, run over N seeds in CI.

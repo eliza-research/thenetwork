@@ -1,9 +1,9 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { utcDayKey, utcIsoString } from "./age-authority.ts";
 
-export const CORP_APP_IDS = ["ntwrk", "slop", "peon", "friends", "shared"] as const;
+export const CORP_APP_IDS = ["ntwrk", "love", "career", "friendship", "shared"] as const;
 export type CorpAppId = typeof CORP_APP_IDS[number];
-export type CorpDemandAppId = "ntwrk" | "slop" | "friends";
+export type CorpDemandAppId = "ntwrk" | "love" | "friendship";
 export type CorpVideoAppId = CorpAppId;
 
 export type TreasuryLedgerEntryType =

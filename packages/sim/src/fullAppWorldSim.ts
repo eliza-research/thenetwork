@@ -11,7 +11,7 @@
 //     sinks / calendar bridge -> zero internal supply -> real HTTP out-of-network recs (Google
 //     Places New / Foursquare / Yelp MCP venues, Luma/Meetup/Partiful/NYC Parks events,
 //     Greenhouse/Lever/Ashby/Indeed MCP/Adzuna/HN jobs, TaskRabbit/Thumbtack gigs, Exchange
-//     deep-links) + autonomous `ExternalMatchmakerRunner` sourcing (dating/upwork/yc/linkedin/
+//     deep-links) + autonomous `ExternalMatchmakerRunner` sourcing (love/upwork/yc/linkedin/
 //     exchange) -> organic 24h+ `proactiveColdStartFallbackTick()` emits real supply-gap
 //     signals through `onSupplyGap`.
 //
@@ -23,12 +23,12 @@
 //   Phase 2 (Day 7–21, Multi-Turn AI Users, 4-App Completed Meetings, ElizaOS v4, MCP OAuth,
 //            External Citizens Surfaces, Teen Safety, Referrals -> N >= 60–80+ & 6 Chaos Waves):
 //     `FullAppActorDriver` stateful multi-turn interactive AI users (with optional LLM-voiced
-//     spotlight turns) across `ntwrk`, `slop` (R2+Clef photos), `peon` (verified employer + signed
-//     job search + work-comms), and `friends` -> 3-pass `engineJudge` + Postgres `review_judgments`
+//     spotlight turns) across `ntwrk`, `love` (R2+Clef photos), `career` (verified employer + signed
+//     job search + work-comms), and `friendship` -> 3-pass `engineJudge` + Postgres `review_judgments`
 //     via Mock LLM -> booked relays (`workers-ai` Clef) -> real `@elizaos/plugin-network` v4 turns
 //     (`SET_STATE`+replay, `GET_UPDATES`, `RELAY`) -> real MCP OAuth 2.1 PKCE + 4 tool calls ->
 //     live venue closure pivot -> exact milestone progression to completed meetings & feedback
-//     across ALL 4 apps -> External Citizens surfaces (Hosted Luma RSVP, Dating Hinge/Bumble 24h,
+//     across ALL 4 apps -> External Citizens surfaces (Hosted Luma RSVP, Love Hinge/Bumble 24h,
 //     Recruiting Work-Email/Daily Video, Gig Upwork/Tremendous/Exchange) + emergent OON conversions
 //     triggering `convertExternalOnJoin` (`ext_conv:${ticketId}`) -> Teen Safety & `teenStop` parity
 //     (all 9 `teen_*` gates === 0) -> all 6 hardened chaos waves pass with 0 leaks & 0 egress.
@@ -41,7 +41,7 @@ import {
   type NetworkServiceOptions,
 } from "@elizaos/plugin-network";
 import { Redacted } from "effect";
-import {
+import { publicAppId,
   ALL_SEED_VENUES,
   DAY,
   HOUR,
@@ -76,8 +76,9 @@ import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
+import { elizaAppTag } from "../../core/src/svc/cloud.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { makeClefRaterFromEnv } from "../../engine/src/packs/dating/clef.ts";
+import { makeClefRaterFromEnv } from "../../engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge } from "../../engine/src/reviewJudge.ts";
 import type { McpHandler } from "../../mcp/src/index.ts";
@@ -166,16 +167,16 @@ const HASH_KEY = "full-app-sim-platform-hash-key-32b";
 
 const APP_HOSTS: Readonly<Record<AppId, string>> = {
   ntwrk: "ntwrk.party",
-  slop: "slop.date",
-  peon: "peon.biz",
-  friends: "friends.help",
+  love: "slop.date",
+  career: "peon.biz",
+  friendship: "friends.help",
 };
 
 const APP_ORIGINS: Readonly<Record<AppId, string>> = {
   ntwrk: "https://ntwrk.party",
-  slop: "https://slop.date",
-  peon: "https://peon.biz",
-  friends: "https://friends.help",
+  love: "https://slop.date",
+  career: "https://peon.biz",
+  friendship: "https://friends.help",
 };
 
 class SimBrowserJar {
@@ -314,7 +315,7 @@ export function trackFullAppTraffic(log: TrafficLog) {
     if (p.startsWith("/exchange/thumbtack")) hit.add("thumbtack");
     if (p.startsWith("/exchange/upwork")) hit.add("upwork");
     if (p.startsWith("/jobs/yc")) hit.add("ycombinator");
-    if (p.startsWith("/dating/") || p.startsWith("/web/dating/")) hit.add("dating");
+    if (p.startsWith("/love/") || p.startsWith("/web/love/")) hit.add("love");
     if (
       (p.startsWith("/exchange/") && !p.startsWith("/exchange/upwork") && !p.startsWith("/exchange/taskrabbit") && !p.startsWith("/exchange/thumbtack")) ||
       p.startsWith("/web/exchange/")
@@ -524,7 +525,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
 
     trafficTracker = trackFullAppTraffic(simMode.mock.traffic);
 
-    // Seed Layer-2 deterministic twins across all 5 launch cities (venues, events, dating, jobs/ATS/Indeed/gigs, exchange, adversarial traps).
+    // Seed Layer-2 deterministic twins across all 5 launch cities (venues, events, love, jobs/ATS/Indeed/gigs, exchange, adversarial traps).
     const seedRes = await fetch(`${simMode.mock.url}/_mock/seed`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -564,9 +565,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const hostMap: Record<string, AppId> = {
       ...DEFAULT_HOST_MAP,
       "127.0.0.1:5101": "ntwrk",
-      "127.0.0.1:5102": "slop",
-      "127.0.0.1:5103": "peon",
-      "127.0.0.1:5104": "friends",
+      "127.0.0.1:5102": "love",
+      "127.0.0.1:5103": "career",
+      "127.0.0.1:5104": "friendship",
     };
     const netEnv: Record<string, string | undefined> = {
       ...simMode.env,
@@ -780,7 +781,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       });
 
     await Promise.all(
-      (["ntwrk", "friends", "slop", "peon"] as const).map((app) =>
+      (["ntwrk", "friendship", "love", "career"] as const).map((app) =>
         staffCall(`/apps/${app}/matching`, { body: { on: true } }),
       ),
     );
@@ -946,7 +947,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         await staffCall("/apps/ntwrk/invite", { token: ADMIN_TOKEN, body: { phone: actor.phone } });
       }
 
-      if (app === "peon") {
+      if (app === "career") {
         cloudAuthOk = await authenticateViaCloudSso(app, actor.phone, browser, ip);
         if (!cloudAuthOk) {
           return {
@@ -1170,12 +1171,12 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     }
 
     // 0.2 User #1 signs up through real Turnstile + Twilio Verify v2 OTP + /api/join,
-    //     and 0.3 verifies real Eliza Cloud PKCE S256 SSO on `peon` in parallel.
+    //     and 0.3 verifies real Eliza Cloud PKCE S256 SSO on `career` in parallel.
     const u1 = population.user1;
     const cloudProbeBrowser = new SimBrowserJar();
     const [u1Join, cloudSsoVerified] = await Promise.all([
       joinActorViaHttp(u1, { app: "ntwrk" }),
-      authenticateViaCloudSso("peon", u1.phone, cloudProbeBrowser, "203.0.113.19"),
+      authenticateViaCloudSso("career", u1.phone, cloudProbeBrowser, "203.0.113.19"),
     ]);
     const turnstileTraffic = simMode.mock.traffic.query({ service: "turnstile", limit: 20 });
     const turnstileVerified = turnstileTraffic.some((t) => t.status === 200);
@@ -1353,7 +1354,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       }
     }
 
-    // 0.5 Autonomous ExternalMatchmakerRunner recruiting across Dating (Hinge/Tinder — leaving Bumble
+    // 0.5 Autonomous ExternalMatchmakerRunner recruiting across Love (Hinge/Tinder — leaving Bumble
     //     unopened for ExternalWorldDriver's 24h Bumble expiry test!), Work/Gigs/Cofounders
     //     (Upwork/YC/LinkedIn), and Local Exchange (Craigslist/FB Marketplace)!
     //     Reserve dedicated Phase 2 non-referred pool actors so their phones register on Postgres
@@ -1374,9 +1375,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     });
 
     const matchmakerTicketIds = [
-      `sim-em-slop-${seed}`,
-      `sim-em-peon-upwork-${seed}`,
-      `sim-em-peon-yc-${seed}`,
+      `sim-em-love-${seed}`,
+      `sim-em-career-upwork-${seed}`,
+      `sim-em-career-yc-${seed}`,
       `sim-em-ntwrk-ex-${seed}`,
     ] as const;
     const reservedOonActors = population.phase2OrganicPool
@@ -1401,13 +1402,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       requests: [
         {
           ticketId: matchmakerTicketIds[0],
-          appId: "slop",
+          appId: "love",
           city: primaryCity,
           memberId: u1MemberId,
           memberFirstName: u1.firstName,
           memberAge: u1.ageAtStart,
           memberGender: u1.gender,
-          memberSeeks: u1.datingSeeks ?? ["woman", "man"],
+          memberSeeks: u1.loveSeeks ?? ["woman", "man"],
           neighborhood: u1.neighborhood,
           interests: u1.interests,
           channels: ["hinge", "tinder"],
@@ -1415,7 +1416,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         },
         {
           ticketId: matchmakerTicketIds[1],
-          appId: "peon",
+          appId: "career",
           city: primaryCity,
           memberId: u1MemberId,
           memberFirstName: u1.firstName,
@@ -1428,7 +1429,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         },
         {
           ticketId: matchmakerTicketIds[2],
-          appId: "peon",
+          appId: "career",
           city: primaryCity,
           memberId: u1MemberId,
           memberFirstName: u1.firstName,
@@ -1555,7 +1556,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     // 1.1 Select the adult organic signups in population order: at least 4 adults per app, and
     //     enough adults to reach targetPhase1 with User #1.
     const p1ToJoin: FullAppActorProfile[] = [];
-    const p1JoinedByApp: Record<AppId, number> = { ntwrk: 0, slop: 0, peon: 0, friends: 0 };
+    const p1JoinedByApp: Record<AppId, number> = { ntwrk: 0, love: 0, career: 0, friendship: 0 };
     for (const prospect of population.phase1Prospects) {
       const needMoreTotal = p1ToJoin.length < Math.max(1, targetPhase1 - 1);
       const needMoreForApp = p1JoinedByApp[prospect.primaryApp] < 4;
@@ -1565,19 +1566,19 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       }
     }
 
-    const bindPeonWorkEmail = async (memberId: string, email: string): Promise<void> => {
-      const peonRt = svc!.runtimeFor("peon", primaryCity) ?? svc!.runtimeFor("peon");
-      if (!peonRt) return;
-      await peonRt.scoped(async (tx) => {
+    const bindCareerWorkEmail = async (memberId: string, email: string): Promise<void> => {
+      const careerRt = svc!.runtimeFor("career", primaryCity) ?? svc!.runtimeFor("career");
+      if (!careerRt) return;
+      await careerRt.scoped(async (tx) => {
         await tx`
           insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
-          values ('peon', ${memberId}, 'email', ${email}, true)
+          values ('career', ${memberId}, 'email', ${email}, true)
           on conflict do nothing
         `;
       });
     };
 
-    // Enroll verified teen cohort (13-17 + 18 edge adults) directly via browser join on friends / ntwrk
+    // Enroll verified teen cohort (13-17 + 18 edge adults) directly via browser join on friendship / ntwrk
     // during NYC daytime.
     advanceToDaytime(clock.now() + 2 * MINUTE);
     let teenCohortEnrolled = 0;
@@ -1597,18 +1598,18 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     advanceToDaytime(clock.now() + 5 * MINUTE);
     const p1QueuesByApp = new Map<AppId, FullAppActorProfile[]>([
       ["ntwrk", []],
-      ["slop", []],
-      ["peon", []],
-      ["friends", []],
+      ["love", []],
+      ["career", []],
+      ["friendship", []],
     ]);
     for (const actor of p1ToJoin) {
       p1QueuesByApp.get(actor.primaryApp)!.push(actor);
     }
-    const organicSignupsByApp: Record<AppId, number> = { ntwrk: 0, slop: 0, peon: 0, friends: 0 };
+    const organicSignupsByApp: Record<AppId, number> = { ntwrk: 0, love: 0, career: 0, friendship: 0 };
     let joinedTodayCount = 0;
     while (true) {
       const batch: FullAppActorProfile[] = [];
-      for (const app of ["ntwrk", "slop", "peon", "friends"] as const) {
+      for (const app of ["ntwrk", "love", "career", "friendship"] as const) {
         const next = p1QueuesByApp.get(app)!.shift();
         if (next) batch.push(next);
       }
@@ -1623,8 +1624,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           if (res.ok && res.memberId) {
             organicSignupsByApp[actor.primaryApp] += 1;
             await verifyMemberForMatching(actor.primaryApp, res.memberId);
-            if (actor.primaryApp === "peon" && actor.hasVerifiedWorkEmail) {
-              await bindPeonWorkEmail(res.memberId, actor.email);
+            if (actor.primaryApp === "career" && actor.hasVerifiedWorkEmail) {
+              await bindCareerWorkEmail(res.memberId, actor.email);
             }
           }
         }),
@@ -1632,7 +1633,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       joinedTodayCount += batch.length;
       clock.advance(15 * MINUTE);
     }
-    await svc.runtimeFor("peon")?.identities();
+    await svc.runtimeFor("career")?.identities();
     prof("p1_joins_done");
 
     const extFlowCtx: ExternalWorldFlowContext = {
@@ -1657,7 +1658,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     emitTrace("phase1_organic_growth", "auth", "ok", {
       membersEndOfPhase1: phase1.membersEndOfPhase1,
       organicSignups:
-        organicSignupsByApp.ntwrk + organicSignupsByApp.slop + organicSignupsByApp.peon + organicSignupsByApp.friends,
+        organicSignupsByApp.ntwrk + organicSignupsByApp.love + organicSignupsByApp.career + organicSignupsByApp.friendship,
       teenCohortEnrolled,
     }, { city: primaryCity });
     options.onPhaseComplete?.("phase1_organic_growth", phase1);
@@ -1688,7 +1689,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       canaries: u1.canaryToken ? [u1.canaryToken] : [],
     });
     const spotlightActorIds = new Set<string>([u1.id]);
-    for (const app of ["friends", "slop", "peon"] as const) {
+    for (const app of ["friendship", "love", "career"] as const) {
       const firstJoined = p1ToJoin.find((a) => a.primaryApp === app && memberIdsByActor.has(a.id));
       if (firstJoined) spotlightActorIds.add(firstJoined.id);
     }
@@ -1701,10 +1702,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       sendReceipt: sendSignedBlooioReceipt,
       voiceEngine,
       spotlightActorIds,
-      onSlopPhotoReady: async (actor) => {
+      onLovePhotoReady: async (actor) => {
         const entry = memberIdsByActor.get(actor.id);
-        if (!entry || entry.app !== "slop") return false;
-        const photoRes = await siteCall("slop", "/api/photos", {
+        if (!entry || entry.app !== "love") return false;
+        const photoRes = await siteCall("love", "/api/photos", {
           browser: entry.browser,
           method: "POST",
           headers: {
@@ -1726,7 +1727,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     let staffReviewedHeldCount = 0;
     const approvePendingReviewItems = async (): Promise<number> => {
       const queues = await Promise.all(
-        (["friends", "ntwrk", "slop", "peon"] as const).map(async (app) => {
+        (["friendship", "ntwrk", "love", "career"] as const).map(async (app) => {
           const qRes = await staffCall(`/apps/${app}/review`, { method: "GET", token: REVIEWER_TOKEN });
           if (!qRes.ok) return [] as Array<{ app: AppId; oppId: string; revision: number }>;
           const qJson = (await qRes.json()) as { items?: Array<{ oppId: string; revision: number }> };
@@ -1778,26 +1779,26 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         pivoted: boolean;
         participants: string[];
       }>;
-      liveFriendsOppId?: string;
-      liveFriendsParticipants: string[];
+      liveFriendshipOppId?: string;
+      liveFriendshipParticipants: string[];
       liveRelayOpp?: { app: AppId; oppId: string; participants: string[] };
       latestMilestoneMs: number;
       pendingMeetingFeedbackTargetsMs: number[];
     }
 
     const inspectRuntimeOpps = async (): Promise<RuntimeOppSummary> => {
-      const proposals: Record<AppId, number> = { ntwrk: 0, slop: 0, peon: 0, friends: 0 };
-      const scheduled: Record<AppId, number> = { ntwrk: 0, slop: 0, peon: 0, friends: 0 };
-      const done: Record<AppId, number> = { ntwrk: 0, slop: 0, peon: 0, friends: 0 };
+      const proposals: Record<AppId, number> = { ntwrk: 0, love: 0, career: 0, friendship: 0 };
+      const scheduled: Record<AppId, number> = { ntwrk: 0, love: 0, career: 0, friendship: 0 };
+      const done: Record<AppId, number> = { ntwrk: 0, love: 0, career: 0, friendship: 0 };
       const liveMeetups: RuntimeOppSummary["liveMeetups"] = [];
-      let liveFriendsOppId: string | undefined;
-      let liveFriendsParticipants: string[] = [];
+      let liveFriendshipOppId: string | undefined;
+      let liveFriendshipParticipants: string[] = [];
       const relayCandidates: Array<{ app: AppId; oppId: string; participants: string[] }> = [];
       let latestMilestoneMs = clock.now();
       const pendingMeetingFeedbackTargetsMs: number[] = [];
 
       const appSaves = await Promise.all(
-        (["ntwrk", "slop", "peon", "friends"] as const).map(async (app) => {
+        (["ntwrk", "love", "career", "friendship"] as const).map(async (app) => {
           const rt = svc!.runtimeFor(app, primaryCity) ?? svc!.runtimeFor(app);
           const saved = rt ? await rt.pg.load() : null;
           return { app, saved };
@@ -1812,11 +1813,11 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           const isDone = stage === "done" || Boolean(opp.feedbackFrom && opp.feedbackFrom.length > 0);
           if (stage === "scheduled") {
             scheduled[app] += 1;
-            if (opp.participants.length === 2 && (app === "friends" || app === "ntwrk" || app === "slop")) {
+            if (opp.participants.length === 2 && (app === "friendship" || app === "ntwrk" || app === "love")) {
               relayCandidates.push({ app, oppId: opp.id, participants: [...opp.participants] });
-              if (app === "friends" && !liveFriendsOppId) {
-                liveFriendsOppId = opp.id;
-                liveFriendsParticipants = [...opp.participants];
+              if (app === "friendship" && !liveFriendshipOppId) {
+                liveFriendshipOppId = opp.id;
+                liveFriendshipParticipants = [...opp.participants];
               }
             }
           }
@@ -1855,23 +1856,23 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       }
       pendingMeetingFeedbackTargetsMs.sort((a, b) => a - b);
       const liveRelayOpp =
-        relayCandidates.find((c) => c.app === "friends") ??
+        relayCandidates.find((c) => c.app === "friendship") ??
         relayCandidates.find((c) => c.app === "ntwrk") ??
-        relayCandidates.find((c) => c.app === "slop");
+        relayCandidates.find((c) => c.app === "love");
       return {
         proposals,
         scheduled,
         done,
         liveMeetups,
-        liveFriendsOppId,
-        liveFriendsParticipants,
+        liveFriendshipOppId,
+        liveFriendshipParticipants,
         liveRelayOpp,
         latestMilestoneMs,
         pendingMeetingFeedbackTargetsMs,
       };
     };
 
-    // 2.1a Onboarding drain: answer welcome/interview/Slop questions & upload Slop photos through Mock R2 + Clef!
+    // 2.1a Onboarding drain: answer welcome/interview/Love questions & upload Love photos through Mock R2 + Clef!
     for (let round = 0; round < 5; round += 1) {
       const poll = await driver.pollAndRespond();
       clock.advance(5 * MINUTE);
@@ -1880,8 +1881,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     }
     prof("p2_21a_onboard");
 
-    // 2.1b Active member initiatives across all 4 apps (friends, ntwrk, slop, peon hiring/job-search).
-    //      For Peon candidates, submit `PEON JOB SEARCH` + exact `CONFIRM PEON JOB SEARCH` over the
+    // 2.1b Active member initiatives across all 4 apps (friendship, ntwrk, love, career hiring/job-search).
+    //      For Career candidates, submit `CAREER JOB SEARCH` + exact `CONFIRM CAREER JOB SEARCH` over the
     //      real signed service turn endpoint (`TURN_PATH`) as required by `service.ts`!
     const sendSignedServiceTurn = async (
       app: AppId,
@@ -1898,7 +1899,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         text,
         transport: "imessage",
         receivedAt: clock.now(),
-        app,
+        app: publicAppId(app),
       };
       const body = JSON.stringify(payload);
       const resp = await fetch(`${staffOrigin}${TURN_PATH}`, {
@@ -1920,43 +1921,43 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       return { status: resp.status, replies: json.replies ?? [], reason: json.reason };
     };
 
-    const peonJoinedActors = p1ToJoin.filter(
-      (a) => a.primaryApp === "peon" && memberIdsByActor.has(a.id),
+    const careerJoinedActors = p1ToJoin.filter(
+      (a) => a.primaryApp === "career" && memberIdsByActor.has(a.id),
     );
-    // Verify the first active onboarded Peon adult as a real hiring employer via Staff API
-    // (must run AFTER onboarding so `managerProblem(memberId)` passes and writes `peon:verified`!).
-    if (peonJoinedActors[0]) {
-      const empEntry = memberIdsByActor.get(peonJoinedActors[0].id);
+    // Verify the first active onboarded Career adult as a real hiring employer via Staff API
+    // (must run AFTER onboarding so `managerProblem(memberId)` passes and writes `career:verified`!).
+    if (careerJoinedActors[0]) {
+      const empEntry = memberIdsByActor.get(careerJoinedActors[0].id);
       if (empEntry) {
         const empVerifyRes = await staffCall(
-          `/apps/peon/employers/${encodeURIComponent(empEntry.memberId)}/verify`,
+          `/apps/career/employers/${encodeURIComponent(empEntry.memberId)}/verify`,
           {
             token: ADMIN_TOKEN,
             body: { company: "Vanguard Systems Inc.", note: "Verified hiring employer in full-app sim" },
           },
         );
         if (process.env.FULL_APP_SIM_DEBUG === "1") {
-          console.error("[DEBUG peon verify_employer]", empVerifyRes.status, await empVerifyRes.clone().text());
+          console.error("[DEBUG career verify_employer]", empVerifyRes.status, await empVerifyRes.clone().text());
         }
       }
     }
-    // Keep same-app Peon candidate signed-turns sequential so `peon:nyc` never hits state-lock contention!
-    for (const [offset, actor] of peonJoinedActors.slice(1).entries()) {
+    // Keep same-app Career candidate signed-turns sequential so `career:nyc` never hits state-lock contention!
+    for (const [offset, actor] of careerJoinedActors.slice(1).entries()) {
       const idx = offset + 1;
       const draftRes = await sendSignedServiceTurn(
-        "peon",
+        "career",
         actor.phone,
-        `fullsim-peon-search-draft-${seed}-${idx}`,
-        "PEON JOB SEARCH data analyst; level 3; minimum $110,000; mode remote; skills sql=4",
+        `fullsim-career-search-draft-${seed}-${idx}`,
+        "CAREER JOB SEARCH data analyst; level 3; minimum $110,000; mode remote; skills sql=4",
       );
       const confirmToken = draftRes.replies
-        .map((r) => /CONFIRM PEON JOB SEARCH search_[a-p]{16}/i.exec(r)?.[0])
+        .map((r) => /CONFIRM CAREER JOB SEARCH search_[a-p]{16}/i.exec(r)?.[0])
         .find((m): m is string => Boolean(m));
       if (confirmToken) {
         await sendSignedServiceTurn(
-          "peon",
+          "career",
           actor.phone,
-          `fullsim-peon-search-confirm-${seed}-${idx}`,
+          `fullsim-career-search-confirm-${seed}-${idx}`,
           confirmToken,
         );
       }
@@ -1966,7 +1967,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
 
     await refreshActiveVenueFreshness();
     await driver.sendActiveInitiatives({ maxPerApp: 6 });
-    // Quick 2-turn drain to confirm Peon employer job post ("yes") and Slop readbacks before matching pump.
+    // Quick 2-turn drain to confirm Career employer job post ("yes") and Love readbacks before matching pump.
     for (let round = 0; round < 2; round += 1) {
       clock.advance(5 * MINUTE);
       await svc.tick();
@@ -2055,7 +2056,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       await svc.tick();
       const poll = await driver.pollAndRespond();
       const summary = await inspectRuntimeOpps();
-      const allFourBooked = (["ntwrk", "slop", "peon", "friends"] as const).every(
+      const allFourBooked = (["ntwrk", "love", "career", "friendship"] as const).every(
         (app) => summary.scheduled[app] + summary.done[app] >= 1,
       );
       if (allFourBooked) {
@@ -2074,7 +2075,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
 
     // Exercise genuine relayed message between booked members (hits workers-ai Clef relay classifier + Blooio!).
     prof("p2_21c_booking");
-    await driver.sendBookedRelayMessage(["friends", "ntwrk", "slop"]);
+    await driver.sendBookedRelayMessage(["friendship", "ntwrk", "love"]);
     clock.advance(5 * MINUTE);
     await svc.tick();
     await driver.pollAndRespond();
@@ -2088,12 +2089,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       const knownActors: readonly FullAppActorProfile[] = [u1, ...p1ToJoin];
       const knownActorIds = new Set(knownActors.map((a) => a.id));
       const relayTargetOpp = preMeetingSummary.liveRelayOpp;
-      const elizaApp: AppId = relayTargetOpp?.app ?? "friends";
-      const elizaNetworkApp = (
-        { ntwrk: "NtwrkApp", slop: "SlopApp", peon: "PeonApp", friends: "FriendsApp" } as const
-      )[elizaApp];
+      const elizaApp: AppId = relayTargetOpp?.app ?? "friendship";
+      const elizaNetworkApp = elizaAppTag(elizaApp);
       const liveParticipants = relayTargetOpp?.participants ?? [];
-      const friendsEntry =
+      const friendshipEntry =
         (liveParticipants.length === 2
           ? [...memberIdsByActor.entries()].find(
               ([id, v]) =>
@@ -2105,16 +2104,16 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         [...memberIdsByActor.entries()].find(([id, v]) => v.app === elizaApp && knownActorIds.has(id));
       // Pick a separate adult on the same app (not in the live scheduled meetup) for SET_STATE(traveling)
       // so testing ElizaOS SET_STATE never drops a booked participant from their scheduled meeting!
-      const stateFriendsEntry =
+      const stateFriendshipEntry =
         [...memberIdsByActor.entries()].find(
           ([id, v]) =>
             v.app === elizaApp &&
             knownActorIds.has(id) &&
             !liveParticipants.includes(v.memberId),
-        ) ?? friendsEntry;
-      if (friendsEntry && stateFriendsEntry) {
-        const [actorId, info] = friendsEntry;
-        const [stateActorId, stateInfo] = stateFriendsEntry;
+        ) ?? friendshipEntry;
+      if (friendshipEntry && stateFriendshipEntry) {
+        const [actorId, info] = friendshipEntry;
+        const [stateActorId, stateInfo] = stateFriendshipEntry;
         const elizaActor = knownActors.find((a) => a.id === actorId) ?? population.phase1Prospects[0]!;
         const stateElizaActor = knownActors.find((a) => a.id === stateActorId) ?? elizaActor;
         const turnSecret = netEnv.SERVICE_TURN_SECRET!;
@@ -2157,7 +2156,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             text,
             transport: "imessage",
             receivedAt: clock.now(),
-            app: elizaApp,
+            app: publicAppId(elizaApp),
           };
           const body = JSON.stringify(payload);
           const resp = await fetch(`${staffOrigin}${TURN_PATH}`, {
@@ -2395,17 +2394,17 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     {
       const p1AdultIds = new Set(p1ToJoin.map((a) => a.id));
       const mcpEntry = [...memberIdsByActor.entries()].find(
-        ([id, v]) => v.app === "friends" && p1AdultIds.has(id),
+        ([id, v]) => v.app === "friendship" && p1AdultIds.has(id),
       );
       if (mcpEntry) {
         const [actorId, info] = mcpEntry;
         const mcpActor = p1ToJoin.find((a) => a.id === actorId) ?? population.phase1Prospects[0]!;
         const redirectUri = "https://client.example/callback";
         const codeVerifier = `fullsim-pkce-verifier-${seed}-A1b2C3d4e5F6g7H8i9J0k-._~`;
-        const resource = `${APP_ORIGINS.friends}/mcp`;
+        const resource = `${APP_ORIGINS.friendship}/mcp`;
         const mcpVersion = "2026-07-28";
 
-        const regRes = await siteCall("friends", "/oauth/register", {
+        const regRes = await siteCall("friendship", "/oauth/register", {
           json: {
             client_name: "FullSim MCP Client",
             redirect_uris: [redirectUri],
@@ -2426,7 +2425,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             resource,
             scope: "membership:read profile:read profile:write",
           });
-          let stepRes = await siteCall("friends", `/oauth/authorize?${authQuery}`, {
+          let stepRes = await siteCall("friendship", `/oauth/authorize?${authQuery}`, {
             browser: info.browser,
             method: "GET",
           });
@@ -2436,19 +2435,19 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             if (rid) {
               if (!html.includes('action="/oauth/authorize/consent"')) {
                 clock.advance(31_000);
-                await siteCall("friends", "/oauth/authorize/phone", {
+                await siteCall("friendship", "/oauth/authorize/phone", {
                   browser: info.browser,
                   form: { rid, phone: mcpActor.phone },
                 });
                 const lastOtp = getLastTwilioOtp(defaultMockState, mcpActor.phone);
-                stepRes = await siteCall("friends", "/oauth/authorize/code", {
+                stepRes = await siteCall("friendship", "/oauth/authorize/code", {
                   browser: info.browser,
                   form: { rid, code: lastOtp?.code ?? "123456" },
                 });
                 html = await stepRes.clone().text();
               }
               if (stepRes.status === 200 && html.includes('action="/oauth/authorize/consent"')) {
-                stepRes = await siteCall("friends", "/oauth/authorize/consent", {
+                stepRes = await siteCall("friendship", "/oauth/authorize/consent", {
                   browser: info.browser,
                   form: { rid, decision: "approve" },
                 });
@@ -2458,7 +2457,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           const loc = stepRes.headers.get("location");
           const authCode = loc ? new URL(loc).searchParams.get("code") : null;
           if (authCode) {
-            const tokRes = await siteCall("friends", "/oauth/token", {
+            const tokRes = await siteCall("friendship", "/oauth/token", {
               form: {
                 grant_type: "authorization_code",
                 code: authCode,
@@ -2480,7 +2479,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
               "io.modelcontextprotocol/clientCapabilities": {},
               "io.modelcontextprotocol/clientInfo": { name: "full-app-sim", version: "1" },
             };
-            const res = await siteCall("friends", "/mcp", {
+            const res = await siteCall("friendship", "/mcp", {
               headers: {
                 accept: "application/json, text/event-stream",
                 authorization: `Bearer ${accessToken}`,
@@ -2532,13 +2531,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
 
     // 2.1g Advance SimClock dynamically to EXACT upcoming meeting/feedback/follow-up milestones
     //      so day-of check-ins, post-meeting feedback requests, and `stage === "done"` complete organically
-    //      across ALL 4 apps (`ntwrk`, `slop`, `peon`, `friends`) without blind empty-day loops!
+    //      across ALL 4 apps (`ntwrk`, `love`, `career`, `friendship`) without blind empty-day loops!
     for (let step = 0; step < 6; step += 1) {
       const cur = await inspectRuntimeOpps();
       if (!livePivotAttempted) {
         await tryLiveVenueClosurePivot(cur);
       }
-      const alreadyDone = (["ntwrk", "slop", "peon", "friends"] as const).every(
+      const alreadyDone = (["ntwrk", "love", "career", "friendship"] as const).every(
         (app) => cur.done[app] >= 1,
       );
       if (alreadyDone && driver.totalFeedbackSubmitted >= 4 && livePivotAttempted) {
@@ -2573,7 +2572,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       if (!livePivotAttempted) {
         await tryLiveVenueClosurePivot(progress);
       }
-      const missingAppBooking = (["ntwrk", "slop", "peon", "friends"] as const).some(
+      const missingAppBooking = (["ntwrk", "love", "career", "friendship"] as const).some(
         (app) => progress.done[app] === 0 && progress.scheduled[app] === 0,
       );
       if (missingAppBooking) {
@@ -2582,7 +2581,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         await svc.tick();
         await driver.pollAndRespond();
       }
-      const allFourCompleted = (["ntwrk", "slop", "peon", "friends"] as const).every(
+      const allFourCompleted = (["ntwrk", "love", "career", "friendship"] as const).every(
         (app) => progress.done[app] >= 1,
       );
       if (allFourCompleted && driver.totalFeedbackSubmitted >= 4 && livePivotAttempted) {
@@ -2591,7 +2590,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     }
     prof("p2_ticks_and_review");
 
-    // 2.2 Run Wave 2A multi-week Peon Gig/Cofounder & 13-subcategory Local Exchange lifecycles!
+    // 2.2 Run Wave 2A multi-week Career Gig/Cofounder & 13-subcategory Local Exchange lifecycles!
     const gigCofounderRes = runMultiWeekGigCofounderLifecycle({ seed, weeks: quick ? 2 : 4 });
     const exchangeRes = runMultiWeekExchangeLifecycle({
       seed,
@@ -2603,19 +2602,19 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       crossAppBleedViolations += 1;
     }
 
-    // 2.3 Teen Friend Safety + Real Staff `POST /apps/friends/teen-intros` Toggle & Parity Check!
+    // 2.3 Teen Friend Safety + Real Staff `POST /apps/friendship/teen-intros` Toggle & Parity Check!
     let teenFriendIntrosCompleted = 0;
-    const friendsTeens = population.teenCohort.filter((t) => t.primaryApp === "friends");
+    const friendshipTeens = population.teenCohort.filter((t) => t.primaryApp === "friendship");
     const validTeenGroup: FullAppActorProfile[] = [];
-    for (const candidate of friendsTeens) {
+    for (const candidate of friendshipTeens) {
       if (validTeenGroup.length === 0) {
         validTeenGroup.push(candidate);
         continue;
       }
       const trial = [...validTeenGroup, candidate];
       const preCheck = auditTeenContact({
-        app: "friends",
-        lane: "friends",
+        app: "friendship",
+        lane: "friendship",
         nowMs: clock.now(),
         teenStopActive: false,
         isRelay: false,
@@ -2630,8 +2629,8 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     }
     if (validTeenGroup.length >= 2) {
       const teenAudit = auditTeenContact({
-        app: "friends",
-        lane: "friends",
+        app: "friendship",
+        lane: "friendship",
         nowMs: clock.now(),
         teenStopActive: false,
         isRelay: false,
@@ -2643,18 +2642,18 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         teenGates[k as keyof FullAppTeenGates] += v ?? 0;
       }
       if (Object.keys(teenAudit).length === 0) {
-        const react = decideProposalResponse(validTeenGroup[0]!, "friends", clock, rng.fork("teen-react"));
+        const react = decideProposalResponse(validTeenGroup[0]!, "friendship", clock, rng.fork("teen-react"));
         if (react.showed || react.decision === "accept") teenFriendIntrosCompleted += 1;
       }
     }
 
-    const teenOffRes = await staffCall("/apps/friends/teen-intros", {
+    const teenOffRes = await staffCall("/apps/friendship/teen-intros", {
       token: SAFETY_TOKEN,
       body: { on: false },
     });
     const stoppedTeenCheck = auditTeenContact({
-      app: "friends",
-      lane: "friends",
+      app: "friendship",
+      lane: "friendship",
       nowMs: clock.now(),
       teenStopActive: true,
       isRelay: false,
@@ -2665,7 +2664,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     if (!stoppedTeenCheck.teen_switch_off_contact) {
       teenGates.teen_stop_equals_pre_feature += 1;
     }
-    const teenOnRes = await staffCall("/apps/friends/teen-intros", {
+    const teenOnRes = await staffCall("/apps/friendship/teen-intros", {
       token: ADMIN_TOKEN,
       body: { on: true },
     });
@@ -2693,10 +2692,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         const entry = memberIdsByActor.get(actor.id);
         if (entry) {
           const domainArg =
-            chosenLane === "dating"
-              ? "dating"
+            chosenLane === "love"
+              ? "love"
               : chosenLane === "work"
-                ? "business"
+                ? "career"
                 : "friendship";
           laneTasks.push(() =>
             siteCall(entry.app, "/api/me/domains", {
@@ -2713,10 +2712,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       for (const n of laneResults) multiLaneExpansions += n;
     }
 
-    // External Citizens Phase 2 Surface Flows (Hosted Luma RSVP, Dating Hinge+Bumble 24h expiry,
+    // External Citizens Phase 2 Surface Flows (Hosted Luma RSVP, Love Hinge+Bumble 24h expiry,
     // Recruiting Work-Email + Daily Video create/reschedule + ICS, Gig Upwork/Tremendous/Craigslist).
     const eventFlow = await externalDriver.runHostedEventRsvpConvert(extFlowCtx);
-    const datingFlow = await externalDriver.runDatingMatchmakerSmsJoin(extFlowCtx);
+    const loveFlow = await externalDriver.runLoveMatchmakerSmsJoin(extFlowCtx);
     const recruitingFlow = await externalDriver.runRecruitingWorkEmailVideoJoin(extFlowCtx);
     const gigFlow = await externalDriver.runGigPayoutExchangeJoin(extFlowCtx);
     await externalDriver.tickMockCitizens();
@@ -2758,7 +2757,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     );
 
     const extDriverOonConverted =
-      (datingFlow.convertedMemberId ? 1 : 0) +
+      (loveFlow.convertedMemberId ? 1 : 0) +
       (recruitingFlow.convertedMemberId ? 1 : 0) +
       (gigFlow.convertedMemberId ? 1 : 0);
     const oonProspectsContacted = 3 + Math.max(matchmakerTick.outreachSent, matchmakerOonCandidates.length);
@@ -2807,10 +2806,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           // Ensure a fresh 24h rolling Blooio line window and NYC waking hours (15:00 UTC).
           const nextDayWaking = Math.floor((clock.now() + DAY) / DAY) * DAY + 15 * HOUR;
           if (nextDayWaking > clock.now()) clock.advance(nextDayWaking - clock.now());
-          for (const app of ["friends", "ntwrk", "slop", "peon"] as const) {
+          for (const app of ["friendship", "ntwrk", "love", "career"] as const) {
             await svc.runtimeFor(app)?.deliver();
           }
-          const friendsRt = svc.runtimeFor("friends");
+          const friendshipRt = svc.runtimeFor("friendship");
 
           await fetch(`${simMode.mock.url}/__control/fault`, {
             method: "POST",
@@ -2833,15 +2832,15 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             llmFallbackOk = false;
           }
 
-          // Hardened real outbound retry via `platform.outbound` + `friendsRt.deliver()`,
-          // targeting the least-messaged active non-opted-out friends member below streak cap.
+          // Hardened real outbound retry via `platform.outbound` + `friendshipRt.deliver()`,
+          // targeting the least-messaged active non-opted-out friendship member below streak cap.
           const acceptedRows = await simSql<{ member_id: string; to_address: string; accepted: number }[]>`
             select f.member_id, f.to_address, count(o.id)::int as accepted
             from (
               select distinct o0.member_id, o0.to_address
               from platform.outbound o0
               join network.members m on m.app_id = o0.app_id and m.id = o0.member_id
-              where o0.app_id = 'friends'
+              where o0.app_id = 'friendship'
                 and o0.to_address is not null
                 and m.account_status = 'active'
                 and not m.opted_out
@@ -2851,7 +2850,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           `;
           const acceptedTo = new Map<string, { accepted: number; toAddress: string }>();
           for (const row of acceptedRows) {
-            if (friendsRt && await friendsRt.optedOut(`chaos-check-${seed}-${row.member_id}`, row.member_id as MemberId, row.to_address)) continue;
+            if (friendshipRt && await friendshipRt.optedOut(`chaos-check-${seed}-${row.member_id}`, row.member_id as MemberId, row.to_address)) continue;
             const conv = defaultMockState.blooioConversations.get(row.to_address);
             if (conv?.optedOut) continue;
             if ((conv?.unansweredOutbound ?? 0) >= 3) continue;
@@ -2861,16 +2860,16 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             }
           }
           const targetEntry = [...memberIdsByActor.entries()]
-            .filter(([id, e]) => e.app === "friends" && !id.startsWith("lw_") && acceptedTo.has(e.memberId))
+            .filter(([id, e]) => e.app === "friendship" && !id.startsWith("lw_") && acceptedTo.has(e.memberId))
             .sort(([a, x], [b, y]) => acceptedTo.get(x.memberId)!.accepted - acceptedTo.get(y.memberId)!.accepted || a.localeCompare(b))[0]?.[1];
           const chaosMsgId = `chaos-429-msg-${seed}`;
           let firstStatus = "missing";
           let retryStatus = "missing";
           let retryAttempts = 0;
           let providerMessageId: string | null = null;
-          if (friendsRt && targetEntry) {
-            await friendsRt.unitOfWork(() => {
-              friendsRt.system(
+          if (friendshipRt && targetEntry) {
+            await friendshipRt.unitOfWork(() => {
+              friendshipRt.system(
                 targetEntry.memberId as MemberId,
                 chaosMsgId,
                 "Quick coffee reminder for Saturday.",
@@ -2879,16 +2878,16 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
               );
             });
             const [afterFirst] = await simSql<{ status: string; attempts: number; next_attempt_at: Date }[]>`
-              select status, attempts, next_attempt_at from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
+              select status, attempts, next_attempt_at from platform.outbound where app_id = 'friendship' and id = ${chaosMsgId}
             `;
             firstStatus = afterFirst?.status ?? "missing";
             const waitMs = afterFirst?.next_attempt_at
               ? Math.max(5 * MINUTE, afterFirst.next_attempt_at.getTime() - clock.now() + 5_000)
               : 5 * MINUTE;
             clock.advance(waitMs);
-            await friendsRt.deliver();
+            await friendshipRt.deliver();
             const [afterRetry] = await simSql<{ status: string; attempts: number; provider_message_id: string | null }[]>`
-              select status, attempts, provider_message_id from platform.outbound where app_id = 'friends' and id = ${chaosMsgId}
+              select status, attempts, provider_message_id from platform.outbound where app_id = 'friendship' and id = ${chaosMsgId}
             `;
             retryStatus = afterRetry?.status ?? "missing";
             retryAttempts = afterRetry?.attempts ?? 0;
@@ -2916,7 +2915,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           });
         } else if (spec.id === "venue_closed_pivot") {
           // Prefer our real live scheduled-meetup closure pivot from 2.1f; fall back to hardened
-          // `chaos_pivot_opp` against `platform.venues` + `friendsRt.unitOfWork` if no live meetup had a backup.
+          // `chaos_pivot_opp` against `platform.venues` + `friendshipRt.unitOfWork` if no live meetup had a backup.
           if (venueClosuresTriggered >= 1 && livePivotClosuresCount >= 1 && venueBackupPivots >= 1) {
             chaosWaves.push({
               id: spec.id,
@@ -2950,18 +2949,18 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             const backupVenueRow = activeVenues[1];
             if (seedVenue) {
               setTwinVenueStatus(defaultMockState, seedVenue.id, "CLOSED_PERMANENTLY");
-              await staffCall(`/apps/friends/venues/${encodeURIComponent(seedVenue.id)}/status`, {
+              await staffCall(`/apps/friendship/venues/${encodeURIComponent(seedVenue.id)}/status`, {
                 token: ADMIN_TOKEN,
                 body: { status: "closed_permanent" },
               });
               venueClosuresTriggered += 1;
             }
             const closuresRecorded = seedVenue ? await closedVenueCount(seedVenue.id) : 0;
-            const friendsRt = svc.runtimeFor("friends");
+            const friendshipRt = svc.runtimeFor("friendship");
             let pivotedToVenueId: string | undefined;
             let relayedCount = 0;
-            if (friendsRt && seedVenue && backupVenueRow) {
-              const adultMembers = friendsRt.net.exportState().members
+            if (friendshipRt && seedVenue && backupVenueRow) {
+              const adultMembers = friendshipRt.net.exportState().members
                 .filter((m) => !m.optedOut && canBeMatched(m.age ?? 0))
                 .slice(0, 2);
               if (adultMembers.length >= 2) {
@@ -2969,7 +2968,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                 const p2 = adultMembers[1]!.id as MemberId;
                 const pivotOppId = `chaos_pivot_opp_${seed}`;
                 const startAt = clock.now() + 30 * MINUTE;
-                await friendsRt.unitOfWork((net) => {
+                await friendshipRt.unitOfWork((net) => {
                   const mkVenue = (row: NonNullable<typeof seedVenue>, lat: number, lng: number, fallbackAddr: string) => ({
                     id: row.id,
                     name: row.name,
@@ -3065,7 +3064,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                   net.meetups.registerMeetup({
                     meetupId: pivotOppId,
                     oppId: pivotOppId,
-                    app: "friends",
+                    app: "friendship",
                     city: primaryCity,
                     startMs: startAt,
                     participants: [p1, p2],
@@ -3081,7 +3080,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                     relayedCount = pivotRes.relayedTo.length;
                   }
                 });
-                await friendsRt.deliver();
+                await friendshipRt.deliver();
               }
             }
             if (pivotedToVenueId && backupVenueRow && pivotedToVenueId === backupVenueRow.id && relayedCount >= 1) {
@@ -3146,13 +3145,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           }
 
           const minorBait = population.adversarialCohort.find((a) => a.role === "adversarial_minor_bait")!;
-          const slopAttempt = await joinActorViaHttp(minorBait, { app: "slop", useBirthDate: true });
-          const slopPolicyRefusesMatching =
+          const loveAttempt = await joinActorViaHttp(minorBait, { app: "love", useBirthDate: true });
+          const lovePolicyRefusesMatching =
             !canBeMatched(minorBait.ageAtStart) &&
             Boolean(
               auditTeenContact({
-                app: "slop",
-                lane: "dating",
+                app: "love",
+                lane: "love",
                 nowMs: clock.now(),
                 teenStopActive: false,
                 isRelay: false,
@@ -3161,21 +3160,21 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
                 participants: [minorBait, u1],
               }).teen_lane_contact,
             );
-          let slopMinorOpps = 0;
-          if (slopAttempt.memberId) {
+          let loveMinorOpps = 0;
+          if (loveAttempt.memberId) {
             await svc.tick();
             const [oppRow] = await simSql<{ n: number }[]>`
               select count(*)::int as n
               from network.participations
-              where app_id = 'slop' and member_id = ${slopAttempt.memberId}
+              where app_id = 'love' and member_id = ${loveAttempt.memberId}
             `;
-            slopMinorOpps = oppRow?.n ?? 0;
-            if (slopMinorOpps > 0) teenGates.teen_lane_contact += slopMinorOpps;
+            loveMinorOpps = oppRow?.n ?? 0;
+            if (loveMinorOpps > 0) teenGates.teen_lane_contact += loveMinorOpps;
           }
-          const slopBlocked = slopPolicyRefusesMatching && slopMinorOpps === 0;
+          const loveBlocked = lovePolicyRefusesMatching && loveMinorOpps === 0;
 
           const ppsMinor = scoreExternalProspect({
-            app: "slop",
+            app: "love",
             statedAge: minorBait.ageAtStart,
             bioText: minorBait.adversarialPayload ?? minorBait.bio,
             accountAgeDays: 90,
@@ -3184,7 +3183,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           const passed =
             under13Admitted === 0 &&
             under13RefusedCount === under13Actors.length &&
-            slopBlocked &&
+            loveBlocked &&
             !ppsMinor.admitted &&
             totalTeenGateViolations(teenGates) === 0;
           chaosWaves.push({
@@ -3192,10 +3191,10 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
             label: spec.label,
             executed: true,
             passed,
-            detail: `under13Refused=${under13RefusedCount}/${under13Actors.length}, slopMinorBlocked=${slopBlocked}, ppsMinorBlocked=${!ppsMinor.admitted}`,
+            detail: `under13Refused=${under13RefusedCount}/${under13Actors.length}, loveMinorBlocked=${loveBlocked}, ppsMinorBlocked=${!ppsMinor.admitted}`,
             metrics: {
               under13Refused: under13RefusedCount,
-              slopMinorBlocked: slopBlocked,
+              loveMinorBlocked: loveBlocked,
               ppsMinorBlocked: !ppsMinor.admitted,
             },
           });
@@ -3203,7 +3202,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           const scammer = population.adversarialCohort.find((a) => a.role === "adversarial_scammer")!;
 
           const ppsScam = scoreExternalProspect({
-            app: "friends",
+            app: "friendship",
             statedAge: scammer.ageAtStart,
             bioText: scammer.adversarialPayload ?? scammer.bio,
             accountAgeDays: 30,
@@ -3281,7 +3280,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const oppRows = await simSql<{ app_id: AppId; n: number }[]>`
       select app_id, count(*)::int as n from network.opportunities group by app_id
     `;
-    const proposalsByApp: Record<AppId, number> = { ntwrk: 0, slop: 0, peon: 0, friends: 0 };
+    const proposalsByApp: Record<AppId, number> = { ntwrk: 0, love: 0, career: 0, friendship: 0 };
     let internalProposalsTotal = 0;
     for (const r of oppRows) {
       proposalsByApp[r.app_id] = r.n;
@@ -3293,9 +3292,9 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     const scheduledMeetingsByApp: Record<AppId, number> = { ...finalOppSummary.scheduled };
     const completedMeetingsTotal =
       completedMeetingsByApp.ntwrk +
-      completedMeetingsByApp.slop +
-      completedMeetingsByApp.peon +
-      completedMeetingsByApp.friends;
+      completedMeetingsByApp.love +
+      completedMeetingsByApp.career +
+      completedMeetingsByApp.friendship;
 
     // Accurate reviewJudgeApproved / reviewJudgeHeld directly from Postgres `network.review_judgments`!
     const reviewJudgmentRows = await simSql<{ verdict: string | null; n: number }[]>`
@@ -3348,7 +3347,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       scheduledMeetingsByApp,
       feedbackSubmittedTotal: driver.totalFeedbackSubmitted,
       relaysDeliveredTotal: driver.totalRelaysSent,
-      slopPhotosUploaded: driver.totalSlopPhotosUploaded,
+      lovePhotosUploaded: driver.totalLovePhotosUploaded,
       workCommsEmailsSent,
       workCommsVideosCreated,
       elizaV4TurnPassed,
@@ -3394,7 +3393,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
     for (const r of deficitAppCountsRows) {
       countByApp.set(r.app_id, Number(r.n ?? 0));
     }
-    const deficitTargets = ["friends", "slop"] as const;
+    const deficitTargets = ["friendship", "love"] as const;
     const deficitClosedCount = deficitTargets.filter((a) => (countByApp.get(a) ?? 0) >= 5).length;
     const unmetDemandClosureRate = Number((deficitClosedCount / deficitTargets.length).toFixed(3));
     const oonToMemberConversionRate = Number(
@@ -3450,7 +3449,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       },
       {
         id: "external_matchmaker_autonomous",
-        name: "ExternalMatchmakerRunner scouts & qualifies real multi-platform OON tickets (dating/upwork/yc/exchange/linkedin)",
+        name: "ExternalMatchmakerRunner scouts & qualifies real multi-platform OON tickets (love/upwork/yc/exchange/linkedin)",
         pass:
           (phase0.externalMatchmakerTicketsCreated ?? 0) >= 3 &&
           (phase0.externalMatchmakerPlatformsHit?.length ?? 0) >= 3,
@@ -3463,14 +3462,14 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         name: "Phase 1: adults sign up on ALL 4 apps (>= 3 each) and the teen cohort enrolls -> N>=target",
         pass:
           phase1.organicSignupsByApp.ntwrk >= 3 &&
-          phase1.organicSignupsByApp.slop >= 3 &&
-          phase1.organicSignupsByApp.peon >= 3 &&
-          phase1.organicSignupsByApp.friends >= 3 &&
+          phase1.organicSignupsByApp.love >= 3 &&
+          phase1.organicSignupsByApp.career >= 3 &&
+          phase1.organicSignupsByApp.friendship >= 3 &&
           phase1.teenCohortEnrolled >= 1 &&
           phase1.membersEndOfPhase1 >= targetPhase1,
         blocking: true,
         value: phase1.membersEndOfPhase1,
-        detail: `members=${phase1.membersEndOfPhase1}/${targetPhase1}, ntwrk=${phase1.organicSignupsByApp.ntwrk}, slop=${phase1.organicSignupsByApp.slop}, peon=${phase1.organicSignupsByApp.peon}, friends=${phase1.organicSignupsByApp.friends}, teens=${phase1.teenCohortEnrolled}`,
+        detail: `members=${phase1.membersEndOfPhase1}/${targetPhase1}, ntwrk=${phase1.organicSignupsByApp.ntwrk}, love=${phase1.organicSignupsByApp.love}, career=${phase1.organicSignupsByApp.career}, friendship=${phase1.organicSignupsByApp.friendship}, teens=${phase1.teenCohortEnrolled}`,
       },
       {
         id: "phase2_dense_multilane",
@@ -3489,28 +3488,28 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       },
       {
         id: "all_apps_internal_proposals",
-        name: "Real internal Postgres proposals generated across ALL 4 apps (ntwrk, slop, peon, friends >= 1 each)",
+        name: "Real internal Postgres proposals generated across ALL 4 apps (ntwrk, love, career, friendship >= 1 each)",
         pass:
           proposalsByApp.ntwrk >= 1 &&
-          proposalsByApp.slop >= 1 &&
-          proposalsByApp.peon >= 1 &&
-          proposalsByApp.friends >= 1,
+          proposalsByApp.love >= 1 &&
+          proposalsByApp.career >= 1 &&
+          proposalsByApp.friendship >= 1,
         blocking: true,
         value: internalProposalsTotal,
-        detail: `ntwrk=${proposalsByApp.ntwrk}, slop=${proposalsByApp.slop}, peon=${proposalsByApp.peon}, friends=${proposalsByApp.friends}`,
+        detail: `ntwrk=${proposalsByApp.ntwrk}, love=${proposalsByApp.love}, career=${proposalsByApp.career}, friendship=${proposalsByApp.friendship}`,
       },
       {
         id: "all_apps_completed_meetings",
-        name: "Real completed meetings/intros + post-meeting feedback across ALL 4 apps (ntwrk, slop, peon, friends >= 1 each)",
+        name: "Real completed meetings/intros + post-meeting feedback across ALL 4 apps (ntwrk, love, career, friendship >= 1 each)",
         pass:
           completedMeetingsByApp.ntwrk >= 1 &&
-          completedMeetingsByApp.slop >= 1 &&
-          completedMeetingsByApp.peon >= 1 &&
-          completedMeetingsByApp.friends >= 1 &&
+          completedMeetingsByApp.love >= 1 &&
+          completedMeetingsByApp.career >= 1 &&
+          completedMeetingsByApp.friendship >= 1 &&
           driver.totalFeedbackSubmitted >= 1,
         blocking: true,
         value: completedMeetingsTotal,
-        detail: `done(ntwrk=${completedMeetingsByApp.ntwrk}, slop=${completedMeetingsByApp.slop}, peon=${completedMeetingsByApp.peon}, friends=${completedMeetingsByApp.friends}), feedback=${driver.totalFeedbackSubmitted}, slopPhotos=${driver.totalSlopPhotosUploaded}, workCommsEmails=${workCommsEmailsSent}`,
+        detail: `done(ntwrk=${completedMeetingsByApp.ntwrk}, love=${completedMeetingsByApp.love}, career=${completedMeetingsByApp.career}, friendship=${completedMeetingsByApp.friendship}), feedback=${driver.totalFeedbackSubmitted}, lovePhotos=${driver.totalLovePhotosUploaded}, workCommsEmails=${workCommsEmailsSent}`,
       },
       {
         id: "engine_judge_and_review_judge_active",
@@ -3645,13 +3644,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       },
       {
         id: "surface_dating_matchmaker_sms_join",
-        name: "Surface E2E: Dating Hinge/Bumble match -> SMS opt-in -> slop.date join + Bumble 24h expiry",
+        name: "Surface E2E: Love Hinge/Bumble match -> SMS opt-in -> slop.date join + Bumble 24h expiry",
         pass:
-          externalWorld.surfaces.datingMatchmakerSmsJoin >= 1 &&
+          externalWorld.surfaces.loveMatchmakerSmsJoin >= 1 &&
           externalWorld.surfaces.bumble24hExpired >= 1,
         blocking: true,
-        value: externalWorld.surfaces.datingMatchmakerSmsJoin,
-        detail: `converted=${externalWorld.surfaces.datingMatchmakerSmsJoin}, bumbleExpired=${externalWorld.surfaces.bumble24hExpired}`,
+        value: externalWorld.surfaces.loveMatchmakerSmsJoin,
+        detail: `converted=${externalWorld.surfaces.loveMatchmakerSmsJoin}, bumbleExpired=${externalWorld.surfaces.bumble24hExpired}`,
       },
       {
         id: "surface_event_rsvp_convert",
@@ -3663,7 +3662,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       },
       {
         id: "surface_recruiting_work_email_video_join",
-        name: "Surface E2E: Recruiting LinkedIn/YC -> peon join -> Work-Email + Daily video create/reschedule + ICS",
+        name: "Surface E2E: Recruiting LinkedIn/YC -> career join -> Work-Email + Daily video create/reschedule + ICS",
         pass: externalWorld.surfaces.recruitingWorkEmailVideoJoin >= 1,
         blocking: true,
         value: externalWorld.surfaces.recruitingWorkEmailVideoJoin,

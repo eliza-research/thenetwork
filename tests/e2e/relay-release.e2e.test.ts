@@ -27,16 +27,16 @@ describe.skipIf(!pgAvailable)("automated relay decisions with canonical platform
   test("an off-platform text is blocked at once and staff cannot release it; a recipient's STOP refuses a later text", async () => {
     const phones = [newPhone(), newPhone()];
     for (const [i, phone] of phones.entries()) {
-      const joined = await webJoin(st, "friends", phone!, { age: 29 + i, firstName: i ? "Bo" : "Ari" });
+      const joined = await webJoin(st, "friendship", phone!, { age: 29 + i, firstName: i ? "Bo" : "Ari" });
       expect(joined.res.status).toBe(200);
     }
     const rows: Array<{ id: string; person_id: string; e164: string }> = await sql`select m.id, m.person_id, ph.e164 from network.members m
       join platform.phone_identities ph on ph.person_id=m.person_id
-      where m.app_id='friends' and ph.e164 in ${sql(phones)}`;
+      where m.app_id='friendship' and ph.e164 in ${sql(phones)}`;
     const ari = rows.find(r => r.e164 === phones[0])!;
     const bo = rows.find(r => r.e164 === phones[1])!;
     expect(rows).toHaveLength(2);
-    const rt = st.svc.runtimeFor("friends")!;
+    const rt = st.svc.runtimeFor("friendship")!;
     // Fixture: an existing two-person plan accepted by both (matching has its own gates).
     await rt.unitOfWork(n => {
       const state = n.exportState();
@@ -52,8 +52,8 @@ describe.skipIf(!pgAvailable)("automated relay decisions with canonical platform
     const clean = async () => ({ flags: [], block: [] });
     const ask = (itemId: string, text: string) => rt.unitOfWork(async n =>
       n.relayRequest({ itemId, from: ari.id, kind: "text", text }, { hook: clean, canonical: await rt.relayParties([ari.id, bo.id]) }));
-    const release = (id: string) => st.staff(`/staff/relay/${id}/release?app=friends`, { note: "reviewed the held text" });
-    const relayRows = () => sql`select id from network.messages where app_id='friends'
+    const release = (id: string) => st.staff(`/staff/relay/${id}/release?app=friendship`, { note: "reviewed the held text" });
+    const relayRows = () => sql`select id from network.messages where app_id='friendship'
       and id in ('relay:release-e2e-control', 'relay:release-e2e-adult', 'relay:release-e2e-stop') order by id`;
     const passed = await ask("release-e2e-control", "see you at the trailhead at nine");
     expect(passed.decision).toBe("sent");
@@ -71,8 +71,8 @@ describe.skipIf(!pgAvailable)("automated relay decisions with canonical platform
     st.clock.advance(60_000);
     await sql`insert into platform.consent_events (e164, app_id, state, source, at)
       values (${phones[1]}, null, 'opted_out', 'keyword:stop', ${new Date(st.clock.now())})`;
-    expect((await sql`select opted_out from network.members where app_id='friends' and id=${bo.id}`)[0].opted_out).toBe(false);
-    const toBo = () => sql`select id from network.messages where app_id='friends' and member_id=${bo.id} and direction='outbound' order by id`;
+    expect((await sql`select opted_out from network.members where app_id='friendship' and id=${bo.id}`)[0].opted_out).toBe(false);
+    const toBo = () => sql`select id from network.messages where app_id='friendship' and member_id=${bo.id} and direction='outbound' order by id`;
     const before = await toBo();
     const stopped = await ask("release-e2e-stop", "see you at the trailhead at ten");
     expect(stopped.decision).not.toBe("sent");

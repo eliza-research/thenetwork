@@ -116,7 +116,7 @@ describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () 
 
   // spec/oneStepPage.md, "Each step page is on the sites that can do the step"
   test("every site serves /phone, and no landing page links to it", async () => {
-    for (const app of ["ntwrk", "slop", "peon", "friends"] as const) {
+    for (const app of ["ntwrk", "love", "career", "friendship"] as const) {
       const res = await st.site(app, "/phone");
       expect(res.status).toBe(200);
       expect(await res.text()).toContain('name="robots" content="noindex"');
@@ -128,10 +128,10 @@ describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () 
   // "Only a well-formed change code goes to the server, and only a moved number shows the result"
   test("a signed-out page signs in on the current number, refuses the same number and a wrong code, and moves to the new number", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b: old, res } = await webJoin(st, "slop", A, { age: 31, firstName: "Ana" });
+    const { b: old, res } = await webJoin(st, "love", A, { age: 31, firstName: "Ana" });
     expect(res.status).toBe(200);
     const browser = new Browser();
-    pageOn(st, "slop", browser);
+    pageOn(st, "love", browser);
     const page = phonePage();
     await page.open();
     expect(page.page).toMatchObject({ screen: "PhoneSignIn", notice: "NoStepNotice", signIn: { auth: "SignInOtp", check: "NoCheck" } });
@@ -153,15 +153,15 @@ describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () 
     expect(moved.page).toMatchObject({ screen: "PhoneDone", moved: true, doneSignedOut: false });
     expect(moved.phoneMasked?.endsWith(B.slice(-4))).toBe(true);
     expect(await readStepSession()).toBe("SessionSignedIn");
-    pageOn(st, "slop", old);
+    pageOn(st, "love", old);
     expect(await readStepSession()).toBe("SessionSignedOut");
   }, T);
 
   // spec/phonePage.md, "A sign-in that is too old starts the sign-in again on the same page"
   test("a sign-in older than ten minutes asks for the current number again, then the change starts", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b } = await webJoin(st, "peon", A, { age: 30 });
-    pageOn(st, "peon", b);
+    const { b } = await webJoin(st, "career", A, { age: 30 });
+    pageOn(st, "career", b);
     st.clock.advance(11 * MIN);
     const page = phonePage();
     await page.open();
@@ -179,8 +179,8 @@ describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () 
 
   test("a second code to the same new number within 30 seconds is refused with the wait from retry-after", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b } = await webJoin(st, "peon", A, { age: 30 });
-    pageOn(st, "peon", b);
+    const { b } = await webJoin(st, "career", A, { age: 30 });
+    pageOn(st, "career", b);
     const page = phonePage();
     await page.open();
     st.clock.advance(31_000);
@@ -193,9 +193,9 @@ describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () 
   // spec/phonePage.md, "Only a well-formed change code goes to the server, and only a moved number shows the result"
   test("a number that another person uses, and a change that expired, go back to the new-number step", async () => {
     const [A, B, C] = [newPhone(), newPhone(), newPhone()];
-    const { b } = await webJoin(st, "friends", A, { age: 34 });
-    await webJoin(st, "friends", C, { age: 29 });
-    pageOn(st, "friends", b);
+    const { b } = await webJoin(st, "friendship", A, { age: 34 });
+    await webJoin(st, "friendship", C, { age: 29 });
+    pageOn(st, "friendship", b);
     const page = phonePage();
     await page.open();
 
@@ -212,8 +212,8 @@ describe.skipIf(!pgAvailable)("the /phone page on a text-code sign-in site", () 
   // spec/phonePage.md, "The sign-in step confirms the current number and then reads the session again"
   test("a session that ended while the page was open starts the sign-in again and says so", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b } = await webJoin(st, "slop", A, { age: 40 });
-    pageOn(st, "slop", b);
+    const { b } = await webJoin(st, "love", A, { age: 40 });
+    pageOn(st, "love", b);
     const page = phonePage();
     await page.open();
     expect(page.page.screen).toBe("PhoneNewNumber");

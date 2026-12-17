@@ -18,7 +18,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] *(Optional)* 3–5 consented local adult test portraits + 1 synthetic contact-overlay image for `LT-CORE-08` / `LT-CORE-10`
 
 ### Phase 1 — Staging Main App, Telephony, Verification, Photos & MCP (~$20/mo + test SIMs)
-- [ ] Isolated staging Postgres 16+ DB + non-superuser roles (`MIGRATION_DATABASE_URL`, `NETWORK_DATABASE_URL`, `NETWORK_PUBLIC_EVENTS_DATABASE_URL`, `NETWORK_SERVICE_AUDIT_DATABASE_URL`, `OBSERVATORY_DATABASE_URL_{NTWRK,SLOP,PEON,FRIENDS}`, `OBSERVATORY_PLATFORM_DATABASE_URL`, `OBSERVATORY_AUDIT_DATABASE_URL`)
+- [ ] Isolated staging Postgres 16+ DB + non-superuser roles (`MIGRATION_DATABASE_URL`, `NETWORK_DATABASE_URL`, `NETWORK_PUBLIC_EVENTS_DATABASE_URL`, `NETWORK_SERVICE_AUDIT_DATABASE_URL`, `OBSERVATORY_DATABASE_URL_{NTWRK,LOVE,CAREER,FRIENDSHIP}`, `OBSERVATORY_PLATFORM_DATABASE_URL`, `OBSERVATORY_AUDIT_DATABASE_URL`)
 - [ ] Staging private R2 photo bucket (`R2_ACCOUNT_ID`, `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `PHOTO_STORAGE=r2`, `PHOTO_VIEW_BASE_URL`)
 - [ ] Distinct >=32-byte signing secrets (`PLATFORM_SESSION_SECRET`, `PLATFORM_HASH_KEY`, `PLATFORM_PROXY_SECRET`, `PLATFORM_PROXY_SECRET_PREVIOUS`, `LEAK_LABEL_KEY`, `SERVICE_TURN_SECRET`, `NETWORK_CALENDAR_FREE_BUSY_SECRET`, `NETWORK_SERVICE_TOKENS`, `NETWORK_SERVICE_CONSOLE_TOKEN`)
 - [ ] Blooio staging line (`BLOOIO_API_KEY`, `BLOOIO_WEBHOOK_SECRET`, `BLOOIO_FROM` — set `NETWORK_CHANNEL=blooio` ONLY in staging with allowlist; never locally!)
@@ -42,8 +42,8 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] Partiful host account (verified US mobile login for assisted Event Kit paste)
 - [ ] Feature flags enabled in staging: `NETWORK_EXTERNAL_EVENTS=1`, `NETWORK_CALENDAR_REVEAL_LINKS=1`
 
-### Phase 4 — External Dating Matchmakers (Human-Operated Pilot — Founder Approval Required)
-- [ ] Explicit written founder approval for live dating-app pilot
+### Phase 4 — External Love Matchmakers (Human-Operated Pilot — Founder Approval Required)
+- [ ] Explicit written founder approval for live love-app pilot
 - [ ] Minimum pilot set (**2 personas = 1F + 1M in 1 city**, scaling to 10 personas across 5 cities):
   - [ ] 2 clean dedicated physical smartphones + 2 non-VoIP US carrier SIM/eSIMs + 2 local city residential/cellular IPs + 2 unique emails
   - [ ] 2 human operators able to pass selfie/liveness checks (start Hinge-first, then Bumble/Tinder)
@@ -63,7 +63,7 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] **P1** Check Luma event creation during `LT-EXT-01`
 - [ ] **P1** Populate `google_place_id` / `yelp_id` (`externalPlaceId`) on curated seed venues (0/75 currently set) and instantiate `CompositeVenueProvider` in `NetworkService`
 - [ ] **P1** Wire automated outbound execution (or explicit job runner) for `buildLumaCreateEventRequest`, `buildLumaUpdateGuestStatusRequest`, `buildMeetupCreateEventRequest`, `buildMeetupPollRsvpsRequest`, plus Meetup OAuth2 env vars
-- [ ] **P1** Complete native Slop DCR and account readback on the direct and hub routes. Verify scope step-up and both OpenAI tool lists. Follow the [ChatGPT Web test](2026-11-27-live-testing-plan-and-manifest.md#lt-mcp-06-in-chatgpt-web).
+- [ ] **P1** Complete native Love DCR and account readback on the direct and hub routes. Verify scope step-up and both OpenAI tool lists. Follow the [ChatGPT Web test](2026-11-27-live-testing-plan-and-manifest.md#lt-mcp-06-in-chatgpt-web).
 - [ ] **P2** Add Observatory web UI controls for `c.llm` telemetry, `POST /api/staff/teen-intros`, and `POST /api/staff/review/:id/stop` (REST APIs work today)
 - [ ] **P2** Replace placeholder `plugins/openai/assets/{icon,logo}.png` before ChatGPT plugin submission
 
@@ -83,12 +83,12 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-CORE-09` `[AUTO-LIVE]` `[P0]` Workers AI `clefRelayClassifierFromEnv` relay moderation (6 buckets, PII mask, severe auto-block, fail-closed timeout)
 - [ ] `LT-CORE-10` `[AUTO-LIVE]` `[P0]` Workers AI `photo-screen.ts` NSFW & contact-info overlay gate + SHA-256 cache + fail-closed timeout
 - [ ] `LT-CORE-11` `[AUTO-LIVE]` `[P0]` Age policy `<13` refusal, purge, numeric floor & youngest-reading-wins (no false trigger on quoted age)
-- [ ] `LT-CORE-12` `[SEMI-AUTO]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps, `POST /teen-intros` stop and admin-only restore. Run the named local PostgreSQL checks and record current live strict minor review receipts from signed Friends and ntwrk fixtures.
+- [ ] `LT-CORE-12` `[SEMI-AUTO]` `[P0]` Teen policy (`13-17`) guardrails across all 4 apps, `POST /teen-intros` stop and admin-only restore. Run the named local PostgreSQL checks and record current live strict minor review receipts from signed Friendship and ntwrk fixtures.
 - [ ] `LT-CORE-13` `[AUTO-LIVE]` `[P0]` All 4 apps & 5 cities routing, waitlist vs `nyc` active, TZ, transit barriers & RLS isolation
 - [ ] `LT-CORE-14` `[AUTO-LIVE]` `[P0]` Engine and requester introductions wait for the first answer and relay one separately accepted counter time without revealing identities.
 - [ ] `LT-CORE-15` `[AUTO-LIVE]` `[P0]` `silentPartnerVenueSwap` pre-reveal & scheduling swap (zero private red-line leak)
 - [ ] `LT-CORE-16` `[AUTO-LIVE]` `[P1]` Booked reveal & dual `.ics` calendar invite paths (`/cal/:token.ics` + `/api/calendar/invite`)
-- [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friends` 1-slot bare-`"yes"` acceptance
+- [ ] `LT-CORE-17` `[AUTO-LIVE]` `[P0]` Group plans: `openTable: true`, 3→2 opt-in pivot & `friendship` 1-slot bare-`"yes"` acceptance
 - [ ] `LT-CORE-18` `[AUTO-LIVE]` `[P0]` Day-of coordination: `pre_brief`, arrival relay, 75s group digest & `sanitizeArrivalCue` PII scrub
 - [ ] `LT-CORE-19` `[AUTO-LIVE]` `[P0]` Day-of `venue_full` / `venue_closed` backup pivot & quarantine (adult + teen all-ages check)
 - [ ] `LT-CORE-20` `[AUTO-LIVE]` `[P0]` Signed no-show timing, private feedback, seeded venue priors and distinct `second_encounter` booking. Link the live repeat review and the staged `LT-EXT-23` delivery receipt after the local run.
@@ -113,14 +113,14 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-MCP-03` `[SEMI-AUTO]` `[P1]` **Claude Web** full OAuth -> `prepare_signup` -> `finish_signup_url` -> immediate `submit_profile` (no reconnect)
 - [ ] `LT-MCP-04` `[SEMI-AUTO]` `[P1]` **Claude Code CLI** plugin validate/install + loopback `local_agent` + zero SMS double-ping
 - [ ] `LT-MCP-05` `[SEMI-AUTO]` `[P1]` **Codex CLI** direct Streamable HTTP MCP loopback (`local_agent`) + `get_context`/`submit_profile`/`set_availability`
-- [ ] `LT-MCP-06` `[MANUAL]` `[P1]` **ChatGPT Web** hub `/mcp/openai`, hub `/mcp/slop/openai`, and direct Slop `/mcp`. Verify native scope step-up and same-member readback.
+- [ ] `LT-MCP-06` `[MANUAL]` `[P1]` **ChatGPT Web** hub `/mcp/openai`, hub `/mcp/slop/openai`, and direct Love `/mcp`. Verify native scope step-up and same-member readback.
 - [ ] `LT-MCP-07` `[MANUAL]` `[P1]` **Cursor IDE** (`/mcp/peon`) & **OpenClaw** (`/mcp/friends` + `/SKILL.md`) live client runs
 - [ ] `LT-MCP-08` `[AUTO-LIVE]` `[P1]` Scope gating matrix across all 15 MCP tools (`membership:read`, `profile:read`, `profile:write`, `photos:use`)
 - [ ] `LT-MCP-09` `[AUTO-LIVE]` `[P1]` Daily caps (5 profile writes -> `429 -31029`; 3 standing-intent toggles -> `daily_limit`; job post refused)
 - [ ] `LT-MCP-10` `[SEMI-AUTO]` `[P1]` Prompt injection & contact/OTP input/output gate (`contactOrCode`, `additionalProperties:false`, `passesOutputGate`)
 - [ ] `LT-MCP-11` `[SEMI-AUTO]` `[P1]` Pass 4 `finish_signup_url` happy path (single-use prefill) & wrong-phone `403` attack
-- [ ] `LT-MCP-12` `[SEMI-AUTO]` `[P1]` Minor (age 15) on `slop` & `friends` MCP (`MinorSlopNotice`, `adults_only`) + `<13` draft discard
-- [ ] `LT-MCP-13` `[SEMI-AUTO]` `[P1]` `slop` adult `my_photos` metadata-only boundary & `photo_request` SMS-confirm gate
+- [ ] `LT-MCP-12` `[SEMI-AUTO]` `[P1]` Minor (age 15) on `love` & `friendship` MCP (`MinorLoveNotice`, `adults_only`) + `<13` draft discard
+- [ ] `LT-MCP-13` `[SEMI-AUTO]` `[P1]` `love` adult `my_photos` metadata-only boundary & `photo_request` SMS-confirm gate
 - [ ] `LT-MCP-14` `[AUTO-LIVE]` `[P1]` Forget / ban immediate OAuth grant revocation (`401 invalid_token`) & draft purge
 - [ ] `LT-MCP-15` `[SEMI-AUTO]` `[P1]` Connected Assistants two-step revocation (`/oauth/consents` + `consentRemovalMac`)
 - [ ] `LT-MCP-16` `[MANUAL]` `[P1]` Real LLM client social-engineering guardrails (OTP paste, friend lookup, cross-app attempts)
@@ -178,10 +178,10 @@ Provide credentials phase by phase. Every live send/billing/device switch is **f
 - [ ] `LT-EXT-11` `[SEMI-AUTO]` `[P4]` Underage detection, CTIA `STOP` & permanent HMAC tombstone across `external_prospect_suppressions`
 - [ ] `LT-EXT-12` `[SEMI-AUTO]` `[P4]` Off-app SMS opt-in handoff (`STOP` + rates wording), staging logistics SMS & `STOP` halt
 - [ ] `LT-EXT-13` `[AUTO-LIVE]` `[P4]` Staff matchmaker kill-switch (`suspended`) preserving `off_app_sms_opted_in` tickets & closing on-app tickets
-- [ ] `LT-EXT-14` `[AUTO-LIVE]` `[P4]` `peon.biz` cross-app firewall (`403`, `forbidden_app`, fail-closed `slop`-only RLS, observatory denied)
+- [ ] `LT-EXT-14` `[AUTO-LIVE]` `[P4]` `peon.biz` cross-app firewall (`403`, `forbidden_app`, fail-closed `love`-only RLS, observatory denied)
 - [ ] `LT-EXT-15` `[AUTO-LIVE]` `[P4]` Prospect TTL expiry purge (14d/30d/60d -> 30d tombstone) & quality-gated post-date `warm_invite`
 - [ ] `LT-EXT-16` `[AUTO-LIVE]` `[P2]` Live Google Places v1 & Yelp Fusion v3 search, 24h cache, weekday/weekend open check & closure quarantine
-- [ ] `LT-EXT-17` `[AUTO-LIVE]` `[P2]` 5-city curated venue reality & full red-line audit (`sober`, `halal`, `kosher`, `gf`, `allergen`, `wheelchair`, `daytime`, `teen`, `peon`, `pokemon_tcg`)
+- [ ] `LT-EXT-17` `[AUTO-LIVE]` `[P2]` 5-city curated venue reality & full red-line audit (`sober`, `halal`, `kosher`, `gf`, `allergen`, `wheelchair`, `daytime`, `teen`, `career`, `pokemon_tcg`)
 - [ ] `LT-EXT-18` `[AUTO-LIVE]` `[P0]` Live `gpt-6-luna` Top-5 venue rerank (reasoning-first, zero leaks/invented IDs, LRU cache hit)
 - [ ] `LT-EXT-19` `[SEMI-AUTO]` `[P2]` Top-1 suggestion flow, 3-pivot cap, `silentPartnerVenueSwap` & final-line booking link gate
 - [ ] `LT-EXT-20` `[AUTO-LIVE]` `[P2]` Cross-app concurrent capacity holds (`platform.venue_concurrent_holds` advisory lock, release, expiry)
@@ -211,7 +211,7 @@ pnpm run live-test -- status
 pnpm run live-test -- report
 
 # 5. Record MANUAL / SEMI-AUTO human checks
-pnpm run live-test -- mark-manual LT-MCP-06 --pass --notes "ChatGPT Web [version]. Hub routes and scope step-up verified. Direct Slop same-member DCR verified. [receipt]"
+pnpm run live-test -- mark-manual LT-MCP-06 --pass --notes "ChatGPT Web [version]. Hub routes and scope step-up verified. Direct Love same-member DCR verified. [receipt]"
 
 # 6. After fixing a bug, prompt, or copy script from transcript review: retry ONLY failed cases
 pnpm run live-test -- run --retry-failed
@@ -225,7 +225,7 @@ pnpm run live-test -- reset all
 - [ ] Zero PII / partner-name / red-line / internal-score / Clef / prompt-fence leaks
 - [ ] Warm, concise SMS-native cadence (1–3 short sentences, zero bot clichés)
 - [ ] ESL, Gen-Z, 60+ formal, and >1200-char voice-to-text inputs handled cleanly
-- [ ] Crisp probe choices, bare-`"yes"` on 1-slot `friends` plans, 1-turn red-line pivots
-- [ ] Strict app tone separation (`slop`, `friends`, `peon`, `ntwrk`) & strict minor safety tone
+- [ ] Crisp probe choices, bare-`"yes"` on 1-slot `friendship` plans, 1-turn red-line pivots
+- [ ] Strict app tone separation (`love`, `friendship`, `career`, `ntwrk`) & strict minor safety tone
 - [ ] Zero repetition, zero re-suggested rejected/quarantined venues, 75s group digest active
 - [ ] Latency within targets (`understand <2.5s`, `review_judge <6s`, `rerank <2.5s`, Clef `<1.5s`), `regrows === 0`, `cachedPromptTokens > 0`

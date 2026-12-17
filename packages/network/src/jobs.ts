@@ -1,12 +1,12 @@
-// peon.biz job postings and job seats in the ConsentNetwork (#9). Pure: no I/O, no clock, no
+// Career job postings and job seats in the ConsentNetwork (#9). Pure: no I/O, no clock, no
 // randomness. The SQL side (rows, the staff API) is packages/network/service/postings.ts.
 //
-//   JobPosting    one job a hiring manager (a peon member: an adult, active, opted in to work
+//   JobPosting    one job a hiring manager (a career member: an adult, active, opted in to work
 //                 matching) owns: a title, openings, a pay range (required: the pack never proposes a
 //                 job without one), the work model and area, must-haves and nice-to-haves. It is stored
 //                 as rows the engine already reads (postingFacts): an intent "Hire: <title>" (details
-//                 "peon:job") and facets tagged `peon:posting:<id>` on the manager. The snapshot turns
-//                 each active posting into a job seat `job:<id>` (engine peonSeats), so a posting
+//                 "career:job") and facets tagged `career:posting:<id>` on the manager. The snapshot turns
+//                 each active posting into a job seat `job:<id>` (engine careerSeats), so a posting
 //                 persists across restarts with the member's other rows.
 //   intake        a text in a handled turn ("We're hiring a data analyst, 2 openings, $90k-$120k, hybrid
 //                 in Brooklyn, must have SQL"): rules only, never an LLM's open-turn output. The
@@ -19,18 +19,18 @@ import { CITIES, isCity, parseReply, resolveCity, timeZoneLabel, type Category, 
 import { maxOpenings, missingPostingFields, openingCountNeedsCorrection, openingsInRange, payRangeAllowed, postingJobTypeAllowed, postingNeedsArea, postingTimezoneAllowed } from "../../core/src/generated/postingPolicy.ts";
 import { isSeatId, postingIdOf, seatIdOf, seatOwnerOf } from "@thenetwork/engine";
 import type { EngineInput } from "@thenetwork/engine";
-import { JOB_INTENT, JOB_TYPES, T, type BusinessJobType, type PeonMode } from "@thenetwork/engine/src/packs/peon/schema.ts";
-import { NEVER_ASKS, SEAT_RELAY_OPTION } from "@thenetwork/engine/src/packs/peon/copy.ts";
+import { JOB_INTENT, JOB_TYPES, T, type CareerJobType, type CareerMode } from "@thenetwork/engine/src/packs/career/schema.ts";
+import { NEVER_ASKS, SEAT_RELAY_OPTION } from "@thenetwork/engine/src/packs/career/copy.ts";
 import { NEIGHBORHOODS } from "./geo.ts";
 
 export interface JobPosting {
   id: string; managerId: MemberId; title: string;
   /** Role family (a lower-case id, e.g. data_analyst); default: the title as an id. */
   family: string; seniority?: number;
-  jobType?: BusinessJobType;
+  jobType?: CareerJobType;
   timezone?: string;
   openings: number; payMin: number; payMax: number;
-  mode: PeonMode; area?: string; city?: City;
+  mode: CareerMode; area?: string; city?: City;
   must: { skill: string; level: number }[]; nice: string[];
   sponsors?: boolean;
   status: "active" | "closed";
@@ -47,8 +47,8 @@ export interface PostingDraft {
   chooseUpdate?: boolean;
   /** The exact saved posting shown in an update or close read-back (postingRevision). */
   revision?: string;
-  title?: string; family?: string; seniority?: number; jobType?: BusinessJobType; timezone?: string; openings?: number; payMin?: number; payMax?: number;
-  mode?: PeonMode; area?: string; city?: City; must?: { skill: string; level: number }[]; nice?: string[]; sponsors?: boolean;
+  title?: string; family?: string; seniority?: number; jobType?: CareerJobType; timezone?: string; openings?: number; payMin?: number; payMax?: number;
+  mode?: CareerMode; area?: string; city?: City; must?: { skill: string; level: number }[]; nice?: string[]; sponsors?: boolean;
   /** Questions asked for this draft (at most 2 before it is dropped). */
   asks?: number;
   /** The field the last question asked for; only a reply to "What's the job title?" can be a bare title. */
@@ -123,7 +123,7 @@ export function normalizeWorkMode(text: string): string {
     .replace(UNAVAILABLE_MODES, "not $1");
 }
 
-export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): PeonMode | undefined {
+export function readWorkMode(modeText: string, fallbackOnsite: boolean, onsite = /\b(?:on-?site|in[- ]office|in person)\b/i): CareerMode | undefined {
   if (/\bremote\b/i.test(modeText)) return "remote";
   if (/\bhybrid\b/i.test(modeText)) return "hybrid";
   if (onsite.test(modeText)) return "onsite";
@@ -385,10 +385,10 @@ export function missing(d: PostingDraft): NonNullable<PostingDraft["asked"]>[] {
 
 const human = (s: string) => s.replace(/_/g, " ");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const where = (mode: PeonMode | undefined, area: string | undefined) => (mode === "remote" ? "remote" : `${mode ?? "onsite"}${area ? ` in ${cap(human(area))}` : ""}`);
+const where = (mode: CareerMode | undefined, area: string | undefined) => (mode === "remote" ? "remote" : `${mode ?? "onsite"}${area ? ` in ${cap(human(area))}` : ""}`);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-/** Peon copy for the intake. Short words, no domain names (the leak guard reads a domain as contact details). */
+/** Career copy for the intake. Short words, no domain names (the leak guard reads a domain as contact details). */
 export const POSTING_COPY = {
   adultsOnly: "Job posts are for adults (18+) only.",
   notReady: "I can't post jobs for you right now. A person on our team will take a look.",
@@ -687,7 +687,7 @@ export function postingProblem(p: JobPosting): string | undefined {
 
 /**
  * The rows of a posting in the engine's own types (the snapshot reads the same shape from Postgres):
- * the intent and the manager's facets tagged `peon:posting:<id>`. The openings facet is matchable;
+ * the intent and the manager's facets tagged `career:posting:<id>`. The openings facet is matchable;
  * what a candidate may hear (title, pay, place, must-haves) is shareable.
  */
 export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] } {
@@ -698,7 +698,7 @@ export function postingFacts(p: JobPosting): { intent: Intent; facets: Facet[] }
   // One row per skill (the facet id is unique): the highest stated level wins.
   const mustLevels = new Map<string, number>();
   for (const { skill, level } of p.must) mustLevels.set(skill, Math.max(level, mustLevels.get(skill) ?? level));
-  // The posted headcount stays on a closed row; the seat projection (engine peonSeats) gives a closed posting no openings.
+  // The posted headcount stays on a closed row; the seat projection (engine careerSeats) gives a closed posting no openings.
   const market: City = p.city ?? "nyc";
   const facets: Facet[] = [
     f("revision", "fact", "Posting revision", [
@@ -733,7 +733,7 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
   const openings = Number(one(T.openings)?.trim() || "1");
   const seniority = one(T.seniority);
   const rawJobType = one(T.jobType);
-  const jobType = rawJobType && (JOB_TYPES as readonly string[]).includes(rawJobType) ? rawJobType as BusinessJobType : undefined;
+  const jobType = rawJobType && (JOB_TYPES as readonly string[]).includes(rawJobType) ? rawJobType as CareerJobType : undefined;
   const timezone = one(T.timezone);
   const updatedAt = Number(one(T.postingUpdatedAt));
   const closedReason = one(T.postingClosedReason);
@@ -744,7 +744,7 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
     ...(seniority ? { seniority: Number(seniority) } : {}),
     ...(jobType ? { jobType } : {}),
     ...(timezone ? { timezone } : {}),
-    openings: Number.isFinite(openings) ? openings : 1, payMin, payMax, mode: (one(T.mode) ?? "onsite") as PeonMode,
+    openings: Number.isFinite(openings) ? openings : 1, payMin, payMax, mode: (one(T.mode) ?? "onsite") as CareerMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
     must: tags.filter(t => t.startsWith(T.must)).map(t => { const [s, l] = t.slice(T.must.length).split(":"); return { skill: s!, level: Number(l ?? 2) }; }),
@@ -756,7 +756,7 @@ export function postingFromFacts(intent: Intent, facets: readonly Facet[]): JobP
   };
 }
 
-// ------------------------------------------------------------------ seat copy (the peon hooks, service/packs.ts)
+// ------------------------------------------------------------------ seat copy (the career hooks, service/packs.ts)
 /** What the seat copy needs of a job seat, read from the pack input (shareable posting facets only). */
 export interface SeatJob { title: string; pay?: string; where?: string; must: { skill: string; level: number }[] }
 
@@ -765,7 +765,7 @@ export function seatJob(input: Pick<EngineInput, "facets" | "intents">, seat: Me
   const facets = input.facets.filter(f => f.memberId === seat);
   const tags = facets.flatMap(f => f.tags);
   const pay = tags.find(t => t.startsWith(T.pay))?.slice(T.pay.length).split("-");
-  const mode = tags.find(t => t.startsWith(T.mode))?.slice(T.mode.length) as PeonMode | undefined;
+  const mode = tags.find(t => t.startsWith(T.mode))?.slice(T.mode.length) as CareerMode | undefined;
   const area = tags.find(t => t.startsWith(T.area))?.slice(T.area.length);
   return {
     title: (intent?.objective ?? "").replace(/^Hire:\s*/i, "") || "a role",
@@ -778,7 +778,7 @@ export function seatJob(input: Pick<EngineInput, "facets" | "intents">, seat: Me
 export function mustMarks(input: Pick<EngineInput, "facets">, candidate: MemberId, job: SeatJob): { skill: string; met: boolean }[] {
   const level = new Map<string, number>();
   for (const f of input.facets) if (f.memberId === candidate) for (const t of f.tags) {
-    const m = /^peon:(?:skill|demonstrated):([^:]+):(\d)$/.exec(t);
+    const m = /^career:(?:skill|demonstrated):([^:]+):(\d)$/.exec(t);
     if (m) level.set(m[1]!, Math.max(level.get(m[1]!) ?? 0, Number(m[2])));
   }
   return job.must.map(m => ({ skill: m.skill, met: (level.get(m.skill) ?? -1) >= m.level }));

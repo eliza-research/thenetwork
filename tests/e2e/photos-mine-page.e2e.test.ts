@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 // spec/photosMinePage.md, "The person takes back one share at a time, and only the server's answer marks it taken back"
 // spec/photosMinePage.md, "Story: A timed-out or moved link shows nothing"
 // spec/photosMinePage.md, "Story: Reach every outcome"
@@ -32,7 +33,7 @@ const DAY = 86_400_000;
 describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machine against the site router and the backend)", () => {
   let st: Stack, sql: SQL;
   const realFetch = globalThis.fetch;
-  beforeAll(async () => { st = await startStack({ slopPhotoReviewer: true }); sql = new SQL({ url: st.url, max: 2 }); }, T);
+  beforeAll(async () => { st = await startStack({ lovePhotoReviewer: true }); sql = new SQL({ url: st.url, max: 2 }); }, T);
   afterEach(() => { globalThis.fetch = realFetch; });
   afterAll(async () => { globalThis.fetch = realFetch; await sql?.close(); await st?.close(); });
 
@@ -60,7 +61,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
   let seq = 0;
   const turn = async (phone: string, text: string) => {
     const messageId = `photos-mine-${++seq}`;
-    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "slop" };
+    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: publicAppId("love") };
     const raw = JSON.stringify(body);
     const res = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) }, body: raw }));
     expect(res.status).toBe(200);
@@ -68,7 +69,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     return ((await res.json()) as { replies?: string[] }).replies?.join(" ") ?? "";
   };
   const member = async (phone: string) => {
-    const [row] = await sql`select p.person_id, m.member_id from platform.phone_identities p join platform.memberships m on m.person_id = p.person_id and m.app_id = 'slop' where p.e164 = ${phone}`;
+    const [row] = await sql`select p.person_id, m.member_id from platform.phone_identities p join platform.memberships m on m.person_id = p.person_id and m.app_id = 'love' where p.e164 = ${phone}`;
     return { personId: row!.person_id as string, memberId: row!.member_id as string };
   };
   const mineToken = (reply: string) => /\/photos\/mine#([A-Za-z0-9_-]{43})/.exec(reply)?.[1];
@@ -79,15 +80,15 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
   let pairSeq = 0;
   const pair = async (senderName: string, ...receiverNames: string[]) => {
     const senderPhone = newPhone();
-    expect((await webJoin(st, "slop", senderPhone, { age: 29, firstName: senderName })).res.status).toBe(200);
+    expect((await webJoin(st, "love", senderPhone, { age: 29, firstName: senderName })).res.status).toBe(200);
     const sender = await member(senderPhone);
     const receivers: { phone: string; memberId: string; personId: string; threadId: string }[] = [];
     for (const name of receiverNames) {
       const phone = newPhone();
-      expect((await webJoin(st, "slop", phone, { age: 31, firstName: name })).res.status).toBe(200);
+      expect((await webJoin(st, "love", phone, { age: 31, firstName: name })).res.status).toBe(200);
       receivers.push({ phone, ...(await member(phone)), threadId: `e2e-mine-${++pairSeq}` });
     }
-    await st.svc.runtimeFor("slop")!.unitOfWork(n => {
+    await st.svc.runtimeFor("love")!.unitOfWork(n => {
       const s = n.exportState(), now = st.clock.now();
       for (const r of receivers) {
         const id = r.threadId, ids = [sender.memberId, r.memberId];
@@ -95,7 +96,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
       }
       n.importState(s);
     });
-    for (const tag of ["first", "second"]) expect((await st.svc.photos.upload(sender.personId, "slop", png(`${senderName}-${tag}`), PHOTO_CONSENT.version)).ok).toBe(true);
+    for (const tag of ["first", "second"]) expect((await st.svc.photos.upload(sender.personId, "love", png(`${senderName}-${tag}`), PHOTO_CONSENT.version)).ok).toBe(true);
     return { senderPhone, sender, receivers };
   };
   const offer = async (senderPhone: string, words: string) => {
@@ -109,9 +110,9 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
       await st.svc.tick();
     }
     for (const item of await sql`select id from platform.photo_relay_items where offer_id = ${o!.id} and state = 'pending'`) {
-      const preview = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${item.id}/photo?app=slop`, { headers: { authorization: `Bearer ${SAFETY_TOKEN}` } }));
+      const preview = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${item.id}/photo?app=love`, { headers: { authorization: `Bearer ${SAFETY_TOKEN}` } }));
       await preview.arrayBuffer();
-      const res = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${item.id}/release?app=slop`, { method: "POST",
+      const res = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${item.id}/release?app=love`, { method: "POST",
         headers: { authorization: `Bearer ${SAFETY_TOKEN}`, "content-type": "application/json" },
         body: JSON.stringify({ note: "Photo checked for consent and safety", photoReviewToken: preview.headers.get("x-network-photo-review-token") }) }));
       expect(res.status, await res.clone().text()).toBe(200);
@@ -184,7 +185,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
 
     const token = mineToken(await turn(senderPhone, "MY PHOTOS"));
     expect(token).toBeDefined();
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const p = new MinePage(token!);
     await p.open();
     expect([p.page.screen, p.page.photos, p.page.grants, p.page.linkHeld]).toEqual(["HoldingsList", 2, 2, true]);
@@ -218,9 +219,9 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     const { senderPhone, sender, receivers } = await pair("Drew", "Maya", "Tess");
     await offer(senderPhone, "send Maya my first photo");
     await offer(senderPhone, "send Tess my first photo");
-    await sql`update network.members set name = 'Maya' where app_id = 'slop' and id = ${receivers[1]!.memberId}`;
+    await sql`update network.members set name = 'Maya' where app_id = 'love' and id = ${receivers[1]!.memberId}`;
     const token = mineToken(await turn(senderPhone, "MY PHOTOS"))!;
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const p = new MinePage(token);
     await p.open();
     expect(p.photos[0]!.shares.map(share => share.firstName)).toEqual(["Maya", "Maya"]);
@@ -240,7 +241,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     const { senderPhone, sender, receivers: [sam] } = await pair("Bea", "Sam");
     await offer(senderPhone, "send Sam my first photo");
     const token = mineToken(await turn(senderPhone, "MY PHOTOS"))!;
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const p = new MinePage(token);
     await p.open();
     expect(p.share("Sam", 1).share.access).toBe("GrantAsked");
@@ -262,7 +263,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     const noticeAt = new Date(declined!.notice_at).getTime();
     st.clock.set(noticeAt - 120_000);
     const token = mineToken(await turn(senderPhone, "MY PHOTOS"))!;
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const p = new MinePage(token);
     await p.open();
     expect(p.share("Sam", 1).share.access).toBe("GrantAsked");
@@ -276,17 +277,17 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     await offer(senderPhone, "send Maya my first photo");
     const token = mineToken(await turn(senderPhone, "MY PHOTOS"))!;
     const first = new Browser();
-    pageOnSite("slop", first);
+    pageOnSite("love", first);
     const p = new MinePage(token);
     await p.open();
     expect(p.page.screen).toBe("HoldingsList");
 
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const other = new MinePage(token);
     await other.open();
     expect([other.page.screen, other.page.linkHeld, other.photos]).toEqual(["HoldingsOtherPhone", false, []]);
 
-    pageOnSite("slop", first);
+    pageOnSite("love", first);
     st.clock.advance(15 * 60_000);
     expect(await p.takeBack("Maya", 1)).toBe("TakeBackTimedOut");
     expect([p.page.screen, p.page.linkHeld]).toEqual(["HoldingsTimedOut", false]);
@@ -301,7 +302,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
   }, T);
 
   test("a malformed token sends nothing; an unknown token, a check link, another site and a member no longer 18+ show the link does not work", async () => {
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const malformed = new MinePage("short");
     await malformed.open();
     expect([malformed.page.screen, malformed.requests]).toEqual(["HoldingsUnavailable", 0]);
@@ -325,7 +326,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     const older = await pair("Eve", "Jordan");
     const minorToken = mineToken(await turn(older.senderPhone, "MY PHOTOS"))!;
     await st.svc.accounts.recordAge(older.senderPhone, await st.svc.people.getPerson(older.sender.personId), 16);
-    pageOnSite("slop", new Browser());
+    pageOnSite("love", new Browser());
     const minor = new MinePage(minorToken);
     await minor.open();
     expect([minor.page.screen, minor.photos]).toEqual(["HoldingsUnavailable", []]);
@@ -339,7 +340,7 @@ describe.skipIf(!pgAvailable)("my photos page (the /photos/mine shell and machin
     const p = new MinePage(token);
     await p.open();
     expect([p.page.screen, p.page.notice, p.page.linkHeld]).toEqual(["HoldingsOpenFailed", "HoldingsUnreachable", true]);
-    pageOnSite("slop", phone);
+    pageOnSite("love", phone);
     await p.retry();
     expect([p.page.screen, p.page.photos, p.page.grants]).toEqual(["HoldingsList", 2, 0]);
     expect(p.photos.every(ph => ph.shares.length === 0)).toBe(true);

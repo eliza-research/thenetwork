@@ -45,9 +45,9 @@ const TIMEOUT_MS = 180_000;
 
 const BRAND_APPS: ReadonlyArray<{ app: AppId; key: AppKey; domain: string }> = [
   { app: "ntwrk", key: "Ntwrk", domain: "ntwrk.party" },
-  { app: "slop", key: "Slop", domain: "slop.date" },
-  { app: "peon", key: "Peon", domain: "peon.biz" },
-  { app: "friends", key: "Friends", domain: "friends.help" },
+  { app: "love", key: "Love", domain: "slop.date" },
+  { app: "career", key: "Career", domain: "peon.biz" },
+  { app: "friendship", key: "Friendship", domain: "friends.help" },
 ];
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
@@ -84,7 +84,7 @@ describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + b
       const retiredSettings = await st.site(app, "/settings");
       expect([404, 410]).toContain(retiredSettings.status);
 
-      if (!siteHasPage(app === "ntwrk" ? "Ntwrk" : app === "slop" ? "Slop" : app === "peon" ? "Peon" : "Friends", "JoinPage")) {
+      if (!siteHasPage(app === "ntwrk" ? "Ntwrk" : app === "love" ? "Love" : app === "career" ? "Career" : "Friendship", "JoinPage")) {
         const retiredJoin = await st.site(app, "/join");
         expect([301, 302, 307, 308, 404, 410]).toContain(retiredJoin.status);
       }
@@ -155,7 +155,7 @@ describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + b
   }, TIMEOUT_MS);
 
   test("peon.biz /join drives real OTP sign-in, under-13 refusal, adult join, and reload persistence with 0 errors and 0 overflow", async () => {
-    const origin = st.sites.peon.origin;
+    const origin = st.sites.career.origin;
     const context = await browser.newContext({ viewport: DESKTOP_VIEWPORT, colorScheme: "light" });
     await context.route("**/*", (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -304,11 +304,11 @@ describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + b
 
     // 3. /phone on slop.date interactive OTP sign-in and new-number form.
     {
-      const slopPhone = newPhone();
-      const slopJoin = await webJoin(st, "slop", slopPhone, { age: 30, firstName: "Maya" });
-      expect(slopJoin.res.status).toBe(200);
+      const lovePhone = newPhone();
+      const loveJoin = await webJoin(st, "love", lovePhone, { age: 30, firstName: "Maya" });
+      expect(loveJoin.res.status).toBe(200);
 
-      const origin = st.sites.slop.origin;
+      const origin = st.sites.love.origin;
       const context = await browser.newContext({ viewport: DESKTOP_VIEWPORT, colorScheme: "light" });
       await context.route("**/*", (route) =>
         new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -321,12 +321,12 @@ describe.skipIf(!pgAvailable)("QA Suite 1: Public brand sites (real Chromium + b
 
       try {
         await page.goto(`${origin}/phone`, { waitUntil: "networkidle" });
-        await page.getByLabel("Mobile number").fill(slopPhone.slice(2));
+        await page.getByLabel("Mobile number").fill(lovePhone.slice(2));
         st.clock.advance(31_000);
         await page.getByRole("button", { name: "Text me a code" }).click();
         const codeInput = page.getByLabel(/code/i);
         await codeInput.waitFor({ state: "visible", timeout: 10_000 });
-        await codeInput.fill(st.otp.last(slopPhone)!);
+        await codeInput.fill(st.otp.last(lovePhone)!);
         await page.getByRole("button", { name: /verify|continue/i }).click();
 
         // Wait for the new-number change form.

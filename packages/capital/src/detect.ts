@@ -93,7 +93,7 @@ export function detectGaming(entries: readonly LedgerEntry[], now: number, cfg: 
       for (const c of e.provenance.confirmedBy) if (back.has(c)) recipConfirmers.add(c);
     }
     // A two-person "ring" whose credits are mostly plans together is the staged_meetup pattern; it is
-    // judged there (stagedRepeat), so honest close friends are not flagged twice. A pair still
+    // judged there (stagedRepeat), so honest close friendship are not flagged twice. A pair still
     // counts here on its other credits (help, needs).
     const relevant = ringRelevant(m, confirmed, recipConfirmers.size === 1);
     const relevantRecipConfirmers = new Set<MemberId>();

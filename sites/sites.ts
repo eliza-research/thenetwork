@@ -9,8 +9,8 @@ import { build as buildWorker, formatMessages } from "esbuild";
 import { parse as parseYaml } from "yaml";
 import { mcpUrlFor, skillsConfig } from "./skills.config.ts";
 import { isDevLoopbackAllowed } from "../packages/core/src/dev-loopback.ts";
-import { RUN_WORKER_FIRST } from "../deploy/router.ts";
-import { APPS, stagingSiteOrigins } from "../packages/platform/src/apps.ts";
+import { RUN_WORKER_FIRST, SITE_KEYS } from "../deploy/router.ts";
+import { APP_IDS, APPS, PAGES_PROJECT, stagingSiteOrigins } from "../packages/platform/src/apps.ts";
 import { siteApp } from "../apps/site/prerender.ts";
 import type { AppKey } from "../packages/core/src/generated/brandIdentity.ts";
 import { type SitePage, siteHasPage, sitePageList, skillAllowOrigin, skillCacheSeconds, skillContentType, updateHandoffAssetPath } from "../packages/core/src/generated/sitePages.ts";
@@ -34,7 +34,7 @@ import {
 } from "../packages/core/src/generated/agentSignup.ts";
 import type { Approval } from "../packages/core/src/generated/agentPhoneHandoff.ts";
 
-import type { AppId } from "../packages/core/src/types.ts";
+import { type AppId, toAppId } from "../packages/core/src/types.ts";
 export type { AppId };
 export { resetSiteApp } from "../apps/site/prerender.ts";
 
@@ -91,15 +91,15 @@ export const securityHeaders = (app: AppKey, env?: Record<string, string | undef
   };
 };
 
-export const SITES: Site[] = [
-  { app: "ntwrk", key: "Ntwrk", domain: "ntwrk.party", project: "ntwrk-party", port: 5101, src: join(here, "ntwrk.party/static"), skill: "ntwrk-party" },
-  { app: "slop", key: "Slop", domain: "slop.date", project: "slop-date", port: 5102, src: join(here, "slop.date/static"), skill: "slop-date" },
-  { app: "peon", key: "Peon", domain: "peon.biz", project: "peon-biz", port: 5103, src: join(here, "peon.biz/static"), skill: "peon-biz" },
-  { app: "friends", key: "Friends", domain: "friends.help", project: "friends-help", port: 5104, src: join(here, "friends.help/static"), skill: "friends-help" },
-];
+export const SITES: Site[] = APP_IDS.map((app, index) => {
+  const key = SITE_KEYS[app];
+  const domain = APPS[app].domain;
+  return { app, key, domain, project: PAGES_PROJECT[app], port: 5101 + index, src: join(here, domain, "static"), skill: brandFor(key).skillName };
+});
 
 export function site(app: string): Site {
-  const s = SITES.find((x) => x.app === app || x.domain === app);
+  const id = toAppId(app);
+  const s = SITES.find((x) => x.app === id || x.domain === app);
   if (!s) throw new Error(`unknown site: ${app}`);
   return s;
 }

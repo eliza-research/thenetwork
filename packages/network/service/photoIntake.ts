@@ -9,7 +9,7 @@ import type { MembershipState, PeopleStore } from "../../platform/src/store.ts";
 import { DAY, type DevLoopbackEnv } from "@thenetwork/core";
 import { isAllowedMediaUrl } from "../../blooio/src/blooio/webhook.ts";
 
-export const PHOTO_APP: AppId = "slop";
+export const PHOTO_APP: AppId = "love";
 export const PHOTO_MAX_PER_MESSAGE = photoMaxPerMessage;
 export const LIVE_MEMBERSHIP_STATES: readonly MembershipState[] = ["active", "paused", "onboarding"];
 
@@ -72,7 +72,7 @@ export class PhotoIntake {
 
   async photosIn(e164: string, mediaUrls: readonly string[], ref: string): Promise<PhotoIntakeOutcome> {
     const who = await this.member(e164);
-    if (!who) { this.d.log?.("[photos] a photo by text from someone with no slop membership: dropped, not fetched"); return { outcome: "not_member" }; }
+    if (!who) { this.d.log?.("[photos] a photo by text from someone with no love membership: dropped, not fetched"); return { outcome: "not_member" }; }
     const refused = await this.d.photos.mayTake(who.person.id, PHOTO_APP);
     if (refused) {
       this.d.log?.(`[photos] a photo by text refused (${refused}): dropped, not fetched, not stored`);

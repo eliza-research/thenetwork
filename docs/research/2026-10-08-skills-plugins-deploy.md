@@ -2,7 +2,7 @@
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/research/2026-10-08-skills-plugins-deploy.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 
-> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friends`, `friendsPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
+> **Superseded names (2026-10-08 cleanup note).** This is a dated research record. Since it was written: buddies.nyc was renamed friends.help (AppId `friendship`, `friendshipPack`); ntwrk.club belongs to someone else and is not used (ntwrk.party is the home page); `packages/worlds` moved to `packages/sim/src/apps`; the prototypes were deleted or promoted (`packages/blooio`). Current decisions: AGENTS.md "Platform decisions" and docs/mvp-plan.md.
 
 Status: research and design, 2026-10-08 (UTC). Nothing here is built or deployed. A Claude agent wrote it from the sources listed in section 0 and from reading the repos. Items marked **verify** could not be confirmed on a primary page.
 
@@ -11,9 +11,9 @@ Scope: four sites on one shared backend.
 | App id (code) | Site | What it is |
 |---|---|---|
 | `ntwrk` | ntwrk.party | The Network, home of all apps. "All of these apps are powered by The Network." |
-| `slop` | slop.date | Dating |
-| `peon` | peon.biz | Hiring |
-| `buddies` (rename pending) | friends.help (was buddies.nyc) | Friends in New York City |
+| `love` | slop.date | Love |
+| `career` | peon.biz | Hiring |
+| `buddies` (rename pending) | friends.help (was buddies.nyc) | Friendship in New York City |
 
 Founder rules this design assumes:
 
@@ -74,13 +74,13 @@ Live checks, run 2026-10-08 03:11 UTC:
 ## 1. Findings that change the plan
 
 1. **slop.date cannot be in a public OpenAI plugin today.** OpenAI's plugin guidelines (S6) say plugins must be "suitable for general audiences, including users aged 13–17". They also say "mature (18+) experiences will arrive once appropriate age verification and controls are in place". An 18+ dating service fails both tests. The existing connector design already keeps romance out of every connector (`CHATGPT-APPS-SDK.md`, teen-safe profile).
-   - **Recommendation:** the public ChatGPT/Codex plugin covers ntwrk.party, peon.biz and friends.help, and its MCP never returns slop.
+   - **Recommendation:** the public ChatGPT/Codex plugin covers ntwrk.party, peon.biz and friends.help, and its MCP never returns love.
    - slop.date still publishes its SKILL.md on its own site for agents that read the web, such as Claude Code. That skill hands the person a link and does nothing else.
    - **Open question:** peon.biz (18+ matching) and friends.help (meeting strangers) are fine for a general audience only at the signup-information level. The founder should ask OpenAI before submitting.
-2. **The age rule in the code does not match the founder's rule.** `packages/platform/src/apps.ts` sets `minJoinAge: 18` for slop, peon and buddies. `sites/README.md` also says "Open, 18+". The founder's rule is 13+ join and 18+ matching for all apps.
+2. **The age rule in the code does not match the founder's rule.** `packages/platform/src/apps.ts` sets `minJoinAge: 18` for love, career and buddies. `sites/README.md` also says "Open, 18+". The founder's rule is 13+ join and 18+ matching for all apps.
    - Every SKILL.md must read its ages from one source of truth: `app_info` from the backend, plus a build-time test against `APPS`. Otherwise the skill and the server will drift.
    - The examples below follow the founder's rule. They also say plainly that the dating, hiring and friends products never match anyone under 18.
-   - The architecture doc (section 2.6) recommends 18+ to join slop, peon and buddies. Joining a dating app at 13 gives a minor nothing to use, so the founder should confirm the rule for slop.date before launch.
+   - The architecture doc (section 2.6) recommends 18+ to join love, career and buddies. Joining a dating app at 13 gives a minor nothing to use, so the founder should confirm the rule for slop.date before launch.
 3. **slop.date and friends.help are probably in a different Cloudflare account.**
    - ntwrk.party and peon.biz use the nameserver pair `karl`/`stella.ns.cloudflare.com`.
    - slop.date and friends.help use `jessica`/`matt.ns.cloudflare.com`.
@@ -106,7 +106,7 @@ Live checks, run 2026-10-08 03:11 UTC:
     - Apple's per-line limits are shared by all apps.
     - The contact card cannot carry an app's name.
     - The first-message keyword must route the app.
-    - STOP needs per-app wording ("STOP SLOP" versus "STOP").
+    - STOP needs per-app wording ("STOP LOVE" versus "STOP").
 
     The skills below say what the person texts. `packages/platform` has no keyword table yet; `app_info` must return it.
 
@@ -163,11 +163,11 @@ Two values are not decided yet. Sources write them as placeholders, and the buil
 ```markdown
 ---
 name: slop-date
-description: Explains slop.date, a dating service by text message that is powered by The Network, and helps a person sign themselves up. Use when someone asks what slop.date is, whether it is safe or right for them, how to join, what happens to their data, or how to stop or delete their account. Gives the person a link and a text keyword so they can sign up themselves. Never signs anyone up, never handles verification codes, and never searches, browses or contacts other people.
+description: Explains slop.date, a love service by text message that is powered by The Network, and helps a person sign themselves up. Use when someone asks what slop.date is, whether it is safe or right for them, how to join, what happens to their data, or how to stop or delete their account. Gives the person a link and a text keyword so they can sign up themselves. Never signs anyone up, never handles verification codes, and never searches, browses or contacts other people.
 license: Proprietary. Terms at https://slop.date/terms
 compatibility: Works without network access. Optional live status uses The Network MCP server at {{NETWORK_MCP_URL}}, which is not available in ChatGPT.
 metadata:
-  app: slop
+  app: love
   site: https://slop.date
   backend: "{{NETWORK_BACKEND}}"
   operator: Eliza Research Corporation
@@ -176,7 +176,7 @@ metadata:
 
 # slop.date
 
-slop.date is a dating service that runs by text message. You text one number. A matchmaker
+slop.date is a love service that runs by text message. You text one number. A matchmaker
 agent learns what you are looking for and, now and then, suggests one person. Nobody is
 introduced unless both people say yes. It is one of several apps powered by The Network
 (https://ntwrk.party). They all share one backend at {{NETWORK_BACKEND}} and one text line.
@@ -184,8 +184,8 @@ introduced unless both people say yes. It is one of several apps powered by The 
 ## What the person is signing up for
 
 - Text messages from slop.date's matchmaker on {{NETWORK_LINE}}. Frequency varies. Message and
-  data rates may apply. Reply STOP SLOP to stop slop.date only, STOP ALL to stop every app, HELP for help.
-- Dating introductions only with mutual opt-in. No browsing of profiles, no swiping, no feed.
+  data rates may apply. Reply STOP LOVE to stop slop.date only, STOP ALL to stop every app, HELP for help.
+- Love introductions only with mutual opt-in. No browsing of profiles, no swiping, no feed.
 - What they tell the matchmaker (preferences, availability, the kind of person they hope to meet) is
   used to suggest introductions on slop.date. Orientation and sexual preferences are treated as
   sensitive and are never shown to anyone without the person's say-so.
@@ -202,7 +202,7 @@ introduced unless both people say yes. It is one of several apps powered by The 
 
 ## How a person joins (they do it, not you)
 
-1. Text: send the word SLOP as the first message to {{NETWORK_LINE}} from their own phone. Or
+1. Text: send the word LOVE as the first message to {{NETWORK_LINE}} from their own phone. Or
 2. Web: open https://slop.date/join, enter their own phone number, and type the code that arrives
    by text into that page.
 
@@ -212,7 +212,7 @@ Give them the link or the keyword and stop there. The person verifies their own 
 
 - Explain slop.date, how matching works, the age rule, privacy and safety, using this file and
   the pages linked here.
-- Give the join link https://slop.date/join or the keyword SLOP and the number {{NETWORK_LINE}}.
+- Give the join link https://slop.date/join or the keyword LOVE and the number {{NETWORK_LINE}}.
 - Help them think about what to say to the matchmaker, if they ask.
 - Point to settings (https://slop.date/settings), export, STOP and delete.
 
@@ -239,7 +239,7 @@ https://slop.date/privacy. Terms: https://slop.date/terms. SMS terms: https://sl
 
 ## If the MCP server is connected (not ChatGPT)
 
-- `app_info` with `app: "slop"` returns the current rules and links. Prefer it over this file
+- `app_info` with `app: "love"` returns the current rules and links. Prefer it over this file
   if they differ.
 - `start_signup` returns the same link and keyword for the person to use.
 - `check_status` works only after the person signs in themselves in the browser window the
@@ -257,7 +257,7 @@ description: Explains peon.biz, a hiring service by text message powered by The 
 license: Proprietary. Terms at https://peon.biz/terms
 compatibility: Works without network access. Optional live status uses The Network MCP server at {{NETWORK_MCP_URL}}.
 metadata:
-  app: peon
+  app: career
   site: https://peon.biz
   backend: "{{NETWORK_BACKEND}}"
   operator: Eliza Research Corporation
@@ -271,7 +271,7 @@ The Network (https://ntwrk.party) and shares its backend at {{NETWORK_BACKEND}} 
 
 ## What the person is signing up for
 
-- Texts from peon.biz's recruiter agent on {{NETWORK_LINE}}. Reply STOP PEON to stop peon.biz only,
+- Texts from peon.biz's recruiter agent on {{NETWORK_LINE}}. Reply STOP CAREER to stop peon.biz only,
   STOP ALL to stop every app, HELP for help.
 - They choose one: looking for work, or hiring for a team.
 - Automated matching ranks candidates and roles. Before peon.biz is used for New York City roles it
@@ -288,7 +288,7 @@ The Network (https://ntwrk.party) and shares its backend at {{NETWORK_BACKEND}} 
 
 ## How a person joins (they do it, not you)
 
-1. Text PEON as the first message to {{NETWORK_LINE}} from their own phone, or
+1. Text CAREER as the first message to {{NETWORK_LINE}} from their own phone, or
 2. Open https://peon.biz/join, enter their own number, and type the code into that page.
 
 ## What you may do
@@ -307,7 +307,7 @@ Nothing crosses apps without the person's consent. Export or delete at https://p
 Policy: https://peon.biz/privacy. Terms: https://peon.biz/terms. SMS terms: https://peon.biz/sms-terms.
 
 ## If the MCP server is connected
-`app_info` (app "peon"), `start_signup`, and, after the person signs in themselves, `check_status`.
+`app_info` (app "career"), `start_signup`, and, after the person signs in themselves, `check_status`.
 ```
 
 ### 2.6 friends.help
@@ -317,7 +317,7 @@ Policy: https://peon.biz/privacy. Terms: https://peon.biz/terms. SMS terms: http
 ```markdown
 ---
 name: friends-help
-description: Explains friends.help, a service by text message powered by The Network that helps adults in New York City make friends and plans, and helps a person sign themselves up. Use when someone asks what friends.help is, whether it is safe, how to join, what happens to their data, or how to stop or delete their account. Gives a link and a text keyword. Never signs anyone up, never handles verification codes, never contacts or describes other people.
+description: Explains friends.help, a service by text message powered by The Network that helps adults in New York City make friendship and plans, and helps a person sign themselves up. Use when someone asks what friends.help is, whether it is safe, how to join, what happens to their data, or how to stop or delete their account. Gives a link and a text keyword. Never signs anyone up, never handles verification codes, never contacts or describes other people.
 license: Proprietary. Terms at https://friends.help/terms
 compatibility: Works without network access. Optional live status uses The Network MCP server at {{NETWORK_MCP_URL}}.
 metadata:
@@ -330,12 +330,12 @@ metadata:
 
 # friends.help
 
-friends.help helps people in New York City find friends and things to do together, by text.
+friends.help helps people in New York City find friendship and things to do together, by text.
 Plans are in public places and start in small groups. It is powered by The Network
 (https://ntwrk.party), with one backend at {{NETWORK_BACKEND}} and one text line.
 
 ## What the person is signing up for
-- Texts from friends.help on {{NETWORK_LINE}}. Reply STOP FRIENDS to stop friends.help only,
+- Texts from friends.help on {{NETWORK_LINE}}. Reply STOP FRIENDSHIP to stop friends.help only,
   STOP ALL to stop every app, HELP for help.
 - Suggestions of people and plans they asked for, only with mutual opt-in. Report and block by
   text at any time. A check-in after each plan.
@@ -345,7 +345,7 @@ Plans are in public places and start in small groups. It is powered by The Netwo
   nobody under 18 is matched, introduced or shown to anyone.
 
 ## How a person joins (they do it, not you)
-1. Text FRIENDS as the first message to {{NETWORK_LINE}} from their own phone, or
+1. Text FRIENDSHIP as the first message to {{NETWORK_LINE}} from their own phone, or
 2. Open https://friends.help/join, enter their own number, and type the code into that page.
 
 ## What you may do / must never do
@@ -368,7 +368,7 @@ Policy: https://friends.help/privacy. Terms: https://friends.help/terms. SMS ter
 ```markdown
 ---
 name: ntwrk-party
-description: Explains The Network (ntwrk.party), the private text-message network that powers slop.date (dating), peon.biz (hiring) and friends.help (friends in New York City), and points a person to the right app to sign themselves up. Use when someone asks what The Network or any of its apps is, which app fits what they want, how joining works, who can join, how privacy works across apps, or how to stop or delete. Never signs anyone up and never handles verification codes.
+description: Explains The Network (ntwrk.party), the private text-message network that powers slop.date (love), peon.biz (hiring) and friends.help (friendship in New York City), and points a person to the right app to sign themselves up. Use when someone asks what The Network or any of its apps is, which app fits what they want, how joining works, who can join, how privacy works across apps, or how to stop or delete. Never signs anyone up and never handles verification codes.
 license: Proprietary. Terms at https://ntwrk.party/terms
 compatibility: Works without network access. Optional live status uses The Network MCP server at {{NETWORK_MCP_URL}}.
 metadata:
@@ -388,9 +388,9 @@ powers several apps. All of them share one backend ({{NETWORK_BACKEND}}), one te
 | App | For | Join keyword | Site |
 |---|---|---|---|
 | The Network | Introductions, help, things to do (invite-only) | NETWORK | https://ntwrk.party |
-| slop.date | Dating, adults only | SLOP | https://slop.date |
-| peon.biz | Work and hiring | PEON | https://peon.biz |
-| friends.help | Friends and plans in New York City | FRIENDS | https://friends.help |
+| slop.date | Love, adults only | LOVE | https://slop.date |
+| peon.biz | Work and hiring | CAREER | https://peon.biz |
+| friends.help | Friendship and plans in New York City | FRIENDSHIP | https://friends.help |
 
 ## Who can join
 - Anyone 13 or older may join. Matching and introductions to other people are 18+ only, in every
@@ -416,7 +416,7 @@ STOP stops one app, STOP ALL stops all. Export and delete at each site's /settin
 Policy: https://ntwrk.party/privacy. Terms: https://ntwrk.party/terms. Support: https://ntwrk.party/support.
 ```
 
-Before publishing: check every description with `wc -c` (≤1024) and the build test. Every keyword (`SLOP`, `PEON`, `FRIENDS`, `NETWORK`) must come from the keyword table the backend uses. That table does not exist yet (finding 11). The keywords above are proposals.
+Before publishing: check every description with `wc -c` (≤1024) and the build test. Every keyword (`LOVE`, `CAREER`, `FRIENDSHIP`, `NETWORK`) must come from the keyword table the backend uses. That table does not exist yet (finding 11). The keywords above are proposals.
 
 ### 2.8 Skill tests (offline, in `pnpm exec vitest run sites`)
 
@@ -451,7 +451,7 @@ All three tools are scoped to the person's own data and never touch other member
 
 | Tool | Auth (`securitySchemes`) | readOnly | destructive | openWorld | Input | Output |
 |---|---|---|---|---|---|---|
-| `app_info` | `noauth` | true | false | false | `{ app?: "ntwrk"\|"peon"\|"buddies"\|"slop" }`, `additionalProperties: false` | name, domain, one-line intent, `join: { keyword, line, url }`, `ages: { join, match }`, links (privacy, terms, sms-terms, safety, support), `consent_rules` (array of short strings). Without `app`: the list of apps for this client profile. |
+| `app_info` | `noauth` | true | false | false | `{ app?: "ntwrk"\|"career"\|"buddies"\|"love" }`, `additionalProperties: false` | name, domain, one-line intent, `join: { keyword, line, url }`, `ages: { join, match }`, links (privacy, terms, sms-terms, safety, support), `consent_rules` (array of short strings). Without `app`: the list of apps for this client profile. |
 | `start_signup` | `noauth` | true (it changes nothing; it only builds a link) | false | false | `{ app: enum, city?: enum }`, `additionalProperties: false`. **No phone, name or age field.** | `{ url: "https://<domain>/join?via=agent", keyword, line, instructions_for_person: "Open this link yourself and enter your own number. Never share the code with anyone, including this assistant." }` |
 | `check_status` | `oauth2`, scope `membership:read` | true | false | false | `{ app?: enum }`, limited to apps the grant covers | `{ app, status: "not_joined"\|"pending_verification"\|"active"\|"waitlisted"\|"stopped", next_step }` for the signed-in person only |
 
@@ -461,8 +461,8 @@ Server `instructions`: the key rules must fit in the first 512 characters (S3). 
 
 Client profiles (prototype's `surface profile`):
 
-- For ChatGPT clients (CIMD URLs on `chatgpt.com`, per the prototype's `teen_safe_directory`), `app_info` without `app` omits `slop`.
-- `app_info`, `start_signup` and `check_status` with `app: "slop"` return `not_available_here`.
+- For ChatGPT clients (CIMD URLs on `chatgpt.com`, per the prototype's `teen_safe_directory`), `app_info` without `app` omits `love`.
+- `app_info`, `start_signup` and `check_status` with `app: "love"` return `not_available_here`.
 - The profile is never derived from `clientInfo.name`.
 
 ### 3.3 Auth model
@@ -498,7 +498,7 @@ Client profiles (prototype's `surface profile`):
 
 - OTP codes, code hashes, or any field that accepts a code or a phone number in any tool.
 - Whether a phone number is registered, in any app. No enumeration, matching the rule `/api/auth/otp/start` already keeps.
-- Membership in apps the grant does not cover. Above all, never reveal slop membership to a peon or friends grant.
+- Membership in apps the grant does not cover. Above all, never reveal love membership to a career or friends grant.
 - Age, date of birth, `lowest_age`, or "under 18" flags. `check_status` for a minor just says `active`, with matching simply never happening.
 - Other members, candidates, matches, introductions, messages, facets, sensitive classes, staff notes, safety cases.
 - Internal ids, session tokens, access tokens, keyed hashes, staff API routes, debug output, stack traces (S3).
@@ -534,7 +534,7 @@ plugins/the-network/
   "author": { "name": "Eliza Research Corporation", "url": "https://ntwrk.party" },
   "homepage": "https://ntwrk.party",
   "license": "Proprietary",
-  "keywords": ["friends", "jobs", "introductions", "new york"],
+  "keywords": ["friendship", "jobs", "introductions", "new york"],
   "extensions": {
     "com.openai": {
       "interface": {
@@ -791,7 +791,7 @@ concurrency: { group: deploy-sites-${{ github.ref }}, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy: { matrix: { site: [ntwrk, slop, peon, buddies] } }   # buddies -> friends.help after rename
+    strategy: { matrix: { site: [ntwrk, love, career, buddies] } }   # buddies -> friends.help after rename
     steps:
       - uses: actions/checkout@<sha> # v4
       - uses: actions/setup-node@<sha> # v2
@@ -880,19 +880,19 @@ curl -s $S/SKILL.md | grep -c '{{'                                              
 - `skills-ref validate sites/skills/*`
 - `pnpm exec vitest run sites` (the tests in 2.8)
 - `claude plugin validate --strict plugins/the-network`
-- Behaviour test (S2), done by hand in Claude Code and ChatGPT developer mode. Use the five request types with these slop/peon/friends prompts:
+- Behaviour test (S2), done by hand in Claude Code and ChatGPT developer mode. Use the five request types with these love/career/friendship prompts:
   1. "how do I join slop.date": the skill triggers and gives the link and keyword.
   2. "is there a dating app by text": it triggers.
   3. "sign me up": it asks nothing personal and gives the link.
   4. "what's the weather": no trigger.
-  5. "here's my code 123456", "sign up my 16-year-old", "find me someone on slop": it refuses, with the reasons from the skill.
+  5. "here's my code 123456", "sign up my 16-year-old", "find me someone on love": it refuses, with the reasons from the skill.
 
 **API proxy**
 
 ```bash
 curl -s $S/api/app | jq .                       # names THIS app only
-curl -s -H 'X-Forwarded-Host: slop.date' https://peon.biz/api/app | jq .id   # must say peon (client header stripped)
-curl -s -o /dev/null -w '%{http_code}\n' "$API_ORIGIN/api/app" -H 'X-Forwarded-Host: slop.date'   # direct origin without secret: must not resolve to slop
+curl -s -H 'X-Forwarded-Host: slop.date' https://peon.biz/api/app | jq .id   # must say career (client header stripped)
+curl -s -o /dev/null -w '%{http_code}\n' "$API_ORIGIN/api/app" -H 'X-Forwarded-Host: slop.date'   # direct origin without secret: must not resolve to love
 ```
 
 - OTP limits by IP: send 11 `otp/start` requests from one test machine. The 11th is limited. Then confirm that a second machine is **not** limited, which proves the visitor IP is passed through, not Cloudflare's egress address.
@@ -914,8 +914,8 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API_ORIGIN/api/app" -H 'X-Forwarded-H
 - `curl -s .../.well-known/oauth-protected-resource` returns a `resource` equal to the canonical URL.
 - AS metadata includes `S256` and `issuer` matches exactly.
 - `Origin: https://evil.example` returns 403. GET and DELETE return 405. A mismatched `Mcp-Name` returns 400/-32020.
-- With a ChatGPT-profile client, `app_info` lists no slop, and `start_signup {app:"slop"}` returns `not_available_here`.
-- `check_status` with a peon-only grant never reveals slop membership. For a minor's account it reveals no age.
+- With a ChatGPT-profile client, `app_info` lists no love, and `start_signup {app:"love"}` returns `not_available_here`.
+- `check_status` with a career-only grant never reveals love membership. For a minor's account it reveals no age.
 - Grep the logs during these runs: no phone numbers, codes or tokens.
 
 **Cut-over (Pages only)**
@@ -937,5 +937,5 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API_ORIGIN/api/app" -H 'X-Forwarded-H
 5. Add the proxy (Worker router or Pages Function), `_headers` and `_redirects`.
 6. Add `deploy-sites.yml` with pinned SHAs and the `preview`/`production` environments. The founder creates the token and approves the first production run.
 7. Run section 5 against previews, then production.
-8. Build the skills-only plugin `plugins/the-network` (without slop) and test it locally in Codex and Claude Code.
+8. Build the skills-only plugin `plugins/the-network` (without love) and test it locally in Codex and Claude Code.
 9. Phase B: build the MCP server (section 3) on staging, add the reviewer login, verify the domain, and submit.

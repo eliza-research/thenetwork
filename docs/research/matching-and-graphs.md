@@ -40,12 +40,12 @@ https://arxiv.org/abs/2007.16120
 The canonical survey of people-to-people recommendation (dating, recruitment, mentoring, social). It covers how mutual preference is modeled, how directional scores are aggregated, and the open problems: cold start, fairness, and explanations.
 **Use for The Network:** `SCORER`, `EVAL`. Read first. It frames every pair generator (intent-to-capability, complementary intents, warm path) as an RRS problem, where success needs a yes from both sides.
 
-**1.2 Pizzato, Rej, Chung, Koprinska, Kay (2010). "RECON: A reciprocal recommender for online dating." RecSys 2010.**
+**1.2 Pizzato, Rej, Chung, Koprinska, Kay (2010). "RECON: A reciprocal recommender for online love." RecSys 2010.**
 https://www.researchgate.net/publication/221140972_RECON_A_reciprocal_recommender_for_online_dating
 A content-based reciprocal recommender that learns each user's implicit preferences from whom they contact, scores both directions, and combines them with a harmonic mean. Accounting for reciprocity substantially improved success over one-sided ranking.
 **Use for The Network:** `SCORER`. Directly adopt the harmonic-mean combination of directional fit, which punishes lopsided matches.
 
-**1.3 Pizzato et al. "Recommending people to people: the nature of reciprocal recommenders with a case study in online dating."**
+**1.3 Pizzato et al. "Recommending people to people: the nature of reciprocal recommenders with a case study in online love."**
 https://www.researchgate.net/publication/257671598_Recommending_people_to_people_The_nature_of_reciprocal_recommenders_with_a_case_study_in_online_dating
 Lays out the properties that distinguish reciprocal recommenders. Users are both subject and object. Popular users get overloaded. Proactive vs. reactive users behave differently. Failure has a cost for the recipient.
 **Use for The Network:** `POLICY`. This is the theoretical basis for the per-member inbound budget (ME-002) and for penalizing over-asked popular members.
@@ -70,7 +70,7 @@ https://arxiv.org/abs/2409.00720
 Defines envy-freeness for reciprocal recommendation and uses Nash social welfare to trade off match count against fairness of match opportunities. The repo includes synthetic market generators.
 **Use for The Network:** `POLICY`, `SIM`. The synthetic data generator is a good starting point for unit-testing global selection. Nash welfare (product of utilities) is a principled objective for the run-level allocator.
 
-**1.8 Rios, Saban, Zheng (2023). "Improving Match Rates in Dating Markets Through Assortment Optimization." MSOM.**
+**1.8 Rios, Saban, Zheng (2023). "Improving Match Rates in Love Markets Through Assortment Optimization." MSOM.**
 https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3698751
 A dating platform piloted a dynamic assortment algorithm and gained more than 25% in matches. A key empirical finding: users' recent match count *lowers* their propensity to like, so users with many recent matches are less responsive.
 **Use for The Network:** `POLICY`, `SCORER`. Model acceptance probability as decreasing in recent proposals and matches. This is the empirical justification for cooldowns and for preferring under-served members.
@@ -82,17 +82,17 @@ In a two-sided search model, platforms improve welfare by *restricting* actions.
 
 **1.10 "Managing Congestion in a Matching Market via Demand Information Disclosure." Information Systems Research (2022).**
 https://pubsonline.informs.org/doi/10.1287/isre.2022.1148
-Studies dating-market congestion, where attention concentrates on popular users, and tests disclosing peers' recent demand as an intervention.
+Studies love-market congestion, where attention concentrates on popular users, and tests disclosing peers' recent demand as an intervention.
 **Use for The Network:** `POLICY`. Popular members are a congestion risk. Load penalties belong in the score, not just in post-hoc filters.
 
-**1.11 "The Dating Heuristic: A Provably Strong Matching Algorithm for Dating Platforms." MSOM (2024).**
+**1.11 "The Love Heuristic: A Provably Strong Matching Algorithm for Love Platforms." MSOM (2024).**
 https://arxiv.org/abs/2308.02584
 A simple, provably near-optimal policy for which profiles to show whom when matches require sequential mutual likes.
 **Use for The Network:** `POLICY`. A simple baseline for the sequencing problem: whom to ask first in an intro, given that the first party's acceptance gates the second ask.
 
 **1.12 Backstrom, Leskovec (2011). "Supervised Random Walks: Predicting and Recommending Links in Social Networks." WSDM 2011 (Facebook data).**
 https://cs.stanford.edu/people/jure/pubs/linkpred-wsdm11.pdf
-Learns edge weights from node and edge features so a personalized PageRank random walk lands on future friends. It beat hand-engineered feature classifiers on Facebook data.
+Learns edge weights from node and edge features so a personalized PageRank random walk lands on future friendship. It beat hand-engineered feature classifiers on Facebook data.
 **Use for The Network:** `WARM-PATH`, `LEARN`. A post-MVP way to learn which edge types (worked together, vouched, hosted) predict successful intros.
 
 **1.13 LinkedIn PYMK.** "Reinventing People You May Know at LinkedIn" (https://www.linkedin.com/pulse/reinventing-people-you-may-know-linkedin-mitul-tiwari) and "Organizational Overlap on Social Networks and its Applications" (WWW 2013; https://engineering.linkedin.com/social-network-analysis/organizational-overlap-social-networks-and-its-applications)
@@ -245,8 +245,8 @@ CP-SAT, MIP, assignment, and min-cost flow solvers with Python bindings.
 
 **4.1 Granovetter (1973). "The Strength of Weak Ties." AJS 78(6).**
 https://www.journals.uchicago.edu/doi/10.1086/225469
-Weak ties (acquaintances, friends-of-friends) carry novel information and opportunities better than strong ties, which are redundant.
-**Use for The Network:** `WARM-PATH`, `EXPLORE`. Professional and help asks should prefer moderately weak warm paths over best friends. The "life expansion" value is mostly a weak-tie value.
+Weak ties (acquaintances, friendship-of-friendship) carry novel information and opportunities better than strong ties, which are redundant.
+**Use for The Network:** `WARM-PATH`, `EXPLORE`. Professional and help asks should prefer moderately weak warm paths over best friendship. The "life expansion" value is mostly a weak-tie value.
 
 **4.2 Rajkumar, Saint-Jacques, Bojinov, Brynjolfsson, Aral (2022). "A causal test of the strength of weak ties." Science.**
 https://www.science.org/doi/10.1126/science.abl4476
@@ -275,7 +275,7 @@ Ties form around "foci": places, activities, and organizations that structure re
 
 **4.7 Hall (2019). "How many hours does it take to make a friend?" J. Social and Personal Relationships.**
 https://journals.sagepub.com/doi/full/10.1177/0265407518761225
-Roughly 40-60 hours of shared time to become casual friends, 80-100 to friends, and 200+ to close friends.
+Roughly 40-60 hours of shared time to become casual friends, 80-100 to friends, and 200+ to close friendship.
 **Use for The Network:** `WARM-PATH`, `EVAL`. One intro cannot make a friendship. Optimize for *repeat* encounters (second-encounter generator, recurring groups) and measure "hours together" or repeat interactions, not single meetings.
 
 **4.8 Chetty et al. (2022). "Social capital I: measurement and associations with economic mobility." Nature 608.**
@@ -613,9 +613,9 @@ Observation: there is **no** maintained open-source "people matching engine" for
 | **Boardy** ([site](https://www.boardy.ai/); [profile](https://www.altis.vc/research/companies/boardy)) | Voice-AI "superconnector." Calls you, learns goals, brokers double-opt-in professional intros by email. | Third-party write-ups: ~10-min voice interview, then structured extraction of goals, expertise, and wants; semantic need/offer matching; double opt-in, then the intro and calendar scheduling. Reported scale (third-party): 100k+ intros. | Closest analogue to our professional-intro generator and voice onboarding. They chose professional/investor intros, a domain where need/offer semantics carry most of the signal. Our differentiation is groups, events, local presence, and non-professional desires. |
 | **Timeleft** ([how it works](https://timeleft.com/blog/dinner-with-strangers/); [Seattle Times](https://www.seattletimes.com/life/culture/friend-making-platform-matches-seattleites-with-strangers-for-dinner/)) | Weekly dinners with ~6 strangers. | Personality quiz, then the algorithm groups 4-6. Reported to keep some answers similar (e.g., appetite for politics talk), deliberately *mix* introvert/extrovert balance, and keep age within ~10 years. Restaurant revealed the day before. | Direct evidence for *mixed objectives* in group composition: similarity on conversational norms, complementarity on social energy. Add an "energy balance" term and a "dominance risk" check (33.7). Fixed weekly cadence creates habit. |
 | **222** ([TechCrunch 2022](https://techcrunch.com/2022/11/14/2440702/); [Fast Company](https://www.fastcompany.com/91356813/222-aims-to-end-loneliness-by-engineering-chance)) | Curated small-group outings with strangers. | Started as a university research project predicting who'd enjoy time together from identity/values/beliefs data. ~30-question quiz maps to personality categories. Invites to venue activities, vetting, day-of reveal. | Vetting plus a curation fee signals seriousness. Mystery and anticipation are product features ("I have a strange idea," 6.3). |
-| **Pie** ([Fox Business](https://www.foxbusiness.com/lifestyle/new-social-media-app-uses-ai-help-users-make-real-world-friends); [Origin Ventures](https://www.originventures.com/blog/make-plans-like-magic-why-we-invested-in-pie)) | Free local events; attendees are grouped into pods of ~6 with a pre-event group chat. | AI quiz predicts compatibility; RSVPs are grouped into sixes; group chat before the event lowers anxiety. | "Event anchor + pre-assigned pod + pre-event chat" is a proven pattern for our event-anchor generator and the relay group thread. The pod makes attending alone feel safe. |
+| **Pie** ([Fox Career](https://www.foxbusiness.com/lifestyle/new-social-media-app-uses-ai-help-users-make-real-world-friendship); [Origin Ventures](https://www.originventures.com/blog/make-plans-like-magic-why-we-invested-in-pie)) | Free local events; attendees are grouped into pods of ~6 with a pre-event group chat. | AI quiz predicts compatibility; RSVPs are grouped into sixes; group chat before the event lowers anxiety. | "Event anchor + pre-assigned pod + pre-event chat" is a proven pattern for our event-anchor generator and the relay group thread. The pod makes attending alone feel safe. |
 | **Lex** ([Wikipedia](https://en.wikipedia.org/wiki/Lex_(app)); [TechCrunch 2023](https://techcrunch.com/2023/10/02/queer-social-app-lex-gets-a-new-ceo-and-5-6m-to-grow/)) | Text-first, personals-style queer social app. | Not algorithmic matching. Members post written personals and others respond. | Text-first "standing intents" ("I want to start a band...") are a native social format. Our Intent object is a private, agent-mediated personal. |
-| **Hinge** ([TechCrunch 2018](https://techcrunch.com/2018/07/11/hinge-employs-new-algorithm-to-find-your-most-compatible-match-for-you/)) | Dating app. "Most Compatible" daily pick. | Behavior-learned preferences + Gale-Shapley / stable roommates. Reported 8x more likely to lead to dates. | One daily high-conviction mutual pick beats a feed. Supports our scarcity design. |
+| **Hinge** ([TechCrunch 2018](https://techcrunch.com/2018/07/11/hinge-employs-new-algorithm-to-find-your-most-compatible-match-for-you/)) | Love app. "Most Compatible" daily pick. | Behavior-learned preferences + Gale-Shapley / stable roommates. Reported 8x more likely to lead to dates. | One daily high-conviction mutual pick beats a feed. Supports our scarcity design. |
 | **Bumble BFF** ([TechCrunch 2025](https://techcrunch.com/2025/09/18/bumble-bffs-revamped-app-is-here-focusing-on-friend-groups-and-community-building)) | Friendship app, rebuilt in 2025 on Geneva (groups/community). | Pivoted from 1:1 friend swiping to groups, shared-interest circles, and a "Plan" tool. | Market signal: 1:1 friend-swiping underperformed, and groups plus plans won. Validates our group and event emphasis. |
 | **Meetup** (research on its data: [Macedo et al., RecSys 2015](https://www.semanticscholar.org/paper/Context-Aware-Event-Recommendation-in-Event-based-Macedo-Marinho/252c5715c84224a90d7ffcc1823a3f063072b3f0)) | Interest groups and events. | Academic work on Meetup crawls shows learning-to-rank events over contextual signals (social: group members attending; content; location; time) works well. | Feature set for the event-anchor generator: who else is going, distance, time-of-week preference, topical match. |
 | **Partiful** ([CNBC 2025](https://www.cnbc.com/2025/04/19/meet-partiful-the-gen-z-party-planning-staple-thats-taking-on-apple.html)) / **Luma** ([Social Discovery Insights](https://www.socialdiscoveryinsights.com/2024/05/16/luma-event-planning-app-sees-impressive-user-growth/)) | Event invites/RSVP (Partiful: social; Luma: tech/professional). | No people-matching. Growth comes from visible guest lists ("who's going") as social proof. | They are external event *sources* for our world-knowledge ingestion. "Who's going" is the strongest attendance signal, and our event-anchor proposals reproduce it privately ("two people you'd like are going"). |
@@ -759,4 +759,4 @@ The Network's evaluation problem has three hard properties. **(a) Tiny N:** 150-
 
 - Papers were verified via search results pointing to arXiv, ACM DL, publisher pages, or author PDFs. Repository stats came from `gh api repos/<owner>/<repo>` on 2026-10-05.
 - Commercial-product matching details are taken from press and third-party sources and are labeled that way. None of these companies has published a technical description of its matching, except Hinge's 2018 press statements about Gale-Shapley.
-- Items found but deliberately excluded as low-value or unverifiable: generic "dating app algorithm hack" blogs, Clubhouse algorithm claims beyond press teardowns, and Meetup's internal recommender (no public technical source found; Macedo et al. is used as a proxy).
+- Items found but deliberately excluded as low-value or unverifiable: generic "love app algorithm hack" blogs, Clubhouse algorithm claims beyond press teardowns, and Meetup's internal recommender (no public technical source found; Macedo et al. is used as a proxy).

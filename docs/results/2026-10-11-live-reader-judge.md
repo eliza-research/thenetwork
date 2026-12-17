@@ -1,4 +1,4 @@
-# Live LLM runs: the slop onboarding reader and the message judge (2026-10-11)
+# Live LLM runs: the love onboarding reader and the message judge (2026-10-11)
 
 Historical record. The [original revision](https://github.com/eliza-research/thenetwork/blob/1e2caa5028ade43ec7cb6a90de16466584f7ead0/docs/results/2026-10-11-live-reader-judge.md) retains the commands and toolchain used for the observations. Updated command spellings here describe the current project where the same entrypoints exist.
 

@@ -781,7 +781,7 @@ const STATE_SLICE_OPTIONS = [
   "wda",
   "gmail_web",
   "jobs",
-  "dating",
+  "love",
   "exchange",
   "rentahuman",
   "webhooks_sink",

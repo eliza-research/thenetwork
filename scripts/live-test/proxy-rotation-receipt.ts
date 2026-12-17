@@ -4,7 +4,7 @@ export const PROXY_ROTATION_CASE_ID = "LT-DEPLOY-02";
 export const PROXY_ROTATION_TEST_FILE = "deploy/backend/proxy-rotation.integration.test.ts";
 export const PROXY_ROTATION_TEST = "proxy rotation preserves all four local sites through overlap and retirement";
 
-const PagesApp = Schema.Literals(["ntwrk", "slop", "peon", "friends"]);
+const PagesApp = Schema.Literals(["ntwrk", "love", "career", "friendship"]);
 const readStagedProxyRotationReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
   environment: Schema.Literal("staging"),
   privateReceiptSha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),

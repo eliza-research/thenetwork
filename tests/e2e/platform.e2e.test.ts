@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DAY, HOUR } from "../../packages/core/src/clock.ts";
 import { lastEvents, resolveConsent } from "../../packages/platform/src/consent.ts";
-import { APP_IDS, type AppId } from "../../packages/platform/src/apps.ts";
+import { APP_IDS, type AppId, publicAppId } from "../../packages/platform/src/apps.ts";
 import { proxySignature } from "../../packages/platform/src/proxy.ts";
 import { PHOTO_CONSENT } from "../../packages/platform/src/photos.ts";
 import { SESSION_GRACE_MS, SESSION_ROTATE_MS } from "../../packages/platform/src/sessions.ts";
@@ -29,12 +29,12 @@ import { svcSign } from "../../packages/core/src/svc/svc-auth.ts";
 import { SET_STATE_PATH, TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
 import { Browser, connectMcp, REDIRECT, VERIFIER, newPhone, pgAvailable, rpc, signIn, startStack, toolData, TURN_SECRET, webJoin, type Stack } from "./harness.ts";
 
-import { slopProfiles, type SlopProfile } from "../../packages/engine/src/packs/slop/profile.ts";
-import { mutualMarkets, makeSlopPack, SLOP_ENGINE_DEFAULTS } from "../../packages/engine/src/packs/slop/index.ts";
-import { cellMiles, cellOfZip, zipForArea } from "../../packages/engine/src/packs/slop/zips.ts";
+import { loveProfiles, type LoveProfile } from "../../packages/engine/src/packs/love/profile.ts";
+import { mutualMarkets, makeLovePack, LOVE_ENGINE_DEFAULTS } from "../../packages/engine/src/packs/love/index.ts";
+import { cellMiles, cellOfZip, zipForArea } from "../../packages/engine/src/packs/love/zips.ts";
 import { World } from "../../packages/engine/src/world.ts";
-import { extractSlopProfile, slopOnboardTags, validateSlopReading } from "../../packages/engine/src/packs/slop/extract.ts";
-import { readBack, applyCorrection } from "../../packages/engine/src/packs/slop/onboard.ts";
+import { extractLoveProfile, loveOnboardTags, validateLoveReading } from "../../packages/engine/src/packs/love/extract.ts";
+import { readBack, applyCorrection } from "../../packages/engine/src/packs/love/onboard.ts";
 import { appWiring } from "../../packages/network/service/packs.ts";
 
 const T = 180_000;
@@ -75,9 +75,9 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(md.headers.get("content-type")).toBe("text/plain; charset=utf-8");
       const text = await md.text();
       expect(text).toContain(`name: ${s.skill}`);
-      expect(text).toContain(`https://${st.sites.ntwrk.site.domain}${app === "ntwrk" ? "/mcp" : `/mcp/${app}`}`);
+      expect(text).toContain(`https://${st.sites.ntwrk.site.domain}${app === "ntwrk" ? "/mcp" : `/mcp/${publicAppId(app)}`}`);
       if (app !== "ntwrk") expect(text).not.toContain(`https://${s.domain}/mcp`);
-      if (app !== "peon") {
+      if (app !== "career") {
         expect(text).toContain("native connector authorization");
         expect(text).toContain("Call `submit_profile` once");
         expect(text).not.toMatch(/\/api\/auth\/otp\/|\/api\/me\/export|session\.cookies/);
@@ -162,13 +162,13 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect((await rt!.unitOfWork(n => n.engineInput(local.clock.now()))).members.some(m => m.id === member.id)).toBe(false);
       expect(toolData(await rpc(local, "ntwrk", "/mcp", "tools/call", { name: "check_status", arguments: {} }, client.token!.access_token)).status).toBe("active");
       expect((await local.site("ntwrk", "/api/me/home", { json: correction })).status).toBe(401);
-      expect((await local.site("friends", "/api/me/home", { browser, json: correction })).status).toBe(401);
-      for (const extra of [{ memberId: member.id }, { personId: member.person_id }, { age: 40 }, { app: "friends" }]) {
+      expect((await local.site("friendship", "/api/me/home", { browser, json: correction })).status).toBe(401);
+      for (const extra of [{ memberId: member.id }, { personId: member.person_id }, { age: 40 }, { app: "friendship" }]) {
         expect((await local.site("ntwrk", "/api/me/home", { browser, json: { ...correction, ...extra } })).status).toBe(400);
       }
       expect((await local.site("ntwrk", "/api/me/home", { browser, json: { homeCity: "nyc", neighborhood: "Bay Area" } })).status).toBe(400);
       expect((await local.site("ntwrk", "/api/me/home", { browser, json: { homeCity: "unknown" } })).status).toBe(400);
-      expect((await local.site("ntwrk", "/api/me/home", { browser, headers: { origin: local.sites.friends.origin }, json: correction })).status).toBe(403);
+      expect((await local.site("ntwrk", "/api/me/home", { browser, headers: { origin: local.sites.friendship.origin }, json: correction })).status).toBe(403);
 
       // Failure after profile/member updates must roll the entire correction back.
       await db`create function public.reject_home_fixture() returns trigger language plpgsql as $$ begin if NEW.type='home' then raise exception 'synthetic home failure'; end if; return NEW; end $$`;
@@ -326,7 +326,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       }
       expect(await local.text(nativePhone,"I am looking for dating and friends.")).toBe("handled");
       const children = await db`select app_id,home_city from network.members where person_id=${native.person_id} and app_id<>'ntwrk' order by app_id`;
-      expect(children.map((r:any)=>r.app_id)).toEqual(["friends","slop"]);
+      expect(children.map((r:any)=>r.app_id)).toEqual(["friendship","love"]);
       expect(children.every((r:any)=>r.home_city==='sf')).toBe(true);
       const memberships = await local.svc.people.memberships(native.person_id);
       expect(memberships.filter(m=>m.app!=='ntwrk').every(m=>JSON.stringify(m.profile)===JSON.stringify({homeCity:"sf"}))).toBe(true);
@@ -345,43 +345,43 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
   test("a session is per app: /api/me on another site never shows this app, and the cookie does not cross", async () => {
     const phone = newPhone();
     const b = new Browser();
-    expect((await webJoin(st, "slop", phone, { age: 31, browser: b })).res.status).toBe(200);
-    // The same browser, not signed in on peon: 401, and slop's cookie sent as peon's is refused.
-    expect((await me("peon", b)).status).toBe(401);
+    expect((await webJoin(st, "love", phone, { age: 31, browser: b })).res.status).toBe(200);
+    // The same browser, not signed in on career: 401, and love's cookie sent as career's is refused.
+    expect((await me("career", b)).status).toBe(401);
     const forged = new Browser();
-    forged.jar.set("sid_peon", b.jar.get("sid_slop")!);
-    expect((await me("peon", forged)).status).toBe(401);
-    // Signed in on peon (not a member there): peon's /api/me knows nothing about slop.
-    await signIn(st, "peon", phone, b);
-    const m = await me("peon", b);
+    forged.jar.set("sid_career", b.jar.get("sid_love")!);
+    expect((await me("career", forged)).status).toBe(401);
+    // Signed in on career (not a member there): career's /api/me knows nothing about love.
+    await signIn(st, "career", phone, b);
+    const m = await me("career", b);
     expect(m.status).toBe(200);
-    expect(m.body.app).toBe("peon");
+    expect(m.body.app).toBe("career");
     expect(m.body.membership).toBeNull();
-    expect(JSON.stringify(m.body)).not.toMatch(/slop/);
+    expect(JSON.stringify(m.body)).not.toMatch(/love/);
   }, T);
 
   test("leave one app keeps the other", async () => {
     const phone = newPhone();
     const b = new Browser();
-    expect((await webJoin(st, "slop", phone, { age: 33, browser: b })).res.status).toBe(200);
-    expect((await webJoin(st, "peon", phone, { age: 33, browser: b })).res.status).toBe(200);
-    const leave = await st.site("slop", "/api/me/delete", { browser: b, json: { scope: "app" } });
+    expect((await webJoin(st, "love", phone, { age: 33, browser: b })).res.status).toBe(200);
+    expect((await webJoin(st, "career", phone, { age: 33, browser: b })).res.status).toBe(200);
+    const leave = await st.site("love", "/api/me/delete", { browser: b, json: { scope: "app" } });
     expect(leave.status).toBe(200);
-    expect(await memberRow("slop", phone)).toBeUndefined();
-    expect((await memberRow("peon", phone))?.account_status).toBe("active");
-    expect((await me("peon", b)).body.membership.state).toBe("active");
-    const slop = await me("slop", b);
-    expect(slop.body.membership === null || slop.body.membership.state === "removed").toBe(true);
+    expect(await memberRow("love", phone)).toBeUndefined();
+    expect((await memberRow("career", phone))?.account_status).toBe("active");
+    expect((await me("career", b)).body.membership.state).toBe("active");
+    const love = await me("love", b);
+    expect(love.body.membership === null || love.body.membership.state === "removed").toBe(true);
   }, T);
 
   test("STOP on the shared line stops every app", async () => {
     const phone = newPhone();
     const b = new Browser();
-    expect((await webJoin(st, "peon", phone, { age: 35, browser: b })).res.status).toBe(200);
-    expect((await webJoin(st, "friends", phone, { age: 35, browser: b })).res.status).toBe(200);
+    expect((await webJoin(st, "career", phone, { age: 35, browser: b })).res.status).toBe(200);
+    expect((await webJoin(st, "friendship", phone, { age: 35, browser: b })).res.status).toBe(200);
     await st.text(phone, "STOP");
     const events = (await sql`select e164, app_id as app, state, source, extract(epoch from at) * 1000 as at from platform.consent_events where e164 = ${phone} order by id`).map((r: any) => ({ ...r, at: Number(r.at) }));
-    for (const app of ["peon", "friends"] as const) {
+    for (const app of ["career", "friendship"] as const) {
       expect(resolveConsent(lastEvents(events, phone, app))).toBe("opted_out");
       expect((await me(app, b)).body.membership.state).toBe("paused");
       expect((await memberRow(app, phone))?.opted_out).toBe(true);
@@ -397,7 +397,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       return st.svc.fetch(new Request(`http://127.0.0.1${path}`, { method: "POST", headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path, id, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) }, body: raw }));
     };
     const turn = async (messageId: string, text: string) => {
-      const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "friends" };
+      const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: publicAppId("friendship") };
       const res = await signed(TURN_PATH, body, messageId);
       expect(res.status).toBe(200);
       st.clock.advance(60_000);
@@ -408,19 +408,19 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     expect(open.outcome).toBe("open");
     const until = new Date(st.clock.now() + 7 * DAY).toISOString();
     const key = `pause-${phone}-state`;
-    const set = await signed(SET_STATE_PATH, { channel: "blooio", messageId: `pause-${phone}-open`, app: "friends", memberId: open.memberId, idempotencyKey: key, state: "paused", from: null, until, note: null }, key);
+    const set = await signed(SET_STATE_PATH, { channel: "blooio", messageId: `pause-${phone}-open`, app: "friendship", memberId: open.memberId, idempotencyKey: key, state: "paused", from: null, until, note: null }, key);
     expect(set.status, await set.clone().text()).toBe(200);
 
     const b = new Browser();
-    await signIn(st, "friends", phone, b);
-    const m = await me("friends", b);
+    await signIn(st, "friendship", phone, b);
+    const m = await me("friendship", b);
     expect(m.status).toBe(200);
     expect(m.body.membership.state).toBe("active");
     expect(m.body.participation).toMatchObject({ state: "paused", until });
     // A pause is not a stop: messaging consent is unchanged.
     expect(m.body.smsOptedIn).toBe(true);
     // The value is read from the member record the Network uses, not a copy.
-    const [row] = await sql`select participation_window from network.members where app_id = 'friends' and id = ${open.memberId}`;
+    const [row] = await sql`select participation_window from network.members where app_id = 'friendship' and id = ${open.memberId}`;
     expect(row.participation_window.until).toBe(until);
     // Removed account routes must not expose a standalone sign-in form.
     for (const app of APP_IDS) {
@@ -428,15 +428,15 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(page.status).toBe(404);
     }
 
-    const resume = await st.site("friends", "/api/me/resume", { browser: b, json: {} });
+    const resume = await st.site("friendship", "/api/me/resume", { browser: b, json: {} });
     expect(resume.status).toBe(200);
-    const after = await me("friends", b);
+    const after = await me("friendship", b);
     expect(after.body.participation).toMatchObject({ state: "open", until: null });
     expect(after.body.smsOptedIn).toBe(true);
     // Not a member: nothing to resume.
     const stranger = new Browser();
-    await signIn(st, "peon", newPhone(), stranger);
-    expect((await st.site("peon", "/api/me/resume", { browser: stranger, json: {} })).status).toBe(400);
+    await signIn(st, "career", newPhone(), stranger);
+    expect((await st.site("career", "/api/me/resume", { browser: stranger, json: {} })).status).toBe(400);
   }, T);
 
   describe("MCP through the site router", () => {
@@ -445,65 +445,65 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       const db = new SQL({ url: pilot.url, max: 2 });
       try {
         const phone = newPhone(), browser = new Browser();
-        expect((await webJoin(pilot, "slop", phone, { age: 32, browser })).res.status).toBe(200);
-        const member = (await db`select id from network.members m join platform.phone_identities p on p.person_id=m.person_id where p.e164=${phone} and m.app_id='slop'`)[0]!;
-        const c = await connectMcp(pilot, "slop", phone, { browser });
-        const submit = async (about: string) => toolData(await rpc(pilot, "slop", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, c.token!.access_token));
+        expect((await webJoin(pilot, "love", phone, { age: 32, browser })).res.status).toBe(200);
+        const member = (await db`select id from network.members m join platform.phone_identities p on p.person_id=m.person_id where p.e164=${phone} and m.app_id='love'`)[0]!;
+        const c = await connectMcp(pilot, "love", phone, { browser });
+        const submit = async (about: string) => toolData(await rpc(pilot, "love", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, c.token!.access_token));
         expect((await submit("Hello, I am ready to finish my profile.")).submitted).toBe(true);
         expect((await submit("I'm Theo, a man, 32, home in NYC, zip 11211. Looking for women 28-38. I date in SF and NYC within 100 miles. I like climbing.")).submitted).toBe(true);
         expect((await submit("Change only my distance to 50 miles, not 100 miles.")).submitted).toBe(true);
-        const snapshot = await pilot.svc.runtimeFor("slop")!.unitOfWork(n => n.packInput(pilot.clock.now()));
-        const saved = (await db`select state from network.network_state where id='slop:nyc'`)[0].state;
+        const snapshot = await pilot.svc.runtimeFor("love")!.unitOfWork(n => n.packInput(pilot.clock.now()));
+        const saved = (await db`select state from network.network_state where id='love:nyc'`)[0].state;
         const stored = saved.members.find((m: any) => m.id === member.id);
         expect(stored.onboarding.distance.value).toEqual({mode:"multi", markets:["nyc","sf"], miles:50});
-        expect(stored.appTags.filter((t: any) => /^slop:(scope|max_miles):/.test(t.tag)).map((t: any) => t.tag).sort()).toEqual(["slop:max_miles:50", "slop:scope:multi:nyc,sf"]);
-        const profile = slopProfiles(snapshot).get(member.id as any)!;
+        expect(stored.appTags.filter((t: any) => /^love:(scope|max_miles):/.test(t.tag)).map((t: any) => t.tag).sort()).toEqual(["love:max_miles:50", "love:scope:multi:nyc,sf"]);
+        const profile = loveProfiles(snapshot).get(member.id as any)!;
         expect(snapshot.members.some(m => m.id === member.id)).toBe(true);
         expect(profile.scope).toEqual({ mode: "multi", markets: ["nyc", "sf"] });
         expect(profile.maxMiles).toBe(50);
         expect(profile.homeMarket).toBe("nyc");
         expect((await db`select home_city from network.members where id=${member.id}`)[0].home_city).toBe("nyc");
-        const facets = snapshot.facets.filter(f => f.memberId === member.id && f.tags.some(t => /^slop:(scope|max_miles):/.test(t)));
-        expect(facets.flatMap(f => f.tags).sort()).toEqual(["slop:max_miles:50", "slop:scope:multi:nyc,sf"]);
+        const facets = snapshot.facets.filter(f => f.memberId === member.id && f.tags.some(t => /^love:(scope|max_miles):/.test(t)));
+        expect(facets.flatMap(f => f.tags).sort()).toEqual(["love:max_miles:50", "love:scope:multi:nyc,sf"]);
         expect(facets.every(f => f.scope === "agent_private")).toBe(true);
-        const parsed = extractSlopProfile(["I'm a man, 32, zip 94103. I date in SF and NYC within 100 miles."]);
+        const parsed = extractLoveProfile(["I'm a man, 32, zip 94103. I date in SF and NYC within 100 miles."]);
         const corrected = applyCorrection(parsed, "50 miles, not 100 miles");
         expect(corrected.distance?.value).toEqual({ mode: "multi", markets: ["nyc", "sf"], miles: 50 });
         expect(readBack(corrected)).toContain("50 mi");
         expect(readBack(corrected)).toContain("SF");
         expect(readBack(corrected)).toContain("NYC");
-        expect(slopOnboardTags(extractSlopProfile(["I date in SF and NYC"])).tags.map(t => t.tag)).toContain("slop:max_miles:25");
+        expect(loveOnboardTags(extractLoveProfile(["I date in SF and NYC"])).tags.map(t => t.tag)).toContain("love:max_miles:25");
         const reading = { distance: { value: { mode: "multi", markets: ["sf", "nyc"], miles: 50 }, quote: "SF and NYC within 50 miles" } };
-        expect(validateSlopReading(reading, "SF and NYC within 50 miles").distance?.value).toEqual(reading.distance.value);
-        const pack = makeSlopPack({ verification: { required: false } });
+        expect(validateLoveReading(reading, "SF and NYC within 50 miles").distance?.value).toEqual(reading.distance.value);
+        const pack = makeLovePack({ verification: { required: false } });
         const origin = profile.cell!;
-        const peer: SlopProfile = { ...profile, scope: { mode: "multi" as const, markets: ["nyc"] }, maxMiles: 50, cell: { id: "synthetic-35mi", lat: origin.lat + 0.5, lon: origin.lon } };
+        const peer: LoveProfile = { ...profile, scope: { mode: "multi" as const, markets: ["nyc"] }, maxMiles: 50, cell: { id: "synthetic-35mi", lat: origin.lat + 0.5, lon: origin.lon } };
         expect(cellMiles(origin, peer.cell)).toBeGreaterThan(25);
         expect(cellMiles(origin, peer.cell)).toBeLessThan(50 - pack.options.radiusMargin);
         expect(mutualMarkets(profile, peer, pack.options, ["sf", "nyc"]).map(m => m.market)).toEqual(["nyc"]);
         expect(mutualMarkets({ ...profile, maxMiles: 25 }, peer, pack.options, ["nyc"])).toEqual([]);
         expect(mutualMarkets(peer, { ...profile, maxMiles: 25 }, pack.options, ["nyc"])).toEqual([]);
         expect(mutualMarkets(profile, { ...peer, cell: { id: "synthetic-70mi", lat: origin.lat + 1, lon: origin.lon } }, pack.options, ["nyc"])).toEqual([]);
-        const world = new World(snapshot, SLOP_ENGINE_DEFAULTS, () => [1, 0], pack);
+        const world = new World(snapshot, LOVE_ENGINE_DEFAULTS, () => [1, 0], pack);
         expect(world.pack.geo.location(world, member.id as any, snapshot.now, snapshot.now + DAY).has("sf")).toBe(false);
-        expect(appWiring("slop").engine?.cities).toEqual(["nyc"]);
+        expect(appWiring("love").engine?.cities).toEqual(["nyc"]);
         expect((await submit("Change only my distance to 25 miles.")).submitted).toBe(true);
-        const narrowed = await pilot.svc.runtimeFor("slop")!.unitOfWork(n => n.packInput(pilot.clock.now()));
-        expect(slopProfiles(narrowed).get(member.id as any)?.scope).toEqual({mode:"multi",markets:["nyc","sf"]});
-        expect(slopProfiles(narrowed).get(member.id as any)?.maxMiles).toBe(25);
-        expect(narrowed.facets.some(f => f.memberId === member.id && f.tags.includes("slop:max_miles:50"))).toBe(false);
-        expect((await pilot.svc.runtimeFor("peon")!.unitOfWork(n => n.packInput(pilot.clock.now()))).facets.some(f => f.memberId === member.id)).toBe(false);
-        // A separate SF slop runtime admits storage and includes the SF member in its pack input.
-        const sf = await startStack({ slopCity: "sf" });
+        const narrowed = await pilot.svc.runtimeFor("love")!.unitOfWork(n => n.packInput(pilot.clock.now()));
+        expect(loveProfiles(narrowed).get(member.id as any)?.scope).toEqual({mode:"multi",markets:["nyc","sf"]});
+        expect(loveProfiles(narrowed).get(member.id as any)?.maxMiles).toBe(25);
+        expect(narrowed.facets.some(f => f.memberId === member.id && f.tags.includes("love:max_miles:50"))).toBe(false);
+        expect((await pilot.svc.runtimeFor("career")!.unitOfWork(n => n.packInput(pilot.clock.now()))).facets.some(f => f.memberId === member.id)).toBe(false);
+        // A separate SF love runtime admits storage and includes the SF member in its pack input.
+        const sf = await startStack({ loveCity: "sf" });
         const sfDb = new SQL({ url: sf.url, max: 1 });
         try {
           const sfPhone = newPhone(), sfBrowser = new Browser();
-          expect((await webJoin(sf, "slop", sfPhone, { age: 32, browser: sfBrowser })).res.status).toBe(200);
-          const sfClient = await connectMcp(sf, "slop", sfPhone, { browser: sfBrowser });
+          expect((await webJoin(sf, "love", sfPhone, { age: 32, browser: sfBrowser })).res.status).toBe(200);
+          const sfClient = await connectMcp(sf, "love", sfPhone, { browser: sfBrowser });
           for (const about of ["Hello, I am ready to finish my profile.", "I'm a man, 32, home in the Bay Area, zip 94505. Looking for women 28-38. I date in SF and NYC within 50 miles."]) {
-            expect(toolData(await rpc(sf, "slop", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, sfClient.token!.access_token)).submitted).toBe(true);
+            expect(toolData(await rpc(sf, "love", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, sfClient.token!.access_token)).submitted).toBe(true);
           }
-          const sfSaved = (await sfDb`select state from network.network_state where id='slop:sf'`)[0].state.members[0];
+          const sfSaved = (await sfDb`select state from network.network_state where id='love:sf'`)[0].state.members[0];
           expect(sfSaved.onboarding.location.value.zip).toBe("94505");
           expect(sfSaved.onboarding.location.value.known).toBe(true);
           expect(zipForArea("Bay Area")).toBeUndefined();
@@ -511,9 +511,9 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           expect(sfSaved.onboarding.gender.value).toBe("man");
           expect(sfSaved.onboarding.seeks.value).toEqual(["woman"]);
           expect(sfSaved.onboarding.ageRange.value).toEqual([28,38]);
-          const locationTags = sfSaved.appTags.filter((t:any) => /^(slop:(zip|max_miles|scope):|romance:)/.test(t.tag));
-          expect(locationTags.some((t:any) => t.tag === "slop:zip:94505")).toBe(true);
-          expect(locationTags.some((t:any) => t.tag === "slop:max_miles:50")).toBe(true);
+          const locationTags = sfSaved.appTags.filter((t:any) => /^(love:(zip|max_miles|scope):|romance:)/.test(t.tag));
+          expect(locationTags.some((t:any) => t.tag === "love:zip:94505")).toBe(true);
+          expect(locationTags.some((t:any) => t.tag === "love:max_miles:50")).toBe(true);
           expect(locationTags.every((t:any) => t.scope === "agent_private")).toBe(true);
           const cell = cellOfZip(sfSaved.onboarding.location.value.zip);
           expect(cell).toBeDefined();
@@ -521,8 +521,8 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           expect(cell!.lon).toBeCloseTo(-121.595, 6);
           expect(cell!.lat).not.toBe(37.8713);
           expect(cell!.lon).not.toBe(-121.5970);
-          expect((await sfDb`select home_city from network.members where app_id='slop'`)[0].home_city).toBe("sf");
-          expect((await sf.svc.runtimeFor("slop")!.unitOfWork(n => n.packInput(sf.clock.now()))).members.map(m => m.homeCity)).toEqual(["sf"]);
+          expect((await sfDb`select home_city from network.members where app_id='love'`)[0].home_city).toBe("sf");
+          expect((await sf.svc.runtimeFor("love")!.unitOfWork(n => n.packInput(sf.clock.now()))).members.map(m => m.homeCity)).toEqual(["sf"]);
         } finally { await sfDb.close(); await sf.close(); }
 
       } finally { await db.close(); await pilot.close(); }
@@ -545,34 +545,34 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(info.join.how).toContain("Use a forwarded invitation in the app's browser");
       expect(info.join.how).toContain("connector authorization");
       expect(info.join.how).not.toContain("The agent asks what they are looking for");
-      const signupPath = (app: AppId) => app === "slop" ? "/mcp/slop" : app === "ntwrk" ? "/mcp/openai" : `/mcp/${app}/openai`;
+      const signupPath = (app: AppId) => app === "love" ? "/mcp/slop" : app === "ntwrk" ? "/mcp/openai" : `/mcp/${publicAppId(app)}/openai`;
       const signup = (app: AppId) => rpc(st, "ntwrk", signupPath(app), "tools/call", { name: "start_signup", arguments: { app } });
       const invite = toolData(await signup("ntwrk"));
       expect(invite).toMatchObject({ app: "ntwrk", join_mode: "invite", url: "https://ntwrk.party/SKILL.md" });
       expect(invite.instructions_for_person).toContain("Use a forwarded invitation in the app's browser");
       expect(invite.instructions_for_person).toContain("connector authorization");
       expect(invite.instructions_for_person).not.toMatch(/enter your own phone|code arrives|type it on that page/i);
-      for (const app of ["slop", "peon", "friends"] as const) {
+      for (const app of ["love", "career", "friendship"] as const) {
         const info = toolData(await rpc(st, "ntwrk", signupPath(app), "tools/call", { name: "app_info", arguments: { app } }));
-        expect(info.join.how).toContain(`texts "${app}" as their first message`);
+        expect(info.join.how).toContain(`texts "${publicAppId(app)}" as their first message`);
         const open = toolData(await signup(app));
         expect(open).toMatchObject({ app, join_mode: "open" });
         const path = new URL(open.url).pathname;
-        expect(path).toBe(app === "peon" ? "/join" : "/SKILL.md");
+        expect(path).toBe(app === "career" ? "/join" : "/SKILL.md");
         expect((await st.site(app, path)).status).toBe(200);
-        expect(open.instructions_for_person).toContain(app === "peon" ? "Enter it on that page" : "Keep the verification code on that page");
+        expect(open.instructions_for_person).toContain(app === "career" ? "Enter it on that page" : "Keep the verification code on that page");
       }
-      expect((await rpc(st, "ntwrk", "/mcp/openai", "tools/call", { name: "start_signup", arguments: { app: "slop" } })).body!.result.isError).toBe(true);
+      expect((await rpc(st, "ntwrk", "/mcp/openai", "tools/call", { name: "start_signup", arguments: { app: "love" } })).body!.result.isError).toBe(true);
       expect((await sql`select count(*)::int as n from oauth.grants`)[0]!.n).toBe(0);
     }, T);
 
     test("authenticated nonmembers get invitation guidance for Network and signup guidance for open apps", async () => {
       const phone = newPhone(), browser = new Browser();
-      expect((await webJoin(st, "peon", phone, { age: 30, browser })).res.status).toBe(200);
+      expect((await webJoin(st, "career", phone, { age: 30, browser })).res.status).toBe(200);
       const person = (await st.svc.publicApi.accounts.personFor(phone))!;
       const about = "I like climbing and live music, and hope to meet local friends.";
       const before = Number((await sql`select count(*) as n from network.messages`)[0]!.n);
-      for (const app of ["ntwrk", "friends"] as const) {
+      for (const app of ["ntwrk", "friendship"] as const) {
         await signIn(st, app, phone, browser);
         const connection = await connectMcp(st, app, phone, { browser, path: "/mcp/openai", redirect: "https://chatgpt.com/connector_platform_oauth_redirect" });
         expect(connection.token?.access_token, connection.html).toEqual(expect.any(String));
@@ -600,7 +600,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
               expect(data.next_step).toContain("disconnect friends.help in your agent's connector settings, then connect it again");
               expect(data.next_step).toContain("choose Finish signup");
             }
-            expect(data.next_step).toContain('Or text "friends" as your first message to The Network\'s line.');
+            expect(data.next_step).toContain('Or text "friendship" as your first message to The Network\'s line.');
           }
         }
         expect(await st.svc.people.getMembership(person.id, app)).toBeUndefined();
@@ -613,12 +613,12 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       const db = new SQL({ url: pilot.url, max: 2 });
       try {
         const phone = newPhone(), browser = new Browser();
-        expect((await webJoin(pilot, "slop", phone, { age: 30, browser })).res.status).toBe(200);
+        expect((await webJoin(pilot, "love", phone, { age: 30, browser })).res.status).toBe(200);
         const person = (await pilot.svc.publicApi.accounts.personFor(phone))!;
-        const member = (await db`select id from network.members where person_id=${person.id} and app_id='slop'`)[0]!;
+        const member = (await db`select id from network.members where person_id=${person.id} and app_id='love'`)[0]!;
         const c = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect: "https://chatgpt.com/connector_platform_oauth_redirect" });
         expect(c.token?.access_token, c.html).toEqual(expect.any(String));
-        const submit = (about: string) => rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { app: "slop", about } }, c.token!.access_token);
+        const submit = (about: string) => rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { app: "love", about } }, c.token!.access_token);
         const agentProfiles = async () => (await db`select id from network.messages where member_id=${member.id} and direction='inbound' and type='agent_profile'`).length;
         const profilesBeforeRefusals = await agentProfiles();
         for (const about of [
@@ -640,24 +640,24 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           "I'm Rae and my ZIP code is 11211. I enjoy board games and live music.",
         ]) {
           const profilesBefore = await agentProfiles();
-          expect(toolData(await submit(about))).toMatchObject({ app: "slop", submitted: true });
+          expect(toolData(await submit(about))).toMatchObject({ app: "love", submitted: true });
           expect(await agentProfiles()).toBe(profilesBefore + 1);
           expect((await db`select id from network.messages where member_id=${member.id} and body=${about}`).length).toBe(0);
         }
-        expect((await db`select id from network.members where person_id=${person.id} and app_id='slop'`)[0]!.id).toBe(member.id);
+        expect((await db`select id from network.members where person_id=${person.id} and app_id='love'`)[0]!.id).toBe(member.id);
         expect((await pilot.svc.publicApi.accounts.personFor(phone))?.id).toBe(person.id);
-        expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: { app: "slop" } }, c.token!.access_token))).toMatchObject({ app: "slop", status: "active" });
+        expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: { app: "love" } }, c.token!.access_token))).toMatchObject({ app: "love", status: "active" });
       } finally { await db.close(); await pilot.close(); }
     }, T);
 
-    test("the hub and direct Slop accept ChatGPT DCR, and direct Slop refuses other OpenAI hosts or mixed ChatGPT redirects", async () => {
+    test("the hub and direct Love accept ChatGPT DCR, and direct Love refuses other OpenAI hosts or mixed ChatGPT redirects", async () => {
       const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
       const registered = await st.site("ntwrk", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } });
       expect(registered.status).toBe(201);
       expect(((await registered.json()) as { redirect_uris: string[] }).redirect_uris).toEqual([redirect]);
-      expect((await st.site("slop", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } })).status).toBe(201);
+      expect((await st.site("love", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } })).status).toBe(201);
       for (const uris of [["https://platform.openai.com/callback"], [redirect, "https://client.example/callback"]]) {
-        expect((await st.site("slop", "/oauth/register", { json: { redirect_uris: uris, token_endpoint_auth_method: "none" } })).status).toBe(400);
+        expect((await st.site("love", "/oauth/register", { json: { redirect_uris: uris, token_endpoint_auth_method: "none" } })).status).toBe(400);
       }
     }, T);
 
@@ -668,9 +668,9 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
         for (const kind of ["nonmember", "review", "phone-hold", "phone-ban", "person-ban"]) {
           const phone = newPhone(), browser = new Browser();
-          expect((await webJoin(pilot, kind === "nonmember" ? "peon" : "slop", phone, { age: 30, browser })).res.status).toBe(200);
+          expect((await webJoin(pilot, kind === "nonmember" ? "career" : "love", phone, { age: 30, browser })).res.status).toBe(200);
           const person = (await pilot.svc.publicApi.accounts.personFor(phone))!;
-          if (kind === "review") await db`update platform.memberships set review='recycled_number' where person_id=${person.id} and app_id='slop'`;
+          if (kind === "review") await db`update platform.memberships set review='recycled_number' where person_id=${person.id} and app_id='love'`;
           if (kind === "phone-hold") await pilot.svc.people.setPhoneHold(phone, "recycled_number", pilot.clock.now());
           if (kind.endsWith("ban")) await pilot.svc.people.ban({ id: crypto.randomUUID(), scope: kind === "phone-ban" ? "phone" : "person", personId: kind === "person-ban" ? person.id : null, phoneHash: kind === "phone-ban" ? pilot.svc.publicApi.accounts.phoneHash(phone) : null, reason: "owned fixture", reportId: null, bannedBy: "fixture", at: pilot.clock.now() });
           const connection = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect });
@@ -687,11 +687,11 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           }
           expect(accessToken, `${kind} ${connection.html}`).toEqual(expect.any(String));
           const expected = kind === "nonmember" ? "not_joined" : "on_hold";
-          expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, accessToken)), kind).toMatchObject({ app: "slop", status: expected });
+          expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, accessToken)), kind).toMatchObject({ app: "love", status: expected });
           const about = `A profile from a person whose slop.date status is ${expected}.`;
-          expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { about } }, accessToken)), kind).toMatchObject({ app: "slop", submitted: false, status: expected });
+          expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { about } }, accessToken)), kind).toMatchObject({ app: "love", submitted: false, status: expected });
           expect((await db`select id from network.messages where body=${about}`).length, kind).toBe(0);
-          if (kind === "nonmember") expect(await pilot.svc.people.getMembership(person.id, "slop")).toBeUndefined();
+          if (kind === "nonmember") expect(await pilot.svc.people.getMembership(person.id, "love")).toBeUndefined();
         }
       } finally { await db.close(); await pilot.close(); }
     }, T);
@@ -701,26 +701,26 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       const db = new SQL({ url: pilot.url, max: 2 });
       try {
         const phone = newPhone(), browser = new Browser();
-        expect((await webJoin(pilot, "slop", phone, { age: 30, browser })).res.status).toBe(200);
+        expect((await webJoin(pilot, "love", phone, { age: 30, browser })).res.status).toBe(200);
         const person = (await pilot.svc.publicApi.accounts.personFor(phone))!;
         const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
         const c = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect });
         expect(c.token?.access_token, c.html).toEqual(expect.any(String));
         const token = c.token!.access_token as string;
-        const other = await connectMcp(pilot, "slop", phone, { browser });
+        const other = await connectMcp(pilot, "love", phone, { browser });
         expect(other.token?.access_token, other.html).toEqual(expect.any(String));
         expect(new URL(c.location!).searchParams.get("iss")).toBe(pilot.sites.ntwrk.origin);
         const status = () => rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, token);
-        expect(toolData(await status())).toMatchObject({ app: "slop", status: "active" });
+        expect(toolData(await status())).toMatchObject({ app: "love", status: "active" });
         const about = "I'm Rae, 30, in Williamsburg. I like climbing and live music and seek a long-term relationship.";
-        const member = (await db`select id from network.members where person_id=${person.id} and app_id='slop'`)[0]!;
+        const member = (await db`select id from network.members where person_id=${person.id} and app_id='love'`)[0]!;
         const agentProfiles = async () => (await db`select id from network.messages where member_id=${member.id} and direction='inbound' and type='agent_profile'`).length;
         const profilesBefore = await agentProfiles();
         expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { about } }, token)).submitted).toBe(true);
         expect(await agentProfiles()).toBe(profilesBefore + 1);
         expect((await db`select id from network.messages where member_id=${member.id} and body=${about}`).length).toBe(0);
         const names = async (app: AppId, path: string, bearer?: string) => ((await rpc(pilot, app, path, "tools/list", {}, bearer)).body!.result.tools as { name: string }[]).map(t => t.name);
-        const fullTools = await names("slop", "/mcp", other.token!.access_token as string);
+        const fullTools = await names("love", "/mcp", other.token!.access_token as string);
         expect(fullTools).toEqual(expect.arrayContaining(["app_info", "start_signup", "check_status", "submit_profile", "get_updates", "read_profile", "list_looking_for", "my_photos", "photo_request"]));
         const openAiTools = await names("ntwrk", "/mcp/slop/openai", token);
         expect(openAiTools).toEqual(expect.arrayContaining(["app_info", "start_signup", "check_status", "submit_profile", "get_updates", "read_profile", "list_looking_for"]));
@@ -735,37 +735,37 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           return { res, body: await res.json() as { result: { instructions: string } } };
         };
         for (const ask of [discover, initialize]) {
-          const full = await ask("slop", "/mcp");
+          const full = await ask("love", "/mcp");
           expect(full.res.status).toBe(200);
           expect(full.body!.result.instructions).toMatch(/my_photos.*photo_request/);
-          const slopOpenAi = await ask("ntwrk", "/mcp/slop/openai");
-          expect(slopOpenAi.res.status).toBe(200);
-          expect(slopOpenAi.body!.result.instructions).not.toMatch(/my_photos|photo_request/);
+          const loveOpenAi = await ask("ntwrk", "/mcp/slop/openai");
+          expect(loveOpenAi.res.status).toBe(200);
+          expect(loveOpenAi.body!.result.instructions).not.toMatch(/my_photos|photo_request/);
           const publicSurface = await ask("ntwrk", "/mcp/openai");
           expect(publicSurface.res.status).toBe(200);
-          expect(publicSurface.body!.result.instructions).not.toMatch(/slop|my_photos|photo_request/i);
-          const otherHost = await ask("friends", "/mcp");
+          expect(publicSurface.body!.result.instructions).not.toMatch(/love|my_photos|photo_request/i);
+          const otherHost = await ask("friendship", "/mcp");
           expect(otherHost.res.status).toBe(200);
           expect(otherHost.body!.result.instructions).not.toMatch(/my_photos|photo_request/);
         }
         expect((await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "get_updates", arguments: {} }, token)).body!.result.isError).not.toBe(true);
-        for (const [app, path] of [["ntwrk", "/mcp"], ["ntwrk", "/mcp/slop"], ["friends", "/mcp"], ["slop", "/mcp"]] as const) {
+        for (const [app, path] of [["ntwrk", "/mcp"], ["ntwrk", "/mcp/slop"], ["friendship", "/mcp"], ["love", "/mcp"]] as const) {
           expect((await rpc(pilot, app, path, "tools/call", { name: "check_status", arguments: {} }, token)).res.status, `${app}${path}`).toBe(401);
         }
-        expect((await rpc(pilot, "slop", "/mcp/openai", "tools/list", {}, token)).res.status).toBe(404);
-        expect((await pilot.site("slop", "/.well-known/oauth-protected-resource/mcp/openai")).status).toBe(404);
-        expect(JSON.stringify(toolData(await rpc(pilot, "ntwrk", "/mcp/openai", "tools/call", { name: "app_info", arguments: {} })))).not.toMatch(/slop|dating/i);
-        expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "app_info", arguments: { app: "slop" } })).id).toBe("slop");
-        const slopOpenAiMeta = await pilot.site("ntwrk", "/.well-known/oauth-protected-resource/mcp/slop/openai");
-        expect(slopOpenAiMeta.status).toBe(200);
-        expect(((await slopOpenAiMeta.json()) as { resource: string }).resource).toBe(`${pilot.sites.ntwrk.origin}/mcp/slop/openai`);
+        expect((await rpc(pilot, "love", "/mcp/openai", "tools/list", {}, token)).res.status).toBe(404);
+        expect((await pilot.site("love", "/.well-known/oauth-protected-resource/mcp/openai")).status).toBe(404);
+        expect(JSON.stringify(toolData(await rpc(pilot, "ntwrk", "/mcp/openai", "tools/call", { name: "app_info", arguments: {} })))).not.toMatch(/\b(?:love|slop|dating)\b/i);
+        expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "app_info", arguments: { app: "love" } })).id).toBe("love");
+        const loveOpenAiMeta = await pilot.site("ntwrk", "/.well-known/oauth-protected-resource/mcp/slop/openai");
+        expect(loveOpenAiMeta.status).toBe(200);
+        expect(((await loveOpenAiMeta.json()) as { resource: string }).resource).toBe(`${pilot.sites.ntwrk.origin}/mcp/slop/openai`);
         expect((await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, other.token!.access_token)).res.status).toBe(401);
         const client = (await pilot.mcp.store.getClient(c.client.client_id))!;
-        const cimd = { ...client, app: "slop" as const, id: "https://chatgpt.com/oauth/client.json", kind: "cimd" as const, surface: "full" as const, redirectUris: ["https://client.example/callback"] };
+        const cimd = { ...client, app: "love" as const, id: "https://chatgpt.com/oauth/client.json", kind: "cimd" as const, surface: "full" as const, redirectUris: ["https://client.example/callback"] };
         await pilot.mcp.store.putClient(cimd);
         const query = (clientId = c.client.client_id, uri = redirect, resource = `${pilot.sites.ntwrk.origin}/mcp/slop/openai`) => new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: uri, code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource });
         expect((await pilot.site("ntwrk", `/oauth/authorize?${query(c.client.client_id, redirect, `${pilot.sites.ntwrk.origin}/mcp/slop`)}`, { browser })).status).toBe(400);
-        expect((await pilot.site("slop", `/oauth/authorize?${query(cimd.id, cimd.redirectUris[0]!, `${pilot.sites.slop.origin}/mcp`)}`, { browser })).status).toBe(403);
+        expect((await pilot.site("love", `/oauth/authorize?${query(cimd.id, cimd.redirectUris[0]!, `${pilot.sites.love.origin}/mcp`)}`, { browser })).status).toBe(403);
         const approvalPage = await pilot.site("ntwrk", `/oauth/authorize?${query()}`, { browser });
         expect(approvalPage.status).toBe(200);
         expect(approvalPage.headers.get("location")).toBeNull();
@@ -773,7 +773,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         expect((await pilot.site("ntwrk", "/oauth/revoke", { form: { token: c.token!.refresh_token, client_id: c.client.client_id } })).status).toBe(200);
         expect((await status()).res.status).toBe(401);
         expect((await pilot.site("ntwrk", "/oauth/token", { form: { grant_type: "refresh_token", refresh_token: c.token!.refresh_token, client_id: c.client.client_id } })).status).toBe(400);
-        expect((await rpc(pilot, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, other.token!.access_token)).res.status).toBe(200);
+        expect((await rpc(pilot, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, other.token!.access_token)).res.status).toBe(200);
       } finally { await db.close(); await pilot.close(); }
     }, T);
 
@@ -783,10 +783,10 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
         const resource = `${pilot.sites.ntwrk.origin}/mcp/slop/openai`;
         const phone = newPhone(), browser = new Browser();
-        expect((await webJoin(pilot, "slop", phone, { age: 30, browser })).res.status).toBe(200);
+        expect((await webJoin(pilot, "love", phone, { age: 30, browser })).res.status).toBe(200);
         const first = (await pilot.svc.publicApi.accounts.personFor(phone))!;
         const secondPhone = newPhone(), secondBrowser = new Browser();
-        expect((await webJoin(pilot, "slop", secondPhone, { age: 31, browser: secondBrowser })).res.status).toBe(200);
+        expect((await webJoin(pilot, "love", secondPhone, { age: 31, browser: secondBrowser })).res.status).toBe(200);
         const c = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect });
         expect(c.token?.access_token, c.html).toEqual(expect.any(String));
         const q = new URLSearchParams({ response_type: "code", client_id: c.client.client_id, redirect_uri: redirect, code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource });
@@ -814,12 +814,12 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       try {
         for (const kind of ["age", "hold", "phone-ban", "person-ban", "ownership"]) {
           const phone = newPhone(), browser = new Browser();
-          expect((await webJoin(pilot, "slop", phone, { age: 30, browser })).res.status).toBe(200);
+          expect((await webJoin(pilot, "love", phone, { age: 30, browser })).res.status).toBe(200);
           const person = (await pilot.svc.publicApi.accounts.personFor(phone))!;
           const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
           const resource = `${pilot.sites.ntwrk.origin}/mcp/slop/openai`;
           const chatGpt = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect });
-          const other = await connectMcp(pilot, "slop", phone, { browser });
+          const other = await connectMcp(pilot, "love", phone, { browser });
           expect(chatGpt.token?.access_token, kind).toEqual(expect.any(String));
           expect(other.token?.access_token, kind).toEqual(expect.any(String));
           const pendingQuery = new URLSearchParams({ response_type: "code", client_id: chatGpt.client.client_id, redirect_uri: redirect, code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource });
@@ -836,7 +836,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           if (kind.endsWith("ban")) await pilot.svc.people.ban({ id: crypto.randomUUID(), scope: kind === "phone-ban" ? "phone" : "person", personId: kind === "person-ban" ? person.id : null, phoneHash: kind === "phone-ban" ? pilot.svc.publicApi.accounts.phoneHash(phone) : null, reason: "owned fixture", reportId: null, bannedBy: "fixture", at: pilot.clock.now() });
           if (kind === "ownership") {
             const owner = newPhone();
-            expect((await webJoin(pilot, "slop", owner, { age: 31 })).res.status).toBe(200);
+            expect((await webJoin(pilot, "love", owner, { age: 31 })).res.status).toBe(200);
             await db`update platform.phone_identities set person_id=${(await pilot.svc.publicApi.accounts.personFor(owner))!.id} where e164=${phone}`;
           }
           const refused = kind !== "age";
@@ -847,11 +847,11 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
               return { status: r.res.status, stored: (await db`select id from network.messages where body=${about(client)}`).length, data: r.res.status === 200 ? toolData(r) : null };
             };
             const chatGptAnswer = await answer("chatgpt", "ntwrk", "/mcp/slop/openai", chatGpt.token!.access_token);
-            const otherAnswer = await answer("other", "slop", "/mcp", other.token!.access_token);
+            const otherAnswer = await answer("other", "love", "/mcp", other.token!.access_token);
             expect(chatGptAnswer.status, `${kind} ${name}`).toBe(refused ? 401 : 200);
             if (refused) expect(chatGptAnswer.stored, `${kind} ${name}`).toBe(0);
             if (!refused && name === "check_status") {
-              expect(chatGptAnswer.data, kind).toMatchObject({ app: "slop", status: "active" });
+              expect(chatGptAnswer.data, kind).toMatchObject({ app: "love", status: "active" });
               expect(chatGptAnswer.data.next_step, kind).toContain("doesn't match anyone under 18");
             }
             expect(otherAnswer, `${kind} ${name}`).toEqual(chatGptAnswer);
@@ -859,7 +859,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
           const refresh = async (app: AppId, connection: typeof chatGpt) => (await pilot.site(app, "/oauth/token", { form: { grant_type: "refresh_token", client_id: connection.client.client_id, refresh_token: connection.token!.refresh_token } })).status;
           const chatGptRefresh = await refresh("ntwrk", chatGpt);
           expect(chatGptRefresh, kind).toBe(refused ? 400 : 200);
-          expect(await refresh("slop", other), kind).toBe(chatGptRefresh);
+          expect(await refresh("love", other), kind).toBe(chatGptRefresh);
           const exchange = await pilot.site("ntwrk", "/oauth/token", { form: { grant_type: "authorization_code", code: pendingCode, client_id: chatGpt.client.client_id, redirect_uri: redirect, code_verifier: VERIFIER, resource } });
           expect(exchange.status, kind).toBe(refused ? 400 : 200);
         }
@@ -868,45 +868,45 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
 
     test("MCP_PRIVATE_OPENAI_APPS is dev-only, the slop.date ChatGPT connector does not depend on it, and the public plugin stays closed", async () => {
       const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
-      expect((await st.site("slop", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } })).status).toBe(201);
-      expect((await st.site("slop", "/oauth/register", { json: { redirect_uris: ["https://platform.openai.com/callback"], token_endpoint_auth_method: "none" } })).status).toBe(400);
+      expect((await st.site("love", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } })).status).toBe(201);
+      expect((await st.site("love", "/oauth/register", { json: { redirect_uris: ["https://platform.openai.com/callback"], token_endpoint_auth_method: "none" } })).status).toBe(400);
       expect((await st.site("ntwrk", "/oauth/register", { json: { redirect_uris: [redirect], token_endpoint_auth_method: "none" } })).status).toBe(201);
       for (const env of [
         { PLATFORM_ENV: "production" }, { PLATFORM_ENV: "staging" }, { PLATFORM_ENV: "unknown" },
         { PLATFORM_ENV: "dev", NODE_ENV: "production" },
       ]) {
-        await expect(createServiceMcp(st.svc, { env: { ...env, MCP_PRIVATE_OPENAI_APPS: "slop" } })).rejects.toThrow("owned dev runtime only");
+        await expect(createServiceMcp(st.svc, { env: { ...env, MCP_PRIVATE_OPENAI_APPS: "love" } })).rejects.toThrow("owned dev runtime only");
       }
       const beforeOuter = Number((await sql`select count(*) as n from network.members`)[0]!.n);
-      const pilot = await startStack({ privateOpenAiApps: ["slop"] });
+      const pilot = await startStack({ privateOpenAiApps: ["love"] });
       const db = new SQL({ url: pilot.url, max: 2 });
       try {
         expect(pilot.url).not.toBe(st.url);
-        expect((await rpc(pilot, "slop", "/mcp/openai", "tools/list")).res.status).toBe(404);
-        expect((await pilot.site("slop", "/.well-known/oauth-protected-resource/mcp/openai")).status).toBe(404);
+        expect((await rpc(pilot, "love", "/mcp/openai", "tools/list")).res.status).toBe(404);
+        expect((await pilot.site("love", "/.well-known/oauth-protected-resource/mcp/openai")).status).toBe(404);
         const publicApps = toolData(await rpc(pilot, "ntwrk", "/mcp/openai", "tools/call", { name: "app_info", arguments: {} }));
-        expect(JSON.stringify(publicApps)).not.toMatch(/slop|dating/i);
+        expect(JSON.stringify(publicApps)).not.toMatch(/\b(?:love|slop|dating)\b/i);
         const phone = newPhone();
         const browser = new Browser();
-        expect((await webJoin(pilot, "slop", phone, { age: 30, browser })).res.status).toBe(200);
+        expect((await webJoin(pilot, "love", phone, { age: 30, browser })).res.status).toBe(200);
         const resource = `${pilot.sites.ntwrk.origin}/mcp/slop/openai`;
         const connection = await connectMcp(pilot, "ntwrk", phone, { browser, path: "/mcp/slop/openai", redirect });
         expect(connection.token?.access_token, connection.html).toEqual(expect.any(String));
         expect(new URL(connection.location!).searchParams.get("iss")).toBe(pilot.sites.ntwrk.origin);
-        const member = (await db`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'slop' and ph.e164 = ${phone}`)[0]!;
+        const member = (await db`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = 'love' and ph.e164 = ${phone}`)[0]!;
         const about = "I'm Rae, 30, in Williamsburg, looking for a long-term relationship. I like climbing and live music. Free weekend afternoons.";
         expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "submit_profile", arguments: { about } }, connection.token!.access_token)).submitted).toBe(true);
         expect((await db`select member_id from network.messages where member_id = ${member.id} and direction = 'inbound' and type = 'agent_profile' and body = 'Private profile from the member''s agent.'`).length).toBe(1);
         expect((await db`select member_id from network.messages where body = ${about}`).length).toBe(0);
-        expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, connection.token!.access_token))).toMatchObject({ app: "slop", status: "active" });
+        expect(toolData(await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, connection.token!.access_token))).toMatchObject({ app: "love", status: "active" });
         // A handler restart uses the SAME Postgres clients, grants and tokens; off suspends, not revokes.
         const authorizeQuery = new URLSearchParams({ response_type: "code", client_id: connection.client.client_id, redirect_uri: redirect, code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource });
         // A pre-existing CIMD client cannot inherit the slop.date host, even with a non-OpenAI redirect.
         const dcrClient = (await pilot.mcp.store.getClient(connection.client.client_id))!;
         const cimdId = "https://chatgpt.com/oauth/client.json";
-        await pilot.mcp.store.putClient({ ...dcrClient, app: "slop", id: cimdId, kind: "cimd", surface: "full", redirectUris: ["https://client.example/callback"] });
-        const cimdQuery = new URLSearchParams({ response_type: "code", client_id: cimdId, redirect_uri: "https://client.example/callback", code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource: `${pilot.sites.slop.origin}/mcp` });
-        expect((await pilot.site("slop", `/oauth/authorize?${cimdQuery}`, { browser })).status).toBe(403);
+        await pilot.mcp.store.putClient({ ...dcrClient, app: "love", id: cimdId, kind: "cimd", surface: "full", redirectUris: ["https://client.example/callback"] });
+        const cimdQuery = new URLSearchParams({ response_type: "code", client_id: cimdId, redirect_uri: "https://client.example/callback", code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", resource: `${pilot.sites.love.origin}/mcp` });
+        expect((await pilot.site("love", `/oauth/authorize?${cimdQuery}`, { browser })).status).toBe(403);
         expect((await pilot.site("ntwrk", "/oauth/token", { form: { grant_type: "refresh_token", refresh_token: connection.token!.refresh_token, client_id: cimdId } })).status).toBe(401);
         const pending = await pilot.site("ntwrk", `/oauth/authorize?${authorizeQuery}`, { browser });
         expect(pending.status).toBe(200);
@@ -922,7 +922,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         await pilot.setPrivateOpenAiApps([]);
         expect((await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, connection.token!.access_token)).res.status).toBe(200);
         expect((await pilot.site("ntwrk", `/oauth/authorize?${authorizeQuery}`, { browser })).status).toBe(200);
-        expect((await pilot.site("slop", `/oauth/authorize?${cimdQuery}`, { browser })).status).toBe(403);
+        expect((await pilot.site("love", `/oauth/authorize?${cimdQuery}`, { browser })).status).toBe(403);
         expect((await pilot.site("ntwrk", "/oauth/revoke", { form: { token: connection.token!.refresh_token, client_id: connection.client.client_id } })).status).toBe(200);
         expect((await rpc(pilot, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "check_status", arguments: {} }, connection.token!.access_token)).res.status).toBe(401);
         expect((await refresh()).status).toBe(400);
@@ -934,46 +934,46 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(Number((await sql`select count(*) as n from network.members`)[0]!.n)).toBe(beforeOuter);
     }, T);
 
-    test("Slop: two assistants share one phone owner, a different account stays isolated, and one disconnect preserves the other", async () => {
+    test("Love: two assistants share one phone owner, a different account stays isolated, and one disconnect preserves the other", async () => {
       const phone = newPhone();
       const browser = new Browser();
-      expect((await webJoin(st, "slop", phone, { age: 30, firstName: "Rae", browser })).res.status).toBe(200);
-      const before = await memberRow("slop", phone);
+      expect((await webJoin(st, "love", phone, { age: 30, firstName: "Rae", browser })).res.status).toBe(200);
+      const before = await memberRow("love", phone);
       const sent = st.otp.sent.length;
-      const a = await connectMcp(st, "slop", phone, { browser, redirect: "https://assistant-a.example/callback" });
-      const b = await connectMcp(st, "slop", phone, { browser, redirect: "http://127.0.0.1:55103/callback" });
+      const a = await connectMcp(st, "love", phone, { browser, redirect: "https://assistant-a.example/callback" });
+      const b = await connectMcp(st, "love", phone, { browser, redirect: "http://127.0.0.1:55103/callback" });
       expect(a.token?.access_token, a.html).toEqual(expect.any(String));
       expect(b.token?.access_token, b.html).toEqual(expect.any(String));
       expect(st.otp.sent.length).toBe(sent);
       expect(new URL(b.location!).origin).toBe("http://127.0.0.1:55103");
-      expect(new URL(b.location!).searchParams.get("iss")).toBe(st.sites.slop.origin);
+      expect(new URL(b.location!).searchParams.get("iss")).toBe(st.sites.love.origin);
       const about = "I'm Rae, a woman, 30, in Williamsburg, seeking men 28-38 within 5 miles for a long-term relationship. I like climbing and live music. Free weekend afternoons.";
       const agentProfiles = async () => (await sql`select body from network.messages where member_id = ${before!.id} and direction = 'inbound' and type = 'agent_profile'`).length;
       const agentProfilesBefore = await agentProfiles();
-      expect(toolData(await rpc(st, "slop", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, a.token!.access_token))).toMatchObject({ app: "slop", submitted: true });
-      expect((await memberRow("slop", phone))?.id).toBe(before?.id);
+      expect(toolData(await rpc(st, "love", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, a.token!.access_token))).toMatchObject({ app: "love", submitted: true });
+      expect((await memberRow("love", phone))?.id).toBe(before?.id);
       expect(await agentProfiles()).toBe(agentProfilesBefore + 1);
       expect((await sql`select body from network.messages where member_id = ${before!.id} and direction = 'inbound'`).some((r: any) => r.body === about)).toBe(false);
-      expect(toolData(await rpc(st, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, b.token!.access_token))).toMatchObject({ app: "slop", status: "active" });
+      expect(toolData(await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, b.token!.access_token))).toMatchObject({ app: "love", status: "active" });
       const otherPhone = newPhone();
       const otherBrowser = new Browser();
-      expect((await webJoin(st, "slop", otherPhone, { age: 31, firstName: "Kai", browser: otherBrowser })).res.status).toBe(200);
-      const other = await connectMcp(st, "slop", otherPhone, { browser: otherBrowser });
-      const otherMember = (await memberRow("slop", otherPhone))!;
+      expect((await webJoin(st, "love", otherPhone, { age: 31, firstName: "Kai", browser: otherBrowser })).res.status).toBe(200);
+      const other = await connectMcp(st, "love", otherPhone, { browser: otherBrowser });
+      const otherMember = (await memberRow("love", otherPhone))!;
       expect(otherMember.id).not.toBe(before!.id);
       expect((await sql`select body from network.messages where member_id = ${otherMember.id} and body = ${about}`).length).toBe(0);
-      expect((await rpc(st, "friends", "/mcp", "tools/call", { name: "check_status", arguments: {} }, a.token!.access_token)).res.status).toBe(401);
-      expect((await st.site("slop", "/oauth/revoke", { form: { token: a.token!.access_token, client_id: a.client.client_id } })).status).toBe(200);
-      expect((await rpc(st, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, a.token!.access_token)).res.status).toBe(401);
-      expect((await rpc(st, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, b.token!.access_token)).res.status).toBe(200);
-      expect((await rpc(st, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, other.token!.access_token)).res.status).toBe(200);
-      expect((await me("slop", browser)).status).toBe(200);
+      expect((await rpc(st, "friendship", "/mcp", "tools/call", { name: "check_status", arguments: {} }, a.token!.access_token)).res.status).toBe(401);
+      expect((await st.site("love", "/oauth/revoke", { form: { token: a.token!.access_token, client_id: a.client.client_id } })).status).toBe(200);
+      expect((await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, a.token!.access_token)).res.status).toBe(401);
+      expect((await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, b.token!.access_token)).res.status).toBe(200);
+      expect((await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, other.token!.access_token)).res.status).toBe(200);
+      expect((await me("love", browser)).status).toBe(200);
     }, T);
 
     test("pending OAuth requests stay independent across app sites on one loopback hostname", async () => {
       const browser = new Browser();
       const pending: { app: AppId; rid: string }[] = [];
-      for (const app of ["peon", "friends"] as const) {
+      for (const app of ["career", "friendship"] as const) {
         const registration = await st.site(app, "/oauth/register", { json: {
           client_name: "E2E Assistant", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none",
         } });
@@ -1004,164 +1004,164 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       }
     }, T);
 
-    test("OAuth with PKCE on peon.biz; check_status shows only peon; the token is refused on another site and on /mcp/openai", async () => {
+    test("OAuth with PKCE on peon.biz; check_status shows only career; the token is refused on another site and on /mcp/openai", async () => {
       const phone = newPhone();
       const b = new Browser();
-      expect((await webJoin(st, "peon", phone, { age: 40, browser: b })).res.status).toBe(200);
-      expect((await webJoin(st, "slop", phone, { age: 40, browser: b })).res.status).toBe(200);
-      // A fresh browser: the authorize page on peon's own domain asks for the number and the code.
-      const c = await connectMcp(st, "peon", phone);
+      expect((await webJoin(st, "career", phone, { age: 40, browser: b })).res.status).toBe(200);
+      expect((await webJoin(st, "love", phone, { age: 40, browser: b })).res.status).toBe(200);
+      // A fresh browser: the authorize page on career's own domain asks for the number and the code.
+      const c = await connectMcp(st, "career", phone);
       expect(c.token?.access_token, c.html.slice(0, 300)).toEqual(expect.any(String));
-      expect(new URL(c.location!).searchParams.get("iss")).toBe(st.sites.peon.origin);
+      expect(new URL(c.location!).searchParams.get("iss")).toBe(st.sites.career.origin);
       const token = c.token!.access_token as string;
-      const status = toolData(await rpc(st, "peon", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token));
-      expect(status.app).toBe("peon");
+      const status = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token));
+      expect(status.app).toBe("career");
       expect(status.status).toBe("active");
-      expect(JSON.stringify(status)).not.toMatch(/slop|\+1212|"age"/);
-      // Another app named in the call: refused, never answered with slop's state.
-      const other = toolData(await rpc(st, "peon", "/mcp", "tools/call", { name: "check_status", arguments: { app: "slop" } }, token));
-      expect(other.error ?? other.app).not.toBe("slop");
+      expect(JSON.stringify(status)).not.toMatch(/love|\+1212|"age"/);
+      // Another app named in the call: refused, never answered with love's state.
+      const other = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: { app: "love" } }, token));
+      expect(other.error ?? other.app).not.toBe("love");
       if (!other.error) expect(other.status).toBeUndefined();
-      // The same token on slop.date's /mcp and on peon's /mcp/openai: 401 (a token is bound to one resource).
-      expect((await rpc(st, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).res.status).toBe(401);
-      expect((await rpc(st, "peon", "/mcp/openai", "tools/call", { name: "check_status", arguments: {} }, token)).body?.result?.isError ?? true).toBe(true);
+      // The same token on slop.date's /mcp and on career's /mcp/openai: 401 (a token is bound to one resource).
+      expect((await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).res.status).toBe(401);
+      expect((await rpc(st, "career", "/mcp/openai", "tools/call", { name: "check_status", arguments: {} }, token)).body?.result?.isError ?? true).toBe(true);
     }, T);
 
     test("signed in on the site already: the authorize page skips the code; leaving the app revokes the grant", async () => {
       const phone = newPhone();
       const b = new Browser();
-      expect((await webJoin(st, "friends", phone, { age: 27, browser: b })).res.status).toBe(200);
+      expect((await webJoin(st, "friendship", phone, { age: 27, browser: b })).res.status).toBe(200);
       const sent = st.otp.sent.length;
-      const c = await connectMcp(st, "friends", phone, { browser: b });
+      const c = await connectMcp(st, "friendship", phone, { browser: b });
       expect(c.token?.access_token, c.html.slice(0, 300)).toEqual(expect.any(String));
       expect(st.otp.sent.length).toBe(sent);
       const token = c.token!.access_token as string;
-      expect(toolData(await rpc(st, "friends", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).status).toBe("active");
+      expect(toolData(await rpc(st, "friendship", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).status).toBe("active");
       // spec/connectedAssistants.md, "A confirmed removal shows its result"
-      const grants = await (await st.site("friends", "/oauth/consents", { browser: b })).text();
+      const grants = await (await st.site("friendship", "/oauth/consents", { browser: b })).text();
       const grant = /name="remove" value="([^"]+)"/.exec(grants)![1]!;
-      const confirm = await (await st.site("friends", `/oauth/consents?remove=${encodeURIComponent(grant)}`, { browser: b })).text();
+      const confirm = await (await st.site("friendship", `/oauth/consents?remove=${encodeURIComponent(grant)}`, { browser: b })).text();
       const confirmation = /name="confirmation" value="([^"]+)"/.exec(confirm)![1]!;
-      const post = (proof?: string) => st.site("friends", "/oauth/consents/revoke", {
+      const post = (proof?: string) => st.site("friendship", "/oauth/consents/revoke", {
         browser: b, form: { grant, ...(proof ? { confirmation: proof } : {}) },
       });
       expect(await (await post()).text()).not.toContain("Access removed.");
       expect(await (await post(confirmation)).text()).toContain("Access removed.");
-      expect((await rpc(st, "friends", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).res.status).toBe(401);
+      expect((await rpc(st, "friendship", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token)).res.status).toBe(401);
 
-      const second = await connectMcp(st, "friends", phone, { browser: b });
+      const second = await connectMcp(st, "friendship", phone, { browser: b });
       expect(second.token?.access_token).toEqual(expect.any(String));
-      expect((await st.site("friends", "/api/me/delete", { browser: b, json: { scope: "app" } })).status).toBe(200);
-      const after = await rpc(st, "friends", "/mcp", "tools/call", { name: "check_status", arguments: {} }, second.token!.access_token);
+      expect((await st.site("friendship", "/api/me/delete", { browser: b, json: { scope: "app" } })).status).toBe(200);
+      const after = await rpc(st, "friendship", "/mcp", "tools/call", { name: "check_status", arguments: {} }, second.token!.access_token);
       expect(after.res.status).toBe(401);
     }, T);
 
     test("keeps an exact removal confirmation through a browser session rotation", async () => {
       const phone = newPhone();
-      const { b, res } = await webJoin(st, "friends", phone, { age: 29 });
+      const { b, res } = await webJoin(st, "friendship", phone, { age: 29 });
       expect(res.status).toBe(200);
-      const oldCookie = b.jar.get("sid_friends");
+      const oldCookie = b.jar.get("sid_friendship");
       if (!oldCookie) throw new Error("missing verified site session");
       const justBeforeRotation = new Date(st.clock.now() - SESSION_ROTATE_MS + 1000);
       const aged = await sql`update platform.sessions set created_at=${justBeforeRotation},started_at=${justBeforeRotation}
-        where app_id='friends' and e164=${phone} and revoked_at is null returning token_hash`;
+        where app_id='friendship' and e164=${phone} and revoked_at is null returning token_hash`;
       expect(aged).toHaveLength(1);
 
-      const connection = await connectMcp(st, "friends", phone, { browser: b });
+      const connection = await connectMcp(st, "friendship", phone, { browser: b });
       const access = connection.token?.access_token;
       expect(access).toBeTypeOf("string");
-      const list = await (await st.site("friends", "/oauth/consents", { browser: b })).text();
+      const list = await (await st.site("friendship", "/oauth/consents", { browser: b })).text();
       const grant = /name="remove" value="([^"]+)"/.exec(list)?.[1];
       if (!grant) throw new Error("missing live grant");
-      const confirm = await (await st.site("friends", `/oauth/consents?remove=${encodeURIComponent(grant)}`, { browser: b })).text();
+      const confirm = await (await st.site("friendship", `/oauth/consents?remove=${encodeURIComponent(grant)}`, { browser: b })).text();
       const confirmation = /name="confirmation" value="([^"]+)"/.exec(confirm)?.[1];
       if (!confirmation) throw new Error("missing bound confirmation");
 
       st.clock.advance(2000);
-      expect((await st.site("friends", "/api/me", { browser: b })).status).toBe(200);
-      expect(b.jar.get("sid_friends")).not.toBe(oldCookie);
+      expect((await st.site("friendship", "/api/me", { browser: b })).status).toBe(200);
+      expect(b.jar.get("sid_friendship")).not.toBe(oldCookie);
       st.clock.advance(SESSION_GRACE_MS + 1);
       const staleBrowser = new Browser();
-      staleBrowser.jar.set("sid_friends", oldCookie);
-      const post = (browser: Browser) => st.site("friends", "/oauth/consents/revoke", { browser, form: { grant, confirmation } });
+      staleBrowser.jar.set("sid_friendship", oldCookie);
+      const post = (browser: Browser) => st.site("friendship", "/oauth/consents/revoke", { browser, form: { grant, confirmation } });
       expect((await post(staleBrowser)).status).toBe(401);
       const removed = await post(b);
       expect(removed.status).toBe(200);
       expect((await removed.text()).includes("Access removed.")).toBe(true);
-      expect((await rpc(st, "friends", "/mcp", "tools/call", {name: "check_status", arguments: {}}, access)).res.status).toBe(401);
+      expect((await rpc(st, "friendship", "/mcp", "tools/call", {name: "check_status", arguments: {}}, access)).res.status).toBe(401);
       expect(await (await post(b)).text()).not.toContain("Access removed.");
     }, T);
 
     test("agent-first sign-up: join on the site, connect, submit_profile reaches the member's own Network; an age in it counts (decision 10)", async () => {
       const phone = newPhone();
       const b = new Browser();
-      expect((await webJoin(st, "friends", phone, { age: 27, firstName: "Ola", browser: b })).res.status).toBe(200);
-      const c = await connectMcp(st, "friends", phone, { browser: b });
+      expect((await webJoin(st, "friendship", phone, { age: 27, firstName: "Ola", browser: b })).res.status).toBe(200);
+      const c = await connectMcp(st, "friendship", phone, { browser: b });
       const token = c.token!.access_token as string;
       expect(c.token!.scope).toContain("profile:write");
       const about = "Ola, around Fort Greene. I want people to play pickup basketball and board games with, weekday evenings. Small groups are best.";
-      const r = toolData(await rpc(st, "friends", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, token));
-      expect(r).toMatchObject({ app: "friends", submitted: true });
-      const m = (await memberRow("friends", phone))!;
+      const r = toolData(await rpc(st, "friendship", "/mcp", "tools/call", { name: "submit_profile", arguments: { about } }, token));
+      expect(r).toMatchObject({ app: "friendship", submitted: true });
+      const m = (await memberRow("friendship", phone))!;
       // Stored as the member's own inbound message, and the Network answered it like a text.
       const msgs = await sql`select direction, body, type from network.messages where member_id = ${m.id} order by ts`;
       expect(msgs.filter((x: any) => x.direction === "inbound" && x.type === "agent_profile" && x.body === "Private profile from the member's agent.")).toHaveLength(1);
       expect(msgs.some((x: any) => x.body === about)).toBe(false);
       // A phone number or a code in the profile is refused and stored nowhere.
-      const bad = toolData(await rpc(st, "friends", "/mcp", "tools/call", { name: "submit_profile", arguments: { about: "text me at 212 555 0199 about games" } }, token));
+      const bad = toolData(await rpc(st, "friendship", "/mcp", "tools/call", { name: "submit_profile", arguments: { about: "text me at 212 555 0199 about games" } }, token));
       expect(bad.error).toMatch(/phone numbers, codes and email/);
       expect((await sql`select 1 from network.messages where body like ${"%555 0199%"}`).length).toBe(0);
       // A minor's age stated in the profile makes the member a minor (single-player) on every app.
       const teen = newPhone();
       const tb = new Browser();
-      expect((await webJoin(st, "friends", teen, { age: 19, firstName: "Kit", browser: tb })).res.status).toBe(200);
-      const tc = await connectMcp(st, "friends", teen, { browser: tb });
-      expect(toolData(await rpc(st, "friends", "/mcp", "tools/call", { name: "submit_profile", arguments: { about: "Kit here, I'm 15 actually, I like drawing and chess." } }, tc.token!.access_token)).submitted).toBe(true);
-      const tm = (await memberRow("friends", teen))!;
-      const rt = [...st.svc.runtimes.values()].find(x => x.app.id === "friends")!;
+      expect((await webJoin(st, "friendship", teen, { age: 19, firstName: "Kit", browser: tb })).res.status).toBe(200);
+      const tc = await connectMcp(st, "friendship", teen, { browser: tb });
+      expect(toolData(await rpc(st, "friendship", "/mcp", "tools/call", { name: "submit_profile", arguments: { about: "Kit here, I'm 15 actually, I like drawing and chess." } }, tc.token!.access_token)).submitted).toBe(true);
+      const tm = (await memberRow("friendship", teen))!;
+      const rt = [...st.svc.runtimes.values()].find(x => x.app.id === "friendship")!;
       expect(rt.net.member(tm.id as never).minor).toBe(true);
       expect(tm.age).toBe(15);
     }, T);
 
     test("public OpenAI discovery lists slop.date only at the hub /mcp/slop/openai endpoint, and the slop.date site has no OpenAI surface", async () => {
       const list = toolData(await rpc(st, "ntwrk", "/mcp/openai", "tools/call", { name: "app_info", arguments: {} }));
-      expect(list.apps.map((a: { id: string }) => a.id)).toEqual(["ntwrk", "peon", "friends"]);
-      expect(JSON.stringify(list)).not.toMatch(/slop|dating/i);
-      for (const app of ["peon", "friends"] as const) {
-        const info = toolData(await rpc(st, "ntwrk", `/mcp/${app}/openai`, "tools/call", { name: "app_info", arguments: { app } }));
+      expect(list.apps.map((a: { id: string }) => a.id)).toEqual(["ntwrk", "career", "friendship"]);
+      expect(JSON.stringify(list)).not.toMatch(/\b(?:love|slop|dating)\b/i);
+      for (const app of ["career", "friendship"] as const) {
+        const info = toolData(await rpc(st, "ntwrk", `/mcp/${publicAppId(app)}/openai`, "tools/call", { name: "app_info", arguments: { app } }));
         expect(info.id).toBe(app);
       }
       for (const path of ["/mcp/peon/openai", "/mcp/friends/openai"]) {
         const other = await rpc(st, "ntwrk", path, "tools/list");
-        expect(JSON.stringify(other.body), path).not.toMatch(/slop|dating/i);
+        expect(JSON.stringify(other.body), path).not.toMatch(/\b(?:love|slop|dating)\b/i);
       }
-      const slopInfo = toolData(await rpc(st, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "app_info", arguments: { app: "slop" } }));
-      expect(slopInfo.id).toBe("slop");
-      expect(JSON.stringify((await rpc(st, "ntwrk", "/mcp/slop/openai", "tools/list")).body)).toContain("slop");
+      const loveInfo = toolData(await rpc(st, "ntwrk", "/mcp/slop/openai", "tools/call", { name: "app_info", arguments: { app: "love" } }));
+      expect(loveInfo.id).toBe("love");
+      expect(JSON.stringify((await rpc(st, "ntwrk", "/mcp/slop/openai", "tools/list")).body)).toContain("love");
       const full = toolData(await rpc(st, "ntwrk", "/mcp", "tools/call", { name: "app_info", arguments: {} }));
-      expect(full.apps.map((a: { id: string }) => a.id)).toContain("slop");
-      expect((await rpc(st, "slop", "/mcp/openai", "tools/list")).res.status).toBe(404);
-      const meta = await st.site("peon", "/.well-known/oauth-protected-resource/mcp");
+      expect(full.apps.map((a: { id: string }) => a.id)).toContain("love");
+      expect((await rpc(st, "love", "/mcp/openai", "tools/list")).res.status).toBe(404);
+      const meta = await st.site("career", "/.well-known/oauth-protected-resource/mcp");
       expect(meta.status).toBe(200);
-      expect(((await meta.json()) as { resource: string }).resource).toBe(`${st.sites.peon.origin}/mcp`);
+      expect(((await meta.json()) as { resource: string }).resource).toBe(`${st.sites.career.origin}/mcp`);
     }, T);
 
     test("an authorize form from another site is refused, and Origin: null without Sec-Fetch-Site same-origin too", async () => {
-      const reg = (await (await st.site("peon", "/oauth/register", { json: { client_name: "X", redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" } })).json()) as { client_id: string };
+      const reg = (await (await st.site("career", "/oauth/register", { json: { client_name: "X", redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" } })).json()) as { client_id: string };
       const b = new Browser();
       const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://client.example/callback", code_challenge: pkceS256(VERIFIER), code_challenge_method: "S256", state: "s" });
-      const html = await (await st.site("peon", `/oauth/authorize?${q}`, { browser: b })).text();
+      const html = await (await st.site("career", `/oauth/authorize?${q}`, { browser: b })).text();
       const rid = /name="rid" value="([^"]+)"/.exec(html)![1]!;
       for (const headers of [{ origin: "https://evil.example" }, { origin: "null", "sec-fetch-site": "cross-site" }, { origin: "null" }] as Record<string, string>[]) {
-        const res = await st.site("peon", "/oauth/authorize/phone", { browser: b, headers, form: { rid, phone: "+12125550190" } });
+        const res = await st.site("career", "/oauth/authorize/phone", { browser: b, headers, form: { rid, phone: "+12125550190" } });
         expect(res.status, JSON.stringify(headers)).toBe(403);
       }
     });
 
     test("tools take no phone number and no code", async () => {
-      const r = toolData(await rpc(st, "peon", "/mcp", "tools/call", { name: "start_signup", arguments: { app: "peon", phone: "+12125550188" } }));
+      const r = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "start_signup", arguments: { app: "career", phone: "+12125550188" } }));
       expect(r.error).toEqual(expect.any(String));
-      const tools = (await rpc(st, "peon", "/mcp", "tools/list")).body!.result.tools as { name: string; inputSchema: { properties: Record<string, unknown> } }[];
+      const tools = (await rpc(st, "career", "/mcp", "tools/list")).body!.result.tools as { name: string; inputSchema: { properties: Record<string, unknown> } }[];
       // submit_profile also takes the person's own approved text ("about"), which refuses phone numbers and codes;
       // get_updates takes an update reference (T-XXXXXX), never a verification code.
       const expectedProps: Record<string, string[]> = {
@@ -1185,7 +1185,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     test("straight to the backend: forged or stale x-network-proxy-* and retired x-ntwrk-proxy-* headers name no app", async () => {
       const ts = Math.floor(st.clock.now() / 1000);
       const forged: Record<string, string>[] = [
-        { "x-ntwrk-proxy-ip": "203.0.113.9", "x-ntwrk-proxy-app": "slop", "x-ntwrk-proxy-ts": String(ts), "x-ntwrk-proxy-sig": "00".repeat(32), "x-forwarded-host": "slop.date" },
+        { "x-ntwrk-proxy-ip": "203.0.113.9", "x-ntwrk-proxy-app": "love", "x-ntwrk-proxy-ts": String(ts), "x-ntwrk-proxy-sig": "00".repeat(32), "x-forwarded-host": "slop.date" },
         { "x-network-proxy-ip": "203.0.113.9", "x-network-proxy-host": "slop.date", "x-network-proxy-ts": String(ts), "x-network-proxy-sig": "forged" },
         // A right signature with the wrong secret, and a right one that is 2 minutes old.
         { "x-network-proxy-ip": "203.0.113.9", "x-network-proxy-host": "slop.date", "x-network-proxy-ts": String(ts), "x-network-proxy-sig": await proxySignature("w".repeat(48), { method: "GET", path: "/api/app", host: "slop.date", ip: "203.0.113.9", ts }) },
@@ -1200,11 +1200,11 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       }
     });
 
-    test("through a site: a client's own proxy headers are replaced, so peon.biz stays peon", async () => {
+    test("through a site: a client's own proxy headers are replaced, so peon.biz stays career", async () => {
       const ts = Math.floor(st.clock.now() / 1000);
-      const res = await st.site("peon", "/api/app", { headers: { "x-network-proxy-host": "slop.date", "x-network-proxy-ip": "203.0.113.9", "x-network-proxy-ts": String(ts), "x-network-proxy-sig": "forged", "x-ntwrk-proxy-app": "slop", "x-forwarded-host": "slop.date" } });
+      const res = await st.site("career", "/api/app", { headers: { "x-network-proxy-host": "slop.date", "x-network-proxy-ip": "203.0.113.9", "x-network-proxy-ts": String(ts), "x-network-proxy-sig": "forged", "x-ntwrk-proxy-app": "love", "x-forwarded-host": "slop.date" } });
       expect(res.status).toBe(200);
-      expect(((await res.json()) as { id: string }).id).toBe("peon");
+      expect(((await res.json()) as { id: string }).id).toBe("career");
     });
   });
 
@@ -1212,18 +1212,18 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
     test("a 13-year-old joins friends.help and slop.date, and is never matched", async () => {
       const teen = newPhone();
       const tb = new Browser();
-      const fj = await webJoin(st, "friends", teen, { age: 13, firstName: "Kai", interests: ["climbing", "board games"], browser: tb });
+      const fj = await webJoin(st, "friendship", teen, { age: 13, firstName: "Kai", interests: ["climbing", "board games"], browser: tb });
       expect(fj.res.status, JSON.stringify(fj.body)).toBe(200);
       expect(fj.body.membership.state).toBe("active");
-      expect((await webJoin(st, "slop", teen, { age: 13, firstName: "Kai", browser: tb })).res.status).toBe(200);
-      const fm = (await memberRow("friends", teen))!;
+      expect((await webJoin(st, "love", teen, { age: 13, firstName: "Kai", browser: tb })).res.status).toBe(200);
+      const fm = (await memberRow("friendship", teen))!;
       expect(fm.age).toBe(13);
       // Adults with the same interests, so the engine has someone to propose.
       const adults: string[] = [];
       for (let i = 0; i < 4; i++) {
         const p = newPhone();
         adults.push(p);
-        expect((await webJoin(st, "friends", p, { age: 25 + i, firstName: ["Ana", "Ben", "Cy", "Di"][i], interests: ["climbing", "board games"] })).res.status).toBe(200);
+        expect((await webJoin(st, "friendship", p, { age: 25 + i, firstName: ["Ana", "Ben", "Cy", "Di"][i], interests: ["climbing", "board games"] })).res.status).toBe(200);
       }
       // Everyone says what they want on the shared line (the offline reader; no LLM key in tests).
       // Onboarding answers first (want, when and where, format), then a request of their own.
@@ -1233,15 +1233,15 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
         await st.text(p, "Small groups are great.");
       }
       for (const p of [...adults, teen]) await st.text(p, "Find me someone to go bouldering with in Brooklyn this Saturday afternoon");
-      const rt = [...st.svc.runtimes.values()].find(r => r.app.id === "friends")!;
+      const rt = [...st.svc.runtimes.values()].find(r => r.app.id === "friendship")!;
       expect(rt.net.member(fm.id as never).minor).toBe(true);
-      // friendsPack matches only members whose age and liveness checks passed (staff record them, PRD 40.5):
+      // friendshipPack matches only members whose age and liveness checks passed (staff record them, PRD 40.5):
       // the adults pass; the minor is checked too, so only the age policy can keep them out.
       for (const p of [...adults, teen]) {
-        const id = (await memberRow("friends", p))!.id;
-        for (const check of ["age", "liveness"]) expect((await st.staff(`/apps/friends/members/${id}/verify`, { check, result: "pass", note: "e2e staff check" })).status).toBe(200);
+        const id = (await memberRow("friendship", p))!.id;
+        for (const check of ["age", "liveness"]) expect((await st.staff(`/apps/friendship/members/${id}/verify`, { check, result: "pass", note: "e2e staff check" })).status).toBe(200);
       }
-      expect((await st.staff("/apps/friends/matching", { on: true })).status).toBe(200);
+      expect((await st.staff("/apps/friendship/matching", { on: true })).status).toBe(200);
       // Three daily engine runs (9:30 New York each day).
       for (let d = 0; d < 3; d++) {
         for (const r of st.svc.runtimes.values()) await r.tick();
@@ -1250,7 +1250,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       st.clock.advance(HOUR);
       // The engine proposed among the adults (the test fails if nothing was proposed: a run with no
       // proposals proves nothing about the minor), and the minor is in none of it.
-      const opps = await sql<{ id: string; parts: string[] }[]>`select o.id, array_agg(p.member_id) as parts from network.opportunities o join network.participations p on p.app_id = o.app_id and p.opportunity_id = o.id where o.app_id = 'friends' group by o.id`;
+      const opps = await sql<{ id: string; parts: string[] }[]>`select o.id, array_agg(p.member_id) as parts from network.opportunities o join network.participations p on p.app_id = o.app_id and p.opportunity_id = o.id where o.app_id = 'friendship' group by o.id`;
       expect(opps.length).toBeGreaterThan(0);
       // The engine's own input never holds the minor (packInput drops minors before any pack runs).
       const input = rt.net.packInput(st.clock.now());
@@ -1258,7 +1258,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(input.members.length).toBeGreaterThanOrEqual(adults.length);
       for (const o of opps) expect(o.parts).not.toContain(fm.id);
       expect((await sql`select 1 from network.participations where member_id = ${fm.id}`).length).toBe(0);
-      const sm = (await memberRow("slop", teen))!;
+      const sm = (await memberRow("love", teen))!;
       expect((await sql`select 1 from network.participations where member_id = ${sm.id}`).length).toBe(0);
       // No text to the minor names another member or proposes anyone.
       const toTeen = (await sql`select body from network.messages where member_id = ${fm.id} and direction = 'outbound'`).map((r: any) => r.body as string);
@@ -1271,21 +1271,21 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       const chunk = (type: string, data: Uint8Array) => { const o = new Uint8Array(12 + data.length); o.set([0, 0, data.length >> 8, data.length & 0xff]); o.set(new TextEncoder().encode(type), 4); o.set(data, 8); return o; };
       const png = () => { const parts = [Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", new Uint8Array(13)), chunk("IDAT", new TextEncoder().encode("PIXELS")), chunk("IEND", new Uint8Array(0))];
         const o = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; };
-      const upload = (b: Browser) => st.site("slop", "/api/photos", { browser: b, method: "POST", body: png(), headers: { "content-type": "image/png", "x-photo-consent": PHOTO_CONSENT.version } });
+      const upload = (b: Browser) => st.site("love", "/api/photos", { browser: b, method: "POST", body: png(), headers: { "content-type": "image/png", "x-photo-consent": PHOTO_CONSENT.version } });
       const teen = newPhone(), adult = newPhone();
       const tb = new Browser(), ab = new Browser();
-      expect((await webJoin(st, "slop", teen, { age: 15, browser: tb })).res.status).toBe(200);
-      expect((await webJoin(st, "slop", adult, { age: 29, browser: ab })).res.status).toBe(200);
+      expect((await webJoin(st, "love", teen, { age: 15, browser: tb })).res.status).toBe(200);
+      expect((await webJoin(st, "love", adult, { age: 29, browser: ab })).res.status).toBe(200);
       const refused = await upload(tb);
       expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([403, "adults_only"]);
       // Photo API eligibility remains restricted to adult members.
-      const listOf = async (b: Browser) => (await st.site("slop", "/api/photos", { browser: b })).json() as Promise<{ eligible: boolean; photos: unknown[] }>;
+      const listOf = async (b: Browser) => (await st.site("love", "/api/photos", { browser: b })).json() as Promise<{ eligible: boolean; photos: unknown[] }>;
       expect(await listOf(tb)).toMatchObject({ eligible: false, photos: [] });
       expect((await listOf(ab)).eligible).toBe(true);
       // The control: the same request from an adult is stored (no ID check, founder decision 9).
       const ok = await upload(ab);
       expect(ok.status, await ok.clone().text()).toBe(200);
-      const tools = (await rpc(st, "slop", "/mcp", "tools/list")).body!.result.tools as { name: string; inputSchema: { properties: Record<string, unknown> } }[];
+      const tools = (await rpc(st, "love", "/mcp", "tools/list")).body!.result.tools as { name: string; inputSchema: { properties: Record<string, unknown> } }[];
       expect(tools.some(t => /image|upload/i.test(t.name))).toBe(false);
       const photoTools = tools.filter(t => /photo/i.test(t.name));
       expect(photoTools.map(t => [t.name, Object.keys(t.inputSchema.properties)])).toEqual([["my_photos", ["app"]], ["photo_request", ["app", "words"]]]);
@@ -1293,7 +1293,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       const personOf = async (p: string) => (await sql`select person_id from platform.phone_identities where e164 = ${p}`)[0]!.person_id;
       expect((await sql`select 1 from platform.photos where person_id = ${await personOf(teen)}`).length).toBe(0);
       expect((await sql`select 1 from platform.photos where person_id = ${await personOf(adult)}`).length).toBe(1);
-      const sm = (await memberRow("slop", teen))!;
+      const sm = (await memberRow("love", teen))!;
       expect((await sql`select 1 from network.facets where member_id = ${sm.id} and (kind ilike '%photo%' or value ilike '%photo%')`).length).toBe(0);
     }, T);
   });

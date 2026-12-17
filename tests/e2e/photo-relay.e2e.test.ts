@@ -1,4 +1,5 @@
-// spec/photoPolicy.md, "Story: Let slop use my photos for private matching"
+import { publicAppId } from "../../packages/core/src/types.ts";
+// spec/photoPolicy.md, "Story: Let love use my photos for private matching"
 // spec/photoRelayReview.md, "Story: Let an automatic check clear each photo of my offer"
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -69,7 +70,7 @@ describe.skipIf(!pgAvailable)("photo relay (sender names a photo, receiver says 
   let seq = 0;
   const turn = async (phone: string, text: string) => {
     const messageId = `photo-relay-${++seq}`;
-    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "slop" };
+    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: publicAppId("love") };
     const raw = JSON.stringify(body);
     const res = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) }, body: raw }));
     expect(res.status).toBe(200);
@@ -78,26 +79,26 @@ describe.skipIf(!pgAvailable)("photo relay (sender names a photo, receiver says 
     return { ...out, reply: (out.replies ?? []).join(" ") };
   };
   const page = (purpose: "check" | "mine" | "view", path: "open" | "image" | "answer", json: unknown, browser: Browser) =>
-    st.site("slop", `/api/photos/page/${path}`, { browser, json, headers: { "x-photo-page-purpose": purpose } });
+    st.site("love", `/api/photos/page/${path}`, { browser, json, headers: { "x-photo-page-purpose": purpose } });
   const member = async (phone: string) => {
-    const [row] = await sql`select p.person_id, m.member_id from platform.phone_identities p join platform.memberships m on m.person_id = p.person_id and m.app_id = 'slop' where p.e164 = ${phone}`;
+    const [row] = await sql`select p.person_id, m.member_id from platform.phone_identities p join platform.memberships m on m.person_id = p.person_id and m.app_id = 'love' where p.e164 = ${phone}`;
     return { personId: row!.person_id as string, memberId: row!.member_id as string };
   };
 
-  test("LT-SITE-11 the Slop photo pages use private cleaned objects through upload, consent, bound view and removal", async () => {
+  test("LT-SITE-11 the Love photo pages use private cleaned objects through upload, consent, bound view and removal", async () => {
     const ari = newPhone(), maya = newPhone();
-    expect((await webJoin(st, "slop", ari, { age: 29, firstName: "Ari" })).res.status).toBe(200);
-    expect((await webJoin(st, "slop", maya, { age: 30, firstName: "Maya" })).res.status).toBe(200);
+    expect((await webJoin(st, "love", ari, { age: 29, firstName: "Ari" })).res.status).toBe(200);
+    expect((await webJoin(st, "love", maya, { age: 30, firstName: "Maya" })).res.status).toBe(200);
     const sender = await member(ari), receiver = await member(maya);
     const threadId = "e2e-photo-pair";
-    await st.svc.runtimeFor("slop")!.unitOfWork(n => {
+    await st.svc.runtimeFor("love")!.unitOfWork(n => {
       const s = n.exportState(), now = st.clock.now(), ids = [sender.memberId, receiver.memberId];
       s.opps = s.opps.filter(op => op.id !== threadId);
       s.opps.push({ id: threadId, origin: "engine", kind: "intro", category: "romance", objective: "drinks", detail: "drinks", participants: ids, alternates: [], primed: [], status: ids.map(id => [id, "yes"]), explanations: {}, stage: "scheduled", deadline: now + 30 * DAY, createdAt: now, score: .8, generator: "fixture", components: { fit: 0, mutualBenefit: 0, warmPath: 0, novelty: 0, timingFit: 0, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0, confidence: 0 }, exploration: false, review: { queuedAt: now, deadline: now + 30 * DAY, decision: "approve", reviewer: "fixture" }, sameDay: false, contacted: ids, reminded: [], feedbackFrom: [], tags: [], replacements: 0 } as NetworkState["opps"][number]);
       n.importState(s);
     });
     for (const path of ["/photos/add", "/photos/mine", "/photos/check", "/photos/view"]) {
-      const shell = await st.site("slop", path);
+      const shell = await st.site("love", path);
       expect(shell.status).toBe(200);
       expect(shell.headers.get("content-security-policy")).toContain("img-src 'self' data: blob:");
       await shell.body?.cancel();
@@ -110,7 +111,7 @@ describe.skipIf(!pgAvailable)("photo relay (sender names a photo, receiver says 
     const upload = (token: string) => {
       const form = new FormData();
       for (const pixel of [1, 2]) form.append("photo", new Blob([photoPng(pixel, true)], { type: "image/png" }), "fixture.png");
-      return st.site("slop", "/api/photos/upload", { method: "POST", body: form, headers: { "x-photo-upload-link": token } });
+      return st.site("love", "/api/photos/upload", { method: "POST", body: form, headers: { "x-photo-upload-link": token } });
     };
     st.clock.advance(issuedAt + 15 * MINUTE - st.clock.now());
     expect((await upload(firstUploadToken)).status).toBe(410);
@@ -176,17 +177,17 @@ describe.skipIf(!pgAvailable)("photo relay (sender names a photo, receiver says 
     expect(await states()).toEqual([["pending", 5]]);
     const pending = await sql`select id, state from platform.photo_relay_items where offer_id = ${offer!.id}`;
     const itemId = pending[0]!.id as string;
-    const preview = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${itemId}/photo?app=slop`, { headers: { authorization: `Bearer ${SAFETY_TOKEN}` } }));
+    const preview = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${itemId}/photo?app=love`, { headers: { authorization: `Bearer ${SAFETY_TOKEN}` } }));
     expect([preview.status, preview.headers.get("content-type"), preview.headers.get("cache-control")]).toEqual([200, "image/png", "no-store"]);
     await preview.arrayBuffer();
     const reviewToken = preview.headers.get("x-network-photo-review-token");
     expect(reviewToken).toMatch(/^\d+\.[a-f0-9]{64}$/);
-    const release = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${itemId}/release?app=slop`, { method: "POST",
+    const release = await st.svc.fetch(new Request(`http://127.0.0.1/relay/${itemId}/release?app=love`, { method: "POST",
       headers: { authorization: `Bearer ${SAFETY_TOKEN}`, "content-type": "application/json" }, body: JSON.stringify({ note: "Photo checked for consent and safety", photoReviewToken: reviewToken }) }));
     expect(release.status, await release.clone().text()).toBe(200);
     expect((await sql`select state from platform.photo_relay_items where id = ${itemId}`)[0]!.state).toBe("approved");
     expect((await sql`select phase from platform.photo_offers where id = ${offer!.id}`)[0]!.phase).toBe("ready");
-    const [ready] = await sql`select body from network.messages where app_id = 'slop' and member_id = ${receiver.memberId} and id = ${`photo-ready:${offer!.id}`}`;
+    const [ready] = await sql`select body from network.messages where app_id = 'love' and member_id = ${receiver.memberId} and id = ${`photo-ready:${offer!.id}`}`;
     const viewToken = /\/photos\/view#([A-Za-z0-9_-]{43})/.exec(String(ready?.body))?.[1];
     expect(viewToken).toBeDefined();
 
@@ -227,22 +228,22 @@ describe.skipIf(!pgAvailable)("photo relay (sender names a photo, receiver says 
     expect(renewedImage.status).toBe(200);
     expect(Buffer.from(await renewedImage.arrayBuffer())).toEqual(cleaned[0]);
 
-    const heardOf = async () => { const m = (await st.svc.runtimeFor("slop")!.readState(n => n.exportState())).members.find(x => x.id === receiver.memberId)!; return { lastInbound: m.lastInbound, msgsIn: m.msgsIn, replies: m.replies, unsolStreak: m.unsolStreak, outbound: m.outbound }; };
+    const heardOf = async () => { const m = (await st.svc.runtimeFor("love")!.readState(n => n.exportState())).members.find(x => x.id === receiver.memberId)!; return { lastInbound: m.lastInbound, msgsIn: m.msgsIn, replies: m.replies, unsolStreak: m.unsolStreak, outbound: m.outbound }; };
     const heardBefore = await heardOf();
     const reported = await page("view", "answer", { token: freshToken, answer: "report" }, newReceiverPhone);
     expect(reported.status).toBe(200);
     expect(await reported.json()).toEqual({ ok: true, state: "reported" });
     expect((await sql`select phase from platform.photo_offers where id = ${offer!.id}`)[0]!.phase).toBe("reported");
     expect((await page("view", "image", { token: freshToken, n: 1 }, newReceiverPhone)).status).toBe(410);
-    const rt = st.svc.runtimeFor("slop")!;
+    const rt = st.svc.runtimeFor("love")!;
     expect((await rt.readState(n => n.relayLiveMatches(sender.memberId as never))).map(l => l.match.id)).not.toContain(threadId);
     const state = await rt.readState(n => n.exportState());
     expect(state.reports?.some(r => r.kind === "harassment" && r.reporterId === receiver.memberId && r.subjectId === sender.memberId && r.opportunityId === threadId)).toBe(true);
-    const [told] = await sql`select body from network.messages where app_id = 'slop' and member_id = ${receiver.memberId} and id = ${`photo-report:${offer!.id}`}`;
+    const [told] = await sql`select body from network.messages where app_id = 'love' and member_id = ${receiver.memberId} and id = ${`photo-report:${offer!.id}`}`;
     expect(told?.body).toBe("Thanks for telling me. I closed the photo, and the safety team will look at it.");
     expect(await heardOf()).toEqual({ ...heardBefore, outbound: (heardBefore.outbound ?? 0) + 1 });
     expect((await turn(ari, "DELETE PHOTOS")).outcome).toBe("handled");
     expect(bucket.objects.size).toBe(0);
-    expect(await sql`select id from platform.photos where person_id = ${sender.personId}::uuid and app_id = 'slop'`).toEqual([]);
+    expect(await sql`select id from platform.photos where person_id = ${sender.personId}::uuid and app_id = 'love'`).toEqual([]);
   }, T);
 });

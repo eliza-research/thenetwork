@@ -195,7 +195,7 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://api.daily.co/v1/rooms",
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer daily-twin-key" },
-    body: JSON.stringify({ name: "peon-parity-room", privacy: "private" }),
+    body: JSON.stringify({ name: "career-parity-room", privacy: "private" }),
   },
   eliza_cloud: {
     url: "https://cloud-staging.eliza.app/authorize?challenge=abc&state=st1&networkSite=http://127.0.0.1:5103",
@@ -465,15 +465,15 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://www.facebook.com/marketplace/nyc/propertyrentals",
     method: "GET",
   },
-  dating_hinge: {
+  love_hinge: {
     url: "https://prod-api.hinge.co/v1/profiles?city=nyc",
     method: "GET",
   },
-  dating_bumble: {
+  love_bumble: {
     url: "https://api.bumble.com/v1/recs?city=nyc",
     method: "GET",
   },
-  dating_tinder: {
+  love_tinder: {
     url: "https://api.tinder.com/v1/recs?city=nyc",
     method: "GET",
   },

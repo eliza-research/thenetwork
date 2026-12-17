@@ -481,7 +481,7 @@ describe("Autonomous Corporation Package — Core Infrastructure (AgeAuthority &
     await repo.insertFlywheelExport({
       id: "fw_1",
       city: "sf",
-      appId: "slop",
+      appId: "love",
       datasetKind: "sft",
       kSize: 99,
       epsilonScaled: 199,
@@ -2763,7 +2763,7 @@ describe("Autonomous Corporation Package — Live Loopback HTTP Round-Trips (All
     const clock = new SimClock(START_MS);
     const engine = new ModelFlywheelEngine({ clock, rng: new Rng("fw-dm-relabel") });
 
-    for (const app of ["friends", "slop"] as const) {
+    for (const app of ["friendship", "love"] as const) {
       const res = await engine.ingestTrajectorySpan({
         span: {
           schemaVersion: 1,

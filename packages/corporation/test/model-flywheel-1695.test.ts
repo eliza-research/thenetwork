@@ -136,7 +136,7 @@ describe("Issue #1695 — $25k/mo Co-Gate, Apache-2.0/MIT + Safetensors + CA AB 
     expect(
       (
         await engine.ingestTrajectorySpan({
-          span: makeSpan("slop", "adult_slop", false),
+          span: makeSpan("love", "adult_love", false),
           memberAge: 28,
           explicitOptIn: true,
           sourceKind: "OptInFirstPartyAdult",
@@ -146,7 +146,7 @@ describe("Issue #1695 — $25k/mo Co-Gate, Apache-2.0/MIT + Safetensors + CA AB 
     expect(
       (
         await engine.ingestTrajectorySpan({
-          span: makeSpan("friends", "adult_friends", false),
+          span: makeSpan("friendship", "adult_friendship", false),
           memberAge: 29,
           explicitOptIn: true,
           sourceKind: "OptInFirstPartyAdult",

@@ -10,7 +10,7 @@ Automated composition by Codex under Nubs's project preapproval. This candidate 
 - Cloud transport failures return retryable 503 responses without consuming pending consent, authorization codes or refresh tokens.
 - Each Cloud grant persists sealed app/resource/phone authority and its expiry. Issuance, bearer use and refresh validate the current delegation; revoked or mismatched identity fails closed.
 - Code exchange validates without consuming, then takes the code atomically and rechecks code/grant expiry after awaited work.
-- Current consent remains single-use across concurrent approvals. Cloud authority validation precedes consumption; request and grant expiry are checked again before grant persistence. The current account check applies to every client, not only Slop.
+- Current consent remains single-use across concurrent approvals. Cloud authority validation precedes consumption; request and grant expiry are checked again before grant persistence. The current account check applies to every client, not only Love.
 - The ephemeral permission page retains plain scope meanings, the same-origin form action plus only the registered callback origin and the existing public site shell. It adds a retry message without restoring a public sign-in/settings/dashboard.
 
 Storage changes are additive: nullable sealed Cloud authority metadata, an immutability guard and the corresponding store methods. Existing legacy phone grants keep their behavior. The source does not enable a deployment mode or change any running service.

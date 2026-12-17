@@ -40,12 +40,12 @@ browserTest("Back from a legacy app URL reopens the neighbourhood detail from th
     };
     await openNeighbourhood("Williamsburg");
     await openNeighbourhood("Greenpoint");
-    await page.getByRole("checkbox", { name: "Dating", exact: true }).waitFor({ timeout: 10_000 });
+    await page.getByRole("checkbox", { name: "Love", exact: true }).waitFor({ timeout: 10_000 });
     await Promise.all([
-      page.waitForResponse(appSnapshot("slop"), { timeout: 10_000 }),
-      page.evaluate(() => location.replace("#a=slop")),
+      page.waitForResponse(appSnapshot("love"), { timeout: 10_000 }),
+      page.evaluate(() => location.replace("#a=love")),
     ]);
-    await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#a=slop");
+    await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#a=love");
     await Promise.all([
       page.waitForResponse(appSnapshot("ntwrk"), { timeout: 10_000 }),
       page.goBack(),
@@ -118,10 +118,10 @@ browserTest("Back from a legacy app URL drops a member focus from the hash", asy
     await openMember("Ravi Sato", "m0001");
     await openMember("Vera Quinn", "m0002");
     await Promise.all([
-      page.waitForResponse(appSnapshot("slop"), { timeout: 10_000 }),
-      page.evaluate(() => location.replace("#a=slop")),
+      page.waitForResponse(appSnapshot("love"), { timeout: 10_000 }),
+      page.evaluate(() => location.replace("#a=love")),
     ]);
-    await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#a=slop");
+    await expect.poll(() => page.url(), { timeout: 10_000 }).toContain("#a=love");
     await Promise.all([
       page.waitForResponse(appSnapshot("ntwrk"), { timeout: 10_000 }),
       page.goBack(),

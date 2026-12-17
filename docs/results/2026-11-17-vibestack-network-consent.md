@@ -18,7 +18,7 @@ for (const seed of [1, 2, 3]) {
 | 3 | 53 | 57 | 0 | 1 | 0 |
 | Total | 160 | 164 | 1 | 1 | 0 |
 
-Before is the combined matching and Friends scheduling code at `284beff6`. After includes the probe-consent fix at `83a51905`. Both runs recorded zero canary leaks and minor contacts. The final run met the thresholds of more than 140 meetings and at least one held plan.
+Before is the combined matching and Friendship scheduling code at `284beff6`. After includes the probe-consent fix at `83a51905`. Both runs recorded zero canary leaks and minor contacts. The final run met the thresholds of more than 140 meetings and at least one held plan.
 
 In seed 3, an unrelated dating answer was followed by “Thanks! 👍💯”. The Network applied the acknowledgment to an older chess invitation and revealed a participant before that person had agreed to meet. The hand-written reply path now checks the latest outbound context and the exact accepted receipt. The generated [probe reply rule](../../spec/probeReply.md#a-short-acknowledgement-must-immediately-follow-its-own-probe) requires an uninterrupted direct reply for a short acknowledgment. The focused regression also covers an unrelated turn with no Network response, an unresolved receipt, and an immediate thumbs-up to the current probe.
 

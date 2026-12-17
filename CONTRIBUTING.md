@@ -169,10 +169,10 @@ integration tests, and end-to-end tests. Follow the
 | `pnpm run check` | Run the Vibestack checks, including Quint simulations, TypeScript comparison, and Dafny proofs. | [Vibestack toolchain](README.md#quick-start) |
 | `pnpm run quint:check` | Check the whole-flow Quint models, traces, safety, and reachability. | [Quint toolchain](spec/models/README.md#run-the-models) |
 | `pnpm run spec:check-generated` | Verify the checked-in TypeScript and VibeLang outputs against their sources. | Vibestack toolchain |
-| `pnpm run spec:explore` | Run Bombadil on the Peon signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
+| `pnpm run spec:explore` | Run Bombadil on the Career signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
 | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). | |
 | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. | Dev Postgres |
-| `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `slop`, `relay`, `peon`, `peon-seats`, `exchange`, `fallback`, `friends`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-slop`, `audit`, `journeys`, and `full-app`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-slop`, `audit`, and `full-app` (they skip without it) |
+| `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `love`, `relay`, `career`, `career-seats`, `exchange`, `fallback`, `friendship`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, `journeys`, and `full-app`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, and `full-app` (they skip without it) |
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim --with-capital` | Adds the slow network-capital block. | |
@@ -222,7 +222,7 @@ Start small.
 | The relay scam classifier on Clef (Workers AI) | `pnpm run relay-eval --live --budget-usd 1` |
 | Clef photo features (consented photos only) | `pnpm run clef features --photos <dir> --manifest consent.jsonl --out features.jsonl --budget-usd 5 --live` |
 | The review judge on the live qualification corpus (recall on `must_flag` rows, approval rate on `may_approve` rows) | `pnpm run review-eval --live --budget-usd 1 --max-requests 90` |
-| The review judge and the engine judge on one slop.date join, with low budgets | `NETWORK_REVIEW_JUDGE_BUDGET_USD=0.5 NETWORK_REVIEW_JUDGE_MAX_REQUESTS=20 pnpm exec vitest run --testTimeout 300000 packages/network/test/slop-date-path.integration.test.ts --test-name-pattern 'join, onboard'` |
+| The review judge and the engine judge on one slop.date join, with low budgets | `NETWORK_REVIEW_JUDGE_BUDGET_USD=0.5 NETWORK_REVIEW_JUDGE_MAX_REQUESTS=20 pnpm exec vitest run --testTimeout 300000 packages/network/test/love-path.integration.test.ts --test-name-pattern 'join, onboard'` |
 
 The review judge and the engine judge are always on in staging and production (owner decisions D15 to D17 of 2026-11-22). Each has a daily budget and request limit per app; see [the service README](packages/network/service/README.md#review-judge-and-engine-judge). In `PLATFORM_ENV=dev` a test injects a judge (`ServiceOptions.reviewJudge`, `engineJudge`); without one, no model is called and every item is held for staff. `pnpm run sim` uses a deterministic stand-in judge and never calls a model: say so when you report a run. The stand-in does not read text: text safety is measured only by the live qualification corpus. The sim adapter (`packages/sim/src/engineAdapter.ts`) still does not supply an LLM to the engine. If your change touches `judge*.ts`, agree the measurement method with a maintainer in the issue before you start.
 
@@ -252,10 +252,10 @@ node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 1
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --scenario packages/sim/scenarios/stop-keyword.json --k 4
 
 # Per-app worlds (pnpm run sim runs their official gates)
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/slop/packEval.ts --seeds 13-16 --weeks 4 --arms random,slop --gates3 \
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/love/packEval.ts --seeds 13-16 --weeks 4 --arms random,love --gates3 \
   --population '{"catfish":0.005,"bodyTypes":true}' --world '{"verification":true,"relay":true,"review":3,"widen":true,"checkin":true,"photos":1,"rater":true}'
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/peon/cli.ts --seeds 13-16
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friends/cli.ts --seeds 5-8
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/career/cli.ts --seeds 13-16
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friendship/cli.ts --seeds 5-8
 ```
 
 [docs/runbook-simulation.md](docs/runbook-simulation.md) explains the simulation. [docs/results/](docs/results/) shows the standard for a report.
@@ -270,7 +270,7 @@ The integration points:
 | Entry | Where |
 |---|---|
 | Site skill | `sites/skills/<app>/SKILL.md`, served at `/SKILL.md` on each site |
-| MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (slop), `5103` (peon), `5104` (friends) |
+| MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (love), `5103` (career), `5104` (friends) |
 | Plugins | `plugins/claude` (Claude Code marketplace) and `plugins/openai` (ChatGPT and Codex) |
 | elizaOS | `@elizaos/plugin-network` pinned from `elizaOS/eliza` (`eliza.lock.json`), through the signed contract in `packages/core/src/svc/` |
 
@@ -286,7 +286,7 @@ Clients to test (test as many as apply to the changed flow):
 
 | Client | How to install | How to connect |
 |---|---|---|
-| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude mcp add --transport http slop http://127.0.0.1:5102/mcp`, or the plugin in `plugins/claude` |
+| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude mcp add --transport http love http://127.0.0.1:5102/mcp`, or the plugin in `plugins/claude` |
 | OpenAI Codex CLI | `npm install -g @openai/codex` | Add the local MCP URL to the Codex config, or the plugin in `plugins/openai` |
 | ChatGPT (web or app) | chatgpt.com | Paste "Read https://<site>/SKILL.md and follow it to sign me up for <app>." |
 | Claude (web or app) | claude.ai | The same prompt, or a custom connector to the MCP URL |

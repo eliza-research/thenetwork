@@ -390,11 +390,11 @@ export async function handleOpsRequest(
       }
     }
     const secretLower = secret.toLowerCase();
-    const secretAppHostname = secretLower.includes("slop")
+    const secretAppHostname = secretLower.includes("love")
       ? "slop.date"
-      : secretLower.includes("peon")
+      : secretLower.includes("career")
         ? "peon.biz"
-        : secretLower.includes("friends")
+        : secretLower.includes("friendship")
           ? "friends.help"
           : secretLower.includes("ntwrk")
             ? "ntwrk.party"

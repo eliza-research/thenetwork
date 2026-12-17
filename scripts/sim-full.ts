@@ -93,7 +93,7 @@ function printSummary(res: FullAppSimResult): void {
     `\n[Phase 0 — Cold Start (N=1)] user1=${phase0.user1MemberId ?? "none"} otp=${phase0.otpStartOk && phase0.otpVerifyOk} turnstile=${phase0.turnstileVerified} cloudSSO=${phase0.cloudSsoVerified} extRecs=${phase0.externalRecsDelivered} (${phase0.externalRecProvidersHit.join(",")}) matchmaker=${phase0.externalMatchmakerTriggered} supplyGap=${phase0.supplyGapSignalsEmitted}`,
   );
   console.log(
-    `[Phase 1 — Organic Signups] members=${phase1.membersEndOfPhase1} ntwrk=${phase1.organicSignupsByApp.ntwrk} slop=${phase1.organicSignupsByApp.slop} peon=${phase1.organicSignupsByApp.peon} friends=${phase1.organicSignupsByApp.friends} teens=${phase1.teenCohortEnrolled}`,
+    `[Phase 1 — Organic Signups] members=${phase1.membersEndOfPhase1} ntwrk=${phase1.organicSignupsByApp.ntwrk} love=${phase1.organicSignupsByApp.love} career=${phase1.organicSignupsByApp.career} friendship=${phase1.organicSignupsByApp.friendship} teens=${phase1.teenCohortEnrolled}`,
   );
   console.log(
     `[Phase 2 — Dense & Chaos] members=${phase2.membersEndOfPhase2} proposals=${phase2.internalProposalsTotal} reviewApproved=${phase2.reviewJudgeApproved} reviewHeld=${phase2.reviewJudgeHeld} openAiFallbacks=${phase2.reviewJudgeOpenAiFallbacks} blooioDelivered=${phase2.blooioOutboundDelivered} pivots=${phase2.venueBackupPivots} referrals=${phase2.organicReferralsJoined} lanes=${phase2.multiLaneExpansions} teenIntros=${phase2.teenFriendIntrosCompleted} teenStopAudits=${phase2.teenStopAuditRows}`,
@@ -104,7 +104,7 @@ function printSummary(res: FullAppSimResult): void {
   if (res.externalWorld) {
     const ew = res.externalWorld;
     console.log(
-      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} dating=${ew.surfaces.datingMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin}`,
+      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} love=${ew.surfaces.loveMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin}`,
     );
   }
 

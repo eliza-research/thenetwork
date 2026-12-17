@@ -8,7 +8,7 @@ Citation rule: **[opened]** means I opened the source or its abstract page durin
 
 ## 0. Summary
 
-1. **Today every run starts from nothing.** `World.match` builds a new `MatchRun` per engine run (`packages/engine/src/world.ts:82`, `match/run.ts:42-52`). It rebuilds every profile (the pack's extraction runs per member), the interner, the index, and one search per profile. `dailyRun` and `recheckStandingIntents` (`packages/network/src/network.ts:5378-5398`) can run it twice a day. At 100,000 members the measured search phase alone is 284 s (peon), 515 s (slop) and 1,474 s (friends) (docs/results/2026-11-17-matching-engine-migration.md). With 1% churn a day, about 99% of that work repeats yesterday's answers.
+1. **Today every run starts from nothing.** `World.match` builds a new `MatchRun` per engine run (`packages/engine/src/world.ts:82`, `match/run.ts:42-52`). It rebuilds every profile (the pack's extraction runs per member), the interner, the index, and one search per profile. `dailyRun` and `recheckStandingIntents` (`packages/network/src/network.ts:5378-5398`) can run it twice a day. At 100,000 members the measured search phase alone is 284 s (career), 515 s (love) and 1,474 s (friends) (docs/results/2026-11-17-matching-engine-migration.md). With 1% churn a day, about 99% of that work repeats yesterday's answers.
 
 2. **There is an exact invalidation rule, and it is small.** The pair value `v(a,b)` depends only on the two profiles and the pair-gate state of that pair. So a cached kept list `K(a)` can change for only four reasons:
    - a new or changed member `x` ranks above `a`'s worst kept entry (or `K(a)` is not full);
@@ -78,8 +78,8 @@ Measured cost per pair check, from the migration report (search time ÷ (profile
 | Lane | Per check |
 |---|---|
 | friends | 1,474 s / 47.2M ≈ **31 µs** |
-| slop | 515 s / 43.8M ≈ **12 µs** |
-| peon | 284 s / 26.5M ≈ **11 µs** |
+| love | 515 s / 43.8M ≈ **12 µs** |
+| career | 284 s / 26.5M ≈ **11 µs** |
 
 Each figure includes the bound computed on every touch. The ntwrk Intro lane spends about 80 µs per profile with 0.9 checks, so most of its time goes to window and tag-range setup and touches, not to checks. **The benchmark must count bound evaluations (touches) separately from checks.**
 
@@ -177,7 +177,7 @@ From `match/pair.ts:92-100` and `filters.ts:88-103`:
 `v(a,b) = F(profile(a), profile(b), packDigest(a), packDigest(b), gate(a,b))`, where:
 
 - `profile(·)` is the `MatchProfile`: tags, traits, standing, uncertainty, segment, lane, side and market.
-- `packDigest(·)` is whatever `packValue` reads. For slop, `datePackValue` reads `SlopProfile` (`packs/slop/generators.ts:157-160`).
+- `packDigest(·)` is whatever `packValue` reads. For love, `lovePackValue` reads `LoveProfile` (`packs/love/generators.ts:157-160`).
 - `gate(a,b)` is everything `pairReason` reads:
   - member-level: minor status, known member;
   - pair-level: block, `recentPairs`, `activePairs`, declines, `pairInteractions`;
@@ -306,7 +306,7 @@ The base+delta design keeps today's proved search unchanged and adds only a merg
 
 ### 4.3 Capacity must not decide index membership
 
-`buildProfiles` drops a membership whose capacity is ≤ 0 (`profile.ts:161-162`). Slop membership capacity is `weeklyCapacity - recentProactive` (`packs/slop/generators.ts:133-135`). So every member who uses up their week leaves every list that held them. Under incremental work, every selection then turns into L deletions, and the weekly reset into mass reinsertion.
+`buildProfiles` drops a membership whose capacity is ≤ 0 (`profile.ts:161-162`). Love membership capacity is `weeklyCapacity - recentProactive` (`packs/love/generators.ts:133-135`). So every member who uses up their week leaves every list that held them. Under incremental work, every selection then turns into L deletions, and the weekly reset into mass reinsertion.
 
 Options:
 
@@ -459,15 +459,15 @@ Gates for each world: every safety invariant 0, the certificate sound, and check
 | 9 | `packages/engine/src/world.ts:341-353` | Walk to the inviter root per member, with no memo across members | O(N·depth); quadratic for a long invite chain | Memoize roots (path compression), keeping the minor and cycle stops |
 | 10 | `packages/engine/src/match/circles.ts:69-77` | Triangle seeds: for each x, each pair of x's links | O(Σ deg²). Degree = out (L) + in (unbounded: `mutualEdges` keeps an edge when *either* side kept it); a hub with in-degree D costs D² | Cap in-edges per member to the top kmax by (value, tie) before building circles. Changes results only for hubs; measure the effect on planted ARI |
 | 11 | `circles.ts:98-127` | Growth: each seed scans the links of `group[0]` and sorts options | O(#seeds · deg · size) | Bounded by the cap in 10 |
-| 12 | `match/search.ts:58-69` (`windowSpans`) | Loop over every segment of the block per search | O(S) per search, so O(P·S) per run; S = slop pools × cells | Map from segment to span; iterate the searcher's partner list when it is shorter |
+| 12 | `match/search.ts:58-69` (`windowSpans`) | Loop over every segment of the block per search | O(S) per search, so O(P·S) per run; S = love pools × cells | Map from segment to span; iterate the searcher's partner list when it is shorter |
 | 13 | `match/search.ts:171-185` (`visit`) | One full bound (two `pairSideOf` with tag merges) per touch, up to 8 × 600 per search | Linear, with a large constant (≈ 8× checks) | Bucket summaries; bitsets; count bound evaluations |
 | 14 | `match/run.ts:42-52` plus `network.ts:5378-5398` | Full rebuild of profiles, index and all searches per run, up to twice a day | O(P · budget) per run (linear, about 600 × P worst case) | Sections 3 and 4 |
 | 15 | `packages/network/service/monthly-gathering-grouping.ts:61-80` | Per seed: filter over the whole roster, then all pairs of peers | O(R² + R·d²) per gathering | Bounded by the roster; fine at gathering sizes; note it if rosters grow |
 | 16 | `packages/engine/src/group.ts:61-71` (`scorePoolPairs`) | All pairs in a pool | O(pool²), pool ≤ `pcfg.poolSize` (`plans.ts:354`) | Bounded |
-| 17 | `packs/network/generators.ts:170`, `filters.ts:238,284`, `policy.ts:122`, `scoring.ts:68`, `world.ts:175,208`, `judgeDeep.ts:96`, `judgeContext.ts:168,342`, `friends/generators.ts:42`, `friends/planner.ts:477` | Pairs inside one candidate, group, event pool (≤ 6) or interaction | O(group²), with group ≤ 6 | Bounded |
-| 18 | `plans.ts:782` (`detectCrews`) | i < j over plan outcomes per activity | O(H²) per activity; H is windowed (`friends/planner.ts:374`, `network.ts:4931`) | Bounded by the window |
+| 17 | `packs/network/generators.ts:170`, `filters.ts:238,284`, `policy.ts:122`, `scoring.ts:68`, `world.ts:175,208`, `judgeDeep.ts:96`, `judgeContext.ts:168,342`, `friendship/generators.ts:42`, `friendship/planner.ts:477` | Pairs inside one candidate, group, event pool (≤ 6) or interaction | O(group²), with group ≤ 6 | Bounded |
+| 18 | `plans.ts:782` (`detectCrews`) | i < j over plan outcomes per activity | O(H²) per activity; H is windowed (`friendship/planner.ts:374`, `network.ts:4931`) | Bounded by the window |
 | 19 | `policy.ts:162` | Copy each member's window array on every reservation | O(k²) per member, k ≤ capacity | Bounded |
-| 20 | `packs/slop/clef-fit/fit.ts:435` | All pairs of training ids | O(n²); an offline fitting tool | Offline only; keep it out of the service |
+| 20 | `packs/love/clef-fit/fit.ts:435` | All pairs of training ids | O(n²); an offline fitting tool | Offline only; keep it out of the service |
 
 ---
 
@@ -497,7 +497,7 @@ Gates for each world: every safety invariant 0, the certificate sound, and check
 4. Tie key: a seeded pair hash (fair) or an entity sequence (simple, but early joiners win ties)?
 5. Can the service keep the match index in process memory between ticks (long-lived process), or must every tick reload it from Postgres?
 6. What is the real daily churn (joins, leaves, facet edits, standing steps) per app? It decides whether daily incremental repair or a nightly rebuild with a cheaper search is the better trade at our size.
-7. How skewed is in-degree (`keptBy`) in the slop and friends planted worlds? Hubs decide the p99 cost of a deletion and the size of the circle triangle set.
+7. How skewed is in-degree (`keptBy`) in the love and friends planted worlds? Hubs decide the p99 cost of a deletion and the size of the circle triangle set.
 
 ---
 

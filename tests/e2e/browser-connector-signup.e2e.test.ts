@@ -134,16 +134,16 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
     return member;
   }
 
-  test("Friends verifies the birthday and unchecked consent before confirmed browser signup", async () => {
+  test("Friendship verifies the birthday and unchecked consent before confirmed browser signup", async () => {
     const phone = newPhone();
-    const flow = await openSignup("friends", phone, "friends-connector-signup");
+    const flow = await openSignup("friendship", phone, "friendship-connector-signup");
     const { page, birthday, consent } = flow;
     try {
-      const friends = page.getByRole("checkbox", { name: /^Friends/ });
-      const dating = page.getByRole("checkbox", { name: /^Dating/ });
+      const friendship = page.getByRole("checkbox", { name: /^Friends/ });
+      const love = page.getByRole("checkbox", { name: /^Dating/ });
       const work = page.getByRole("checkbox", { name: /^Work/ });
-      expect(await friends.isChecked()).toBe(true);
-      expect(await dating.isChecked()).toBe(false);
+      expect(await friendship.isChecked()).toBe(true);
+      expect(await love.isChecked()).toBe(false);
       expect(await work.isChecked()).toBe(false);
       await flow.details("Kai", "");
       await consent.check();
@@ -152,8 +152,8 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       expect(flow.joins).toBe(0);
 
       await flow.details("Kai", "2011-01-15");
-      expect(await friends.isEnabled()).toBe(true);
-      expect(await dating.isDisabled()).toBe(true);
+      expect(await friendship.isEnabled()).toBe(true);
+      expect(await love.isDisabled()).toBe(true);
       expect(await work.isDisabled()).toBe(true);
       await page.getByText(/^Under 18: friendship introductions only/).waitFor();
       await consent.uncheck();
@@ -161,7 +161,7 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       expect(await consent.evaluate((field: HTMLInputElement) => field.validity.valueMissing)).toBe(true);
       expect(flow.joins).toBe(0);
       expect(await stack.svc.accounts.personFor(phone)).toBeUndefined();
-      expect(await stack.svc.people.lastConsent(phone, "friends")).toEqual({});
+      expect(await stack.svc.people.lastConsent(phone, "friendship")).toEqual({});
 
       for (const date of ["2999-01-01", "1900-01-01"]) {
         await flow.details("Kai", date);
@@ -173,24 +173,24 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
         expect(await birthday.inputValue()).toBe("");
         expect(await stack.svc.accounts.personFor(phone)).toBeUndefined();
       }
-      await flow.screen("friends-birthday-refused");
+      await flow.screen("friendship-birthday-refused");
       await flow.details("Kai", "2011-01-15");
       await consent.check();
       expect((await flow.submit()).status()).toBe(200);
       await page.getByRole("heading", { name: "Allow this assistant?" }).waitFor();
       await page.getByText("Signup confirmed.", { exact: true }).waitFor();
       expect(await page.content()).not.toContain("2011-01-15");
-      const member = await checkAccepted("friends", phone, "Kai");
+      const member = await checkAccepted("friendship", phone, "Kai");
       expect(await stack.svc.accounts.memberDomains(member.personId, phone)).toEqual({
         enabledDomains: ["friendship"], availableDomains: ["friendship"],
       });
-      await flow.screen("friends-signup-confirmed");
+      await flow.screen("friendship-signup-confirmed");
     } finally { await flow.close(); }
   }, timeoutMs);
 
-  test("Friends browser refusal retains a coarse age floor for a verified under-13 number", async () => {
+  test("Friendship browser refusal retains a coarse age floor for a verified under-13 number", async () => {
     const phone = newPhone();
-    const flow = await openSignup("friends", phone, "friends-connector-under-13");
+    const flow = await openSignup("friendship", phone, "friendship-connector-under-13");
     const { birthday, page, consent } = flow;
     try {
       await flow.details("Ari", "2014-06-15");
@@ -200,14 +200,14 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
       expect(await birthday.inputValue()).toBe("");
       expect(await page.content()).not.toContain("2014-06-15");
       expect(await stack.svc.accounts.personFor(phone)).toBeUndefined();
-      expect(await stack.svc.people.lastConsent(phone, "friends")).toEqual({});
+      expect(await stack.svc.people.lastConsent(phone, "friendship")).toEqual({});
       const floor = await stack.svc.people.ageFloorRecord(stack.svc.accounts.phoneHash(phone));
       expect(floor).toMatchObject({
         age: 12, readings: { lower: 20131008, upper: 20141008, youngest: 20141008 },
       });
       expect(floor?.firstExact).not.toBe(true);
       expect(await sql`select id from oauth.grants`).toEqual([]);
-      await flow.screen("friends-signup-under-13");
+      await flow.screen("friendship-signup-under-13");
     } finally { await flow.close(); }
   }, timeoutMs);
 
@@ -229,8 +229,8 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
     const { page, consent } = flow;
     try {
       const invitation = page.getByLabel("Invitation link", { exact: true });
-      const friends = page.getByRole("checkbox", { name: /^Friends/ });
-      const dating = page.getByRole("checkbox", { name: /^Dating/ });
+      const friendship = page.getByRole("checkbox", { name: /^Friends/ });
+      const love = page.getByRole("checkbox", { name: /^Dating/ });
       const work = page.getByRole("checkbox", { name: /^Work/ });
       await flow.details("Maya", "1997-01-15");
       await consent.check();
@@ -252,16 +252,16 @@ describe.skipIf(!pgAvailable || !runBrowserE2e)("LT-SITE-05 real browser connect
 
       await flow.details("Maya", "1997-01-15");
       await consent.check();
-      expect(await friends.isChecked()).toBe(true);
-      expect(await dating.isChecked()).toBe(true);
+      expect(await friendship.isChecked()).toBe(true);
+      expect(await love.isChecked()).toBe(true);
       expect(await work.isChecked()).toBe(true);
-      await dating.uncheck();
+      await love.uncheck();
       await invitation.fill(`https://ntwrk.party/SKILL.md#invite=${current.token}`);
       expect((await flow.submit()).status()).toBe(200);
       await page.getByRole("heading", { name: "Allow this assistant?" }).waitFor();
       await page.getByText("Signup confirmed.", { exact: true }).waitFor();
       const member = await checkAccepted("ntwrk", phone, "Maya");
-      expect((await stack.svc.accounts.memberDomains(member.personId, phone)).enabledDomains.sort()).toEqual(["business", "friendship"]);
+      expect((await stack.svc.accounts.memberDomains(member.personId, phone)).enabledDomains.sort()).toEqual(["career", "friendship"]);
       expect(await sql`select redeemed_member_id from platform.member_invitations where token_hash = ${current.tokenHash}`)
         .toEqual([{ redeemed_member_id: member.memberId }]);
       await flow.screen("network-signup-confirmed");

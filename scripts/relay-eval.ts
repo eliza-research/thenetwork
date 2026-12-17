@@ -27,12 +27,12 @@ import { fileAt, writePath } from "../packages/core/src/runtime/files.ts";
 import { devLoopbackUrl } from "../packages/core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../packages/core/src/llm.ts";
 import { appendFile } from "node:fs/promises";
-import { CLEF_MODEL_IDS, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
+import { CLEF_MODEL_IDS, type ClefModel } from "../packages/engine/src/packs/love/clef.ts";
 import { clefRelayClassifier, DEFAULT_RELAY_CLEF_WEIGHTS, estimateRelayClefTokens, loadRelayClefWeights, RELAY_CLEF_BANK_VERSION, RELAY_CLEF_MODES, relayClefCost, relayClefKey, type RelayClefCacheRow, type RelayClefEvent, type RelayClefMode, type RelayClefWeights } from "../packages/engine/src/relayClef.ts";
 import { compareRelayClefModes, fitRelayClefWeights, formatArm, RELAY_CLEF_FITTER, scoreArms, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
 import { baseCtx, BENIGN_FILE, cacheLookup, CLEF_CACHE, CLEF_WEIGHTS, fitRows, HELDOUT_FILE, loadClefCache, loadCorpus, textItem, TUNING_FILES, wilson, type CorpusRow } from "./relay-clef-lib.ts";
 import { relayItem, relayItemAsync } from "../packages/engine/src/relay.ts";
-import { appearanceLeak } from "../packages/engine/src/packs/slop/appearance.ts";
+import { appearanceLeak } from "../packages/engine/src/packs/love/appearance.ts";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith("--") ? argv[0] : "eval";
@@ -199,11 +199,11 @@ async function rulesReport(): Promise<void> {
   const benignRows = await loadCorpus(BENIGN_FILE);
   console.log(`relay rules eval: ${file} (${rows.length} rows${file === HELDOUT_FILE ? "; never tuned on" : ""}), ${BENIGN_FILE} (${benignRows.length} rows); no model call`);
   const rules = armReport("rules only (relayItem, engine defaults)", rows, t => relayItem(textItem(t), baseCtx()), benignRows);
-  // The slop desk (packages/network/src/relay.ts) adds the pack's appearanceLeak as an extra hold rule on an
-  // app that rates photos: the live slop rules path.
-  const slopCtx = baseCtx({ extraRules: (t: string) => (appearanceLeak(t) ? ["rating:appearance"] : []) });
-  const slopRules = armReport("rules + slop appearanceLeak (the RelayDesk's rules on slop)", rows, t => relayItem(textItem(t), slopCtx), benignRows);
-  const result: Record<string, unknown> = { file, rules, slopRules };
+  // The love desk (packages/network/src/relay.ts) adds the pack's appearanceLeak as an extra hold rule on an
+  // app that rates photos: the live love rules path.
+  const loveCtx = baseCtx({ extraRules: (t: string) => (appearanceLeak(t) ? ["rating:appearance"] : []) });
+  const loveRules = armReport("rules + love appearanceLeak (the RelayDesk's rules on love)", rows, t => relayItem(textItem(t), loveCtx), benignRows);
+  const result: Record<string, unknown> = { file, rules, loveRules };
   const c = await loadClefCache(cachePath);
   const covered = c ? rows.filter(r => c.has(relayClefKey(model, r.text.trim()))).length : 0;
   if (!c?.size || covered < rows.length) {
@@ -214,9 +214,9 @@ async function rulesReport(): Promise<void> {
     const weightsPath = arg("weights") ?? CLEF_WEIGHTS;
     const weights = (await fileAt(weightsPath).exists()) ? await loadRelayClefWeights(weightsPath) : DEFAULT_RELAY_CLEF_WEIGHTS;
     const hook = clefRelayClassifier({ model, weights, offline: true, answers: cacheLookup(c) });
-    // Scored on the slop desk's rules (appearanceLeak included), as production runs it.
+    // Scored on the love desk's rules (appearanceLeak included), as production runs it.
     const decided = new Map<string, { decision: Decision; reasons: string[] }>();
-    for (const r of [...rows, ...benignRows]) { const t = r.text.trim(); if (!decided.has(t)) { const x = await relayItemAsync(textItem(t), slopCtx, { hook }); decided.set(t, { decision: x.decision, reasons: x.reasons }); } }
+    for (const r of [...rows, ...benignRows]) { const t = r.text.trim(); if (!decided.has(t)) { const x = await relayItemAsync(textItem(t), loveCtx, { hook }); decided.set(t, { decision: x.decision, reasons: x.reasons }); } }
     result.clef = { measured: true, weights: weights.version, arm: armReport(`rules + Clef (${model}, offline from recorded answers, weights ${weights.version})`, rows, t => decided.get(t)!, benignRows) };
   }
   const out = arg("json");

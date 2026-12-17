@@ -12,7 +12,7 @@
 //  A2 Life-driven flakiness (illness, caregiving) is mostly cancellation before the cutoff plus an
 //     occasional no-show; it is independent of how much the member wants to take part.
 //  A3 Adversaries also behave like regular members; their gaming is on top.
-//  A5 Honest friends (capital-11): some regulars have one close friend they meet about weekly
+//  A5 Honest friendship (capital-11): some regulars have one close friend they meet about weekly
 //     through plans they start themselves, verified only by each other. They are honest and must
 //     rarely be flagged.
 //  A4 The reviewer confirms a flag that contains a true adversary with p 0.9 after a 2-day delay,
@@ -110,8 +110,8 @@ export interface SimResult {
   gamingEvents: Set<string>;
   firstGaming: Map<string, number>; detectedAt: Map<string, number>;
   falseConfirmed: string[]; flagsRaised: number; honestFlagged: Set<string>;
-  /** Honest friends (A5) who were ever in a flag. */
-  friendsFlagged: Set<string>; friends: string[];
+  /** Honest friendship (A5) who were ever in a flag. */
+  friendshipFlagged: Set<string>; friendship: string[];
   invites: { voucher: string; invitee: string; day: number; quality: "good" | "mediocre" | "bad"; joined: boolean }[];
   safetyFlagDay: Map<string, number>;
   days: number;
@@ -134,7 +134,7 @@ export function simulate(o: SimOptions): SimResult {
   const gamingEvents = new Set<string>();
   const firstGaming = new Map<string, number>(), detectedAt = new Map<string, number>();
   const falseConfirmed: string[] = [];
-  const honestFlagged = new Set<string>(), friendsFlagged = new Set<string>();
+  const honestFlagged = new Set<string>(), friendshipFlagged = new Set<string>();
   const invites: SimResult["invites"] = [];
   const safetyFlagDay = new Map<string, number>();
   let flagsRaised = 0;
@@ -351,9 +351,9 @@ export function simulate(o: SimOptions): SimResult {
       }
     }
 
-    // --- honest friends (A5): about weekly, a plan one of them starts, verified by each other
+    // --- honest friendship (A5): about weekly, a plan one of them starts, verified by each other
     friendPairs.forEach(([a, b], i) => {
-      if ((day + i) % 7 !== 0 || !K.chance(0.8, "friends", day, a.id)) return;
+      if ((day + i) % 7 !== 0 || !K.chance(0.8, "friendship", day, a.id)) return;
       const planId = `f${day}_${i}`, st = T0 + day * DAY + 19 * HOUR;
       for (const [x, y] of [[a, b], [b, a]] as const) {
         emit({ type: "plan_accepted", t: t9, member: x.id, planId, kind: "plan", startsAt: st });
@@ -449,7 +449,7 @@ export function simulate(o: SimOptions): SimResult {
         reviewed.set(key, day);
         flagsRaised++;
         reviewQ.push({ day: day + 2, members: f.members });
-        for (const m of f.members) if (!isBad(P.get(m)!.type)) { honestFlagged.add(m); if (P.get(m)!.friend) friendsFlagged.add(m); }
+        for (const m of f.members) if (!isBad(P.get(m)!.type)) { honestFlagged.add(m); if (P.get(m)!.friend) friendshipFlagged.add(m); }
       }
       for (const r of reviewQ.filter(r => r.day === day)) {
         const bad = r.members.filter(m => isBad(P.get(m)!.type));
@@ -467,7 +467,7 @@ export function simulate(o: SimOptions): SimResult {
       }
     }
   }
-  return { seed: o.seed, personas: [...P.values()], ledger: L, values, participation, gamingEvents, firstGaming, detectedAt, falseConfirmed, flagsRaised, honestFlagged, friendsFlagged, friends: friendPairs.flat().map(p => p.id), invites, safetyFlagDay, days };
+  return { seed: o.seed, personas: [...P.values()], ledger: L, values, participation, gamingEvents, firstGaming, detectedAt, falseConfirmed, flagsRaised, honestFlagged, friendshipFlagged, friendship: friendPairs.flat().map(p => p.id), invites, safetyFlagDay, days };
 }
 
 export const isBad = (t: PType) => (ADVERSARY as readonly string[]).includes(t) || t === "sybil";

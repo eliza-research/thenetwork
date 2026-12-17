@@ -1,14 +1,14 @@
 # Clean-room data flywheel, DP-synthetic licensing, and model independence router
 
-This module governs clean-room adult data ingestion, key-erasure shredding (`KeyErasureShredded`) revocation, differential-privacy epsilon budgets for synthetic licensing (`epsilon <= 2.00`, scaled by 100 to `200`), prohibition of closed-lab chain-of-thought distillation, strict exclusion of `friends` and `slop` private DM exports (admitting only approved adult coordination outcomes), strict `mau > 60000` and trailing 30-day metered LLM API spend `>= $25,000/mo` (`2,500,000` cents) self-hosting crossover, permissive open-weight artifact provenance (`Apache-2.0` or `MIT`, `safetensors`-only, SHA-256 + Sigstore, CA AB 2013 manifest), 72-hour Clock-based shadow-soak graduation with zero safety or LeakGuard regressions, and permanently locking the minor-safety review judge to the frontier model. The shell manages AES-256-GCM encryption keys (`TrajectoryKeyRing`), differential privacy noise mechanisms, CA AB 2013 manifests, shadow-soak lifecycle tracking, and inference routing.
+This module governs clean-room adult data ingestion, key-erasure shredding (`KeyErasureShredded`) revocation, differential-privacy epsilon budgets for synthetic licensing (`epsilon <= 2.00`, scaled by 100 to `200`), prohibition of closed-lab chain-of-thought distillation, strict exclusion of `friendship` and `love` private DM exports (admitting only approved adult coordination outcomes), strict `mau > 60000` and trailing 30-day metered LLM API spend `>= $25,000/mo` (`2,500,000` cents) self-hosting crossover, permissive open-weight artifact provenance (`Apache-2.0` or `MIT`, `safetensors`-only, SHA-256 + Sigstore, CA AB 2013 manifest), 72-hour Clock-based shadow-soak graduation with zero safety or LeakGuard regressions, and permanently locking the minor-safety review judge to the frontier model. The shell manages AES-256-GCM encryption keys (`TrajectoryKeyRing`), differential privacy noise mechanisms, CA AB 2013 manifests, shadow-soak lifecycle tracking, and inference routing.
 
 ## Story: Protect minors, block private DM exports, enforce adult opt-in and key-erasure shredding, and bound DP-synthetic release
 
-> As a privacy steward, I want minors strictly excluded from every training or licensing dataset, private `friends` and `slop` DMs permanently barred from export so only approved adult coordination outcomes enter the flywheel, adult records accepted only with explicit opt-in and revocable via key-erasure shredding (`KeyErasureShredded`), closed-lab CoT distillation forbidden, and cumulative DP epsilon bounded at 2.00.
+> As a privacy steward, I want minors strictly excluded from every training or licensing dataset, private `friendship` and `love` DMs permanently barred from export so only approved adult coordination outcomes enter the flywheel, adult records accepted only with explicit opt-in and revocable via key-erasure shredding (`KeyErasureShredded`), closed-lab CoT distillation forbidden, and cumulative DP epsilon bounded at 2.00.
 
 ### Clean-room ingestion excludes minors, private DMs, and closed-lab CoT distillation, supports key-erasure shredding, and caps DP epsilon at 200
 
-A training or licensing record is ingested only for a verified adult aged 18 through 120 with explicit opt-in, no revocation, an approved adult coordination outcome domain (never `friends` or `slop` private DMs), and an allowed clean-room source (never closed-lab chain-of-thought distillation). Revoking consent performs key-erasure shredding (`KeyErasureShredded`) on the revoked member's active records immediately. Releasing a DP-synthetic batch requires active clean-room records, an approved adult coordination outcome domain, an allowed source, and positive epsilon spend that keeps cumulative scaled epsilon at or below 200 (2.00).
+A training or licensing record is ingested only for a verified adult aged 18 through 120 with explicit opt-in, no revocation, an approved adult coordination outcome domain (never `friendship` or `love` private DMs), and an allowed clean-room source (never closed-lab chain-of-thought distillation). Revoking consent performs key-erasure shredding (`KeyErasureShredded`) on the revoked member's active records immediately. Releasing a DP-synthetic batch requires active clean-room records, an approved adult coordination outcome domain, an allowed source, and positive epsilon spend that keeps cumulative scaled epsilon at or below 200 (2.00).
 
 ```quint
 import memberAge as Age from "./memberAge"
@@ -21,8 +21,8 @@ type TrainingSourceKind =
 
 type DataDomainKind =
   | ApprovedAdultCoordinationOutcome
-  | FriendsPrivateDm
-  | SlopPrivateDm
+  | FriendshipPrivateDm
+  | LovePrivateDm
 
 type ErasureStatus = KeyActive | KeyErasureShredded
 type InferenceRoute = FrontierApiRoute | SelfHostedOpenRoute
@@ -169,7 +169,7 @@ pure def lawMinorNeverIngested(memberAge: int, sourceKind: TrainingSourceKind, d
     implies not(canIngestAdultOptInRecord(initial, memberAge, true, false, sourceKind, domainKind))
 
 pure def lawPrivateDmsNeverExported(memberAge: int, sourceKind: TrainingSourceKind, domainKind: DataDomainKind): bool =
-  (domainKind == FriendsPrivateDm or domainKind == SlopPrivateDm)
+  (domainKind == FriendshipPrivateDm or domainKind == LovePrivateDm)
     implies (not(dataDomainExportAllowed(domainKind))
       and not(canIngestAdultOptInRecord(initial, memberAge, true, false, sourceKind, domainKind)))
 
@@ -187,7 +187,7 @@ pure val memberAgeValues = Set(12, 13, 17, 18, 32, 121)
 pure val explicitOptInValues = Set(false, true)
 pure val revokedValues = Set(false, true)
 pure val sourceKindValues = Set(OptInFirstPartyAdult, SyntheticDpCleanRoom, OpenWeightTeacher, ClosedLabCotDistillation)
-pure val domainKindValues = Set(ApprovedAdultCoordinationOutcome, FriendsPrivateDm, SlopPrivateDm)
+pure val domainKindValues = Set(ApprovedAdultCoordinationOutcome, FriendshipPrivateDm, LovePrivateDm)
 pure val recordsToShredValues = Set(0, 1, 2)
 pure val batchEpsilonScaledValues = Set(0, 50, 100, 200, 201)
 ```

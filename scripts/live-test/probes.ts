@@ -20,22 +20,22 @@ import {
 } from "../../packages/core/src/llm.ts";
 import { LAUNCH_CITIES } from "../../packages/core/src/types.ts";
 import { rankVenuesForMatch, rerankTopVenuesWithLLM } from "../../packages/core/src/venues.ts";
-import { friendsPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256 } from "../../packages/engine/src/reviewJudge.ts";
+import { friendshipPlanReviewPromptSha256, REVIEW_JUDGE_PROMPT_VERSION, reviewJudgePromptSetSha256 } from "../../packages/engine/src/reviewJudge.ts";
 import { CostLedger, MemoryCostSink } from "../../packages/network/service/cost.ts";
 import { llmUnderstand, mergeConsent } from "../../packages/network/src/extract.ts";
 import { BACKEND_HEALTH_TESTS } from "./backend-health-receipt.ts";
 import { caseTests, evaluateCase, sharedSuites, type NamedCheck } from "./case-evidence.ts";
 import { stagedCalendarNegativeProbe } from "./calendar.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
-import { hasRecordedFriendsPlanQualification } from "./friends-plan-receipt.ts";
+import { hasRecordedFriendshipPlanQualification } from "./friendship-plan-receipt.ts";
 import {
   ACCOUNT_ERASURE_TESTS,
   getCaseById,
   EXTERNAL_EVENT_REVIEW_TESTS,
   EXTERNAL_EVENT_REVIEW_TEST_TITLES,
-  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
-  FRIENDS_SIGNED_PLAN_TEST,
-  FRIENDS_SIGNED_PLAN_TITLES,
+  FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDSHIP_SIGNED_PLAN_TEST,
+  FRIENDSHIP_SIGNED_PLAN_TITLES,
   MATCHMAKER_ROUTING_TEST,
   MATCHMAKER_ROUTING_TEST_FILE,
   OBSERVATORY_COST_TESTS,
@@ -720,7 +720,7 @@ async function liveVenueRerank(llm: LLM, responses: ResponseInfo[]) {
         },
       ],
       startMs,
-      mode: "date",
+      mode: "love",
     },
     startMs - 60 * 60 * 1000,
   );
@@ -734,7 +734,7 @@ async function liveVenueRerank(llm: LLM, responses: ResponseInfo[]) {
     candidates: top5,
     forbiddenFacts: ["synthetic_private_constraint"],
     shareableInterests: ["coffee", "books"],
-    mode: "date",
+    mode: "love",
     clearWinnerMargin: 25,
   });
 
@@ -1004,12 +1004,12 @@ const httpStagingProbe: ProbeHandler = async ctx => {
       signal: AbortSignal.timeout(15_000),
     });
     const openaiMcpText = await openaiMcpRes.text();
-    const hasSlopLeak = /\bslop\.date\b/i.test(openaiMcpText);
+    const hasLoveLeak = /\bslop\.date\b/i.test(openaiMcpText);
     checks.push({
-      name: "POST /mcp/openai zero-slop check",
-      ok: openaiMcpRes.status === 200 && !hasSlopLeak,
+      name: "POST /mcp/openai zero-love check",
+      ok: openaiMcpRes.status === 200 && !hasLoveLeak,
       status: openaiMcpRes.status,
-      detail: hasSlopLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
+      detail: hasLoveLeak ? "Detected slop.date mention on /mcp/openai" : `status=${openaiMcpRes.status}`,
     });
 
     const calInvalid = await getCheck(siteOrigin, "cal_invalid", "/cal/invalid.ics");
@@ -1821,18 +1821,18 @@ const manualChecklistProbe: ProbeHandler = async ctx => {
   };
 };
 
-const friendsSignedPlanProbe: ProbeHandler = async ctx => {
+const friendshipSignedPlanProbe: ProbeHandler = async ctx => {
   const port = localPostgresPort(ctx.env);
   if (port === undefined || !await checkTcpPort("127.0.0.1", port)) {
     return { status: "blocked", summary: "Use a running local test Postgres on a valid OBSERVATORY_PG_PORT other than 54329." };
   }
-  const dir = mkdtempSync(join(tmpdir(), "network-friends-plan-"));
+  const dir = mkdtempSync(join(tmpdir(), "network-friendship-plan-"));
   try {
     const reportPath = join(dir, "vitest.json");
-    const titles = FRIENDS_SIGNED_PLAN_TITLES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const titles = FRIENDSHIP_SIGNED_PLAN_TITLES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const proc = runSubprocess(process.execPath, [
       "node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--no-cache", "--project", "integration", "--maxWorkers=1",
-      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", "(?:" + titles.join("|") + ")$", FRIENDS_SIGNED_PLAN_TEST,
+      "--reporter=json", "--outputFile", reportPath, "--testNamePattern", "(?:" + titles.join("|") + ")$", FRIENDSHIP_SIGNED_PLAN_TEST,
     ], ctx.cwd, {
       PATH: ctx.env.PATH,
       HOME: ctx.env.HOME,
@@ -1844,19 +1844,19 @@ const friendsSignedPlanProbe: ProbeHandler = async ctx => {
     }, 600_000);
     const reports = proc.exitCode === 0 && existsSync(reportPath)
       ? readVitestResults(readFileSync(reportPath, "utf8")).testResults : [];
-    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, FRIENDS_SIGNED_PLAN_TEST))?.assertionResults;
-    const verifiedTests = FRIENDS_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
-    const passed = verifiedTests.length === FRIENDS_SIGNED_PLAN_TITLES.length;
-    const reviewPromptSha256 = friendsPlanReviewPromptSha256();
+    const assertions = reports.find(report => report.name === resolveRepoFile(ctx.cwd, FRIENDSHIP_SIGNED_PLAN_TEST))?.assertionResults;
+    const verifiedTests = FRIENDSHIP_SIGNED_PLAN_TITLES.filter(title => assertions?.some(test => test.title === title && test.status === "passed"));
+    const passed = verifiedTests.length === FRIENDSHIP_SIGNED_PLAN_TITLES.length;
+    const reviewPromptSha256 = friendshipPlanReviewPromptSha256();
     const reviewPromptSetSha256 = reviewJudgePromptSetSha256();
-    const liveReceipt = passed && hasRecordedFriendsPlanQualification(ctx.cwd, reviewPromptSha256, reviewPromptSetSha256)
-      ? FRIENDS_SIGNED_PLAN_LIVE_RECEIPT : undefined;
+    const liveReceipt = passed && hasRecordedFriendshipPlanQualification(ctx.cwd, reviewPromptSha256, reviewPromptSetSha256)
+      ? FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT : undefined;
     return {
       status: passed ? "manual_pending" : "failed",
       summary: passed
         ? liveReceipt ? "All three signed Friends fixtures passed. Confirm the recorded live v9 qualification."
           : "All three signed Friends fixtures passed. The current live Review Judge qualification is missing."
-        : `${verifiedTests.length}/${FRIENDS_SIGNED_PLAN_TITLES.length} named signed Friends tests passed.`,
+        : `${verifiedTests.length}/${FRIENDSHIP_SIGNED_PLAN_TITLES.length} named signed Friendship tests passed.`,
       command: proc.commandLine,
       exitCode: proc.exitCode,
       needsScriptReview: !passed,
@@ -1891,7 +1891,7 @@ export const PROBE_REGISTRY: Record<ProbeKey, ProbeHandler> = {
   venue_pivot_acceptance: venuePivotAcceptanceProbe,
   nyc_pair_acceptance: nycPairAcceptance,
   review_eval_live: reviewEvalLiveProbe,
-  friends_signed_plan_acceptance: friendsSignedPlanProbe,
+  friendship_signed_plan_acceptance: friendshipSignedPlanProbe,
   relay_clef_qualification: relayClefQualification,
   photo_rating_checklist: manualChecklistProbe,
   photo_screen_live: photoScreenLiveProbe,

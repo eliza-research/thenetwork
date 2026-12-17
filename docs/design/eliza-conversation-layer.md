@@ -17,7 +17,7 @@ Status: **agreed 2026-10-08** by the engine and platform owners. Owner of the El
 
 ## Decision being implemented
 
-Founder, 2026-10-08: conversations run in Eliza. The eliza.app shared agent becomes The Network's agent. It is still named "Eliza", but it speaks for every app on the shared line: ntwrk, slop, friends and peon.
+Founder, 2026-10-08: conversations run in Eliza. The eliza.app shared agent becomes The Network's agent. It is still named "Eliza", but it speaks for every app on the shared line: ntwrk, love, friends and career.
 
 ## What already exists (and must not be rebuilt)
 
@@ -25,7 +25,7 @@ Founder, 2026-10-08: conversations run in Eliza. The eliza.app shared agent beco
 - **Routing:** app line, whole-message keyword (`keywordApp`), pending join, newest open item, last writer, else ntwrk.
 - **Opt-outs:** STOP / STOP ALL through the consent ledger, `leave <app>`, and numbers held for review.
 - **Joining:** join age and invite-only checks, then "what are you looking for?" answered by `lookingFor`, which leads to `enroll`.
-- **Onboarding and replies:** slop onboarding through the pack (`packs.ts`; moving to `extractSlopProfile` / `readBack` / `nextQuestion`), SHARE, HELP and START.
+- **Onboarding and replies:** love onboarding through the pack (`packs.ts`; moving to `extractLoveProfile` / `readBack` / `nextQuestion`), SHARE, HELP and START.
 
 The Eliza gateway (`eliza/packages/cloud/services/gateway-webhook`) already has signed Blooio inbound, dedupe, the STOP fence and the consent ledger, Twilio fallback, and `/internal/deliver` for proactive sends that are appended to the agent's history.
 
@@ -62,11 +62,11 @@ Network service ──proactive sends──> Eliza gateway /internal/deliver ─
 ## Open questions for the owners
 
 - **Platform/service owner:** OK to add `/internal/turn` (a collecting adapter around `inbound`) and to point the shared line's adapter at the Eliza gateway? Which secret should sign service-to-service calls?
-- **Engine owner:** the service's slop path moves to the pure onboarding functions per `docs/results/2026-10-09-slop-onboarding.md` §4, in the service, not the plugin. Agreed?
+- **Engine owner:** the service's love path moves to the pure onboarding functions per `docs/results/2026-10-09-love-onboarding.md` §4, in the service, not the plugin. Agreed?
 - **Latency:** handled turns cost one HTTP round trip and no model call. Open turns add that round trip to design B's measured p95 of 6.7 s.
 
 ## Tests (founder policy 2026-10-08: integration and e2e only)
 
 - **Integration:** run `/internal/turn` against a real Postgres service, and the Workerd shared-runtime harness with plugin-network pointed at a local service.
-- **e2e:** a scripted conversation through the Eliza gateway → agent → service → deliver path. It covers join, looking-for, slop onboarding to the read-back, STOP, and START.
+- **e2e:** a scripted conversation through the Eliza gateway → agent → service → deliver path. It covers join, looking-for, love onboarding to the read-back, STOP, and START.
 - **Live:** the luna eval on open turns, and `pnpm run sim` gates.

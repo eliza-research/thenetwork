@@ -24,7 +24,7 @@ The argument 'strings' has an enumerable 'raw' property, so it is not a template
 Use sql.unsafe(), or define 'raw' with Object.defineProperty().
 ```
 
-Every query that hits the rewrite branch then throws: the peon shadow run ends with
+Every query that hits the rewrite branch then throws: the career shadow run ends with
 `a.ok = false, b.ok = false`, and this fails in the validation suite:
 
 ```text

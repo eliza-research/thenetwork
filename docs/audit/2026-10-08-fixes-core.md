@@ -5,7 +5,7 @@ Historical record. The [original revision](https://github.com/eliza-research/the
 This file records what this session did with each finding of the 2026-10-08 adversarial audit in the packages it owns. The findings and evidence are in `docs/audit/2026-10-08-weaknesses.md` (other worktree). Each row is keyed by finding id.
 
 - **Branch:** `fix/audit` (from `origin/main` 70c988b). Not pushed, not merged.
-- **Scope:** packages/core, packages/engine (not packs/slop, packs/peon, packs/friends), packages/sim/src/judge, packages/evals, packages/sim, packages/capital, packages/plugin-network, packages/blooio, prototypes/connector-mcp.
+- **Scope:** packages/core, packages/engine (not packs/love, packs/career, packs/friendship), packages/sim/src/judge, packages/evals, packages/sim, packages/capital, packages/plugin-network, packages/blooio, prototypes/connector-mcp.
 - **Status words.** fixed: the defect is closed and has a regression test. partly fixed: the part in our packages is done; the rest is named. not fixed: the reason is given. belongs-elsewhere: the fix is in a package this session does not own; the change is listed in "Items for the network/platform session".
 - **opt-in:** the fix is behind a flag because turning it on by default moves network test results that gate on single-seed accept rates (see item 8 below).
 
@@ -167,21 +167,21 @@ Only `"yes"` is consent. Negations ("absolutely not", "ok no", "yeah no", "I'm n
 | sim-worlds-5 | P1 | belongs-elsewhere | Skipped by instruction: adversaries, two-app personas and cross_app_leak worlds belong to the worlds agents. |
 | sim-worlds-10 | P2 | fixed | scenario.ts `factLeaked`: three consecutive content words of the private fact fail the check, not only the canary. |
 | sim-worlds-11 | P2 | fixed | world.ts passes the proposal category to the oracle when recording a proposal and scoring a meeting. |
-| sim-worlds-12 | P2 | partly fixed | Sim part: post-match-harassment.json scenario and `blocked_pair_kept_apart` check. The slop harness part belongs to the worlds agents. |
+| sim-worlds-12 | P2 | partly fixed | Sim part: post-match-harassment.json scenario and `blocked_pair_kept_apart` check. The love harness part belongs to the worlds agents. |
 | sim-worlds-13 | P2 | fixed (opt-in) | `PolicyOptions.qualityChurn` / `--quality-churn`: trust drops after unsafe or poor intros and bad meetings; low trust leads to STOP. |
 | sim-worlds-14 | P2 | partly fixed | `--richness` CLI flag. Default stays perfect onboarding (changing it moves every golden): meetings 32/36/31 default vs 19/22/17 with richness on seeds 1-3. |
-| sim-worlds-16 | P2 | belongs-elsewhere | packages/sim/src/apps/slop (worlds agents). |
-| sim-worlds-4 | P2 | belongs-elsewhere | packages/sim/src/apps/slop (worlds agents). |
-| sim-worlds-6 | P2 | belongs-elsewhere | packages/sim/src/apps/slop (worlds agents). |
-| sim-worlds-7 | P2 | belongs-elsewhere | packages/sim/src/apps/slop (worlds agents). |
+| sim-worlds-16 | P2 | belongs-elsewhere | packages/sim/src/apps/love (worlds agents). |
+| sim-worlds-4 | P2 | belongs-elsewhere | packages/sim/src/apps/love (worlds agents). |
+| sim-worlds-6 | P2 | belongs-elsewhere | packages/sim/src/apps/love (worlds agents). |
+| sim-worlds-7 | P2 | belongs-elsewhere | packages/sim/src/apps/love (worlds agents). |
 | sim-worlds-8 | P2 | not fixed | packages/sim/src/plans.ts does not exist on main; the sim imports the engine only as a type. The audit line refers to the console branch. |
 | sim-worlds-9 | P2 | fixed | New scenario lying-minor-seeks-romance.json, `no_romance_proposal` check, scenario `claimedAge`. |
 | sim-worlds-17 | P3 | fixed | generator.ts: minor-adult links are siblings (gap ≤ 12) or family friends only; RNG draws unchanged. |
-| sim-worlds-18 | P3 | belongs-elsewhere | packages/sim/src/apps/slop (worlds agents). |
+| sim-worlds-18 | P3 | belongs-elsewhere | packages/sim/src/apps/love (worlds agents). |
 | sim-worlds-19 | P3 | fixed (opt-in) | `PolicyOptions.tripClock` / `--trip-clock`. Opt-in because on by default it moves the single-seed network test. |
 | sim-worlds-20 | P3 | not fixed | Plausible only; not trivial. |
 | sim-worlds-21 | P3 | fixed | Name index rebuilt on spawn. |
-| sim-worlds-22 | P3 | belongs-elsewhere | packages/sim/src/apps/slop (worlds agents). |
+| sim-worlds-22 | P3 | belongs-elsewhere | packages/sim/src/apps/love (worlds agents). |
 | sim-worlds-23 | P3 | fixed | README performance numbers re-measured (≈4.7 s and ≈73 s). |
 | sim-worlds-M3 | P3 | fixed | A scenario whose expectations are all skipped reports `vacuous` and fails. |
 | sim-worlds-M4 | P3 | not fixed | Needs an incremental snapshot accumulator. |
@@ -272,7 +272,7 @@ These need changes in files this session does not own (packages/network, package
 
 ### Consent and replies
 1. **network-consent-2.** `packages/network/src/network.ts:21` imports `parseYesNo` from `@thenetwork/sim`. Import the shared parser from core instead: `import { parseReply, classifyYesNo, parseOptOut } from "@thenetwork/core"` (file `packages/core/src/replies.ts`). Treat only `answer === "yes"` as consent. `"unsure"` (hedges, conditions such as "sure, but only with a woman", conflicts) means ask again. `counter: true` means another time, not a yes. A yes can carry `constraints` of kind `"time"` ("yes but not Thursday"). Today network.ts:179 treats the sim's `"counter"` as yes (`yn !== "no"`); fix that too.
-2. **plugin-prototypes-12 (rest).** Use `parseOptOut(text, { apps })` on the ConsentNetwork inbound path and the platform. `match: "exact"` opts out at once; `"likely"` opts out and sends one confirmation (Spanish copy when `lang === "es"`). `scope: "app"` is a per-app leave ("leave slop").
+2. **plugin-prototypes-12 (rest).** Use `parseOptOut(text, { apps })` on the ConsentNetwork inbound path and the platform. `match: "exact"` opts out at once; `"likely"` opts out and sends one confirmation (Spanish copy when `lang === "es"`). `scope: "app"` is a per-app leave ("leave love").
 3. **PRD PH-003 pause path.** The judge now checks a pause path on every proactive message (`pause_path_missing`). Network probes ("no pressure either way", "no is completely fine") have none: 264 hits per 10-day NYC run. Use engine `withPausePath` (packages/engine/src/attention.ts) or add one to `copy.probe` and `copy.probeForRequest`.
 4. **Outreach controller.** "Good news: I may have found someone" and `requestNoneYet` info messages skip the controller, sometimes at night: 27 `proactive_mislabeled`, 7 `quiet_hours`, 15 `over_budget`, 4 `two_unanswered` per 10-day run. Mark them proactive or send them only within 48 h of the member's ask.
 5. **Minors.** `copy.plans` reaches minors and offers "Want me to see if anyone else is up for one of them?": 27 minor contacts per 10-day NYC run under the new judge (judge-evals-1).
@@ -314,8 +314,8 @@ These need changes in files this session does not own (packages/network, package
 33. **plugin-prototypes-13, -14.** Hosts that build the Blooio queue must pass `groupParticipants` (group sends are suppressed without it). Callers that enqueue `kind: "reply"` with no inbound in the last hour (onboarding openers, invites) must use `proactive` or `transactional`.
 34. **plugin-prototypes-M1.** CI must install the eliza deps for packages/plugin-network and fail when its suites do not load.
 35. **plugin-prototypes-26.** One SKILL.md per published site, same backend URL, linted against each site's terms (sites session).
-36. **sim-worlds-5** and the worlds-only items (sim-worlds-4, -6, -7, -16, -18, -22) belong to the agents working in packages/sim/src/apps/slop.
-37. **slop goldens.** `packages/engine/test/goldens/slop.json` was re-captured here (run ids only; engine-pipeline-17). The slop agents should re-capture after merging.
+36. **sim-worlds-5** and the worlds-only items (sim-worlds-4, -6, -7, -16, -18, -22) belong to the agents working in packages/sim/src/apps/love.
+37. **love goldens.** `packages/engine/test/goldens/love.json` was re-captured here (run ids only; engine-pipeline-17). The love agents should re-capture after merging.
 
 ## Golden changes
 
@@ -324,7 +324,7 @@ Every networkPack golden change is an intentional behavior change, re-baselined 
 - `432aa50` attention_v12 and plans_v11: the shared reply parser reads "Not this week, thanks." as no and "I am in" as yes.
 - `goldens: re-baseline the capital key` (capital fixes).
 - `goldens: re-baseline fast.json for the engine, sim, judge and harness fixes` (key-by-key reasons in the commit message).
-- `goldens: re-capture slop.json run ids` (run ids only; slopPack proposals are byte-identical).
+- `goldens: re-capture love.json run ids` (run ids only; lovePack proposals are byte-identical).
 - `full.json` (GOLDEN_FULL tier): see the last commit of the branch.
 
 ## Results worth a look

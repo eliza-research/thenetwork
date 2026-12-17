@@ -15,7 +15,7 @@ describe("flywheel record/export copies", () => {
     expect(ingested.ok).toBe(true);
     const listed = engine.listRecords() as unknown as Array<Record<string, unknown>>;
     expect(listed).toHaveLength(1);
-    listed[0]!.domainKind = "FriendsPrivateDm";
+    listed[0]!.domainKind = "FriendshipPrivateDm";
     listed.push({ recordId: "fake", domainKind: "ApprovedAdultCoordinationOutcome" });
     const again = engine.listRecords();
     expect(again).toHaveLength(1);

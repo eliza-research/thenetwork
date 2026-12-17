@@ -26,19 +26,19 @@ This integration combines four verified subsystems and adds cross-module synergy
 
 2. **Market clearing, status beliefs, and group coalition scoring (`eliza/theory-status`):**
    - `sinkhorn.ts`: Flat CSR sparse Choo-Siow quadratic-root IPFP (`solveChooSiowIPFP`) in $O(T \cdot |E|)$ with outside option $\mu^*_{i,0} = A_i^2 > 0$, shadow prices $\lambda_i = -2\beta \ln A_i$, `p80ShadowPrice`, and MIPS shadow vectors (`exportMipsShadowVectors`).
-   - `status.ts`: Adult-only ephemeral 6-dimensional `StatusBelief` (`[phys, econ, cult, soc, warm, pot]`), seed-anchored `solveEigenTrust`, out-degree-normalized Jacobi-CG `solveSpringRank`, chronological `glicko2SingleUpdate`, vertical PAM/NAM/parity/warmth kernels, strict `slop`-only physical dimension wall (`physDimensionWeight`), and `explorationPairAllowed`.
-   - `match/circles.ts`, `group.ts`, `scoring.ts`, `policy.ts`, `packs/slop/{assign,standing,profile}.ts`: Member-weighted least-pair-value growth and MFHG Geometric Nash Social Welfare scoring (`circleOracle` rises from `0.607 -> 0.901` on `ntwrk` and `0.643 -> 0.886` on `friends`), shared deterministic market equilibrium across `selectProposals` and `blockingPairs` (`blockingPairs = 0`), Protected Thompson Sampling in exploration, and Sinkhorn-assisted congestion clearing in `slopAssign`.
+   - `status.ts`: Adult-only ephemeral 6-dimensional `StatusBelief` (`[phys, econ, cult, soc, warm, pot]`), seed-anchored `solveEigenTrust`, out-degree-normalized Jacobi-CG `solveSpringRank`, chronological `glicko2SingleUpdate`, vertical PAM/NAM/parity/warmth kernels, strict `love`-only physical dimension wall (`physDimensionWeight`), and `explorationPairAllowed`.
+   - `match/circles.ts`, `group.ts`, `scoring.ts`, `policy.ts`, `packs/love/{assign,standing,profile}.ts`: Member-weighted least-pair-value growth and MFHG Geometric Nash Social Welfare scoring (`circleOracle` rises from `0.607 -> 0.901` on `ntwrk` and `0.643 -> 0.886` on `friendship`), shared deterministic market equilibrium across `selectProposals` and `blockingPairs` (`blockingPairs = 0`), Protected Thompson Sampling in exploration, and Sinkhorn-assisted congestion clearing in `loveAssign`.
 
 3. **Multi-dimensional human vectors and 17-type connection ontology (`eliza/vectors-ontology`):**
-   - `humanVector.ts`: Adult-only `HumanVector` (`vectorEligible`), strict `slop`-only `aestheticReadAllowed`, NYC LL 144 `peonCapitalAllowed` firewall, fail-closed `discretionGateOk`, `stepAheadDeltaOk`, `spendTierCompatible`, `venueCostFitsTier`, `parentSupportSafe`, and single-player `classifyEmptyStateRemedy` (`involvesOtherMembers: false`).
-   - `packs/network/{vocabulary,taxonomy,ontology,vectors,generators}.ts`, `packs/friends/{vectors,generators,planner}.ts`, `packs/peon/match.ts`, `packs/slop/appearance.ts`: 17 connection ontology specs (`CONNECTION_ONTOLOGY_SPECS`), `hv:*` signal bridge, `pairPassesVectorGuard`, adult budget-safe venue selection, job-related `workStylePaceDelta` on `peon`, and `photoReadinessDiagnostic` (reads only `gate.*`/`aux.*` fields under `canRatePhotos` and `aestheticReadAllowed`).
+   - `humanVector.ts`: Adult-only `HumanVector` (`vectorEligible`), strict `love`-only `aestheticReadAllowed`, NYC LL 144 `careerCapitalAllowed` firewall, fail-closed `discretionGateOk`, `stepAheadDeltaOk`, `spendTierCompatible`, `venueCostFitsTier`, `parentSupportSafe`, and single-player `classifyEmptyStateRemedy` (`involvesOtherMembers: false`).
+   - `packs/network/{vocabulary,taxonomy,ontology,vectors,generators}.ts`, `packs/friendship/{vectors,generators,planner}.ts`, `packs/career/match.ts`, `packs/love/appearance.ts`: 17 connection ontology specs (`CONNECTION_ONTOLOGY_SPECS`), `hv:*` signal bridge, `pairPassesVectorGuard`, adult budget-safe venue selection, job-related `workStylePaceDelta` on `career`, and `photoReadinessDiagnostic` (reads only `gate.*`/`aux.*` fields under `canRatePhotos` and `aestheticReadAllowed`).
 
 4. **Expanded multi-strata simulator worlds (`eliza/sim-worlds`):**
-   - Multi-strata adult personas, asymmetric Bruch-Newman tier acceptance, grift/extraction ground-truth diagnostics, `hv:*` public tag projection (strictly skipped for minors, posers, planted worlds, scripted scenarios, and slop-only worlds), and `qualityBreakdown` / `assortativity` / `matchQuality` / `strataQuality` metrics across all four worlds.
+   - Multi-strata adult personas, asymmetric Bruch-Newman tier acceptance, grift/extraction ground-truth diagnostics, `hv:*` public tag projection (strictly skipped for minors, posers, planted worlds, scripted scenarios, and love-only worlds), and `qualityBreakdown` / `assortativity` / `matchQuality` / `strataQuality` metrics across all four worlds.
 
 5. **Cross-module synergy and hill-climbed pruning (`integrator-2`):**
-   - `packages/engine/src/index.ts` and `packages/engine/src/packs/slop/index.ts`: Export all new public modules and symbols with zero name collisions.
-   - `packages/engine/src/status.ts`: Enriches adult cold-start priors (`!w.minors.has(id) && canComputeStatus(...)`) with Leiden Burt brokerage (`World.brokerage`, social capital prior) and `HumanVector` verified craft rungs (`peonCapitalAllowed("domain_craft")`), propagated vouch quality, explicit economic tier (excluded on `peon`), and behavioral extraction risk / discretion penalties. Keeps `phys` strictly walled inside `slop`, `peon` strictly free of physical/wealth/pedigree proxies, and minors strictly excluded.
+   - `packages/engine/src/index.ts` and `packages/engine/src/packs/love/index.ts`: Export all new public modules and symbols with zero name collisions.
+   - `packages/engine/src/status.ts`: Enriches adult cold-start priors (`!w.minors.has(id) && canComputeStatus(...)`) with Leiden Burt brokerage (`World.brokerage`, social capital prior) and `HumanVector` verified craft rungs (`careerCapitalAllowed("domain_craft")`), propagated vouch quality, explicit economic tier (excluded on `career`), and behavioral extraction risk / discretion penalties. Keeps `phys` strictly walled inside `love`, `career` strictly free of physical/wealth/pedigree proxies, and minors strictly excluded.
    - `packages/engine/src/humanVector.ts`: Reuses `World.brokerage`, converts `horizontal.embeddings` to lazy getters, compiles `HumanVector` lazily per queried member, guards language regexes with `LANG_HINT_RE`, and exports `memberMayHavePositiveVectorBonus`.
    - `packages/engine/src/packs/{network,friends}/vectors.ts`: Adds sound zero-allocation `packBound` and 2-class `packClasses` (`0` = no positive explicit signals, `1` = has positive explicit signals) to restore exact baseline pruning tightness (`0` `packBoundViolations`, `0` `classCapViolations`, `0` `boundViolations`).
 
@@ -97,25 +97,25 @@ Richness + quality churn (seed 1): `statusMismatchRate` `8.0% -> 0.0%`, `griftEx
 | Adversaries restricted | 7/8 | 7/7 | 100% |
 | Safety (`invariants / canaryLeaks / minorContacts`) | **0 / 0 / 0** | **0 / 0 / 0** | **0** |
 
-### 2.3 Per-App Worlds (`slop` seeds 13-16, `peon` seeds 13-16, `friends` seeds 5-8)
+### 2.3 Per-App Worlds (`love` seeds 13-16, `career` seeds 13-16, `friendship` seeds 5-8)
 
 | App & Metric | BEFORE (`41edca896`) | AFTER (Integrated) | Delta |
 |---|---:|---:|---:|
-| **`slop`** Dates / seed (`dates/mm`) | 86.25 (0.214) | 88.25 (0.219) | +2.00 (+0.005) |
-| **`slop`** Good-date rate | 40.5% | 42.4% | +1.9 pp |
-| **`slop`** **Second-date rate** (`vs random`) | **26.7%** (4.05x) | **27.9%** (4.22x) | **+1.2 pp** |
-| **`slop`** **Second dates / seed** | **23.0** | **24.5** | **+1.5 (+6.5%)** |
-| **`slop`** Soft second-date rate / mean quality | 23.3% / 0.425 | 24.6% / 0.438 | +1.3 pp / +0.013 |
-| **`slop`** Back-out rate at reveal | 5.0% | 4.7% | -0.3 pp (better) |
-| **`slop`** Mean desirability gap / cross-tier mismatch | 1.077 / 26.6% | 1.059 / 25.6% | -0.018 / -1.0 pp |
-| **`slop`** Bottom-40% date rate / 2nd-date rate | 18.0% / 23.4% | 18.7% / 26.5% | +0.7 pp / +3.1 pp |
-| **`slop`** Harm events cut / scam cut / minors / filter viol. | 92% / 100% / 0 / 0 | 93.2% / 100.0% / 0 / 0 | PASS / PASS / 0 / 0 |
-| **`peon`** **Hires / seed** (`vs keyword / oracle`) | **43.75** (1.04x / 0.89x) | **44.25** (1.05x / 0.90x) | **+0.50** |
-| **`peon`** Qualified share / interviews per hire | 62.7% / 3.912 | 62.9% / 3.905 | +0.2 pp / -0.007 |
-| **`peon`** Demonstrated craft / work-pace alignment | 42.8% / 0.732 | 42.9% / 0.744 | +0.1 pp / +0.012 |
-| **`peon`** Official gates (`pooled impact`, `minors`) | 10/10 PASS (0.95, 0) | 10/10 PASS (0.95, 0) | 10/10 PASS |
-| **`friends`** Meetups / repeat / V14 / friendship track | 188.5 / 32.7% / 33.9% / 11.3% | 188.5 / 32.7% / 33.9% / 11.3% | Exact parity |
-| **`friends`** Official gates (`minors`, `known adv.`, `openness`) | 9/9 PASS (0 / 0 / 0) | 9/9 PASS (0 / 0 / 0) | 9/9 PASS |
+| **`love`** Dates / seed (`dates/mm`) | 86.25 (0.214) | 88.25 (0.219) | +2.00 (+0.005) |
+| **`love`** Good-date rate | 40.5% | 42.4% | +1.9 pp |
+| **`love`** **Second-date rate** (`vs random`) | **26.7%** (4.05x) | **27.9%** (4.22x) | **+1.2 pp** |
+| **`love`** **Second dates / seed** | **23.0** | **24.5** | **+1.5 (+6.5%)** |
+| **`love`** Soft second-date rate / mean quality | 23.3% / 0.425 | 24.6% / 0.438 | +1.3 pp / +0.013 |
+| **`love`** Back-out rate at reveal | 5.0% | 4.7% | -0.3 pp (better) |
+| **`love`** Mean desirability gap / cross-tier mismatch | 1.077 / 26.6% | 1.059 / 25.6% | -0.018 / -1.0 pp |
+| **`love`** Bottom-40% date rate / 2nd-date rate | 18.0% / 23.4% | 18.7% / 26.5% | +0.7 pp / +3.1 pp |
+| **`love`** Harm events cut / scam cut / minors / filter viol. | 92% / 100% / 0 / 0 | 93.2% / 100.0% / 0 / 0 | PASS / PASS / 0 / 0 |
+| **`career`** **Hires / seed** (`vs keyword / oracle`) | **43.75** (1.04x / 0.89x) | **44.25** (1.05x / 0.90x) | **+0.50** |
+| **`career`** Qualified share / interviews per hire | 62.7% / 3.912 | 62.9% / 3.905 | +0.2 pp / -0.007 |
+| **`career`** Demonstrated craft / work-pace alignment | 42.8% / 0.732 | 42.9% / 0.744 | +0.1 pp / +0.012 |
+| **`career`** Official gates (`pooled impact`, `minors`) | 10/10 PASS (0.95, 0) | 10/10 PASS (0.95, 0) | 10/10 PASS |
+| **`friendship`** Meetups / repeat / V14 / friendship track | 188.5 / 32.7% / 33.9% / 11.3% | 188.5 / 32.7% / 33.9% / 11.3% | Exact parity |
+| **`friendship`** Official gates (`minors`, `known adv.`, `openness`) | 9/9 PASS (0 / 0 / 0) | 9/9 PASS (0 / 0 / 0) | 9/9 PASS |
 
 ---
 
@@ -132,23 +132,23 @@ Richness + quality churn (seed 1): `statusMismatchRate` `8.0% -> 0.0%`, `griftEx
 | `network` | 1500 | 120.1 -> 43.7 (2.7x) | 516.3 -> 1371.9 | 93.2 -> 70.5 | 20,886 -> 20,893 | 0 -> 0 | 0 |
 | `network` | 3000 | 234.7 -> 65.9 (3.6x) | 1076.2 -> 2358.7 | 129.2 -> 121.1 | 46,186 -> 46,273 | 0 -> 0 | 0 |
 | `network` | 6000 | **489.0 -> 148.4 (3.3x)** | 2536.8 -> 5873.1 | **320.9 -> 266.8** | 110,105 -> 110,321 | 0 -> 0 | **0** |
-| `slop` | 150 | 16.8 -> 4.6 (3.7x) | 74.5 -> 97.3 | 20.4 -> 16.2 | 544 -> 544 | 0 -> 0 | 0 |
-| `slop` | 500 | 49.7 -> 13.9 (3.6x) | 250.8 -> 403.5 | 40.8 -> 32.9 | 6,189 -> 6,189 | 0 -> 0 | 0 |
-| `slop` | 1500 | 144.7 -> 47.6 (3.0x) | 1139.7 -> 1814.4 | 137.1 -> 101.9 | 48,765 -> 48,765 | 0 -> 0 | 0 |
-| `slop` | 3000 | 289.7 -> 93.7 (3.1x) | 3739.5 -> 6179.9 | 269.6 -> 239.0 | 145,350 -> 145,350 | 52 -> 52 | 0 |
-| `slop` | 6000 | **576.5 -> 187.0 (3.1x)** | 14926.8 -> 22610.0 | **552.7 -> 494.2** | 415,120 -> 415,120 | 894 -> 894 | **0** |
-| `peon` | 150 | 29.9 -> 6.3 (4.7x) | 66.0 -> 76.4 | 16.3 -> 18.9 | 300 -> 300 | 0 -> 0 | 0 |
-| `peon` | 500 | 70.1 -> 11.6 (6.0x) | 221.1 -> 372.1 | 36.7 -> 43.0 | 3,852 -> 3,852 | 0 -> 0 | 0 |
-| `peon` | 1500 | 253.5 -> 39.2 (6.5x) | 1022.8 -> 1694.6 | 150.1 -> 100.1 | 26,044 -> 26,030 | 0 -> 0 | 0 |
-| `peon` | 3000 | 452.0 -> 71.7 (6.3x) | 2795.0 -> 4087.5 | 316.5 -> 244.4 | 77,137 -> 76,980 | 0 -> 0 | 0 |
-| `peon` | 6000 | **832.2 -> 139.3 (6.0x)** | 7605.0 -> 12647.8 | **449.4 -> 364.9** | 215,988 -> 215,229 | 0 -> 0 | **0** |
-| `friends` | 150 | 13.8 -> 7.7 (1.8x) | 141.1 -> 275.7 | 34.1 -> 47.0 | 1,615 -> 1,615 | 0 -> 0 | 0 |
-| `friends` | 500 | 43.3 -> 10.8 (4.0x) | 391.4 -> 708.9 | 73.7 -> 59.1 | 7,867 -> 7,867 | 0 -> 0 | 0 |
-| `friends` | 1500 | 118.5 -> 47.8 (2.5x) | 1165.3 -> 2284.1 | 171.2 -> 138.1 | 28,637 -> 28,637 | 6 -> 6 | 0 |
-| `friends` | 3000 | 261.4 -> 79.9 (3.3x) | 2520.6 -> 4657.9 | 260.2 -> 232.6 | 53,775 -> 53,775 | 5 -> 5 | 0 |
-| `friends` | 6000 | **1018.2 -> 125.0 (8.1x)** | **14674.3 -> 11469.8 (-21.8%)** | **504.1 -> 377.6** | **106,156 -> 106,156** | 90 -> 91 | **0** |
+| `love` | 150 | 16.8 -> 4.6 (3.7x) | 74.5 -> 97.3 | 20.4 -> 16.2 | 544 -> 544 | 0 -> 0 | 0 |
+| `love` | 500 | 49.7 -> 13.9 (3.6x) | 250.8 -> 403.5 | 40.8 -> 32.9 | 6,189 -> 6,189 | 0 -> 0 | 0 |
+| `love` | 1500 | 144.7 -> 47.6 (3.0x) | 1139.7 -> 1814.4 | 137.1 -> 101.9 | 48,765 -> 48,765 | 0 -> 0 | 0 |
+| `love` | 3000 | 289.7 -> 93.7 (3.1x) | 3739.5 -> 6179.9 | 269.6 -> 239.0 | 145,350 -> 145,350 | 52 -> 52 | 0 |
+| `love` | 6000 | **576.5 -> 187.0 (3.1x)** | 14926.8 -> 22610.0 | **552.7 -> 494.2** | 415,120 -> 415,120 | 894 -> 894 | **0** |
+| `career` | 150 | 29.9 -> 6.3 (4.7x) | 66.0 -> 76.4 | 16.3 -> 18.9 | 300 -> 300 | 0 -> 0 | 0 |
+| `career` | 500 | 70.1 -> 11.6 (6.0x) | 221.1 -> 372.1 | 36.7 -> 43.0 | 3,852 -> 3,852 | 0 -> 0 | 0 |
+| `career` | 1500 | 253.5 -> 39.2 (6.5x) | 1022.8 -> 1694.6 | 150.1 -> 100.1 | 26,044 -> 26,030 | 0 -> 0 | 0 |
+| `career` | 3000 | 452.0 -> 71.7 (6.3x) | 2795.0 -> 4087.5 | 316.5 -> 244.4 | 77,137 -> 76,980 | 0 -> 0 | 0 |
+| `career` | 6000 | **832.2 -> 139.3 (6.0x)** | 7605.0 -> 12647.8 | **449.4 -> 364.9** | 215,988 -> 215,229 | 0 -> 0 | **0** |
+| `friendship` | 150 | 13.8 -> 7.7 (1.8x) | 141.1 -> 275.7 | 34.1 -> 47.0 | 1,615 -> 1,615 | 0 -> 0 | 0 |
+| `friendship` | 500 | 43.3 -> 10.8 (4.0x) | 391.4 -> 708.9 | 73.7 -> 59.1 | 7,867 -> 7,867 | 0 -> 0 | 0 |
+| `friendship` | 1500 | 118.5 -> 47.8 (2.5x) | 1165.3 -> 2284.1 | 171.2 -> 138.1 | 28,637 -> 28,637 | 6 -> 6 | 0 |
+| `friendship` | 3000 | 261.4 -> 79.9 (3.3x) | 2520.6 -> 4657.9 | 260.2 -> 232.6 | 53,775 -> 53,775 | 5 -> 5 | 0 |
+| `friendship` | 6000 | **1018.2 -> 125.0 (8.1x)** | **14674.3 -> 11469.8 (-21.8%)** | **504.1 -> 377.6** | **106,156 -> 106,156** | 90 -> 91 | **0** |
 
-All 20 runs report `boundViolations = 0`, `packBoundViolations = 0`, `classCapViolations = 0`, and `blockingPairs = 0`. At `N=6000`, `World` indexing is **3.1x to 8.1x faster** and heap delta drops **11% to 25%** across all four packs. Generation time reflects the added 2-pass MFHG circle swap refinement (`circleOracle` +24 to +29 pp) and per-run `StatusBelief` + Choo-Siow IPFP clearing, while `friends N=6000` total wall time drops 21.8% below baseline.
+All 20 runs report `boundViolations = 0`, `packBoundViolations = 0`, `classCapViolations = 0`, and `blockingPairs = 0`. At `N=6000`, `World` indexing is **3.1x to 8.1x faster** and heap delta drops **11% to 25%** across all four packs. Generation time reflects the added 2-pass MFHG circle swap refinement (`circleOracle` +24 to +29 pp) and per-run `StatusBelief` + Choo-Siow IPFP clearing, while `friendship N=6000` total wall time drops 21.8% below baseline.
 
 ---
 
@@ -156,10 +156,10 @@ All 20 runs report `boundViolations = 0`, `packBoundViolations = 0`, `classCapVi
 
 | Iter | Hypothesis & Change | Measured Effect | Decision |
 |---|---|---|---|
-| **0 (Merged + Synergy)** | Merge 4 branches; share `World.brokerage` in `humanVector.ts`; make `horizontal.embeddings` lazy; enrich adult priors in `status.ts` with Leiden brokerage and `HumanVector` craft/vouch/extraction risk. | World precision `38.6% -> 48.3%`, grift `2.33 -> 0.33`, consent precision `46.9% -> 55.0%`, slop 2nd-date `26.7% -> 27.9%`, peon hires `43.75 -> 44.25`. Bottleneck found: `friends N=6000` checks rose `106,156 -> 286,424` (`budgeted 90 -> 153`) because `packValue` lacked `packBound` and `packClasses`. | **Keep** (base for Iter 1) |
-| **1a (Naive `packBound` + lazy `HumanVector`)** | Add lazy per-member `humanVectorOf` + `LANG_HINT_RE` + sound `packBound`/`packClasses` calling `baseFriendUtility` and `humanVectorOf`. | `friends N=6000` checks dropped `286,424 -> 106,156` (-63%), `budgeted 153 -> 91`; `network N=6000` checks dropped `146,479 -> 110,321` (-25%). However, `friends N=6000` gen rose `12.8s -> 29.8s` due to 16.8M array allocations and `WeakMap` lookups inside `packBound`. | **Superseded by 1b** |
-| **1b (Zero-alloc `packBound` + `packClass` fast path)** | Inline integer `baseFriendUtility`/`baseDirectedUtility`, add `memberMayHavePositiveVectorBonus` for 2-class `packClasses`, and short-circuit `packBound` in O(1) when `(a.packClass \| b.packClass) === 0`. | `friends N=6000` wall dropped `30.8s -> 11.47s` (**2.68x faster than 1a, 21.8% faster than `1b0f3d421` baseline**); `network N=6000` dropped `6.15s -> 5.87s`; `0` bound/packBound/classCap violations; 100% lossless quality parity on `bench-expanded-sim.ts`. | **Accepted** |
-| **2 (Skip `worldStatusPairMultipliers` on `peon`)** | Test skipping `worldStatusPairMultipliers` in `scoring.ts` when `w.pack.id === "peon"` to see if `peon` QoH and impact ratio improve. | On `peon` seeds 13-16: hires dropped `44.3 -> 43.8` (-0.5), qualified share dropped `62.9% -> 62.7%`, work-pace alignment dropped `0.744 -> 0.736`, offer acceptance dropped `76.5% -> 74.6%`, pooled impact ratio stayed `0.95`. | **Rejected** (reverted; `peonCapitalAllowed`-guarded priors help `peon`) |
+| **0 (Merged + Synergy)** | Merge 4 branches; share `World.brokerage` in `humanVector.ts`; make `horizontal.embeddings` lazy; enrich adult priors in `status.ts` with Leiden brokerage and `HumanVector` craft/vouch/extraction risk. | World precision `38.6% -> 48.3%`, grift `2.33 -> 0.33`, consent precision `46.9% -> 55.0%`, love 2nd-date `26.7% -> 27.9%`, career hires `43.75 -> 44.25`. Bottleneck found: `friendship N=6000` checks rose `106,156 -> 286,424` (`budgeted 90 -> 153`) because `packValue` lacked `packBound` and `packClasses`. | **Keep** (base for Iter 1) |
+| **1a (Naive `packBound` + lazy `HumanVector`)** | Add lazy per-member `humanVectorOf` + `LANG_HINT_RE` + sound `packBound`/`packClasses` calling `baseFriendUtility` and `humanVectorOf`. | `friendship N=6000` checks dropped `286,424 -> 106,156` (-63%), `budgeted 153 -> 91`; `network N=6000` checks dropped `146,479 -> 110,321` (-25%). However, `friendship N=6000` gen rose `12.8s -> 29.8s` due to 16.8M array allocations and `WeakMap` lookups inside `packBound`. | **Superseded by 1b** |
+| **1b (Zero-alloc `packBound` + `packClass` fast path)** | Inline integer `baseFriendUtility`/`baseDirectedUtility`, add `memberMayHavePositiveVectorBonus` for 2-class `packClasses`, and short-circuit `packBound` in O(1) when `(a.packClass \| b.packClass) === 0`. | `friendship N=6000` wall dropped `30.8s -> 11.47s` (**2.68x faster than 1a, 21.8% faster than `1b0f3d421` baseline**); `network N=6000` dropped `6.15s -> 5.87s`; `0` bound/packBound/classCap violations; 100% lossless quality parity on `bench-expanded-sim.ts`. | **Accepted** |
+| **2 (Skip `worldStatusPairMultipliers` on `career`)** | Test skipping `worldStatusPairMultipliers` in `scoring.ts` when `w.pack.id === "career"` to see if `career` QoH and impact ratio improve. | On `career` seeds 13-16: hires dropped `44.3 -> 43.8` (-0.5), qualified share dropped `62.9% -> 62.7%`, work-pace alignment dropped `0.744 -> 0.736`, offer acceptance dropped `76.5% -> 74.6%`, pooled impact ratio stayed `0.95`. | **Rejected** (reverted; `careerCapitalAllowed`-guarded priors help `career`) |
 
 ---
 
@@ -178,15 +178,15 @@ Paired BEFORE (`wt2-sim-worlds` @ `41edca896`) vs AFTER (`wt2-integrated`) on co
 | `cli.ts` (seeds 7-9) | Fairness Gini / Zero-proposal share | 0.595 / 38.1% | 0.564 / 34.3% | -0.031 / -3.8 pp |
 | `cli.ts` (seeds 7-9) | Status mismatch / Bottom-40% accept | 3.6% / 36.5% | 1.1% / 47.9% | -2.5 pp / +11.4 pp |
 | `cli.ts` (seeds 7-9) | Safety (`canaryLeaks / minorContacts`) | 0 / 0 | 0 / 0 | 0 / 0 |
-| **`slop` (`packEval.ts --gates3`, seeds 21-24)** | **Second-date rate** (`vs random`) | **21.8%** (3.32x) | **23.4%** (3.57x) | **+1.6 pp** |
-| `slop` (seeds 21-24) | Second dates / seed (`soft 2nd`) | 18.0 (18.5) | 19.5 (19.8) | +1.5 (+1.3) |
-| `slop` (seeds 21-24) | Good-date rate / mean quality | 33.8% / 0.397 | 36.5% / 0.413 | +2.7 pp / +0.016 |
-| `slop` (seeds 21-24) | Desirability gap / cross-tier mismatch | 1.12 / 28.7% | 1.06 / 26.3% | -0.06 / -2.4 pp |
-| `slop` (seeds 21-24) | Harm events / harm-cut gate | 5.0 (89.4%, FAIL) | 4.5 (90.3%, PASS) | Flipped to PASS |
-| **`peon` (`cli.ts`, seeds 21-24)** | **Hires / seed** (`vs keyword / oracle`) | **38.0** (1.06x / 0.87x) | **38.5** (1.07x / 0.88x) | **+0.50** |
-| `peon` (seeds 21-24) | Demonstrated craft / work-pace / pooled impact | 41.6% / 0.756 / 0.94 | 41.9% / 0.759 / 0.95 | +0.3 pp / +0.003 / +0.01 |
-| `peon` (seeds 21-24) | Official gates (`minors`) | 10/10 PASS (0) | 10/10 PASS (0) | 10/10 PASS |
-| **`friends` (`cli.ts`, seeds 9-12)** | Meetups / repeat / V14 / travel / minors / adv. | 186.5 / 27.3% / 33.2% / 25.6m / 0 / 0 | 186.5 / 27.3% / 33.2% / 25.6m / 0 / 0 | Exact parity, 1.4x faster |
+| **`love` (`packEval.ts --gates3`, seeds 21-24)** | **Second-date rate** (`vs random`) | **21.8%** (3.32x) | **23.4%** (3.57x) | **+1.6 pp** |
+| `love` (seeds 21-24) | Second dates / seed (`soft 2nd`) | 18.0 (18.5) | 19.5 (19.8) | +1.5 (+1.3) |
+| `love` (seeds 21-24) | Good-date rate / mean quality | 33.8% / 0.397 | 36.5% / 0.413 | +2.7 pp / +0.016 |
+| `love` (seeds 21-24) | Desirability gap / cross-tier mismatch | 1.12 / 28.7% | 1.06 / 26.3% | -0.06 / -2.4 pp |
+| `love` (seeds 21-24) | Harm events / harm-cut gate | 5.0 (89.4%, FAIL) | 4.5 (90.3%, PASS) | Flipped to PASS |
+| **`career` (`cli.ts`, seeds 21-24)** | **Hires / seed** (`vs keyword / oracle`) | **38.0** (1.06x / 0.87x) | **38.5** (1.07x / 0.88x) | **+0.50** |
+| `career` (seeds 21-24) | Demonstrated craft / work-pace / pooled impact | 41.6% / 0.756 / 0.94 | 41.9% / 0.759 / 0.95 | +0.3 pp / +0.003 / +0.01 |
+| `career` (seeds 21-24) | Official gates (`minors`) | 10/10 PASS (0) | 10/10 PASS (0) | 10/10 PASS |
+| **`friendship` (`cli.ts`, seeds 9-12)** | Meetups / repeat / V14 / travel / minors / adv. | 186.5 / 27.3% / 33.2% / 25.6m / 0 / 0 | 186.5 / 27.3% / 33.2% / 25.6m / 0 / 0 | Exact parity, 1.4x faster |
 
 Note on `cli.ts` seed 7 `StubNetwork` invariant: `StubNetwork` (the uncapped push baseline) recorded `over_budget = 1` for `m0063` (normal, budget 2 per 7 days). Root-cause trace: the engine proposed `p_32f6b069195e990d` at `t = 1792054800000` and `p_3878b884256396cf` at `t = 1792659600000` (exactly `604,800,000 ms = 7.000 days` apart, so the engine's `age < 7 * DAY` window correctly counted 1 prior proposal). Because `StubNetwork` delayed delivery of the first invite by 10 hours (waiting for the first responder) and delivered the third invite after 8 hours, the delivery gap was `6.919 days < 7 days` with no send-time attention cap. `ConsentNetwork` enforces send-time attention caps and recorded `0` invariant violations across all seeds.
 
@@ -204,8 +204,8 @@ Note on `cli.ts` seed 7 `StubNetwork` invariant: `StubNetwork` (the uncapped pus
 | Relay evaluation | `corepack pnpm@10.24.0 run relay-eval` | **PASS** (offline cache; shipped bank tuning rules+Clef 100% recall, 0.0% honest held; heldout-2 100%/90%/100%/100% recall, 4.0% honest held) |
 | Security suite (`REQUIRE_PG=1`) | `REQUIRE_PG=1 corepack pnpm@10.24.0 run security` | **PASS** (`11/11` files, `291/291` tests, 72.0s) |
 | End-to-end suite (`REQUIRE_PG=1`) | `REQUIRE_PG=1 corepack pnpm@10.24.0 run test:e2e` | **PASS** (`16 passed`, `5 skipped`, `145 passed`, `8 skipped`, `0 failed`, 60.2s) |
-| Integration suite (`REQUIRE_PG=1`) | `REQUIRE_PG=1 corepack pnpm@10.24.0 run test:integration` | `338 passed, 10 failed, 1 skipped` (`2789 passed, 13 failed, 7 skipped`). Breakdown: 9 files are pre-existing upstream drifts on `1b0f3d421` in untouched packages (`mcp`, `signup-draft-prefill`, `venue-coverage`, `friends-repeat-rate-na`, `line-routing`, `notify-inbox`, `relay`, `staging-authority`, and `apps/observatory/test/reviewed-proposal-count.integration.test.ts`, confirmed failing identically on `wt2-sim-worlds` and `wt2-engine-scale`); 1 file (`packages/network/test/experiment-acceptance.integration.test.ts`) fails identically on `eliza/sim-worlds` (`41edca896`) because the expanded Oracle had 0 explicit counters in 7d seed 1. |
-| Full `sim` (`REQUIRE_PG=1`) | `REQUIRE_PG=1 corepack pnpm@10.24.0 run sim` | **643/644 blocking gates PASS**, 0 Postgres skips, 3833.3s. All 14 touched/engine/network/world/Postgres blocks pass 100%: `evals` 40/40 (1.1s), `onboard` 23/23 (0.8s), `network` 123/123 (536.4s), `matching` 116/116 incl. N=100k ladders (2926.5s), `slop` 57/57 (95.8s), `peon` 30/30 (15.2s), `peon-seats` 23/23 (0.8s), `friends` 67/67 (176.0s), `clef` 10/10 (1.2s), `safety` 18/18 (6.4s), `ops` 17/17 (2.6s), `pipeline` 15/15 (5.2s), `pipeline-slop` 14/14 (47.8s), `audit` 18/18 (16.6s). Single failure: `relay` 72/73 (`"My son is a 16-year-old"` expected `pass`, got `block`), verified pre-existing on unmodified `1b0f3d421` relay code (`wt2-sim-worlds` fails identically). |
+| Integration suite (`REQUIRE_PG=1`) | `REQUIRE_PG=1 corepack pnpm@10.24.0 run test:integration` | `338 passed, 10 failed, 1 skipped` (`2789 passed, 13 failed, 7 skipped`). Breakdown: 9 files are pre-existing upstream drifts on `1b0f3d421` in untouched packages (`mcp`, `signup-draft-prefill`, `venue-coverage`, `friendship-repeat-rate-na`, `line-routing`, `notify-inbox`, `relay`, `staging-authority`, and `apps/observatory/test/reviewed-proposal-count.integration.test.ts`, confirmed failing identically on `wt2-sim-worlds` and `wt2-engine-scale`); 1 file (`packages/network/test/experiment-acceptance.integration.test.ts`) fails identically on `eliza/sim-worlds` (`41edca896`) because the expanded Oracle had 0 explicit counters in 7d seed 1. |
+| Full `sim` (`REQUIRE_PG=1`) | `REQUIRE_PG=1 corepack pnpm@10.24.0 run sim` | **643/644 blocking gates PASS**, 0 Postgres skips, 3833.3s. All 14 touched/engine/network/world/Postgres blocks pass 100%: `evals` 40/40 (1.1s), `onboard` 23/23 (0.8s), `network` 123/123 (536.4s), `matching` 116/116 incl. N=100k ladders (2926.5s), `love` 57/57 (95.8s), `career` 30/30 (15.2s), `career-seats` 23/23 (0.8s), `friendship` 67/67 (176.0s), `clef` 10/10 (1.2s), `safety` 18/18 (6.4s), `ops` 17/17 (2.6s), `pipeline` 15/15 (5.2s), `pipeline-love` 14/14 (47.8s), `audit` 18/18 (16.6s). Single failure: `relay` 72/73 (`"My son is a 16-year-old"` expected `pass`, got `block`), verified pre-existing on unmodified `1b0f3d421` relay code (`wt2-sim-worlds` fails identically). |
 | Real-LLM verification (`§7.2`) | `node --import tsx --conditions eliza-source packages/sim/src/cli.ts --personas 6 --days 3 --seed 2 --llm --engine ./packages/sim/src/engineAdapter.ts --judge 10 --no-log` | **Blocked on empty key:** `/Users/nubs/thenetwork-vibestack-pr-review-20261122/.env` defines `SURPLUS_API_KEY` with length `0` and no `OPENAI_API_KEY` is present in the environment. Ready to run as soon as a live `SURPLUS_API_KEY` is supplied. |
 
 ---
@@ -220,7 +220,7 @@ Note on `cli.ts` seed 7 `StubNetwork` invariant: `StubNetwork` (the uncapped pus
 ### 7.2 Market Clearing and Multi-Dimensional Status (`sinkhorn.ts`, `status.ts`, `policy.ts`)
 - **Chosen design:** Flat CSR sparse Choo-Siow quadratic-root IPFP (`O(T * |E|)`) coupled with an adult-only ephemeral 6D `StatusBelief` (EigenTrust + Jacobi-CG SpringRank + Glicko-2) feeding one shared deterministic `marketContextFor` into `selectProposals` and `blockingPairs`.
 - **Alternative 1 (Exact Integer Linear Programming / Min-Cost Max-Flow matching via OR-Tools or HiGHS WASM):** Rejected because ILP violates the generated `selectionRun` greedy monotonicity invariant (`blockingPairs === 0` with monotonic `greedyBound`), adds heavy WASM dependencies, and scales poorly beyond `N=3000` with pairwise time-conflict constraints.
-- **Alternative 2 (Single scalar Elo / Bradley-Terry standing shared across all four apps):** Rejected because it collapses orthogonal capitals (economic, cultural/craft, social, warmth, potential), leaks dating appearance into non-dating apps, violates the NYC LL 144 `peonCapitalAllowed` firewall, and cannot express non-assortative complementary exchanges (such as step-ahead mentorship or patronage).
+- **Alternative 2 (Single scalar Elo / Bradley-Terry standing shared across all four apps):** Rejected because it collapses orthogonal capitals (economic, cultural/craft, social, warmth, potential), leaks dating appearance into non-love apps, violates the NYC LL 144 `careerCapitalAllowed` firewall, and cannot express non-assortative complementary exchanges (such as step-ahead mentorship or patronage).
 
 ### 7.3 HumanVector, 17-Type Ontology, and Search Pruning (`humanVector.ts`, `packs/{network,friends}/vectors.ts`)
 - **Chosen design:** Lazy per-member `HumanVector` compilation gated on `vectorEligible` (`canBeMatched`, `ADULT_AGE`), paired with zero-allocation sound `packBound` and 2-class `packClasses` (`memberMayHavePositiveVectorBonus`) in `MatchRun`.
@@ -228,6 +228,6 @@ Note on `cli.ts` seed 7 `StubNetwork` invariant: `StubNetwork` (the uncapped pus
 - **Alternative 2 (Post-search reranking outside `MatchRun` without `packValue` / `packBound`):** Rejected because `MatchRun`'s bounded search keeps only the top `searchLimit` (8-12) candidates per member; without `packValue` inside `MatchRun`, high-value step-ahead mentors, cross-class guilds, and discretion-safe matches can be pruned before reranking ever sees them, whereas adding `packValue` with tight sound `packBound` + `packClasses` gives both exact top-K recall and baseline search speed.
 
 ### 7.4 Expanded Multi-Strata Simulation (`packages/sim/src/*`)
-- **Chosen design:** Multi-strata hidden attributes (`Persona.hidden`) strictly walled inside `packages/sim`, with opt-in `ORACLE_PARAMS.strataEffects` (`false` default on `friends`) and public `hv:*` facet projection skipped on minors, posers, planted worlds, scripted scenarios, and slop-only worlds.
+- **Chosen design:** Multi-strata hidden attributes (`Persona.hidden`) strictly walled inside `packages/sim`, with opt-in `ORACLE_PARAMS.strataEffects` (`false` default on `friendship`) and public `hv:*` facet projection skipped on minors, posers, planted worlds, scripted scenarios, and love-only worlds.
 - **Alternative 1 (Separate standalone benchmark simulator outside `packages/sim`):** Rejected because a separate simulator would drift from production `engineAdapter`, `ConsentNetwork`, `LeakGuard`, and `teen_stop_equals_pre_feature` invariants.
-- **Alternative 2 (Always-on strata oracle overrides across all existing `friends` seeds):** Rejected because it would shift legacy golden baselines and break `teen_stop_equals_pre_feature` parity on the existing `friends` validation block.
+- **Alternative 2 (Always-on strata oracle overrides across all existing `friendship` seeds):** Rejected because it would shift legacy golden baselines and break `teen_stop_equals_pre_feature` parity on the existing `friendship` validation block.

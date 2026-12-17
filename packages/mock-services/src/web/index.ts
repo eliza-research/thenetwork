@@ -1,5 +1,5 @@
 import type { ServiceContext, ServiceResult } from "../http-helpers.ts";
-import { handleDatingWeb } from "./dating.ts";
+import { handleLoveWeb } from "./love.ts";
 import { handleEventsWeb } from "./events.ts";
 import { handleExchangeWeb } from "./exchange.ts";
 import { handleProfessionalWeb } from "./professional.ts";
@@ -16,7 +16,7 @@ export {
   redirectResponse,
   renderPage,
 } from "./layout.ts";
-export { handleDatingWeb } from "./dating.ts";
+export { handleLoveWeb } from "./love.ts";
 export { handleEventsWeb } from "./events.ts";
 export { handleExchangeWeb } from "./exchange.ts";
 export { handleProfessionalWeb } from "./professional.ts";
@@ -39,7 +39,7 @@ export async function handleWebTwinRequest(
   return (
     (await handleUtilityWeb(ctx, req, url)) ??
     (await handleProfessionalWeb(ctx, req, url)) ??
-    (await handleDatingWeb(ctx, req, url)) ??
+    (await handleLoveWeb(ctx, req, url)) ??
     (await handleEventsWeb(ctx, req, url)) ??
     (await handleExchangeWeb(ctx, req, url))
   );

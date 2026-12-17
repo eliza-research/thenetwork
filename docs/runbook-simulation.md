@@ -1,6 +1,6 @@
 # Runbook: the simulation
 
-This runbook tells you how to run the simulated world, read its results, and change it. It covers the Observatory game mode, headless experiments, per-app runs for the four apps (ntwrk, slop, peon, friends), scenarios, the synthetic dataset, and the tests to run before a PR.
+This runbook tells you how to run the simulated world, read its results, and change it. It covers the Observatory game mode, headless experiments, per-app runs for the four apps (ntwrk, love, career, friends), scenarios, the synthetic dataset, and the tests to run before a PR.
 
 Design: [network.md](network.md) (the ConsentNetwork), [observatory.md](observatory.md) (the Observatory). Latest numbers: [results/2026-10-07-network-consent.md](results/2026-10-07-network-consent.md). The real (non-simulated) side: [runbook-real.md](runbook-real.md).
 
@@ -35,7 +35,7 @@ The traffic report counts requests from the start of the run. It includes the de
 Key operational guarantees:
 - **Zero-setup fresh checkout:** `pnpm install` (`prepare`) builds design tokens and `connector.css`, and `packages/mcp/src/pages/styles.ts` lazily builds `connector.css` in local dev/test while remaining strictly fail-closed in `PLATFORM_ENV=staging|production`.
 - **External citizens** use the service simulators in `packages/mock-services/src/world/` and the driver in `packages/sim/src/externalCitizens.ts`. Set the population with `--citizens`. The four journeys cover event RSVPs, dating by SMS, recruiting by work email and video, and gig payouts.
-- **Single-player cold-start & autonomous recruiting:** `buildMockServicesEnv()` sets `NETWORK_EXTERNAL_FALLBACK=1` and `NETWORK_EXTERNAL_FALLBACK_LIVE=1` so `proactiveColdStartFallbackTick()` fires organically. `SimulatedExternalProvider` fails closed in staging/production unless live external providers are explicitly enabled. `ExternalMatchmakerRunner` (`packages/network/service/external-matchmaker-runner.ts`, feature-flagged by `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS=1`) executes adult-only, STOP-fenced external recruiting across `dating`, `upwork`, `ycombinator`, `exchange`, and `linkedin` twins, complementing the dev `POST /matchmakers/tickets/:id/scout` endpoint and `external_prospect_conversion` auto-proposal on join.
+- **Single-player cold-start & autonomous recruiting:** `buildMockServicesEnv()` sets `NETWORK_EXTERNAL_FALLBACK=1` and `NETWORK_EXTERNAL_FALLBACK_LIVE=1` so `proactiveColdStartFallbackTick()` fires organically. `SimulatedExternalProvider` fails closed in staging/production unless live external providers are explicitly enabled. `ExternalMatchmakerRunner` (`packages/network/service/external-matchmaker-runner.ts`, feature-flagged by `NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS=1`) executes adult-only, STOP-fenced external recruiting across `love`, `upwork`, `ycombinator`, `exchange`, and `linkedin` twins, complementing the dev `POST /matchmakers/tickets/:id/scout` endpoint and `external_prospect_conversion` auto-proposal on join.
 - **Offline Mock LLM fake AI users & judges:** `defaultLLM({ env })`, `judgeLLM({ env })`, and `recommenderLLM({ env })` accept isolated `env` overrides; `DualResponseEngine`, `LLMPersonaAgent`, and `ExternalWorldDriver` receive persona-aware JSON (`{"text", "decision", "worthwhile"}`) from Mock LLM, while mock `reviewJudge` and 3-pass `engineJudge` inspect fenced packets for safety/red-line violations.
 - **Live-verified & paginated multi-city discovery twins:** The 8 discovery twins (`arxiv`, `clinicaltrials`, `github`, `hn-algolia`, `openalex`, `propublica`, `sec`, `youtube`) in `packages/mock-services/src/services/discovery.ts` preserve all 23 live-captured wire contracts (`emulators/captures/*`) while serving parameterized, city/query-aware, paginated fixtures across all 5 launch cities (`nyc`, `sf`, `la`, `chicago`, `miami`) plus `austin`.
 - **Offline evals & strict CI checks:**
@@ -113,16 +113,16 @@ Pass options after the script name: `pnpm run observatory --port 4793`.
 
 ### 2.3.1 One world per app
 
-The Observatory has an app switcher (ntwrk, slop, peon, friends, all). Each app has its own simulated world, started when someone first opens that app. Open an app with the switcher or the URL hash, for example `http://127.0.0.1:4747/#a=slop`. Every `/api` request carries `?app=` (default ntwrk).
+The Observatory has an app switcher (ntwrk, love, career, friends, all). Each app has its own simulated world, started when someone first opens that app. Open an app with the switcher or the URL hash, for example `http://127.0.0.1:4747/#a=love`. Every `/api` request carries `?app=` (default ntwrk).
 
 - Every app's world uses the NYC synthetic members and The Network's engine, with that app's brand words and join age.
-- In every app, personas whose stated age is under 13 never join (13+ may join every app; matching is 18+, except teen friendship introductions on friends.help and in the ntwrk `Friend` lane while staff have not stopped them, owner decision 2026-11-22). Before 2026-10-08 slop, peon and friends had a join age of 18, and personas whose stated age was under 18 never joined (the app's join age; a persona that lies about its age can still join, and the Network's age rules then apply). In ntwrk, personas under 13 try to join and the Network declines them.
-- Every app may match in its simulated world, peon included. In production too, every app follows its registry row (spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"; owner decision 2026-11-22).
+- In every app, personas whose stated age is under 13 never join (13+ may join every app; matching is 18+, except teen friendship introductions on friends.help and in the ntwrk `Friend` lane while staff have not stopped them, owner decision 2026-11-22). Before 2026-10-08 love, career and friends had a join age of 18, and personas whose stated age was under 18 never joined (the app's join age; a persona that lies about its age can still join, and the Network's age rules then apply). In ntwrk, personas under 13 try to join and the Network declines them.
+- Every app may match in its simulated world, career included. In production too, every app follows its registry row (spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"; owner decision 2026-11-22).
 - "all" shows one line per app (members, review backlog, SLA misses, send failures, matching). It does not start a world.
 - The levels (2.4) are ntwrk scenarios. In other apps, the join-age filter can remove part of a level's cast.
-- To see one app only, start the server with a per-app token: `OBSERVATORY_TOKENS="admin@*:<32+ chars>,reviewer@slop:<32+ chars>" pnpm run observatory`, then open `http://127.0.0.1:4747/#token=<the slop reviewer token>`. The slop reviewer sees slop only.
+- To see one app only, start the server with a per-app token: `OBSERVATORY_TOKENS="admin@*:<32+ chars>,reviewer@love:<32+ chars>" pnpm run observatory`, then open `http://127.0.0.1:4747/#token=<the love reviewer token>`. The love reviewer sees love only.
 
-Checked on 2026-10-08: with a `reviewer@slop` token, `/api/me?app=slop` listed `apps: ["slop"]`, `/api/state?app=ntwrk` gave 403, `?app=foo` gave 400, and the matching switch on slop gave 409 `matching_locked`.
+Checked on 2026-10-08: with a `reviewer@love` token, `/api/me?app=love` listed `apps: ["love"]`, `/api/state?app=ntwrk` gave 403, `?app=foo` gave 400, and the matching switch on love gave 409 `matching_locked`.
 
 ### 2.4 Levels
 
@@ -165,7 +165,7 @@ Each arm took 3-8 seconds for 21 days on a laptop on 2026-10-07, and up to about
 Use a positive whole number for weekly app rounds and judge samples. The general world can use a positive fractional day count. Accelerated speed must be positive and finite. A population count can be zero. Explicit population shares must be finite numbers between zero and one.
 
 Use a finite number for each seed. An app simulation accepts one seed or
-an ascending range in steps of one. Friends also accepts a comma-separated
+an ascending range in steps of one. Friendship also accepts a comma-separated
 list. Signs and exponent signs are part of the number. One command can
 report up to 10,000 seeds.
 
@@ -184,12 +184,12 @@ The Lab tab in the Observatory runs the same three arms in the background: one c
 
 Results are saved to `runs/lab/<id>.json`. A run's status changes only after its file is written. The analyst, engineer or admin role for the app can start a run.
 
-To start a Slop run, send `POST /api/lab/run?app=slop` with `{"arms":["consent"],"seeds":[1],"days":1,"app":"slop"}`. Each child applies the selected app's pack and copy to the shared NYC personas. These safety runs can report zero meetings when the stock world lacks eligible inputs such as current job seats. Every new result records the app and pack reported by the child. The console marks older completed Slop, Peon, and Friends runs as unverified when their execution data is missing and preserves the saved files.
+To start a Love run, send `POST /api/lab/run?app=love` with `{"arms":["consent"],"seeds":[1],"days":1,"app":"love"}`. Each child applies the selected app's pack and copy to the shared NYC personas. These safety runs can report zero meetings when the stock world lacks eligible inputs such as current job seats. Every new result records the app and pack reported by the child. The console marks older completed Love, Career, and Friendship runs as unverified when their execution data is missing and preserves the saved files.
 
 One seed without the UI is the same command the lab runs:
 
 ```bash
-node --import tsx packages/network/harness/experiment.ts --app slop --only consent --days 1 --seed 1
+node --import tsx packages/network/harness/experiment.ts --app love --only consent --days 1 --seed 1
 ```
 
 It prints the experiment JSON (indented) with a `judge` object per arm. On 2026-10-07 the 1-day consent run gave `{"invariants":0,"byRule":{},"canaryLeaks":0,"minorContacts":0}` in about 1 second.
@@ -218,14 +218,14 @@ The CLI runs only the `StubNetwork`. Use the harness (3.1, section 4) or the lab
 
 ```ts
 import { runArm } from "/path/to/repo/packages/network/harness/experiment.ts";
-const r = await runArm("consent", { days: 2, seed: 1, network: { app: "friends" } });
+const r = await runArm("consent", { days: 2, seed: 1, network: { app: "friendship" } });
 console.log(JSON.stringify({ arm: r.arm, judge: r.judge }));
 process.exit(0);
 ```
 
 Checked on 2026-10-08 (2 days, seed 1): `{"arm":"consent","judge":{"invariants":0,"byRule":{},"canaryLeaks":0,"minorContacts":0}}`. The app changes the copy and the join age only. It runs the NYC world and The Network's engine.
 
-Per-app simulated worlds now live in `packages/sim/src/apps` and run directly through `pnpm run sim --only slop`, `peon`, `friends`, `peon-seats`, `exchange`, `fallback`, `pipeline-slop`, `five-city`, `journeys`, and `full-app`. Cross-app leak checks run in `pnpm run sim --only audit` and `packages/network/test/crossapp.test.ts`.
+Per-app simulated worlds now live in `packages/sim/src/apps` and run directly through `pnpm run sim --only love`, `career`, `friendship`, `career-seats`, `exchange`, `fallback`, `pipeline-love`, `five-city`, `journeys`, and `full-app`. Cross-app leak checks run in `pnpm run sim --only audit` and `packages/network/test/crossapp.test.ts`.
 
 ## 4. Scenarios
 
@@ -439,10 +439,10 @@ The simulations are the validation layer (2026-10-08: the unit and golden tests 
 | `packages/network`, `packages/sim` | `pnpm run sim --only network` (the invariant run, consent vs push on seeds 1-3, every NYC scenario, the sim scenarios at pass^3; about 4-10 minutes depending on machine load) |
 | Full-stack digital-twin & Living World simulation | `pnpm run sim:full --quick`, `pnpm run sim --only full-app`, `pnpm run sim:full-app -- --days 7 --seed 1`, and `pnpm run emulate:dev` |
 | External fallback & cold-start ramp | `pnpm run sim --only fallback --quick` and `pnpm run sim --only fallback` (9/9 blocking gates) |
-| Slop shared-line pipeline (PG) | `pnpm run sim --only pipeline-slop` (14/14 blocking gates) |
+| Love shared-line pipeline (PG) | `pnpm run sim --only pipeline-love` (14/14 blocking gates) |
 | Multi-channel journeys & review evals | `pnpm run journey-eval -- --offline` (15/15) and `node --import tsx scripts/review-eval.ts --strict` (fails closed on cache gaps; refresh with `--live`) |
 | Mock services & emulator manifest | `pnpm run spec:emulate audit --json`, `pnpm run spec:emulate status` (65 entries, 23 live-verified, 0 uncovered, 0 stale) |
-| An app pack or world | `pnpm run sim --only slop` (or `peon`, `friends`) |
+| An app pack or world | `pnpm run sim --only love` (or `career`, `friendship`) |
 | Parsers, corpora, the leak guard, opt-out | `pnpm run sim --only evals` |
 | `packages/capital` | `pnpm run sim --only capital` (32 paired seeds; slow) |
 | Platform, MCP, backend, service, console (Postgres, HTTP) | `pnpm run test:integration` and `pnpm run test:e2e` (need the dev Postgres; `pnpm run security` is the security subset) |

@@ -1,6 +1,6 @@
-# Slop photo rating with live Workers AI
+# Love photo rating with live Workers AI
 
-On develop `129b47b5`, the real Slop upload path went through the site router and backend over loopback HTTP and used disposable PostgreSQL. It used local photo storage, the fake browser phone-verification provider, and dry-run delivery. The only external service called was Workers AI `clef`.
+On develop `129b47b5`, the real Love upload path went through the site router and backend over loopback HTTP and used disposable PostgreSQL. It used local photo storage, the fake browser phone-verification provider, and dry-run delivery. The only external service called was Workers AI `clef`.
 
 | Input | HTTP upload | Workers AI | Stored result |
 | --- | --- | --- | --- |

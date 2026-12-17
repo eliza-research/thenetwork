@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { randomBytes } from "node:crypto";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
 import { memberInviteWindowMs } from "../../core/src/generated/memberInvitation.ts";
@@ -15,12 +16,12 @@ export class InvitationUnavailable extends Error {
 
 export function memberInvitationHash(key: string, app: AppId, token: string): string | undefined {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token) || Buffer.from(token, "base64url").toString("base64url") !== token) return;
-  return keyedHash(key, `member_invitation:${app}:${token}`);
+  return keyedHash(key, `member_invitation:${publicAppId(app)}:${token}`);
 }
 
 export function newMemberInvitation(key: string, app: AppId): { token: string; tokenHash: string } {
   const token = randomBytes(32).toString("base64url");
-  return { token, tokenHash: keyedHash(key, `member_invitation:${app}:${token}`) };
+  return { token, tokenHash: keyedHash(key, `member_invitation:${publicAppId(app)}:${token}`) };
 }
 
 export async function storeMemberInvitation(
@@ -67,7 +68,7 @@ export type MemberInvitationReviewDecision = "approve" | "deny";
 export type MemberInvitationReviewStatus = "pending" | "approved" | "denied" | "released";
 
 export function memberInvitationReviewId(key: string, app: AppId, inviterMemberId: string, requestId: string): string {
-  return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", app, inviterMemberId, requestId])).slice(0, 32)}`;
+  return `mir_${keyedHash(key, JSON.stringify(["member_invitation_review", publicAppId(app), inviterMemberId, requestId])).slice(0, 32)}`;
 }
 
 export const isMemberInvitationReviewId = (value: string): boolean => value.length === 36 && /^mir_[0-9a-f]{32}$/.test(value);

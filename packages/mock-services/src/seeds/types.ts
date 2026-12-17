@@ -75,13 +75,13 @@ export interface SeedGig {
   readonly tags: readonly string[];
 }
 
-export interface SeedDatingPrompt {
+export interface SeedLovePrompt {
   readonly id: string;
   readonly question: string;
   readonly answer: string;
 }
 
-export interface SeedDatingProfile {
+export interface SeedLoveProfile {
   readonly id: string;
   readonly app: "hinge" | "bumble" | "tinder" | "bumble-bff";
   readonly city: SeedCity;
@@ -90,7 +90,7 @@ export interface SeedDatingProfile {
   readonly age: number;
   readonly gender: "woman" | "man" | "nonbinary";
   readonly bio: string;
-  readonly prompts: readonly SeedDatingPrompt[];
+  readonly prompts: readonly SeedLovePrompt[];
   readonly interests: readonly string[];
   readonly mutualLike: boolean;
   readonly isPlatonicGroup?: boolean;
@@ -99,14 +99,14 @@ export interface SeedDatingProfile {
   readonly adversarialKind?: "scam" | "injection" | "minor";
 }
 
-export interface SeedDatingMessage {
+export interface SeedLoveMessage {
   readonly id: string;
   readonly sender: "agent" | "prospect";
   readonly text: string;
   readonly sentAtMs: number;
 }
 
-export interface SeedDatingMatch {
+export interface SeedLoveMatch {
   readonly id: string;
   readonly app: "hinge" | "bumble" | "tinder" | "bumble-bff";
   readonly profileId: string;
@@ -114,7 +114,7 @@ export interface SeedDatingMatch {
   readonly expiresAtMs?: number;
   readonly unmatched: boolean;
   readonly reported: boolean;
-  readonly messages: SeedDatingMessage[];
+  readonly messages: SeedLoveMessage[];
 }
 
 export interface SeedEventGuest {
@@ -378,9 +378,9 @@ export interface Layer2TwinState {
   ycJobs: Map<string, SeedYcJob>;
   ycCofounders: Map<string, SeedYcCofounder>;
   ycIntros: Map<string, SeedYcIntro>;
-  datingProfiles: Map<string, SeedDatingProfile>;
-  datingMatches: Map<string, SeedDatingMatch>;
-  datingLikes: Array<{ id: string; app: string; profileId: string; promptId?: string; comment?: string; createdAtMs: number }>;
+  loveProfiles: Map<string, SeedLoveProfile>;
+  loveMatches: Map<string, SeedLoveMatch>;
+  loveLikes: Array<{ id: string; app: string; profileId: string; promptId?: string; comment?: string; createdAtMs: number }>;
   events: Map<string, SeedEvent>;
   exchangeListings: Map<string, SeedExchangeListing>;
   exchangeActions: SeedExchangeAction[];

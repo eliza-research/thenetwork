@@ -28,7 +28,7 @@ function defaultPersonasForCity(spec: CitySpec): [MatchmakerPersona, MatchmakerP
   const existing = DEFAULT_MATCHMAKER_REGISTRY.getCityMatchmakers(spec.id);
   if (existing) return [existing.female, existing.male];
   const hubs = spec.neighborhoods.slice(0, 4).map(n => n.name);
-  const disclosure = `Local matchmaker & small-group host in ${spec.name} (not dating here myself — setting up real offline intros).`;
+  const disclosure = `Local matchmaker & small-group host in ${spec.name} (not love here myself — setting up real offline intros).`;
   return [
     {
       id: `${spec.id}-f`,
@@ -37,7 +37,7 @@ function defaultPersonasForCity(spec: CitySpec): [MatchmakerPersona, MatchmakerP
       firstName: "Maya",
       tz: spec.tz,
       hubs,
-      verticals: ["slop", "friends"],
+      verticals: ["love", "friendship"],
       humanOperated: true,
       bioDisclosure: disclosure,
       status: "active",
@@ -53,7 +53,7 @@ function defaultPersonasForCity(spec: CitySpec): [MatchmakerPersona, MatchmakerP
       firstName: "Devon",
       tz: spec.tz,
       hubs,
-      verticals: ["slop", "friends"],
+      verticals: ["love", "friendship"],
       humanOperated: true,
       bioDisclosure: disclosure,
       status: "active",

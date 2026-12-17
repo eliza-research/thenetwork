@@ -9,7 +9,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
-import { APP_IDS, APPS, type AppId } from "../packages/platform/src/apps.ts";
+import type { PublicAppId } from "../packages/core/src/types.ts";
+import { APP_IDS, APPS, publicAppId } from "../packages/platform/src/apps.ts";
 import {
   assertStageGuard,
   hashAssetDirectory,
@@ -21,7 +22,8 @@ import { RUN_WORKER_FIRST } from "./router.ts";
 import { smoke } from "./smoke.ts";
 
 export interface PagesSiteSpec {
-  readonly app: AppId;
+  /** Keep the deployed logical ids and state keys stable across internal renames. */
+  readonly app: PublicAppId;
   readonly domain: string;
   readonly project: string;
 }
@@ -29,7 +31,7 @@ export interface PagesSiteSpec {
 export const PAGES_SITES: readonly PagesSiteSpec[] = APP_IDS.map((app) => {
   const domain = APPS[app].domain;
   return {
-    app,
+    app: publicAppId(app),
     domain,
     project: domain.replaceAll(".", "-"),
   };

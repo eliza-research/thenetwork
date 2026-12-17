@@ -43,7 +43,7 @@ function recorder() {
 
 const checks = (extra: Partial<AppChecks> = {}): AppChecks => ({ live: () => true, ...extra });
 const queue = (sql: SQL, provider: ChannelAdapter, o: Partial<QueueOptions> = {}) =>
-  new OutboundQueue({ sql, clock, provider, line: LINE, app: "friends", checks: checks(), newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
+  new OutboundQueue({ sql, clock, provider, line: LINE, app: "friendship", checks: checks(), newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
     recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"), ...o });
 
 describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
@@ -82,7 +82,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     const { calls, provider } = recorder();
     const q = queue(a, provider, { clock: local });
     const memberId = "quiet-home-city", to = "+12125553212";
-    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friends','sf',${{ quietHours: [5, 8] }}::jsonb)`;
+    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friendship','sf',${{ quietHours: [5, 8] }}::jsonb)`;
     await q.inbound(to);
     await q.enqueue(a, [
       { id: "quiet-home-logistics", memberId, to, kind: "transactional", text: "Your meeting reminder.", timeZone: NY },
@@ -119,7 +119,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     const q = queue(a, provider, { clock: local });
     const memberId = `quiet-${name}`;
     const id = `quiet-${name}-reminder`;
-    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friends','nyc',${{ quietHours }}::jsonb)`;
+    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friendship','nyc',${{ quietHours }}::jsonb)`;
     await q.inbound(to);
     await q.enqueue(a, [{ id, memberId, to, kind: "transactional", text: "Your meeting reminder.", timeZone: NY }]);
     await q.drain();
@@ -146,13 +146,13 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     const claims: string[] = [];
     const q = queue(a, provider, { clock: local, checks: checks({
       capTake: async () => {
-        if (++takes === 1) await b`update network.members set prefs=${{ quietHours: [6, 8] }}::jsonb where app_id='friends' and id=${memberId}`;
+        if (++takes === 1) await b`update network.members set prefs=${{ quietHours: [6, 8] }}::jsonb where app_id='friendship' and id=${memberId}`;
         return true;
       },
       capRelease: async row => { refunds.push(row.id); },
       claimed: async row => { claims.push(row.id); },
     }) });
-    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friends','nyc',${{ quietHours: [0, 0] }}::jsonb)`;
+    await a`insert into network.members (id,app_id,home_city,prefs) values (${memberId},'friendship','nyc',${{ quietHours: [0, 0] }}::jsonb)`;
     await q.enqueue(a, [{ id: "quiet-claim-probe", memberId, to: "+12125553213", kind: "proactive", text: "Would you like to meet?", timeZone: NY }]);
     await q.drain();
     const [row] = await a`select status,attempts,person_cap,lease_until,next_attempt_at,quiet_held from platform.outbound where id='quiet-claim-probe'`;
@@ -316,7 +316,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     expect([await q.statusOf("unk-1"), await q.statusOf("unk-2")]).toEqual(["sent", "sent"]);
     // A row whose lookups stay ambiguous: held (never resent blindly), then failed_unknown with an alert after 6 hours.
     receipt = "unknown";
-    await q.enqueue(a, [{ id: "unk-3", to: "+12125556003", kind: "compliance", text: "You're unsubscribed from slop.", timeZone: NY }]);
+    await q.enqueue(a, [{ id: "unk-3", to: "+12125556003", kind: "compliance", text: "You're unsubscribed from love.", timeZone: NY }]);
     await a`update platform.outbound set status = 'unknown_acceptance', in_doubt = true where id = 'unk-3'`;
     await q.drain();
     expect(await q.statusOf("unk-3")).toBe("unknown_acceptance");
@@ -664,7 +664,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
         capTake: async () => { capTakes++; return true; },
       }),
     });
-    await a`insert into network.members (id,app_id,account_status,home_city) values ('m-stale','friends','active','nyc') on conflict (app_id,id) do nothing`;
+    await a`insert into network.members (id,app_id,account_status,home_city) values ('m-stale','friendship','active','nyc') on conflict (app_id,id) do nothing`;
     await q.enqueue(a, [{ id: "stale-fail-1", memberId: "m-stale", to: "+12125558010", kind: "proactive", text: "Hello?", timeZone: NY }]);
     await q.drain();
     expect(await q.statusOf("stale-fail-1")).toBe("retry_scheduled");
@@ -709,7 +709,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
       }),
     });
 
-    await a`insert into network.members (id,app_id,account_status,home_city) values ('m-cap','friends','active','nyc') on conflict (app_id,id) do nothing`;
+    await a`insert into network.members (id,app_id,account_status,home_city) values ('m-cap','friendship','active','nyc') on conflict (app_id,id) do nothing`;
     await q.enqueue(a, [{ id: "unknown-keep-cap", memberId: "m-cap", to: "+12125558020", kind: "proactive", text: "Uncertain?", timeZone: NY }]);
     await q.drain();
     expect(await q.statusOf("unknown-keep-cap")).toBe("unknown_acceptance");
@@ -894,8 +894,8 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
 
   test("multi-city network_id isolation and legacy null-network backfill", async () => {
     const { calls, provider } = recorder();
-    const nyc = queue(a, provider, { app: "friends", network: "friends:nyc" });
-    const sf = queue(a, provider, { app: "friends", network: "friends:sf" });
+    const nyc = queue(a, provider, { app: "friendship", network: "friendship:nyc" });
+    const sf = queue(a, provider, { app: "friendship", network: "friendship:sf" });
     await nyc.enqueue(a, [
       { id: "net-nyc-1", to: "+12125558090", kind: "transactional", text: "NYC notice", timeZone: NY },
       { id: "net-legacy-null", to: "+12125558091", kind: "transactional", text: "Legacy notice", timeZone: NY },
@@ -906,7 +906,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     await sf.drain();
     expect(calls.map(c => c.idempotencyKey)).toEqual(["tn:net-sf-1"]);
     const [backfilled] = await a`select status, network_id from platform.outbound where id = 'net-legacy-null'`;
-    expect([backfilled.status, backfilled.network_id]).toEqual(["pending", "friends:nyc"]);
+    expect([backfilled.status, backfilled.network_id]).toEqual(["pending", "friendship:nyc"]);
 
     await nyc.drain();
     expect(calls.map(c => c.idempotencyKey).sort()).toEqual(["tn:net-legacy-null", "tn:net-nyc-1", "tn:net-sf-1"]);
@@ -916,7 +916,7 @@ describe.skipIf(!pgAvailable)("outbound queue on Postgres", () => {
     const quietLocal = new SimClock(Date.UTC(2026, 9, 9, 7)); // 03:00 in NY (quiet)
     const { calls, provider } = recorder();
     const memberId = "safety-member-1", to = "+12125558200";
-    await a`insert into network.members (id,app_id,account_status,home_city,prefs) values (${memberId},'friends','paused','nyc',${{ quietHours: [0, 8] }}::jsonb)`;
+    await a`insert into network.members (id,app_id,account_status,home_city,prefs) values (${memberId},'friendship','paused','nyc',${{ quietHours: [0, 8] }}::jsonb)`;
     await a`insert into platform.line_conversations (line,address,unanswered) values (${LINE},${to},5)`;
 
     const qBypass = queue(a, provider, {

@@ -131,13 +131,13 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/engine/src/judgeScreen.ts | production | matching_engine [wave2/matching_engine] | none | covered | The screen pass is part of the judge-passes machine; the file is a prompt and parser with a one-line decision. |
 | packages/engine/src/pack.ts | production | none | none | na | AppPack types plus validatePack, which only the sim conformance script calls. |
 | packages/engine/src/packs/decisions.ts | production | matching_engine [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
-| packages/engine/src/packs/friends/copy.ts | data | none | none | na | Copy strings and a regex framing list. |
-| packages/engine/src/packs/friends/generators.ts | production | none | none | na | World-bound generators; the guarantees live in the core filters. |
-| packages/engine/src/packs/friends/geo.ts | data | none | none | na | Neighborhood tables and transit arithmetic. |
-| packages/engine/src/packs/friends/index.ts | production | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | The pair reason calls the proved beyondTolerance; the rest is config, and a stateless symmetric predicate needs no Quint model. |
-| packages/engine/src/packs/friends/info.ts | production | none | none | na | Tag reader with no decision of its own. |
-| packages/engine/src/packs/friends/planner.ts | production | candidate_pool [claude/lemmascript-frontend] | packages/engine/src/filterCore.ts [claude/lemmascript-backend] for the filters; the rest is World search and scores | covered | Gap closed on 2026-11-08: Crews are in plan_crew and eligibility uses filterCore, but the weekly planner pass order has no model (local only). |
-| packages/engine/src/packs/friends/rules.ts | production | candidate_pool [claude/lemmascript-frontend] | packages/engine/src/filterCore.ts [claude/lemmascript-backend] for the filters; the rest is World search and scores | covered | Gap closed on 2026-11-08: groupSizeOk is proved, but matching_engine models only the slop and peon filter chains, not the friends chain. |
+| packages/engine/src/packs/friendship/copy.ts | data | none | none | na | Copy strings and a regex framing list. |
+| packages/engine/src/packs/friendship/generators.ts | production | none | none | na | World-bound generators; the guarantees live in the core filters. |
+| packages/engine/src/packs/friendship/geo.ts | data | none | none | na | Neighborhood tables and transit arithmetic. |
+| packages/engine/src/packs/friendship/index.ts | production | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | The pair reason calls the proved beyondTolerance; the rest is config, and a stateless symmetric predicate needs no Quint model. |
+| packages/engine/src/packs/friendship/info.ts | production | none | none | na | Tag reader with no decision of its own. |
+| packages/engine/src/packs/friendship/planner.ts | production | candidate_pool [claude/lemmascript-frontend] | packages/engine/src/filterCore.ts [claude/lemmascript-backend] for the filters; the rest is World search and scores | covered | Gap closed on 2026-11-08: Crews are in plan_crew and eligibility uses filterCore, but the weekly planner pass order has no model (local only). |
+| packages/engine/src/packs/friendship/rules.ts | production | candidate_pool [claude/lemmascript-frontend] | packages/engine/src/filterCore.ts [claude/lemmascript-backend] for the filters; the rest is World search and scores | covered | Gap closed on 2026-11-08: groupSizeOk is proved, but matching_engine models only the love and career filter chains, not the friends chain. |
 | packages/engine/src/packs/network/activities.ts | data | none | none | na | Activity data table. |
 | packages/engine/src/packs/network/calibrator.ts | data | none | none | na | Calibration knot constants. |
 | packages/engine/src/packs/network/copy.ts | data | none | none | na | Copy strings. |
@@ -150,41 +150,41 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/engine/src/packs/network/rulesCore.ts | production | see its shell | self [claude/lemmascript-frontend] | covered | New import-free core with //@ contracts; the shell calls it. |
 | packages/engine/src/packs/network/taxonomy.ts | data | none | none | na | Taxonomy data. |
 | packages/engine/src/packs/network/vocabulary.ts | data | none | none | na | Vocabulary data. |
-| packages/engine/src/packs/peon/copy.ts | data | none | none | na | Copy with leak checks. |
-| packages/engine/src/packs/peon/generators.ts | production | none | none | na | World-bound generator; guarantees are in the core filters. |
-| packages/engine/src/packs/peon/index.ts | config | none | none | na | Pack config object. |
-| packages/engine/src/packs/peon/judge.ts | production | none | none | na | Prompt and context builder. |
-| packages/engine/src/packs/peon/match.ts | production | none | none | na | Float scoring tuned by sims; no safety decision. |
-| packages/engine/src/packs/peon/profile.ts | production | matching_engine [wave2/matching_engine] | none | covered | Open postings and candidates are in matching_engine; the file is a tag parser, so a proof is not meaningful. |
-| packages/engine/src/packs/peon/rules.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | workAuthOk and locationOk call proved cores, and the peon rule chain is in matching_engine. |
-| packages/engine/src/packs/peon/schema.ts | data | none | none | na | Constants. |
-| packages/engine/src/packs/peon/seats.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | seatLeft and the age check are proved, and job-seat-item is in matching_engine. |
-| packages/engine/src/packs/peon/selection.ts | production | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | slateCap calls the proved slateCapOf; it is per-run arithmetic, and seat state is modeled through seats.ts in matching_engine. |
-| packages/engine/src/packs/peon/testkit.ts | harness | none | none | na | Test data generator. |
-| packages/engine/src/packs/slop/appearance.ts | production | photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | canRatePhotos calls the proved photosRatable, and the photo-rating gate is the clef-rating machine in photos_rating. |
-| packages/engine/src/packs/slop/assign.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | greedyRound calls the proved greedyPick, and slop-assignment is in matching_engine. |
-| packages/engine/src/packs/slop/biasMonitor.ts | production | runtime_ops [wave2/runtime_ops] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | isAlert and quintileOf are proved, and the weekly bias report and alert lifecycle are in runtime_ops. |
-| packages/engine/src/packs/slop/clef-fit/audit.ts | devtool | none | none | na | Offline statistics report for weight fitting. |
-| packages/engine/src/packs/slop/clef-fit/features.ts | devtool | none | none | na | Operator feature extraction tool, not on the production path. |
-| packages/engine/src/packs/slop/clef-fit/fit.ts | devtool | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | na | Offline Newton fitter; it already reuses the proved photoPasses gate. |
-| packages/engine/src/packs/slop/clef-fit/index.ts | devtool | none | none | na | Re-exports. |
-| packages/engine/src/packs/slop/clef.ts | production | photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | The adult gate calls the proved photoPasses, and the rater is the clef-rating oracle in photos_rating. |
-| packages/engine/src/packs/slop/clefWeights.ts | data | none | none | na | Placeholder weights and a JSON validator; platform photos.ts refuses files without provenance first. |
-| packages/engine/src/packs/slop/copy.ts | production | photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | slopProbeMessage is proved in decisions.ts and is the probe-photo claim in photos_rating; other strings are copy. |
-| packages/engine/src/packs/slop/extract.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | finalize and the age merge call matchableOf, minorOf and lowerAge, and slop-onboarding is in matching_engine. |
-| packages/engine/src/packs/slop/generators.ts | production | none | none | na | World-bound generator; firstOf only orders a pair. |
-| packages/engine/src/packs/slop/geo.ts | production | engine_rules [claude/lemmascript-frontend] | packages/engine/src/packs/slop/geoCore.ts [claude/lemmascript-frontend] | covered | Gap closed on 2026-11-08: The mutual radius filter is a hard decision with no proved core, and matching_engine abstracts distance as an oracle bit. |
-| packages/engine/src/packs/slop/geoCore.ts | production | see its shell | self [claude/lemmascript-frontend] | covered | New import-free core with //@ contracts; the shell calls it. |
-| packages/engine/src/packs/slop/index.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | itemGate and the seek checks call proved cores, and the basics ask is in matching_engine. |
-| packages/engine/src/packs/slop/judge.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | The seek test uses the proved mutualSeek and judge passes are in matching_engine; the rest is a prompt builder. |
-| packages/engine/src/packs/slop/learn.ts | production | none | none | na | Attraction model off by default, float exp and log with no safety decision. |
-| packages/engine/src/packs/slop/onboard.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | applyCorrection and nextQuestion call confirmedAfter and firstQuestion, and slop-onboarding is in matching_engine. |
-| packages/engine/src/packs/slop/options.ts | config | matching_engine [wave2/matching_engine] | none | na | Default options data; matching_engine pins its reprobe and ask values as constants. |
-| packages/engine/src/packs/slop/plan.ts | production | matching_engine [wave2/matching_engine], photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | probePhotoRefs calls the proved probePhotoIds, and venue booking and probe photos are modeled. |
-| packages/engine/src/packs/slop/profile.ts | production | matching_engine [wave2/matching_engine], safety_trust [claude/quint-state-machines] | none | covered | Member history and silent asks are in the Quint models; the file is a tag parser, so a proof is not meaningful. |
-| packages/engine/src/packs/slop/rules.ts | production | matching_engine [wave2/matching_engine], safety_trust [claude/quint-state-machines] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | reviewReason, agesMutual, reprobeReason and mutualSeek are proved, and the rule chain and review hold are modeled. |
-| packages/engine/src/packs/slop/score.ts | production | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | dealbreakerHit is proved; the rest is float scoring, where a state model is not meaningful. |
-| packages/engine/src/packs/slop/zips.ts | data | none | none | na | ZIP centroid table and distance arithmetic. |
+| packages/engine/src/packs/career/copy.ts | data | none | none | na | Copy with leak checks. |
+| packages/engine/src/packs/career/generators.ts | production | none | none | na | World-bound generator; guarantees are in the core filters. |
+| packages/engine/src/packs/career/index.ts | config | none | none | na | Pack config object. |
+| packages/engine/src/packs/career/judge.ts | production | none | none | na | Prompt and context builder. |
+| packages/engine/src/packs/career/match.ts | production | none | none | na | Float scoring tuned by sims; no safety decision. |
+| packages/engine/src/packs/career/profile.ts | production | matching_engine [wave2/matching_engine] | none | covered | Open postings and candidates are in matching_engine; the file is a tag parser, so a proof is not meaningful. |
+| packages/engine/src/packs/career/rules.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | workAuthOk and locationOk call proved cores, and the career rule chain is in matching_engine. |
+| packages/engine/src/packs/career/schema.ts | data | none | none | na | Constants. |
+| packages/engine/src/packs/career/seats.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | seatLeft and the age check are proved, and job-seat-item is in matching_engine. |
+| packages/engine/src/packs/career/selection.ts | production | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | slateCap calls the proved slateCapOf; it is per-run arithmetic, and seat state is modeled through seats.ts in matching_engine. |
+| packages/engine/src/packs/career/testkit.ts | harness | none | none | na | Test data generator. |
+| packages/engine/src/packs/love/appearance.ts | production | photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | canRatePhotos calls the proved photosRatable, and the photo-rating gate is the clef-rating machine in photos_rating. |
+| packages/engine/src/packs/love/assign.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | greedyRound calls the proved greedyPick, and love-assignment is in matching_engine. |
+| packages/engine/src/packs/love/biasMonitor.ts | production | runtime_ops [wave2/runtime_ops] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | isAlert and quintileOf are proved, and the weekly bias report and alert lifecycle are in runtime_ops. |
+| packages/engine/src/packs/love/clef-fit/audit.ts | devtool | none | none | na | Offline statistics report for weight fitting. |
+| packages/engine/src/packs/love/clef-fit/features.ts | devtool | none | none | na | Operator feature extraction tool, not on the production path. |
+| packages/engine/src/packs/love/clef-fit/fit.ts | devtool | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | na | Offline Newton fitter; it already reuses the proved photoPasses gate. |
+| packages/engine/src/packs/love/clef-fit/index.ts | devtool | none | none | na | Re-exports. |
+| packages/engine/src/packs/love/clef.ts | production | photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | The adult gate calls the proved photoPasses, and the rater is the clef-rating oracle in photos_rating. |
+| packages/engine/src/packs/love/clefWeights.ts | data | none | none | na | Placeholder weights and a JSON validator; platform photos.ts refuses files without provenance first. |
+| packages/engine/src/packs/love/copy.ts | production | photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | loveProbeMessage is proved in decisions.ts and is the probe-photo claim in photos_rating; other strings are copy. |
+| packages/engine/src/packs/love/extract.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | finalize and the age merge call matchableOf, minorOf and lowerAge, and love-onboarding is in matching_engine. |
+| packages/engine/src/packs/love/generators.ts | production | none | none | na | World-bound generator; firstOf only orders a pair. |
+| packages/engine/src/packs/love/geo.ts | production | engine_rules [claude/lemmascript-frontend] | packages/engine/src/packs/love/geoCore.ts [claude/lemmascript-frontend] | covered | Gap closed on 2026-11-08: The mutual radius filter is a hard decision with no proved core, and matching_engine abstracts distance as an oracle bit. |
+| packages/engine/src/packs/love/geoCore.ts | production | see its shell | self [claude/lemmascript-frontend] | covered | New import-free core with //@ contracts; the shell calls it. |
+| packages/engine/src/packs/love/index.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | itemGate and the seek checks call proved cores, and the basics ask is in matching_engine. |
+| packages/engine/src/packs/love/judge.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | The seek test uses the proved mutualSeek and judge passes are in matching_engine; the rest is a prompt builder. |
+| packages/engine/src/packs/love/learn.ts | production | none | none | na | Attraction model off by default, float exp and log with no safety decision. |
+| packages/engine/src/packs/love/onboard.ts | production | matching_engine [wave2/matching_engine] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | applyCorrection and nextQuestion call confirmedAfter and firstQuestion, and love-onboarding is in matching_engine. |
+| packages/engine/src/packs/love/options.ts | config | matching_engine [wave2/matching_engine] | none | na | Default options data; matching_engine pins its reprobe and ask values as constants. |
+| packages/engine/src/packs/love/plan.ts | production | matching_engine [wave2/matching_engine], photos_rating [wave2/photos_rating] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | probePhotoRefs calls the proved probePhotoIds, and venue booking and probe photos are modeled. |
+| packages/engine/src/packs/love/profile.ts | production | matching_engine [wave2/matching_engine], safety_trust [claude/quint-state-machines] | none | covered | Member history and silent asks are in the Quint models; the file is a tag parser, so a proof is not meaningful. |
+| packages/engine/src/packs/love/rules.ts | production | matching_engine [wave2/matching_engine], safety_trust [claude/quint-state-machines] | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | reviewReason, agesMutual, reprobeReason and mutualSeek are proved, and the rule chain and review hold are modeled. |
+| packages/engine/src/packs/love/score.ts | production | none | packages/engine/src/packs/decisions.ts [claude/lemmascript-backend] | covered | dealbreakerHit is proved; the rest is float scoring, where a state model is not meaningful. |
+| packages/engine/src/packs/love/zips.ts | data | none | none | na | ZIP centroid table and distance arithmetic. |
 | packages/engine/src/pairKey.ts | production | matching_engine [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/engine/src/planCore.ts | production | plan_run [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/engine/src/plans.ts | production | plan_run, plan_crew [claude/quint-state-machines], matching_engine [wave2/matching_engine] | packages/engine/src/planCore.ts, packages/engine/src/attentionCore.ts [claude/lemmascript-backend] | covered | Plan choice, answers and fallback call planCore, and plan-run and plan-fallback are in plan_run; the crew offer and sessions (crewOptIn, crewSessionPlan) are in plan_crew. |
@@ -398,45 +398,45 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/sim/src/agent/llmAgent.ts | harness | none | none | na | LLM voice for simulated personas; every decision comes from policy.ts and it never runs in production. |
 | packages/sim/src/agent/policy.ts | harness | none | none | na | Persona choice model from hidden truth; it uses core parseReply and never runs in production. |
 | packages/sim/src/agent/types.ts | harness | none | none | na | Types and a memory constructor for the simulated personas; no decision. |
-| packages/sim/src/apps/friends/arms.ts | harness | none | none | na | Friends simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/friends/baselines.ts | harness | none | none | na | Friends simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/friends/cli.ts | harness | none | none | na | Friends simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/friends/gates.ts | harness | none | none | na | Friends simulator gate bodies that never run in production; backend coverage-gaps.md marks them not applicable. |
-| packages/sim/src/apps/friends/metrics.ts | harness | none | none | na | Friends simulator metrics that never run in production; backend coverage-gaps.md marks them not applicable. |
-| packages/sim/src/apps/friends/oracle.ts | harness | none | none | na | Hidden-truth outcome model for the friends world; it never runs in production. |
-| packages/sim/src/apps/friends/packMatcher.ts | harness | none | none | na | Friends simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/friends/persona.ts | harness | none | none | na | Friends simulator personas; they never run in production. |
-| packages/sim/src/apps/friends/snapshot.ts | harness | none | none | na | Friends simulator snapshot that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/friends/visible.ts | harness | none | none | na | Friends simulator model of what staff can see; it never runs in production. |
-| packages/sim/src/apps/friends/world.ts | harness | none | none | na | Friends simulator world that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/friendship/arms.ts | harness | none | none | na | Friendship simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/friendship/baselines.ts | harness | none | none | na | Friendship simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/friendship/cli.ts | harness | none | none | na | Friendship simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/friendship/gates.ts | harness | none | none | na | Friendship simulator gate bodies that never run in production; backend coverage-gaps.md marks them not applicable. |
+| packages/sim/src/apps/friendship/metrics.ts | harness | none | none | na | Friendship simulator metrics that never run in production; backend coverage-gaps.md marks them not applicable. |
+| packages/sim/src/apps/friendship/oracle.ts | harness | none | none | na | Hidden-truth outcome model for the friends world; it never runs in production. |
+| packages/sim/src/apps/friendship/packMatcher.ts | harness | none | none | na | Friendship simulator harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/friendship/persona.ts | harness | none | none | na | Friendship simulator personas; they never run in production. |
+| packages/sim/src/apps/friendship/snapshot.ts | harness | none | none | na | Friendship simulator snapshot that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/friendship/visible.ts | harness | none | none | na | Friendship simulator model of what staff can see; it never runs in production. |
+| packages/sim/src/apps/friendship/world.ts | harness | none | none | na | Friendship simulator world that never runs in production; backend coverage-gaps.md marks it not applicable. |
 | packages/sim/src/apps/gates.ts | harness | none | none | na | Gate types shared by the per-app worlds; no decision. |
-| packages/sim/src/apps/peon/arms.ts | harness | none | none | na | Peon hiring harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/peon/audit.ts | harness | none | none | na | Simulator model of the company audit monitor, not production code. |
-| packages/sim/src/apps/peon/baselines.ts | harness | none | none | na | Peon hiring harness baselines that never run in production. |
-| packages/sim/src/apps/peon/cli.ts | harness | none | none | na | Peon simulator CLI that never runs in production. |
-| packages/sim/src/apps/peon/gates.ts | harness | none | none | na | Peon simulator gate bodies that never run in production; backend coverage-gaps.md marks them not applicable. |
-| packages/sim/src/apps/peon/metrics.ts | harness | none | none | na | Peon simulator metrics that never run in production; backend coverage-gaps.md marks them not applicable. |
-| packages/sim/src/apps/peon/oracle.ts | harness | none | none | na | Hidden-truth outcome model for the peon world; it never runs in production. |
-| packages/sim/src/apps/peon/persona.ts | harness | none | none | na | Peon simulator personas; they never run in production. |
-| packages/sim/src/apps/peon/skills.ts | data | none | none | na | Static simulator skill tables; no decision or state. |
-| packages/sim/src/apps/peon/snapshot.ts | harness | none | none | na | Peon simulator snapshot that never runs in production. |
-| packages/sim/src/apps/peon/world.ts | harness | none | none | na | Peon simulator world that never runs in production; backend coverage-gaps.md marks it not applicable. |
-| packages/sim/src/apps/slop/adversarial.ts | harness | none | none | na | Relay and photo adversarial scenarios for the sim; they never run in production. |
-| packages/sim/src/apps/slop/baselines.ts | harness | none | none | na | Slop simulator baselines that never run in production. |
-| packages/sim/src/apps/slop/behavior.ts | harness | none | none | na | Simulated persona behaviour for the slop world; it never runs in production. |
-| packages/sim/src/apps/slop/bodyType.ts | harness | none | none | na | Simulated body-type model for the slop world; it never runs in production. |
-| packages/sim/src/apps/slop/clefSynth.ts | harness | none | none | na | Synthetic Clef data generator for the sim; it never runs in production. |
-| packages/sim/src/apps/slop/cli.ts | harness | none | none | na | Slop baseline CLI that never runs in production. |
-| packages/sim/src/apps/slop/enginePack.ts | harness | none | none | na | Maps the sim snapshot to engine input and back; it reads no hidden truth and never runs in production. |
-| packages/sim/src/apps/slop/geo.ts | harness | none | none | na | Simulated geography for the slop world; it never runs in production. |
-| packages/sim/src/apps/slop/metrics.ts | harness | none | none | na | Slop simulator flow metrics that never run in production. |
-| packages/sim/src/apps/slop/oracle.ts | harness | none | none | na | Hidden-truth outcome model for the slop world; it never runs in production. |
-| packages/sim/src/apps/slop/packEval.ts | harness | none | none | na | Slop pack evaluation arms and gates; it never runs in production. |
-| packages/sim/src/apps/slop/persona.ts | harness | none | none | na | Slop simulator personas; they never run in production. |
-| packages/sim/src/apps/slop/relay.ts | harness | none | none | na | Sim relay exchange and scoring; production relay decisions are in engine relayCore, and bug 10 here is fixed with a gate. |
-| packages/sim/src/apps/slop/snapshot.ts | harness | none | none | na | Slop simulator snapshot and reviewer models; they never run in production. |
-| packages/sim/src/apps/slop/visible.ts | harness | none | none | na | Slop simulator model of visible profile data; it never runs in production. |
-| packages/sim/src/apps/slop/world.ts | harness | none | none | na | Probe-first slop simulator world that never runs in production. |
+| packages/sim/src/apps/career/arms.ts | harness | none | none | na | Career hiring harness code that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/career/audit.ts | harness | none | none | na | Simulator model of the company audit monitor, not production code. |
+| packages/sim/src/apps/career/baselines.ts | harness | none | none | na | Career hiring harness baselines that never run in production. |
+| packages/sim/src/apps/career/cli.ts | harness | none | none | na | Career simulator CLI that never runs in production. |
+| packages/sim/src/apps/career/gates.ts | harness | none | none | na | Career simulator gate bodies that never run in production; backend coverage-gaps.md marks them not applicable. |
+| packages/sim/src/apps/career/metrics.ts | harness | none | none | na | Career simulator metrics that never run in production; backend coverage-gaps.md marks them not applicable. |
+| packages/sim/src/apps/career/oracle.ts | harness | none | none | na | Hidden-truth outcome model for the career world; it never runs in production. |
+| packages/sim/src/apps/career/persona.ts | harness | none | none | na | Career simulator personas; they never run in production. |
+| packages/sim/src/apps/career/skills.ts | data | none | none | na | Static simulator skill tables; no decision or state. |
+| packages/sim/src/apps/career/snapshot.ts | harness | none | none | na | Career simulator snapshot that never runs in production. |
+| packages/sim/src/apps/career/world.ts | harness | none | none | na | Career simulator world that never runs in production; backend coverage-gaps.md marks it not applicable. |
+| packages/sim/src/apps/love/adversarial.ts | harness | none | none | na | Relay and photo adversarial scenarios for the sim; they never run in production. |
+| packages/sim/src/apps/love/baselines.ts | harness | none | none | na | Love simulator baselines that never run in production. |
+| packages/sim/src/apps/love/behavior.ts | harness | none | none | na | Simulated persona behaviour for the love world; it never runs in production. |
+| packages/sim/src/apps/love/bodyType.ts | harness | none | none | na | Simulated body-type model for the love world; it never runs in production. |
+| packages/sim/src/apps/love/clefSynth.ts | harness | none | none | na | Synthetic Clef data generator for the sim; it never runs in production. |
+| packages/sim/src/apps/love/cli.ts | harness | none | none | na | Love baseline CLI that never runs in production. |
+| packages/sim/src/apps/love/enginePack.ts | harness | none | none | na | Maps the sim snapshot to engine input and back; it reads no hidden truth and never runs in production. |
+| packages/sim/src/apps/love/geo.ts | harness | none | none | na | Simulated geography for the love world; it never runs in production. |
+| packages/sim/src/apps/love/metrics.ts | harness | none | none | na | Love simulator flow metrics that never run in production. |
+| packages/sim/src/apps/love/oracle.ts | harness | none | none | na | Hidden-truth outcome model for the love world; it never runs in production. |
+| packages/sim/src/apps/love/packEval.ts | harness | none | none | na | Love pack evaluation arms and gates; it never runs in production. |
+| packages/sim/src/apps/love/persona.ts | harness | none | none | na | Love simulator personas; they never run in production. |
+| packages/sim/src/apps/love/relay.ts | harness | none | none | na | Sim relay exchange and scoring; production relay decisions are in engine relayCore, and bug 10 here is fixed with a gate. |
+| packages/sim/src/apps/love/snapshot.ts | harness | none | none | na | Love simulator snapshot and reviewer models; they never run in production. |
+| packages/sim/src/apps/love/visible.ts | harness | none | none | na | Love simulator model of visible profile data; it never runs in production. |
+| packages/sim/src/apps/love/world.ts | harness | none | none | na | Probe-first love simulator world that never runs in production. |
 | packages/sim/src/channel.ts | harness | none | none | na | Simulated message channel; it never runs in production. |
 | packages/sim/src/cli.ts | harness | none | none | na | Simulator operator CLI that never runs in production. |
 | packages/sim/src/engineAdapter.ts | harness | none | none | na | Adapter from the sim world to the engine; it never runs in production. |
@@ -668,16 +668,16 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/ui/src/components/console/TopBar.tsx | production | none | none | na | Display only: a token-styled primitive with no state that a spec owns. |
 | packages/ui/src/components/console/VenueLink.meta.tsx | harness | none | none | na | Story data for the generated storybook: args and play functions only; it ships in no page. |
 | packages/ui/src/content/landing.ts | data | spec/brandIdentity.md | packages/core/src/generated/brandIdentity.ts | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
-| packages/ui/src/content/legal/friendsPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
-| packages/ui/src/content/legal/friendsTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
+| packages/ui/src/content/legal/friendshipPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
+| packages/ui/src/content/legal/friendshipTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/content/legal/index.ts | data | spec/sitePages.md | packages/core/src/generated/brandIdentity.ts | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/content/legal/ntwrkPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
 | packages/ui/src/content/legal/ntwrkTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/content/legal/parts.tsx | data | spec/brandIdentity.md | packages/core/src/generated/brandIdentity.ts | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
-| packages/ui/src/content/legal/peonPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
-| packages/ui/src/content/legal/peonTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
-| packages/ui/src/content/legal/slopPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
-| packages/ui/src/content/legal/slopTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
+| packages/ui/src/content/legal/careerPrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
+| packages/ui/src/content/legal/careerTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
+| packages/ui/src/content/legal/lovePrivacy.tsx | data | spec/brandIdentity.md | none | covered | Copy and legal text only; spec/brandIdentity.md owns what each site may name. |
+| packages/ui/src/content/legal/loveTerms.tsx | data | spec/sitePages.md | none | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/content/legal/types.ts | data | spec/sitePages.md | packages/core/src/generated/sitePages.ts | covered | Copy and legal text only; spec/sitePages.md owns what each site may name. |
 | packages/ui/src/hooks/useJoin.ts | production | spec/browserJoin.md | packages/core/src/generated/browserJoin.ts | covered | Calls the generated decisions of browserJoin and does not recompute them. |
 | packages/ui/src/hooks/useLanding.ts | production | spec/landingEntry.md | packages/core/src/generated/landingEntry.ts | covered | Calls the generated decisions of landingEntry and does not recompute them. |
@@ -703,21 +703,21 @@ How the ledger was made: six agents read every file and the models on the three 
 | scripts/sim/conformance.ts | harness | none | none | na | Sim conformance gates for the engine; they do not run in production. |
 | scripts/sim/evals.ts | harness | none | none | na | Sim eval gates over corpora; they do not run in production. |
 | scripts/sim/formal.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
-| scripts/sim/friends.ts | harness | none | none | na | Sim gate block for the friends world; it does not run in production. |
+| scripts/sim/friendship.ts | harness | none | none | na | Sim gate block for the friends world; it does not run in production. |
 | scripts/sim/gate.ts | harness | none | none | na | Assertion helper for the sim gates; no production decision. |
 | scripts/sim/judge.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
 | scripts/sim/network.ts | harness | none | none | na | Sim gate block for the ConsentNetwork; it does not run in production. |
 | scripts/sim/onboard.ts | harness | none | none | na | Sim gate block for onboarding; it does not run in production. |
 | scripts/sim/ops.ts | harness | none | none | na | Sim gates for alerts, cost and the deploy guard; they do not run in production. |
-| scripts/sim/peon-seats.ts | harness | none | none | na | Sim gate block for peon seats; it does not run in production. |
-| scripts/sim/peon.ts | harness | none | none | na | Sim gate block for the peon world; it does not run in production. |
+| scripts/sim/career-seats.ts | harness | none | none | na | Sim gate block for career seats; it does not run in production. |
+| scripts/sim/career.ts | harness | none | none | na | Sim gate block for the career world; it does not run in production. |
 | scripts/sim/persona.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
 | scripts/sim/pipeline.ts | harness | none | none | na | Sim pipeline gate block; it does not run in production. |
 | scripts/sim/pipeline/harness.ts | harness | none | none | na | Harness for the sim pipeline block; it does not run in production. |
 | scripts/sim/relay.ts | harness | none | none | na | Sim gate block for the relay; it does not run in production. |
 | scripts/sim/safety.ts | harness | none | none | na | Sim safety gate block; it does not run in production. |
-| scripts/sim/slop-live.ts | harness | none | none | na | Sim gate block for the live slop flow; it does not run in production. |
-| scripts/sim/slop.ts | harness | none | none | na | Sim gate block for the slop world; it does not run in production. |
+| scripts/sim/love-live.ts | harness | none | none | na | Sim gate block for the live love flow; it does not run in production. |
+| scripts/sim/love.ts | harness | none | none | na | Sim gate block for the love world; it does not run in production. |
 | scripts/sim/stub.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
 | scripts/sim/worlds.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
 | scripts/sites-dev.ts | devtool | none | none | na | Local dev server for the sites; backend paths use the production router, which has its own proved core. |

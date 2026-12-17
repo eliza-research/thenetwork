@@ -17,7 +17,7 @@
 | `relay-endpoint` LRU cache hit rate on repeated arrival phrases | `0%` (`10/10` upstream calls) | **`100.0%`** repeat hit rate (`3/10` upstream calls; expires cleanly past 1 h TTL -> `4` calls) | **+100.0 pp** repeat hit rate | `100%` repeat hit within 1 h TTL |
 | `LLMBudget` Day D exhaustion -> Day D+1 recovery before `rt.tick()` | `0` calls allowed after UTC midnight (silent outage) | Day D `exhausted=true` (`2,000,000` micro, `1` req) -> Day D+1 **`exhausted=false`** (`0` micro, `0` req) | Full Day D+1 recovery | Full Day D+1 budget restored before `rt.tick()` |
 | `pnpm run sim --only five-city` (seed `42`, `perCity=30`) | Failing (`ageMin` crash + vacuous S15) | **`29/29` blocking gates PASS** (`16/16` scenarios, `1` tracked fingerprint `2b229cc921f166a6`, `4.7 s`) | `0` leaks, `0` minor contacts, all `8` teen gates `0` | `100%` PASS |
-| Parallel sim runner (`--jobs 4` vs `--jobs 1` on `evals,onboard,clef,peon-seats,five-city`) | `9.7 s` serial (`125/125` blocking, `134` total gates) | **`5.1 s`** parallel (`125/125` blocking, `134` total gates, **exact JSON parity**) | **1.90x** on 5 short blocks (bounded by `five-city` critical path) | Identical gate counts and exit code; full 16-block `sim --jobs 4` timed by `w3-final-verifier` |
+| Parallel sim runner (`--jobs 4` vs `--jobs 1` on `evals,onboard,clef,career-seats,five-city`) | `9.7 s` serial (`125/125` blocking, `134` total gates) | **`5.1 s`** parallel (`125/125` blocking, `134` total gates, **exact JSON parity**) | **1.90x** on 5 short blocks (bounded by `five-city` critical path) | Identical gate counts and exit code; full 16-block `sim --jobs 4` timed by `w3-final-verifier` |
 
 ## Detailed Per-Benchmark Measurements and Reproducible Commands
 
@@ -114,15 +114,15 @@ Measured output:
 Commands:
 ```bash
 corepack pnpm@10.24.0 run sim --only five-city
-corepack pnpm@10.24.0 run sim --only evals --only onboard --only clef --only peon-seats --only five-city --json /tmp/sim-serial.json
-corepack pnpm@10.24.0 run sim --jobs 4 --only evals --only onboard --only clef --only peon-seats --only five-city --json /tmp/sim-par4.json
+corepack pnpm@10.24.0 run sim --only evals --only onboard --only clef --only career-seats --only five-city --json /tmp/sim-serial.json
+corepack pnpm@10.24.0 run sim --jobs 4 --only evals --only onboard --only clef --only career-seats --only five-city --json /tmp/sim-par4.json
 ```
 
 Measured output:
 - `five-city` standalone (`seed=42`, `perCity=30`): **`29/29` blocking gates PASS**, `1` tracked (`fingerprint: 2b229cc921f166a6`), `4.7 s`. Verified S1–S16 (`16/16`), non-vacuous minor solo venue checks (`15/15` non-empty, `15/15` multi-person fail-closed, `0` bar/21+/brewery venues), named brewery exclusion (`sf-biergarten-hayes`, `sf-cellarmaker-mission`, `nyc-threes-brewing`), `heavy_drinker` non-drinker exclusion, `venue_full` backup pivot without quarantine, panic relay halt, and 5-city `teenStop=false` vs `teenStop=true` byte-for-byte pre-feature parity (`5/5` cities).
-- 5-block serial (`--jobs 1`): **`125/125` blocking gates PASS**, `1` tracked off target, `134` total gates, **`9.7 s`** (`evals 1.8s, onboard 1.3s, clef 1.3s, peon-seats 1.7s, five-city 3.6s`).
-- 5-block parallel (`--jobs 4`): **`125/125` blocking gates PASS**, `1` tracked off target, `134` total gates, **`5.1 s`** (`evals 2.1s, onboard 2.5s, clef 1.6s, peon-seats 2.3s, five-city 5.1s`) — **1.90x speedup**, **100% exact gate-by-gate JSON parity** (`exactParity: true`).
-- Note: Full 16-block `REQUIRE_PG=1 corepack pnpm@10.24.0 run sim --jobs 4` (which adds 4-way `--matching-pack` sharding across `ntwrk`, `slop`, `peon`, `friends` alongside all remaining blocks while keeping `scripts/sim/scale.ts` checks at 100% strength) is executed and timed by `w3-final-verifier`.
+- 5-block serial (`--jobs 1`): **`125/125` blocking gates PASS**, `1` tracked off target, `134` total gates, **`9.7 s`** (`evals 1.8s, onboard 1.3s, clef 1.3s, career-seats 1.7s, five-city 3.6s`).
+- 5-block parallel (`--jobs 4`): **`125/125` blocking gates PASS**, `1` tracked off target, `134` total gates, **`5.1 s`** (`evals 2.1s, onboard 2.5s, clef 1.6s, career-seats 2.3s, five-city 5.1s`) — **1.90x speedup**, **100% exact gate-by-gate JSON parity** (`exactParity: true`).
+- Note: Full 16-block `REQUIRE_PG=1 corepack pnpm@10.24.0 run sim --jobs 4` (which adds 4-way `--matching-pack` sharding across `ntwrk`, `love`, `career`, `friendship` alongside all remaining blocks while keeping `scripts/sim/scale.ts` checks at 100% strength) is executed and timed by `w3-final-verifier`.
 
 ## Hand-Written vs. Vibestack Generated Code
 
@@ -134,6 +134,6 @@ Measured output:
 - **Hand-written code (Pass 2 runtime shells, indexing, caching, tests, and simulation runner):**
   - `packages/core/src/{cities,venues,time}.ts`, `packages/db/migrations/0101_venues_and_arrivals_hardening.sql`
   - `packages/network/src/{geo,venue-manager,meetup-coord,network,store,extract,copy}.ts`, `packages/network/service/{service,serve,relay-endpoint,review-judge}.ts`
-  - `packages/engine/src/{spatialIndex,humanVector}.ts`, `packages/engine/src/packs/slop/{extract,clef}.ts`, `packages/engine/src/packs/network/judgeContext.ts`
+  - `packages/engine/src/{spatialIndex,humanVector}.ts`, `packages/engine/src/packs/love/{extract,clef}.ts`, `packages/engine/src/packs/network/judgeContext.ts`
   - `packages/platform/src/{venue-store,venue-provider,apps}.ts`, `apps/marketing/src/{cities,bandit,cli}.ts`, `apps/observatory/**`
   - `scripts/sim.ts`, `scripts/sim/matching.ts`, `packages/sim/src/judge/llmJudges.ts`, `packages/sim/src/fiveCitySuite.ts`

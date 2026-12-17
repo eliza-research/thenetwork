@@ -9,9 +9,9 @@ Date: 2026-10-08. Branch `engine/packs` (worktree the `thenetwork-packs` worktre
 | App id | App | Pack |
 |---|---|---|
 | `ntwrk` | The Network | `networkPack` (this work) |
-| `slop` | slop.date (dating, first priority) | `slopPack` (next) |
-| `peon` | peon.biz (hiring) | `peonPack` |
-| `friends` | friends.help (NYC friends; formerly buddies.nyc) | `friendsPack` |
+| `love` | slop.date (dating, first priority) | `lovePack` (next) |
+| `career` | peon.biz (hiring) | `careerPack` |
+| `friendship` | friends.help (NYC friends; formerly buddies.nyc) | `friendshipPack` |
 
 **Spec.** `docs/research/2026-10-08-engine-generalization.md` and `docs/research/2026-10-08-platform-architecture.md` §6.
 
@@ -88,7 +88,7 @@ Every old module path still exports the same names, so no call site changed.
 | `filters.ts` Network rules: receiving-contributor, category and romance opt-ins, only-when-asked, budgets, quota, cooldowns, reliability, pair cooldowns, active duplicate, `romanceCompatible`, dealbreakers, group size, high risk, home entry | `packs/network/rules.ts` |
 | `judgeDeep.hardGate` opt-in part | `rules.ts` `networkHardGate` (the core part stays in `hardGate`) |
 | `world.ts` warm edges, romance and dealbreaker tag parsing, host tag, growth→hobby | `packs/network/ontology.ts` |
-| `world.ts` `location` / `overlap` and `scoring.ts` shared-area cost | `geo.ts` `cityBucketGeo` (core; reused by friendsPack); interval helpers moved to `interval.ts` |
+| `world.ts` `location` / `overlap` and `scoring.ts` shared-area cost | `geo.ts` `cityBucketGeo` (core; reused by friendshipPack); interval helpers moved to `interval.ts` |
 | `scoring.ts` novelty and romance-risk literals | `networkPack.scoring` hooks |
 | `policy.ts` romance-preferences ask | `networkPack.selection.extraAsks` |
 | `attention.ts` calibrator knots | `packs/network/calibrator.ts` |
@@ -176,24 +176,24 @@ Reference values from the fast tier, unchanged after the refactor:
 
     Same values before and after; this package does not read the engine changes.
 
-## 6. Extension points slopPack needs
+## 6. Extension points lovePack needs
 
 | Need | Extension point |
 |---|---|
 | **Radius geo** (within X miles of a zip or point; multiple cities) | Implement `GeoModel` with `kind: "radius"`. `location` / `overlap` work on cells (store H3 cells in `Presence.areas`; markets stay for locking, caps and time zones). Add `pairReason` for the mutual radius (d ≤ min(rA, rB), symmetric, checked last in `pairReason`), `displayDistance` for bucketed copy, and `sharesArea` for activation cost. Conformance check 8 already covers order-independence and symmetry. |
 | **Mutual gender / orientation filter** | `ontology.constraints(boundaryFacets)` returns typed `MemberConstraints.romance` (`is`, `seeks`, `ageMin`, `ageMax`). Add a pair rule on the dating lane (reuse `romanceCompatible` from `packs/network/rules.ts`) and a lane with `optIn: "explicit_mutual"`. `ontology.mutualPreferenceMatch` feeds complementarity. |
-| **Double opt-in** | `consent.default = { kind: "double_opt_in", blind: true, revealOn: "mutual_yes", expiresHours }`. `startProbeFlowFor` turns it into blind parallel probes that reveal only when everyone says yes; conformance check 3 tests it. Dating copy goes in `attention.probeText`; `attention.shipsAloneLane` keeps dates out of digests. |
+| **Double opt-in** | `consent.default = { kind: "double_opt_in", blind: true, revealOn: "mutual_yes", expiresHours }`. `startProbeFlowFor` turns it into blind parallel probes that reveal only when everyone says yes; conformance check 3 tests it. Love copy goes in `attention.probeText`; `attention.shipsAloneLane` keeps dates out of digests. |
 | **Exposure fairness** (popularity skew) | `selection.adjust(w, c, value, timesSelectedInRun)` lifts or penalises the greedy key. It is absent for networkPack, so that arithmetic is unchanged. It stacks with the existing exposure-debt knobs (`selection.exposureDebtWeight` / `Cap`, exposure floor). Gates such as the Gini of likes received go in `metrics.gates`. |
 
-Other things slopPack will hit:
+Other things lovePack will hit:
 - a dating judge rubric (`judge`, with its own versions and context builder);
-- `eligibility.accountTiers: []`, since slop is 18+ with no minor tier;
+- `eligibility.accountTiers: []`, since love is 18+ with no minor tier;
 - a `SimPack` with daters (desirability skew, asymmetric attraction).
 
 ## 7. Seams
 
 Nothing had to be left non-identical: every golden matches. These seams remain for later phases.
-1. **Closed core types.** `City`, `Category`, `OpportunityKind` and `Role` are still Network unions. slopPack can use the `romance` lane and the `sf` / `nyc` markets as they are; a new market id or lane needs P1, which opens the types.
+1. **Closed core types.** `City`, `Category`, `OpportunityKind` and `Role` are still Network unions. lovePack can use the `romance` lane and the `sf` / `nyc` markets as they are; a new market id or lane needs P1, which opens the types.
 2. **Functions without a World default to network data:**
    - `attention.ts` `itemKindFor` / `effortFor` (contributor roles), `defaultCadence` (`romanceInDigest`) and `knotCalibrator` defaults;
    - `plans.ts` `planToProposal` / `planItem` (`activityById`);

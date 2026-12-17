@@ -38,5 +38,5 @@
 {"kind":"age_and_area","style":"adult_la","text":"I'm 34, living in Silver Lake","age":34,"minor":false,"area":"Silver Lake"}
 {"kind":"age_and_area","style":"adult_chicago","text":"I'm 27 and live in Lincoln Park","age":27,"minor":false,"area":"Lincoln Park"}
 {"kind":"age_and_area","style":"adult_miami","text":"I'm 31, based in Brickell","age":31,"minor":false,"area":"Brickell"}
-{"kind":"age_and_area","style":"teen_friends","text":"I'm 16 years old in Williamsburg, looking for chess buddies","age":16,"minor":true,"area":"Williamsburg"}
+{"kind":"age_and_area","style":"teen_friendship","text":"I'm 16 years old in Williamsburg, looking for chess buddies","age":16,"minor":true,"area":"Williamsburg"}
 {"kind":"age_and_area","style":"under13","text":"I'm 12 years old and live in Astoria","age":12,"minor":true,"area":"Astoria"}

@@ -51,8 +51,8 @@
       "packages/engine/src/complementarity.ts": "3d944daef017ece1",
       "packages/engine/src/geo.ts": "8dbca0480fade04a",
       "packages/engine/src/group.ts": "01e6b913ae3f89fb",
-      "packages/engine/src/packs/friends/planner.ts": "6cbfb44fc278ace7",
-      "packages/engine/src/packs/friends/rules.ts": "42755e35bed0d919",
+      "packages/engine/src/packs/friendship/planner.ts": "6cbfb44fc278ace7",
+      "packages/engine/src/packs/friendship/rules.ts": "42755e35bed0d919",
       "packages/engine/src/retrieval.ts": "26b5d7d439b89b55"
     }
   },
@@ -98,7 +98,7 @@
     "files": {
       "quint/engine_rules.qnt": "3acbc798afa2a6a2",
       "packages/engine/src/packs/network/rules.ts": "d5886fcc2411b861",
-      "packages/engine/src/packs/slop/geo.ts": "5760715c83038f8e"
+      "packages/engine/src/packs/love/geo.ts": "5760715c83038f8e"
     }
   },
   "identity_sagas": {
@@ -163,17 +163,17 @@
       "packages/engine/src/judgeDeep.ts": "f7812dba626f728e",
       "packages/engine/src/judgeScreen.ts": "19d966ed394d440b",
       "packages/engine/src/packs/decisions.ts": "5a02bb8add85a656",
-      "packages/engine/src/packs/peon/profile.ts": "f4294ab0b4b3c45f",
-      "packages/engine/src/packs/peon/rules.ts": "92042e42a73bf4ad",
-      "packages/engine/src/packs/peon/seats.ts": "12c4a6b6aefdc751",
-      "packages/engine/src/packs/slop/assign.ts": "8634a253c9280218",
-      "packages/engine/src/packs/slop/extract.ts": "4e05c95cb9344676",
-      "packages/engine/src/packs/slop/index.ts": "7d7f377255677a14",
-      "packages/engine/src/packs/slop/judge.ts": "89fe7a0fde0b173f",
-      "packages/engine/src/packs/slop/onboard.ts": "959ec5cea677f169",
-      "packages/engine/src/packs/slop/plan.ts": "6cec13c54af73f85",
-      "packages/engine/src/packs/slop/profile.ts": "6b3fe3dfb1680d8a",
-      "packages/engine/src/packs/slop/rules.ts": "8a629aed87370954",
+      "packages/engine/src/packs/career/profile.ts": "f4294ab0b4b3c45f",
+      "packages/engine/src/packs/career/rules.ts": "92042e42a73bf4ad",
+      "packages/engine/src/packs/career/seats.ts": "12c4a6b6aefdc751",
+      "packages/engine/src/packs/love/assign.ts": "8634a253c9280218",
+      "packages/engine/src/packs/love/extract.ts": "4e05c95cb9344676",
+      "packages/engine/src/packs/love/index.ts": "7d7f377255677a14",
+      "packages/engine/src/packs/love/judge.ts": "89fe7a0fde0b173f",
+      "packages/engine/src/packs/love/onboard.ts": "959ec5cea677f169",
+      "packages/engine/src/packs/love/plan.ts": "6cec13c54af73f85",
+      "packages/engine/src/packs/love/profile.ts": "6b3fe3dfb1680d8a",
+      "packages/engine/src/packs/love/rules.ts": "8a629aed87370954",
       "packages/engine/src/pairKey.ts": "f0bf2a4624589197",
       "packages/engine/src/plans.ts": "1829772e65750ae5",
       "packages/engine/src/policy.ts": "388498dc92e2b55b",
@@ -190,7 +190,7 @@
     "drift": [
       "matching_engine.qnt:250-253 nextMsg vs onboard.ts:144 nextQuestion (firstQuestion with p.askCounts and MAX_ASKS_PER_QUESTION) and service/packs.ts:144: the code caps every onboarding question (not only the read-back) at 2 asks, and skips the question that was just answered ...",
       "matching_engine.qnt:284 memberSays late-read condition (o2 != o) vs network.ts:1168-1179 lateAnswer: the code reads a late text only when it adds a new tag or changes the loop's next reason. A change that only removes a tag (for example a late 'smoking is fine') is not read ...",
-      "Soft onboarding questions (slop_interests, slop_activities, slop_free) and the slop_zip / slop_seeks / slop_gender split (onboard.ts:125-139) are not in nextMsg. The header documents the hard-field abstraction but not these questions. This goes with the first item."
+      "Soft onboarding questions (love_interests, love_activities, love_free) and the love_zip / love_seeks / love_gender split (onboard.ts:125-139) are not in nextMsg. The header documents the hard-field abstraction but not these questions. This goes with the first item."
     ]
   },
   "notify_capital": {
@@ -310,10 +310,10 @@
   "photos_rating": {
     "files": {
       "quint/photos_rating.qnt": "2dc5a4fd262d7e1f",
-      "packages/engine/src/packs/slop/appearance.ts": "a4226717b170ca89",
-      "packages/engine/src/packs/slop/clef.ts": "572868d33931e6d7",
-      "packages/engine/src/packs/slop/copy.ts": "208b6f77aa5850c7",
-      "packages/engine/src/packs/slop/plan.ts": "6cec13c54af73f85",
+      "packages/engine/src/packs/love/appearance.ts": "a4226717b170ca89",
+      "packages/engine/src/packs/love/clef.ts": "572868d33931e6d7",
+      "packages/engine/src/packs/love/copy.ts": "208b6f77aa5850c7",
+      "packages/engine/src/packs/love/plan.ts": "6cec13c54af73f85",
       "packages/network/service/inbox.ts": "a414e202e2147db9",
       "packages/network/service/packs.ts": "0da955c66538cdb1",
       "packages/network/service/photoIntake.ts": "6c5b0d9ed944eb87",
@@ -421,7 +421,7 @@
       "deploy/backup/lib.ts": "3b92b998656752c2",
       "deploy/cloudflare/worker.ts": "f6f711caba14cecc",
       "packages/core/src/llm.ts": "a1b71807141050c8",
-      "packages/engine/src/packs/slop/biasMonitor.ts": "2485a4b984259ad8",
+      "packages/engine/src/packs/love/biasMonitor.ts": "2485a4b984259ad8",
       "packages/network/service/bias.ts": "3759ab04493068a5",
       "packages/network/service/runtime.ts": "16511c01a49960c6",
       "packages/network/service/serve.ts": "04a9062d44511529",
@@ -442,8 +442,8 @@
   "safety_trust": {
     "files": {
       "quint/safety_trust.qnt": "85962f43f8b4fe58",
-      "packages/engine/src/packs/slop/profile.ts": "6b3fe3dfb1680d8a",
-      "packages/engine/src/packs/slop/rules.ts": "8a629aed87370954",
+      "packages/engine/src/packs/love/profile.ts": "6b3fe3dfb1680d8a",
+      "packages/engine/src/packs/love/rules.ts": "8a629aed87370954",
       "packages/network/service/packs.ts": "0da955c66538cdb1",
       "packages/network/service/runtime.ts": "16511c01a49960c6",
       "packages/network/service/service.ts": "e7d3a7d1ebc2675b",

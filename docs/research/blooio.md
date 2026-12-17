@@ -30,7 +30,7 @@ Prototype: [packages/blooio](../../packages/blooio/README.md).
 
 Blooio runs real Apple devices with Apple IDs and phone numbers, and exposes them as a REST API. The current API is
 **v4 (beta)** at `https://api.blooio.com/v4`. It is multi-channel: Blooio iMessage lines, imported Twilio numbers,
-WhatsApp Business, RCS Business, and Apple Messages for Business. Some Eliza code still calls the older **v2** API
+WhatsApp Career, RCS Career, and Apple Messages for Career. Some Eliza code still calls the older **v2** API
 (`https://api.blooio.com/v2/api`). A Blooio line sends over iMessage when the recipient supports it and otherwise
 falls back at the device to SMS or RCS. Our lines report `protocols: imessage/sms/rcs`.
 

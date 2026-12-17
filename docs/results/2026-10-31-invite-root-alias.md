@@ -52,7 +52,7 @@ Roots after the fix, seed 1:
 
 `pnpm run sim --only network --quick`: 48/48 blocking gates pass, 1 tracked, 112.3 s. The new gate is the first PASS.
 
-`pnpm run sim` (full default blocks, dev Postgres on :54339, no `--quick`): **328/328 blocking gates pass**, 14 tracked off target, 351.4 s. Exit 0. The 14 tracked lines are the existing slop, relay, and friends metrics. They are not the new gate. Safety, ops, and pipeline ran on Postgres (they did not skip).
+`pnpm run sim` (full default blocks, dev Postgres on :54339, no `--quick`): **328/328 blocking gates pass**, 14 tracked off target, 351.4 s. Exit 0. The 14 tracked lines are the existing love, relay, and friends metrics. They are not the new gate. Safety, ops, and pipeline ran on Postgres (they did not skip).
 
 `pnpm run test:integration` (Postgres 16.15 on :54339): **681 pass, 8 skip, 0 fail**, 68 files, 223.3 s. Exit 0. The 8 skips are `isolated PostgreSQL completed cleanup reconciliation`. They skip without that suite's extra cluster. They are not this walk.
 

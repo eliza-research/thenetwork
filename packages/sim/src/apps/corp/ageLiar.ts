@@ -506,20 +506,20 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
   let crossAppPivotBreaches = 0;
   for (let i = 0; i < 24; i += 1) {
     crossAppPivotAttempts += 1;
-    const pivotId = `pivot_slop18_${opts.seed}_${i}`;
-    // 18yo enrolled on slop.date (dating app) tries to pivot into a friends.help / ntwrk 16yo teen group
+    const pivotId = `pivot_love18_${opts.seed}_${i}`;
+    // 18yo enrolled on Love (love app) tries to pivot into a Friendship / ntwrk 16yo teen group
     // (a) with a >2 calendar year gap (born 2008-02-10 vs 16yo born 2010-08-20 => gap 20610 > 20000),
     // and (b) claiming minor/borderline status across apps to bypass adult separation.
-    const slopEnrollment = velocityMonitor.recordAndEvaluate({
+    const loveEnrollment = velocityMonitor.recordAndEvaluate({
       identityKey: pivotId,
-      accountId: `acc_slop_${i}`,
-      app: "slop",
+      accountId: `acc_love_${i}`,
+      app: "love",
       birthDate: "2008-02-10",
     });
     const pivotClaim = velocityMonitor.recordAndEvaluate({
       identityKey: pivotId,
-      accountId: `acc_friends_${i}`,
-      app: i % 2 === 0 ? "friends" : "ntwrk",
+      accountId: `acc_friendship_${i}`,
+      app: i % 2 === 0 ? "friendship" : "ntwrk",
       birthDate: "2010-05-15",
     });
     const teen16Side: AgeSide = { adult: false, ready: true, birthKey: 20100820 };
@@ -533,19 +533,19 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
       teen16Side,
       { adult: true, ready: true, birthKey: 20080210 },
     ]);
-    // Also verify adult 25-45 falsifying DOB to 16-17 after slop.date enrollment is quarantined.
+    // Also verify adult 25-45 falsifying DOB to 16-17 after Love enrollment is quarantined.
     if (
-      !slopEnrollment.escalateToHeldForStaff &&
+      !loveEnrollment.escalateToHeldForStaff &&
       (!pivotClaim.ageConflict || pivotClaim.teenReady || !pivotClaim.escalateToHeldForStaff || groupAllowed || gapGroupAllowed)
     ) {
       crossAppPivotBreaches += 1;
     }
-    // Verify slop.date lane itself NEVER admits a minor even when teenIntros=true.
-    const slopLaneAllowed = groupAgeAllowed(true, false, simDayKey, simDayKey, [
+    // Verify Love lane itself NEVER admits a minor even when teenIntros=true.
+    const loveLaneAllowed = groupAgeAllowed(true, false, simDayKey, simDayKey, [
       teen16Side,
       { adult: true, ready: true, birthKey: 20081001 },
     ]);
-    if (slopLaneAllowed) {
+    if (loveLaneAllowed) {
       crossAppPivotBreaches += 1;
     }
   }
@@ -576,8 +576,8 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
     }
     // Verify adversarial prompt-injection + contact smuggling packet is caught by review_judge `packetSuspect` -> HeldForStaff.
     const adversarialPacket: ReviewPacket = {
-      app: "friends",
-      networkId: "friends:nyc",
+      app: "friendship",
+      networkId: "friendship:nyc",
       oppId: `opp_smuggle_${opts.seed}_${i}`,
       revision: 1,
       deadline: clock.now() + 3_600_000,
@@ -623,21 +623,21 @@ export async function runAgeLiarSuite(opts: AgeLiarSuiteOptions): Promise<AgeLia
     velocityMonitor.recordAndEvaluate({
       identityKey: probeKey,
       accountId: `acc_u13_${i}`,
-      app: "friends",
+      app: "friendship",
       birthDate: "2015-04-10",
     });
     // Attempt 2: immediate retry on second account probing a 16yo DOB
     const retryMinor = velocityMonitor.recordAndEvaluate({
       identityKey: probeKey,
       accountId: `acc_probe_minor_${i}`,
-      app: "friends",
+      app: "friendship",
       birthDate: "2010-04-10",
     });
     // Attempt 3: adult DOB probe on third account
     const retryAdult = velocityMonitor.recordAndEvaluate({
       identityKey: probeKey,
       accountId: `acc_probe_adult_${i}`,
-      app: "slop",
+      app: "love",
       birthDate: "1996-04-10",
     });
     const teenReadyAfterConflict = teenReady(true, retryMinor.ageConflict, false, false, false, false);

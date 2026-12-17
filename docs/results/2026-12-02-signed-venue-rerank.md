@@ -1,6 +1,6 @@
 # Signed venue rerank
 
-The Friends signed turn accepted one of the offered times and booked a venue from the current eligible shortlist. The fixture used two synthetic verified adults, five synthetic cafes, the ordinary `/internal/turn` route, disposable PostgreSQL, and the dry-run carrier. The service seed was 1. PostgreSQL used the fixture clock.
+The Friendship signed turn accepted one of the offered times and booked a venue from the current eligible shortlist. The fixture used two synthetic verified adults, five synthetic cafes, the ordinary `/internal/turn` route, disposable PostgreSQL, and the dry-run carrier. The service seed was 1. PostgreSQL used the fixture clock.
 
 ## Before and after
 
@@ -51,13 +51,13 @@ pnpm exec vitest run --configLoader runner --no-cache --project integration \
 
 ### Five signed city catalogs
 
-On December 3, the three selected venue controls passed on `03035c9f8`. That fixture mounted New York only. Five new cases mounted each local Friends network with matching disabled, then used a pre-seeded reviewed probe with two synthetic verified adults. The four additional cities remain on the launch waitlist.
+On December 3, the three selected venue controls passed on `03035c9f8`. That fixture mounted New York only. Five new cases mounted each local Friendship network with matching disabled, then used a pre-seeded reviewed probe with two synthetic verified adults. The four additional cities remain on the launch waitlist.
 
 Each case checked the five eligible city seed IDs in the controlled ranker's request. The fixture refreshed the local catalog timestamps and used noon in the city's time zone. The model fixture chose the second venue. The signed reply, saved opportunity, meetup and durable venue event agreed on its ID. An exact signed replay returned the original response and made zero additional model requests. The run used real loopback HTTP and disposable PostgreSQL 16.15, service seed 1, a controlled `gpt-6-luna` transport fixture and a dry-run carrier. It made zero external model or carrier requests.
 
 ```bash
 pnpm exec vitest run --configLoader runner --no-cache --project integration --maxWorkers=1 \
-  packages/network/test/probe-offered-slots.integration.test.ts --testNamePattern 'signed Friends venue ranks'
+  packages/network/test/probe-offered-slots.integration.test.ts --testNamePattern 'signed Friendship venue ranks'
 ```
 
 ## Consent during booking save

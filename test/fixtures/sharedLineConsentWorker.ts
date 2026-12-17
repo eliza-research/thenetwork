@@ -41,7 +41,7 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
       const member = await memberFor(key);
       const { response, receivedAt } = event.type === "textStart"
         ? await sendTurn(member.phone, "START", {
-          app: event.app === "Slop" ? "slop" : "friends",
+          app: event.app === "Love" ? "love" : "friendship",
           receivedAt: event.sentWithLastStop ? member.lastStopAt : undefined,
         })
         : await sendTurn(member.phone, event.type === "textStop" ? stopMessages[event.wording] : otherMessages[event.other]);
@@ -54,8 +54,8 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
         const { scope, state, app, at } = response.consent;
         if (at !== receivedAt) throw new Error("The consent update lost the gateway receipt time");
         if (scope === "all" && state === "opted_out" && app === null) member.output = ["AllOptedOut"];
-        else if (scope === "app" && state === "opted_in" && app === "slop") member.output = ["SlopOptedIn"];
-        else if (scope === "app" && state === "opted_in" && app === "friends") member.output = ["FriendsOptedIn"];
+        else if (scope === "app" && state === "opted_in" && app === "love") member.output = ["LoveOptedIn"];
+        else if (scope === "app" && state === "opted_in" && app === "friendship") member.output = ["FriendshipOptedIn"];
         else throw new Error(`Unexpected consent update ${JSON.stringify(response.consent)}`);
       }
       return "accepted";
@@ -63,8 +63,8 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
     async observe(key): Promise<LineConsent> {
       const { phone } = await memberFor(key);
       return {
-        slopMayText: await service.accounts.optedIn("slop", phone),
-        friendsMayText: await service.accounts.optedIn("friends", phone),
+        loveMayText: await service.accounts.optedIn("love", phone),
+        friendshipMayText: await service.accounts.optedIn("friendship", phone),
       };
     },
     async observeOutput(key) { return (await memberFor(key)).output; },

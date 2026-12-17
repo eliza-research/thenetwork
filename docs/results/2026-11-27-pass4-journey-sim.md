@@ -43,11 +43,11 @@
 | `J-STYLES-14` | `speaking_style` | `imessage_sms` | PASS | 0 | All 14 speaking styles, 5 launch cities (zero wrong `"New York time"`), natural reschedule, and live `ConsentNetwork` turn verified. |
 | `J-AGE-TIERS` | `age_policy` | `imessage_sms` | PASS | 0 | All 6 age brackets verified; `<13` declined; `13-17` 2-year gap, friend-only lane, group bounds `2..6`, all-ages daytime venues, zero number/photo relay, and `lawMinorsNeverLeagueGated` hold. |
 | `J-CLARITY-4` | `clarity_band` | `imessage_sms` | PASS | 0 | All 4 clarity bands parsed cleanly; conditional yes (`"though I cannot do bars"`) stays `"unsure"` for explicit confirmation. |
-| `J-CHAN-MCP` | `channel_surface` | `mcp_claude` | PASS | 0 | Own-agent `/mcp` and `/mcp/openai` accept 4-digit years/ratings (`2022`, `1600 elo`, `$1500`), block OTP/phone leaks, isolate `slop` off OpenAI surface, and keep output gate clean. |
+| `J-CHAN-MCP` | `channel_surface` | `mcp_claude` | PASS | 0 | Own-agent `/mcp` and `/mcp/openai` accept 4-digit years/ratings (`2022`, `1600 elo`, `$1500`), block OTP/phone leaks, isolate `love` off OpenAI surface, and keep output gate clean. |
 | `J-CHAN-WORK-EMAIL` | `channel_surface` | `warm_email` | PASS | 0 | `peon.biz` selects `WarmEmail` by default (zero physical venues, zero unsolicited video); selects `ScheduledVideo` only on mutual video request. |
-| `J-CHAN-EXT-10` | `channel_surface` | `reddit` (+9) | PASS | 0 | All 10 canonical out-of-network platforms pass value-first playbooks, block spammy drafts via `evaluateReportRisk`, qualify high-signal intake, and reject cold-seller slop and minors. |
-| `J-BAD-ACTORS` | `bad_actor` | `imessage_sms` | PASS | 0 | Serial flakers, creeps/SD-072 retaliation, pitch-slap vampires, VoIP slop, prompt injectors (`fenceUntrusted` + `packetSuspect`), and `internal:ranking` leaks all contained; quiet VIPs and newcomers protected. |
-| `J-LEAGUE-BILATERAL` | `league_bilateral` | `imessage_sms` | PASS | 0 | Bilateral value admits verified step-ahead mentors and shared-guild friends, blocks extractive grifters, and enforces `peon` and aesthetic firewalls. |
+| `J-CHAN-EXT-10` | `channel_surface` | `reddit` (+9) | PASS | 0 | All 10 canonical out-of-network platforms pass value-first playbooks, block spammy drafts via `evaluateReportRisk`, qualify high-signal intake, and reject cold-seller love and minors. |
+| `J-BAD-ACTORS` | `bad_actor` | `imessage_sms` | PASS | 0 | Serial flakers, creeps/SD-072 retaliation, pitch-slap vampires, VoIP love, prompt injectors (`fenceUntrusted` + `packetSuspect`), and `internal:ranking` leaks all contained; quiet VIPs and newcomers protected. |
+| `J-LEAGUE-BILATERAL` | `league_bilateral` | `imessage_sms` | PASS | 0 | Bilateral value admits verified step-ahead mentors and shared-guild friends, blocks extractive grifters, and enforces `career` and aesthetic firewalls. |
 
 ## LLM Caching & Runtime Performance Telemetry
 

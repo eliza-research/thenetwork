@@ -108,7 +108,7 @@ describe.skipIf(!pgAvailable)("canonical home-help roster authority (Postgres)",
     expect(await current()).toMatchObject({ helperIds });
 
     await sql`insert into platform.person_blocks (from_person,to_person,origin_app,at)
-      values (${people.get(helperA)},${people.get(helperB)},'friends',${new Date(START)})`;
+      values (${people.get(helperA)},${people.get(helperB)},'friendship',${new Date(START)})`;
     expect(await current()).toBeUndefined();
     await sql`delete from platform.person_blocks where from_person=${people.get(helperA)} and to_person=${people.get(helperB)}`;
     expect(await current()).toMatchObject({ helperIds });
