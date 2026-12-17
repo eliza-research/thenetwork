@@ -9,14 +9,14 @@ describe("prospect tombstone downgrade", () => {
     const cache = new ExternalProspectCache(secret);
     cache.purgeWithSuppression("hash-a", "stopped", now, true);
     cache.purgeWithSuppression("hash-a", "declined", now + 1000, false);
-    expect(cache.snapshot().tombstones.find((t) => t.dedupeHash === "hash-a")?.permanent).toBe(true);
+    expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-a")?.permanent).toBe(true);
   });
 
   it("an earlier expiry does not shorten a later suppression", () => {
     const cache = new ExternalProspectCache(secret);
     const later = cache.purgeWithSuppression("hash-b", "declined", now, false);
     cache.purgeWithSuppression("hash-b", "declined", now - 86_400_000, false);
-    expect(cache.snapshot().tombstones.find((t) => t.dedupeHash === "hash-b")?.suppressUntilMs).toBe(later.suppressUntilMs);
+    expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-b")?.suppressUntilMs).toBe(later.suppressUntilMs);
   });
 
   it("fromSnapshot keeps the strongest duplicate tombstone", () => {
@@ -28,6 +28,6 @@ describe("prospect tombstone downgrade", () => {
         { dedupeHash: "hash-c", reason: "declined", suppressedAtMs: now + 1000, suppressUntilMs: now + 86_400_000, permanent: false },
       ],
     } as never, secret, { nowMs: now + 2000 });
-    expect(cache.snapshot().tombstones.find((t) => t.dedupeHash === "hash-c")?.permanent).toBe(true);
+    expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-c")?.permanent).toBe(true);
   });
 });
