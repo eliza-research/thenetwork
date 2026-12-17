@@ -45,5 +45,16 @@ describe("db-migration-pg-wal-replay-paused", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(99999999); END $$", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("create table pg_wal_replay_paused (id int)", "0007_sample")).not.toThrow();
     expect(() => assertMigrationTextAllowed("insert into pg_wal_replay_paused (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table if not exists platform.pg_wal_replay_paused (id int)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("insert into platform.pg_wal_replay_paused (id) values (1)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create index on pg_wal_replay_paused (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create unique index if not exists idx1 on platform.pg_wal_replay_paused (id)", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references pg_wal_replay_paused (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("create table child (id int references platform.pg_wal_replay_paused (id))", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("select * from pg_wal_replay_paused()", "0007_sample")).toThrow(/calls pg_wal_replay_paused/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112/1) || 'g_wal_replay_paused()'; END $$", "0007_sample")).toThrow(/calls pg_wal_replay_paused/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_wal_replay_paused()'; END $$", "0007_sample")).toThrow(/calls pg_wal_replay_paused/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_wal_replay_paused()'; END $$", "0007_sample")).toThrow(/calls pg_wal_replay_paused/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_wal_replay_'; q := q || 'paused()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_wal_replay_paused/);
   });
 });
