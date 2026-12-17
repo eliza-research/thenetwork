@@ -275,3 +275,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("inspectlet heatmaps are " + "really ".repeat(200) + "not needed").skills).toEqual(["inspectlet"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("inspectlet heatmaps are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["inspectlet"] });
+  expect(gig("sessioncam heatmaps are not simply needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["sessioncam"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("inspectlet heatmaps are not just required, they are essential")).toMatchObject({ category: "dev_design", skills: ["inspectlet"] });
+  expect(gig("need inspectlet heatmaps and sessioncam heatmaps, both are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["inspectlet", "sessioncam"] });
+  expect(gig("inspectlet heatmaps are not only needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["inspectlet"] });
+  expect(gig("inspectlet heatmaps are just not needed").category).toBeUndefined();
+  expect(gig("inspectlet heatmaps are just not needed").skills).toBeUndefined();
+  expect(gig("sessioncam heatmaps are simply not needed").category).toBeUndefined();
+  expect(gig("sessioncam heatmaps are simply not needed").skills).toBeUndefined();
+  expect(gig("inspectlet heatmaps are quite simply not required").category).toBeUndefined();
+  expect(gig("inspectlet heatmaps are quite simply not required").skills).toBeUndefined();
+  expect(gig("inspectlet heatmaps have just been declined").category).toBeUndefined();
+  expect(gig("inspectlet heatmaps have just been declined").skills).toBeUndefined();
+  expect(gig("sessioncam heatmaps are not really needed").category).toBeUndefined();
+  expect(gig("sessioncam heatmaps are not really needed").skills).toBeUndefined();
+  expect(gig("inspectlet heatmaps are not at all needed").category).toBeUndefined();
+  expect(gig("inspectlet heatmaps are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want inspectlet heatmaps").category).toBeUndefined();
+  expect(gig("we do not really want inspectlet heatmaps").skills).toBeUndefined();
+  expect(gig("inspectlet heatmaps and sessioncam heatmaps are just not required").category).toBeUndefined();
+  expect(gig("inspectlet heatmaps and sessioncam heatmaps are just not required").skills).toBeUndefined();
+  expect(gig("inspectlet heatmaps are not currently required").category).toBeUndefined();
+  expect(gig("inspectlet heatmaps are not currently required").skills).toBeUndefined();
+  expect(gig("need inspectlet heatmaps, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["inspectlet"] });
+});
