@@ -7,9 +7,19 @@ export type InputProps = Omit<ComponentProps<"input">, "children"> & {
 };
 
 /** A single-line text field. Name it with a `Label` or `aria-label`. */
-export function Input({ invalid = false, className, ...props }: InputProps) {
+export function inputModeOf(inputMode: string | undefined): InputProps["inputMode"] {
+  return (inputMode?.trim().toLowerCase() || undefined) as InputProps["inputMode"];
+}
+
+export function inputEnterKeyHintOf(enterKeyHint: string | undefined): InputProps["enterKeyHint"] {
+  return (enterKeyHint?.trim().toLowerCase() || undefined) as InputProps["enterKeyHint"];
+}
+
+export function Input({ invalid = false, className, inputMode, enterKeyHint, ...props }: InputProps) {
   return (
     <input
+      inputMode={inputModeOf(inputMode)}
+      enterKeyHint={inputEnterKeyHintOf(enterKeyHint)}
       aria-invalid={invalid || undefined}
       className={cn(
         focusRing,
