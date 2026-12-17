@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need thinkific courses or kajabi courses")).toMatchObject({ category: "dev_design", skills: ["thinkific", "kajabi"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need thinkific courses, and references are not required")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
-  expect(gig("thinkific courses are required, kajabi courses are not")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
-  expect(gig("thinkific courses needed, kajabi courses not")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
-  expect(gig("kajabi courses are required, thinkific courses are not")).toMatchObject({ category: "dev_design", skills: ["kajabi"] });
+  expect(gig("thinkific courses are required, kajabi courses are not.")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("thinkific courses needed, kajabi courses not.")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("kajabi courses are required, thinkific courses are not.")).toMatchObject({ category: "dev_design", skills: ["kajabi"] });
   expect(gig("need thinkific courses but python is not required")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
   expect(gig("need thinkific courses and kajabi courses are really needed")).toMatchObject({ category: "dev_design", skills: ["thinkific", "kajabi"] });
   expect(gig("not looking for thinkific").category).toBeUndefined();
@@ -244,4 +244,47 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want thinkific courses, " + filler).skills).toBeUndefined();
   expect(gig("thinkific courses are " + "really ".repeat(200) + "not needed").skills).toEqual(["thinkific"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need thinkific courses, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("need kajabi courses, not required to be available on weekends")).toMatchObject({ category: "dev_design", skills: ["kajabi"] });
+  expect(gig("need thinkific courses, not required to be in the office")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("thinkific courses, not required to be submitted").category).toBeUndefined();
+  expect(gig("thinkific courses, not required to be submitted").skills).toBeUndefined();
+  expect(gig("thinkific courses, not required to be approved").category).toBeUndefined();
+  expect(gig("thinkific courses, not required to be approved").skills).toBeUndefined();
+  expect(gig("need thinkific courses or kajabi courses, both not required to be on call")).toMatchObject({ category: "dev_design", skills: ["thinkific", "kajabi"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need thinkific courses, not in person")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("need kajabi courses, not in brooklyn")).toMatchObject({ category: "dev_design", skills: ["kajabi"] });
+  expect(gig("thinkific courses are not in demand").category).toBeUndefined();
+  expect(gig("thinkific courses are not in demand").skills).toBeUndefined();
+  expect(gig("kajabi courses are not in demand").category).toBeUndefined();
+  expect(gig("kajabi courses are not in demand").skills).toBeUndefined();
+  expect(gig("thinkific courses are required, kajabi courses are not.")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("we don’t want thinkific courses").category).toBeUndefined();
+  expect(gig("we don’t want thinkific courses").skills).toBeUndefined();
+  expect(gig("we don’t want kajabi courses").category).toBeUndefined();
+  expect(gig("we don’t want kajabi courses").skills).toBeUndefined();
+  expect(gig("don’t want react or thinkific courses").category).toBe("dev_design");
+  expect(gig("don’t want react or thinkific courses").skills).toBeUndefined();
+  expect(gig("thinkific courses isn’t required").category).toBeUndefined();
+  expect(gig("thinkific courses isn’t required").skills).toBeUndefined();
+  expect(gig("kajabi courses aren’t required").category).toBeUndefined();
+  expect(gig("kajabi courses aren’t required").skills).toBeUndefined();
+});
+
+test("reviewer mode and location negations keep thinkific and react, curly apostrophe still refuses", () => {
+  expect(gig("thinkific specialist, not in person")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("need thinkific courses, not in brooklyn")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("thinkific courses are not in demand").category).toBeUndefined();
+  expect(gig("thinkific courses are not in demand").skills).toBeUndefined();
+  expect(gig("thinkific courses are required, kajabi courses are not.")).toMatchObject({ category: "dev_design", skills: ["thinkific"] });
+  expect(gig("need thinkific courses, video not required")).toMatchObject({ category: "audio_video", skills: ["thinkific"] });
+  expect(gig("kajabi courses are not really needed").category).toBeUndefined();
+  expect(gig("kajabi courses are not really needed").skills).toBeUndefined();
+  expect(gig("don’t want thinkific courses").category).toBeUndefined();
+  expect(gig("don’t want thinkific courses").skills).toBeUndefined();
 });
