@@ -398,3 +398,12 @@ test("contracted coordinated refusal, declined title and preference predicate (D
   expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python experience would be a bonus").skills).toEqual(["python"]);
   expect(parseGigPosting("post a gig: need a developer in Brooklyn, $50/hr; we don't need Figma and Python").skills).toBeUndefined();
 });
+
+test("suffix-prefixed word does not backtrack to the bare brand; leading refusal carries across six joined items (Fritzyy)", () => {
+  expect(gig("need passgallery galleriesx").skills).toBeUndefined();
+  expect(gig("need passgallery galleriesx").category).toBeUndefined();
+  expect(gig("need picflow galleriesx").skills).toBeUndefined();
+  expect(gig("need passgallery galleries")).toMatchObject({ category: "photography", skills: ["passgallery"] });
+  expect(gig("need passgallery today")).toMatchObject({ category: "photography", skills: ["passgallery"] });
+  expect(gig("don't want zoom or zoom or zoom or zoom or zoom or passgallery galleries").skills).toBeUndefined();
+});
