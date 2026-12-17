@@ -38,6 +38,10 @@ export type CohortMatrixProps = Omit<ComponentProps<"div">, "children"> & {
   empty?: ReactNode;
 };
 
+export function cohortDriversTitleOf(title: string | undefined): string {
+  return title?.trim() || "Retention drivers";
+}
+
 const heatClass = (value: number): string => {
   if (value >= 0.65) return "bg-chart-1/35 text-foreground font-semibold";
   if (value >= 0.45) return "bg-chart-1/25 text-foreground font-medium";
@@ -149,7 +153,7 @@ export function CohortMatrix({
 
       {drivers && drivers.length > 0 ? (
         <div className="flex w-full shrink-0 flex-col gap-2 border-t border-border pt-3 lg:w-64 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
-          <div className="text-xs font-medium text-muted-foreground">{driversTitle}</div>
+          <div className="text-xs font-medium text-muted-foreground">{cohortDriversTitleOf(driversTitle)}</div>
           <ul className="flex flex-col gap-2">
             {drivers.map((driver) => {
               const positive = driver.liftPct >= 0;
