@@ -17,7 +17,7 @@ export type SelectItemProps = ComponentProps<typeof SelectPrimitive.Item>;
 
 /** A choice of one option from a list that opens on demand. Name it with a `Field`, a `Label` or `aria-label`. */
 export function selectValueOf(value: string | undefined): string | undefined {
-  return value?.trim() || undefined;
+  return value?.trim() || value || undefined;
 }
 
 export function Select({
