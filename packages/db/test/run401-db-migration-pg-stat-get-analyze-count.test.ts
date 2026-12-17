@@ -56,5 +56,8 @@ describe("db-migration-pg-stat-get-analyze-count", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_stat_get_analyze_count()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_analyze_count/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_stat_get_analyze_count()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_analyze_count/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_stat_get_analyze'; q := q || '_count()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_analyze_count/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select replace('pgXstat_get_analyze_count()', 'X', '_')", "0007_sample")).toThrow(/calls pg_stat_get_analyze_count/);
   });
 });
