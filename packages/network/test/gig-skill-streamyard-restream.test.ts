@@ -163,3 +163,33 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("streamyard streams are " + "really ".repeat(200) + "not needed").skills).toEqual(["streamyard"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed lists, and comma-separated not-required-to-action role conditions", () => {
+  expect(gig("we don't want zoom or streamyard streams").category).toBeUndefined();
+  expect(gig("we don't want zoom or streamyard streams").skills).toBeUndefined();
+  expect(gig("we don't want wordpress or restream broadcasts").category).toBeUndefined();
+  expect(gig("we don't want wordpress or restream broadcasts").skills).toBeUndefined();
+  expect(gig("we don't want video or restream broadcasts").category).toBe("audio_video");
+  expect(gig("we don't want video or restream broadcasts").skills).toBeUndefined();
+  expect(gig("we don't want photo or streamyard streams").category).toBe("photography");
+  expect(gig("we don't want photo or streamyard streams").skills).toBeUndefined();
+  expect(gig("we want zoom or streamyard streams")).toMatchObject({ category: "audio_video", skills: ["streamyard"] });
+  expect(gig("we don't want zoom, need streamyard streams or restream broadcasts")).toMatchObject({ category: "audio_video", skills: ["streamyard", "restream"] });
+  expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need a streamyard specialist, not required to work weekends")).toMatchObject({ category: "audio_video", skills: ["streamyard"] });
+  expect(gig("streamyard streams, not required").category).toBeUndefined();
+  expect(gig("streamyard streams, not required").skills).toBeUndefined();
+  expect(gig("streamyard streams, not required to be submitted").category).toBeUndefined();
+  expect(gig("streamyard streams, not required to be submitted").skills).toBeUndefined();
+  expect(gig("we don't want google meet or streamyard streams").category).toBeUndefined();
+  expect(gig("we don't want google meet or streamyard streams").skills).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or restream broadcasts").category).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or restream broadcasts").skills).toBeUndefined();
+  expect(gig("looking for wordpress or restream broadcasts")).toMatchObject({ category: "audio_video", skills: ["restream"] });
+  expect(gig("we don't want delays or need streamyard streams or restream broadcasts")).toMatchObject({ category: "audio_video", skills: ["streamyard", "restream"] });
+  expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want zoom calls or streamyard streams").category).toBeUndefined();
+  expect(gig("we don't want zoom calls or streamyard streams").skills).toBeUndefined();
+  expect(gig("need streamyard streams, video not required")).toMatchObject({ category: "audio_video", skills: ["streamyard"] });
+  expect(gig("need restream broadcasts, photo not required")).toMatchObject({ category: "photography", skills: ["restream"] });
+});
