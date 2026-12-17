@@ -16,7 +16,7 @@ const ORIGINS = new Set(["engine", "member", "organizer"]);
 const KINDS = new Set(["intro", "group", "plan", "event", "crew"]);
 const REMOVAL = new Set(["serious_abuse", "left", "other"]);
 const ABUSE = new Set(["spam", "harassment", "scam", "policy"]);
-const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
+const STATES = new Set(["open", "normal", "quiet", "receiving", "paused", "napping", "cooking"]);
 
 const str = (x: unknown) => typeof x === "string" && x.length > 0 && x.trim() === x;
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
