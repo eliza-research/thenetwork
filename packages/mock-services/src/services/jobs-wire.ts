@@ -60,7 +60,27 @@ export function leverPosting(j: Posting & Pick<SeedJob, "remote">, allLocations 
   };
 }
 
+function ashbySalaryComponent(summary: string): Record<string, unknown> | undefined {
+  const m = /\$\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?![a-zA-Z])[^\n]*?(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*([kKmM])?(?![a-zA-Z])/i.exec(summary);
+  if (!m) return undefined;
+  const scale = (s?: string) => (s?.toLowerCase() === "m" ? 1_000_000 : s?.toLowerCase() === "k" ? 1000 : 1);
+  const parse = (digits: string, s?: string) => {
+    const n = Number(digits.replace(/,/g, "")) * scale(s);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  const minValue = parse(m[1]!, m[2]);
+  const maxValue = parse(m[3]!, m[4]);
+  if (minValue === undefined || maxValue === undefined || maxValue < minValue) return undefined;
+  return { compensationType: "Salary", interval: "1 YEAR", currencyCode: "USD", minValue, maxValue };
+}
+
+function ashbyScrapeableSummary(minValue: number, maxValue: number): string {
+  const fmt = (v: number) => (v % 1000 === 0 ? `$${v / 1000}K` : `$${v.toLocaleString("en-US")}`);
+  return `${fmt(minValue)} - ${fmt(maxValue)}`;
+}
+
 export function ashbyJob(j: Posting & Pick<SeedJob, "remote" | "compensation">, includeComp: boolean) {
+  const salary = includeComp && j.compensation ? ashbySalaryComponent(j.compensation) : undefined;
   return {
     id: j.id,
     title: j.title,
@@ -89,7 +109,18 @@ export function ashbyJob(j: Posting & Pick<SeedJob, "remote" | "compensation">, 
     publishedAt: new Date(j.postedAtMs).toISOString(),
     isRemote: j.remote,
     ...(includeComp && j.compensation
-      ? { compensation: { compensationTierSummary: j.compensation } }
+      ? {
+        compensation: {
+          compensationTierSummary: j.compensation,
+          ...(salary
+            ? {
+              scrapeableCompensationSalarySummary: ashbyScrapeableSummary(salary.minValue as number, salary.maxValue as number),
+              compensationTiers: [{ components: [salary] }],
+              summaryComponents: [salary],
+            }
+            : {}),
+        },
+      }
       : {}),
   };
 }
