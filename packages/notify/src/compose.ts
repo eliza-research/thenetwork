@@ -13,7 +13,10 @@ export function headline(n: number): string {
 }
 
 export function composeThreadText(items: readonly InboxItem[]): string {
-  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
+  // A blank summary has nothing to show: it must not render as an empty line or take a page slot
+  // from a real summary. It still counts in "more", so the reply prompt can surface it.
+  const summaries = items.map(i => i.summary.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const lines = summaries.slice(0, MAX_THREAD_LINES);
   const more = items.length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");
