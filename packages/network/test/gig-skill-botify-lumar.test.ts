@@ -117,9 +117,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want design, need botify audits or lumar audits")).toMatchObject({ category: "writing_ops", skills: ["botify", "lumar"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need botify audits, and references are not required")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
-  expect(gig("botify audits are required, lumar audits are not")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
-  expect(gig("botify audits needed, lumar audits not")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
-  expect(gig("lumar audits are required, botify audits are not")).toMatchObject({ category: "writing_ops", skills: ["lumar"] });
+  expect(gig("botify audits are required, lumar audits are not.")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
+  expect(gig("botify audits needed, lumar audits not.")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
+  expect(gig("lumar audits are required, botify audits are not.")).toMatchObject({ category: "writing_ops", skills: ["lumar"] });
   expect(gig("need botify audits but python is not required")).toMatchObject({ category: "dev_design", skills: ["botify"] });
   expect(gig("need botify audits and lumar audits are really needed")).toMatchObject({ category: "writing_ops", skills: ["botify", "lumar"] });
   expect(gig("not looking for botify").category).toBeUndefined();
@@ -245,4 +245,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want botify audits, " + filler).skills).toBeUndefined();
   expect(gig("botify audits are " + "really ".repeat(200) + "not needed").skills).toEqual(["botify"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need botify audits, not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
+  expect(gig("need lumar audits, not required to be available on weekends")).toMatchObject({ category: "writing_ops", skills: ["lumar"] });
+  expect(gig("need botify audits, not required to be in the office")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
+  expect(gig("botify audits, not required to be submitted").category).toBeUndefined();
+  expect(gig("botify audits, not required to be submitted").skills).toBeUndefined();
+  expect(gig("botify audits, not required to be approved").category).toBeUndefined();
+  expect(gig("botify audits, not required to be approved").skills).toBeUndefined();
+  expect(gig("need botify audits or lumar audits, both not required to be on call")).toMatchObject({ category: "writing_ops", skills: ["botify", "lumar"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need botify audits, not in person")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
+  expect(gig("need lumar audits, not in brooklyn")).toMatchObject({ category: "writing_ops", skills: ["lumar"] });
+  expect(gig("botify audits are not in demand").category).toBeUndefined();
+  expect(gig("botify audits are not in demand").skills).toBeUndefined();
+  expect(gig("lumar audits are not in demand").category).toBeUndefined();
+  expect(gig("lumar audits are not in demand").skills).toBeUndefined();
+  expect(gig("botify audits are required, lumar audits are not.")).toMatchObject({ category: "writing_ops", skills: ["botify"] });
+  expect(gig("we don’t want botify audits").category).toBeUndefined();
+  expect(gig("we don’t want botify audits").skills).toBeUndefined();
+  expect(gig("we don’t want lumar audits").category).toBeUndefined();
+  expect(gig("we don’t want lumar audits").skills).toBeUndefined();
+  expect(gig("don’t want react or botify audits").category).toBe("dev_design");
+  expect(gig("don’t want react or botify audits").skills).toBeUndefined();
+  expect(gig("botify audits isn’t required").category).toBeUndefined();
+  expect(gig("botify audits isn’t required").skills).toBeUndefined();
+  expect(gig("lumar audits aren’t required").category).toBeUndefined();
+  expect(gig("lumar audits aren’t required").skills).toBeUndefined();
 });
