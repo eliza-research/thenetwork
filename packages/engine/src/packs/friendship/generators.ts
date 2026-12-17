@@ -89,7 +89,7 @@ export function sameTableAgain(ctx: GenCtx): Candidate[] {
   const out: Candidate[] = [];
   const seen = new Set<string>();
   const seeAgain = positiveSeeIndex(w);
-  const recent = w.interactions.filter(r => r.outcome === "completed" && w.now - r.at < 21 * DAY && r.participants.length >= 2)
+  const recent = w.interactions.filter(r => r.outcome === "completed" && r.at <= w.now && w.now - r.at < 21 * DAY && r.participants.length >= 2)
     .sort((a, b) => (b.at - a.at) || (a.id < b.id ? -1 : 1));
   for (const r of recent) {
     const mutual = (a: MemberId, b: MemberId) => seeAgain.has(`${a}|${b}|${r.id}`) && seeAgain.has(`${b}|${a}|${r.id}`);
