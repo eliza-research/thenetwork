@@ -126,8 +126,10 @@ export async function handleBeaconAndDubRequest(
         (!event || e.event === event) &&
         (!utmCampaign || e.utmCampaign === utmCampaign),
     );
-    const byEvent: Record<string, number> = {};
-    const byBrand: Record<string, number> = {};
+    // Null-prototype maps: an event or brand named "__proto__" or "constructor" is a
+    // count like any other, not the Object prototype or its constructor.
+    const byEvent: Record<string, number> = Object.create(null);
+    const byBrand: Record<string, number> = Object.create(null);
     for (const e of filtered) {
       byEvent[e.event] = (byEvent[e.event] ?? 0) + 1;
       byBrand[e.brand] = (byBrand[e.brand] ?? 0) + 1;
