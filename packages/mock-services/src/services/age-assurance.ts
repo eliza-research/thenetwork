@@ -120,7 +120,11 @@ export async function handleAgeAssuranceRequest(
     const claimedBirthDate = strField(body, "claimedBirthDate").trim() || undefined;
     const rawBand = strField(body, "claimedAgeBand").trim() as VerifiedAgeBand;
     const derivedBand = claimedBirthDate ? ageBandFromBirthDate(claimedBirthDate, nowMs) : null;
-    const ageBand = derivedBand ?? (ALLOWED_BANDS.has(rawBand) ? rawBand : null);
+    // A supplied birth date that does not derive a band (nonexistent, future
+    // or implausible) is invalid age input, not a cue to fall back to the
+    // claimed band: otherwise an adult band rides along with a birth date
+    // the twin itself refuses to read.
+    const ageBand = claimedBirthDate ? derivedBand : (ALLOWED_BANDS.has(rawBand) ? rawBand : null);
     if (!ageBand) {
       return {
         service: "age_assurance",
