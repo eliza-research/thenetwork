@@ -116,9 +116,9 @@ export function linkProjectAgents(project: string, warn: (message: string) => vo
     } else warn(`Preserved ${destination}. Expected a link to ${source}.`);
   }
 
-  if (fs.lstatSync(canonical, { throwIfNoEntry: false })?.isDirectory()) {
+  if (fs.statSync(canonical, { throwIfNoEntry: false })?.isDirectory()) {
     const skills = fs.readdirSync(canonical, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")
+      .filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith(".")
         && fs.statSync(path.join(canonical, entry.name, "SKILL.md"), { throwIfNoEntry: false })?.isFile())
       .map((entry) => entry.name).sort();
     const settingsPath = path.join(project, ".agents/claude-settings.json");
@@ -607,3 +607,4 @@ if (import.meta.main) {
   const target = [cwd, path.resolve(import.meta.dirname, ".."), path.resolve(import.meta.dirname, "../../..")].find((dir) => fs.existsSync(path.join(dir, ".agents/skills"))) ?? cwd;
   linkProjectAgents(target, (message) => process.stderr.write(`Agent setup: ${message}\n`));
 }
+
