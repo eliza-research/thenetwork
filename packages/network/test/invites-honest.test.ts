@@ -672,3 +672,76 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads sharing occasions together as depth in every phrasing", () => {
+  const occasions = [
+    "we spend Christmas together", "we spent Christmas together",
+    "we always spend Christmas together", "we spend every Christmas together",
+    "we've spent every Christmas together", "we have spent every Christmas together",
+    "we celebrate Christmas together", "we celebrated Christmas together",
+    "we spend Christmas Eve together", "we spend New Year together",
+    "we celebrate New Year together", "we spend New Year's Eve together",
+    "we ring in the new year together", "we ring in new year together",
+    "we spend Thanksgiving together", "we celebrate Thanksgiving together",
+    "we spend Eid together", "we celebrate Eid together",
+    "we spend Diwali together", "we celebrate Diwali together",
+    "we spend Hanukkah together", "we celebrate Hanukkah together",
+    "we spend Lunar New Year together", "we celebrate Chinese New Year together",
+    "we spend the holidays together", "we spent the holidays together",
+    "we always spend the holidays together", "we celebrate birthdays together",
+    "we celebrated birthdays together", "we spend every birthday together",
+    "we celebrate our birthdays together", "we celebrate each other's birthdays together",
+    "we spend our birthdays together", "I spend my birthday with her",
+    "I spent my birthday with him", "I celebrate my birthday with her",
+    "she spends her birthday with me", "he celebrated his birthday with me",
+    "I spend Christmas with her", "she spends Christmas with me",
+    "I celebrate New Year with him", "he spends Thanksgiving with me",
+    "she comes to my birthday every year", "he came to my birthday party every year",
+    "she never misses my birthday", "he never misses my birthday party",
+    "she is always there for my birthday", "she's there for every birthday",
+    "I go to her birthday every year", "I never miss her birthday",
+    "I never miss his birthday party", "I'm always there for her birthday",
+    "she throws me a birthday party", "he threw me a birthday party",
+    "she throws birthday parties for me", "I throw her a birthday party",
+    "I threw him a birthday party",
+  ];
+  const notOccasions = [
+    "we never spend Christmas together", "we don't spend Christmas together",
+    "we did not celebrate Christmas together", "we've never spent Christmas together",
+    "we have never celebrated New Year together", "we never celebrate birthdays together",
+    "we don't celebrate birthdays together", "we never spend the holidays together",
+    "we don't spend Thanksgiving together", "we never spend Eid together",
+    "we spend Christmas apart", "we spent Christmas apart",
+    "we celebrate Christmas separately", "we spend the holidays apart",
+    "we spend birthdays apart", "she never comes to my birthday",
+    "he never comes to my birthday party", "she missed my birthday",
+    "he misses my birthday every year", "she wasn't there for my birthday",
+    "she is never there for my birthday", "I never go to her birthday",
+    "I missed her birthday", "I miss his birthday every year",
+    "she doesn't spend Christmas with me", "I don't spend Christmas with her",
+    "he never celebrates my birthday with me",
+  ];
+  const noDepth = [
+    "she celebrates her birthday", "I celebrate my birthday",
+    "she loves Christmas", "Christmas is in December",
+    "her birthday is in June", "they spend Christmas together",
+    "they celebrate birthdays together", "she spends Christmas with her family",
+    "I spend Christmas with my family", "we met at a birthday party",
+    "she sent me a birthday card", "I bought her a birthday present",
+    "I make new year resolutions", "she's on holiday",
+    "I went on holiday", "Monday is a public holiday",
+    "we have an office Christmas party", "she works at Christmas",
+    "I baked a birthday cake", "she is planning a birthday party",
+    "she came to my birthday once", "we are friends",
+    "she is my neighbour", "we work together",
+  ];
+  for (const phrase of occasions) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notOccasions) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

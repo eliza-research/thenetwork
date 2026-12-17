@@ -101,13 +101,83 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Sharing the year's occasions is the same depth statement in
+// every phrasing, in one table instead of one pattern per phrasing:
+// us spending or celebrating Christmas, Christmas Eve, New Year,
+// New Year's Eve, Thanksgiving, Eid, Diwali, Hanukkah, Lunar or
+// Chinese New Year together, every Christmas together, ringing in
+// the new year together, spending the holidays together, celebrating
+// or spending birthdays, our birthdays or each other's birthdays
+// together, me spending or celebrating my birthday, Christmas or
+// New Year with her or him, her or him spending or celebrating her
+// or his birthday, Christmas or Thanksgiving with me, her or him
+// coming to my birthday or birthday party every year, never missing
+// my birthday, always being there for my birthday or there for every
+// birthday, me going to her birthday every year, never missing her
+// or his birthday, always being there for her birthday, and her or
+// him throwing me a birthday party or birthday parties for me, or me
+// throwing her or him one, all read as well depth. Us never or not
+// spending or celebrating Christmas, New Year, birthdays,
+// Thanksgiving, Eid or the holidays together, never having spent or
+// celebrated them together, spending or celebrating Christmas, the
+// holidays or birthdays apart or separately, her or him never
+// coming to my birthday, missing or having missed my birthday, not
+// or never being there for my birthday, me never going to or having
+// missed her birthday, and her or him not spending Christmas or
+// never celebrating my birthday with me, or me not spending
+// Christmas with her, read as somewhat. Her celebrating her own
+// birthday, me celebrating mine, her loving Christmas, Christmas
+// being in December, her birthday being in June, them spending
+// Christmas or celebrating birthdays together, her or me spending
+// Christmas with our own families, us meeting at a birthday party,
+// a birthday card or present, new year resolutions, being or going
+// on holiday, a public holiday, an office Christmas party, her
+// working at Christmas, a birthday cake, her planning a birthday
+// party, her coming to my birthday once, her being my neighbour, us
+// working together, and plain "we are friends" state no depth: the
+// occasion has to be ours, shared, not just marked. Celebrating my
+// wins is a separate table; this one is the named occasions.
+const occasionName =
+  String.raw`(?:christmas(?:\s+eve)?|new\s+year(?:['’]s\s+eve)?|thanksgiving|eid|diwali|hanukkah|(?:lunar|chinese)\s+new\s+year|birthdays?)`;
+const occasionsPhrase =
+  String.raw`we\s+(?:always\s+)?(?:spend|spent|celebrate|celebrated)\s+(?:every\s+|each\s+)?${occasionName}\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+(?:spent|celebrated)\s+every\s+${occasionName}\s+together\b` +
+  String.raw`|we\s+ring\s+in\s+(?:the\s+)?new\s+year\s+together\b` +
+  String.raw`|we\s+(?:always\s+)?(?:spend|spent)\s+the\s+holidays\s+together\b` +
+  String.raw`|we\s+(?:spend|spent|celebrate|celebrated)\s+(?:our|each\s+other['’]s)\s+birthdays\s+together\b` +
+  String.raw`|i\s+(?:spend|spent|celebrate|celebrated)\s+(?:my\s+birthday|${occasionName})\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:spends|spent|celebrates|celebrated)\s+(?:(?:her|his)\s+birthday|${occasionName})\s+with\s+me\b` +
+  String.raw`|(?:she|he)\s+(?:comes|came)\s+to\s+my\s+birthday(?:\s+party)?\s+every\s+year\b` +
+  String.raw`|(?:she|he)\s+never\s+misses\s+my\s+birthday(?:\s+party)?\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+(?:always\s+)?there\s+for\s+(?:my\s+birthday|every\s+birthday)\b` +
+  String.raw`|i\s+go\s+to\s+(?:her|his)\s+birthday(?:\s+party)?\s+every\s+year\b` +
+  String.raw`|i\s+never\s+miss\s+(?:her|his)\s+birthday(?:\s+party)?\b` +
+  String.raw`|i(?:['’]m|\s+am)\s+always\s+there\s+for\s+(?:her|his)\s+birthday\b` +
+  String.raw`|(?:she|he)\s+(?:throws|threw)\s+(?:me\s+a\s+birthday\s+party|birthday\s+parties\s+for\s+me)\b` +
+  String.raw`|i\s+(?:throw|threw)\s+(?:her|him)\s+a\s+birthday\s+party\b`;
+const occasionsDepth = new RegExp(String.raw`\b(?:${occasionsPhrase})`, "i");
+const negatedOccasionsPhrase =
+  String.raw`we\s+(?:never|don['’]t|do\s+not|didn['’]t|did\s+not)\s+(?:spend|celebrate)\s+(?:${occasionName}|the\s+holidays)\s+together\b` +
+  String.raw`|we(?:['’]ve|\s+have)\s+never\s+(?:spent|celebrated)\s+${occasionName}\s+together\b` +
+  String.raw`|we\s+(?:spend|spent|celebrate|celebrated)\s+(?:${occasionName}|the\s+holidays)\s+(?:apart|separately)\b` +
+  String.raw`|(?:she|he)\s+never\s+comes\s+to\s+my\s+birthday(?:\s+party)?\b` +
+  String.raw`|(?:she|he)\s+(?:missed|misses)\s+my\s+birthday(?:\s+every\s+year)?\b` +
+  String.raw`|(?:she|he)\s+(?:wasn['’]t|was\s+not|is\s+never|never\s+is)\s+there\s+for\s+my\s+birthday\b` +
+  String.raw`|i\s+never\s+go\s+to\s+(?:her|his)\s+birthday\b` +
+  String.raw`|i\s+(?:missed|miss)\s+(?:her|his)\s+birthday(?:\s+every\s+year)?\b` +
+  String.raw`|(?:she|he)\s+(?:doesn['’]t|does\s+not)\s+spend\s+${occasionName}\s+with\s+me\b` +
+  String.raw`|i\s+(?:don['’]t|do\s+not)\s+spend\s+${occasionName}\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+never\s+celebrates\s+my\s+birthday\s+with\s+me\b`;
+const negatedOccasionsDepth = new RegExp(String.raw`\b(?:${negatedOccasionsPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedOccasionsDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [occasionsDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
