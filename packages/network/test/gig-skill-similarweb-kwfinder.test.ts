@@ -220,3 +220,35 @@ test("compound subjects refused with both-not-required forms, wanted both-requir
   expect(gig("we don't want video or similarweb reports").category).toBe("audio_video");
   expect(gig("we don't want video or similarweb reports").skills).toBeUndefined();
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need similarweb reports, and kwfinder keywords are not required")).toMatchObject({ category: "writing_ops", skills: ["similarweb"] });
+  expect(gig("need kwfinder keywords, and similarweb reports are not needed")).toMatchObject({ category: "writing_ops", skills: ["kwfinder"] });
+  expect(gig("need similarweb, and kwfinder are not required")).toMatchObject({ category: "writing_ops", skills: ["similarweb"] });
+  expect(gig("need similarweb reports; and kwfinder keywords are not required")).toMatchObject({ category: "writing_ops", skills: ["similarweb"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("similarweb reports and kwfinder keywords are not required").category).toBeUndefined();
+  expect(gig("similarweb reports and kwfinder keywords are not required").skills).toBeUndefined();
+  expect(gig("similarweb reports are needed; kwfinder keywords are not.")).toMatchObject({ category: "writing_ops", skills: ["similarweb"] });
+  expect(gig("kwfinder keywords are needed; similarweb reports are not.")).toMatchObject({ category: "writing_ops", skills: ["kwfinder"] });
+  expect(gig("kwfinder keywords are not.").category).toBeUndefined();
+  expect(gig("kwfinder keywords are not.").skills).toBeUndefined();
+  expect(gig("similarweb is not.").category).toBeUndefined();
+  expect(gig("similarweb is not.").skills).toBeUndefined();
+  expect(gig("kwfinder keywords not.").category).toBeUndefined();
+  expect(gig("kwfinder keywords not.").skills).toBeUndefined();
+  expect(gig("similarweb reports and kwfinder keywords are not.").category).toBeUndefined();
+  expect(gig("similarweb reports and kwfinder keywords are not.").skills).toBeUndefined();
+  expect(gig("need similarweb reports. kwfinder keywords are not required")).toMatchObject({ category: "writing_ops", skills: ["similarweb"] });
+  expect(gig("need similarweb reports, both not required").category).toBeUndefined();
+  expect(gig("need similarweb reports, both not required").skills).toBeUndefined();
+});
+
+test("similarweb audit mixed with graphic design pins writing_ops precedence", () => {
+  expect(gig("need a similarweb audit and graphic design")).toMatchObject({ category: "writing_ops", skills: ["similarweb", "design"] });
+  expect(gig("need graphic design and a similarweb audit")).toMatchObject({ category: "writing_ops", skills: ["similarweb", "design"] });
+  expect(gig("similarweb audits and graphic design")).toMatchObject({ category: "writing_ops", skills: ["similarweb", "design"] });
+});
