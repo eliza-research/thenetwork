@@ -118,7 +118,8 @@ export function SimControlBar({
   const shownScenarios = [...new Map(scenarios.filter((scenario) => scenario.id.trim()).map((scenario) => [scenario.id, { ...scenario, label: scenario.label.trim() ? scenario.label : scenario.id }])).values()];
   const shownChaos = [...new Map(chaosOptions.filter((item) => item.id.trim()).map((item) => [item.id, { ...item, label: item.label.trim() ? item.label : item.id }])).values()];
   const shownScore = Number.isFinite(score) ? score : 0;
-  const shownViolations = Number.isFinite(safetyViolations) && safetyViolations > 0 ? Math.floor(safetyViolations) : 0;
+  const violationsKnown = Number.isFinite(safetyViolations);
+  const shownViolations = violationsKnown && safetyViolations > 0 ? Math.floor(safetyViolations) : 0;
   const shownTimeLabel = simTimeLabel?.trim() ? simTimeLabel.trim() : undefined;
   const activeChaosCount = shownChaos.filter((item) => item.active).length;
 
@@ -210,8 +211,8 @@ export function SimControlBar({
           <span className="text-sm font-semibold text-foreground">{shownScore}</span>
         </div>
         <StatusMark
-          tone={shownViolations === 0 ? "ok" : "destructive"}
-          label={shownViolations === 0 ? "Safe · 0" : `${shownViolations} violations`}
+          tone={violationsKnown && shownViolations === 0 ? "ok" : "destructive"}
+          label={!violationsKnown ? "Violations unknown" : shownViolations === 0 ? "Safe · 0" : `${shownViolations} violations`}
           showLabel
         />
       </div>
