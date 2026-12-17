@@ -474,13 +474,20 @@ export async function handleEventsRequest(
     if (!eventId) {
       return { service: "luma", response: jsonResponse({ error: "event_id is required" }, 400) };
     }
-    if (token) {
-      const tokenRec = ctx.state.opsRecords.get(token);
-      if (!tokenRec || tokenRec.provider !== "luma" || tokenRec.kind !== "cancel_token" || tokenRec.payload.event_id !== eventId) {
-        return { service: "luma", response: jsonResponse({ error: "invalid_cancellation_token", event_id: eventId }, 400) };
-      }
-      ctx.state.opsRecords.delete(token);
+    const tokenRec = token ? ctx.state.opsRecords.get(token) : undefined;
+    const tokenExpiresAtMs = typeof tokenRec?.payload.expires_at === "string" ? Date.parse(tokenRec.payload.expires_at) : Number.NaN;
+    if (
+      !tokenRec ||
+      tokenRec.provider !== "luma" ||
+      tokenRec.kind !== "cancel_token" ||
+      tokenRec.payload.event_id !== eventId ||
+      !Number.isFinite(tokenExpiresAtMs) ||
+      tokenExpiresAtMs <= nowMs
+    ) {
+      if (tokenRec && Number.isFinite(tokenExpiresAtMs) && tokenExpiresAtMs <= nowMs) ctx.state.opsRecords.delete(token);
+      return { service: "luma", response: jsonResponse({ error: "invalid_cancellation_token", event_id: eventId }, 400) };
     }
+    ctx.state.opsRecords.delete(token);
     l2.events.delete(eventId);
     return {
       service: "luma",
