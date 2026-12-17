@@ -89,3 +89,64 @@ describe("resend batch emails", () => {
     }
   });
 });
+
+describe("resend batch review regressions", () => {
+  it("rejects non-string recipients and cc/bcc without sending", async () => {
+    const mock = await startMockServices({ port: 0, seed: 64 });
+    try {
+      for (const entry of [
+        { from: "ops@ntwrk.party", to: [123], subject: "Bad", text: "x" },
+        { from: "ops@ntwrk.party", to: 123, subject: "Bad", text: "x" },
+        { from: "ops@ntwrk.party", to: [null], subject: "Bad", text: "x" },
+        {
+          from: "ops@ntwrk.party",
+          to: ["ada@example.com"],
+          cc: ["grace@example.com"],
+          subject: "Bad",
+          text: "x",
+        },
+      ]) {
+        const res = await sendBatch(mock.url, [entry]);
+        expect(res.status).toBe(422);
+        expect((res.body as unknown as { name: string }).name).toBe("validation_error");
+      }
+      expect(await emailCount(mock.url)).toBe(0);
+    } finally {
+      await mock.stop(true);
+    }
+  });
+
+  it("does not duplicate a concurrent batch and rejects a different body for the key", async () => {
+    const mock = await startMockServices({ port: 0, seed: 65 });
+    try {
+      const entries = [
+        { from: "ops@ntwrk.party", to: "ada@example.com", subject: "First", text: "one" },
+        { from: "ops@ntwrk.party", to: "grace@example.com", subject: "Second", text: "two" },
+      ];
+      const results = await Promise.all([
+        sendBatch(mock.url, entries, { "idempotency-key": "batch-race-key" }),
+        sendBatch(mock.url, entries, { "idempotency-key": "batch-race-key" }),
+      ]);
+      const statuses = results.map((res) => res.status).sort((a, b) => a - b);
+      expect(statuses[0]).toBe(200);
+      expect([200, 409]).toContain(statuses[1]);
+      const conflict = results.find((res) => res.status === 409);
+      if (conflict) {
+        expect((conflict.body as unknown as { name: string }).name).toBe("concurrent_request");
+      }
+      expect(await emailCount(mock.url)).toBe(2);
+      const different = await sendBatch(
+        mock.url,
+        [{ from: "ops@ntwrk.party", to: "ada@example.com", subject: "Other", text: "x" }],
+        { "idempotency-key": "batch-race-key" },
+      );
+      expect(different.status).toBe(422);
+      expect((different.body as unknown as { name: string }).name).toBe(
+        "invalid_idempotency_key",
+      );
+      expect(await emailCount(mock.url)).toBe(2);
+    } finally {
+      await mock.stop(true);
+    }
+  });
+});
