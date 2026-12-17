@@ -102,4 +102,34 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("need chakraui components but radixui components is not required")).toMatchObject({ category: "dev_design", skills: ["chakraui"] });
   expect(gig("we don't want react").skills).toBeUndefined();
   expect(gig("react never needed").skills).toBeUndefined();
+  // Spaced brand forms (Chakra Ui / Radix Ui) read like the slug forms,
+  // with the same declined guard; bare first words alone are not skills.
+  expect(gig("chakra ui")).toMatchObject({ category: "dev_design", skills: ["chakraui"] });
+  expect(gig("chakra ui components")).toMatchObject({ category: "dev_design", skills: ["chakraui"] });
+  expect(gig("radix ui")).toMatchObject({ category: "dev_design", skills: ["radixui"] });
+  expect(gig("radix ui components")).toMatchObject({ category: "dev_design", skills: ["radixui"] });
+  expect(gig("chakra ui components and radix ui components")).toMatchObject({ category: "dev_design", skills: ["chakraui", "radixui"] });
+  expect(gig("need chakra ui components but python is not required")).toMatchObject({ category: "dev_design", skills: ["chakraui"] });
+  expect(gig("need chakra ui components, radix ui not required")).toMatchObject({ category: "dev_design", skills: ["chakraui"] });
+  expect(gig("chakra ui components not required").category).toBeUndefined();
+  expect(gig("chakra ui components not required").skills).toBeUndefined();
+  expect(gig("declined radix ui components").category).toBeUndefined();
+  expect(gig("declined radix ui components").skills).toBeUndefined();
+  expect(gig("chakra ui and radix ui components are not required").category).toBeUndefined();
+  expect(gig("chakra ui and radix ui components are not required").skills).toBeUndefined();
+  expect(gig("radix ui components are never needed").category).toBeUndefined();
+  expect(gig("radix ui components are never needed").skills).toBeUndefined();
+  expect(gig("chakra").category).toBeUndefined();
+  expect(gig("chakra").skills).toBeUndefined();
+  expect(gig("radix").category).toBeUndefined();
+  expect(gig("radix").skills).toBeUndefined();
+});
+
+test("long declined-form input parses without backtracking blowup", () => {
+  const filler = "alpha beta gamma delta ".repeat(500);
+  const started = performance.now();
+  expect(gig("chakra ui components " + filler + "not required").skills).toEqual(["chakraui"]);
+  expect(gig("we don't want chakra ui components, " + filler).skills).toBeUndefined();
+  expect(gig("chakra ui components are " + "really ".repeat(200) + "not needed").skills).toEqual(["chakraui"]);
+  expect(performance.now() - started).toBeLessThan(1000);
 });
