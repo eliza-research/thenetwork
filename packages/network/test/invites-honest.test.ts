@@ -672,3 +672,72 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads ease between us as depth in every phrasing", () => {
+  const atEase = [
+    "our friendship is effortless", "our friendship feels effortless",
+    "being with her is effortless", "being around her is effortless",
+    "it's effortless with her", "it is effortless between us",
+    "we can sit in comfortable silence", "we sit in comfortable silence",
+    "there's comfortable silence between us", "silence between us is comfortable",
+    "we don't need to fill the silence", "we never need to fill the silence",
+    "we pick up where we left off", "we always pick up where we left off",
+    "we pick up right where we left off", "we always pick up exactly where we left off",
+    "it is like no time has passed", "it's like no time has passed",
+    "it feels like no time has passed", "as if no time had passed between us",
+    "conversation flows easily between us", "our conversations flow easily",
+    "conversation always flows with her", "we never run out of things to talk about",
+    "we never run out of things to say", "we never run out of conversation",
+    "it is never awkward between us", "it's never awkward with her",
+    "there are no awkward silences between us", "we never have awkward silences",
+    "there is never any awkwardness between us", "she is easy to talk to",
+    "she's so easy to talk to", "she is easy to be around",
+    "she is easy to be with", "being around her is easy",
+    "being with her feels easy", "being with her feels natural",
+    "everything feels easy with her", "talking to her comes naturally",
+    "conversation comes easily with her", "I lose track of time with her",
+    "we lose track of time together", "hours fly by with her",
+    "time flies when we're together", "time flies when I'm with her",
+    "I never feel awkward around her", "we're comfortable sitting in silence",
+  ];
+  const uneasy = [
+    "it is awkward between us", "it's always awkward with her",
+    "there are awkward silences between us", "we have lots of awkward silences",
+    "silence between us is uncomfortable", "there are uncomfortable silences between us",
+    "conversation feels forced with her", "our conversations are forced",
+    "conversation is always forced between us", "we run out of things to talk about",
+    "we quickly run out of things to say", "she is hard to talk to",
+    "she's difficult to talk to", "she is hard to be around",
+    "being around her is draining", "being with her is exhausting",
+    "she drains me", "I feel drained after seeing her",
+    "I walk on eggshells around her", "I'm walking on eggshells with her",
+    "our friendship feels like hard work", "being friends with her feels like work",
+    "everything feels forced with her", "I never know what to say to her",
+    "we struggle to find things to talk about", "I struggle to make conversation with her",
+    "we only make small talk", "we only ever make small talk",
+    "it never feels natural with her", "being with her never feels easy",
+    "conversation never flows with her", "silence with her is awkward",
+  ];
+  const noDepth = [
+    "she makes it look effortless", "her style is effortless",
+    "she enjoys comfortable silence alone", "I picked up where I left off in my book",
+    "she picked up the book", "no time has passed in the novel",
+    "the conversation flowed in the meeting", "she's never awkward on stage",
+    "her presentation was easy to follow", "I lose track of time reading",
+    "hours fly by at work", "time flies when I'm busy",
+    "there was an awkward silence in the meeting", "my job is draining",
+    "the meeting was exhausting", "she walks on eggshells around her boss",
+    "hard work pays off", "she makes small talk with clients",
+    "we make small talk at networking events", "she talks easily to strangers",
+    "she feels at ease on stage", "we are friends",
+  ];
+  for (const phrase of atEase) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of uneasy) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

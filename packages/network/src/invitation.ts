@@ -101,13 +101,130 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Ease between us is the same depth statement in every phrasing,
+// in one table instead of one pattern per phrasing: our friendship
+// being or feeling effortless, being with or around her being
+// effortless, it being effortless with her or between us, us being
+// able to sit or sitting in comfortable silence, there being
+// comfortable silence between us, silence between us being
+// comfortable, us not or never needing to fill the silence, us
+// picking up, always picking up, picking up right or always picking
+// up exactly where we left off, it being or feeling like no time
+// has passed, as if no time had passed between us, conversation
+// flowing easily between us, our conversations flowing easily,
+// conversation always flowing with her, us never running out of
+// things to talk about, things to say or conversation, it never
+// being awkward between us or with her, there being no awkward
+// silences between us, us never having awkward silences, there
+// never being any awkwardness between us, her being easy or so
+// easy to talk to, easy to be around or easy to be with, being
+// around her being easy, being with her feeling easy or natural,
+// everything feeling easy with her, talking to her coming
+// naturally, conversation coming easily with her, me losing track
+// of time with her, us losing track of time together, hours flying
+// by with her, time flying when we are together or when I am with
+// her, me never feeling awkward around her, and us being
+// comfortable sitting in silence all read as well depth. It being
+// awkward between us or always awkward with her, there being
+// awkward or uncomfortable silences between us, us having lots of
+// awkward silences, silence between us being uncomfortable or
+// silence with her being awkward, conversation feeling forced with
+// her, our conversations being forced, conversation always being
+// forced between us, us running or quickly running out of things
+// to talk about or to say, her being hard or difficult to talk to
+// or hard to be around, being around her being draining, being
+// with her being exhausting, her draining me, me feeling drained
+// after seeing her, me walking on eggshells around or with her,
+// our friendship feeling like hard work, being friends with her
+// feeling like work, everything feeling forced with her, me never
+// knowing what to say to her, us struggling to find things to talk
+// about, me struggling to make conversation with her, us only or
+// only ever making small talk, it never feeling natural with her,
+// being with her never feeling easy, and conversation never flowing
+// with her read as somewhat. Her making it look effortless, her
+// style being effortless, her enjoying comfortable silence alone,
+// me picking up where I left off in a book, her picking up a book,
+// no time having passed in a novel, conversation flowing in a
+// meeting, her never being awkward on stage, a presentation being
+// easy to follow, me losing track of time reading, hours flying by
+// at work, time flying when I am busy, an awkward silence in a
+// meeting, a job being draining, a meeting being exhausting, her
+// walking on eggshells around her boss, hard work paying off, her
+// making small talk with clients, us making small talk at
+// networking events, her talking easily to strangers, her feeling
+// at ease on stage, and plain "we are friends" state no depth: the
+// ease has to be between us.
+const easePhrase =
+  String.raw`our\s+friendship\s+(?:is|feels)\s+effortless\b` +
+  String.raw`|being\s+(?:with|around)\s+(?:her|him|them)\s+is\s+effortless\b` +
+  String.raw`|it(?:['’]s|\s+is)\s+effortless\s+(?:with\s+(?:her|him|them)|between\s+us)\b` +
+  String.raw`|we\s+(?:can\s+)?sit\s+in\s+comfortable\s+silence\b` +
+  String.raw`|there(?:['’]s|\s+is)\s+comfortable\s+silence\s+between\s+us\b` +
+  String.raw`|silence\s+between\s+us\s+is\s+comfortable\b` +
+  String.raw`|we\s+(?:don['’]t|do\s+not|never)\s+need\s+to\s+fill\s+the\s+silence\b` +
+  String.raw`|we\s+(?:always\s+)?pick\s+up\s+(?:right\s+|exactly\s+)?where\s+we\s+left\s+off\b` +
+  String.raw`|it(?:['’]s|\s+is|\s+feels)\s+like\s+no\s+time\s+has\s+passed\b` +
+  String.raw`|as\s+if\s+no\s+time\s+had\s+passed\s+between\s+us\b` +
+  String.raw`|conversation\s+flows\s+easily\s+between\s+us\b` +
+  String.raw`|our\s+conversations?\s+flows?\s+easily\b` +
+  String.raw`|conversation\s+always\s+flows\s+with\s+(?:her|him|them)\b` +
+  String.raw`|we\s+never\s+run\s+out\s+of\s+(?:things\s+to\s+(?:talk\s+about|say)|conversation)\b` +
+  String.raw`|it(?:['’]s|\s+is)\s+never\s+awkward\s+(?:between\s+us|with\s+(?:her|him|them))\b` +
+  String.raw`|there\s+are\s+no\s+awkward\s+silences\s+between\s+us\b` +
+  String.raw`|we\s+never\s+have\s+awkward\s+silences\b` +
+  String.raw`|there\s+is\s+never\s+any\s+awkwardness\s+between\s+us\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+(?:so\s+)?easy\s+to\s+talk\s+to\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+easy\s+to\s+be\s+(?:around|with)\b` +
+  String.raw`|being\s+around\s+(?:her|him|them)\s+is\s+easy\b` +
+  String.raw`|being\s+with\s+(?:her|him|them)\s+feels\s+(?:easy|natural)\b` +
+  String.raw`|everything\s+feels\s+easy\s+with\s+(?:her|him|them)\b` +
+  String.raw`|talking\s+to\s+(?:her|him|them)\s+comes\s+naturally\b` +
+  String.raw`|conversation\s+comes\s+easily\s+with\s+(?:her|him|them)\b` +
+  String.raw`|i\s+lose\s+track\s+of\s+time\s+with\s+(?:her|him|them)\b` +
+  String.raw`|we\s+lose\s+track\s+of\s+time\s+together\b` +
+  String.raw`|hours\s+fly\s+by\s+with\s+(?:her|him|them)\b` +
+  String.raw`|time\s+flies\s+when\s+we(?:['’]re|\s+are)\s+together\b` +
+  String.raw`|time\s+flies\s+when\s+i(?:['’]m|\s+am)\s+with\s+(?:her|him|them)\b` +
+  String.raw`|i\s+never\s+feel\s+awkward\s+around\s+(?:her|him|them)\b` +
+  String.raw`|we(?:['’]re|\s+are)\s+comfortable\s+sitting\s+in\s+silence\b`;
+const easeDepth = new RegExp(String.raw`\b(?:${easePhrase})`, "i");
+const negatedEasePhrase =
+  String.raw`it(?:['’]s|\s+is)\s+(?:always\s+)?awkward\s+(?:between\s+us|with\s+(?:her|him|them))\b` +
+  String.raw`|there\s+are\s+(?:awkward|uncomfortable)\s+silences\s+between\s+us\b` +
+  String.raw`|we\s+have\s+lots\s+of\s+awkward\s+silences\b` +
+  String.raw`|silence\s+between\s+us\s+is\s+uncomfortable\b` +
+  String.raw`|silence\s+with\s+(?:her|him|them)\s+is\s+awkward\b` +
+  String.raw`|conversation\s+feels\s+forced\s+with\s+(?:her|him|them)\b` +
+  String.raw`|our\s+conversations?\s+(?:is|are)\s+forced\b` +
+  String.raw`|conversation\s+is\s+always\s+forced\s+between\s+us\b` +
+  String.raw`|we\s+(?:quickly\s+)?run\s+out\s+of\s+things\s+to\s+(?:talk\s+about|say)\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+(?:hard|difficult)\s+to\s+talk\s+to\b` +
+  String.raw`|(?:she|he)(?:['’]s|\s+is)\s+hard\s+to\s+be\s+around\b` +
+  String.raw`|being\s+around\s+(?:her|him|them)\s+is\s+draining\b` +
+  String.raw`|being\s+with\s+(?:her|him|them)\s+is\s+exhausting\b` +
+  String.raw`|(?:she|he)\s+drains\s+me\b` +
+  String.raw`|i\s+feel\s+drained\s+after\s+seeing\s+(?:her|him|them)\b` +
+  String.raw`|i(?:['’]m|\s+am)?\s*(?:walk|walking)\s+on\s+eggshells\s+(?:around|with)\s+(?:her|him|them)\b` +
+  String.raw`|our\s+friendship\s+feels\s+like\s+hard\s+work\b` +
+  String.raw`|being\s+friends\s+with\s+(?:her|him|them)\s+feels\s+like\s+work\b` +
+  String.raw`|everything\s+feels\s+forced\s+with\s+(?:her|him|them)\b` +
+  String.raw`|i\s+never\s+know\s+what\s+to\s+say\s+to\s+(?:her|him|them)\b` +
+  String.raw`|we\s+struggle\s+to\s+find\s+things\s+to\s+talk\s+about\b` +
+  String.raw`|i\s+struggle\s+to\s+make\s+conversation\s+with\s+(?:her|him|them)\b` +
+  String.raw`|we\s+only\s+(?:ever\s+)?make\s+small\s+talk\b` +
+  String.raw`|it\s+never\s+feels\s+natural\s+with\s+(?:her|him|them)\b` +
+  String.raw`|being\s+with\s+(?:her|him|them)\s+never\s+feels\s+easy\b` +
+  String.raw`|conversation\s+never\s+flows\s+with\s+(?:her|him|them)\b`;
+const negatedEaseDepth = new RegExp(String.raw`\b(?:${negatedEasePhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedEaseDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [easeDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
