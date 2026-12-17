@@ -73,7 +73,7 @@ export function styleViolations(text: string, opts: StyleViolationOptions = {}):
   if ((text.match(/[?？]/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
   if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|(?<!\d)(?:\+1|1)?[2-9]\d{9}(?!\d)|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
-  if (/!{2,}|you won't believe|act now|last chance|flash sale|mega sale|clearance event/i.test(text)) v.push("pushy");
+  if (/!{2,}|you won't believe|act now|last chance|\b(?:flash sale|mega sale|clearance event)\b/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
   if (/\b(?:reply|text|say|send|type)(?:\s+back|\s+with)?\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
   if (/\bthey (?:say they )?(?:plays|has|does|works|teaches|gives|cooks|throws|shoots|sings|edits|loves|ha|doe|[A-Z]{2,}|[a-z]+ (?:engineer|designer|player))\b|\b(?:asked me for|someone for) (?:meet|make|find|get|play|join|go|try|start|be|learn)\b/.test(text)) v.push("grammar");
