@@ -7,7 +7,7 @@ export type CardTitleProps = ComponentProps<"h3">;
 /** Whether the children are only blank text (single string, array of blank strings, zero-width), so no empty surface renders. */
 export function isBlankCardChildren(children: ReactNode): boolean {
   if (typeof children === "string") return !children.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
-  if (Array.isArray(children)) return children.length > 0 && children.every((child) => child === null || child === undefined || typeof child === "boolean" || isBlankCardChildren(child));
+  if (Array.isArray(children)) return children.length > 0 && children.every((child: ReactNode) => child === null || child === undefined || typeof child === "boolean" || isBlankCardChildren(child));
   return false;
 }
 

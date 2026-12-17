@@ -9,5 +9,7 @@ describe("ui-card-blank-children", () => {
     expect(isBlankCardChildren("\u200B")).toBe(true);
     expect(isBlankCardChildren("Hello")).toBe(false);
     expect(isBlankCardChildren([" ", "Hello"])).toBe(false);
+    expect(isBlankCardChildren([null, " "])).toBe(true);
+    expect(isBlankCardChildren([null, "Hello"])).toBe(false);
   });
 });
