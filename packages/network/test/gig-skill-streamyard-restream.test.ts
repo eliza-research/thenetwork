@@ -193,3 +193,34 @@ test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed
   expect(gig("need streamyard streams, video not required")).toMatchObject({ category: "audio_video", skills: ["streamyard"] });
   expect(gig("need restream broadcasts, photo not required")).toMatchObject({ category: "photography", skills: ["restream"] });
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need streamyard streams or restream broadcasts, both not required").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both not required").skills).toBeUndefined();
+  expect(gig("need streamyard streams and restream broadcasts, both are not required").category).toBeUndefined();
+  expect(gig("need streamyard streams and restream broadcasts, both are not required").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both aren't required").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both aren't required").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts both not required").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts both not required").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both of them not required").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both of them not required").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both skills not required").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both skills not required").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both are unnecessary").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts; both not needed").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts; both not needed").skills).toBeUndefined();
+  expect(gig("streamyard streams, both not required").category).toBeUndefined();
+  expect(gig("streamyard streams, both not required").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need streamyard streams or restream broadcasts, both required")).toMatchObject({ category: "audio_video", skills: ["streamyard", "restream"] });
+  expect(gig("need streamyard streams or restream broadcasts, both not required to work weekends")).toMatchObject({ category: "audio_video", skills: ["streamyard", "restream"] });
+  expect(gig("need streamyard streams or restream broadcasts, both are not required to work weekends")).toMatchObject({ category: "audio_video", skills: ["streamyard", "restream"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or restream broadcasts").category).toBe("photography");
+  expect(gig("we don't want photo or restream broadcasts").skills).toBeUndefined();
+  expect(gig("we don't want video or streamyard streams").category).toBe("audio_video");
+  expect(gig("we don't want video or streamyard streams").skills).toBeUndefined();
+});
