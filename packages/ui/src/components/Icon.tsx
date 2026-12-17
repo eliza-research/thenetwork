@@ -31,7 +31,7 @@ export function iconLabel(label: string | undefined): string | undefined {
 }
 
 /** The size as shown: `large`/`small` map onto the `lg`/`sm` variants, unknown sizes fall back to `md`. */
-export function iconSize(size: IconProps["size"] | string): "sm" | "md" | "lg" {
+export function iconSize(size: string | null | undefined): "sm" | "md" | "lg" {
   const key = typeof size === "string" ? size.trim().toLowerCase() : size;
   return key === "large" ? "lg" : key === "small" ? "sm" : key === "sm" || key === "md" || key === "lg" ? key : "md";
 }
