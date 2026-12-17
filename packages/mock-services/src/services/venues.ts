@@ -942,7 +942,8 @@ export async function handleVenuesRequest(
         : null;
       const mask = parseFieldMask(req.headers.get("x-goog-fieldmask"), "places.");
 
-      const matched = [...vs.venuesByPlaceId.values()]
+    const rankByDistance = strField(body, "rankPreference").trim().toUpperCase() === "DISTANCE";
+    const candidates = [...vs.venuesByPlaceId.values()]
         .filter((v) => {
           if (distanceMeters(circle, v.lat, v.lng) > circle.radius) return false;
           if (includedTypes && includedTypes.size > 0) {
@@ -952,9 +953,11 @@ export async function handleVenuesRequest(
             if (v.types.some((t) => excludedTypes.has(t.toLowerCase()))) return false;
           }
           return true;
-        })
-        .slice(0, maxResults)
-        .map((v) => formatGooglePlacePayload(v, mask));
+              });
+      if (rankByDistance) {
+        candidates.sort((a, b) => distanceMeters(circle, a.lat, a.lng) - distanceMeters(circle, b.lat, b.lng));
+      }
+      const matched = candidates.slice(0, maxResults).map((v) => formatGooglePlacePayload(v, mask));
 
       return {
         service: "venues",
