@@ -56,5 +56,9 @@ describe("db-migration-pg-stat-get-db-deadlocks", () => {
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::bigint) || 'g_stat_get_db_deadlocks()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_db_deadlocks/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr((112)) || 'g_stat_get_db_deadlocks()'; END $$", "0007_sample")).toThrow(/calls pg_stat_get_db_deadlocks/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN q := 'select pg_stat_get_db_dea'; q := q || 'dlocks()'; EXECUTE q; END $$", "0007_sample")).toThrow(/calls pg_stat_get_db_deadlocks/);
+    expect(() => assertMigrationTextAllowed("select pg_blocking_pids()", "0007_sample")).toThrow(/calls pg_blocking_pids/);
+    expect(() => assertMigrationTextAllowed("select pg_get_wal_replay_pause_state()", "0007_sample")).toThrow(/calls pg_get_wal_replay_pause_state/);
+    expect(() => assertMigrationTextAllowed("select reverse(')(skcoldaed_bd_teg_tats_gp')", "0007_sample")).toThrow(/calls pg_stat_get_db_deadlocks/);
+    expect(() => assertMigrationTextAllowed("select translate('pgXstat_get_db_deadlocks()', 'X', '_')", "0007_sample")).toThrow(/calls pg_stat_get_db_deadlocks/);
   });
 });
