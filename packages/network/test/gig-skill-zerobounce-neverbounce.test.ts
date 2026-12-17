@@ -189,3 +189,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("zerobounce lists are " + "really ".repeat(200) + "not needed").skills).toEqual(["zerobounce"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound subjects refused with both-not-required forms, wanted both-required and both-not-required-to-action controls, and bare photo/video alias refusals", () => {
+  expect(gig("need zerobounce lists or neverbounce checks, both not required").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both not required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists and neverbounce checks, both are not required").category).toBeUndefined();
+  expect(gig("need zerobounce lists and neverbounce checks, both are not required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both aren't required").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both aren't required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks both not required").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks both not required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both of them not required").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both of them not required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both skills not required").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both skills not required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both are unnecessary").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both are unnecessary").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks; both not needed").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks; both not needed").skills).toBeUndefined();
+  expect(gig("zerobounce lists, both not required").category).toBeUndefined();
+  expect(gig("zerobounce lists, both not required").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both not required to be submitted").category).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both not required to be submitted").skills).toBeUndefined();
+  expect(gig("need zerobounce lists or neverbounce checks, both required")).toMatchObject({ category: "writing_ops", skills: ["zerobounce", "neverbounce"] });
+  expect(gig("need zerobounce lists or neverbounce checks, both not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zerobounce", "neverbounce"] });
+  expect(gig("need zerobounce lists or neverbounce checks, both are not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["zerobounce", "neverbounce"] });
+  expect(gig("need react developer, both not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want photo or neverbounce checks").category).toBe("photography");
+  expect(gig("we don't want photo or neverbounce checks").skills).toBeUndefined();
+  expect(gig("we don't want video or zerobounce lists").category).toBe("audio_video");
+  expect(gig("we don't want video or zerobounce lists").skills).toBeUndefined();
+});
