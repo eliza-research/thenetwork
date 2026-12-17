@@ -40,8 +40,14 @@ export type Delivery =
 export const RECENT_MS = surfaceRecentMs;
 export const MAX_IGNORED_STREAK = maxIgnoredStreak;
 
+/** A last-used stamp counts as recent only inside the window ending now: a future stamp
+ * (clock skew, a restored backup) is not use that just happened. */
+function usedRecently(lastUsedAt: number | undefined, now: number, windowMs: number): boolean {
+  return lastUsedAt !== undefined && lastUsedAt <= now && now - lastUsedAt <= windowMs;
+}
+
 export function score(s: SurfaceSignal, now: number): number {
-  return deliverySurfaceScore(s.acted, s.ignored, s.lastUsedAt !== undefined && now - s.lastUsedAt <= RECENT_MS, s.active);
+  return deliverySurfaceScore(s.acted, s.ignored, usedRecently(s.lastUsedAt, now, RECENT_MS), s.active);
 }
 
 const usable = (s: SurfaceSignal) => surfaceIsUsable(s.active, s.ignoredStreak);
@@ -59,7 +65,7 @@ const UPDATE_CHANNEL = {
 export function hasActiveLocalAgent(signals: readonly SurfaceSignal[], now: number, recentWindowMs = RECENT_MS): boolean {
   const sig = signals.find(s => isLocalAgentSurface(s.surface));
   if (!sig || !usable(sig)) return false;
-  return sig.lastUsedAt !== undefined && now - sig.lastUsedAt <= recentWindowMs;
+  return usedRecently(sig.lastUsedAt, now, recentWindowMs);
 }
 
 export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], now: number): Delivery {

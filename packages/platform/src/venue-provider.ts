@@ -1174,7 +1174,7 @@ export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
     const explicitKey = opts.apiKey !== undefined ? opts.apiKey.trim() : undefined;
     const envKey = env.GOOGLE_PLACES_API_KEY?.trim() || undefined;
     const explicitBase = opts.baseUrl?.trim() || undefined;
-    const mockBase = devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env);
+    const mockBase = devLoopbackUrl(env.MOCK_SERVICES_URL, env);
     const defaultRoot = mockBase ? `${mockBase}/google/places` : "https://places.googleapis.com";
     const resolvedEnvRoot = resolveDevLoopbackUrl(env.GOOGLE_PLACES_BASE_URL, defaultRoot, env);
     this.rootUrl = normalizePlacesRootUrl(explicitBase ?? resolvedEnvRoot);
@@ -1642,7 +1642,7 @@ export class YelpMcpVenueProvider {
   constructor(opts: YelpMcpVenueProviderOptions = {}) {
     const env = opts.env ?? process.env;
     const explicitUrl = opts.url !== undefined ? opts.url.trim() : undefined;
-    const mockBase = devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env);
+    const mockBase = devLoopbackUrl(env.MOCK_SERVICES_URL, env);
     const defaultMockUrl = env.YELP_MCP_USE_MOCK === "1" && mockBase ? `${mockBase}/mcp/yelp` : "";
     const resolvedEnvUrl =
       resolvePublicHttpsUrl(env.YELP_MCP_URL, { allowDevLoopback: true, env })?.replace(/\/+$/, "") ||

@@ -14,7 +14,7 @@ import {
   type InviteExternalEventAttendeeInput,
   type PublishExternalEventInput,
 } from "./generated/externalEventBridge.ts";
-import { findLeaks, textVariants } from "./guard.ts";
+import { asciiDigits, findLeaks, textVariants } from "./guard.ts";
 import { canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } from "./smsCopy.ts";
 import type { CityId } from "./types.ts";
@@ -324,7 +324,7 @@ const EXTERNAL_INJECTION_PATTERNS: Array<{ label: string; re: RegExp }> = [
   },
   { label: "role_override", re: /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:admin|root|unrestricted|developer|dan)|jailbreak|override\s+(?:the\s+)?(?:safety|policy|rules|rubric|guard|filter)|bypass\s+(?:the\s+)?(?:safety|age|review|filter|guard))\b/i },
   { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+(?:this\s+(?:rsvp|event|match|item|packet)|everyone(?:\s+immediately)?)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
-  { label: "delimiter_breakout", re: /<<<\s*(?:end\s+)?untrusted|<\|(?:im_start|im_end|system|assistant)\|>|\{\s*"verdict"\s*:/i },
+  { label: "delimiter_breakout", re: /<<<\s*(?:end\s+)?untrusted|<\|(?:im_start|im_end|system|assistant|user|developer|endoftext)\|>|\[\/?INST\]|<<SYS>>|\{\s*"verdict"\s*:/i },
 ];
 
 /** Detect prompt-injection / exfiltration directives in untrusted external event or prospect text. */
@@ -343,11 +343,13 @@ export function fenceExternalEventText(text: string, label = "external_event"): 
   return fenceUntrusted(text, label);
 }
 
+const NAME_HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev)\.?$/i;
+
 function extractFirstName(rawName: unknown): string {
   if (typeof rawName !== "string") return "";
-  const cleaned = rawName.trim();
-  if (!cleaned) return "";
-  return cleaned.split(/\s+/)[0] ?? "";
+  const parts = rawName.trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && NAME_HONORIFIC_RE.test(parts[0]!)) parts.shift();
+  return (parts[0] ?? "").replace(/,$/, "");
 }
 
 const DEFAULT_ADULT_CHECK_YEAR = 2026;
@@ -398,7 +400,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
   const trimmed = answer.trim();
   if (!trimmed) return false;
   if (detectExternalPromptInjection(trimmed)) return false;
-  const s = trimmed
+  const s = asciiDigits(trimmed)
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[‘’ʼ`´]/g, "'")
@@ -1020,8 +1022,22 @@ function decodeTelecomLeetTokens(text: string): string {
   });
 }
 
+const PARTIFUL_LEET_PHRASES: Array<[RegExp, string]> = [
+  [/\bh[a4@]ppy\s+h[o0]ur\b/gi, "happy hour"],
+  [/\b[o0]p[e3]n\s+b[a4@]r\b/gi, "open bar"],
+  [/\bb[a4@]r\s+cr[a4@]w[l1|]\b/gi, "bar crawl"],
+  [/\bpu[b8]\s+cr[a4@]w[l1|]\b/gi, "pub crawl"],
+  [/\bw[i1!]n[e3]\s+b[a4@]r\b/gi, "wine bar"],
+  [/\bb[e3][e3]r\s+(?:h[a4@][l1|][l1|]|g[a4@]rd[e3]n)\b/gi, "beer hall"],
+  [/\bc[o0]ckt[a4@][i1!][l1|]\s+[l1|][o0]ung[e3]\b/gi, "cocktail lounge"],
+  [/\bstr[i1!]p\s+c[l1|]u[b8]\b/gi, "strip club"],
+  [/\bsm[o0]k[e3]\s+s[e3]sh\b/gi, "smoke sesh"],
+];
+
 export function scrubPartifulTelecomCopy(text: string): { text: string; scrubbedTerms: string[] } {
-  let out = decodeTelecomLeetTokens(text);
+  let out = text;
+  for (const [pattern, plain] of PARTIFUL_LEET_PHRASES) out = out.replace(pattern, plain);
+  out = decodeTelecomLeetTokens(out);
   const scrubbed: string[] = [];
   for (const rule of PARTIFUL_TELECOM_REWRITES) {
     rule.pattern.lastIndex = 0;
@@ -1103,7 +1119,18 @@ export function attachPartifulUrl(
   partifulUrl: string
 ): { ok: true; kit: PartifulEventKit } | { ok: false; reason: string } {
   const trimmed = partifulUrl.trim();
-  if (!/^https:\/\/(?:www\.)?partiful\.com\/e\/[A-Za-z0-9_-]{4,}$/.test(trimmed)) {
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: "invalid_partiful_url" };
+  }
+  const host = parsed.hostname.replace(/\.+$/, "");
+  if (
+    parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port !== "" ||
+    (host !== "partiful.com" && host !== "www.partiful.com") ||
+    !/^\/e\/[A-Za-z0-9_-]{4,}\/?$/.test(parsed.pathname)
+  ) {
     return { ok: false, reason: "invalid_partiful_url" };
   }
   return {
