@@ -35,5 +35,8 @@ describe("TrafficLog.query limit handling", () => {
     expect(log.query({ limit: 5 })).toHaveLength(5);
     expect(log.query({ limit: 999_999 })).toHaveLength(300);
     expect(log.query({})).toHaveLength(200);
+    // An explicit zero (or negative) limit asks for no entries at all.
+    expect(log.query({ limit: 0 })).toEqual([]);
+    expect(log.query({ limit: -3 })).toEqual([]);
   });
 });
