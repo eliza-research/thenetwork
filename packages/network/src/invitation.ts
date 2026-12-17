@@ -101,13 +101,102 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Respect between us is the same depth statement in every phrasing,
+// in one table instead of one pattern per phrasing: her respecting
+// me, really respecting me, having a lot of, great or deep respect
+// for me, treating me with respect, always treating me with respect,
+// treating me with great respect or with dignity, respecting my
+// boundaries, decisions, choices, opinion, views, privacy, time,
+// feelings, wishes, independence or space, honouring or honoring my
+// boundaries, valuing my opinion, input, judgment, judgement or what
+// I think, taking my opinion, my views or me seriously, treating me
+// as or like an equal, us treating each other as equals or with
+// respect, there being mutual respect between us, us having mutual
+// respect, respecting each other or having a lot of respect for each
+// other, her never talking down to me, never belittling me, never
+// putting me down, never patronising or patronizing me, never being
+// condescending to me, respecting when I say no, speaking or talking
+// to me with respect, holding me in high regard, having high regard
+// for me, and looking up to me all read as well depth. Her not
+// respecting me, having no respect for me, never respecting my
+// boundaries, not respecting my boundaries, decisions, opinion or
+// privacy, talking or always talking down to me, belittling me,
+// putting me down, patronising or patronizing me, being condescending
+// to me, treating me like a child or like I am stupid, dismissing my
+// opinion or views, ignoring, crossing or violating my boundaries,
+// not or never taking me seriously, not valuing my opinion, treating
+// me with no respect or without respect, disrespecting me, insulting
+// me, calling me names, treating me as inferior, and us having no
+// respect for each other read as somewhat. Respecting her boss,
+// elders or parents, being very respectful, respecting the law, the
+// rules, a deadline or the schedule, having respect for nature,
+// valuing honesty or her own privacy, taking her job seriously,
+// treating her patients or everyone with respect, admiring a
+// painting, looking up to her mentor, me respecting her, speaking
+// respectfully in meetings, honouring a contract, never talking down
+// to her students, and being respected in her field state no
+// depth: the respect has to be for me, between us.
+const respectPhrase =
+  String.raw`(?:really\s+)?respects?\s+me\b` +
+  String.raw`|has\s+(?:a\s+lot\s+of|great|deep|so\s+much)\s+respect\s+for\s+me\b` +
+  String.raw`|always\s+treats?\s+me\s+with\s+respect\b` +
+  String.raw`|treats?\s+me\s+with\s+(?:great\s+)?(?:respect|dignity)\b` +
+  String.raw`|respects?\s+my\s+(?:boundaries|decisions|choices|opinion|opinions|views|privacy|time|feelings|wishes|independence|space)\b` +
+  String.raw`|(?:honours?|honors?)\s+my\s+boundaries\b` +
+  String.raw`|values?\s+my\s+(?:opinion|opinions|input|judgment|judgement)\b` +
+  String.raw`|values?\s+what\s+i\s+think\b` +
+  String.raw`|takes?\s+my\s+(?:opinion|opinions|views)\s+seriously\b` +
+  String.raw`|takes?\s+me\s+seriously\b` +
+  String.raw`|treats?\s+me\s+(?:as|like)\s+an\s+equal\b` +
+  String.raw`|treat\s+each\s+other\s+as\s+equals\b` +
+  String.raw`|treat\s+each\s+other\s+with\s+respect\b` +
+  String.raw`|mutual\s+respect\s+between\s+us\b` +
+  String.raw`|have\s+mutual\s+respect\b` +
+  String.raw`|respect\s+each\s+other\b` +
+  String.raw`|have\s+(?:a\s+lot\s+of|great|deep)\s+respect\s+for\s+each\s+other\b` +
+  String.raw`|never\s+talks?\s+down\s+to\s+me\b` +
+  String.raw`|never\s+belittles?\s+me\b` +
+  String.raw`|never\s+puts?\s+me\s+down\b` +
+  String.raw`|never\s+(?:patronises?|patronizes?)\s+me\b` +
+  String.raw`|never\s+condescending\s+to\s+me\b` +
+  String.raw`|respects?\s+when\s+i\s+say\s+no\b` +
+  String.raw`|(?:speaks?|talks?)\s+to\s+me\s+with\s+respect\b` +
+  String.raw`|holds?\s+me\s+in\s+high\s+regard\b` +
+  String.raw`|has\s+high\s+regard\s+for\s+me\b` +
+  String.raw`|looks?\s+up\s+to\s+me\b`;
+const respectDepth = new RegExp(String.raw`\b(?:${respectPhrase})`, "i");
+const negatedRespectPhrase =
+  String.raw`(?:doesn['’]t|does\s+not|do\s+not)\s+respect\s+me\b` +
+  String.raw`|has\s+no\s+respect\s+for\s+me\b` +
+  String.raw`|never\s+respects?\s+my\s+boundaries\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+respect\s+my\s+(?:boundaries|decisions|choices|opinion|opinions|views|privacy|time|feelings|wishes)\b` +
+  String.raw`|(?<!never\s)(?:always\s+)?talks?\s+down\s+to\s+me\b` +
+  String.raw`|(?<!never\s)belittles?\s+me\b` +
+  String.raw`|(?<!never\s)puts?\s+me\s+down\b` +
+  String.raw`|(?<!never\s)(?:patronises?|patronizes?)\s+me\b` +
+  String.raw`|(?<!never\s)condescending\s+to\s+me\b` +
+  String.raw`|treats?\s+me\s+like\s+a\s+child\b` +
+  String.raw`|treats?\s+me\s+like\s+i(?:['’]m|\s+am)\s+stupid\b` +
+  String.raw`|dismisses?\s+my\s+(?:opinion|opinions|views)\b` +
+  String.raw`|(?:ignores?|crosses?|violates?)\s+my\s+boundaries\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not|never)\s+takes?\s+me\s+seriously\b` +
+  String.raw`|(?:doesn['’]t|does\s+not|do\s+not)\s+value\s+my\s+(?:opinion|opinions|input)\b` +
+  String.raw`|treats?\s+me\s+(?:with\s+no|without)\s+respect\b` +
+  String.raw`|disrespects?\s+me\b` +
+  String.raw`|insults?\s+me\b` +
+  String.raw`|calls?\s+me\s+names\b` +
+  String.raw`|treats?\s+me\s+as\s+inferior\b` +
+  String.raw`|have\s+no\s+respect\s+for\s+each\s+other\b`;
+const negatedRespectDepth = new RegExp(String.raw`\b(?:${negatedRespectPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedRespectDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [respectDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

@@ -672,3 +672,73 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads respect between us as depth in every phrasing", () => {
+  const respected = [
+    "she respects me", "she really respects me",
+    "she has a lot of respect for me", "she has great respect for me",
+    "she has deep respect for me", "she treats me with respect",
+    "she always treats me with respect", "she treats me with great respect",
+    "she treats me with dignity", "she respects my boundaries",
+    "she respects my decisions", "she respects my choices",
+    "she respects my opinion", "she respects my views",
+    "she respects my privacy", "she respects my time",
+    "she respects my feelings", "she respects my wishes",
+    "she respects my independence", "she respects my space",
+    "she honours my boundaries", "she honors my boundaries",
+    "she values my opinion", "she values my input",
+    "she values my judgment", "she values my judgement",
+    "she values what I think", "she takes my opinion seriously",
+    "she takes my views seriously", "she takes me seriously",
+    "she treats me as an equal", "she treats me like an equal",
+    "we treat each other as equals", "we treat each other with respect",
+    "there is mutual respect between us", "we have mutual respect",
+    "we respect each other", "we have a lot of respect for each other",
+    "she never talks down to me", "she never belittles me",
+    "she never puts me down", "she never patronises me",
+    "she never patronizes me", "she is never condescending to me",
+    "she respects when I say no", "she speaks to me with respect",
+    "she talks to me with respect", "she holds me in high regard",
+    "she has high regard for me", "she looks up to me",
+  ];
+  const disrespected = [
+    "she doesn't respect me", "she does not respect me",
+    "she has no respect for me", "she never respects my boundaries",
+    "she doesn't respect my boundaries", "she doesn't respect my decisions",
+    "she doesn't respect my opinion", "she doesn't respect my privacy",
+    "she talks down to me", "she always talks down to me",
+    "she belittles me", "she puts me down",
+    "she patronises me", "she patronizes me",
+    "she is condescending to me", "she treats me like a child",
+    "she treats me like I'm stupid", "she dismisses my opinion",
+    "she dismisses my views", "she ignores my boundaries",
+    "she crosses my boundaries", "she violates my boundaries",
+    "she doesn't take me seriously", "she never takes me seriously",
+    "she doesn't value my opinion", "she treats me with no respect",
+    "she treats me without respect", "she disrespects me",
+    "she insults me", "she calls me names",
+    "she treats me as inferior", "we have no respect for each other",
+  ];
+  const noDepth = [
+    "she respects her boss", "she respects her elders",
+    "she respects her parents", "she is very respectful",
+    "she respects the law", "she respects the rules",
+    "she respects the deadline", "she has respect for nature",
+    "she values honesty", "she values her privacy",
+    "she takes her job seriously", "she treats her patients with respect",
+    "she treats everyone with respect", "she admires the painting",
+    "she looks up to her mentor", "I respect her",
+    "she speaks respectfully in meetings", "she respects the schedule",
+    "she honours the contract", "she never talks down to her students",
+    "she is respected in her field", "we are friends",
+  ];
+  for (const phrase of respected) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of disrespected) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
