@@ -276,3 +276,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("grainco notes are " + "really ".repeat(200) + "not needed").skills).toEqual(["grainco"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("grainco notes are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["grainco"] });
+  expect(gig("chorusai notes are not simply needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["chorusai"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("grainco notes are not just required, they are essential")).toMatchObject({ category: "writing_ops", skills: ["grainco"] });
+  expect(gig("need grainco notes and chorusai notes, both are not just needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["grainco", "chorusai"] });
+  expect(gig("grainco notes are not only needed, they are essential")).toMatchObject({ category: "writing_ops", skills: ["grainco"] });
+  expect(gig("grainco notes are just not needed").category).toBeUndefined();
+  expect(gig("grainco notes are just not needed").skills).toBeUndefined();
+  expect(gig("chorusai notes are simply not needed").category).toBeUndefined();
+  expect(gig("chorusai notes are simply not needed").skills).toBeUndefined();
+  expect(gig("grainco notes are quite simply not required").category).toBeUndefined();
+  expect(gig("grainco notes are quite simply not required").skills).toBeUndefined();
+  expect(gig("grainco notes have just been declined").category).toBeUndefined();
+  expect(gig("grainco notes have just been declined").skills).toBeUndefined();
+  expect(gig("chorusai notes are not really needed").category).toBeUndefined();
+  expect(gig("chorusai notes are not really needed").skills).toBeUndefined();
+  expect(gig("grainco notes are not at all needed").category).toBeUndefined();
+  expect(gig("grainco notes are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want grainco notes").category).toBeUndefined();
+  expect(gig("we do not really want grainco notes").skills).toBeUndefined();
+  expect(gig("grainco notes and chorusai notes are just not required").category).toBeUndefined();
+  expect(gig("grainco notes and chorusai notes are just not required").skills).toBeUndefined();
+  expect(gig("grainco notes are not currently required").category).toBeUndefined();
+  expect(gig("grainco notes are not currently required").skills).toBeUndefined();
+  expect(gig("need grainco notes, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["grainco"] });
+});
