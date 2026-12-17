@@ -26,5 +26,14 @@ describe("db-migration-pg-notify", () => {
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_notify(''x'')'; BEGIN EXECUTE x; END $$", "0007_sample")).toThrow(/calls pg_notify/);
     expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select %s(''x'')', 'pg_notify'); END $$", "0007_sample")).toThrow(/calls pg_notify/);
     expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'select pg_notify(''x'')'; BEGIN RAISE NOTICE 'y'; END $$", "0007_sample")).not.toThrow();
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE ('select pg_notify(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE concat('select pg_', 'notify(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE lower('SELECT PG_NOTIFY(''x'')'); END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(112::int) || 'g_notify(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE 'select ' || chr(111+1) || 'g_notify(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("select U&\"\\0070g_notify\"('x')", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("DO $$ BEGIN EXECUTE format('select pg_%s(''x'')', 'notify'); END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("DO $$ DECLARE x text := 'pg_notify'; BEGIN EXECUTE 'select ' || x || '(''x'')'; END $$", "0007_sample")).toThrow(/calls pg_notify/);
+    expect(() => assertMigrationTextAllowed("insert into t values (concat('pg_notify', '(''x'')'))", "0007_sample")).not.toThrow();
   });
 });
