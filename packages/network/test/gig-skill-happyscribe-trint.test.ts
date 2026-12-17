@@ -116,9 +116,9 @@ test("declined requirements and existing gig skills are unchanged", () => {
   expect(gig("don't want python, need happyscribe transcripts or trint transcripts")).toMatchObject({ category: "audio_video", skills: ["happyscribe", "trint"] });
   expect(gig("need React and python are not required").skills).toBeUndefined();
   expect(gig("need happyscribe transcripts, and references are not required")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
-  expect(gig("happyscribe transcripts are required, trint transcripts are not")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
-  expect(gig("happyscribe transcripts needed, trint transcripts not")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
-  expect(gig("trint transcripts are required, happyscribe transcripts are not")).toMatchObject({ category: "audio_video", skills: ["trint"] });
+  expect(gig("happyscribe transcripts are required, trint transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
+  expect(gig("happyscribe transcripts needed, trint transcripts not.")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
+  expect(gig("trint transcripts are required, happyscribe transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["trint"] });
   expect(gig("need happyscribe transcripts but python is not required")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
   expect(gig("need happyscribe transcripts and trint transcripts are really needed")).toMatchObject({ category: "audio_video", skills: ["happyscribe", "trint"] });
   expect(gig("not looking for happyscribe").category).toBeUndefined();
@@ -244,4 +244,34 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("we don't want happyscribe transcripts, " + filler).skills).toBeUndefined();
   expect(gig("happyscribe transcripts are " + "really ".repeat(200) + "not needed").skills).toEqual(["happyscribe"]);
   expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test("stative to-be role conditions and mode/location not-in keep the skill, passive to-be participles and not-in-demand still refuse, curly apostrophes refuse", () => {
+  expect(gig("need react developer, not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need happyscribe transcripts, not required to be on call")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
+  expect(gig("need trint transcripts, not required to be available on weekends")).toMatchObject({ category: "audio_video", skills: ["trint"] });
+  expect(gig("need happyscribe transcripts, not required to be in the office")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
+  expect(gig("happyscribe transcripts, not required to be submitted").category).toBeUndefined();
+  expect(gig("happyscribe transcripts, not required to be submitted").skills).toBeUndefined();
+  expect(gig("happyscribe transcripts, not required to be approved").category).toBeUndefined();
+  expect(gig("happyscribe transcripts, not required to be approved").skills).toBeUndefined();
+  expect(gig("need happyscribe transcripts or trint transcripts, both not required to be on call")).toMatchObject({ category: "audio_video", skills: ["happyscribe", "trint"] });
+  expect(gig("need react developer, not in person")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need happyscribe transcripts, not in person")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
+  expect(gig("need trint transcripts, not in brooklyn")).toMatchObject({ category: "audio_video", skills: ["trint"] });
+  expect(gig("happyscribe transcripts are not in demand").category).toBeUndefined();
+  expect(gig("happyscribe transcripts are not in demand").skills).toBeUndefined();
+  expect(gig("trint transcripts are not in demand").category).toBeUndefined();
+  expect(gig("trint transcripts are not in demand").skills).toBeUndefined();
+  expect(gig("happyscribe transcripts are required, trint transcripts are not.")).toMatchObject({ category: "audio_video", skills: ["happyscribe"] });
+  expect(gig("we don’t want happyscribe transcripts").category).toBeUndefined();
+  expect(gig("we don’t want happyscribe transcripts").skills).toBeUndefined();
+  expect(gig("we don’t want trint transcripts").category).toBeUndefined();
+  expect(gig("we don’t want trint transcripts").skills).toBeUndefined();
+  expect(gig("don’t want react or happyscribe transcripts").category).toBe("dev_design");
+  expect(gig("don’t want react or happyscribe transcripts").skills).toBeUndefined();
+  expect(gig("happyscribe transcripts isn’t required").category).toBeUndefined();
+  expect(gig("happyscribe transcripts isn’t required").skills).toBeUndefined();
+  expect(gig("trint transcripts aren’t required").category).toBeUndefined();
+  expect(gig("trint transcripts aren’t required").skills).toBeUndefined();
 });
