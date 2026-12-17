@@ -51,6 +51,12 @@ export type SynthesizerResult =
   | { ok: true; bundle: SynthesizedStagingBundle }
   | { ok: false; code: string; reason: string; proposal?: ManagedEvolutionProposal };
 
+/** Canonical "YYYY-Hn" for spellings like "2026-h2", "2026/H2" or " 2026h2 "; null when malformed. */
+function canonicalHalfYearKey(raw: string): string | null {
+  const m = /^(\d{4})[-\s/_]?h([12])$/i.exec(raw.trim());
+  return m ? `${m[1]}-H${m[2]}` : null;
+}
+
 export class HumanGatedSynthesizer {
   private readonly clock: Clock;
   private readonly engine: SelfEvolutionEngine;
@@ -76,7 +82,8 @@ export class HumanGatedSynthesizer {
   }
 
   getHalfYearApprovedCount(halfYearKey: string): number {
-    return this.halfYearCounts.get(canonicalHalfYearKey(halfYearKey)) ?? 0;
+    const canonical = canonicalHalfYearKey(halfYearKey);
+    return canonical ? (this.halfYearCounts.get(canonical) ?? 0) : 0;
   }
 
   /**
@@ -155,6 +162,14 @@ export class HumanGatedSynthesizer {
       };
     }
 
+    if (!halfYearKey) {
+      return {
+        ok: false,
+        code: "HALF_YEAR_KEY_INVALID",
+        reason: `halfYearKey '${input.scopeLock.halfYearKey}' must look like "2026-H2".`,
+        proposal: current,
+      };
+    }
     const priorCount = this.getHalfYearApprovedCount(halfYearKey);
     if (!resuming && priorCount >= maxHalfYearCapabilities) {
       return {
@@ -325,10 +340,4 @@ export class HumanGatedSynthesizer {
       },
     };
   }
-}
-
-/** "2026_h2", "2026-h2" and "2026-H2" all name the same half-year slot. */
-function canonicalHalfYearKey(halfYearKey: string): string {
-  const match = /^(\d{4})[-\s/_]?h([12])$/i.exec(halfYearKey.trim());
-  return match ? `${match[1]}-H${match[2]}` : halfYearKey.trim();
 }
