@@ -488,6 +488,21 @@ const AFFIRMED_DECADE_TAIL = /^\s*(?:$|[,!.?]|(?:instead|please|thanks|thank you
 function decadeBounds(part: string | undefined, d: number): [number, number] {
   return part === "early" ? [d, d + 3] : part === "mid" ? [d + 3, d + 6] : part === "late" ? [d + 6, d + 9] : [d, d + 9];
 }
+
+// Comparative prefixes bound a decade the way the digit bounds bound a number:
+// "no older than 30s" and "up to 30s" cap at the decade's end, "under 30s"
+// stops below its start, "no younger than 30s" floors at its start, and
+// "older than 30s" starts above its end. The "at least/at most/min/max"
+// prefixes and the bound tails are read by the decade-bound change, not
+// repeated here.
+function decadeComparative(text: string, m: RegExpExecArray): "ceiling" | "below" | "floor" | "above" | undefined {
+  const pre = /\b(no older than|up to|not over|nobody over|no one over|noone over|under|younger than|below|no younger than|not under|nobody under|no one under|noone under|older than)\s+(?:in\s+(?:their|his|her)\s+)?$/.exec(text.slice(0, m.index));
+  if (!pre) return undefined;
+  if (negated(text, pre.index, 2)) return undefined;
+  if (RANGE_UNIT_AFTER.test(text.slice(m.index + m[0].length))) return undefined;
+  const p = pre[1]!;
+  return p === "under" || p === "younger than" || p === "below" ? "below" : p === "older than" ? "above" : /younger|under/.test(p) ? "floor" : "ceiling";
+}
 function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: number): { range?: Cand<[number, number]>; rel?: Cand<number> } {
   let range: Cand<[number, number]> | undefined, rel: Cand<number> | undefined;
   const whole = t.trim();
@@ -521,8 +536,11 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
-      if (negated(s.text, m.index, 2)) continue;
-      range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
+      const dc = decadeComparative(s.text, m);
+      if (!dc && negated(s.text, m.index, 2)) continue;
+      const value: [number, number] = dc === "ceiling" ? [18, b[1]] : dc === "below" ? [18, a[0] - 1] : dc === "floor" ? [a[0], 99] : dc === "above" ? [b[1] + 1, 99] : [Math.max(18, a[0]), b[1]];
+      if (value[1] < value[0] || value[1] < 18) continue;
+      range = cand(value, s, m, 0.85);
     }
     // Decades: "in their 30s", "late 20s to mid 30s", "late twenties" (never "I'm in my 30s").
     for (const m of all(DECADE_RANGE_RX, s.text)) {
@@ -530,12 +548,15 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       const before = s.text.slice(Math.max(0, m.index - 12), m.index);
       if (/\b(?:my|i'?m in|im in|in my)\s*$/.test(before) || /\bmy\b/.test(before.slice(-4))) continue;
       if (!isBare && !RANGE_CTX.test(s.text) && !affirmedDecade(s.text, m.index, m.index + m[0].length)) continue;
-      if (negated(s.text, m.index, 2)) continue;
+      const dc = decadeComparative(s.text, m);
+      if (!dc && negated(s.text, m.index, 2)) continue;
       const a = decadeBounds(m[1], decadeOf(m[2]!));
       const b = m[4] ? decadeBounds(m[3], decadeOf(m[4])) : a;
       if (b[1] < a[0]) continue;
       if (range && range.start <= s.start + m.index && range.end >= s.start + m.index) continue;
-      range = cand([Math.max(18, a[0]), b[1]] as [number, number], s, m, 0.85);
+      const value: [number, number] = dc === "ceiling" ? [18, b[1]] : dc === "below" ? [18, a[0] - 1] : dc === "floor" ? [a[0], 99] : dc === "above" ? [b[1] + 1, 99] : [Math.max(18, a[0]), b[1]];
+      if (value[1] < value[0] || value[1] < 18) continue;
+      range = cand(value, s, m, 0.85);
     }
     // A number and a decade: "25 to early 30s", "late 20s to 35".
     for (const m of all(NUM_DECADE_RX, s.text)) {
