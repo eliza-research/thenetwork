@@ -47,8 +47,12 @@ export function OpportunityLink(props: MemberLinkProps) {
 }
 
 /** A neighborhood name that opens the neighborhood. */
-export function AreaLink(props: MemberLinkProps) {
-  return <SubjectLink subject="NeighborhoodSubject" {...props} />;
+export function areaLinkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function AreaLink({ "aria-label": ariaLabel, ...props }: MemberLinkProps) {
+  return <SubjectLink subject="NeighborhoodSubject" aria-label={areaLinkLabelOf(ariaLabel)} {...props} />;
 }
 
 export type VenueLinkProps = Omit<ComponentProps<"button">, "onClick" | "type"> & {
