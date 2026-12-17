@@ -43,6 +43,10 @@ export type SearchBoxProps = Omit<ComponentProps<"div">, "children"> & {
   hint?: string;
 };
 
+export function searchBoxTextOf(text: string | undefined, fallback: string | undefined): string | undefined {
+  return text?.trim() || fallback;
+}
+
 const row = "flex w-full cursor-pointer flex-col items-start gap-1 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground aria-selected:bg-accent aria-selected:text-accent-foreground";
 
 type Choice = { id: string; select: () => void; content: ReactNode; className?: string; title?: string };
@@ -169,9 +173,9 @@ export function SearchBox({
             type="search"
             role="combobox"
             value={value}
-            placeholder={placeholder}
+            placeholder={searchBoxTextOf(placeholder, "Search")}
             aria-label={label}
-            title={hint}
+            title={searchBoxTextOf(hint, undefined)}
             aria-autocomplete="list"
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
