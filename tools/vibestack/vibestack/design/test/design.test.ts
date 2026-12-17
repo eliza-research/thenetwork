@@ -213,6 +213,7 @@ test("a build rewrites only what changed and returns those files, and the ESLint
   cpSync(join(dir, "tokens.json"), join(copy, "bare/tokens.json"))
   expect(buildTokenProject(join(copy, "bare"))).toEqual([join(copy, "bare/generated/tokens.css"), join(copy, "bare/generated/theme.css")])
   expect(existsSync(join(copy, "bare/design.md"))).toBe(false)
+  expect(checkTokenProject(join(copy, "bare"))).toEqual([])
   const [{ ESLint }, { default: tailwind }, { parser }] = await Promise.all(["eslint", "eslint-plugin-better-tailwindcss", "typescript-eslint"].map(load))
   const linter = (name: string, json: string) => {
     mkdirSync(join(copy, name))
