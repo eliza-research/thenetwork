@@ -979,7 +979,7 @@ export async function handleDiscoveryRequest(
             createdAtMs: c.createdAtMs,
             points: c.threadKind === "story" ? c.points : Math.max(100, c.points * 10),
             count: 1,
-          });
+    });
         } else {
           prev.count += 1;
           if (c.createdAtMs > prev.createdAtMs) prev.createdAtMs = c.createdAtMs;
@@ -1035,7 +1035,7 @@ export async function handleDiscoveryRequest(
     const matched = basePool.filter((c) => {
                         if (tokens.length === 0) return true;
                         const hay = `${c.city} ${c.title} ${c.commentText} ${c.storyTitle} ${c.author}`.toLowerCase();
-            return tokens.some((t) => hay.includes(t));
+      return tokens.some((t) => hay.includes(t));
     });
     const fullList = [...(matched.length > 0 ? matched : basePool)].sort((a, b) => {
       if (isByDate) return b.createdAtMs - a.createdAtMs;
@@ -1289,9 +1289,9 @@ export async function handleDiscoveryRequest(
       idMatched && !rawSearch?.trim()
         ? searchPool
         : searchPool.filter((p) => {
-                        if (tokens.length === 0) return true;
-                        const hay = `${p.category} ${p.title} ${p.summary} ${p.author} ${p.institution} ${p.keywords.join(" ")}`.toLowerCase();
-                        return tokens.some((tok) => hay.includes(tok));
+            if (tokens.length === 0) return true;
+            const hay = `${p.category} ${p.title} ${p.summary} ${p.author} ${p.institution} ${p.keywords.join(" ")}`.toLowerCase();
+            return tokens.some((tok) => hay.includes(tok));
           });
     const fullList = idMatched ? matched : matched.length > 0 ? matched : basePool;
     const slice = fullList.slice(paging.offset, paging.offset + paging.limit);
@@ -1823,8 +1823,8 @@ export async function handleDiscoveryRequest(
                         if (tokens.length === 0) return true;
                         const hay = `${f.city} ${f.state} ${f.entityName} ${f._source.biz_locations.join(" ")}`.toLowerCase();
                         return tokens.some((tok) => hay.includes(tok));
-          });
-    const fullList = idMatched ? matched : matched.length > 0 ? matched : basePool;
+    });
+    const fullList = matched.length > 0 ? matched : basePool;
     const hits = fullList
       .slice(paging.offset, paging.offset + paging.limit)
       .map(({ _index, _id, _score, _source }) => ({ _index, _id, _score, _source }));
@@ -2121,9 +2121,9 @@ export async function handleDiscoveryRequest(
     const basePool = byCity.length > 0 ? byCity : catalog;
     const matched = basePool.filter((s) => {
                         if (tokens.length === 0) return true;
-            return tokens.some((tok) => s.searchText.includes(tok));
+      return tokens.some((tok) => s.searchText.includes(tok));
     });
-    const fullList = idMatched ? matched : matched.length > 0 ? matched : basePool;
+    const fullList = matched.length > 0 ? matched : basePool;
     const slice = fullList.slice(effectiveOffset, effectiveOffset + paging.limit);
     const nextOffset = effectiveOffset + slice.length;
     const nextPageToken = nextOffset < fullList.length ? `offset_${nextOffset}` : undefined;
