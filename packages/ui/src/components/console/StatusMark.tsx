@@ -36,10 +36,14 @@ export type StatusMarkProps = Omit<ComponentProps<"span">, "children"> & {
 };
 
 /** A status as a colored shape, with the status word as its accessible name. Use it in place of a badge. */
-export function StatusMark({ tone = "neutral", label, showLabel = false, className, ...props }: StatusMarkProps) {
+export function statusMarkLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function StatusMark({ tone = "neutral", label, showLabel = false, className, "aria-label": ariaLabel, ...props }: StatusMarkProps) {
   const ring = tone === "neutral";
   return (
-    <span className={cn(markVariants({ tone }), className)} {...props}>
+    <span aria-label={statusMarkLabelOf(ariaLabel)} className={cn(markVariants({ tone }), className)} {...props}>
       <svg role="img" aria-label={showLabel ? undefined : label} aria-hidden={showLabel || undefined} viewBox="0 0 16 16" className="size-3">
         <path d={shapes[tone]} fill={ring ? "none" : "currentColor"} stroke="currentColor" strokeWidth={ring ? 2 : 0} />
       </svg>
