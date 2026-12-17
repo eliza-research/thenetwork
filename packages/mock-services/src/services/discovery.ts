@@ -1497,17 +1497,7 @@ export async function handleDiscoveryRequest(
       ? allVideos.filter((v) => `${v.title} ${v.description} ${v.hood}`.toLowerCase().includes(query))
       : allVideos;
     const fullList = matched.length > 0 ? matched : allVideos;
-    const sortBy = url.searchParams.get("sortBy");
-        const sortOrder = url.searchParams.get("sortOrder");
-        const sortedList =
-          sortBy === "submittedDate" || sortBy === "lastUpdatedDate"
-            ? [...fullList].sort((a, b) =>
-                sortOrder === "ascending"
-                  ? a.publishedMs - b.publishedMs
-                  : b.publishedMs - a.publishedMs,
-              )
-            : fullList;
-        const slice = sortedList.slice(paging.offset, paging.offset + paging.limit);
+        const slice = fullList.slice(paging.offset, paging.offset + paging.limit);
     const entries = slice
       .map(
         (v) =>
