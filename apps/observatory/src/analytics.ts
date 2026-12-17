@@ -218,10 +218,19 @@ function analyticsDimensions(appId: AppId, get: (key: string) => unknown): Analy
 export function parseAnalyticsFilter(url: URL, appId: AppId): AnalyticsFilter {
   const sp = url.searchParams;
   const filter = analyticsDimensions(appId, key => sp.get(key));
-  const fromMs = Number(sp.get("fromMs"));
-  if (Number.isFinite(fromMs) && fromMs > 0) filter.fromMs = fromMs;
-  const toMs = Number(sp.get("toMs"));
-  if (Number.isFinite(toMs) && toMs > 0) filter.toMs = toMs;
+  // A bound that is present and finite is kept, zero included: toMs=0 is a range
+  // ending at the epoch (no events), not an absent bound. Absent or blank stays
+  // absent, even though Number(null) and Number("") are both 0.
+  const bound = (key: string): number | undefined => {
+    const raw = sp.get(key);
+    if (raw === null || raw.trim() === "") return undefined;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  };
+  const fromMs = bound("fromMs");
+  if (fromMs !== undefined) filter.fromMs = fromMs;
+  const toMs = bound("toMs");
+  if (toMs !== undefined) filter.toMs = toMs;
   return filter;
 }
 
