@@ -672,3 +672,79 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being trusted with kids, home and pets as depth in every phrasing", () => {
+  const entrusted = [
+    "she looks after my kids when I'm away", "she looked after my children",
+    "she always looks after my daughter", "he looks after my son",
+    "she is looking after my cat", "she has looked after my dog",
+    "she looks after my house while I'm away", "he looked after my flat",
+    "she looks after my plants when I'm away", "I look after her kids",
+    "I looked after his children", "I look after her dog",
+    "she babysits my kids", "she babysat my children",
+    "he babysits my daughter", "she is babysitting my son",
+    "she has babysat my baby", "she babysits for me",
+    "he babysits for us", "I babysit her kids",
+    "I babysat his children", "I babysit for her",
+    "she house-sits for me", "she house-sat for us",
+    "he is house-sitting for me", "I house-sit for her",
+    "I house-sat for him", "she feeds my cat when I'm away",
+    "he fed my dog", "she is feeding my cat",
+    "I feed her cat", "I fed his dog",
+    "she waters my plants", "he watered my plants",
+    "I water her plants", "she walks my dog when I'm away",
+    "he walked my dog", "I walk her dog",
+    "I leave my kids with her", "I left my children with him",
+    "I can leave my dog with her", "she leaves her kids with me",
+    "he left his children with me", "I trust her with my kids",
+    "I would trust him with my children", "I'd trust her with my house",
+    "I can trust her with my dog", "she trusts me with her kids",
+    "he trusts me with his children", "she picks up my kids from school",
+    "he picked up my daughter from school", "she picks my children up from school",
+    "I pick up her kids from school", "she collects my post while I'm away",
+    "he collected my mail while I was away", "she checks on my house while I'm away",
+    "he checked on my flat", "she keeps an eye on my house while I'm away",
+    "I check on her house while she's away", "she stayed at my house while I was away",
+    "he stays at mine when I'm away", "she dog-sits my dog",
+    "he cat-sits my cat", "I dog-sit her dog",
+    "she pet-sits for me", "she is the only person I'd leave my kids with",
+  ];
+  const notEntrusted = [
+    "I wouldn't trust her with my kids", "I would never trust him with my children",
+    "I don't trust her with my house", "I couldn't trust her with my dog",
+    "she wouldn't trust me with her kids", "he would never trust me with his children",
+    "I never leave my kids with her", "I wouldn't leave my children with him",
+    "I would never leave my dog with her", "she never looks after my kids",
+    "she doesn't look after my children", "she refused to babysit my kids",
+    "she won't babysit for me", "he wouldn't babysit my daughter",
+    "she won't feed my cat", "she wouldn't water my plants",
+    "she never house-sits for me", "he wouldn't house-sit for me",
+    "I wouldn't babysit her kids", "I never look after her dog",
+    "she refused to look after my house", "she won't check on my house",
+    "she never walks my dog", "he wouldn't pick up my kids from school",
+  ];
+  const noDepth = [
+    "she looks after her own kids", "she takes care of her dog",
+    "she is a babysitter", "she babysits for the neighbours",
+    "she walks dogs for a living", "she is a dog walker",
+    "she feeds her cat", "I feed my cat",
+    "she waters her plants", "I water my plants",
+    "looking after houseplants", "she house-sits for strangers",
+    "I trust her judgment", "she picks up her kids from school",
+    "I pick up my kids from school", "she checks on her house",
+    "she stayed at a hotel while I was away", "she is my neighbour",
+    "we work together", "we are friends",
+    "she loves my dog", "she likes cats",
+    "my kids like her", "she bought my daughter a present",
+    "she has a cat",
+  ];
+  for (const phrase of entrusted) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notEntrusted) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

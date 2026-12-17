@@ -101,13 +101,93 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Being trusted with the other's children, home, pets or plants is
+// the same depth statement in every phrasing, in one table instead
+// of one pattern per phrasing: her or him looking after my kids,
+// children, daughter, son, cat, dog, house, flat or plants, me
+// looking after hers or his, her or him babysitting my children or
+// babysitting for me, me babysitting hers or his or for her,
+// house-sitting for each other, feeding each other's cat or dog,
+// watering each other's plants, walking each other's dog, me
+// leaving my kids, children or dog with her or him, her or him
+// leaving theirs with me, me trusting her or him with my kids,
+// children, house or dog, her or him trusting me with theirs,
+// picking each other's children up from school, her or him
+// collecting my post or mail, checking on or keeping an eye on my
+// house or flat while I am away, me checking on hers, her or him
+// staying at mine while I am away, dog-sitting, cat-sitting or
+// pet-sitting for each other, and her being the only person I would
+// leave my kids with all read as well depth. Me not trusting her or
+// him with my kids, children, house or dog, her or him not trusting
+// me with theirs, me never leaving my kids, children or dog with
+// her or him, her or him never looking after my kids, refusing or
+// not being willing to babysit, feed my cat, water my plants,
+// house-sit for me, look after or check on my house, walk my dog or
+// pick my kids up from school, and me not babysitting hers or
+// looking after her dog read as somewhat. Her looking after her own
+// kids or taking care of her dog, being a babysitter or dog walker,
+// babysitting for the neighbours, walking dogs for a living, feeding
+// her cat or watering her plants, me feeding my cat or watering my
+// plants, looking after houseplants in general, house-sitting for
+// strangers, trusting her judgment, either of us picking up our own
+// kids from school, her checking on her own house or staying at a
+// hotel, her being my neighbour, us working together, plain "we are
+// friends", her loving my dog or liking cats, my kids liking her,
+// her buying my daughter a present, and her having a cat state no
+// depth: what matters has to be entrusted by one of us to the other.
+// Holding a spare key and being my emergency contact are the
+// separate reliability table; this one is the entrusted care itself.
+const caredForMine =
+  String.raw`my\s+(?:kids|children|daughter|son|baby|cat|dog|house|flat|apartment|home|plants)`;
+const caredForTheirs =
+  String.raw`(?:her|his)\s+(?:kids|children|daughter|son|baby|cat|dog|house|flat|apartment|home|plants)`;
+const entrustedCarePhrase =
+  String.raw`(?:she|he)\s+(?:always\s+)?(?:looks|looked|is\s+looking|has\s+looked)\s+after\s+${caredForMine}\b` +
+  String.raw`|i\s+(?:always\s+)?(?:look|looked|am\s+looking)\s+after\s+${caredForTheirs}\b` +
+  String.raw`|(?:she|he)\s+(?:always\s+)?(?:babysits|babysat|is\s+babysitting|has\s+babysat)\s+(?:my\s+(?:kids|children|daughter|son|baby)|for\s+(?:me|us))\b` +
+  String.raw`|i\s+(?:babysit|babysat|am\s+babysitting)\s+(?:(?:her|his)\s+(?:kids|children|daughter|son|baby)|for\s+(?:her|him))\b` +
+  String.raw`|(?:she|he)\s+(?:house-sits|house-sat|is\s+house-sitting|has\s+house-sat)\s+for\s+(?:me|us)\b` +
+  String.raw`|i\s+(?:house-sit|house-sat|am\s+house-sitting)\s+for\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:feeds|fed|is\s+feeding)\s+my\s+(?:cat|dog)\b` +
+  String.raw`|i\s+(?:feed|fed|am\s+feeding)\s+(?:her|his)\s+(?:cat|dog)\b` +
+  String.raw`|(?:she|he)\s+(?:waters|watered|is\s+watering)\s+my\s+plants\b` +
+  String.raw`|i\s+(?:water|watered|am\s+watering)\s+(?:her|his)\s+plants\b` +
+  String.raw`|(?:she|he)\s+(?:walks|walked|is\s+walking)\s+my\s+dog\b` +
+  String.raw`|i\s+(?:walk|walked|am\s+walking)\s+(?:her|his)\s+dog\b` +
+  String.raw`|i\s+(?:can\s+|could\s+)?(?:leave|left)\s+my\s+(?:kids|children|daughter|son|baby|dog|cat)\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:leaves|left)\s+(?:her|his)\s+(?:kids|children|daughter|son|baby|dog|cat)\s+with\s+me\b` +
+  String.raw`|i(?:['’]d|\s+would|\s+can)?\s+trust\s+(?:her|him)\s+with\s+my\s+(?:kids|children|daughter|son|baby|house|flat|home|dog|cat)\b` +
+  String.raw`|(?:she|he)\s+trusts\s+me\s+with\s+(?:her|his)\s+(?:kids|children|daughter|son|baby|house|flat|home|dog|cat)\b` +
+  String.raw`|(?:she|he)\s+(?:picks|picked)\s+(?:up\s+)?my\s+(?:kids|children|daughter|son)(?:\s+up)?\s+from\s+school\b` +
+  String.raw`|i\s+(?:pick|picked)\s+(?:up\s+)?(?:her|his)\s+(?:kids|children|daughter|son)(?:\s+up)?\s+from\s+school\b` +
+  String.raw`|(?:she|he)\s+(?:collects|collected)\s+my\s+(?:post|mail)\b` +
+  String.raw`|(?:she|he)\s+(?:checks|checked)\s+on\s+my\s+(?:house|flat|place|home)\b` +
+  String.raw`|i\s+(?:check|checked)\s+on\s+(?:her|his)\s+(?:house|flat|place|home)\b` +
+  String.raw`|(?:she|he)\s+(?:keeps|kept)\s+an\s+eye\s+on\s+my\s+(?:house|flat|place|home)\b` +
+  String.raw`|(?:she|he)\s+(?:stayed|stays|is\s+staying)\s+at\s+(?:mine|my\s+(?:house|flat|place))\s+(?:while|when)\s+i(?:['’]m|\s+am|\s+was)\s+away\b` +
+  String.raw`|(?:she|he)\s+(?:dog-sits|dog-sat|cat-sits|cat-sat|pet-sits|pet-sat)\s+(?:my\s+(?:dog|cat)|for\s+(?:me|us))\b` +
+  String.raw`|i\s+(?:dog-sit|dog-sat|cat-sit|cat-sat|pet-sit|pet-sat)\s+(?:(?:her|his)\s+(?:dog|cat)|for\s+(?:her|him))\b` +
+  String.raw`|(?:she|he)\s+is\s+the\s+only\s+person\s+i(?:['’]d|\s+would)\s+leave\s+my\s+(?:kids|children|baby)\s+with\b`;
+const entrustedCareDepth = new RegExp(String.raw`\b(?:${entrustedCarePhrase})`, "i");
+const negatedEntrustedCarePhrase =
+  String.raw`i\s+(?:wouldn['’]t|would\s+never|would\s+not|don['’]t|do\s+not|couldn['’]t|could\s+never)\s+trust\s+(?:her|him)\s+with\s+my\s+(?:kids|children|daughter|son|baby|house|flat|home|dog|cat)\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+never|would\s+not|doesn['’]t|does\s+not)\s+trust\s+me\s+with\s+(?:her|his)\s+(?:kids|children|daughter|son|baby|house|flat|home|dog|cat)\b` +
+  String.raw`|i\s+(?:never|wouldn['’]t|would\s+never|would\s+not)\s+leave\s+my\s+(?:kids|children|daughter|son|baby|dog|cat)\s+with\s+(?:her|him)\b` +
+  String.raw`|(?:she|he)\s+(?:never|doesn['’]t|does\s+not|won['’]t|wouldn['’]t|would\s+not|refused\s+to)\s+(?:look|looks)\s+after\s+my\s+(?:kids|children|daughter|son|baby|cat|dog|house|flat|home|plants)\b` +
+  String.raw`|(?:she|he)\s+(?:refused\s+to|won['’]t|wouldn['’]t|would\s+not|never)\s+babysit\s+(?:my\s+(?:kids|children|daughter|son|baby)|for\s+(?:me|us))\b` +
+  String.raw`|(?:she|he)\s+(?:won['’]t|wouldn['’]t|would\s+not|never)\s+(?:feeds?\s+my\s+(?:cat|dog)|waters?\s+my\s+plants|house-sits?\s+for\s+(?:me|us)|checks?\s+on\s+my\s+(?:house|flat|place|home)|walks?\s+my\s+dog)\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not|won['’]t|never)\s+pick\s+up\s+my\s+(?:kids|children|daughter|son)\s+from\s+school\b` +
+  String.raw`|i\s+(?:wouldn['’]t|would\s+not|never)\s+(?:babysit\s+(?:her|his)\s+(?:kids|children|daughter|son|baby)|look\s+after\s+(?:her|his)\s+(?:kids|children|cat|dog|house|flat|plants))\b`;
+const negatedEntrustedCareDepth = new RegExp(String.raw`\b(?:${negatedEntrustedCarePhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedEntrustedCareDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [entrustedCareDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
