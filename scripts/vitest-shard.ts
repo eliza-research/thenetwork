@@ -72,7 +72,7 @@ export function needsIsolation(absPath: string): boolean {
 export function parseVitestListOutput(stdout: string, root = ROOT): string[] {
   const seen = new Set<string>();
   for (const rawLine of stdout.split("\n")) {
-    const line = rawLine.trim().replace(/^\[[^\]]+\]\s+/, "");
+    const line = rawLine.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "").trim().replace(/^\[[^\]]+\]\s+/, "");
     if (!line || !/\.test\.tsx?$/.test(line)) continue;
     const rel = line.startsWith("/") ? relative(root, line) : line;
     const normalized = rel.replaceAll("\\", "/");

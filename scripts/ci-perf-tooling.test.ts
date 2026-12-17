@@ -53,6 +53,18 @@ describe("CI performance tooling", () => {
     expect(needsIsolation("deploy/smoke.test.ts")).toBe(true);
   });
 
+  test("vitest-shard reads a colourised vitest list as the files it names", () => {
+    const esc = "\u001b";
+    const parsed = parseVitestListOutput(
+      `${esc}[36m[integration]${esc}[39m packages/core/test/foundation.test.ts\n${esc}[32m[e2e] tests/e2e/home-help-page.e2e.test.ts${esc}[39m\n[qa] tests/qa/matching-lanes-stories.qa.test.ts\n`,
+    );
+    expect(parsed).toEqual([
+      "packages/core/test/foundation.test.ts",
+      "tests/e2e/home-help-page.e2e.test.ts",
+      "tests/qa/matching-lanes-stories.qa.test.ts",
+    ]);
+  });
+
   test("ci-plan runs everything off develop, the changed tests on develop, and the packs only off develop", () => {
     const sched = plan({ event: "schedule", ref: "refs/heads/develop" });
     expect(sched.integration).toBe("all");
