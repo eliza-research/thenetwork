@@ -40,10 +40,13 @@ export function validateCapitalEvent(ev: unknown): string | undefined {
       return need(str(e.member), "member") ?? need(age(e.age), "age must be a finite number or null");
     case "member_activated": case "data_shared": case "help_asked":
       return need(str(e.member), "member");
-    case "value_received":
-      if (typeof e.confirmedBy === "string") e.confirmedBy = [e.confirmedBy];
-      return need(str(e.member), "member") ?? need(ids(e.with), "with must be member ids") ?? need(optIds(e.confirmedBy), "confirmedBy")
+    case "value_received": {
+      const confirmedBy = typeof e.confirmedBy === "string" ? [e.confirmedBy] : e.confirmedBy;
+      const bad = need(str(e.member), "member") ?? need(ids(e.with), "with must be member ids") ?? need(optIds(confirmedBy), "confirmedBy")
         ?? need(e.verifiedBy === undefined || verif(e.verifiedBy), "verifiedBy");
+      if (!bad) e.confirmedBy = confirmedBy;
+      return bad;
+    }
     case "safety_flag":
       return need(str(e.member), "member") ?? need(bool(e.serious), "serious");
     case "member_removed":
