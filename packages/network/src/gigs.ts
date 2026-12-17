@@ -128,18 +128,44 @@ function isKnownGigArea(area: string | undefined, city?: City): boolean {
 // want ..."). A leading refusal carries across a joined list of up to
 // six recognized skills (the list joins are bounded at {0,5}), so
 // "don't want <skill> or <skill> or design or react" refuses the last
-// joined mention too.
+// joined mention too. The recognized-skill list reuses the base skill
+// hint aliases, including bare "video"/"photo" ("don't want video or
+// brightedge ..." refuses brightedge; "need copyai ..., video not required" keeps
+// copyai), and a joined item in that leading list may also be an
+// unrecognized term ("don't want zoom or copyai ..." refuses copyai):
+// clause connectors and want-verbs cannot start a joined item and a
+// comma still breaks the carry, so "don't want zoom, need copyai ..."
+// and "don't want delays or need copyai ..." read copyai as wanted, and
+// the trailing compound subject still requires a recognized joined
+// skill ("need React and references are not required" keeps React).
+// A comma-separated "not required to <action>" is a separate condition
+// on the role, not a skill refusal ("need a React developer, not
+// required to work weekends" keeps react), while "copyai ..., not
+// required," and the passive "copyai ..., not required to be submitted"
+// still refuse.
 const GIG_DECLINED_ADVERBS = "really|definitely|truly|just|simply|certainly|actually|most|quite|very|absolutely|clearly|still|now|already|recently|currently";
 const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for|(?:not|no longer|never) interested in|no need of|no longer (?:using|needing|wanting|requiring)|no longer (?:need|want|use|require)|never (?:use|need|want|require)|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:need|want|use|require)|no|not|never|without|declined|rejected`;
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
 const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
 const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
+// After a comma/semicolon separator, "not required to <action>" is a
+// separate condition on the role ("React developer, not required to
+// work weekends"), so the comma form of the negation does not match
+// when the participle takes an infinitive complement -- except the
+// passive "to be ..." ("audits, not required to be submitted" still
+// refuses). Without the comma the plain negation above still applies.
+const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:will|would)\s+(?:not|never)\s+(?:(?:${GIG_DECLINED_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[,;]|$)|\s+(?:in|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
-const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photography|photographer|videography|videographer|bartending|bartender|tutoring|tutor|copywriting|copywriter|designer|design|copyai|brightedge`;
+const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|copyai|brightedge`;
 const GIG_DECLINED_GAP_WORD = String.raw`(?!(?:but|and|or|however|though|although|while|whereas|yet|${GIG_DECLINED_SKILL})\b)[\w']+`;
-const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]+(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]+${GIG_DECLINED_NEG})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG}))`;
-const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,5}\s*`;
+const GIG_DECLINED_TAIL = String.raw`(?:\s+(?:(?:(?:${GIG_DECLINED_GAP_WORD}[\s,;]+)?(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL})|${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}\s+){0,3}?${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_NEG}|${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+(?:${GIG_DECLINED_CLOSED}[\s,;]*[,;][\s,;]*)(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,2}?${GIG_DECLINED_NEG_COMMA}|${GIG_DECLINED_GAP_WORD}\s+${GIG_DECLINED_GAP_WORD}[\s,;]*[,;][\s,;]*${GIG_DECLINED_NEG_COMMA})|\s*[,;][\s,;]*(?:(?:and|or)\s+(?:${GIG_DECLINED_SKILL})(?:\s+[\w']+)?\s+${GIG_DECLINED_PLURAL}|(?:${GIG_DECLINED_CLOSED}[\s,;]+){0,3}?${GIG_DECLINED_NEG_COMMA}))`;
+// A joined item in a leading declined list may be an unrecognized term
+// ("don't want zoom or ..."), not only a recognized skill; clause
+// connectors and want-verbs cannot start an item, so "don't want
+// delays or need <skill> ..." still reads the skill as wanted.
+const GIG_DECLINED_LIST_ITEM = String.raw`(?:${GIG_DECLINED_SKILL}|(?!(?:but|and|or|however|though|although|while|whereas|yet|need|needs|want|wants|looking|seeking|hire|hiring|use|using|get|have|has|prefer|prefers|require|requires|a|an|any|the)\b)[\w']+)`;
+const GIG_DECLINED_LIST = String.raw`(?:\s+(?:a|an|any|the))?(?:\s+(?:${GIG_DECLINED_LIST_ITEM})(?:\s+(?!(?:or|and|but)\b)[\w']+)?\s+(?:or|and)(?:\s+(?:a|an|any|the))?){0,5}\s*`;
 const GIG_DECLINED_BEFORE_RE = new RegExp(String.raw`\b(?:${GIG_DECLINED_BEFORE})${GIG_DECLINED_LIST}$`, "i");
 const GIG_DECLINED_AFTER_RE = new RegExp(`^${GIG_DECLINED_TAIL}`, "i");
 function gigHint(term: string): RegExp {
