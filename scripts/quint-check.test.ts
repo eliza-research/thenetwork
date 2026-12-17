@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { modelCacheKey } from "./quint-check.ts";
+import { modelCacheKey, modelNamesFrom } from "./quint-check.ts";
 
 const root = join(import.meta.dirname, "..");
 
@@ -35,5 +35,16 @@ describe("quint-check cache key", () => {
     expect(modelCacheKey("module a\n", true, false, Number.POSITIVE_INFINITY)).not.toBe(base);
     expect(modelCacheKey("module a\n", false, true, Number.POSITIVE_INFINITY)).not.toBe(base);
     expect(modelCacheKey("module a\n", false, false, 100)).not.toBe(base);
+  });
+});
+
+describe("quint-check model names", () => {
+  it("lists checkable models and ignores README and non-Markdown entries", () => {
+    expect(modelNamesFrom(["relay.md", "README.md", "baseline", "candidate_pool.md"])).toEqual(["candidate_pool", "relay"]);
+  });
+
+  it("refuses a Markdown model file whose name the checker cannot run", () => {
+    expect(() => modelNamesFrom(["relay.md", "Foo.md"])).toThrow("spec/models/Foo.md");
+    expect(() => modelNamesFrom(["foo-bar.md"])).toThrow("spec/models/foo-bar.md");
   });
 });

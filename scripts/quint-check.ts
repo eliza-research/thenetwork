@@ -68,8 +68,21 @@ export function modelName(file: string): string | undefined {
   return /^[a-z][a-z0-9_]*\.md$/.test(file) ? basename(file, ".md") : undefined;
 }
 
+export function modelNamesFrom(files: readonly string[]): string[] {
+  return [...files].sort().flatMap((file) => {
+    const name = modelName(file);
+    if (name !== undefined) return [name];
+    // A Markdown file in the model directory that is not README.md is a model
+    // the checker would otherwise silently never run (e.g. Foo.md, foo-bar.md).
+    if (file.endsWith(".md") && file !== "README.md") {
+      throw new Error(`${MODEL_DIR}/${file} is not a checkable Quint model name (want ^[a-z][a-z0-9_]*\\.md$)`);
+    }
+    return [];
+  });
+}
+
 export function modelNames(): string[] {
-  return readdirSync(join(ROOT, MODEL_DIR)).sort().flatMap((file) => modelName(file) ?? []);
+  return modelNamesFrom(readdirSync(join(ROOT, MODEL_DIR)));
 }
 
 export function modelSource(name: string): string {

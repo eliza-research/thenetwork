@@ -34,8 +34,17 @@ function plan(base: string): { reason: string; models?: string[] } {
     const [status, file] = paths.slice(at, at + 2);
     if (sharedFiles.has(file) || file.startsWith(".github/actions/setup-quint/")) return { reason: `Shared input changed: ${file}` };
     if (!file.startsWith(`${MODEL_DIR}/`)) continue;
-    const model = modelName(file.slice(MODEL_DIR.length + 1));
-    if (!model) continue;
+    const rest = file.slice(MODEL_DIR.length + 1);
+    const model = modelName(rest);
+    if (!model) {
+      // A top-level Markdown file that is not README.md and not a checkable
+      // model name must not select zero models and skip the gate entirely;
+      // run everything so quint-check fails loudly on the name.
+      if (!rest.includes("/") && rest.endsWith(".md") && rest !== "README.md" && (status === "A" || status === "M")) {
+        return { reason: `Model file is not a checkable model: ${file}` };
+      }
+      continue;
+    }
     if (status !== "A" && status !== "M") return { reason: `Model was removed or replaced: ${model}` };
     affected.push(model);
   }
