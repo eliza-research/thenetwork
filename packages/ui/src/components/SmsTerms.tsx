@@ -1,5 +1,5 @@
 // spec/sitePages.md, "The terms page has a text messaging section that a link can open"
-import { Fragment, type ComponentProps } from "react";
+import { Fragment, type ComponentProps, type ReactNode } from "react";
 import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 import { optInWays, smsTermsAnchor, smsTermsItems } from "../../../core/src/generated/sitePages.ts";
 import type { SmsTermsText } from "../content/legal/types.ts";
@@ -15,8 +15,8 @@ export type SmsTermsProps = ComponentProps<"section"> & {
  * The text messaging section of the terms. It shows the items in the order of the spec, and it names only the opt-in ways that the site offers, so the terms never name a join page that the site does not serve. A link to `#sms` opens it.
  * Its rules come from `spec/sitePages.md`, a spec of decisions with no state of its own.
  */
-export function smsTermsTextOf(text: string | undefined): string | undefined {
-  return text?.trim() || undefined;
+export function smsTermsTextOf(text: ReactNode): ReactNode {
+  return typeof text === "string" ? text.trim() || undefined : text ?? undefined;
 }
 
 export function SmsTerms({ app, text, ...props }: SmsTermsProps) {
