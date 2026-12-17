@@ -68,6 +68,17 @@ function serializeDubLink(link: DubLinkRecord): Record<string, unknown> {
   };
 }
 
+function dubExternalIdTaken(
+  ctx: ServiceContext,
+  externalId: string,
+  exceptLinkId?: string,
+): boolean {
+  for (const link of ctx.state.dubLinks.values()) {
+    if (link.id !== exceptLinkId && link.externalId === externalId) return true;
+  }
+  return false;
+}
+
 function resolveDubLink(ctx: ServiceContext, rawId: string): DubLinkRecord | undefined {
   const direct = ctx.state.dubLinks.get(rawId);
   if (direct) return direct;
@@ -168,6 +179,10 @@ export async function handleBeaconAndDubRequest(
     if (ctx.state.dubBySlug.has(slug)) {
       return { service: "dub", response: jsonResponse({ error: `link key '${slug}' is already in use` }, 409) };
     }
+    const externalId = strField(body, "externalId") || undefined;
+    if (externalId && dubExternalIdTaken(ctx, externalId)) {
+      return { service: "dub", response: jsonResponse({ error: `link externalId '${externalId}' is already in use` }, 409) };
+    }
     const id = ctx.registry.nextId(ctx.state, "dub");
     const shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(slug)}`;
     const link: DubLinkRecord = {
@@ -176,7 +191,7 @@ export async function handleBeaconAndDubRequest(
       key: slug,
       shortLink,
       destinationUrl,
-      externalId: strField(body, "externalId") || undefined,
+      externalId,
       tags: parseDubTags(body) ?? [],
       clicks: 0,
       createdAtMs: nowMs,
@@ -238,6 +253,10 @@ export async function handleBeaconAndDubRequest(
     if (nextKey && nextKey !== link.key && ctx.state.dubBySlug.has(nextKey)) {
       return { service: "dub", response: jsonResponse({ error: `link key '${nextKey}' is already in use` }, 409) };
     }
+    const nextExternalId = strField(body, "externalId");
+    if (nextExternalId && dubExternalIdTaken(ctx, nextExternalId, link.id)) {
+      return { service: "dub", response: jsonResponse({ error: `link externalId '${nextExternalId}' is already in use` }, 409) };
+    }
     const nextUrl = strField(body, "url");
     if (nextUrl) link.destinationUrl = nextUrl;
     const nextDomain = strField(body, "domain");
@@ -248,7 +267,6 @@ export async function handleBeaconAndDubRequest(
       link.shortLink = `${ctx.baseUrl}/go/${encodeURIComponent(nextKey)}`;
       ctx.state.dubBySlug.set(nextKey, link.id);
     }
-    const nextExternalId = strField(body, "externalId");
     if (nextExternalId) link.externalId = nextExternalId;
     const nextTags = parseDubTags(body);
     if (nextTags !== undefined) link.tags = nextTags;
