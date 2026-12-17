@@ -12,6 +12,7 @@ export type AgentTileProps = Omit<HTMLAttributes<HTMLElement>, "children" | "onC
   href?: string;
   /** Called when the person presses the tile. A link tile still follows its link. */
   onChoose?: (agent: AgentId) => void;
+  "aria-label"?: string;
 };
 
 const tile = cn(
