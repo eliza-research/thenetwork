@@ -275,3 +275,31 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("bitninja hosting are " + "really ".repeat(200) + "not needed").skills).toEqual(["bitninja"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("not just/simply needed is the not-merely construction and keeps the skill, pre-negation just/simply and other post-negation intensifiers still refuse", () => {
+  expect(gig("bitninja hosting are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["bitninja"] });
+  expect(gig("malcare hosting are not simply needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["malcare"] });
+  expect(gig("react is not just needed, it is essential")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("bitninja hosting are not just required, they are essential")).toMatchObject({ category: "dev_design", skills: ["bitninja"] });
+  expect(gig("need bitninja hosting and malcare hosting, both are not just needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["bitninja", "malcare"] });
+  expect(gig("bitninja hosting are not only needed, they are essential")).toMatchObject({ category: "dev_design", skills: ["bitninja"] });
+  expect(gig("bitninja hosting are just not needed").category).toBeUndefined();
+  expect(gig("bitninja hosting are just not needed").skills).toBeUndefined();
+  expect(gig("malcare hosting are simply not needed").category).toBeUndefined();
+  expect(gig("malcare hosting are simply not needed").skills).toBeUndefined();
+  expect(gig("bitninja hosting are quite simply not required").category).toBeUndefined();
+  expect(gig("bitninja hosting are quite simply not required").skills).toBeUndefined();
+  expect(gig("bitninja hosting have just been declined").category).toBeUndefined();
+  expect(gig("bitninja hosting have just been declined").skills).toBeUndefined();
+  expect(gig("malcare hosting are not really needed").category).toBeUndefined();
+  expect(gig("malcare hosting are not really needed").skills).toBeUndefined();
+  expect(gig("bitninja hosting are not at all needed").category).toBeUndefined();
+  expect(gig("bitninja hosting are not at all needed").skills).toBeUndefined();
+  expect(gig("we do not really want bitninja hosting").category).toBeUndefined();
+  expect(gig("we do not really want bitninja hosting").skills).toBeUndefined();
+  expect(gig("bitninja hosting and malcare hosting are just not required").category).toBeUndefined();
+  expect(gig("bitninja hosting and malcare hosting are just not required").skills).toBeUndefined();
+  expect(gig("bitninja hosting are not currently required").category).toBeUndefined();
+  expect(gig("bitninja hosting are not currently required").skills).toBeUndefined();
+  expect(gig("need bitninja hosting, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["bitninja"] });
+});
