@@ -423,3 +423,19 @@ test("relative clause who/that bounds trailing skill negation; direct declines s
   expect(gig("shootq galleries are not required").skills).toBeUndefined();
   expect(gig("pixellu is not required").skills).toBeUndefined();
 });
+
+test("titleDeclined judges the captured title occurrence, not an earlier declined mention (Fritzyy)", () => {
+  const posting = (body: string) => parseGigPosting(body + " in Brooklyn, $50/hr");
+  expect(posting("photographer work, developer not required, need a developer")).toMatchObject({ title: "developer", category: "dev_design" });
+  expect(posting("photographer work, need a developer")).toMatchObject({ title: "developer", category: "dev_design" });
+  expect(posting("shootq specialist not required, need a shootq specialist")).toMatchObject({ title: "shootq specialist", category: "photography" });
+  expect(posting("shootq specialist not required, need a shootq specialist").skills).toContain("shootq");
+  expect(posting("no need for pixellu specialist, need a pixellu specialist")).toMatchObject({ title: "pixellu specialist", category: "photography" });
+  expect(posting("no need for pixellu specialist, need a pixellu specialist").skills).toContain("pixellu");
+  expect(posting("need a shootq specialist")).toMatchObject({ title: "shootq specialist", category: "photography" });
+  expect(posting("need a shootq specialist").skills).toContain("shootq");
+  expect(posting("not looking for a shootq specialist").category).toBeUndefined();
+  expect(posting("not looking for a shootq specialist").skills).toBeUndefined();
+  expect(posting("shootq specialist not required").category).toBeUndefined();
+  expect(posting("shootq specialist not required").skills).toBeUndefined();
+});
