@@ -30,11 +30,15 @@ export type AuthPhoneViewProps = Omit<AuthShellProps, "title" | "chrome" | "chil
  * The phone page of connector sign-in: one phone field, the security check when the site has one, "Text me a code" and "Cancel".
  * @model spec/authorizationPages.md
  */
-export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteKey, ...props }: AuthPhoneViewProps) {
+export function authPhoneViewLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
+export function AuthPhoneView({ rid, fieldError = "NoFieldError", turnstileSiteKey, "aria-label": ariaLabel, ...props }: AuthPhoneViewProps) {
   const offers = offersFor("PhoneView");
   const check = checkFor("PhoneView", turnstileSiteKey !== undefined);
   return (
-    <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} {...props}>
+    <AuthShell title="Confirm your phone number" chrome={chromeFor("PhoneView")} aria-label={authPhoneViewLabelOf(ariaLabel)} {...props}>
       <form method="post" action="/oauth/authorize/phone" className="flex flex-col gap-4">
         <input type="hidden" name="rid" value={rid} />
         <Field label="Your phone number" controlId="phone" error={errorText[fieldError]}>
