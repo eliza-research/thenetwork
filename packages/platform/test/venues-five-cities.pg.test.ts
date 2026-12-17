@@ -998,7 +998,7 @@ describe.skipIf(!pgAvailable)("5-city venues, sufficiency cutoff, open checks, f
 
     const afterRepeat = await applyVenueFeedbackPg(
       sql,
-      "friends",
+      "friendship",
       targetId,
       ["foodie"],
       { venueId: targetId, memberId: "m1", at: nowMs + HOUR / 2, outcome: "closed", reportedClosed: true },

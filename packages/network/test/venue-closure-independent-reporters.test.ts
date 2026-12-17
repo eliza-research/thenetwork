@@ -25,6 +25,35 @@ describe("venue closure reports need two independent reporters", () => {
     expect(vm.recordFeedback(venueId, "ben", [], closed, START + 120_000)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
   });
 
+  test("legacy closure count without known reporters cannot confirm permanent closure", () => {
+    const seed = ALL_SEED_VENUES.find(v => v.id === venueId)!;
+    const vm = new VenueManager();
+    vm.importState({
+      venues: [{ ...seed, status: "suspect_closed", closureReports: 1, closureReporters: [] }],
+      visited: [],
+      rejected: [],
+      externalFetchCount: 0,
+      openCheckCount: 0,
+    });
+    expect(vm.quarantineVenue(venueId, "ana", START)).toMatchObject({ status: "suspect_closed", closureReports: 1 });
+    expect(vm.quarantineVenue(venueId, "ana", START + 60_000)).toMatchObject({ status: "suspect_closed", closureReports: 1 });
+    expect(vm.quarantineVenue(venueId, "ben", START + 120_000)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
+  });
+
+  test("closure count above the known reporters resyncs instead of confirming closure", () => {
+    const seed = ALL_SEED_VENUES.find(v => v.id === venueId)!;
+    const vm = new VenueManager();
+    vm.importState({
+      venues: [{ ...seed, status: "suspect_closed", closureReports: 3, closureReporters: ["ana"] }],
+      visited: [],
+      rejected: [],
+      externalFetchCount: 0,
+      openCheckCount: 0,
+    });
+    expect(vm.quarantineVenue(venueId, "ana", START)).toMatchObject({ status: "suspect_closed", closureReports: 1 });
+    expect(vm.quarantineVenue(venueId, "ben", START + 60_000)).toMatchObject({ status: "closed_permanent", closureReports: 2 });
+  });
+
   test("provider permanent confirmation still closes the venue after one user report", () => {
     const vm = new VenueManager();
     expect(vm.quarantineVenue(venueId, "ana", START)).toMatchObject({ status: "suspect_closed", closureReports: 1 });
