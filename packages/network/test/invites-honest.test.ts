@@ -672,3 +672,65 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being listened to as depth in every phrasing", () => {
+  const listened = [
+    "she listens to me", "she always listens to me",
+    "she really listens to me", "he listens to me",
+    "they listen to me", "we listen to each other",
+    "she always listens when I talk", "she listens when I need to talk",
+    "she listens without interrupting", "she never interrupts me",
+    "she doesn't interrupt me", "she hears me out",
+    "she always hears me out", "she lets me vent",
+    "I can vent to her", "she is someone I can vent to",
+    "she listens to me vent", "she is a shoulder to cry on",
+    "she's my shoulder to cry on", "she gives me a shoulder to cry on",
+    "she makes time to listen to me", "she takes time to listen",
+    "she sits and listens to me", "she listens to my problems",
+    "she's a great listener", "she is the best listener I know",
+    "she gives me her full attention when I talk", "she is fully present when I talk to her",
+    "she remembers what I tell her", "she remembers details I tell her",
+    "she asks how I'm really doing", "she lets me finish what I'm saying",
+    "she never talks over me", "she doesn't talk over me",
+    "she listens more than she talks", "I feel heard by her",
+    "she makes me feel heard", "she really hears me",
+    "she hears what I'm saying", "she is always there to listen",
+    "she will listen for hours", "we can talk and she just listens",
+    "she lets me talk it out", "she never dismisses what I say",
+    "she takes what I say seriously", "she values what I have to say",
+    "she asks me questions and listens to the answers",
+  ];
+  const unheard = [
+    "she never listens to me", "she doesn't listen to me",
+    "she won't listen to me", "she always interrupts me",
+    "she talks over me", "she always talks over me",
+    "she dismisses what I say", "she brushes me off when I talk",
+    "she tunes me out", "she ignores what I say",
+    "she changes the subject when I talk", "she only talks about herself",
+    "she makes every conversation about herself", "I don't feel heard by her",
+    "she never hears me out", "she won't let me vent",
+    "she never lets me finish",
+  ];
+  const noDepth = [
+    "she listens to music", "she listens to podcasts",
+    "she listened to the lecture", "she is listening to the radio",
+    "she listens to her customers", "she listens to everyone",
+    "she hears me", "she can hear me",
+    "she has good hearing", "she had a hearing test",
+    "she heard the news", "her shoulder hurts",
+    "she hurt her shoulder", "she opened the vent",
+    "the vent is blocked", "she interrupts people at work",
+    "she talks over the noise", "she remembers my birthday",
+    "she asks how the project is going", "she is a good public speaker",
+    "she pays attention in class", "we are friends",
+  ];
+  for (const phrase of listened) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of unheard) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

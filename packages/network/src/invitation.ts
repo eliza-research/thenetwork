@@ -101,13 +101,85 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Being listened to is the same depth statement in every phrasing, in
+// one table instead of one pattern per phrasing: her listening, always
+// or really listening to me, us listening to each other, her listening
+// when I talk or need to talk, listening without interrupting, never
+// interrupting me or talking over me, hearing me out, letting me vent
+// or talk it out, me being able to vent to her, her being a shoulder to
+// cry on, making or taking time to listen, sitting and listening,
+// listening to my problems or to me vent, being a great listener or the
+// best listener I know, giving me her full attention, being fully
+// present when I talk, remembering what or the details I tell her,
+// asking how I am really doing, letting me finish what I am saying,
+// listening more than she talks, me feeling heard by her, her making me
+// feel heard, really hearing me, hearing what I am saying, always being
+// there to listen, listening for hours, just listening while we talk,
+// never dismissing what I say, taking what I say seriously, valuing
+// what I have to say and asking me questions and listening to the
+// answers all read as well depth. Her never listening to me, always
+// interrupting me, talking over me, dismissing what I say, brushing me
+// off when I talk, tuning me out, ignoring what I say, changing the
+// subject when I talk, only talking about herself, making every
+// conversation about herself, me not feeling heard by her, her never
+// hearing me out, not letting me vent and never letting me finish read
+// as somewhat. Listening to music, podcasts, a lecture, the radio,
+// customers or everyone, merely hearing me or the news, good hearing or
+// a hearing test, a hurting shoulder, an open or blocked vent,
+// interrupting people at work, talking over noise, remembering my
+// birthday, asking how a project is going, public speaking and paying
+// attention in class state no depth: the listening has to be to me.
+const listeningPhrase =
+  String.raw`(?:always\s+|really\s+)?listens?\s+to\s+me\b` +
+  String.raw`|listen\s+to\s+each\s+other\b` +
+  String.raw`|listens?\s+when\s+i\s+(?:talk|need\s+to\s+talk)\b` +
+  String.raw`|listens?\s+without\s+interrupting\b` +
+  String.raw`|(?:never|doesn['’]t|do\s+not)\s+(?:interrupts?|talks?\s+over)\s+me\b` +
+  String.raw`|(?:always\s+)?hears?\s+me\s+out\b` +
+  String.raw`|lets?\s+me\s+(?:vent|talk\s+it\s+out)\b|can\s+vent\s+to\s+(?:her|him|them)\b` +
+  String.raw`|someone\s+i\s+can\s+vent\s+to\b|listens?\s+to\s+me\s+vent\b` +
+  String.raw`|shoulder\s+to\s+cry\s+on\b` +
+  String.raw`|(?:makes?|takes?)\s+time\s+to\s+listen\b` +
+  String.raw`|listens?\s+to\s+my\s+problems\b` +
+  String.raw`|(?:a\s+great|the\s+best)\s+listener\b` +
+  String.raw`|gives?\s+me\s+(?:her|his|their)\s+full\s+attention\b` +
+  String.raw`|fully\s+present\s+when\s+i\s+talk\b` +
+  String.raw`|remembers?\s+(?:what|details)\s+i\s+tell\s+(?:her|him|them)\b` +
+  String.raw`|asks?\s+how\s+i['’]m\s+really\s+doing\b` +
+  String.raw`|lets?\s+me\s+finish\s+what\s+i['’]m\s+saying\b` +
+  String.raw`|listens?\s+more\s+than\s+(?:she|he|they)\s+talks?\b` +
+  String.raw`|feel\s+heard\s+by\s+(?:her|him|them)\b|makes?\s+me\s+feel\s+heard\b` +
+  String.raw`|really\s+hears?\s+me\b|hears?\s+what\s+i['’]m\s+saying\b` +
+  String.raw`|always\s+there\s+to\s+listen\b|will\s+listen\s+for\s+hours\b` +
+  String.raw`|just\s+listens?\b` +
+  String.raw`|never\s+dismisses?\s+what\s+i\s+say\b` +
+  String.raw`|takes?\s+what\s+i\s+say\s+seriously\b` +
+  String.raw`|values?\s+what\s+i\s+have\s+to\s+say\b` +
+  String.raw`|asks?\s+me\s+questions\s+and\s+listens?\s+to\s+the\s+answers\b`;
+const listeningDepth = new RegExp(String.raw`\b(?:${listeningPhrase})`, "i");
+const negatedListeningPhrase =
+  String.raw`(?:never|doesn['’]t|do\s+not|won['’]t)\s+listens?\s+to\s+me\b` +
+  String.raw`|always\s+interrupts?\s+me\b` +
+  String.raw`|(?:she|he|they)\s+(?:always\s+)?talks?\s+over\s+me\b` +
+  String.raw`|(?:she|he|they)\s+dismisses?\s+what\s+i\s+say\b` +
+  String.raw`|brushes?\s+me\s+off\s+when\s+i\s+talk\b` +
+  String.raw`|tunes?\s+me\s+out\b|ignores?\s+what\s+i\s+say\b` +
+  String.raw`|changes?\s+the\s+subject\s+when\s+i\s+talk\b` +
+  String.raw`|only\s+talks?\s+about\s+(?:herself|himself|themselves)\b` +
+  String.raw`|makes?\s+every\s+conversation\s+about\s+(?:herself|himself|themselves)\b` +
+  String.raw`|(don't|do\s+not|never)\s+feel\s+heard\s+by\s+(?:her|him|them)\b` +
+  String.raw`|never\s+hears?\s+me\s+out\b` +
+  String.raw`|(?:won['’]t|never)\s+lets?\s+me\s+(?:vent|finish)\b`;
+const negatedListeningDepth = new RegExp(String.raw`\b(?:${negatedListeningPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedListeningDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [listeningDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
