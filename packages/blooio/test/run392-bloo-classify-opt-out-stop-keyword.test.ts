@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyFailure, toStatus, toTransport } from "../src/blooio/client.ts";
+import { classifyFailure } from "../src/blooio/client.ts";
 
 describe("bloo-classify-opt-out-stop-keyword", () => {
   test("bloo-classify-opt-out-stop-keyword", () => {
