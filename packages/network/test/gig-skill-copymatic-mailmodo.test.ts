@@ -220,3 +220,29 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("copymatic drafts are " + "really ".repeat(200) + "not needed").skills).toEqual(["copymatic"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("compound-subject search stops at a comma or semicolon clause break, sentence-ending period closes elliptical are-not, true compound subjects still refuse", () => {
+  expect(gig("need React, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need copymatic drafts, and mailmodo campaigns are not required")).toMatchObject({ category: "writing_ops", skills: ["copymatic"] });
+  expect(gig("need mailmodo campaigns, and copymatic drafts are not needed")).toMatchObject({ category: "writing_ops", skills: ["mailmodo"] });
+  expect(gig("need copymatic, and mailmodo are not required")).toMatchObject({ category: "writing_ops", skills: ["copymatic"] });
+  expect(gig("need copymatic drafts; and mailmodo campaigns are not required")).toMatchObject({ category: "writing_ops", skills: ["copymatic"] });
+  expect(gig("need React developer, and Python skills are not required")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("React and Python are not required").category).toBe("dev_design");
+  expect(gig("React and Python are not required").skills).toBeUndefined();
+  expect(gig("copymatic drafts and mailmodo campaigns are not required").category).toBeUndefined();
+  expect(gig("copymatic drafts and mailmodo campaigns are not required").skills).toBeUndefined();
+  expect(gig("copymatic drafts are needed; mailmodo campaigns are not.")).toMatchObject({ category: "writing_ops", skills: ["copymatic"] });
+  expect(gig("mailmodo campaigns are needed; copymatic drafts are not.")).toMatchObject({ category: "writing_ops", skills: ["mailmodo"] });
+  expect(gig("mailmodo campaigns are not.").category).toBeUndefined();
+  expect(gig("mailmodo campaigns are not.").skills).toBeUndefined();
+  expect(gig("copymatic is not.").category).toBeUndefined();
+  expect(gig("copymatic is not.").skills).toBeUndefined();
+  expect(gig("mailmodo campaigns not.").category).toBeUndefined();
+  expect(gig("mailmodo campaigns not.").skills).toBeUndefined();
+  expect(gig("copymatic drafts and mailmodo campaigns are not.").category).toBeUndefined();
+  expect(gig("copymatic drafts and mailmodo campaigns are not.").skills).toBeUndefined();
+  expect(gig("need copymatic drafts. mailmodo campaigns are not required")).toMatchObject({ category: "writing_ops", skills: ["copymatic"] });
+  expect(gig("need copymatic drafts, both not required").category).toBeUndefined();
+  expect(gig("need copymatic drafts, both not required").skills).toBeUndefined();
+});
