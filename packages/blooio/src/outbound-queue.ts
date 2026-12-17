@@ -48,7 +48,7 @@ import { DAY, HOUR, MINUTE } from "../../core/src/clock.ts";
 import { LeakGuard } from "../../core/src/guard.ts";
 import { fullJitterDelayMs } from "../../core/src/pacing/jitter.ts";
 import { NUMBER_BLOCK_CODES } from "./blooio/client.ts";
-import { normalizeAddress } from "./phone.ts";
+import { normalizeAddress, toE164 } from "./phone.ts";
 import { DEFAULT_QUIET, isQuietAt, isValidTimeZone, nextAllowedAt, resolveTimeZone, type QuietWindow } from "./quiet-hours.ts";
 import { ChannelSendError, type ChannelAdapter, type Clock, type DeliveryChannel, type FailureClass, type StatusUpdate, type SendRequest, type SendReceipt } from "./types.ts";
 
@@ -1020,8 +1020,15 @@ export class OutboundQueue {
     return rows.length;
   }
 
-  /** Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it. */
-  async setLineSafety(action: string | undefined, eventType?: string): Promise<void> {
+  /**
+   * Blooio's safety state for this line (safety.* webhooks). "none" or no action clears it.
+   * An event naming another line (an org-wide subscription also delivers sibling lines'
+   * events) changes nothing here; an event naming no line, or a non-phone channel
+   * address, keeps the current behaviour so a genuine restriction is never dropped.
+   */
+  async setLineSafety(action: string | undefined, eventType?: string, line?: string): Promise<void> {
+    const named = line ? toE164(line) : null;
+    if (named && toE164(this.line) && named !== this.line) return;
     if (!action || action === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
     await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
       on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;

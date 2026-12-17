@@ -891,7 +891,7 @@ export interface ChannelAdapter {
   /** Retention of the line's counters (addresses that are nobody's phone, idle for a day). */
   purge?(): Promise<number>;
   /** A line safety change from the provider. */
-  lineSafety?(action: string | undefined, eventType?: string): Promise<void>;
+  lineSafety?(action: string | undefined, eventType?: string, line?: string): Promise<void>;
   /**
    * A fixed text to someone who is not a member of this app (the invite-only reply, the join question,
    * an under-age decline, a keyword confirmation). The queue keeps the address and text only until the
@@ -1174,7 +1174,7 @@ export class BlooioAdapter implements ChannelAdapter {
   async engaged(address: string) { await this.queue.inbound(address); }
   purge() { return this.queue.purge(); }
   status(u: StatusUpdate): Promise<Delivery | undefined> { return this.queue.applyStatus(u); }
-  lineSafety(action: string | undefined, eventType?: string) { return this.queue.setLineSafety(action, eventType); }
+  lineSafety(action: string | undefined, eventType?: string, line?: string) { return this.queue.setLineSafety(action, eventType, line); }
 }
 
 export function collectedReplyGuard(adapter: ChannelAdapter): OutboundQueue {
