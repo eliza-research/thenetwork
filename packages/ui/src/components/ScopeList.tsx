@@ -21,7 +21,12 @@ export function scopeDescription(name: ScopeId): string {
 
 /** The scopes with case/whitespace duplicates removed, first spelling kept. */
 export function dedupeScopes(scopes: readonly ScopeId[]): ScopeId[] {
-  return [...new Map(scopes.map((scope) => [scope.trim().toLowerCase(), scope])).values()];
+  const byKey = new Map<string, ScopeId>();
+  for (const scope of scopes) {
+    const key = scope.trim().toLowerCase();
+    if (!byKey.has(key)) byKey.set(key, scope);
+  }
+  return [...byKey.values()];
 }
 
 /**
