@@ -7,6 +7,7 @@ import {
   AgeAuthority,
   type AgeEvidence,
   AutonomousCorporation,
+  computeProofOfWorkDigest,
   corpRequest,
   TreasuryHttpClient,
 } from "../src/index.ts";
@@ -154,7 +155,7 @@ describe("caller-supplied ids cannot replace a settled record", () => {
     const first = assign();
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    expect(corp.computePool.verifyBatch("b_fixed", { toplocHash: first.batch.expectedToplocHash }).ok).toBe(true);
+    expect(corp.computePool.verifyBatch("b_fixed", { toplocHash: computeProofOfWorkDigest(first.batch) }).ok).toBe(true);
     expect(corp.computePool.payBatch("b_fixed").ok).toBe(true);
 
     const replay = assign();

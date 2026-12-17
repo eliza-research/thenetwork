@@ -1873,16 +1873,17 @@ describe("Autonomous Corporation Package — All 8 Minimal-Crypto Fiat-First Eng
     expect(badAssign.ok).toBe(true);
     if (!badAssign.ok) return;
 
+    const trueHash = computeProofOfWorkDigest(badAssign.batch);
     const failed = engine.verifyBatch(badAssign.batch.batchId, { toplocHash: "deadbeef" });
     expect(failed.ok).toBe(false);
     if (!failed.ok) {
       expect(failed.code).toBe("TOPLOC_VERIFICATION_FAILED");
-      expect(failed.reason).not.toContain(badAssign.batch.expectedToplocHash);
+      expect(failed.reason).not.toContain(trueHash);
     }
 
     // Retrying with the true hash MUST be blocked
     const retry = engine.verifyBatch(badAssign.batch.batchId, {
-      toplocHash: badAssign.batch.expectedToplocHash,
+      toplocHash: trueHash,
     });
     expect(retry.ok).toBe(false);
     if (!retry.ok) expect(retry.code).toBe("BATCH_REJECTED");

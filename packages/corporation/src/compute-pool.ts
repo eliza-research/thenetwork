@@ -122,6 +122,9 @@ export interface ManagedComputeBatch {
   paidAtMs?: number;
 }
 
+/** Batch view returned to callers: the expected proof digest stays inside the engine. */
+export type PublicComputeBatch = Omit<ManagedComputeBatch, "expectedToplocHash">;
+
 export interface ComputePayoutEntry {
   payoutId: string;
   batchId: string;
@@ -208,13 +211,17 @@ export class ComputePoolEngine {
     return true;
   }
 
-  getBatch(batchId: string): ManagedComputeBatch | undefined {
+  getBatch(batchId: string): PublicComputeBatch | undefined {
     const b = this.batches.get(batchId);
-    return b ? { ...b, state: { ...b.state } } : undefined;
+    if (!b) return undefined;
+    // Never disclose the expected digest: whoever reads it can submit it
+    // verbatim as proof and collect the payout without doing the work.
+    const { expectedToplocHash: _expectedToplocHash, ...rest } = b;
+    return { ...rest, state: { ...b.state } };
   }
 
-  listBatches(): ManagedComputeBatch[] {
-    return [...this.batches.values()].map((b) => ({ ...b, state: { ...b.state } }));
+  listBatches(): PublicComputeBatch[] {
+    return [...this.batches.values()].map((b) => this.getBatch(b.batchId)!);
   }
 
   getPayoutLedger(): readonly ComputePayoutEntry[] {
@@ -225,7 +232,7 @@ export class ComputePoolEngine {
     return this.payoutLedger.reduce((sum, p) => sum + p.amountCents, 0);
   }
 
-  assignBatch(input: AssignComputeBatchInput): ComputePoolResult<{ batch: ManagedComputeBatch }> {
+  assignBatch(input: AssignComputeBatchInput): ComputePoolResult<{ batch: PublicComputeBatch }> {
     if (
       !computeTierAllowed(input.tier) ||
       input.consumerOAuth === true ||
@@ -343,7 +350,7 @@ export class ComputePoolEngine {
   verifyBatch(
     batchId: string,
     proof: { toplocHash: string; deterministicCheckPassed?: boolean },
-  ): ComputePoolResult<{ batch: ManagedComputeBatch }> {
+  ): ComputePoolResult<{ batch: PublicComputeBatch }> {
     const batch = this.batches.get(batchId);
     if (!batch) {
       return { ok: false, code: "BATCH_NOT_FOUND", reason: `Unknown batch '${batchId}'.` };
@@ -396,7 +403,7 @@ export class ComputePoolEngine {
     return { ok: true, batch: this.getBatch(batchId)! };
   }
 
-  payBatch(batchId: string): ComputePoolResult<{ batch: ManagedComputeBatch; payout: ComputePayoutEntry }> {
+  payBatch(batchId: string): ComputePoolResult<{ batch: PublicComputeBatch; payout: ComputePayoutEntry }> {
     const batch = this.batches.get(batchId);
     if (!batch) {
       return { ok: false, code: "BATCH_NOT_FOUND", reason: `Unknown batch '${batchId}'.` };
