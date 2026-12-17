@@ -17,7 +17,7 @@ describe("ashby compensation components", () => {
   });
 
   afterAll(async () => {
-    await mock.close();
+    await mock.stop(true);
   });
 
   test("returns structured compensation when includeCompensation=true", async () => {
