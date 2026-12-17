@@ -17,8 +17,17 @@ export type FieldProps = Omit<ComponentProps<"div">, "children"> & {
 };
 
 /** The label as shown: a blank string label falls back to "Field" so the accessible name is never empty. */
+function fieldLabelText(node: ReactNode): string {
+  if (typeof node === "string") return node;
+  if (typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map((child: ReactNode) => fieldLabelText(child)).join("");
+  if (typeof node === "object" && node !== null && "props" in node) return fieldLabelText((node.props as { children?: ReactNode }).children);
+  return "";
+}
+
 export function shownFieldLabel(label: ReactNode): ReactNode {
-  return typeof label === "string" ? label.trim() || "Field" : label;
+  if (typeof label === "string") return label.trim() || "Field";
+  return fieldLabelText(label).trim() ? label : "Field";
 }
 
 /** A control with its label, hint and error, wired together by ids so that a screen reader reads them as one. */
