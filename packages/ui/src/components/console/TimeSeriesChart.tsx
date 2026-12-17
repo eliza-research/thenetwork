@@ -86,15 +86,15 @@ export function TimeSeriesChart({
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  if (!labels.length || !series.length) {
+  const uniqueSeries = [...new Map(series.filter((item) => item.id.trim()).map((item) => [item.id, { ...item, label: item.label.trim() ? item.label : item.id, color: item.color && palette.includes(item.color) ? item.color : undefined }])).values()];
+
+  if (!labels.length || !uniqueSeries.length) {
     return (
       <div className={cn("rounded-md border border-border bg-card p-4 text-sm text-muted-foreground", className)} {...props}>
         {empty}
       </div>
     );
   }
-
-  const uniqueSeries = [...new Map(series.filter((item) => item.id.trim()).map((item) => [item.id, { ...item, label: item.label.trim() ? item.label : item.id, color: item.color && palette.includes(item.color) ? item.color : undefined }])).values()];
   const resolved = uniqueSeries.map((item, index) => ({
     ...item,
     token: item.color ?? palette[index % palette.length],
