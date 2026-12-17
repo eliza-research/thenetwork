@@ -101,13 +101,89 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Concrete practical help with a move or a home project is the same
+// depth statement in every phrasing, in one table instead of one
+// pattern per phrasing: her or him helping me move house, flat or
+// apartment, move in or out, pack up my flat or pack for my move,
+// unpack or unpack my boxes, carrying my boxes when I moved or my
+// sofa up the stairs, helping me carry or move my furniture or sofa
+// or piano, me helping her or him move, pack, unpack or move her
+// furniture, and us helping each other move house all read as well
+// depth, as do her or him helping me paint my flat or bedroom,
+// decorate my flat, put up shelves, hang pictures, assemble my
+// furniture, build my wardrobe or bookcase, renovate my kitchen,
+// redo my bathroom, lay my flooring, clear my garden, clear out my
+// garage, fix my bike, car or computer or set up my computer,
+// fixing or repairing my bike or car for me, me helping her paint
+// her house, put up shelves, clear her garden, assemble his desk or
+// fix her bike for her, and us redecorating or painting my flat or
+// renovating her kitchen together. Coming over or round to help me
+// move or paint, me going over to help her move, spending the day
+// helping me move or the weekend helping me decorate, giving up her
+// weekend or taking a day off to help me move, helping me get my
+// flat ready to move into, helping me clean my old flat when I
+// moved out or me cleaning hers when she moved out, and helping me
+// change a tyre on my car or jump-start my car read the same. Her
+// or him never helping me move, refusing or not being willing to
+// help me move, paint, decorate, carry my boxes, unpack, pack,
+// clear my garden, fix my bike or assemble my furniture, never
+// coming over to help me move or paint, never lifting a finger to
+// help me or for me, never helping me with anything practical, and
+// me never or not being willing to help her or him move read as
+// somewhat. Her or me simply moving house or flat, her painting
+// houses for a living or being a painter, her helping her sister
+// move or me helping my brother move, either of us packing or
+// unpacking a suitcase, her carrying her shopping, him assembling
+// his own furniture, her renovating her kitchen, him fixing his
+// car, her being a mechanic, him working in a garage, her cleaning
+// her flat, me painting my bedroom, bare "she helped me", her
+// giving me a ride or taking me to the airport, us working
+// together, plain "we are friends", her being my neighbour, either
+// of us hiring a removal company or movers, and her helping a
+// customer move state no depth: the practical help has to be for
+// one of us, with our move or home. Abstract kindness and support,
+// dropping everything to help me, looking after my kids, home or
+// pets, and caring for me when ill stay in their own tables; this
+// one is the concrete move-and-home-project help itself.
+const practicalHelpPhrase =
+  String.raw`(?:she|he)\s+helped\s+me\s+(?:move\s+(?:house|flat|apartment|in|out)|pack\s+(?:up\s+my\s+(?:flat|house)|for\s+my\s+move)|unpack(?:\s+my\s+boxes)?)\b` +
+  String.raw`|i\s+helped\s+(?:her|him)\s+(?:move\s+(?:house|flat|apartment|in|out)|pack\s+up\s+(?:her|his)\s+(?:house|flat)|unpack)\b` +
+  String.raw`|(?:she|he)\s+carried\s+my\s+(?:boxes\s+when\s+i\s+moved|sofa\s+up\s+the\s+stairs)\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+(?:carry|move)\s+my\s+(?:furniture|sofa|piano)\b` +
+  String.raw`|i\s+helped\s+(?:her|him)\s+move\s+(?:her|his)\s+furniture\b` +
+  String.raw`|we\s+helped\s+each\s+other\s+move\s+(?:house|flat|apartment)\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+(?:paint\s+my\s+(?:flat|bedroom|house|kitchen)|decorate\s+my\s+(?:flat|house|bedroom)|put\s+up\s+shelves|hang\s+pictures|assemble\s+my\s+(?:furniture|desk|wardrobe|bookcase)|build\s+my\s+(?:wardrobe|bookcase|desk)|renovate\s+my\s+(?:kitchen|bathroom|flat|house)|redo\s+my\s+(?:bathroom|kitchen)|lay\s+my\s+(?:flooring|floor)|clear\s+(?:out\s+)?my\s+(?:garden|garage|flat)|fix\s+my\s+(?:bike|car|computer)|set\s+up\s+my\s+computer)\b` +
+  String.raw`|i\s+helped\s+(?:her|him)\s+(?:paint\s+(?:her|his)\s+(?:house|flat|bedroom)|put\s+up\s+shelves|clear\s+(?:her|his)\s+garden|assemble\s+(?:her|his)\s+(?:desk|furniture|wardrobe))\b` +
+  String.raw`|(?:she|he)\s+(?:fixed|repaired)\s+my\s+(?:bike|car)\s+for\s+me\b` +
+  String.raw`|i\s+(?:fixed|repaired)\s+(?:her|his)\s+(?:bike|car)\s+for\s+(?:her|him)\b` +
+  String.raw`|we\s+(?:redecorated|painted|renovated)\s+(?:my|her|his)\s+(?:flat|house|kitchen|bedroom)\s+together\b` +
+  String.raw`|(?:she|he)\s+came\s+(?:over|round)\s+to\s+help\s+me\s+(?:move|paint|decorate|unpack)\b` +
+  String.raw`|i\s+went\s+over\s+to\s+help\s+(?:her|him)\s+(?:move|paint|decorate|unpack)\b` +
+  String.raw`|(?:she|he)\s+spent\s+the\s+(?:day|weekend)\s+helping\s+me\s+(?:move|decorate|paint|unpack)\b` +
+  String.raw`|(?:she|he)\s+(?:gave\s+up\s+(?:her|his)\s+weekend|took\s+a\s+day\s+off)\s+to\s+help\s+me\s+move\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+get\s+my\s+(?:flat|house)\s+ready\s+to\s+move\s+into\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+clean\s+my\s+old\s+(?:flat|house)\s+when\s+i\s+moved\s+out\b` +
+  String.raw`|i\s+helped\s+(?:her|him)\s+clean\s+(?:her|his)\s+(?:flat|house)\s+when\s+(?:she|he)\s+moved\s+out\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+(?:change\s+a\s+(?:tyre|tire)\s+on\s+my\s+car|jump-start\s+my\s+car)\b`;
+const practicalHelpDepth = new RegExp(String.raw`\b(?:${practicalHelpPhrase})`, "i");
+const negatedPracticalHelpPhrase =
+  String.raw`(?:she|he)\s+(?:never|didn['’]t|did\s+not|refused\s+to|wouldn['’]t|would\s+not)\s+help(?:ed)?\s+me\s+(?:move(?:\s+(?:house|flat|apartment|in|out))?|paint\s+my\s+(?:flat|house|bedroom)|decorate(?:\s+my\s+(?:flat|house))?|carry\s+my\s+boxes|unpack|pack|clear\s+my\s+garden|fix\s+my\s+(?:bike|car)|assemble\s+my\s+furniture)\b` +
+  String.raw`|i\s+(?:never|wouldn['’]t|would\s+not)\s+help(?:ed)?\s+(?:her|him)\s+move\b` +
+  String.raw`|(?:she|he)\s+never\s+lifts?\s+a\s+finger\s+to\s+help\s+me\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not|never)\s+lift\s+a\s+finger\s+for\s+me\b` +
+  String.raw`|(?:she|he)\s+never\s+came\s+(?:over|round)\s+to\s+help\s+me\s+(?:move|paint|decorate)\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not|never)\s+come\s+(?:over|round)\s+to\s+help\s+me\s+(?:move|paint|decorate)\b` +
+  String.raw`|(?:she|he)\s+never\s+helps\s+me\s+with\s+anything\s+practical\b`;
+const negatedPracticalHelpDepth = new RegExp(String.raw`\b(?:${negatedPracticalHelpPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedPracticalHelpDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [practicalHelpDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */

@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads practical help with a move or home project as depth in every phrasing", () => {
+  const practicalHelp = [
+    "she helped me move house", "he helped me move flat",
+    "she helped me move apartment", "she helped me move in",
+    "he helped me move out", "I helped her move house",
+    "I helped him move in", "she helped me pack up my flat",
+    "he helped me pack for my move", "I helped her pack up her house",
+    "she helped me unpack", "he helped me unpack my boxes",
+    "I helped her unpack", "she carried my boxes when I moved",
+    "he carried my sofa up the stairs", "she helped me carry my furniture",
+    "we helped each other move house", "she helped me move my furniture",
+    "he helped me move my sofa", "I helped her move her furniture",
+    "she helped me paint my flat", "he helped me paint my bedroom",
+    "I helped her paint her house", "she helped me decorate my flat",
+    "he helped me put up shelves", "she helped me hang pictures",
+    "I helped her put up shelves", "she helped me assemble my furniture",
+    "he helped me build my wardrobe", "she helped me build my bookcase",
+    "I helped him assemble his desk", "she helped me renovate my kitchen",
+    "he helped me redo my bathroom", "she helped me lay my flooring",
+    "he helped me clear my garden", "she helped me clear out my garage",
+    "I helped her clear her garden", "she helped me fix my bike",
+    "he helped me fix my car", "she fixed my bike for me",
+    "he repaired my car for me", "I fixed her bike for her",
+    "she helped me fix my computer", "he helped me set up my computer",
+    "she helped me move my piano", "she came over to help me move",
+    "he came round to help me paint", "I went over to help her move",
+    "she spent the day helping me move", "he spent the weekend helping me decorate",
+    "she gave up her weekend to help me move", "he took a day off to help me move",
+    "she helped me get my flat ready to move into", "he helped me clean my old flat when I moved out",
+    "I helped her clean her flat when she moved out", "he helped me change a tyre on my car",
+    "she helped me jump-start my car", "we redecorated my flat together",
+    "we painted my flat together", "we renovated her kitchen together",
+  ];
+  const noPracticalHelp = [
+    "she never helped me move", "she refused to help me move",
+    "he wouldn't help me move house", "I never helped her move",
+    "she never helped me paint my flat", "he never helped me decorate",
+    "she wouldn't help me carry my boxes", "she never helped me unpack",
+    "he never helped me pack", "she refused to help me clear my garden",
+    "she never lifts a finger to help me", "he wouldn't lift a finger for me",
+    "she didn't help me move", "he did not help me move in",
+    "I wouldn't help him move", "she never helped me fix my bike",
+    "he refused to help me assemble my furniture", "she never came over to help me move",
+    "he wouldn't come round to help me paint", "she never helps me with anything practical",
+  ];
+  const noDepth = [
+    "she moved house", "I moved flat",
+    "she paints houses for a living", "he is a painter",
+    "she helped her sister move", "I helped my brother move",
+    "she packed her suitcase", "I unpacked my suitcase",
+    "she carried her shopping", "he assembled his own furniture",
+    "she renovated her kitchen", "he fixed his car",
+    "she is a mechanic", "he works in a garage",
+    "she cleaned her flat", "I painted my bedroom",
+    "she helped me", "she gives me a ride",
+    "she takes me to the airport", "we work together",
+    "we are friends", "she is my neighbour",
+    "she hired a removal company", "I hired movers",
+    "she helped a customer move",
+  ];
+  for (const phrase of practicalHelp) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of noPracticalHelp) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
