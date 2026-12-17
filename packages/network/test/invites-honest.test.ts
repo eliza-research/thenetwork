@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads caring through illness and hospital as depth in every phrasing", () => {
+  const caredThroughIllness = [
+    "she visited me in hospital", "he visited me in the hospital",
+    "she visited me in hospital every day", "she came to see me in hospital",
+    "he came to see me in the hospital", "I visited her in hospital",
+    "I visited him in the hospital", "she sat with me in hospital",
+    "he sat by my bedside", "she sat at my bedside",
+    "I sat with her in hospital", "I sat by his bedside",
+    "she stayed with me in hospital", "she stayed overnight in hospital with me",
+    "she looked after me when I was ill", "he looked after me when I was sick",
+    "she looked after me while I was recovering", "she looked after me after my operation",
+    "I looked after her when she was ill", "I looked after him when he was unwell",
+    "she took care of me when I was ill", "he took care of me when I was poorly",
+    "she cared for me when I was sick", "I took care of her when she was ill",
+    "she nursed me back to health", "she nursed me when I was ill",
+    "I nursed her back to health", "she drove me to hospital",
+    "he drove me to my hospital appointment", "she drove me to the doctor",
+    "I drove her to hospital", "she took me to hospital",
+    "he took me to the hospital", "I took him to hospital",
+    "she brought me soup when I was ill", "he brought me food when I was sick",
+    "she brought me meals while I was recovering", "I brought her soup when she was ill",
+    "she made me soup when I was ill", "she cooked for me when I was sick",
+    "I cooked for her when she was unwell", "she checked on me when I was ill",
+    "he checked on me while I was recovering", "I checked on her when she was ill",
+    "she helped me recover from my operation", "she helped me through my illness",
+    "I helped her recover from surgery", "she was there when I had surgery",
+    "he stayed with me after my operation", "she stayed over when I was ill",
+    "she came round when I was ill", "he came over when I was sick",
+    "she picked up my prescription", "he collected my prescription",
+    "I picked up her prescription", "she did my shopping when I was ill",
+    "she did my shopping while I was recovering", "I did her shopping when she was ill",
+    "we look after each other when we are ill", "we look after each other when one of us is sick",
+  ];
+  const notCaredFor = [
+    "she never visited me in hospital", "she didn't visit me in hospital",
+    "he never came to see me in hospital", "she refused to visit me in hospital",
+    "I never visited her in hospital", "I wouldn't visit him in hospital",
+    "she never looked after me when I was ill", "she wouldn't look after me when I was sick",
+    "he never took care of me when I was ill", "I never looked after her when she was ill",
+    "she wouldn't drive me to hospital", "she never took me to hospital",
+    "he refused to take me to hospital", "she never checked on me when I was ill",
+    "she didn't check on me while I was recovering", "she never brought me anything when I was ill",
+    "she never sat with me in hospital", "she wouldn't stay with me in hospital",
+    "she never helped me recover", "he wouldn't pick up my prescription",
+  ];
+  const noDepth = [
+    "she works in a hospital", "she works at the hospital",
+    "she is a nurse", "she is a doctor",
+    "she is a patient at the hospital", "she works with patients",
+    "she visited the hospital", "she visited her mother in hospital",
+    "she was ill last year", "I was in hospital last year",
+    "she had an operation", "she takes medicine",
+    "I picked up my prescription", "she drove to hospital for work",
+    "she looks after her patients", "she cares for her patients",
+    "she is my neighbour", "we work together",
+    "we are friends", "she brought me a present",
+    "she cooked dinner", "she did her shopping",
+    "I did my shopping", "she checked on her house",
+    "she takes me to the airport",
+  ];
+  for (const phrase of caredThroughIllness) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of notCaredFor) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

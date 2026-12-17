@@ -101,13 +101,103 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Caring for each other through illness and hospital is the same
+// depth statement in every phrasing, in one table instead of one
+// pattern per phrasing: her or him visiting me in hospital or
+// coming to see me there, me visiting hers or his, sitting with me
+// in hospital or by my bedside, staying with me in hospital,
+// looking after me when I was ill, sick, unwell or poorly, while I
+// was recovering or after my operation, me looking after her or
+// him when they were ill, taking care of me or caring for me when
+// I was ill, nursing me back to health, driving or taking me to
+// hospital, to a hospital appointment or to the doctor, bringing
+// or making me soup, food or meals when I was ill or recovering,
+// cooking for me when I was sick, checking on me when I was ill or
+// recovering, helping me recover or through my illness, being
+// there when I had surgery, staying over or coming round when I
+// was ill, picking up or collecting my prescription, doing my
+// shopping when I was ill or recovering, and us looking after each
+// other when we are ill all read as well depth. Her or him never
+// visiting me in hospital, refusing to visit, never looking after
+// me or taking care of me when I was ill, not driving or taking me
+// to hospital, never checking on me when I was ill or recovering,
+// never bringing me anything when I was ill, never sitting or
+// staying with me in hospital, never helping me recover, and me
+// never visiting her or him in hospital read as somewhat. Her
+// working in or at a hospital, being a nurse or a doctor, being a
+// patient at the hospital, working with, looking after or caring
+// for her patients, visiting the hospital or her mother in
+// hospital, either of us simply being ill, in hospital or having
+// an operation, her taking medicine, me picking up my own
+// prescription, her driving to hospital for work, her being my
+// neighbour, us working together, plain "we are friends", her
+// bringing me a present, cooking dinner, either of us doing our
+// own shopping, her checking on her house, and her taking me to
+// the airport state no depth: the care has to be for one of us,
+// through the other's illness. Bare looking after me and caring
+// for me stay in the kindness table, standing by me through hard
+// times in the hard-times table, and looking after my kids, home
+// or pets in the entrusted-care table; this one is illness and
+// hospital care itself.
+const illnessState = String.raw`(?:ill|sick|unwell|poorly)`;
+const illnessCarePhrase =
+  String.raw`(?:she|he)\s+(?:visited|visits|came\s+to\s+see)\s+me\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|i\s+(?:visited|visit)\s+(?:her|him)\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+(?:sat|sits)\s+(?:with\s+me\s+in\s+(?:the\s+)?hospital|(?:by|at)\s+my\s+bedside)\b` +
+  String.raw`|i\s+(?:sat|sit)\s+(?:with\s+(?:her|him)\s+in\s+(?:the\s+)?hospital|(?:by|at)\s+(?:her|his)\s+bedside)\b` +
+  String.raw`|(?:she|he)\s+(?:stayed|stays)\s+(?:overnight\s+in\s+(?:the\s+)?hospital\s+with\s+me|with\s+me\s+in\s+(?:the\s+)?hospital)\b` +
+  String.raw`|(?:she|he)\s+(?:looked|looks)\s+after\s+me\s+(?:when\s+i\s+was\s+${illnessState}|while\s+i\s+was\s+recovering|after\s+my\s+(?:operation|surgery))\b` +
+  String.raw`|i\s+(?:looked|look)\s+after\s+(?:her|him)\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:took|takes)\s+care\s+of\s+me\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|i\s+(?:took|take)\s+care\s+of\s+(?:her|him)\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:cared|cares)\s+for\s+me\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+nursed\s+me\s+(?:back\s+to\s+health|when\s+i\s+was\s+${illnessState}|through\s+my\s+illness)\b` +
+  String.raw`|i\s+nursed\s+(?:her|him)\s+back\s+to\s+health\b` +
+  String.raw`|(?:she|he)\s+(?:drove|drives|took|takes)\s+me\s+to\s+(?:(?:the\s+)?hospital|my\s+hospital\s+appointments?|the\s+doctor)\b` +
+  String.raw`|i\s+(?:drove|drive|took|take)\s+(?:her|him)\s+to\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+(?:brought|brings)\s+me\s+(?:soup|food|meals)\s+(?:when\s+i\s+was\s+${illnessState}|while\s+i\s+was\s+recovering)\b` +
+  String.raw`|i\s+(?:brought|bring)\s+(?:her|him)\s+(?:soup|food|meals)\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:made|makes)\s+me\s+soup\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:cooked|cooks)\s+for\s+me\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|i\s+(?:cooked|cook)\s+for\s+(?:her|him)\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:checked|checks)\s+on\s+me\s+(?:when\s+i\s+was\s+${illnessState}|while\s+i\s+was\s+recovering)\b` +
+  String.raw`|i\s+(?:checked|check)\s+on\s+(?:her|him)\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+(?:recover(?:\s+from\s+(?:my\s+)?(?:operation|surgery|illness))?|through\s+my\s+illness)\b` +
+  String.raw`|i\s+helped\s+(?:her|him)\s+recover(?:\s+from\s+(?:surgery|her\s+operation|his\s+operation))?\b` +
+  String.raw`|(?:she|he)\s+was\s+there\s+when\s+i\s+had\s+(?:surgery|my\s+operation)\b` +
+  String.raw`|(?:she|he)\s+(?:stayed|stays)\s+(?:with\s+me\s+after\s+my\s+(?:operation|surgery)|over\s+when\s+i\s+was\s+${illnessState})\b` +
+  String.raw`|(?:she|he)\s+came\s+(?:round|over)\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:picked|picks)\s+up\s+my\s+prescription\b` +
+  String.raw`|(?:she|he)\s+(?:collected|collects)\s+my\s+prescription\b` +
+  String.raw`|i\s+(?:picked|pick)\s+up\s+(?:her|his)\s+prescription\b` +
+  String.raw`|(?:she|he)\s+did\s+my\s+shopping\s+(?:when\s+i\s+was\s+${illnessState}|while\s+i\s+was\s+recovering)\b` +
+  String.raw`|i\s+did\s+(?:her|his)\s+shopping\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|we\s+look\s+after\s+each\s+other\s+when\s+(?:we\s+are\s+${illnessState}|one\s+of\s+us\s+is\s+${illnessState})\b`;
+const illnessCareDepth = new RegExp(String.raw`\b(?:${illnessCarePhrase})`, "i");
+const negatedIllnessCarePhrase =
+  String.raw`(?:she|he)\s+(?:never|didn['’]t|did\s+not|refused\s+to|wouldn['’]t|would\s+not)\s+(?:visit|visited)\s+me\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+never\s+came\s+to\s+see\s+me\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|i\s+(?:never|wouldn['’]t|would\s+not)\s+(?:visit|visited)\s+(?:her|him)\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+(?:never|wouldn['’]t|would\s+not|refused\s+to)\s+(?:look|looked)\s+after\s+me\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+never\s+took\s+care\s+of\s+me\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|i\s+never\s+looked\s+after\s+(?:her|him)\s+when\s+(?:she|he)\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not|never|refused\s+to)\s+(?:drive|drove|take|took)\s+me\s+to\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+(?:never|didn['’]t|did\s+not)\s+(?:check|checked)\s+on\s+me\s+(?:when\s+i\s+was\s+${illnessState}|while\s+i\s+was\s+recovering)\b` +
+  String.raw`|(?:she|he)\s+never\s+brought\s+me\s+anything\s+when\s+i\s+was\s+${illnessState}\b` +
+  String.raw`|(?:she|he)\s+never\s+sat\s+with\s+me\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not|never)\s+stay\s+with\s+me\s+in\s+(?:the\s+)?hospital\b` +
+  String.raw`|(?:she|he)\s+never\s+helped\s+me\s+recover\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not|never)\s+pick\s+up\s+my\s+prescription\b`;
+const negatedIllnessCareDepth = new RegExp(String.raw`\b(?:${negatedIllnessCarePhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedIllnessCareDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [illnessCareDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
