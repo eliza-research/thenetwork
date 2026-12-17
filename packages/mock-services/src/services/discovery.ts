@@ -917,6 +917,8 @@ export async function handleDiscoveryRequest(
       !wantsSeeking;
     const storyTagMatch = /story_(\d+)/.exec(tagsParam);
     const filterStoryId = storyTagMatch ? Number(storyTagMatch[1]) : null;
+  const authorTagMatch = /(?:^|[,()])author_([a-z0-9_-]+)/.exec(tagsParam);
+  const filterAuthor = authorTagMatch ? authorTagMatch[1] : null;
     const explicitCity = (url.searchParams.get("city") ?? "").trim().toLowerCase() || inferDiscoveryCity(query) || "";
     const tokens = qLower
       .replace(/who(?:'s| is)? hiring|who wants to be hired|\bor\b|\band\b/g, " ")
@@ -943,7 +945,10 @@ export async function handleDiscoveryRequest(
       ...enrichedEntries.filter((e) => !seenIds.has(e.objectID)),
     ];
 
-    const algoliaEnvelope = (
+    const authorPool = filterAuthor
+    ? combined.filter((c) => c.author.toLowerCase() === filterAuthor)
+    : combined;
+  const algoliaEnvelope = (
       hits: Array<Record<string, unknown>>,
       total: number,
     ) => ({
@@ -967,7 +972,7 @@ export async function handleDiscoveryRequest(
         number,
         { storyId: number; storyTitle: string; author: string; url: string; city: string; createdAtMs: number; points: number; count: number }
       >();
-      for (const c of combined) {
+      for (const c of authorPool) {
         const prev = storiesById.get(c.storyId);
         if (!prev) {
           storiesById.set(c.storyId, {
@@ -1022,7 +1027,7 @@ export async function handleDiscoveryRequest(
       };
     }
 
-    const numericPool = combined.filter((c) => matchesHnNumericFilters(c, numericFilters));
+    const numericPool = authorPool.filter((c) => matchesHnNumericFilters(c, numericFilters));
     const byKind = filterStoryId !== null
       ? numericPool.filter((c) => c.storyId === filterStoryId)
       : wantsSeeking
