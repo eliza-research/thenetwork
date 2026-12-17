@@ -135,12 +135,16 @@ export function verifyCodeownersCoverage(
   const missing: string[] = [];
   for (const required of requiredPaths) {
     const normalizedReq = required.replace(/^\/+/, "").toLowerCase();
-    const matched = activeLines.some((line) => {
+    // CODEOWNERS precedence is last-match-wins, and a pattern with no owners
+    // explicitly leaves its files without a code owner. An owned entry that a
+    // later ownerless entry for the same pattern overrides is not coverage.
+    let matched = false;
+    for (const line of activeLines) {
       const [pattern, ...owners] = line.split(/\s+/);
-      if (!pattern || owners.length === 0) return false;
+      if (!pattern) continue;
       const normalizedPat = pattern.replace(/^\/+/, "").toLowerCase();
-      return normalizedPat === normalizedReq;
-    });
+      if (normalizedPat === normalizedReq) matched = owners.length > 0;
+    }
     if (!matched) {
       missing.push(required);
     }
