@@ -164,3 +164,33 @@ test("long declined-form input parses without backtracking blowup", () => {
   expect(gig("copyai articles are " + "really ".repeat(200) + "not needed").skills).toEqual(["copyai"]);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test("unrecognized-first-term and video/photo joined-list refusals, wanted mixed lists, and comma-separated not-required-to-action role conditions", () => {
+  expect(gig("we don't want zoom or copyai articles").category).toBeUndefined();
+  expect(gig("we don't want zoom or copyai articles").skills).toBeUndefined();
+  expect(gig("we don't want wordpress or brightedge reports").category).toBeUndefined();
+  expect(gig("we don't want wordpress or brightedge reports").skills).toBeUndefined();
+  expect(gig("we don't want video or brightedge reports").category).toBe("audio_video");
+  expect(gig("we don't want video or brightedge reports").skills).toBeUndefined();
+  expect(gig("we don't want photo or copyai articles").category).toBe("photography");
+  expect(gig("we don't want photo or copyai articles").skills).toBeUndefined();
+  expect(gig("we want zoom or copyai articles")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("we don't want zoom, need copyai articles or brightedge reports")).toMatchObject({ category: "writing_ops", skills: ["copyai", "brightedge"] });
+  expect(gig("need react developer, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need a copyai specialist, not required to work weekends")).toMatchObject({ category: "writing_ops", skills: ["copyai"] });
+  expect(gig("copyai articles, not required").category).toBeUndefined();
+  expect(gig("copyai articles, not required").skills).toBeUndefined();
+  expect(gig("copyai articles, not required to be submitted").category).toBeUndefined();
+  expect(gig("copyai articles, not required to be submitted").skills).toBeUndefined();
+  expect(gig("we don't want google meet or copyai articles").category).toBeUndefined();
+  expect(gig("we don't want google meet or copyai articles").skills).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or brightedge reports").category).toBeUndefined();
+  expect(gig("we don't want zoom or wordpress or brightedge reports").skills).toBeUndefined();
+  expect(gig("looking for wordpress or brightedge reports")).toMatchObject({ category: "writing_ops", skills: ["brightedge"] });
+  expect(gig("we don't want delays or need copyai articles or brightedge reports")).toMatchObject({ category: "writing_ops", skills: ["copyai", "brightedge"] });
+  expect(gig("need react developer, not needed to travel")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("we don't want zoom calls or copyai articles").category).toBeUndefined();
+  expect(gig("we don't want zoom calls or copyai articles").skills).toBeUndefined();
+  expect(gig("need copyai articles, video not required")).toMatchObject({ category: "audio_video", skills: ["copyai"] });
+  expect(gig("need brightedge reports, photo not required")).toMatchObject({ category: "photography", skills: ["brightedge"] });
+});
