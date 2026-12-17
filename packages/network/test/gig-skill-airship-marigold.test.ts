@@ -443,3 +443,16 @@ test("titleDeclined judges the captured title occurrence, not an earlier decline
   expect(posting("airship specialist not required").category).toBeUndefined();
   expect(posting("airship specialist not required").skills).toBeUndefined();
 });
+
+test("bare-airship asymmetry with suffix-required marigold is deliberate", () => {
+  // Deliberate asymmetry: bare "airship" reads as the dev_design skill
+  // immediately (the brand name is distinctive enough on its own), while
+  // bare "marigold" stays unread so the flower is not classified; marigold
+  // needs a pipelines/contacts/workflows/specialist/work suffix.
+  expect(gig("airship")).toMatchObject({ category: "dev_design", skills: ["airship"] });
+  expect(gig("marigold").category).toBeUndefined();
+  expect(gig("marigold").skills).toBeUndefined();
+  // A literal blimp gig carries no airship hint and stays unread.
+  expect(gig("need a blimp pilot").category).toBeUndefined();
+  expect(gig("need a blimp pilot").skills).toBeUndefined();
+});
