@@ -15,7 +15,7 @@ const VERIFICATIONS = new Set<Verification>(["counterpart", "checkin", "organize
 const ORIGINS = new Set(["engine", "member", "organizer"]);
 const KINDS = new Set(["intro", "group", "plan", "event", "crew"]);
 const REMOVAL = new Set(["serious_abuse", "left", "other"]);
-const ABUSE = new Set(["spam", "harassment", "scam", "policy"]);
+const ABUSE = new Set(["spam", "harassment", "scam", "policy", "theft", "vandalism"]);
 const STATES = new Set(["open", "normal", "quiet", "receiving", "paused"]);
 
 const str = (x: unknown) => typeof x === "string" && x.length > 0 && x.trim() === x;

@@ -45,7 +45,7 @@ export type CapitalEvent =
   /** Removal of a member. Only `serious_abuse` (confirmed) costs the voucher's stake. */
   | Base & { type: "member_removed"; member: MemberId; reason: "serious_abuse" | "left" | "other" }
   /** Confirmed spam, harassment, scam or policy violation by the member themself (alongside safety action). */
-  | Base & { type: "abuse_confirmed"; member: MemberId; kind: "spam" | "harassment" | "scam" | "policy" }
+  | Base & { type: "abuse_confirmed"; member: MemberId; kind: "spam" | "harassment" | "scam" | "policy" | "theft" | "vandalism" }
   /** The member said yes to an intro, group, plan or event. */
   | Base & { type: "plan_accepted"; member: MemberId; planId: string; kind: PlanKind; startsAt: number }
   /** The member confirmed (day-before / morning-of check). A no-show only costs NC after this. */
