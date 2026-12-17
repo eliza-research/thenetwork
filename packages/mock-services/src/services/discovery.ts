@@ -1660,8 +1660,9 @@ export async function handleDiscoveryRequest(
       });
       if (bySearch.length > 0) filtered = bySearch;
     }
-    const sortParam = (url.searchParams.get("sort") ?? "").toLowerCase();
-    const sorted = [...filtered].sort((a, b) =>
+    const sortParam = (url.searchParams.get("sort") ?? "").trim().toLowerCase();
+        const [sortField, sortDirection] = sortParam.split(":");
+    const sorted = [...filtered].sort((a, b) => {
       sortParam.startsWith("works_count")
         ? b.works_count - a.works_count
         : b.cited_by_count - a.cited_by_count,
