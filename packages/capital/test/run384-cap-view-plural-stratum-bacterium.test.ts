@@ -12,5 +12,7 @@ describe("cap-view-plural-stratum-bacterium", () => {
     expect(whatYouBuilt([entry("e10", "New York"), entry("e11", "New York")])).toContain("2 New Yorks");
     expect(whatYouBuilt([entry("e12", "university")])).toContain("a university");
     expect(whatYouBuilt([entry("e13", "apple")])).toContain("an apple");
+    expect(whatYouBuilt([entry("e14", "curriculum"), entry("e15", "curriculum")])).toContain("2 curricula");
+    expect(whatYouBuilt([entry("e16", "memorandum"), entry("e17", "memorandum")])).toContain("2 memoranda");
   });
 });

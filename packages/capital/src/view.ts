@@ -7,7 +7,7 @@ import type { LedgerEntry } from "./types.ts";
 export interface ViewOptions { includeMisses?: boolean }
 
 const n = (k: number, one: string, many: string) => (k === 1 ? one : `${k} ${many}`);
-const IRREGULAR_PLURALS: Record<string, string> = { "stratum": "strata", "bacterium": "bacteria" };
+const IRREGULAR_PLURALS: Record<string, string> = { "stratum": "strata", "bacterium": "bacteria", "curriculum": "curricula", "memorandum": "memoranda" };
 const plural = (label: string, k: number) => {
   if (k === 1) return `${/^(?:uni|use|user|eu|one|once)/i.test(label) ? "a" : /^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
   const lower = label.toLowerCase();
