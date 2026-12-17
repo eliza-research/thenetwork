@@ -57,6 +57,10 @@ export type HeldItemCardProps = Omit<ComponentProps<"article">, "children"> & {
  * One text or photo that waits for safety staff: release it after every other send check runs again, or reject it, with a logged reason.
  * @model spec/consoleWorkspace.md
  */
+export function heldItemCardLabelOf(label: string | undefined): string | undefined {
+  return label?.trim() || undefined;
+}
+
 export function HeldItemCard({
   held,
   kind,
@@ -81,11 +85,12 @@ export function HeldItemCard({
   onPhotoFailed,
   onPhotoReviewedChange,
   className,
+  "aria-label": ariaLabel,
   ...props
 }: HeldItemCardProps) {
   const sending = held.status === "HeldSending";
   return (
-    <article className={cn("flex flex-col gap-3 rounded-md border border-border bg-card p-3 text-sm text-card-foreground", className)} {...props}>
+    <article aria-label={heldItemCardLabelOf(ariaLabel)} className={cn("flex flex-col gap-3 rounded-md border border-border bg-card p-3 text-sm text-card-foreground", className)} {...props}>
       <div className="flex flex-wrap items-center gap-2">
         <StatusMark tone="warn" label={kind} showLabel />
         {who}
