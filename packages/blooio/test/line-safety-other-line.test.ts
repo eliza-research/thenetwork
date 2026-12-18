@@ -11,7 +11,7 @@ import type { ChannelAdapter } from "../src/types.ts";
 const LINE = "+12125550100";
 const OTHER = "+12125559999";
 
-function makeQueue() {
+function makeQueue(line = LINE) {
   const queries: { text: string; values: unknown[] }[] = [];
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     queries.push({ text: strings.join("?").replace(/\s+/g, " ").trim(), values });
@@ -22,7 +22,7 @@ function makeQueue() {
     async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
   };
   const queue = new OutboundQueue({
-    sql, clock: new SimClock(Date.UTC(2026, 11, 17, 12)), provider, line: LINE, app: "friends",
+    sql, clock: new SimClock(Date.UTC(2026, 11, 17, 12)), provider, line, app: "friends",
     checks: { live: () => true }, recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
   });
   return { queue, queries };
@@ -56,4 +56,12 @@ describe("setLineSafety ignores a safety event naming another line", () => {
     await queue.setLineSafety("none", "safety.state_changed", "agent@example.com");
     expect(queries).toHaveLength(2);
   });
+});
+
+test("a non-E.164 stored line still recognises its own safety event", async () => {
+  const { queue, queries } = makeQueue("2125550100");
+  await queue.setLineSafety("review", "safety.number_banned", LINE);
+  await queue.setLineSafety("none", "safety.state_changed", OTHER);
+  expect(queries).toHaveLength(1);
+  expect(queries[0]!.text).toContain("insert into platform.line_safety");
 });

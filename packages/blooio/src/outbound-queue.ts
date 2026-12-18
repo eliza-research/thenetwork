@@ -1028,7 +1028,8 @@ export class OutboundQueue {
    */
   async setLineSafety(action: string | undefined, eventType?: string, line?: string): Promise<void> {
     const named = line ? toE164(line) : null;
-    if (named && toE164(this.line) && named !== this.line) return;
+    const own = toE164(this.line);
+    if (named && own && named !== own) return;
     if (!action || action === "none") { await this.sql`delete from platform.line_safety where line = ${this.line}`; return; }
     await this.sql`insert into platform.line_safety (line, action, event_type, at) values (${this.line}, ${action}, ${eventType ?? null}, ${new Date(this.now)})
       on conflict (line) do update set action = excluded.action, event_type = excluded.event_type, at = excluded.at`;
