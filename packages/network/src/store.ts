@@ -1,11 +1,11 @@
-// Where the ConsentNetwork keeps its state between processes (docs/network.md 11, admin-console gap 1).
+// Where the ConsentNetwork keeps its state between processes (archived network guide 11, admin-console gap 1).
 //  - MemoryStore: tests and the simulator.
 //  - PgStore: Postgres (PostgreSQL). One JSON document per network in network.network_state, plus
 //    normalized rows the console reads (opportunities, participations, review_items, requests).
 //    Every unit of work (a tick, an inbound message, a staff action) runs under one Postgres advisory
 //    lock and loads the newest state first, so two processes never overwrite each other's saves.
 // The SQL is in packages/network/db/network-state.sql.
-import { splitNetworkId } from "@thenetwork/platform/apps";
+import { networkId, splitNetworkId } from "@thenetwork/platform/apps";
 import { fileAt } from "@thenetwork/core/runtime/files";
 import { SQL } from "@thenetwork/core/runtime/postgres";
 import { engineAttemptAllowed, tickMayEnter, tickMayStartBesideEngine, tickMayTryLock } from "@thenetwork/core/rules/runtimeUnit";
@@ -332,14 +332,19 @@ export function learnedEdges(state: NetworkState): LearnedEdgeRow[] {
 export class PgStore implements NetworkStore {
   readonly sql: SQL;
   private readonly owned: boolean;
+  readonly id: string;
   readonly app: string;
   readonly city: string;
   seen?: string;
   private relaySchemaCache?: { tables: boolean; network: boolean };
   private hasMembersTableCache?: boolean;
   private edgesSchemaCache?: { exists: boolean; appColumn: boolean };
-  constructor(db: string | SQL, readonly id = "ntwrk:nyc") {
-    ({ app: this.app, city: this.city } = splitNetworkId(id));
+  constructor(db: string | SQL, id = "ntwrk:nyc") {
+    const { app, city } = splitNetworkId(id);
+    this.app = app;
+    this.city = city;
+    // Public app aliases share the canonical row and lock. Bare city keys predate app prefixes.
+    this.id = id.includes(":") ? networkId(app, city) : id;
     this.owned = typeof db === "string";
     this.sql = typeof db === "string" ? new SQL({ url: db, max: 4 }) : db;
   }

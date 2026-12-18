@@ -1,4 +1,4 @@
-# The staff console as a Cloudflare container Worker (docs/deploy.md 2.6). Same image as the backend;
+# The staff console as a Cloudflare container Worker. Same image as the backend;
 # the container class sets the console's entrypoint. Inactive until OBSERVATORY_ENABLED=true at deploy.
 # workers.dev is off: the console is reached only through its custom domain, which a Cloudflare Access
 # application protects. Add the route at deploy time: --route "console.ntwrk.party/*" (custom domain).

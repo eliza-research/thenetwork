@@ -100,7 +100,7 @@ describe("plan probe replies", () => {
   });
 
   test.each(["None of those work, sorry.", "Sorry, none of those work.", "Neither works, sorry."])(
-    "a reviewed Friends invitation declines on %s", async reply => {
+    "a reviewed Friendship invitation declines on %s", async reply => {
     // spec/friendshipPlanTimeChoice.md: a direct no or "none of those work" declines the invitation.
     const ids = ["a", "b"];
     const w = new Mini([...ids.map(id => ({ ...climber(id), area: "Astoria", interests: ["tennis"],
@@ -337,7 +337,7 @@ describe("plan probe replies", () => {
     expect(w.net.memberList().find(m => m.id === "c")?.note?.text).toBe(copy.planNotTogether);
   }, 300_000);
 
-  test("a reviewed Friends plan skips a replacement whose Friend membership is no longer eligible", async () => {
+  test("a reviewed Friendship plan skips a replacement whose Friend membership is no longer eligible", async () => {
     // spec/planDecision.md, "A Friends replacement needs a current pair value with every remaining member"
     const primary = ["a", "b", "c"];
     const ids = [...primary, "d", "e"];
@@ -371,7 +371,7 @@ describe("plan probe replies", () => {
     expect(w.meetings).toMatchObject([{ proposalId: item.oppId, participants: ["a", "b", "e"] }]);
   });
 
-  test("a reviewed Friends plan books after its invitation uses the last discovery slot", async () => {
+  test("a reviewed Friendship plan books after its invitation uses the last discovery slot", async () => {
     // spec/planDecision.md, "An existing Friends plan can use the last discovery slot"
     const primary = ["a", "b", "c"];
     const history = [["a", "d", "e"], ["a", "f", "g"]];
@@ -432,7 +432,7 @@ describe("plan probe replies", () => {
     }
   });
 
-  test.each(["first contact", "booking"])("a restored Friends partner plan rechecks both members before %s", async at => {
+  test.each(["first contact", "booking"])("a restored Friendship partner plan rechecks both members before %s", async at => {
     // spec/planDecision.md, "Both Friends activity partners need prior group attendance"
     const { w, item } = await friendshipPartnerFixture(true, at === "booking");
     w.restart();

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 // Local dev for the whole platform: the shared backend and the four sites, wired as in production
-// (docs/runbook-platform.md).
+// (README.md#run-it).
 //   pnpm run platform:dev                 dev Postgres (:54339) + migrations, the backend, the four sites
 //   pnpm run platform:dev --no-sites      the database and the backend only
 //

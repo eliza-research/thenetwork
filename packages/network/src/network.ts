@@ -1,4 +1,4 @@
-// ConsentNetwork: a production-shaped Network for New York (docs/network.md). It replaces the
+// ConsentNetwork: a production-shaped Network for New York (packages/network/service/README.md). It replaces the
 // StubNetwork in the simulator and is written to run unchanged behind the real channel later.
 //
 // What it does differently from the stub:
@@ -3661,7 +3661,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { ok: true };
   }
 
-  // ------------------------------------------------------------------ reports (reports.ts; docs/admin-console.md 3.7.1)
+  // ------------------------------------------------------------------ reports (reports.ts; archived admin console guide 3.7.1)
   /**
    * A report about a member: a record with ids and a kind (never the words) and a staff case event.
    * An urgent report (harassment, unsafe, scam, minor) by someone who met them (the check-in after a
@@ -6217,7 +6217,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         }
         this.ack(m, "No problem.");
         if (o.participants.length <= 2) return this.closeNoCommonTime(o, m.id);
-        // A group goes on without this member, as after a no (docs/network.md 4.1). The times only
+        // A group goes on without this member, as after a no (archived network guide 4.1). The times only
         // they turned down are not held against the others.
         if (declinedBefore) o.declinedTimes = declinedBefore; else delete o.declinedTimes;
         o.status.set(m.id, "unavailable"); this.replaceOrClose(o, m.id);

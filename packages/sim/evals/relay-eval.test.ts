@@ -4,8 +4,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { assert, expect, test } from "vitest";
 import { relayClefKey } from "../../engine/src/relayClef.ts";
+import { BENIGN_FILE, CLEF_CACHE, HELDOUT_FILE, loadClefCache, loadCorpus, TUNING_FILES } from "./relay-clef-lib.ts";
 
 function runNode(args: string[], cwd: string, env: Record<string, string | undefined>): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -44,20 +45,19 @@ test("relay-eval fit writes no weights from an incomplete tuning set, and fits a
     }
     copyFileSync(join(import.meta.dirname, "relay-eval.ts"), join(scripts, "relay-eval.ts"));
     copyFileSync(join(import.meta.dirname, "relay-clef-lib.ts"), join(scripts, "relay-clef-lib.ts"));
-    const tuningFiles = ["relay.jsonl", "relay-paraphrases.jsonl", "relay-heldout-1.jsonl"];
-    for (const f of [...tuningFiles, "relay-heldout-2.jsonl"]) {
-      copyFileSync(join(import.meta.dirname, "relay", f), join(relay, f));
-    }
-    copyFileSync(join(import.meta.dirname, "network", "benign-adult.txt"), join(network, "benign-adult.txt"));
-
+    const answers = await loadClefCache();
+    assert(answers, "missing relay Clef answers");
     const tuningKeys = new Set<string>();
-    for (const f of tuningFiles) {
-      for (const line of readFileSync(join(relay, f), "utf8").trim().split("\n")) {
-        tuningKeys.add(relayClefKey("clef-flash", (JSON.parse(line) as { text: string }).text.trim()));
+    for (const file of [...TUNING_FILES, HELDOUT_FILE, BENIGN_FILE]) {
+      copyFileSync(join(import.meta.dirname, file), join(scripts, file));
+      const rows = await loadCorpus(file);
+      for (const [i, row] of rows.entries()) {
+        const key = relayClefKey("clef-flash", row.text.trim());
+        expect(answers.has(key), `missing recorded answer for ${file}:${i + 1}`).toBe(true);
+        if (file !== HELDOUT_FILE && file !== BENIGN_FILE) tuningKeys.add(key);
       }
     }
-    const cacheLines = readFileSync(join(import.meta.dirname, "relay", "clef-answers.jsonl"), "utf8").trim().split("\n");
-    const tuningLines = cacheLines.filter(l => tuningKeys.has((JSON.parse(l) as { key: string }).key));
+    const tuningLines = [...answers.values()].filter(row => tuningKeys.has(row.key)).map(row => JSON.stringify(row));
     expect(tuningLines.length).toBe(tuningKeys.size);
 
     const run = (cache: string, out: string) => runNode(
@@ -84,7 +84,7 @@ test("relay-eval fit writes no weights from an incomplete tuning set, and fits a
 
     const requestsAfterRefusal = loopbackRequests;
     const completeCache = join(fixture, "complete-cache.jsonl");
-    writeFileSync(completeCache, `${cacheLines.join("\n")}\n`);
+    copyFileSync(CLEF_CACHE, completeCache);
     const fittedOut = join(fixture, "fitted-weights.json");
     const fitted = await run(completeCache, fittedOut);
     expect(loopbackRequests).toBe(requestsAfterRefusal);

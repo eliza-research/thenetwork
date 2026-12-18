@@ -3,7 +3,7 @@
 // what the Network itself recorded (interactions, feedback, blocks, reports). Hidden truth never
 // enters it: no desirability, no taste, no true age, no adversary label, no chemistry, no canary.
 //
-// Field mapping (also in docs/results/2026-10-08-love-world.md "Snapshot mapping"). Love fields
+// Field mapping (also in archived 2026-10-08 love world report "Snapshot mapping"). Love fields
 // go into facet tags with the prefixes below, so the core types stay unchanged:
 //   Member.age = claimed age; Member.prefs.romanceOptIn = canBeMatched(claimed age);
 //   Member.homeCity = city of the home zip (core City includes "la" since the love pack);

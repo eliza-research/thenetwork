@@ -1,7 +1,7 @@
 // Device test day (entry-flows doc, decision 5). Writes one HTML page with every link we plan to
 // send, so a person can open it on an iPhone, an Android phone and a desktop and tap each one.
 // Usage: node --import tsx --env-file-if-exists=.env packages/notify/scripts/link-test-page.ts [out.html] [+1NETWORKLINE]
-// Record the results in docs/runbook-deeplink-test.md.
+// Include device results in the PR evidence (CONTRIBUTING.md).
 
 import { writeFileSync } from "node:fs";
 import { assistantLink, updatePrompt } from "../src/links.ts";

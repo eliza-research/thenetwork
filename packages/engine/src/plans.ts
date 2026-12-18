@@ -1,4 +1,4 @@
-// Plans: "I'm free Saturday night and into X" (docs/design/2026-10-07-experience-design.md section 4,
+// Plans: "I'm free Saturday night and into X" (archived 2026-10-07 experience design report section 4,
 // Phase 2). A planner that runs BESIDE the generators (design 4.4): it starts from members' open
 // windows, not from an intent or a pair, and builds activity x public venue x group, scored by least
 // misery with one familiar face plus new people. Its output becomes attention items (attention.ts):

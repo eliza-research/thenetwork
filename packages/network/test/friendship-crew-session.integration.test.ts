@@ -149,7 +149,7 @@ test.each(["current", "staged_booking", "old_revision", "unverified_history"] as
 });
 
 // spec/meetingSettlement.md, "A settled Friends plan teaches the actual booked time"
-test("settled Friday attendance supports a new Friends review once at the actual booked time", async () => {
+test("settled Friday attendance supports a new Friendship review once at the actual booked time", async () => {
   const activity = "group_run";
   const venue = PLAN_VENUES.find(v => v.activities.includes(activity) && v.hours.weekday[1] >= 20)!;
   const ids = ["a", "b", "c"];
@@ -168,7 +168,7 @@ test("settled Friday attendance supports a new Friends review once at the actual
     invited: ids, alternates: [], hostId: "a", partner: false, size: { min: 3, target: 3, max: 3 }, quorum: 3,
     probeDeadline: at - HOUR, score: 0.8, u: {}, familiar: {}, createdAt: at - DAY, category: "social",
   }, at - DAY);
-  if (!source) throw new Error("The original Friends plan was refused");
+  if (!source) throw new Error("The original Friendship plan was refused");
   const state = w.net.exportState();
   const completed = state.opps.find(o => o.id === source.id)!;
   completed.stage = "done";

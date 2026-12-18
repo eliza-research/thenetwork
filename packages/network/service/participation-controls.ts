@@ -17,9 +17,9 @@ const WEEKDAYS: Record<string, number> = { monday: 0, tuesday: 1, wednesday: 2, 
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 const CATEGORY_NAMES = new Map<string, Category>([
-  ["social", "social"], ["friend", "social"], ["friendship", "social"], ["friendship", "social"],
+  ["social", "social"], ["friend", "social"], ["friends", "social"], ["friendship", "social"],
   ["professional", "professional"], ["work", "professional"], ["jobs", "professional"], ["career", "professional"], ["networking", "professional"],
-  ["romance", "romance"], ["love", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
+  ["romance", "romance"], ["love", "romance"], ["dating", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
   ["help", "help"], ["event", "events"], ["events", "events"], ["growth", "growth"], ["invitations", "growth"],
 ]);
 const CATEGORY_LABELS: Record<Category, string> = {
