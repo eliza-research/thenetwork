@@ -5,7 +5,7 @@ import { Accounts, type AccountHooks, JoinReviewRequired } from "../src/accounts
 import { APPS } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { SessionService } from "../src/sessions.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("phone identity edges (PostgreSQL)", () => {
   const app = APPS.friendship;

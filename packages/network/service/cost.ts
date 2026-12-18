@@ -1,4 +1,4 @@
-// The cost ledger (mvp-plan item 12; docs/deploy.md section 7.3). What the backend spends, estimated
+// The cost ledger (mvp-plan item 12; archived deployment guide section 7.3). What the backend spends, estimated
 // per event, per app and per day, in network.cost_ledger (migration 0020). The service wraps the
 // paid calls it makes with this module; the backend's ops tick adds the daily accruals and checks the
 // budgets (apps/backend/ops.ts).

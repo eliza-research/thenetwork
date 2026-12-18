@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { serveHttp } from "../../packages/core/src/runtime/http.ts";
 // Local dev for the whole platform: the shared backend and the four sites, wired as in production
-// (docs/runbook-platform.md).
+// (README.md#run-it).
 //   pnpm run platform:dev                 dev Postgres (:54339) + migrations, the backend, the four sites
 //   pnpm run platform:dev --no-sites      the database and the backend only
 //
@@ -46,7 +46,7 @@ function devLogger(verbose: boolean): Logger {
 
 async function main() {
   if (process.argv.includes("--emulate") || process.env.NETWORK_EMULATE === "1") {
-    const { bootEmulateStack } = await import("../../packages/mock-services/scripts/emulate-stack.ts");
+    const { bootEmulateStack } = await import("../../packages/test/emulation/emulate-stack.ts");
     const stack = await bootEmulateStack({
       ephemeral: false,
       withSites: !process.argv.includes("--no-sites"),

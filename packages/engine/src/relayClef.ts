@@ -1,5 +1,5 @@
 // The production relay classifier: Cloudflare Workers AI "Clef" as a decision model (founder decision
-// 2026-10-09: "we can use clef decision model for scam detection"). docs/results/2026-10-09-relay.md
+// 2026-10-09: "we can use clef decision model for scam detection"). See the archived 2026-10-09 relay report
 // section 6.
 //
 // Approach (after lalalune/jevector, as in the photo rater packs/love/clef.ts): Clef answers a FIXED

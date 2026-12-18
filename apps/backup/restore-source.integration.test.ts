@@ -1,4 +1,4 @@
-// The restore guard for roles.sql (docs/deploy.md 8.2) on the dev Postgres: a restore never runs
+// The restore guard for roles.sql on the dev Postgres: a restore never runs
 // roles.sql on the source server. The source server can have two host names (the private Railway name
 // for the backup job, the TCP proxy for a drill: runbook-real.md section 8). Here "localhost" and
 // "0.0.0.0" are the two names of one server. The roles file of the test only creates a probe role, so
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
-import { pgAvailable } from "../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../packages/db/test/pg.ts";
 import { backup } from "./backup.ts";
 import { withDatabase, type Manifest } from "./lib.ts";
 import { restore } from "./restore.ts";

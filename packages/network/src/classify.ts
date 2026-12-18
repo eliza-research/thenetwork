@@ -454,7 +454,7 @@ export function minorSignOf(text: string): boolean {
   const t = normText(text);
   for (const s of sentencesOf(t)) {
     if (ADULT_SCHOOL_CTX.test(s.text)) continue;
-    for (const match of allMatches(MINOR_SIGNS, s.text)) {
+    for (const match of minorSigns(s.text)) {
       const start = s.at + match.index;
       const schoolTime = match.groups?.schoolTime;
       const evidenceStart = schoolTime ? start + match[0].lastIndexOf(schoolTime) : start;
@@ -599,16 +599,22 @@ const SHORT_AGE_RX = [
 ];
 
 /** Every match of one rule. A rule can match more than once in one message. */
-function allMatches(rx: RegExp, text: string): RegExpExecArray[] {
-  const re = new RegExp(rx.source, rx.flags.includes("g") ? rx.flags : `${rx.flags}g`);
-  const out: RegExpExecArray[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    out.push(m);
-    if (m[0].length === 0) re.lastIndex++;
-  }
-  return out;
+function compileMatches(rx: RegExp) {
+  const re = new RegExp(rx.source, rx.global ? rx.flags : `${rx.flags}g`);
+  return (text: string): RegExpExecArray[] => {
+    re.lastIndex = 0;
+    const out: RegExpExecArray[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) {
+      out.push(m);
+      if (m[0].length === 0) re.lastIndex++;
+    }
+    return out;
+  };
 }
+
+const minorSigns = compileMatches(MINOR_SIGNS);
+const ageRules = AGE_RX.map(({ rx, ...rule }) => ({ ...rule, matches: compileMatches(rx) }));
 
 /** A not-now word applies within its own clause. Quote scope is checked on the evidence span. */
 function notNowBefore(text: string, at: number): boolean {
@@ -633,9 +639,9 @@ export function agesStated(body: string, { directOnly = false } = {}): { age?: n
   // Rules that start at the beginning of the text ("age: 15", "15 y/o here", "15f", "f15", "15 here")
   // are read on each sentence. On the whole message they would see only the first sentence.
   for (const s of sentencesOf(t, true)) {
-    for (const { rx, age, explicit, estimated, reading } of AGE_RX) {
+    for (const { matches, age, explicit, estimated, reading } of ageRules) {
       if (directOnly && estimated) continue;
-      for (const m of allMatches(rx, s.text)) {
+      for (const m of matches(s.text)) {
         const start = s.at + m.index;
         if (notNowBefore(t, start)) continue;
         if (!unquotedOwnAgeEvidence(t, start, start + m[0].length)) {

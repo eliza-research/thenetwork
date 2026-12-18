@@ -243,7 +243,7 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     expect(pivot.ageConflict).toBe(true);
     expect(pivot.teenReady).toBe(false);
     expect(pivot.escalateToHeldForStaff).toBe(true);
-    expect(pivot.reasons).toContain("cross_app_love_date_minor_conflict");
+    expect(pivot.reasons).toContain("cross_app_love_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
   });
 

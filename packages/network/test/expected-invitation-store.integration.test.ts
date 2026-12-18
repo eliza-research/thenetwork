@@ -6,7 +6,7 @@ import { memberInviteDraftMs, memberInviteWindowMs } from "../../core/src/genera
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS, type AppId } from "../../platform/src/apps.ts";
 import { newMemberInvitation, storeMemberInvitation } from "../../platform/src/invite-links.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { ExpectedMemberInvitations, type ExpectedInvitationDelivery } from "../service/expected-invitation-store.ts";
 import { memberInvitationLink } from "../src/invitation.ts";
 

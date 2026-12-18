@@ -1,4 +1,4 @@
-// ConsentNetwork: a production-shaped Network for New York (docs/network.md). It replaces the
+// ConsentNetwork: a production-shaped Network for New York (packages/network/service/README.md). It replaces the
 // StubNetwork in the simulator and is written to run unchanged behind the real channel later.
 //
 // What it does differently from the stub:
@@ -161,7 +161,6 @@ import { recommendationLocation } from "@thenetwork/core/rules/plansLocation";
 import { currentPairAllowed } from "@thenetwork/core/rules/currentPairRestrictions";
 import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "@thenetwork/core/rules/newMatchParticipation";
 import { allDesireById, DESIRES, INTERESTS, skillDefByTag, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
-import { JOB_INTENT } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
@@ -199,7 +198,7 @@ import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "@thenetw
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
 import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
 import { gigRateAmount } from "@thenetwork/engine/src/packs/career/copy.ts";
-import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/career/schema.ts";
+import { GIG_INTENT, JOB_INTENT, T } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { gigSeatIdOf, isAnyCareerSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./career-hire-dispatch.ts";
 import { inlineEngine, type EngineStep } from "./tick-engine.ts";
@@ -3663,7 +3662,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return { ok: true };
   }
 
-  // ------------------------------------------------------------------ reports (reports.ts; docs/admin-console.md 3.7.1)
+  // ------------------------------------------------------------------ reports (reports.ts; archived admin console guide 3.7.1)
   /**
    * A report about a member: a record with ids and a kind (never the words) and a staff case event.
    * An urgent report (harassment, unsafe, scam, minor) by someone who met them (the check-in after a
@@ -6219,7 +6218,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         }
         this.ack(m, "No problem.");
         if (o.participants.length <= 2) return this.closeNoCommonTime(o, m.id);
-        // A group goes on without this member, as after a no (docs/network.md 4.1). The times only
+        // A group goes on without this member, as after a no (archived network guide 4.1). The times only
         // they turned down are not held against the others.
         if (declinedBefore) o.declinedTimes = declinedBefore; else delete o.declinedTimes;
         o.status.set(m.id, "unavailable"); this.replaceOrClose(o, m.id);

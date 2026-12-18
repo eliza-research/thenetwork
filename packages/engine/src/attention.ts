@@ -1,5 +1,5 @@
 // Attention budget, digest assembly, hold queue and consent-first probes (Phase 1 of
-// docs/design/2026-10-07-experience-design.md, section 1; founder defaults D1-D18).
+// archived 2026-10-07 experience design report, section 1; founder defaults D1-D18).
 //
 // The scarce resource is the member's attention and the thing that spends it is an INTERRUPTION:
 // a message the Network starts that the member did not ask for (D1). One message (a digest) can
@@ -20,7 +20,7 @@
 //
 // Everything here is a deterministic pure function of its inputs (no clock reads, no randomness,
 // no LLM calls). The Network runtime owns the state (hold queues, ledger, conversation streaks)
-// and calls these functions; see docs/results/2026-10-07-attention-budget.md for the integration note.
+// and calls these functions; see archived 2026-10-07 attention budget report for the integration note.
 import type { Category, Facet, MemberId, ParticipationState } from "@thenetwork/core";
 import { canBeMatched, DAY, fromLocal, HOUR, inQuietHours, localParts, MINUTE, withinQuietHours } from "@thenetwork/core";
 import { unansweredInvitePause } from "../../core/src/generated/outreachPolicy.ts";
@@ -175,7 +175,7 @@ export type Calibrator = (score: number, category: Category) => number;
 /**
  * Isotonic (pool-adjacent-violators) fit of persona "worth a text?" judgments on the engine score,
  * engine-v1.2.0 defaults, simulator seeds 101-104 (disjoint from the evaluation seeds 1-8), 1,650
- * labels, base rate 58.7%: `node --import tsx packages/engine/experiments/attention.ts --fit`. Knots are
+ * labels, base rate 58.7%. Fit from the archived attention harness. Knots are
  * (score, P(worthwhile)); linear in between, flat outside. Per-category knots where n >= 100. A
  * prior to be replaced by the weekly per-category refit on production labels (5.3).
  */

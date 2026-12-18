@@ -682,6 +682,8 @@ describe("Pass 3 Wave 2: MCP red-lines, anti-double-ping, reschedule, survey, an
     expect(participationCommand("pause my texts until Monday?")).toBeUndefined();
     expect(participationCommand("no more work stuff")).toEqual({ kind: "category", category: "professional", enable: false });
     expect(participationCommand("No more dating suggestions, thank you.")).toEqual({ kind: "category", category: "romance", enable: false });
+    expect(participationCommand("No more friends suggestions.")).toEqual({ kind: "category", category: "social", enable: false });
+    expect(participationCommand("Turn on friendship suggestions")).toEqual({ kind: "category", category: "social", enable: true });
     expect(participationCommand("turn off hobby suggestions please")).toEqual({ kind: "category", category: "hobby", enable: false });
     expect(participationCommand("turn off event suggestions")).toEqual({ kind: "category", category: "events", enable: false });
     expect(participationCommand("turn on event suggestions")).toEqual({ kind: "category", category: "events", enable: true });

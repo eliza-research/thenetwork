@@ -4,7 +4,7 @@ import { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { friendshipPlanProbeDeliveryKey, friendshipPlanTimeOptions } from "../src/friendship-plan-time-choice.ts";
@@ -15,7 +15,7 @@ import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 test.skipIf(!pgAvailable).each([
   "current", "current outside nyc", "away before slots", "peer availability changed", "peer booked near slot", "peer relay intro follow-up near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
 ] as const)(
-  "a queued Friends partner probe rechecks the exact reviewed options (%s)", async scenario => {
+  "a queued Friendship partner probe rechecks the exact reviewed options (%s)", async scenario => {
     const url = await migratedDb("friendship_plan_probe_claim");
     const sql = new SQL(url);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));

@@ -1,4 +1,4 @@
-// The backup job and the restore drill on the dev Postgres (docs/deploy.md section 8), with a local
+// The backup job and the restore drill on the dev Postgres, with a local
 // S3-compatible stub in place of R2 (no real bucket, no network): the dump is encrypted before upload,
 // a public bucket is refused before anything is uploaded, a restore decrypts, restores with
 // --no-owner --no-privileges into a new database and never changes a role of the source server.
@@ -9,7 +9,7 @@ import { join, relative, resolve } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
 import { migrations } from "../../packages/db/migrate.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../packages/db/test/pg.ts";
 import { backup, pgEnv, resolveBackupHeartbeatUrl, upload } from "./backup.ts";
 import { assertBucketPrivate, backupKey, backupKeyFromEnv, decryptFile, encryptFile, sameServer, type Manifest } from "./lib.ts";
 import { download, restore } from "./restore.ts";

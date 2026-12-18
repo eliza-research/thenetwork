@@ -1,4 +1,4 @@
-// Run Friendship arms over seeds and print the comparison table (docs/results/2026-10-08-friendship-pack.md).
+// Run Friendship arms over seeds and print the comparison table (archived 2026-10-08 friendship pack report).
 // No LLM calls.
 //   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/apps/friendship/cli.ts --seeds 1-4 --n 400 --weeks 8 [--only pack,random,greedy,oracle] [--json out.json]
 import { simulationNumber, simulationSeeds } from "../../input.ts";

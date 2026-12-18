@@ -1350,7 +1350,7 @@ export class NetworkService implements RuntimeHost {
   /**
    * RuntimeHost.afterTick: after a tick that ran on this instance, the review SLA alerts and, once a
    * week, the bias monitor of a network whose app takes photos. Each logs "[alert] ..." lines that the
-   * host's log alerts pick up (docs/deploy.md); a failure is logged and never stops the tick.
+   * host's log alerts pick up (archived deployment guide); a failure is logged and never stops the tick.
    */
   async afterTick(rt: NetworkRuntime): Promise<void> {
     await this.recoverInvitationJoins(rt);
@@ -5946,7 +5946,7 @@ export class NetworkService implements RuntimeHost {
 
   private async syncAutoSafetyQuarantine(rt: NetworkRuntime, actorMemberId: MemberId): Promise<void> {
     const URGENT_KINDS = new Set(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
-    const flagged = await rt.readState(n => {
+    const flagged = await rt.readPending("quarantine", async n => {
       const quarantines: { memberId: MemberId; reason: string; ref: string | null }[] = [];
       const selfPromos: { subjectId: MemberId; reporterId: MemberId }[] = [];
       const actorHeld = n.trust.level(actorMemberId) === "hold";
@@ -5964,13 +5964,22 @@ export class NetworkService implements RuntimeHost {
           quarantines.push({ memberId: rep.subjectId, reason: `urgent_report:${rep.kind}`, ref: rep.id });
         }
       }
-      return { quarantines, selfPromos };
+      const at = this.clock.now();
+      if (quarantines.length) await rt.scoped(async tx => {
+        if (!await rt.stateCurrent(tx)) return;
+        const ids = quarantines.map(item => item.memberId);
+        const rows = await tx<{ id: string; person_id: string }[]>`select id, person_id from network.members
+          where app_id = ${rt.app.id} and id in ${tx(ids)} and person_id is not null`;
+        const people = new Map(rows.map(r => [r.id, r.person_id]));
+        const accounts = this.accountsFor(tx);
+        for (const item of quarantines) {
+          const pid = people.get(item.memberId);
+          if (pid) await accounts.recordSafetyQuarantine(pid, item.reason, rt.app.id, item.ref, at);
+        }
+      });
+      return { selfPromos, at };
     });
-    const at = this.clock.now();
-    for (const item of flagged.quarantines) {
-      const pid = await this.personOfMember(rt, item.memberId);
-      if (pid) await this.accounts.recordSafetyQuarantine(pid, item.reason, rt.app.id, item.ref, at);
-    }
+    if (!flagged) return;
     for (const sp of flagged.selfPromos) {
       const subjectPid = await this.personOfMember(rt, sp.subjectId);
       if (!subjectPid) continue;
@@ -5984,7 +5993,7 @@ export class NetworkService implements RuntimeHost {
         reporterHash,
         appId: rt.app.id,
         kind: "self_promotion",
-        at,
+        at: flagged.at,
       });
     }
   }
@@ -5994,26 +6003,17 @@ export class NetworkService implements RuntimeHost {
     const everywhere = crossAppSafety(user);
     return this.audited(rt, user, { type: "member", id: memberId }, { safety: "lift_hold" }, async () => {
       try {
-        let liftedPersonId: string | undefined;
-        const lifted = await rt.unitOfWork(async n => {
+        return await rt.unitOfWork(async n => {
           const personId = await this.personOfMember(rt, memberId);
           if (!personId) return n.liftHold(memberId, user.id, note);
           const expected = await rt.scoped(tx => currentStaffHold(tx, rt.app.id, personId));
           if (!durableStaffHoldLiftAllowed(expected.global !== null, everywhere)) return { ok: false, reason: "needs_safety_everywhere" };
           const result = n.liftHold(memberId, user.id, note, expected.local !== null || expected.global !== null);
           if (result.ok) {
-            liftedPersonId = personId;
-            rt.unit.memberCommand = tx => liftStaffHold(tx, rt.app.id, memberId, personId, expected, everywhere);
+            rt.unit.memberCommand = tx => liftStaffHold(tx, rt.app.id, memberId, personId, expected, everywhere, this.clock.now());
           }
           return result;
         });
-        if (lifted.ok && liftedPersonId) {
-          const activeQ = await this.accounts.activeSafetyQuarantine(liftedPersonId);
-          if (activeQ && (everywhere || activeQ.originApp === rt.app.id)) {
-            await this.accounts.clearSafetyQuarantine(liftedPersonId, this.clock.now());
-          }
-        }
-        return lifted;
       } catch (error) {
         if (error instanceof StaffHoldStateChanged) return { ok: false, reason: "hold_changed" };
         throw error;
@@ -6220,9 +6220,11 @@ export class NetworkService implements RuntimeHost {
           const result = n.holdMember(memberId, user.id, note, reportId, archivedPerson ? "archived" : undefined);
           if (result.ok && personId) {
             const at = this.clock.now();
-            rt.unit.memberCommand = archivedPerson && reportId !== undefined
-              ? tx => holdFromArchivedReport(tx, origin, reportId, archivedPerson, scope, decisionId, at)
-              : tx => recordStaffHold(tx, rt.app.id, memberId, personId, scope, decisionId, at);
+            rt.unit.memberCommand = async tx => {
+              if (archivedPerson && reportId !== undefined) await holdFromArchivedReport(tx, origin, reportId, archivedPerson, scope, decisionId, at);
+              else await recordStaffHold(tx, rt.app.id, memberId, personId, scope, decisionId, at);
+              if (scope === "*") await this.accountsFor(tx).recordSafetyQuarantine(personId, `hold:${note}`, rt.app.id, decisionId, at);
+            };
           }
           return result;
         });
@@ -6232,9 +6234,6 @@ export class NetworkService implements RuntimeHost {
       }
       const hold = stepStaffSafety(initialStaffSafety, { type: "readPrimaryHold", applied: r.ok });
       if (hold.phase !== "HoldRemainingTargets") return r;
-      if (personId && scope === "*") {
-        await this.accounts.recordSafetyQuarantine(personId, `hold:${note}`, rt.app.id, decisionId, this.clock.now());
-      }
       const relatedReport = staffSafetyReportFor(false, reportId ?? "") || undefined;
       for (const x of members) {
         if (!personId || (x.rt === rt && x.memberId === memberId)) continue;
@@ -7785,7 +7784,7 @@ export class NetworkService implements RuntimeHost {
       if (path === "/safety/hold" || path === "/safety/ban" || path === "/safety/dismiss") {
         const b = await body(req) as Record<string, any> | undefined;
         if (!b) return json({ ok: false, error: "invalid_json" }, 400);
-        // A decision note of 5 or more characters (docs/admin-console.md 3.7.1).
+        // A decision note of 5 or more characters (archived admin console guide 3.7.1).
         if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
         if (b.reportId !== undefined && (typeof b.reportId !== "string" || b.reportId.length > 200)) return json({ ok: false, error: "invalid_report" }, 400);
         if (path === "/safety/dismiss") return typeof b.reportId === "string" ? result(await this.dismissReport(user, rt, b.reportId, b.note)) : json({ ok: false, error: "reportId_required" }, 400);

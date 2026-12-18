@@ -1,6 +1,5 @@
-// The simulation lab's run states (observatory lab-run, section 2.21 of
-// docs/research/state-machines/observatory.md): queued, running, done, failed. Stand-in child scripts;
-// no Postgres.
+// The simulation lab's run states: queued, running, done, failed.
+// Stand-in child scripts run without Postgres.
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { setTimeout as sleep } from "node:timers/promises";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

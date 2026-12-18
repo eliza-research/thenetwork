@@ -48,7 +48,7 @@ import {
 } from "@thenetwork/network";
 import { postingFacts, type JobPosting } from "@thenetwork/network/jobs";
 import { appWiring } from "@thenetwork/network/service/packs";
-import { APPS } from "@thenetwork/platform/apps";
+import { APPS, APP_KEYWORDS } from "@thenetwork/platform/apps";
 import { detectKeyword, leaveTarget } from "@thenetwork/platform/consent";
 import { friendshipOutboundLog } from "./apps/friendship/metrics.ts";
 import { runFriendshipWorldAsync } from "./apps/friendship/world.ts";
@@ -2121,7 +2121,7 @@ export async function runFiveCitySuite(
     const startMs = fromLocal(2026, 11, 28, 15, tz);
     const m: FiveCityMember = { ...members.find(x => x.city === "sf" && !x.isMinor)!, id: "sf-s16-u", stoppedAll: false, leftApps: [] };
     const peer: FiveCityMember = { ...members.filter(x => x.city === "sf" && !x.isMinor)[1]!, id: "sf-s16-peer" };
-    const knownApps = ["love", "friendship", "career", "ntwrk"];
+    const knownApps = Object.values(APP_KEYWORDS).flat();
 
     const hLove = new LiveConsentHarness({
       app: "love",

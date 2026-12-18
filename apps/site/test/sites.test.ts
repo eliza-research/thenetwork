@@ -70,7 +70,7 @@ function consentWording(html: string): string {
   return m ? decode(m[1]!) : "";
 }
 
-/** The agents of every landing page, pinned (docs/research/2026-10-10-agent-deep-links.md): the generated landing spec must say the same. */
+/** The agents of every landing page, pinned (spec/landingEntry.md): the generated landing spec must say the same. */
 const AGENTS: { id: AgentId; name: string; href?: string; toast: string; desktopOnly?: boolean }[] = [
   { id: "ChatGpt", name: "ChatGPT", href: "https://chatgpt.com/?q={q}", toast: "Opening ChatGPT. The prompt is copied too." },
   { id: "Claude", name: "Claude", href: "https://claude.ai/new?q={q}", toast: "Opening Claude. The prompt is copied too." },

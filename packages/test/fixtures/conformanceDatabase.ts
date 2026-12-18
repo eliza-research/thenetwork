@@ -1,27 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { applySchema, DEV_PG_URL } from "../../db/dev-pg.ts";
+import { cloneTestDb, DEV_PG_SERVER } from "../../db/dev-pg.ts";
 import { deferred } from "./deferred.ts";
-
-function databaseUrl(database: string): string {
-  const url = new URL(DEV_PG_URL);
-  url.pathname = `/${database}`;
-  return url.href;
-}
 
 export async function withConformanceDatabaseUrl(prefix: string, run: (url: string) => Promise<void>) {
   const database = `${prefix}_${randomUUID().replaceAll("-", "")}`;
-  const url = databaseUrl(database);
-  const admin = new SQL({ url: databaseUrl("postgres"), max: 1 });
-  let created = false;
+  // Concurrent journeys share the migrated template, never the database under test.
+  const url = await cloneTestDb(database, { skipUp: true });
   try {
-    await admin.unsafe(`create database ${database}`);
-    created = true;
-    await applySchema(url, { lockTimeout: "5s" });
     await run(url);
   } finally {
-    if (created) await admin.unsafe(`drop database if exists ${database} with (force)`);
-    await admin.close();
+    const admin = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1 });
+    try {
+      await admin.unsafe(`drop database if exists ${database} with (force)`);
+    } finally {
+      await admin.close();
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S node --import=tsx
-// Back up the Network's Postgres to the private R2 backup bucket (docs/deploy.md section 8).
+// Back up the Network's Postgres to the private R2 backup bucket.
 //   node --import tsx --env-file-if-exists=.env apps/backup/backup.ts                 # BACKUP_DATABASE_URL -> R2 (the Railway cron service)
 //   node --import tsx --env-file-if-exists=.env apps/backup/backup.ts --out ./runs/backup --local   # a local copy only, no upload
 //
@@ -13,7 +13,7 @@
 //     uploads them and manifest.json to BACKUP_R2_BUCKET under a unique backup run prefix and deletes the local copy.
 //  5. Calls BACKUP_HEARTBEAT_URL (optional, https) after the upload, so a missed or failed run raises the monitor's alert.
 // The dump holds member data (phone numbers, messages). The bucket must be private, its token scoped to
-// it alone, and a lifecycle rule deletes objects after 35 days (docs/deploy.md 8.1). Logs never hold a URL.
+// it alone, and a lifecycle rule deletes objects after 35 days. Logs never hold a URL.
 // Without the encryption key nobody can read an uploaded dump: keep a copy of the key outside Railway.
 import { devLoopbackUrl, isSimulationLoopbackAllowed, resolvePublicHttpsUrl, type DevLoopbackEnv } from "../../packages/core/src/dev-loopback.ts";
 import { fileAt, writePath } from "../../packages/core/src/runtime/files.ts";
@@ -150,7 +150,7 @@ if (import.meta.main) {
       const prefix = `${(process.env.BACKUP_PREFIX ?? `postgres/${process.env.PLATFORM_ENV ?? "dev"}`).replace(/\/+$/, "")}/${stamp}`;
       const keys = await upload(dir, r.manifest, prefix, process.env, key);
       line("info", "backup uploaded", { prefix, files: keys.length, encrypted: !!key });
-      // A dead man's switch for the job (docs/deploy.md 8.1): called only after a complete upload. The URL is never logged.
+      // A dead man's switch for the job: called only after a complete upload. The URL is never logged.
       const hb = process.env.BACKUP_HEARTBEAT_URL?.trim();
       if (hb) {
         const heartbeatUrl = resolveBackupHeartbeatUrl(hb);

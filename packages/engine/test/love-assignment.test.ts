@@ -12,11 +12,11 @@ import {
 } from "../../core/src/generated/loveAssignment.ts";
 import { localEmbed } from "../src/embed.ts";
 import { ProjectedLoveAssignmentRun, loveAssign } from "../src/packs/love/assign.ts";
-import { LOVE_ENGINE_DEFAULTS, lovePack } from "../src/packs/love/index.ts";
+import { LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack } from "../src/packs/love/index.ts";
 import { loveOptions } from "../src/packs/love/options.ts";
 import type { Scored } from "../src/scoring.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
-import type { Candidate } from "../src/types.ts";
+import type { Candidate, InteractionRecord } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 function scoredDatePair(a: MemberId, b: MemberId, score: number): Scored {
@@ -26,7 +26,7 @@ function scoredDatePair(a: MemberId, b: MemberId, score: number): Scored {
     category: "romance",
     lane: "Love",
     format: "one_to_one",
-    generator: "love_date",
+    generator: LOVE_GENERATOR,
     participants: [a, b],
     alternates: [],
     roles: { [a]: "peer", [b]: "peer" },
@@ -105,7 +105,7 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     expect(afterFinished).toEqual(finished);
   });
 
-  test("loveAssign assigns at most one date per base round, respects backup degree & inbox budget, and skips open opportunities", () => {
+  function dateInput() {
     const input = emptyInput();
     const ids = ["w1", "w2", "m1", "m2", "m3", "busy"] as const;
     for (const id of ids) {
@@ -123,6 +123,41 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
         "love:max_miles:10",
       ], "agent_private"));
     }
+    return input;
+  }
+
+  test("two distinct recent declines favour another date only when both members have alternatives", () => {
+    const input = dateInput();
+    const previous: InteractionRecord = {
+      id: "p1", participants: ["w1", "old:m1"], category: "romance", kind: "intro",
+      at: input.now - 11 * DAY, outcome: "declined", declinedBy: ["old:m1"],
+    };
+    const earlier = { ...previous, id: "p2", at: input.now - 21 * DAY };
+    const options = loveOptions({ minValue: 0.4 });
+    const pair = scoredDatePair("w1", "m1", 0.9);
+    const other = scoredDatePair("w1", "m2", 0.89);
+    const alternative = scoredDatePair("w2", "m1", 0.88);
+    const pick = (record: InteractionRecord, choices = [pair, other, alternative], priority = "w1") => {
+      const w = new World({ ...input, idAliases: { "old:m1": "m1" }, interactions: [previous, record] }, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+      const result = loveAssign(options, w, choices, { rng: new EngineRng(1), debt: { [priority]: 1 } });
+      return result.selected.find(s => s.s.c.participants.includes("w1"))?.s.c.participants;
+    };
+    expect(pick(earlier)).toEqual(["w1", "m2"]);
+    for (const change of [
+      { opportunityId: previous.id }, { at: input.now - 30 * DAY }, { at: input.now + DAY },
+      { outcome: "expired" }, { declinedBy: ["busy"] }, { category: "social" },
+    ] satisfies Partial<InteractionRecord>[]) {
+      expect(pick({ ...earlier, ...change })).toEqual(["w1", "m1"]);
+    }
+    expect(pick(earlier, [pair, other])).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, alternative], "m1")).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, other, scoredDatePair("m1", "w1", 0.8)])).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, other, scoredDatePair("w2", "m1", 0.2)])).toEqual(["w1", "m1"]);
+    expect(pick(earlier, [pair, other, alternative, scoredDatePair("w2", "m2", 0.99)], "w2")).toEqual(["w1", "m1"]);
+  });
+
+  test("loveAssign assigns at most one date per base round, respects backup degree & inbox budget, and skips open opportunities", () => {
+    const input = dateInput();
     // "busy" is already in an open opportunity -> must get 0 assignments
     input.openOpportunities = [
       { id: "open-1", participants: ["busy", "w2"], stage: "inviting" },
@@ -133,8 +168,8 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     };
     // "m3" already spent normal budget (2 proactive proposals in 7d with w2) -> must get 0 assignments
     input.recentProposals.push(
-      { id: "rp1", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: "love_date", createdAt: input.now - DAY },
-      { id: "rp2", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: "love_date", createdAt: input.now - 2 * DAY },
+      { id: "rp1", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: LOVE_GENERATOR, createdAt: input.now - DAY },
+      { id: "rp2", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: LOVE_GENERATOR, createdAt: input.now - 2 * DAY },
     );
 
     const opts = loveOptions({ minValue: 0.4, congestion: { perMemberPerTick: 1, backupMaxDegree: 1, scarceDegree: 1 } });
@@ -146,6 +181,7 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
       scoredDatePair("w1", "m2", 0.8),
       scoredDatePair("w1", "m3", 0.95), // budget exhausted
       scoredDatePair("w1", "busy", 0.99), // in open opportunity
+      scoredDatePair("m2", "w2", 0.98), // w2 is already in a plan, so m2 still has just one choice
     ];
 
     const result = loveAssign(opts, w, scored, { rng: new EngineRng(1), debt: {}, exclude: new Set() });

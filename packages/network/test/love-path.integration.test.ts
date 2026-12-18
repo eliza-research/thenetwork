@@ -30,13 +30,13 @@ import { modelReviewJudge } from "../../engine/src/reviewJudge.ts";
 const T = 300_000;
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const USER = process.env.USER ?? "postgres";
-const DB = `network_love_date_test_${process.pid}`;
+const DB = `network_love_path_test_${process.pid}`;
 const ADMIN_URL = `postgres://${USER}@localhost:${DEV_PG_PORT}/postgres`;
 const URL_ = `postgres://${USER}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 async function freshDb() { await sql?.close(); await cloneTestDb(DB); sql = new SQL({ url: URL_, max: 2 }); }
 
-const SECRET = "whsec_love_date";
+const SECRET = "whsec_love_path";
 const ADMIN = "adm-tok", REVIEWER = "rev-tok", SAFETY = "saf-tok";
 const RAE = "+12125550161", SAM = "+12125550162";
 const LIVE_JUDGE = endpointsFor(process.env.JUDGE_PROVIDER || "surplus").length > 0
@@ -781,7 +781,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     const all = (await inbox(jo)).map(m => m.body);
     debug(all.join(" | "));
     expect(all.filter(b => /Who are you hoping to meet/.test(b))).toHaveLength(2);
-    expect(all.filter(b => /Which genders are you open to love/.test(b))).toHaveLength(0);
+    expect(all.filter(b => /Which genders are you open to dating/.test(b))).toHaveLength(0);
     expect(all.some(b => /looking for men/.test(b))).toBe(true);
 
     const KIT = "+12125550164";
@@ -792,7 +792,7 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
     const bi = (await inbox(kit)).map(m => m.body);
     debug(bi.join(" | "));
     expect(bi.filter(b => /Who are you hoping to meet/.test(b))).toHaveLength(2);
-    expect(bi.filter(b => /Which genders are you open to love/.test(b))).toHaveLength(2);
+    expect(bi.filter(b => /Which genders are you open to dating/.test(b))).toHaveLength(2);
     expect(bi.some(b => /looking for (men|women)/.test(b))).toBe(false);
     await s.close(); svc = undefined;
   }, T);

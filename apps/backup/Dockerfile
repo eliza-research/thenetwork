@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.20@sha256:26147acbda4f14c5add9946e2fd2ed543fc402884fd75146bd342a7f6271dc1d
-# The backup job (docs/deploy.md section 8): pg_dump, pg_dumpall and pg_restore of the server's major
+# The backup job: pg_dump, pg_dumpall and pg_restore of the server's major
 # version, plus Node for apps/backup/*.ts. Build from the repository root:
 #   docker build -f apps/backup/Dockerfile --build-arg PG_MAJOR=18 -t network-backup .
 # PG_MAJOR must be the Railway Postgres major version or newer (select version(); pg_dump refuses a newer server).

@@ -477,20 +477,28 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
 });
 
 describe("check_status isolation across apps", () => {
-  test("a career grant sees career only, never love; a token from one site is refused on another", async () => {
+  test("a career grant returns only the stopped career status alongside the shared lanes and is refused on another resource", async () => {
     const env = setup();
     await addMember(env, PHONE_A, [{ app: "love", state: "active" }, { app: "career", state: "paused" }]);
     const career = await connect(env, CAREER, PHONE_A);
     const url = `${origin(CAREER)}/mcp`;
     const r = await call(env, url, "check_status", {}, { token: career.token.access_token });
-    expect(r.body!.result.structuredContent).toMatchObject({ app: "career", status: "stopped" });
-    expect(r.text).not.toMatch(/love/i);
+    const status = {
+      app: "career",
+      status: "stopped",
+      next_step: "Messages are stopped. To start again, text START to the line.",
+      manage_url: "mailto:help@ntwrk.party",
+      enabled_domains: ["love"],
+      available_domains: ["love", "friendship", "career"],
+    };
+    expect(r.body!.result.structuredContent).toEqual(status);
+    expect(r.body!.result.content).toEqual([{ type: "text", text: JSON.stringify(status) }]);
     const asked = await call(env, url, "check_status", { app: "love" }, { token: career.token.access_token });
     expect(asked.body!.result.isError).toBe(true);
     expect(asked.text).not.toMatch(/active/);
     // RFC 8707: the career token is not valid at slop.date.
     expect((await call(env, `${origin(LOVE)}/mcp`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
-    // Nor at the other surface of the same site.
+    expect((await call(env, `${origin(CAREER)}/mcp/openai`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
     expect((await call(env, `${origin(NTWRK)}/mcp/openai`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
   });
 

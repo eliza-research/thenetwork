@@ -140,7 +140,7 @@ function naturalGigSearchTerms(rawText: string, normalized: string): GigSearchTe
 
 export function careerGigSearchCommand(text: string): GigSearchCommand | undefined {
   const normalized = text.normalize("NFKC").trim().toLowerCase().replaceAll(/\s+/g, " ")
-    .replace(/^((?:confirm |cancel )?)(?:career|peon) gig search(?=\s|$)/, "$1gig search");
+    .replace(/^((?:confirm |cancel )?)(?:career|peon) gig search(?=\s|$|[.!]$)/, "$1gig search");
   const action = /^(confirm|cancel) gig search (gig_[a-p]{16})\.?$/.exec(normalized);
   if (action) return { kind: action[1] === "confirm" ? "confirm" : "cancel", reference: action[2]! };
   const draftText = normalized.replace(/[.!]$/, "");

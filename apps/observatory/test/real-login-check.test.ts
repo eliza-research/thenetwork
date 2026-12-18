@@ -8,7 +8,7 @@ import { APP_IDS, type AppId } from "../src/apps.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { RealSource } from "../src/sources/real.ts";
 import type { ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("console login check after a check error (Postgres)", () => {
   let url: string;

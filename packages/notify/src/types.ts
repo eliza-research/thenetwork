@@ -1,5 +1,5 @@
 // Shared types for the single inbox and the notification scheduler
-// (docs/research/2026-10-08-entry-flows.md, sections 4 and 5).
+// (archived 2026-10-08 entry flows report, sections 4 and 5).
 
 /** Where a person can see an update. Channels can push; assistants, local agents and the web cannot. */
 export type Surface = "imessage" | "sms" | "rcs" | "whatsapp" | "telegram" | "mcp" | "chatgpt" | "claude" | "grok" | "local_agent" | "web";

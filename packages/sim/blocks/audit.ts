@@ -1,8 +1,8 @@
 import { setTimeout as waitForMs } from "node:timers/promises";
 // The audit block: regression gates for the P0 and P1 findings of the 2026-10-08 audit
-// (docs/audit/2026-10-08-weaknesses.md) in network, platform, sites and deploy whose fix had no gate
+// (archived 2026-10-08 weaknesses report) in network, platform, sites and deployment whose fix had no gate
 // after the 2026-10-08 cleanup deleted the unit tests. The status of every finding, and which gate or
-// security test proves it, is in docs/audit/2026-10-09-platform-status.md.
+// security test proves it, is in archived 2026-10-09 platform status report.
 //
 // Offline and deterministic: the ConsentNetwork in the NYC world (seed 3, 9 days, simulated
 // reviewer), the network's trust and plans code, the console's web code (HTML sinks), the engine

@@ -1,11 +1,11 @@
-// The deployed console's settings check (docs/deploy.md 2.6). Import-free, so the ops sim block can run it
+// The deployed console's settings check. Import-free, so the ops sim block can run it
 // outside the Workers runtime (packages/sim/blocks/ops.ts).
 
 export interface ConsoleDeployEnv { OBSERVATORY_RUNTIME_CONFIG: string; PLATFORM_ENV: string; BUILD_ID: string }
 
 /** Settings that would let a shared secret open member data: the console signs staff in through Cloudflare Access only. */
 const REFUSED = ["OBSERVATORY_TOKEN", "OBSERVATORY_TOKENS", "OBSERVATORY_REVEAL_PII"];
-/** Database logins the console reads through (docs/deploy.md 2.6). */
+/** Database logins the console reads through. */
 const DATABASES = [
   "NETWORK_DATABASE_URL", "OBSERVATORY_PLATFORM_DATABASE_URL", "OBSERVATORY_AUDIT_DATABASE_URL",
   "OBSERVATORY_DATABASE_URL_NTWRK", "OBSERVATORY_DATABASE_URL_LOVE", "OBSERVATORY_DATABASE_URL_CAREER", "OBSERVATORY_DATABASE_URL_FRIENDSHIP",

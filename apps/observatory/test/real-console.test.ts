@@ -1,4 +1,4 @@
-// Real-world mode reads the admin-console data back from Postgres, read-only (docs/admin-console.md
+// Real-world mode reads the admin-console data back from Postgres, read-only (archived admin console guide
 // section 6): the Network's stored state, requests, the newer review columns, events for the
 // timeline and the opportunity history, safety cases, the config history, search without inbound
 // text, the per-member PII reveal, and the append-only staff audit table.
@@ -12,7 +12,7 @@ import { HIDDEN_MESSAGE, RealSource } from "../src/sources/real.ts";
 import { PgAudit } from "../src/staff.ts";
 import { edgeId } from "../src/store.ts";
 import type { ObsDelta, ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 
