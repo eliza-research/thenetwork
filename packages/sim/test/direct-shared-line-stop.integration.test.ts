@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { parseOptOut, SimClock } from "@thenetwork/core";
-import { APPS } from "@thenetwork/platform/apps";
+import { APPS, APP_KEYWORDS } from "@thenetwork/platform/apps";
 import { detectKeyword, keywordEvent, leaveTarget, resolveConsent } from "@thenetwork/platform/consent";
 import { SimChannel } from "../src/channel.ts";
 
@@ -44,8 +44,9 @@ test.each([
     expect(resolveConsent({ app: appEvent, global })).toBe(stops ? "opted_out" : "opted_in");
   }
 
-  const conversation = parseOptOut(text, { apps: apps.map(app => app.domain) });
+  const conversation = parseOptOut(text, { apps: Object.values(APP_KEYWORDS).flat() });
   expect(conversation.match !== "none" && conversation.scope === "all").toBe(stops);
+  if (leave) expect(conversation).toMatchObject({ match: "likely", scope: "app" });
   const channel = new SimChannel(new SimClock(now));
   channel.register(phone);
   expect(channel.receive(phone, text).keyword).toBe(stops ? "STOP" : undefined);
