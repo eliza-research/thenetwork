@@ -55,6 +55,14 @@
 {"kind": "lookingFor", "text": "romance", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
 {"kind": "lookingFor", "text": "a relationship", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
 {"kind": "lookingFor", "text": "looking for love", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
+{"kind": "lookingFor", "text": "friendship & love", "reading": {"friendship": "MentionWanted", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship", "love"]}}
+{"kind": "lookingFor", "text": "love/friendship", "reading": {"friendship": "MentionWanted", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship", "love"]}}
+{"kind": "lookingFor", "text": "love + work", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["love", "career"]}}
+{"kind": "lookingFor", "text": "love & work", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["love", "career"]}}
+{"kind": "lookingFor", "text": "friends & dating", "reading": {"friendship": "MentionWanted", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship", "love"]}}
+{"kind": "lookingFor", "text": "friendship, not love/work", "reading": {"friendship": "MentionWanted", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": ["friendship"]}}
+{"kind": "lookingFor", "text": "done with dating & work", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": []}}
+{"kind": "lookingFor", "text": "I love my friends & family", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}}
 {"kind": "lookingFor", "text": "a girlfriend", "reading": {"friendship": "MentionAbsent", "love": "MentionWanted", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["love"]}}
 {"kind": "lookingFor", "text": "career stuff and hanging out", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["friendship", "career"]}}
 {"kind": "lookingFor", "text": "people to hang out with and gigs", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionWanted", "everything": false}, "decision": {"apps": ["friendship", "career"]}}
