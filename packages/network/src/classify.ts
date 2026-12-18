@@ -1053,6 +1053,15 @@ function thirdPersonHome(before: string): boolean {
 }
 
 const RED_LINE_NEG_BEFORE = /\b(?:not|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\s+(?:really\s+|strictly\s+|keep\s+|eat\s+|need\s+|use\s+|have\s+)?$/i;
+/** A refused list ("not vegan or …", "don't keep halal, kosher or …"): the negation reaches every item. */
+const RED_LINE_ITEM = "(?:strictly\\s+)?(?:vegan|vegetarian|halal|kosher|gluten(?:[- ]?free)?|plant[- ]?based|celiac|coeliac|meat|wheelchair(?:[- ]?accessible)?|step[- ]?free)";
+const RED_LINE_LIST_NEG_BEFORE = new RegExp(
+  `\\b(?:not(?!\\s+only\\b)|never|no longer|don't|do not|doesn't|does not|without needing|no need for)\\s+`
+  + `(?:really\\s+|strictly\\s+|keep\\s+|eat\\s+|need\\s+|use\\s+|have\\s+)?${RED_LINE_ITEM}`
+  + `(?:\\s*(?:,|\\b(?:or|and|nor)\\b)\\s*${RED_LINE_ITEM})*`
+  + `(?:\\s*,\\s*|\\s+(?:or|and|nor)\\s+)$`,
+  "i",
+);
 const RED_LINE_RULES: readonly [string, RegExp, boolean?][] = [
   ["strict_sober", /\b(?:strictly\s+sober|in\s+recovery|recovering\s+alcoholic|sober(?:\s+(?:only|lifestyle|living|for\s+\d+|since))?|alcohol[- ]?free|no\s+alcohol|zero\s+alcohol|can'?t\s+be\s+around\s+alcohol|avoid(?:ing)?\s+bars?|no\s+bars?(?:\s+please)?|don'?t\s+go\s+to\s+bars?|not\s+around\s+alcohol|12[- ]?step|in\s+aa)\b/i, true],
   ["non_drinker", /\b(?:non[- ]?drinker|teetotal(?:er)?|(?:i\s+)?(?:don'?t|do\s+not|never)\s+drink(?:\s+alcohol)?|doesn'?t\s+drink(?:\s+alcohol)?|no\s+drinking)\b/i, true],
@@ -1113,7 +1122,7 @@ export function extractRedLineTags(body: string): string[] {
       for (const m of s.text.matchAll(new RegExp(rx.source, "gi"))) {
         const before = s.text.slice(0, m.index).split(/[,;:]|\b(?:but|though|however)\b/).pop() ?? "";
         if (thirdPersonClause(before)) continue;
-        if (!selfNegative && RED_LINE_NEG_BEFORE.test(before)) continue;
+        if (!selfNegative && (RED_LINE_NEG_BEFORE.test(before) || RED_LINE_LIST_NEG_BEFORE.test(s.text.slice(0, m.index)))) continue;
         if (tag === "strict_sober" && /\bnot\s+(?:strictly\s+)?sober\b/i.test(s.text.slice(Math.max(0, m.index - 12), m.index + m[0].length))) continue;
         tags.add(tag);
         break;
