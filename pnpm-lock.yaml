@@ -514,7 +514,11 @@ importers:
         specifier: workspace:*
         version: link:../ui
 
-  packages/scripts: {}
+  packages/scripts:
+    dependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/sim:
     dependencies:

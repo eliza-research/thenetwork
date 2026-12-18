@@ -51,7 +51,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writePath } from "../core/src/runtime/files.ts";
-import { simBlockHash } from "../scripts/ci-hash.ts";
+import { simBlockHash } from "./block-hash.ts";
 import { Block, type Gate } from "./blocks/gate.ts";
 
 type MatchingPhase = "core" | "core-1" | "core-2" | "hard";
