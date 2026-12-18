@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "@vibestack/thenetwork";
@@ -10,6 +11,7 @@ import {
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
+  postEmulateWorldTick,
   resolveAllowedDevPgPort,
 } from "./emulate-stack.ts";
 
@@ -112,6 +114,26 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("reports living-world tick failures instead of swallowing them", async () => {
+    let status = 200;
+    const server = createServer((_req, res) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: status === 200 }));
+    });
+    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const address = server.address() as { port: number };
+    const mockUrl = `http://127.0.0.1:${address.port}`;
+    try {
+      expect(await postEmulateWorldTick(mockUrl, 60_000)).toBeNull();
+      status = 500;
+      expect(await postEmulateWorldTick(mockUrl, 60_000)).toBe("world tick failed (500)");
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    }
+    expect(await postEmulateWorldTick(mockUrl, 60_000)).toMatch(/^world tick failed \(/);
   });
 });
 
