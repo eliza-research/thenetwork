@@ -591,10 +591,12 @@ export class RealSource implements DataSource {
       if (appDomain) { if (domSet) domSet.add(appDomain); }
       const domains: DomainId[] = domSet?.size ? DOMAIN_IDS.filter(d => domSet.has(d)) : [appDomain ?? "friendship"];
       const m: ObsMember = {
-        id: r.id, name: declined ? "Declined member" : displayName(r.name, this.reveal), city: r.home_city as City, area: r.home_area ?? undefined, state,
+        // home_area and occupation are member-supplied free text (any string up to
+        // 80 chars at join / correct-home), so scrub them like bio (PRD 35.1).
+        id: r.id, name: declined ? "Declined member" : displayName(r.name, this.reveal), city: r.home_city as City, area: r.home_area ? scrubText(r.home_area, this.reveal) : undefined, state,
         ...(declined ? { declined: true } : {}),
         joined: r.account_status !== "invited" && !declined, joinedAt: ms(r.joined_at), ...age, age: r.age ?? undefined,
-        invitedBy: r.invited_by ?? undefined, community: r.community ?? (declined ? "declined" : undefined), occupation: r.occupation ?? undefined,
+        invitedBy: r.invited_by ?? undefined, community: r.community ?? (declined ? "declined" : undefined), occupation: r.occupation ? scrubText(r.occupation, this.reveal) : undefined,
         ...(this.netState?.trust.get(r.id) ? { trust: this.netState.trust.get(r.id) } : {}),
         ...(opt?.calendar ? { calendar: true } : {}), ...(opt?.weekly ? { weekly: true } : {}),
         domains, sourceApp: app,
@@ -983,7 +985,7 @@ export class RealSource implements DataSource {
     const p = (prof as any[])[0] ?? {};
     return {
       member: rv && p.name ? { ...m, name: p.name } : m,
-      profile: { bio: p.bio ? scrubText(p.bio, rv) : undefined, occupation: p.occupation ?? undefined, neighborhood: p.home_area ?? undefined },
+      profile: { bio: p.bio ? scrubText(p.bio, rv) : undefined, occupation: p.occupation ? scrubText(p.occupation, rv) : undefined, neighborhood: p.home_area ? scrubText(p.home_area, rv) : undefined },
       facets: memberFacets(this.app, (facets as any[]).map(facetOf), rv).map(f => scrubFacet(f, rv)),
       intents: (intents as any[]).map(i => ({ ...intentOf(i), objective: scrubText(i.objective, rv), details: i.details ? scrubText(i.details, rv) : undefined, desiredPeople: i.desired_people ? scrubText(i.desired_people, rv) : undefined })),
       presence: (presence as any[]).map(presenceOf),
