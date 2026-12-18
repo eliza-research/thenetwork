@@ -21,7 +21,7 @@ if (args.includes("--link")) {
   }
 } else {
   const at = await prepare();
-  for (const spec of ["core/actionInput.md", "core/contexts.md", "core/roles.md", "kinds/agent.md"]) {
+  for (const spec of ["core/actionInput.md", "core/contexts.md", "core/contexts.proof.dfy", "core/roles.md", "kinds/agent.md"]) {
     const destination = join(at.repo, "packages/plugin-network/spec", spec);
     mkdirSync(dirname(destination), { recursive: true });
     copyFileSync(join(at.root, "spec", spec), destination);
