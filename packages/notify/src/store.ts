@@ -134,7 +134,12 @@ export class MemoryNotifyStore implements NotifyStore {
           item.expiresAt !== undefined, item.expiresAt ?? 0, d.sentAt);
       });
       if (!digestItemSetCanBeRecorded(d.itemIds.length, pending.length)) return false;
-      if (!digestWithinWeeklyCap(d.countsTowardCap, (await this.capSendsSince(d.personId, d.sentAt - WEEK_MS + 1)).length, weeklyCap)) return false;
+      // Counted synchronously, with no await between the checks above and the insert below:
+      // concurrent calls (the same delivery id, or overlapping digests) cannot both pass, the
+      // same guarantee the Postgres store gets from its advisory lock and row locks.
+      const counted = [...this.deliveries.values()]
+        .filter(x => x.personId === d.personId && x.countsTowardCap && x.sentAt >= d.sentAt - WEEK_MS + 1).length;
+      if (!digestWithinWeeklyCap(d.countsTowardCap, counted, weeklyCap)) return false;
     }
     this.insertDelivery(d);
     return true;

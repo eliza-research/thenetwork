@@ -87,6 +87,21 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(await s.actOnDelivery(action, "imessage", T0 + 4)).toBe(false);
       expect(await s.signals(personId)).toMatchObject([{ surface: "claude", acted: 1, ignoredStreak: 0, lastUsedAt: T0 + 3 }]);
     });
+
+    test("concurrent deliveries: overlapping digests and a repeated id record only once", async () => {
+      const personId = "c6";
+      const a = (await s.addItem({ ...base, personId, subjectId: "a" }, T0)).item;
+      const b = (await s.addItem({ ...base, personId, subjectId: "b" }, T0)).item;
+      const overlapping = await Promise.all([
+        s.recordDelivery({ deliveryId: "ntf_c6a", personId, itemIds: [a.id], target: "imessage", countsTowardCap: true, sentAt: T0 + 100 }, 2),
+        s.recordDelivery({ deliveryId: "ntf_c6b", personId, itemIds: [a.id, b.id], target: "imessage", countsTowardCap: true, sentAt: T0 + 100 }, 2),
+      ]);
+      expect(overlapping.filter(Boolean)).toHaveLength(1);
+      const c = (await s.addItem({ ...base, personId, subjectId: "c" }, T0)).item;
+      const same = { deliveryId: "ntf_c6c", personId, itemIds: [c.id], target: "imessage" as const, countsTowardCap: false, sentAt: T0 + 101 };
+      const repeated = await Promise.all([s.recordDelivery(same, 2), s.recordDelivery(same, 2)]);
+      expect(repeated.filter(Boolean)).toHaveLength(1);
+    });
   });
 }
 
