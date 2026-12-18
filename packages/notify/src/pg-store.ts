@@ -85,8 +85,13 @@ export class PgNotifyStore implements NotifyStore {
         insert into notify.deliveries (delivery_id, person_id, item_ids, target, counts_toward_cap, sent_at)
         values (${d.deliveryId}, ${input.personId}, ${tx.array(numIds([r.item.id]), "int8")}, ${d.target}, ${d.countsTowardCap}, ${new Date(d.sentAt)})
         on conflict (delivery_id) do nothing returning delivery_id`;
-      if (ins.length) await tx`update notify.inbox_items set notified_at = ${new Date(d.sentAt)}, delivery_id = ${d.deliveryId}
-        where id = ${numIds([r.item.id])[0]} and notified_at is null`;
+      if (ins.length) {
+        const upd = await tx`update notify.inbox_items set notified_at = ${new Date(d.sentAt)}, delivery_id = ${d.deliveryId}
+          where id = ${numIds([r.item.id])[0]} and notified_at is null returning id`;
+        // `r.item` was read before this update marked it notified; return the
+        // item as delivered, not as inserted.
+        if (upd.length) return { item: { ...r.item, notifiedAt: d.sentAt, deliveryId: d.deliveryId }, created: r.created };
+      }
       return r;
     });
   }
