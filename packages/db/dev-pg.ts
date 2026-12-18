@@ -169,6 +169,12 @@ export async function devPgDown() {
 }
 
 if (import.meta.main) {
+  // Exactly one command: an extra argument (e.g. `reset --dry-run`) must not be silently
+  // ignored while the destructive command still runs.
+  if (process.argv.length > 3) {
+    console.error(`unexpected extra arguments: ${process.argv.slice(3).join(" ")} (up | template | reset | down | url)`);
+    process.exit(1);
+  }
   const cmd = process.argv[2] ?? "up";
   if (cmd === "up") { await applySchema(await devPgUp()); console.log(DEV_PG_URL); }
   else if (cmd === "template") { const t = await ensureTestTemplate(); console.log(t); }
