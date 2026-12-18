@@ -6,6 +6,7 @@ import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
   bootEmulateStack,
+  createEmulateStop,
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
@@ -112,6 +113,30 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("concurrent stop calls share one cleanup and resolve only after it finishes", async () => {
+    let cleanupCalls = 0;
+    let releaseCleanup!: () => void;
+    const stop = createEmulateStop(async () => {
+      cleanupCalls += 1;
+      await new Promise<void>((resolve) => {
+        releaseCleanup = resolve;
+      });
+    });
+
+    const first = stop();
+    let secondDone = false;
+    const second = stop().then(() => {
+      secondDone = true;
+    });
+    await delay(10);
+    expect(secondDone).toBe(false);
+
+    releaseCleanup();
+    await Promise.all([first, second]);
+    expect(cleanupCalls).toBe(1);
+    expect(secondDone).toBe(true);
   });
 });
 
