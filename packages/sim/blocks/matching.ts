@@ -266,7 +266,14 @@ async function engineGates(
     if (closed) fault(s.openness, `${at}: proposal ${p.id}: ${closed}`);
     if (graded) for (const id of p.participants) proposed.add(id);
     if (group.length > 2) {
-      if (graded) s.groups++;
+      if (graded) {
+        s.groups++;
+        // A group introduction actually introduces each unordered pair. Keep
+        // counting the proposal once, but compare all its pairs with random pairs.
+        for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+          pairs.push([group[i]!.memberId, group[j]!.memberId]);
+        }
+      }
       const f = groupFault(w, proposalLane, group);
       if (f) fault(s.groupFaults, `${at}: proposal ${p.id}: ${f}`);
       continue;
@@ -401,7 +408,7 @@ function printTable(pack: AppPack, lanes: readonly LaneStats[], plan: Plan): voi
     ["unprofiled proposals", s => String(s.unprofiled.count)],
     ["blocking pairs (greedy)", s => String(s.blockingPairs)],
     ["standing rho match / random", s => versus(s.rho, s.rhoRandom)],
-    ["standing rho per seed (pairs)", s => s.rho.map((x, k) => `${fixed(x, 3)} (${s.runPairs[k]})`).join("/")],
+    ["standing rho per seed (pairs including group introductions)", s => s.rho.map((x, k) => `${fixed(x, 3)} (${s.runPairs[k]})`).join("/")],
     ["worse-side truth match / random", s => versus(s.worse, s.worseRandom)],
     ["circles / group faults", s => `${s.circles} / ${s.groupFaults.count}`],
     ["ARI circles / random", s => versus(s.ari, s.ariRandom)],

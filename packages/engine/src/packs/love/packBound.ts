@@ -1,10 +1,10 @@
 import { TAG_DELTA_CAP_BY_LANE } from "@thenetwork/core";
 import {
-  type LoveGoal, lovePackClassCap as classCapOf, lovePackClassOf, lovePackClassUnstatedMost, lovePackPairBound, lovePackScale,
+  type LoveGoal, loveInterestFactor, loveSlotsFactor, lovePackClassCap as classCapOf, lovePackClassOf, lovePackClassUnstatedMost, lovePackPairBound, lovePackScale,
 } from "../../../../core/src/generated/lovePackValue.ts";
 import type { LovePackOptions } from "./options.ts";
 import type { LoveProfile } from "./profile.ts";
-import { lovePackAnswersOf, lovePackCheapOf, lovePackSeekerOf } from "./score.ts";
+import { loveDistanceDecayPermille, lovePackAnswersOf, lovePackCheapOf, lovePackSeekerOf, slotGradientPermille } from "./score.ts";
 
 const GOALS: readonly LoveGoal[] = ["LoveGoalCasual", "LoveGoalLongTerm", "LoveGoalUnsure", "LoveGoalUnstated"];
 const UNSTATED_COUNTS = lovePackClassUnstatedMost + 1;
@@ -12,7 +12,9 @@ const DATE_CLASS_STRIDE = GOALS.length * UNSTATED_COUNTS;
 const LOVE_TAG_BONUS_CAP = TAG_DELTA_CAP_BY_LANE.Love;
 
 export function lovePackBound(a: LoveProfile, b: LoveProfile, o: LovePackOptions): number {
-  const base = lovePackPairBound(lovePackSeekerOf(a, o), lovePackAnswersOf(b), lovePackCheapOf(a, b, o));
+  const upper = lovePackPairBound(lovePackSeekerOf(a, o), lovePackAnswersOf(b), lovePackCheapOf(a, b, o));
+  // Apply the same nonnegative, monotone discounts as the checked value.
+  const base = Math.floor(upper * slotGradientPermille(a, b) * loveDistanceDecayPermille(a, b, o) / (lovePackScale * lovePackScale));
   if (!a.structuredTags?.length || !b.structuredTags?.length) return base;
   return Math.min(lovePackScale, base + LOVE_TAG_BONUS_CAP);
 }
@@ -34,4 +36,14 @@ export function lovePackClassCap(a: LoveProfile, classKey: number, untouched: bo
   const baseCap = classCapOf(lovePackSeekerOf(a, o), { goal, unstated: baseKey % UNSTATED_COUNTS }, untouched);
   if (!partnerHasTags || !a.structuredTags?.length) return baseCap;
   return Math.min(lovePackScale, baseCap + LOVE_TAG_BONUS_CAP);
+}
+
+// Without preference boosts or a structured tag bonus, all other factors
+// are at most one. The interest factor saturates at two shared interests.
+export function loveAffinityCaps(p: LoveProfile, o: LovePackOptions): readonly number[] | undefined {
+  const seeker = lovePackSeekerOf(p, o);
+  if (p.structuredTags?.length || seeker.statesBodyPrefs || seeker.statesType
+    || seeker.tasteCeiling > lovePackScale || seeker.bodyLearnedCeiling > lovePackScale) return undefined;
+  const slots = loveSlotsFactor(seeker.statesFreeSlots, "LoveSlotsShared");
+  return [0, 1, 2].map(n => Math.ceil(loveInterestFactor(n) * slots / lovePackScale));
 }

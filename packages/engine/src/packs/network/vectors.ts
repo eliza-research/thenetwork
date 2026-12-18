@@ -717,5 +717,5 @@ export const networkVectors: PackVectors = {
   standing,
   packValue,
   packBound: networkPackBound,
-  packClasses: { of: networkPackClass, cap: networkPackClassCap },
+  packClasses: { usesBaseOnly: (a, b) => a === 0 && b === 0, of: networkPackClass, cap: networkPackClassCap },
 };

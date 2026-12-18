@@ -4,15 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP_IDS, hash32, Rng, type AppId } from "../../core/src/index.ts";
-import { inSearchWindow, searchTouchesPerCheck, unseenValueBound } from "../../core/src/generated/candidateSearch.ts";
+import { inSearchWindow, searchTouchesPerCheck } from "../../core/src/generated/candidateSearch.ts";
 import {
-  laneLimits, laneOffered, laneOffset, lanePairValue, laneWeights, standingUncertaintyCeiling, type MatchLane,
+  laneLimits, laneOffered, laneOffset, standingUncertaintyCeiling, type MatchLane,
 } from "../../core/src/generated/matchLane.ts";
-import { coverageValue, directedUtility, noPairValue, pairValueScale } from "../../core/src/generated/pairValue.ts";
+import { noPairValue } from "../../core/src/generated/pairValue.ts";
 import { resolveConfig, type EngineConfigInput } from "../../engine/src/config.ts";
 import { pairReason } from "../../engine/src/filters.ts";
-import { laneCategory, pairSideOf, partnerBlock, type MatchProfile, type SearchResult } from "../../engine/src/match/mod.ts";
-import { eligiblePair, segmentReaches, vectorsOf, weightedTerms } from "../../engine/src/match/pair.ts";
+import { laneCategory, partnerBlock, type MatchProfile, type SearchResult } from "../../engine/src/match/mod.ts";
+import { eligiblePair, segmentReaches } from "../../engine/src/match/pair.ts";
 import { emptySearchTally, PairMemo, searchCandidates, searchWindowMetrics, tallySearch } from "../../engine/src/match/search.ts";
 import type { AppPack } from "../../engine/src/pack.ts";
 import { networkPack } from "../../engine/src/packs/network/index.ts";
@@ -70,24 +70,6 @@ export interface Rung {
   readonly faults: { cost: Faults; oracle: Faults; bound: Faults; segment: Faults; mask: Faults; replica: Faults };
 }
 
-type TagGroup = "affinity" | "complement" | "returned";
-interface Range { readonly group: TagGroup; readonly positions: readonly number[] }
-
-function windowRanges(block: readonly MatchProfile[], p: MatchProfile, window: readonly number[]): Range[] {
-  const groups: [TagGroup, readonly number[], (o: MatchProfile) => readonly number[]][] = [
-    ["affinity", p.interests, o => o.interests], ["complement", p.seeks, o => o.offers], ["returned", p.offers, o => o.seeks],
-  ];
-  return groups.flatMap(([group, mine, theirs]) => {
-    const wanted = new Set(mine), holders = new Map<number, number[]>();
-    for (const position of window) for (const tag of theirs(block[position]!)) {
-      if (!wanted.has(tag)) continue;
-      const list = holders.get(tag);
-      if (list) list.push(position); else holders.set(tag, [position]);
-    }
-    return mine.flatMap(tag => { const positions = holders.get(tag); return positions ? [{ group, positions }] : []; });
-  });
-}
-
 function sampleProfile(w: World, r: Rung, p: MatchProfile, result: SearchResult): void {
   const at = `${r.world} N ${r.n} ${r.lane}`, s = r.sample;
   s.profiles++;
@@ -101,63 +83,39 @@ function sampleProfile(w: World, r: Rung, p: MatchProfile, result: SearchResult)
   others.forEach((o, position) => {
     if (segmentReaches(p, o) && inSearchWindow(o.standing, p.standing, offset, rules.parityBand, p.uncertainty, standingUncertaintyCeiling)) window.push(position);
   });
-  const values = new Map<number, number>();
   for (const position of window) {
     const o = others[position]!;
     const value = all[position]!;
-    values.set(position, value);
     if (value >= 0) { s.feasible++; continue; }
     if (o.memberId === p.memberId) continue;
     const reason = refusedBy[position] ?? "pair_value";
     s.refusals.set(reason, (s.refusals.get(reason) ?? 0) + 1);
   }
   s.window += window.length;
-  const feasible = [...values.values()].filter(v => v >= 0).sort((x, y) => y - x);
-  const threshold = feasible.length >= limits.searchLimit ? feasible[limits.searchLimit - 1]! : 0;
-
-  const vectors = vectorsOf(w), costs = vectors.traits?.costs ?? [];
-  const hasTraits = costs.length > 0, hasPackValue = vectors.packValue !== undefined;
-  const fullPack = hasPackValue ? pairValueScale : undefined, weights = laneWeights(p.lane);
-  const walk = windowRanges(others, p, window).sort((x, y) => x.positions.length - y.positions.length);
-  const open: Record<TagGroup, number> = { affinity: 0, complement: 0, returned: 0 };
-  for (const range of walk) open[range.group]++;
-  let windowWalked = false, walked = 0, touches = 0;
-  const untouchedBound = (): number => {
-    if (windowWalked) return noPairValue;
-    const complement = coverageValue(open.complement, p.seeks.length), returned = open.returned > 0 ? pairValueScale : 0;
-    const mine = directedUtility(weightedTerms(weights, hasTraits, hasPackValue, {
-      complement, affinity: coverageValue(open.affinity, p.interests.length), closeness: pairValueScale, pack: pairValueScale,
-    }));
-    const theirs = directedUtility(weightedTerms(weights, hasTraits, hasPackValue, {
-      complement: returned, affinity: open.affinity > 0 ? pairValueScale : 0, closeness: pairValueScale, pack: pairValueScale,
-    }));
-    return unseenValueBound(mine, theirs, complement, returned, rules);
-  };
+  // Count work at the actual posting reads and pair checks. A second search
+  // has no shared memo and enough budget to finish the entire walk. Recompute
+  // all pair values independently above, including those the index excluded.
+  let touches = 0, checks = 0, remaining = noPairValue;
   const bounds = new Map<number, number>();
-  const visit = (positions: readonly number[]): void => {
-    touches += positions.length;
-    for (const position of positions) {
-      const o = others[position]!;
-      if (bounds.has(position) || o.memberId === p.memberId) continue;
-      bounds.set(position, lanePairValue(p.lane, pairSideOf(p, o, costs, fullPack), p.side, pairSideOf(o, p, costs, fullPack), o.side));
-    }
-  };
-  while (untouchedBound() >= threshold) {
-    const range = walk[walked];
-    if (range && range.positions.length < window.length) { visit(range.positions); open[range.group]--; walked++; }
-    else { visit(window); windowWalked = true; }
+  const uncapped = searchCandidates(w, w.match.index, p, undefined, {
+    touch: () => { touches++; },
+    check: () => { checks++; },
+    remaining: value => { remaining = value; },
+    bound: (ordinal, value) => { bounds.set(ordinal, Math.min(value, bounds.get(ordinal) ?? Infinity)); },
+  });
+  if (!uncapped.exact || uncapped.checks !== checks || uncapped.touches !== touches) {
+    fault(r.faults.replica, `${at} ${p.id}: incomplete audit or uncapped counters differ from actual operations`);
   }
-  let checks = 0;
-  for (const bound of bounds.values()) if (bound >= threshold) checks++;
-  s.touches += touches; s.bounds += bounds.size; s.checks += checks;
+  s.touches += touches; s.bounds += uncapped.counters.bounds; s.checks += checks;
   if (!result.exact) { s.capped++; s.cappedChecks += result.checks; s.cappedNeed += checks; }
   if (result.exact && (checks !== result.checks || touches !== result.touches)) {
     fault(r.faults.replica, `${at} ${p.id}: uncapped count ${checks} checks / ${touches} touches, exact search ${result.checks} / ${result.touches}`);
   }
 
-  const rest = untouchedBound(), kept = new Set(result.kept.map(c => c.profile.id));
-  for (const [position, value] of values) {
-    if (value > (bounds.get(position) ?? rest)) fault(r.faults.bound, `${at} ${p.id}: ${others[position]!.id} value ${value} above its bound ${bounds.get(position) ?? rest}`);
+  const kept = new Set(result.kept.map(c => c.profile.id));
+  for (const [position, other] of others.entries()) {
+    const bound = bounds.get(other.ordinal) ?? remaining;
+    if (all[position]! > bound) fault(r.faults.bound, `${at} ${p.id}: ${other.id} value ${all[position]} above its bound ${bound}`);
   }
   if (!result.exact) {
     for (const [position, o] of others.entries()) {
