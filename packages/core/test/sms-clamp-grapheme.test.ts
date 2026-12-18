@@ -38,4 +38,14 @@ describe("clampSms grapheme clusters", () => {
     expect(out.length).toBeLessThanOrEqual(SMS_MAX_CHARS);
     expect(out.endsWith("...")).toBe(true);
   });
+
+  test("never returns more than a small, fractional or non-finite cap allows", () => {
+    const long = "word ".repeat(100).trim();
+    expect(clampSms(long, undefined, 2)).toBe("wo");
+    expect(clampSms(long, undefined, 0)).toBe("");
+    expect(clampSms(long, undefined, -5)).toBe("");
+    expect(clampSms("abcdefghij", undefined, 5.5).length).toBeLessThanOrEqual(5);
+    expect(clampSms(long, undefined, Number.NaN).length).toBeLessThanOrEqual(SMS_MAX_CHARS);
+    expect(clampSms(long, undefined, Number.POSITIVE_INFINITY).length).toBeLessThanOrEqual(SMS_MAX_CHARS);
+  });
 });
