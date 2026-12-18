@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 // liars, adversaries and canaries; weekly plans, partner intros and crews), the official launch gates
 // (adopted 2026-10-08, all blocking) against random-within-area and the oracle on the same seeds, the
 // tracked metrics (printed, non-blocking), the harness caps, and the conformance rules for friendshipPack.
-// PINNED (CI): seeds 5-8, 8 weeks, 400 personas (docs/results/2026-10-08-friendship-pack.md, held-out).
+// PINNED (CI): seeds 5-8, 8 weeks, 400 personas (archived 2026-10-08 friendship pack report, held-out).
 // --quick: seed 5, 4 weeks, 200 personas; only the safety gates block.
 import { ageSideOf, canBeMatched, DAY, HOUR, latestDayKeyOf, localParts, type Facet, type MemberId } from "../../core/src/index.ts";
 import * as A from "../../engine/src/attention.ts";

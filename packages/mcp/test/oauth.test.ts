@@ -488,14 +488,14 @@ describe("check_status isolation across apps", () => {
     const { enabled_domains, available_domains, ...status } = structuredContent;
     expect(enabled_domains).toEqual(["love"]);
     expect(available_domains).toEqual(["love", "friendship", "career"]);
-    expect(status).toMatchObject({ app: "career", status: "stopped" });
+    expect(status).toEqual({ app: "career", status: "stopped", next_step: "Messages are stopped. To start again, text START to the line.", manage_url: "mailto:help@ntwrk.party" });
     expect(JSON.stringify({ result, status })).not.toMatch(/love|slop[.]date|active/i);
     const asked = await call(env, url, "check_status", { app: "love" }, { token: career.token.access_token });
     expect(asked.body!.result.isError).toBe(true);
     expect(asked.text).not.toMatch(/active/);
     // RFC 8707: the career token is not valid at slop.date.
     expect((await call(env, `${origin(LOVE)}/mcp`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
-    // Nor at the other surface of the same site.
+    expect((await call(env, `${origin(CAREER)}/mcp/openai`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
     expect((await call(env, `${origin(NTWRK)}/mcp/openai`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
   });
 

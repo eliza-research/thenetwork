@@ -135,7 +135,7 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const web = site(s, clock, otp);
     const p = newPhone();
     expect(await text(s, clock, p, "slop.date")).toBe("join_asked");
-    expect(await text(s, clock, p, "Ana, 29")).toBe("joined");
+    expect(await text(s, clock, p, "Bea, 29")).toBe("joined");
     await web.login("friendship", p);
     expect((await web.join("friendship", 29, "Ana")).status).toBe(200);
     // One person, two memberships, two network members, one opt-in per app.
@@ -144,12 +144,21 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const sl = (await memberOf("love", p))!, fr = (await memberOf("friendship", p))!;
     expect([sl.account_status, fr.account_status]).toEqual(["active", "active"]);
     expect((await sql`select app_id, source from platform.consent_events where e164 = ${p} order by id`).map((r: any) => `${r.app_id}:${r.source}`)).toEqual(["love:inbound_message", "friendship:web_form"]);
-    // Domain controls are shared. Membership and profile data stay on the current site.
     const me = await web.call("friendship", "GET", "/api/me");
+    expect(me.status).toBe(200);
+    expect(me.body).toEqual({
+      app: "friendship",
+      signupView: expect.stringMatching(/^[a-f0-9]{64}$/),
+      phoneMasked: `+1 •••-•••-${p.slice(-4)}`,
+      membership: { state: "active", joinedAt: new Date(clock.now()).toISOString(), firstName: "Ana" },
+      smsOptedIn: true,
+      canJoin: false,
+      participation: { state: "open", from: null, until: null, quietHours: [21, 9] },
+      home: { homeCity: "nyc" },
+      enabledDomains: ["love", "friendship"],
+      availableDomains: ["love", "friendship", "career"],
+    });
     const { enabledDomains, availableDomains, ...profile } = me.body;
-    expect(enabledDomains).toEqual(["love", "friendship"]);
-    expect(availableDomains).toEqual(["love", "friendship", "career"]);
-    expect(profile).toMatchObject({ app: "friendship", membership: { state: "active" } });
     expect(JSON.stringify(profile)).not.toMatch(/love|slop[.]date/i);
 
     // STOP on the shared line: every app, one ledger event for all apps.

@@ -13,7 +13,7 @@
 //   Why a seat per job (not jobs as extra intents of one employer member): the engine dedupes
 //   candidates by participant set and budgets per member, so one member per job gives per-job
 //   dedupe, per-job capacity and per-job congestion control with no engine change
-//   (docs/results/2026-10-08-career-pack.md 3.1).
+//   (archived 2026-10-08 career pack report 3.1).
 //   In generic matching (match.ts) a seat is a Hire Offering entity whose id is its job intent id;
 //   a candidate is Hire Seeking once per role family they seek.
 //

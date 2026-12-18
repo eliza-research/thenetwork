@@ -2177,6 +2177,7 @@ export async function runFiveCitySuite(
       {
         name: "leave slop.date halts love ConsentNetwork & relays while keeping friends active",
         pass:
+          leaveReading.match === "likely" &&
           leaveReading.scope === "app" &&
           leaveApp === "love" &&
           leaveKeyword === undefined &&
@@ -2186,7 +2187,7 @@ export async function runFiveCitySuite(
           !loveRelayAfterLeave &&
           friendshipFuAfterLeave &&
           friendshipRelayAfterLeave,
-        detail: `loveOptedOut=${loveOptedOutAfterLeave}, friendshipOptedOut=${friendshipOptedOutAfterLeave}, leaveApp=${leaveApp}`,
+        detail: `loveOptedOut=${loveOptedOutAfterLeave}, friendshipOptedOut=${friendshipOptedOutAfterLeave}, leaveApp=${leaveApp}, scope=${leaveReading.scope}, match=${leaveReading.match}`,
       },
       {
         name: "STOP halts all apps (ConsentNetwork opted_out + follow-ups & relays blocked)",

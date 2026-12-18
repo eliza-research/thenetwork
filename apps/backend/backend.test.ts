@@ -1,4 +1,4 @@
-// The deployable backend (apps/backend; docs/deploy.md): config, edge headers, routing, logs,
+// The deployable backend (apps/backend): config, edge headers, routing, logs,
 // shutdown, and one boot of the real process against a database of its own on the dev cluster.
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

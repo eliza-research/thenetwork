@@ -1,5 +1,5 @@
 // Run the Love baselines over seeds and print the table used in
-// docs/results/2026-10-08-love-world.md. No LLM calls.
+// archived 2026-10-08 love world report. No LLM calls.
 //   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/apps/love/cli.ts --seeds 1-8 --per-city 300 --weeks 4 [--only random,greedy,oracle] [--json out.json]
 import { writePath } from "@thenetwork/core/runtime/files";
 import { simulationSeeds } from "../../input.ts";

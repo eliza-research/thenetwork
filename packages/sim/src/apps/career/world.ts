@@ -14,7 +14,7 @@
 // it with p = 0.6, which holds the company and blocks the seat.
 // All randomness is keyed by (seed, member, job, week), so arms see the same draws for the same event.
 //
-// REALISM PROFILES. `REALISM_V1` is the first world (docs/results/2026-10-08-career-pack.md 1-8).
+// REALISM PROFILES. `REALISM_V1` is the first world (archived 2026-10-08 career pack report 1-8).
 // `REALISM_V2` (iteration 2, the default) adds the attention costs of volume on both sides:
 //   - employer screening: each job reads at most 20 / 30 / 40 applications a week (by urgency) out of
 //     a recruiter-hours budget that also pays for interviews; 60% of employers order the pile with a
@@ -64,7 +64,7 @@ export interface Realism {
 }
 /** Iteration 1: fixed review capacity (4-8 a week), no fatigue, flat 2% weekly exits, no deadlines. */
 export const REALISM_V1: Realism = { name: "v1" };
-/** Iteration 2 (default). Parameters and their grounding: docs/results/2026-10-08-career-pack.md, Iteration 2. */
+/** Iteration 2 (default). Parameters and their grounding: archived 2026-10-08 career pack report, Iteration 2. */
 export const REALISM_V2: Realism = {
   name: "v2",
   screening: { readBase: 20, readPerUrgency: 10, hoursBase: 3, hoursPerUrgency: 1, readHours: 0.1, interviewHours: 1.5, atsShare: 0.6 },
