@@ -35,9 +35,14 @@ const now = Date.UTC(2026, 9, 21, 12),
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 let admin: SQL, runtime: SQL, url: string, runtimeUrl: string;
 let owner: SuggestionOwner, connectionId: string, memberId: string;
-let role: string;
+let role: string, createdRoleOid: string | undefined;
 
-async function person(app: "friends" | "slop", suffix: string) {
+async function loginOid(tx: SQL, name: string) {
+	const [login] = await tx<{ oid: string }[]>`select oid::text as oid from pg_catalog.pg_roles where rolname = ${name}`;
+	return login?.oid;
+}
+
+async function person(app: "friendship" | "love", suffix: string) {
 	const value: SuggestionOwner = {
 		app,
 		personId: randomUUID(),
@@ -243,35 +248,55 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 		await applySchema(url, { reset: false, lockTimeout: "5s" });
 		role = `network_retry_${parsed.pathname.slice("/network_retry_".length)}`;
 		// Canonical network_service grants/RLS are inherited by a synthetic login, never a superuser.
-		await admin.unsafe(
-			`create role ${role} login password 'synthetic_retry_only' nosuperuser nobypassrls inherit; grant network_service to ${role}`,
-		);
+		createdRoleOid = await admin.begin(async tx => {
+			await tx.unsafe(
+				`create role ${role} login password 'synthetic_retry_only' nosuperuser nobypassrls inherit; grant network_service to ${role}`,
+			);
+			const oid = await loginOid(tx, role);
+			if (!oid) throw Error("Retry fixture login is missing");
+			return oid;
+		});
 		parsed.username = role;
 		parsed.password = "synthetic_retry_only";
 		runtimeUrl = parsed.href;
 	}, 30000);
 	beforeEach(async () => {
-		if (runtime) await runtime.close();
-		await applySchema(url, { reset: true, lockTimeout: "5s" });
+		if (runtime) {
+			await runtime.end({ timeout: 2 });
+			await admin.begin(async tx => {
+				await tx`delete from platform.inbound where sender_hash = 'retry-phone-one'`;
+				await tx`delete from platform.memberships where member_id in ('reconcile-one', 'reconcile-two')`;
+				await tx`delete from network.members where id in ('reconcile-one', 'reconcile-two')`;
+				await tx`delete from platform.people where phone_hash in ('retry-phone-one', 'retry-phone-two')`;
+			});
+		}
 		runtime = new SQL({
 			url: runtimeUrl,
 			max: 4,
 			connection: { application_name: "network-retry-runtime" },
 		});
-		({ owner, memberId } = await person("friends", "one"));
+		({ owner, memberId } = await person("friendship", "one"));
 		connectionId = randomUUID();
 	}, 30000);
 	afterAll(async () => {
-		const results = await Promise.allSettled([
-			runtime?.close(),
-			admin?.close(),
-		]);
-		const failed = results.filter((result) => result.status === "rejected");
-		if (failed.length)
-			throw new AggregateError(
-				failed,
-				"Retry fixture connections did not close",
-			);
+		try {
+			try {
+				await runtime?.end({ timeout: 2 });
+			} finally {
+				if (createdRoleOid !== undefined) {
+					await admin.begin(async tx => {
+						if (await loginOid(tx, role) !== createdRoleOid) return;
+						const retiring = `network_retry_${randomUUID().replaceAll("-", "")}`;
+						await tx`alter role ${tx(role)} rename to ${tx(retiring)}`;
+						if (await loginOid(tx, retiring) !== createdRoleOid)
+							throw Error("Retry fixture login was replaced");
+						await tx`drop role ${tx(retiring)}`;
+					});
+				}
+			}
+		} finally {
+			await admin?.close();
+		}
 	});
 
 	test("V2 exact retry returns the original counts after profile removal and newer batches without any mutation", async () => {
@@ -541,27 +566,27 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 		}
 	});
 
-	test("concurrent cross-app owners sharing one V1 nonce commit once and roll the losing profile back", async () => {
-		const other = await person("slop", "two"),
+	test("concurrent cross-app owners sharing one V1 nonce commit once and roll the losing profile back", async ({ signal }) => {
+		const other = await person("love", "two"),
 			otherConnection = randomUUID();
 		const firstBatch = await seed(owner, connectionId, false, true),
 			secondBatch = await seed(other.owner, otherConnection, false, true);
 		const nonce = randomUUID(),
 			one = v1(owner, memberId, connectionId, nonce),
 			two = v1(other.owner, other.memberId, otherConnection, nonce);
-		let admitted = 0,
-			release!: () => void;
+		const admitted = new Set<string>();
+		let release!: () => void;
 		const barrier = new Promise<void>((resolve) => {
 			release = resolve;
 		});
-		const storage = store(async () => {
-			if (++admitted <= 2) {
-				if (admitted === 2) release();
-				await barrier;
-			}
+		signal.addEventListener("abort", release, { once: true });
+		const storage = store(async (who) => {
+			admitted.add(who.personId);
+			if (admitted.size === 2) release();
+			await barrier;
 			return true;
 		});
-		const results = await Promise.all([
+		const attempts = [
 			storage.applyRevokedConnection(owner, one.request, one.proof, () => true),
 			storage.applyRevokedConnection(
 				other.owner,
@@ -569,7 +594,9 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 				two.proof,
 				() => true,
 			),
-		]);
+		];
+		const results = await Promise.all(attempts.map((attempt) => attempt.finally(release)));
+		expect(admitted.size).toBe(2);
 		expect(results.filter((value) => value !== null)).toHaveLength(1);
 		expect(
 			await admin`select request_nonce from platform.profile_suggestion_connection_receipts`,

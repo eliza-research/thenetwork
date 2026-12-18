@@ -73,7 +73,7 @@ test("scoped Cofounder search keeps the requester and both exact grants on its d
 });
 
 test.each([
-  { details: undefined }, { app: undefined }, { app: "peon" }, { status: "closed" }, { horizonDays: 0 },
+  { details: undefined }, { app: undefined }, { app: "career" }, { status: "closed" }, { horizonDays: 0 },
 ] satisfies Partial<Intent>[])("a peer with an ineligible Cofounder request cannot match: %j", changes => {
   const input = cofounderPair();
   input.intents[1] = { ...input.intents[1]!, ...changes };
@@ -87,7 +87,7 @@ test.each([
 test("a private or cross-app skill cannot make the reciprocal Cofounder exchange", () => {
   const input = cofounderPair();
   input.facets = input.facets.map(f => f.kind !== "offer" ? f
-    : f.memberId === "asker" ? { ...f, app: "peon" } : { ...f, scope: "agent_private" });
+    : f.memberId === "asker" ? { ...f, app: "career" } : { ...f, scope: "agent_private" });
   expect(match(input).proposals).toEqual([]);
 });
 

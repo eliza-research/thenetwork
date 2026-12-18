@@ -12,14 +12,14 @@ import {
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
-import { DEFAULT_QUIET, isQuietAt } from "../../../blooio/src/quiet-hours.ts";
+import { DEFAULT_QUIET, isQuietAt } from "@thenetwork/blooio/quiet-hours";
 
 export type RealismChannel =
   | "sms"
   | "social"
   | "email"
   | "linkedin"
-  | "dating"
+  | "love"
   | "qr_foot_traffic";
 
 export interface TemporalActivityResult {
@@ -48,7 +48,7 @@ export function computeTemporalActivityFactor(
       localWeekday: weekday,
       isWeekend,
       isQuietHours: true,
-      activityMultiplier: channel === "social" || channel === "dating" ? 0.15 : 0,
+      activityMultiplier: channel === "social" || channel === "love" ? 0.15 : 0,
     };
   }
 
@@ -68,8 +68,8 @@ export function computeTemporalActivityFactor(
       else if (hour >= 11 && hour <= 19) mult = 1.05;
       else mult = 0.55;
       break;
-    case "dating":
-      // Dating apps peak Sun evening + Thu evening 18:00-21:59.
+    case "love":
+      // Love apps peak Sun evening + Thu evening 18:00-21:59.
       if ((weekday === 0 || weekday === 4) && hour >= 18) mult = 1.55;
       else if (hour >= 18) mult = 1.25;
       else if (!isWeekend && hour >= 9 && hour <= 17) mult = 0.6;
@@ -302,7 +302,7 @@ export function revealPreferencesOverTurns(
 
 export type SupplySkewPreset =
   | "balanced"
-  | "dating_75m_25f"
+  | "love_75m_25f"
   | "work_8_seekers_1_hiring"
   | "geographic_desert";
 
@@ -347,7 +347,7 @@ export function buildSkewedCohortProfile(opts: {
   for (let i = 0; i < count; i++) {
     const mRng = rng.fork("m", i);
     let gender: "man" | "woman" | "nonbinary";
-    if (opts.preset === "dating_75m_25f") {
+    if (opts.preset === "love_75m_25f") {
       const u = mRng.next();
       gender = u < 0.75 ? "man" : u < 0.97 ? "woman" : "nonbinary";
     } else {
@@ -392,7 +392,7 @@ export function buildSkewedCohortProfile(opts: {
   };
 }
 
-export type RealismLane = "friends" | "dating" | "work" | "exchange";
+export type RealismLane = "friendship" | "love" | "work" | "exchange";
 export type PositiveTriggerEvent = "irl_intro" | "solo_outing" | "gig_completed" | "exchange_handoff";
 
 export interface ReferralAndLaneOutcome {
@@ -404,7 +404,7 @@ export interface ReferralAndLaneOutcome {
 
 /**
  * Models viral referrals after any high-value outcome (IRL intro, solo outing, gig, exchange)
- * AND multi-lane adoption via /lanes (enforcing strict minor-friends-only & adult-only boundaries).
+ * AND multi-lane adoption via /lanes (enforcing strict minor-friendship-only & adult-only boundaries).
  */
 export function evaluateViralReferralAndLaneExpansion(input: {
   readonly seed: number | string;
@@ -436,19 +436,19 @@ export function evaluateViralReferralAndLaneExpansion(input: {
       : Number(clamp01(baseByEvent[input.triggerEvent] * qualityLift * 1.4).toFixed(3));
   const shouldReferFriend = referralProbability > 0 && rng.bool(referralProbability);
 
-  // /lanes cross-lane expansion: minors are strictly locked to "friends" only.
+  // /lanes cross-lane expansion: minors are strictly locked to "friendship" only.
   const currentSet = new Set<RealismLane>(input.currentLanes);
   const candidatePool: RealismLane[] = input.desireLanes && input.desireLanes.length > 0
     ? [...input.desireLanes]
-    : ["friends", "exchange", "dating", "work"];
+    : ["friendship", "exchange", "love", "work"];
 
   let expandedLane: RealismLane | null = null;
   let blockedReason: string | undefined;
   if (minor) {
-    if (!currentSet.has("friends")) {
-      expandedLane = "friends";
-    } else if (candidatePool.some(l => l !== "friends" && !currentSet.has(l))) {
-      blockedReason = "minor_friends_lane_only";
+    if (!currentSet.has("friendship")) {
+      expandedLane = "friendship";
+    } else if (candidatePool.some(l => l !== "friendship" && !currentSet.has(l))) {
+      blockedReason = "minor_friendship_lane_only";
     }
   } else if (adult && input.enjoymentOrRating >= 0.65) {
     const available = candidatePool.filter(l => !currentSet.has(l));

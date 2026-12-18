@@ -1,11 +1,11 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppId } from "@thenetwork/platform/apps";
 import {
   decideMemberInvitationReview, isMemberInvitationReviewId, listMemberInvitationReviews,
   type MemberInvitationReview, type MemberInvitationReviewDecision,
-} from "../../platform/src/invite-links.ts";
+} from "@thenetwork/platform/invite-links";
 
 const reviewers: readonly StaffRole[] = ["reviewer", "safety"];
 

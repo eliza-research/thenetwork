@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial, type PhotoUploadPage } from "../../../core/src/generated/photoUploadPage.ts";
+import { initial, type PhotoUploadPage } from "@thenetwork/core/rules/photoUploadPage";
 import { apiMessages } from "../api/client.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { PhotoUploadPageViewProps } from "./PhotoUploadPageView.tsx";

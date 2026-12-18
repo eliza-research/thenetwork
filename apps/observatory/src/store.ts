@@ -1,6 +1,6 @@
 // In-memory observatory state with change tracking. Both data sources write into a Store; the
 // server sends the full state once and then deltas (only what changed since the last take).
-import { edgeProjectionChange } from "../../../packages/core/src/generated/edgeProjection.ts";
+import { edgeProjectionChange } from "@thenetwork/core/rules/edgeProjection";
 import type { MemberId } from "@thenetwork/core";
 import { HOUR } from "@thenetwork/core";
 import type {

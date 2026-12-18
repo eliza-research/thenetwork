@@ -4,7 +4,7 @@ export { memberStructuredTags, projectCanonicalTags, tagIdfTableFor, tagLaneOf, 
 export type Postings = ReadonlyMap<number, readonly number[]>;
 
 export interface Span { readonly start: number; readonly end: number }
-interface SegmentSpan extends Span { readonly segment: string | undefined; readonly packClasses: readonly number[] }
+interface SegmentSpan extends Span { readonly segment: string | undefined }
 
 export interface CandidateBlock {
   readonly profiles: readonly MatchProfile[];
@@ -37,18 +37,12 @@ function compareSegment(x: MatchProfile, y: MatchProfile): number {
   return compareText(a, b);
 }
 
-function packClassesOf(profiles: readonly MatchProfile[]): number[] {
-  const classes = new Set<number>();
-  for (const p of profiles) if (p.packClass !== undefined) classes.add(p.packClass);
-  return [...classes].sort((x, y) => x - y);
-}
-
 function segmentsOf(sorted: readonly MatchProfile[]): SegmentSpan[] {
   const spans: SegmentSpan[] = [];
   let start = 0;
   for (let i = 1; i <= sorted.length; i++) {
     if (i < sorted.length && compareSegment(sorted[i - 1], sorted[i]) === 0) continue;
-    spans.push({ segment: sorted[start].segment?.own, start, end: i, packClasses: packClassesOf(sorted.slice(start, i)) });
+    spans.push({ segment: sorted[start].segment?.own, start, end: i });
     start = i;
   }
   return spans;

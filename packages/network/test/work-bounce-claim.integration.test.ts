@@ -3,7 +3,7 @@ import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import type { QueueRow } from "../../blooio/src/outbound-queue.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { workBounceKey } from "../src/network.ts";
@@ -25,8 +25,8 @@ test.skipIf(!pgAvailable).each([
   "a queued work-intro bounce check rechecks window, stage, and roster on real Postgres ($name)", async scenario => {
     const url = await migratedDb("work_bounce_claim");
     const clock = new SimClock(DUE_AT - 3 * HOUR);
-    const app = APPS.peon;
-    const appRuntime = "peon:nyc";
+    const app = APPS.career;
+    const appRuntime = "career:nyc";
     const people = [
       { name: "Mira", e164: "+12125550941", email: "mira@example.com" },
       { name: "Noah", e164: "+12125550942", email: "noah@example.com" },

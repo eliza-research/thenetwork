@@ -1,7 +1,7 @@
 import { ageSideOf, localParts, type AgeSide, type Member } from "@thenetwork/core";
-import { teenFriendRole, teenIntroShape } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendCategory, teenFriendLane, teenGenerator, type MatchLane } from "../../core/src/generated/matchLane.ts";
-import { teenMeetingAllowed } from "../../core/src/generated/teenIntroSwitch.ts";
+import { teenFriendRole, teenIntroShape } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendCategory, teenFriendLane, teenGenerator, type MatchLane } from "@thenetwork/core/rules/matchLane";
+import { teenMeetingAllowed } from "@thenetwork/core/rules/teenIntroSwitch";
 
 export const UNKNOWN_AGE_SIDE: AgeSide = { adult: false, ready: false, birthKey: 0 };
 

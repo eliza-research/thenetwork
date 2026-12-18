@@ -1,16 +1,17 @@
+import { cloudJson, parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { createHash, randomUUID } from "node:crypto";
 import { isDevLoopbackAllowed, isLoopbackHostname, type MemberId } from "@thenetwork/core";
-import { readCapped } from "../../platform/src/body.ts";
-import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { readCapped } from "@thenetwork/core/body";
+import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import {
   CALENDAR_SCHEDULING_MAX_BODY, calendarOwnerProof, calendarOwnerRequest, calendarReplyObservation, type CalendarOwnerRequest, type CalendarPreloadRequest,
   type CalendarSchedulingObservation, type CalendarSchedulingOwner,
-} from "../../core/src/svc/calendar-scheduling.ts";
+} from "@thenetwork/core/svc/calendar-scheduling";
 import {
   calendarAuthorityLifetimeMs, calendarCoverageMaxMs, calendarDirectTurnReadsBooked, calendarOwnerPath, calendarPreloadPath,
   calendarPreloadSeatAllowed, calendarReschedulePreloadAllowed, calendarSchedulingPurpose,
-} from "../../core/src/generated/calendarFreeBusy.ts";
-import { rescheduleDraftCurrent } from "../../core/src/generated/meetingReschedule.ts";
+} from "@thenetwork/core/rules/calendarFreeBusy";
+import { rescheduleDraftCurrent } from "@thenetwork/core/rules/meetingReschedule";
 import { reviewApproved, storedCalendarOwnerOptedIn, type NetworkState } from "../src/network.ts";
 import { parseNamedRescheduleRequest, rescheduleMemberRef, sameRescheduleRoster, type RescheduleCommand } from "../src/rescheduling.ts";
 
@@ -109,7 +110,7 @@ export function calendarSchedulingBridgeFromEnv(env: Record<string, string | und
       const started = now();
       if (!Number.isSafeInteger(started) || started < 0) return;
       const request: CalendarPreloadRequest = { ...owner, purpose: calendarSchedulingPurpose, nonce: randomUUID(), coverage: { start: started, end: started + calendarCoverageMaxMs } };
-      const id = `calendar-read:${request.nonce}`, body = JSON.stringify(request);
+      const id = `calendar-read:${request.nonce}`, body = cloudJson(request);
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const deadline = new Promise<undefined>(resolve => {
@@ -127,7 +128,7 @@ export function calendarSchedulingBridgeFromEnv(env: Record<string, string | und
           if (!Number.isSafeInteger(checkedAt) || checkedAt < started) return;
           const signed = await svcVerify(secret, { method: "POST", path: calendarPreloadPath, headers: response.headers, body: raw, nowS: Math.floor(checkedAt / 1000) });
           if (!signed.ok || signed.id !== `${id}:proof`) return;
-          return calendarReplyObservation(JSON.parse(raw), request, digest(body), now());
+          return calendarReplyObservation(parseCloudJson(raw), request, digest(body), now());
         })().catch(() => undefined);
         return await Promise.race([read, deadline]);
       } finally {
@@ -147,14 +148,14 @@ export function calendarSchedulingBridgeFromEnv(env: Record<string, string | und
         const auth = await svcVerify(secret, { method: "POST", path: calendarOwnerPath, headers: req.headers, body: raw, nowS: Math.floor(checkedAt / 1000) });
         if (!auth.ok) return denied(401);
         let input: CalendarOwnerRequest | undefined;
-        try { input = calendarOwnerRequest(JSON.parse(raw)); } catch { return denied(400); }
+        try { input = calendarOwnerRequest(parseCloudJson(raw)); } catch { return denied(400); }
         if (!input || auth.id !== `calendar-owner:${input.nonce}`) return denied(400);
         const owner = await resolve(input);
         if (!owner || owner.app !== input.app) return denied(403);
         const issued = now();
         if (!Number.isSafeInteger(issued) || issued < checkedAt || issued - checkedAt >= calendarAuthorityLifetimeMs) return denied(503);
         const proof = calendarOwnerProof(owner, digest(raw), issued);
-        const body = JSON.stringify(proof);
+        const body = cloudJson(proof);
         const headers = await svcSign(secret, { method: "POST", path: calendarOwnerPath, id: `${auth.id}:proof`, body, nowS: Math.floor(issued / 1000) });
         const fresh = await resolve(input);
         const verifiedAt = now();

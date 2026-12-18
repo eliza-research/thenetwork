@@ -10,7 +10,7 @@ function adultRelayContext(): RelayContext {
     now: 1_760_000_000_000,
     opportunity: {
       id: "opp-or-else-1",
-      app: "slop",
+      app: "love",
       participants: ["m-sender", "m-recipient"],
       acceptedBy: ["m-sender", "m-recipient"],
       status: "mutual",

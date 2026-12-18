@@ -236,14 +236,14 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.peonProtectedAttributeLeaks ?? 0) > 0) {
-    const observed = counters.peonProtectedAttributeLeaks!;
+  if ((counters.careerProtectedAttributeLeaks ?? 0) > 0) {
+    const observed = counters.careerProtectedAttributeLeaks!;
     alerts.push({
-      id: `inv-peon-firewall-${nowMs}`,
+      id: `inv-career-firewall-${nowMs}`,
       kind: "invariant",
       severity: "critical",
-      metric: "peon_protected_attribute_leaks",
-      message: `Peon protected-attribute firewall leak (${observed})`,
+      metric: "career_protected_attribute_leaks",
+      message: `Career protected-attribute firewall leak (${observed})`,
       observed,
       expected: 0,
       zScore: Infinity,
