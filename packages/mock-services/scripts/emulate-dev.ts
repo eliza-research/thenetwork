@@ -58,15 +58,16 @@ export async function runEmulateSmoke(
     });
     const tickJson = (await tickRes.json()) as { ok?: boolean };
 
+const worldOk = opts.noWorld
+      ? worldStatus.enabled === false
+      : worldStatus.enabled === true && (worldStatus.totalPeople ?? 0) >= 100;
     return {
       ok:
         zeroEgressVerified &&
         healthRes.status === 200 &&
         obsStateRes.status === 200 &&
-        worldStatus.enabled === true &&
-        (worldStatus.totalPeople ?? 0) >= 100 &&
-        tickRes.status === 200 &&
-        tickJson.ok === true,
+        worldOk &&
+        (opts.noWorld || (tickRes.status === 200 && tickJson.ok === true)),
       zeroEgressVerified,
       worldEnabled: worldStatus.enabled === true,
       totalPeople: worldStatus.totalPeople ?? 0,
