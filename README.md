@@ -75,15 +75,6 @@ It shows every member, introduction, and meeting, with the review queue and
 the safety cases. On production data, the text that members write stays
 hidden by default. Game mode, shown here, runs the same console on a simulated New York.
 
-## The marketing engine
-
-![The marketing engine Command view on a simulated launch: the funnel from outreach to retention, the budget for each channel, and the simulation controls.](docs/readme/marketing-engine.jpg)
-
-The [marketing engine](docs/marketing/README.md) plans and tracks a city
-launch. It shows outreach, the budget for each channel, and the funnel from
-first contact to members who stay. Every paid step and every send is a dry
-run by default.
-
 ## Quick start
 
 Use Node 26, Corepack 0.35.0, pnpm 10.24.0, and PostgreSQL 16. The Node patch
@@ -108,14 +99,12 @@ Run each command in its own terminal.
 ```bash
 NETWORK_DATABASE_URL=postgres://$USER@localhost:54339/platform_dev pnpm run platform:dev
 pnpm run observatory
-pnpm run marketing
 ```
 
 | Command | What starts | Address |
 |---|---|---|
 | `pnpm run platform:dev` | The dev Postgres, the API, the staff API, and the four sites | ntwrk.party `127.0.0.1:5101`, slop.date `:5102`, peon.biz `:5103`, friends.help `:5104`, API `:8790`, staff API `:4848` |
 | `pnpm run observatory` | The Observatory in game mode. It prints a link with a token. | `127.0.0.1:4747` |
-| `pnpm run marketing` | The marketing engine on a seeded New York launch. It prints a link with a token. | `127.0.0.1:4949` |
 
 Open the sites at `127.0.0.1`, not `localhost`. The MCP pages check the
 origin. The [platform runbook](docs/runbook-platform.md) has the full
@@ -189,13 +178,11 @@ guaranteed or held in escrow.
 | `packages/ui` | Shared application, connector, and console components and stories. |
 | `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `harness/` holds its simulations ([design](docs/network.md)) |
 | `packages/sim` | The simulator: personas with hidden truth, the oracle, persona agents, the per-app worlds (`src/apps`) and the judge ([README](packages/sim/README.md)) |
-| `packages/capital` | The network-capital ledger and its simulation |
 | `packages/blooio` | The Blooio iMessage and SMS channel and its outbound queue ([README](packages/blooio/README.md)) |
 | `packages/notify` | The single inbox and the delivery scheduler ([README](packages/notify/README.md)) |
 | `packages/platform` | The shared backend for the four apps: people, phones, memberships, consent, blocks, login and the public API ([README](packages/platform/README.md)) |
 | `packages/mcp` | The remote MCP server and its OAuth for agent-first sign-up ([README](packages/mcp/README.md)) |
 | `apps/observatory` | The admin console, the simulator visualizer, the dev Postgres and the migrations ([design](docs/observatory.md)) |
-| `apps/marketing` | The marketing engine and its Command Center ([docs](docs/marketing/README.md)) |
 | `packages/eliza-harness` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
 | `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
 | `sites/` | The four app sites and their `SKILL.md` files ([README](sites/README.md)) |

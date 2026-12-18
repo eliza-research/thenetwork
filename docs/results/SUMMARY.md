@@ -14,7 +14,6 @@ Original paths folded here:
 - `docs/results/2026-10-06-poc-validation.md`
 - `docs/results/2026-10-07-stub-baseline-history.md`
 - `docs/results/2026-10-07-network-send-defaults.md`
-- `docs/results/2026-10-08-network-capital-plans.md`
 - `docs/research/2026-10-07-prompt-optimization.md`
 - `docs/research/2026-10-07-match-failures-and-diversity.md`
 - `prototypes/<name>/RESULTS.md` (8 files; see "Prototypes")
@@ -25,7 +24,6 @@ The latest per-topic reports stay in `docs/results/`:
 - [2026-10-07-judge-v2.md](2026-10-07-judge-v2.md)
 - [2026-10-07-network-consent.md](2026-10-07-network-consent.md)
 - [2026-10-08-network-hardening.md](2026-10-08-network-hardening.md)
-- [2026-10-08-network-capital.md](2026-10-08-network-capital.md)
 - [2026-10-08-app-packs-core.md](2026-10-08-app-packs-core.md)
 - [2026-10-07-attention-budget.md](2026-10-07-attention-budget.md)
 - [2026-10-08-plans.md](2026-10-08-plans.md)
@@ -194,18 +192,16 @@ NYC world, 21 days, seeds 1-3, simulated reviewer, no LLM calls.
 
 Superseded by [2026-10-07-network-consent.md](2026-10-07-network-consent.md), [2026-10-07-attention-budget.md](2026-10-07-attention-budget.md) and [2026-10-08-network-hardening.md](2026-10-08-network-hardening.md).
 
-## Network capital events and plans v1.1 in the ConsentNetwork (2026-10-08)
+## Plans v1.1 in the ConsentNetwork (2026-10-08)
 
 NYC world, no LLM calls.
 
 - Safety gates held in every run: canary leaks 0, invariant violations 0, minor contacts 0; 0 minors in any plan role, 0 names in a plan probe, 0 reveals before quorum.
-- Every NC ledger event is emitted through one typed emitter; 0 events rejected by a real `CapitalLedger` in 4 runs.
 - Plans run end to end but book few plans. 21 days, 3 seeds: 99 plans proposed, 226 probes, 54 yes (24%), 8 booked, 7 held. No crew formed.
 - Meetings held did not change measurably: 172 with plans, 161 with plans off, 163 before.
-- Fix: counting only second encounters as member-started took ring-detection flags on honest groups from 58 to 0 (60 days, seed 1).
 - Open at the time: the engine leak gate dropped about a quarter of plan probes on the word "free".
 
-Superseded by [2026-10-08-network-capital.md](2026-10-08-network-capital.md) and [2026-10-08-plans.md](2026-10-08-plans.md).
+Superseded by [2026-10-08-plans.md](2026-10-08-plans.md).
 
 ## PoC validation of technical uncertainties (2026-10-06)
 

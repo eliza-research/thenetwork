@@ -483,7 +483,7 @@ describe("MultiChannelTransportRouter firewall, idempotency, env, quiet-hours, a
     expect(res.suppressedReason).toBe("universal_stop");
     expect(await consent.isGloballyStopped(phone, "peon")).toBe(true);
     expect(twinCalls).toHaveLength(1);
-    expect(twinCalls[0]?.url).toBe("http://127.0.0.1:19482/mock/corp/channels/opt-out");
+    expect(twinCalls[0]?.url).toBe("http://127.0.0.1:19482/mock/channels/opt-out");
     expect(twinCalls[0]?.redirect).toBe("error");
     expect(twinCalls[0]?.hasSignal).toBe(true);
     expect(JSON.parse(twinCalls[0]?.body ?? "{}")).toEqual({ to: phone, action: "stop" });

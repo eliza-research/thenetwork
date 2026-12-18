@@ -1,10 +1,10 @@
 # The consent-first Network (ConsentNetwork)
 
-Status: built and tested in the simulator, 2026-10-07. Updated 2026-10-08: network capital (NC) ledger events (section 7.1), plans v1.1 and the plan lane (section 5.3), and the `app` option for the four apps (section 1.3). Not deployed. Code: `packages/network`. PRD anchors: 28.3, 28.5, 32.8 (review), 32.9 (outreach), 32.10 (consent workflow), 32.13 (feedback), 32.14 (safety), 33 (engine), 34.3 (simulator).
+Status: built and tested in the simulator, 2026-10-07. Updated 2026-10-08: plans v1.1 and the plan lane (section 5.3) and the `app` option for the four apps (section 1.3). Not deployed. Code: `packages/network`. PRD anchors: 28.3, 28.5, 32.8 (review), 32.9 (outreach), 32.10 (consent workflow), 32.13 (feedback), 32.14 (safety), 33 (engine), 34.3 (simulator).
 
 This document describes how the Network turns engine output and member requests into meetings. It also lists the rules the code enforces, the encounter types, the simulator assumptions behind the results, and a review of the prompts.
 
-Results: [results/2026-10-07-network-consent.md](results/2026-10-07-network-consent.md); the attention v1.2 send defaults: [results/SUMMARY.md](results/SUMMARY.md) ("ConsentNetwork send defaults"); NC events and plans v1.1: [results/SUMMARY.md](results/SUMMARY.md) ("Network capital events and plans v1.1"). Runbooks: [runbook-simulation.md](runbook-simulation.md), [runbook-real.md](runbook-real.md) and [runbook-platform.md](runbook-platform.md) (the four apps in local dev).
+Results: [results/2026-10-07-network-consent.md](results/2026-10-07-network-consent.md); the attention v1.2 send defaults: [results/SUMMARY.md](results/SUMMARY.md) ("ConsentNetwork send defaults"); plans v1.1: [results/SUMMARY.md](results/SUMMARY.md) ("Plans v1.1"). Runbooks: [runbook-simulation.md](runbook-simulation.md), [runbook-real.md](runbook-real.md) and [runbook-platform.md](runbook-platform.md) (the four apps in local dev).
 
 ## 1. What it is
 
@@ -19,7 +19,6 @@ Results: [results/2026-10-07-network-consent.md](results/2026-10-07-network-cons
 | `src/copy.ts` | Every member-facing text, and the copy style rules as code (`styleViolations`) |
 | `src/geo.ts` | NYC neighborhoods, travel times and public venues (`VENUES`, `meetingSpot`, `nearbyVenues`) |
 | `src/store.ts` | Stored state: `NetworkStore`, `MemoryStore`, `PgStore`, `runTick()`, `consoleRows()` and `splitNetworkId()` (section 1.1) |
-| `src/capital.ts` | Network capital wiring: the `CapitalReader` interface, `ledgerReader()` and `capitalWiring()` (section 7.1) |
 | `src/plans.ts` | Plans v1.1 glue to the engine planner: `PLAN_VENUES`, `statedWindows()`, `activityHints()`, `planLedger()`, `BOOKING_GAP` (section 5.3) |
 | `db/network-state.sql` | The Postgres tables `PgStore` writes. Idempotent. |
 | `harness/` | Simulation only: experiment arms, NYC scenarios, the friend factory for invites. It reads hidden truth, so it is not production code. |
@@ -152,7 +151,7 @@ Every opportunity waits in review before any member hears about it. This include
 
 What staff see and do:
 
-- `reviewQueue()` lists the held items and fraud items, oldest first, with the proposal, the origin, the deadline, the number of re-rolls and the `exception` (verdict, reason, revision, rubric).
+- `reviewQueue()` lists the held items, oldest first, with the proposal, the origin, the deadline, the number of re-rolls and the `exception` (verdict, reason, revision, rubric).
 - `decide(oppId, decision, opts)` records the decision and returns `{ ok: true }` or `{ ok: false, reason }`. `review()` takes the same arguments and returns only true or false. A decision needs a named reviewer (`reviewer_required`); the judge's names are refused (`reviewer_reserved`).
 - The decisions are `"approve"`, `"reject"`, `"edit"` and `"reroll"`. Any other decision is refused (`unknown_decision`).
 - `opts` (`ReviewOptions`): `reason`, `note`, `reviewer`, `secondsSpent`, `explanations`, `objective`, `swapOut`.
@@ -218,16 +217,6 @@ The admin switch "proactive matching on in NYC" (admin-console 3.11). Option `ma
 | Approve and edit in review | Refused (`matching_paused`). Reject and re-roll are allowed. Items that wait can expire at their SLA. |
 | What a reviewer approved before the switch | Continues |
 | Growth asks, re-engagement, replies, venue ideas | Continue |
-
-### 2.5 Fraud review items
-
-With a capital reader that returns gaming flags (`CapitalReader.flags`, section 7.1), the Network queues each flag once a day as a review item of kind `"fraud"` (origin `"fraud"`). The item names the flag kind (rings, staged meetups, help farming), the members and the evidence.
-
-- Approve records `fraud_confirmed` in the NC ledger. Reject dismisses the flag. Edit and re-roll are refused.
-- Nobody is messaged about a fraud item.
-- The same kind and members are not queued again within 14 days. An item nobody decides expires after 14 days.
-- The review judge never decides fraud items; staff do.
-- `reviewQueue()` lists them with the other items. The Observatory shows them as kind `fraud`; it has no special view for them yet.
 
 ## 3. Skeptical gating rules
 
@@ -357,7 +346,7 @@ Members aged 13-17 get the venue list only. A people request from a minor is ans
 
 ### 5.3 Plans v1.1: the planner and the plan lane
 
-The engine's planner (`plans`, `DEFAULT_PLANS`, plans-v1.1.0 in `packages/engine`) proposes group plans at public places. The Network runs it, reviews each plan, probes members on a separate lane, and books a plan when enough people say yes. Option `plans` (default true) turns it on; `plansConfig` overrides the engine defaults. Measured in [results/SUMMARY.md](results/SUMMARY.md) ("Network capital events and plans v1.1").
+The engine's planner (`plans`, `DEFAULT_PLANS`, plans-v1.1.0 in `packages/engine`) proposes group plans at public places. The Network runs it, reviews each plan, probes members on a separate lane, and books a plan when enough people say yes. Option `plans` (default true) turns it on; `plansConfig` overrides the engine defaults. Measured in [results/SUMMARY.md](results/SUMMARY.md) ("Plans v1.1").
 
 | Step | What happens |
 |---|---|
@@ -442,7 +431,7 @@ The policy comes from `packages/core/src/policy.ts` (`MIN_MEMBER_AGE = 13`, `ADU
   - Who: every other person is teen ready, aged 13 to 18 on every day up to the meeting end, and born at most 2 calendar years (`20000` in day-key units) from every minor in the roster. Nobody aged 19 or more is in the roster, an alternate, a host, a via, an introducer or a relay party.
   - Teen ready: an exact birth date, no age conflict, no open minor signal, no minor or `older_than_stated` report, and no teen-pool bar on the phone. There is no staff step.
   - Shape: `one_to_one` or `small_group`, every role `peer` or `guest`, no via and no event anchor (`teenIntroShape`). A roster with a minor has 2 to 6 people, alternates and host included (`teenRosterSizeAllowed`).
-  - Place: a friends.help group with a minor meets at an all-ages place for an all-ages activity (`teenPlaceAllowed`). It gets no organizing reach, no replacement and no fallback. Teen meetings are between 10:00 and 19:00 New York time, with no adult booking at the same venue within 2 hours.
+  - Place: a friends.help group with a minor meets at an all-ages place for an all-ages activity (`teenPlaceAllowed`). It gets no replacement and no fallback. Teen meetings are between 10:00 and 19:00 New York time, with no adult booking at the same venue within 2 hours.
   - Approval: the review judge approves with the strict rubric, or staff approve after the judge holds the item (owner decisions D15 to D17 of 2026-11-22).
   - Probe and relay: a teen probe names only the activity, the time options and the public place. Relay is text only, with the `teen:*` holds and a daily limit of 10.
   - Checks: every path calls the generated `groupAgeAllowed`. The teen sweep in each tick closes the whole item or relay thread that no longer passes (`age_changed`, or `teen_intros_off` after a stop), with a notice that names nobody.
@@ -526,33 +515,6 @@ Growth asks are asks, not initial invites (founder decision 3): they do not use 
 | Newcomer welcome | An invited member who joined 1-7 days ago and finished onboarding. The host is a reliable member (no no-shows, here 7 days or more) within 30 minutes who shares an interest. | Reviewed like any other opportunity |
 
 The inviter hears when the invitee joins.
-
-### 7.1 Network capital (NC) events
-
-The Network reports what members do for each other to the NC ledger (`packages/capital`, PRD 39.2). It also reads the NC levers back. Both are optional: without them the Network behaves as before. Design: `docs/results/2026-10-08-network-capital-plans.md` section 2.1, in git history (16cde70); summary in [results/SUMMARY.md](results/SUMMARY.md).
-
-**Events.** `NetworkOptions.onLedger(e)` gets every ledger event, in time order, with a stable id (`<type>:<key>`, so a replay after a restart is idempotent) and the Clock time. `capitalWiring()` connects a `CapitalLedger` and counts events the ledger refuses.
-
-| Event | When |
-|---|---|
-| `member_joined`, `member_activated` | At the welcome (with the lowest valid age and the voucher; a member treated as a minor is sent with no age), and when onboarding ends |
-| `plan_accepted`, `plan_confirmed`, `plan_cancelled` | The booked plan reaches the member; the member says yes or stays silent for 48 hours (or until the start); the member can't make it or opts out |
-| `plan_attended`, `plan_no_show`, `plan_ghosted`, `feedback_given` | After the meeting. Present: said they came, or a counterpart who came reported nobody missing, or the host checked them in. Ghosted: reported missing in a pair and no word after the booked plan. Nothing known: nothing is sent. |
-| `value_received`, `help_given`, `help_confirmed`, `need_answered` | Positive answers after a meeting; the requester's answer on a skill request; a retried standing request the requester found good |
-| `organized` | A hosted plan whose host came, with the host's check-in list |
-| `safety_flag`, `abuse_confirmed`, `member_removed` | A trust change to watch or hold; staff close a case with the member still on hold |
-| `review_completed`, `fraud_confirmed` | A review decision by a reviewer who is a member; a reviewer approves a fraud item (2.5) |
-
-Plan origin: only a second encounter counts as member-started (both asked for it). A crew session counts as organizer-led. Everything else (engine, requests, the planner, staff) counts as engine. The first wiring counted requests and plans buddies as member-started, and ring detection then flagged 58 honest groups in 60 days; with this rule it flags 0 on the same run.
-
-**Levers.** `NetworkOptions.capital` is a `CapitalReader`; `ledgerReader(ledger)` builds one. Every function reads one member's own entries.
-
-| Lever | Where the Network reads it | Floor without a reader |
-|---|---|---|
-| `vouchCapacity` | At invite time, in place of `invitesPerMonth` | 3 invites per 30 days |
-| `effort` | The re-search interval of a standing request, the research depth for a request, and the plan options for a plans ask | Every 3 days, depth 3, 3 options |
-| `organizingReach` | Crew sessions: the crew's own seats first (at most 8); every seat above 8 goes to members with the least recent participation who fit the activity. They get the plain plan probe. | 8 |
-| `flags` | Once a day, as fraud review items (2.5) | No fraud items |
 
 ## 8. Encounters catalog
 
@@ -679,11 +641,9 @@ Copy changes are UI changes. A PR that changes `copy.ts` needs the videos in CON
 - **Fixed 2026-10-07:** unknown age no longer declines (6.3); approval runs the gates again (2.2); reviewer edit and re-roll are built (2.3); state can be stored (1.1).
 - **Engine: plan probes dropped by the leak gate.** `buildPlanProbe` returned null for about a third of plan probe attempts (40 of about 120 in one 21-day run). In every case checked, the only blocked word was "free" from the cost line "Free.", which matched another invitee's private words. A null probe is not sent and counts as a no. The engine owner should exempt the cost words, as the activity and place words already are.
 - **Engine copy: crew probes.** Crew session probes read "Your an easy group run crew is on again" (the activity label already has an article). Engine owner.
-- **Fixed 2026-10-08: check-in answers were over-read.** `availabilityTags` crossed every named day with every named daypart, so "Tuesday evening and Saturday afternoon" also gave Tuesday afternoon and Saturday evening, and the planner could book them. A part of the day now goes with its own days only (its unit test was deleted in the 2026-10-08 cleanup). The plans results summarized in docs/results/SUMMARY.md ("Network capital events and plans v1.1") were measured before this fix.
+- **Fixed 2026-10-08: check-in answers were over-read.** `availabilityTags` crossed every named day with every named daypart, so "Tuesday evening and Saturday afternoon" also gave Tuesday afternoon and Saturday evening, and the planner could book them. A part of the day now goes with its own days only (its unit test was deleted in the 2026-10-08 cleanup). The plans results summarized in docs/results/SUMMARY.md ("Plans v1.1") were measured before this fix.
 - **Plans book few plans in the simulator** (8 booked in 3 seeds x 21 days, no crews). A cold plan probe gets a yes about 1 time in 4, and a plan needs 3 yes. The weekly check-in is offered only once, in a member's first booked plan. Founder decision: also offer it at onboarding.
-- **Fraud detection precision is not measured.** The NYC world has no adversarial rings. No current test exercises fraud items from the NYC world (`test/flows.test.ts` was deleted in the 2026-10-08 cleanup).
-- **NC organizing reach applies to crew sessions only.** Planner plans invite at most 6 members, so the "seats above 8" rule never applies to them. The NC owner should confirm this reading.
-- **`NetworkState` is still version 1.** The new fields (plans, fraud items) are optional. An older stored state loads with them empty.
+- **`NetworkState` is still version 1.** The plan fields are optional. An older stored state loads with them empty.
 - **Apps: the rename and the ages are done** (2026-10-08): `friends` everywhere, 13+ may join every app, matching stays 18+ (`packages/platform/src/apps.ts`, migration 0007).
 - **Apps: one NYC engine for all.** Every app runs The Network's engine, NYC places and copy structure (1.3). The slop, peon and friends engine packs come from the engine session.
 - **Fixed 2026-10-07:** `feedbackOf()` now checks negations first ("not great" is negative), and duplicate replies are gone (feedback is taken only for a meeting that happened; the same text never goes to one member twice within 10 minutes; venue suggestions rotate). The judge finds 0 `duplicate_send` on seeds 1-3.

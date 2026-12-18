@@ -1110,7 +1110,7 @@ export class PgPeopleStore implements PeopleStore {
           select (to_regclass('platform.calendar_invites') is not null and has_table_privilege('platform.calendar_invites', 'DELETE')) as can_del_cal,
                  (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi,
                  (to_regclass('platform.seed_invitation_attributions') is not null and has_table_privilege('platform.seed_invitation_attributions', 'DELETE')) as can_del_seed_attr,
-                 (to_regclass('marketing.humans') is not null and has_table_privilege('marketing.humans', 'UPDATE')) as can_upd_mkt_humans
+                 has_table_privilege(to_regclass('marketing.humans'), 'UPDATE') as can_upd_mkt_humans
         `;
         if (privs?.can_del_cal) {
           await tx`

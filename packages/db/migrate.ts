@@ -61,8 +61,6 @@ export function migrations(): Migration[] {
     // The single inbox (packages/notify/db/schema.sql): repeatable and idempotent, grants to network_service.
     { id: "9002_notify_schema", file: join(REPO, "packages", "notify", "db", "schema.sql"), repeatable: true },
     { id: "9003_notify_retention", file: join(REPO, "packages", "notify", "db", "retention.sql"), repeatable: false },
-    { id: "9004_marketing_schema", file: join(REPO, "apps", "marketing", "db", "schema.sql"), repeatable: true },
-    { id: "9005_platform_stop_queue", file: join(REPO, "packages", "core", "src", "runtime", "platform-stop-queue.sql"), repeatable: true },
   ];
 }
 
@@ -100,7 +98,6 @@ export function checkNumbers(ids: string[]): void {
  */
 export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0073_erasure_ledger", "0074_erasure_ledger"],
-  ["0074_capital_event_seq", "0075_capital_event_seq"],
   ["0075_photo_reservation", "0076_photo_reservation"],
   ["0076_profile_suggestion_source_time", "0077_profile_suggestion_source_time"],
   ["0077_photo_upload_links", "0078_photo_upload_links"],

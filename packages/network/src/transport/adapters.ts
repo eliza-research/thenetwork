@@ -184,7 +184,7 @@ export interface TwilioSmsRcsAdapterOptions extends HttpAdapterOptions {
 
 /**
  * Registered A2P 10DLC SMS and official RCS Business Messaging adapter targeting
- * `/mock/corp/channels/rcs/send` or `/mock/corp/channels/sms/send`.
+ * `/mock/channels/rcs/send` or `/mock/channels/sms/send`.
  */
 export class TwilioSmsRcsAdapter implements OutboundTransport {
   readonly channel: TransportChannelId;
@@ -207,7 +207,7 @@ export class TwilioSmsRcsAdapter implements OutboundTransport {
 
   async send(req: AdapterSendRequest): Promise<AdapterSendResponse> {
     const endpoint =
-      this.opts.mode === "rcs" ? "/mock/corp/channels/rcs/send" : "/mock/corp/channels/sms/send";
+      this.opts.mode === "rcs" ? "/mock/channels/rcs/send" : "/mock/channels/sms/send";
     const url = `${trimTrailingSlash(this.opts.baseUrl)}${endpoint}`;
     const payload: Record<string, unknown> = {
       to: req.message.recipient,
@@ -249,7 +249,7 @@ export class TwilioSmsRcsAdapter implements OutboundTransport {
 }
 
 /**
- * WhatsApp Business Cloud API adapter targeting `/mock/corp/channels/whatsapp/messages`.
+ * WhatsApp Business Cloud API adapter targeting `/mock/channels/whatsapp/messages`.
  */
 export class WhatsAppBusinessAdapter implements OutboundTransport {
   readonly channel: TransportChannelId = "whatsapp";
@@ -268,7 +268,7 @@ export class WhatsAppBusinessAdapter implements OutboundTransport {
   }
 
   async send(req: AdapterSendRequest): Promise<AdapterSendResponse> {
-    const url = `${trimTrailingSlash(this.opts.baseUrl)}/mock/corp/channels/whatsapp/messages`;
+    const url = `${trimTrailingSlash(this.opts.baseUrl)}/mock/channels/whatsapp/messages`;
     const payload: Record<string, unknown> = {
       to: req.message.recipient,
       senderId: req.senderPool.whatsappSenderId,
@@ -305,7 +305,7 @@ export class WhatsAppBusinessAdapter implements OutboundTransport {
 }
 
 /**
- * Telegram Bot API opt-in adapter targeting `/mock/corp/channels/telegram/send`.
+ * Telegram Bot API opt-in adapter targeting `/mock/channels/telegram/send`.
  */
 export class TelegramOptInAdapter implements OutboundTransport {
   readonly channel: TransportChannelId = "telegram";
@@ -324,7 +324,7 @@ export class TelegramOptInAdapter implements OutboundTransport {
   }
 
   async send(req: AdapterSendRequest): Promise<AdapterSendResponse> {
-    const url = `${trimTrailingSlash(this.opts.baseUrl)}/mock/corp/channels/telegram/send`;
+    const url = `${trimTrailingSlash(this.opts.baseUrl)}/mock/channels/telegram/send`;
     const payload: Record<string, unknown> = {
       chat_id: req.message.telegramChatId ?? req.message.recipient,
       to: req.message.recipient,

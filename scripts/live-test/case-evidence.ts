@@ -36,7 +36,7 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
   "LT-CORE-30": [
     ["packages/platform/test/db.test.ts", "apply twice cleanly on a fresh database; the second run applies nothing"],
     ["packages/platform/test/db.test.ts", "row-level security: each app's console role reads its own rows only; the service role writes only its app"],
-    ["packages/platform/test/db.test.ts", "0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY and marketing tables enforce RLS"],
+    ["packages/platform/test/db.test.ts", "0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY"],
   ],
   "LT-CORE-34": [
     ["tests/e2e/notify.e2e.test.ts", "a delivered send is read once by the person's assistant, in its own app only"],
@@ -122,11 +122,11 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
   ],
   "LT-EXT-04": [
     ["packages/core/test/pass3-llm-and-scripts.test.ts", "externalEvents 18+ parser, Partiful lookbehinds, parameterized screening questions, and STOP footer"],
-    ["packages/network/test/growth-oon-bridge.integration.test.ts", "contactHash conversion, firewalled peon_external_referrals, zero-PII sourcing demand, once-only post-event invites, and marketing.supply_deficit_k5"],
+    ["packages/network/test/growth-oon-bridge.integration.test.ts", "contactHash conversion, firewalled peon_external_referrals, zero-PII sourcing demand, and once-only post-event invites"],
   ],
   "LT-EXT-11": [
     ["packages/platform/test/meetup-venues-external.pg.test.ts", "writeAgeReading and saveSignupBirth purge bound external prospects on underage disclosures"],
-    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt"],
+    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge + kill-switch preserving off-app SMS + RelayDesk panic halt"],
     ["packages/core/test/pass3-llm-and-scripts.test.ts", "externalMatchmaker tone, grammar, single-polarity opt-out, transparent disclosure, CTIA STOP, and reply parser"],
   ],
   "LT-EXT-13": [
@@ -138,7 +138,7 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
     ["packages/platform/test/db.test.ts", "0117-0119 RLS, cross-app tag isolation, observatory denials, and exchange CHECK constraints"],
   ],
   "LT-EXT-15": [
-    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge with PgMarketingStore + kill-switch preserving off-app SMS + RelayDesk panic halt"],
+    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "PgMeetupStore prospect lifecycle + svc.purge() TTL expiry + global suppression bridge + kill-switch preserving off-app SMS + RelayDesk panic halt"],
     ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "sourcing ticket updates cannot create or replay a warm invite around the quality gate"],
     ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "P0/P1 real-PG regressions: minor anchor rejected at publish, valid warm_invite transition, non-Luma T-24h eligibility recheck, venue hold release on cancel/reschedule, and work_intros persistence + forget erasure"],
   ],
@@ -152,27 +152,6 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
     ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep"],
     ["packages/platform/test/meetup-venues-external.pg.test.ts", "0001..0101 migrates cleanly and idempotently; verifies city launch_status, 20 app-city networks, 10 personas (no throttled), and 75 bulk-seeded venues"],
   ],
-  "LT-MKT-04": [
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-04 protects context and draft output through authenticated Marketing ticks"],
-  ],
-  "LT-MKT-07": [
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-07 linked contact decisions reach Marketing ticks, outreach, VIP, and Apollo"],
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-07 direct Gmail drafts respect a linked Platform STOP"],
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-07 phone intake rechecks Platform contact eligibility before promotion"],
-  ],
-  "LT-MKT-08": [
-    ["apps/marketing/test/marketing.integration.test.ts", "phone STOP from Marketing reaches the Platform suppression fence"],
-    ["apps/marketing/test/marketing.integration.test.ts", "a failed Platform STOP persists with local cancellation and recovers after server restart"],
-    ["apps/marketing/test/marketing.integration.test.ts", "recycled-number release must outrank an older pending Marketing STOP"],
-  ],
-  "LT-MKT-09": [
-    ["apps/marketing/test/prompts-and-copy.test.ts", "video factory enforces Triple-FTC, blocks slop.cash and 15-year-old cues, uses inclusive copy, localizes cities, and builds structured prompts"],
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-09 Apollo HTTP rejects minor disclosures and purges the contact cache"],
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-09 intake refuses a minor disclosure and preserves the suppression before promotion"],
-    ["apps/marketing/test/marketing.integration.test.ts", "LT-MKT-09 applicant screening records minor decisions in Postgres before hiring"],
-    ["apps/marketing/test/emulate-standalone-and-flows.integration.test.ts", "handles Twilio DTMF TwiML XML, SMS STOP bandit increment, and SMS underage suppression"],
-    ["apps/marketing/test/emulate-standalone-and-flows.integration.test.ts", "ignores missing handle on social webhook and detects minor signal on social DM"],
-  ],
 };
 
 export const sharedSuites: ReadonlySet<ProbeKey> = new Set([
@@ -180,7 +159,7 @@ export const sharedSuites: ReadonlySet<ProbeKey> = new Set([
 ]);
 
 export const needsCaseEvidence = (key: ProbeKey) =>
-  sharedSuites.has(key) || key === "llm_live_roundtrip" || key === "marketing_live_probe";
+  sharedSuites.has(key) || key === "llm_live_roundtrip";
 
 export function hasOfflineJourneyEvidence({ exitCode, details }: Pick<ProbeResult, "exitCode" | "details">): boolean {
   const gates = details?.gates;

@@ -18,7 +18,6 @@ const cases = [
   { texts: ["I'm visiting SF May 10-14"], invited: true },
   { texts: ["what do you know about me"], invited: true },
   { texts: ["what's happening this weekend"], invited: true },
-  { texts: ["show my contribution history"], invited: true },
   { texts: ["send me a calendar invite"], invited: true },
   { texts: ["list my intents"], invited: true },
   { texts: ["what am I looking for"], invited: true },

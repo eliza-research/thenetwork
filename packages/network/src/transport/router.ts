@@ -327,7 +327,7 @@ export class MultiChannelTransportRouter {
     }
     const fetchFn = this.opts.fetchImpl ?? fetch;
     const base = this.opts.channelsTwinBaseUrl.replace(/\/+$/, "");
-    await fetchFn(`${base}/mock/corp/channels/opt-out`, {
+    await fetchFn(`${base}/mock/channels/opt-out`, {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(5_000),
