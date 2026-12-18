@@ -73,7 +73,10 @@ export function directInviteVouch(body: string, purpose: "request" | "privacy" =
 // decade is a duration unit like a year ("a decade", "half a decade"): a long
 // friendship stated in words is the same evidence as its digits, and a compound
 // must read whole rather than as its unit ("twenty-five" is 25, never "five").
-const spelledAmount = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
+const spelledUnder100 = String.raw`(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)`;
+// Hundreds read whole too ("a hundred days", "one hundred and twenty days" is 120, never the
+// trailing "twenty" alone); a bare plural ("hundreds of days") stays unread, like "dozens".
+const spelledAmount = String.raw`(?:(?:a|${spelledUnder100})\s+hundred(?:\s+(?:and\s+)?${spelledUnder100})?|${spelledUnder100})`;
 const dozenAmount = String.raw`(?:(?:half(?:\s+of)?|(?:a\s+quarter|three\s+quarters?)\s+of)\s+)?a\s+dozen|(?:(?:a\s+)?couple(?:\s+of)?|${spelledAmount}|\d{1,4})\s+dozen`;
 const inviteDuration = new RegExp(
   String.raw`(?<![\d.])\b(half(?:\s+of\s+an?|\s+an?)?|(?:a\s+quarter|three\s+quarters?)(?:\s+of)?(?:\s+an?)?|(?:\d{1,4}(?:\.\d{1,2})?\+?|an?|${spelledAmount}|couple(?:\s+of)?|${dozenAmount})(?:\s+and\s+(?:a\s+half|a\s+quarter|three\s+quarters?)(?:\s+of\s+an?)?)?)\s*(days?|weeks?|wks?|months?|mos?|years?|yrs?|decades?)(\s+and\s+a\s+half)?\b`,
@@ -93,6 +96,9 @@ function durationAmount(raw: string): number {
   const text = raw.toLowerCase().replace(/\s+/g, " ");
   const dozen = /^(.+) dozen$/.exec(text);
   if (dozen) return 12 * durationAmount(dozen[1]!);
+  const hundred = /^(.+?) hundred(?: (?:and )?(.+))?$/.exec(text);
+  if (hundred) return (hundred[1] === "a" ? 1 : spelledAmountValue(hundred[1]!)) * 100
+    + (hundred[2] ? spelledAmountValue(hundred[2]) : 0);
   if (/^a quarter\b/.test(text)) return 0.25;
   if (/^three quarters?\b/.test(text)) return 0.75;
   if (/^(?:a )?half\b/.test(text)) return 0.5;
