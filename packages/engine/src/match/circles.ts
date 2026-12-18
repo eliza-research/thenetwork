@@ -32,8 +32,6 @@ export function repeatInterest(w: World) {
   return index;
 }
 
-/** A friendly meeting and a request to meet again are different answers. Use each
- * person's latest explicit reply. A refusal wins ties, regardless of input order. */
 function indexRepeatInterest(w: World) {
   const latest = new Map<MemberId, Map<MemberId, FeedbackRecord>>();
   for (const f of w.feedback) {
@@ -56,8 +54,6 @@ function indexRepeatInterest(w: World) {
 
 const meetupOf = (r: World["interactions"][number]) => r.opportunityId ?? r.id.split(":fb:")[0]!;
 
-// Completion records include booked members. Exclude people who declined or
-// reported a no-show in another record for the same meetup.
 export function attendance(w: World) {
   const absent = new Map<string, Set<MemberId>>();
   for (const r of w.interactions) {

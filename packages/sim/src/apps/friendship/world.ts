@@ -287,8 +287,6 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
 
       function bookTable(g: FlowRecord, going: MemberId[], slot: number) {
         const tkey = g.key;
-        // A report from an earlier meeting can invalidate a plan made on Monday.
-        // Use the actual slot so a report from a later day cannot undo a prior contact.
         const day = slotDay(week, slot), at = slotTime(week, slot, tz);
         if (heldAt(going, at)) { g.stage = "dropped_policy"; return; }
         g.going = going;

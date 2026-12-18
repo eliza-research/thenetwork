@@ -383,14 +383,12 @@ test("a repeat uses only current mutual replies to its own completed table", () 
   expect(proposes(input)).toBe(true);
   const outgoing = input.feedback!.filter(f => f.from === a && f.opportunityId === "met1");
   const corrections = outgoing.map(f => ({ ...f, id: `corrected_${f.id}`, at: NOW, wouldMeetAgain: false }));
-  // Enjoying the group does not imply a yes to meeting each person again.
   expect(proposes({ ...input, feedback: [...corrections, ...input.feedback!] })).toBe(false);
   const tied = corrections.map(f => ({ ...f, at: NOW - DAY }));
   expect(proposes({ ...input, feedback: [...input.feedback!, ...tied] })).toBe(false);
   expect(proposes({ ...input, feedback: [...tied, ...input.feedback!] })).toBe(false);
   expect(proposes({ ...input, feedback: input.feedback!.map(f => outgoing.includes(f) ? { ...f, at: NOW + DAY } : f) })).toBe(false);
   expect(proposes({ ...input, feedback: input.feedback!.map(f => outgoing.includes(f) ? { ...f, opportunityId: "other" } : f) })).toBe(false);
-  // If the only person they each want to see is held, the remaining two have no mutual request.
   const onlyC = input.feedback!.filter(f => f.from === c || f.about === c);
   expect(proposes({ ...input, feedback: onlyC })).toBe(true);
   expect(proposes({ ...input, feedback: onlyC, safetyHolds: [{ memberId: c, from: NOW }] })).toBe(false);

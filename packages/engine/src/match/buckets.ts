@@ -1,5 +1,3 @@
-// Bitmap postings by ordinal. Intersections retain each member once, including
-// when an offer and an interest hit the same tag. No row is read until a touch.
 import { laneLimits, laneOffset, laneWeights, standingUncertaintyCeiling, type MatchLane } from "../../../core/src/generated/matchLane.ts";
 import { coverageValue, directedUtility, pairValue, pairValueScale, parityPenalty } from "../../../core/src/generated/pairValue.ts";
 import type { World } from "../world.ts";
@@ -19,8 +17,6 @@ function select<K>(map: Column<K>, matches: (key: K) => boolean): Bits {
   return bits;
 }
 
-// Store sparse terms in non-empty 32-bit words. A vocabulary with one
-// distinct term per profile must not require an N-by-N index.
 function bitmapColumn(block: CandidateBlock, postings: Postings) {
   const dense = new Map<number, Bits>(), sparse = new Map<number, Map<number, number>>();
   for (const [tag, positions] of postings) {
@@ -41,7 +37,6 @@ function unpack(words: Map<number, number> | undefined): Bits {
   return result;
 }
 
-// Split an entire posting into disjoint sets with exactly k tag hits.
 function counts(universe: Bits, tags: TagSet, posting: (tag: number) => Bits): Bits[] {
   const groups = [universe];
   for (const tag of tags) {
@@ -119,8 +114,6 @@ function postingIndex(w: World, block: CandidateBlock) {
 
 const indices = new WeakMap<CandidateBlock, ReturnType<typeof postingIndex>>();
 
-// A pack can certify that it adds no positive bonus in a class. In that case
-// its utility is bounded by the same weighted mean without the pack term.
 function utility(lane: MatchLane, complement: number, affinity: number, traits: boolean, baseOnly: boolean, cap: number): number {
   const weights = laneWeights(lane);
   const terms = { complement, affinity, closeness: pairValueScale, pack: cap };
@@ -173,8 +166,6 @@ export function postingBuckets(w: World, block: CandidateBlock, p: MatchProfile)
           const back = coverageValue(k, group.seeks);
           const a = utility(p.lane, exchange, mine, traits, baseOnly, Math.min(cap, affinityCap(ownCaps, i)));
           const b = utility(p.lane, back, theirs, traits, baseOnly, affinityCap(group.caps, i));
-          // Both exchange counts are exact, so the balance test is safe.
-          // Zero gap and maximum closeness bound all standings and traits.
           const bound = pairValue({ utility: a, standing: 0, uncertainty: 0, exchange },
             { utility: b, standing: 0, uncertainty: 0, exchange: back }, 0, rules);
           if (bound >= 0) include(buckets, bound, members);
@@ -186,8 +177,6 @@ export function postingBuckets(w: World, block: CandidateBlock, p: MatchProfile)
     const penalized = new Map<number, Bits>();
     let used = 0n;
     for (let first = 0; first <= high; ) {
-      // One bucket for the free gap. Farther out, split by four standing
-      // points and subtract the least penalty in each interval.
       const last = Math.min(high, first === 0 ? rules.parityFreeGap : first + 3);
       const covered = band(last), range = covered ^ used;
       if (range) {

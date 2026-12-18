@@ -1,8 +1,6 @@
 import type { Facet } from "@thenetwork/core";
 import { personMinorSignalOpen } from "../../../core/src/generated/safetyCase.ts";
 
-/** A review covers only the evidence staff had at that time. Callers supply
- * the current facets for one member, including any linked member IDs. */
 export function safetyReviewCleared(facets: readonly Facet[], now: number): boolean {
   let signalAt: number | undefined, clearedAt: number | undefined;
   for (const facet of facets) {

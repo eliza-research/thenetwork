@@ -1,5 +1,3 @@
-// firstSlate gives scarce seats priority. careerAllows enforces each job's
-// slate, company probation and the candidate's remaining weekly capacity.
 import { DAY, type MemberId } from "@thenetwork/core";
 import { laneLimits } from "../../../../core/src/generated/matchLane.ts";
 import { capSlate, careerProbationRemaining } from "../../../../core/src/generated/careerCapacity.ts";
@@ -92,12 +90,6 @@ export function careerAllows(w: World, c: Candidate, timesSelectedInRun: (id: Me
   return slateCap(w, s.job, timesSelectedInRun) > 0;
 }
 
-/** Give each open Hire seat a first candidate before filling deeper slates.
- * Take the seats with the fewest alternatives first. If their candidates
- * already have full weeks, move a prior choice along an alternating path.
- * This only changes selection priority. The core still checks every budget,
- * company limit, time conflict and exclusion when it reserves each pair.
- */
 export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: Pick<AssignContext, "exclude" | "extraProactive">): Map<Scored, number> {
   type Edge = { job: JobProfile; candidate: MemberId; row: Scored; value: number };
   const bySeat = new Map<MemberId, Edge[]>();
@@ -121,9 +113,6 @@ export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: P
     bySeat.set(job.id, edges);
   }
 
-  // Breadth-first search prefers the shortest reassignment. Each candidate
-  // has at most one incoming edge in this walk. A seat is owned by at most
-  // one candidate, so following those back-links cannot form a cycle.
   const chosen = new Map<MemberId, Edge[]>();
   function place(initial: MemberId): void {
     const queue = [initial];
@@ -161,21 +150,14 @@ export function firstSlate(w: World, values: ReadonlyMap<Scored, number>, ctx: P
   for (const [id] of seats) place(id);
 
   const bonuses = new Map<Scored, number>();
-  // Include one week of recent exposure when comparing demand to the
-  // remaining slate. At twice the available room, halve the marginal value.
-  // Scores stay unchanged for the judge and the offline optimum.
   for (const [, edges] of seats) {
     const cap = slateCap(w, edges[0]!.job);
     const weeklyExposure = (w.get(edges[0]!.job.id)?.recentExposure30 ?? 0) * 7 / 30;
     const pressure = Math.max(0, 1 - cap / (edges.length + weeklyExposure));
     if (pressure > 0) for (const { row, value } of edges) bonuses.set(row, -Math.round(value * pressure));
   }
-  // Scores are in thousandths. A width of two score units keeps the first
-  // choices ahead even after the market adjustments and previous weekly uses.
   const firstChoice = 2000;
   for (const list of chosen.values()) for (const { row, job } of list) {
-    // A verified urgent seat can also use the extra urgent allowance. Leave
-    // the ordinary company allowance available to the other first choices.
     const urgent = job.verified && job.urgency >= SLATE.urgentMinUrgency;
     bonuses.set(row, !companyTrusted(w, job) && !urgent ? 2 * firstChoice : firstChoice);
   }

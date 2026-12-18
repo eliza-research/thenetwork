@@ -46,11 +46,8 @@ interface PackTraits {
   of(w: World, entity: MatchEntity): readonly number[];
 }
 interface PackClasses {
-  /** Both pack terms are bounded by their respective weighted non-pack terms. */
   usesBaseOnly?(mine: number, theirs: number): boolean;
-  /** Caps indexed by shared interest count. The final cap covers all larger counts. */
   affinityCaps?(w: World, p: MatchProfile): readonly number[] | undefined;
-  /** Optional numeric constraint. The full pair gate remains authoritative. */
   range?(w: World, p: MatchProfile): { own: number; min: number; max: number } | undefined;
   of(w: World, entity: MatchEntity): number;
   cap(w: World, a: MatchProfile, packClass: number, untouched: boolean): number;

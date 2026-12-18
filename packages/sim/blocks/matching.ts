@@ -268,8 +268,6 @@ async function engineGates(
     if (group.length > 2) {
       if (graded) {
         s.groups++;
-        // A group introduction actually introduces each unordered pair. Keep
-        // counting the proposal once, but compare all its pairs with random pairs.
         for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
           pairs.push([group[i]!.memberId, group[j]!.memberId]);
         }

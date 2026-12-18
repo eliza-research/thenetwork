@@ -177,7 +177,6 @@ export interface ScoringPolicy {
 
 // ---------------------------------------------------------------------------------------- selection
 export interface SelectionPolicy {
-  /** Fixed market priority in thousandths, applied before the greedy and stability passes. */
   priority?(w: World, values: ReadonlyMap<Scored, number>, ctx: Pick<AssignContext, "exclude" | "extraProactive">): ReadonlyMap<Scored, number>;
   /**
    * Optional pack refusal at selection time (careerPack: a job's slate cap and a candidate's weekly

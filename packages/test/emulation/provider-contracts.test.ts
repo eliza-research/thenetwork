@@ -1,5 +1,3 @@
-// Register each installed provider suite under its own Vitest scope. This
-// keeps its setup and reset hooks local while testing the exact pinned code.
 import { readdirSync } from "node:fs";
 import { describe } from "vitest";
 

@@ -29,10 +29,8 @@ import { emptyRelayStats, relayExchange, relayRole, simPhotoConsent, simPhotoIds
 /** One date proposal from a matcher. `options`: slot indices into SLOTS (2-3). */
 export interface LoveProposal {
   first: MemberId; partner: MemberId; city: LoveCity; activity: LoveActivity; options: number[];
-  /** Each anonymous probe can use one shareable interest of the other person. */
   sharedFact?: string;
   partnerFact?: string;
-  /** Original engine proposal. Only a dispatched probe enters the exposure history. */
   source?: RecentProposal;
 }
 export interface MatcherContext {
@@ -290,7 +288,6 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
       }
       rc.relay.prevented += revealHarms.length - ex.kept.length;
       f.harms.push(...ex.kept);
-      // A new age signal closes the scheduled date. Keep the reveal and any harm that already occurred.
       if (closesForMinor({ phase: "Scheduled", approved: true }, ex.ageSignal.size > 0, true, false, true)) {
         f.stage = "cancelled_for_age";
         done("cancelled", { acceptedBy: [a.id, b.id] });

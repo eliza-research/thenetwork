@@ -121,8 +121,6 @@ function nextTouchedStamp(block: CandidateBlock): { stamp: Uint32Array; gen: num
   return entry;
 }
 
-/** The scale audit repeats the search without either limit. Its callbacks
- * count actual work independently and inspect every proposed upper bound. */
 export interface SearchAudit {
   touch(): void;
   check(): void;
@@ -194,8 +192,6 @@ export function searchCandidates(w: World, index: CandidateIndex, profile: Match
     if (audit) for (const bucket of buckets) {
       for (const ordinal of ordinals(bucket.members)) audit.bound(ordinal, bucket.bound);
     }
-    // Merge two descending rank streams. The posting bound needs no profile
-    // read. Once touched, a candidate has a tighter, individual upper bound.
     const stream = function* () {
       for (const bucket of buckets) for (const ordinal of ordinals(bucket.members)) {
         yield { value: bucket.bound, ordinal };
@@ -207,14 +203,10 @@ export function searchCandidates(w: World, index: CandidateIndex, profile: Match
       const next = top && { value: top.bound, ordinal: top.other.ordinal };
       const visitPosting = entry && (!next || candidateRanksAbove(entry, next));
       const best = visitPosting ? entry : next;
-      // When the best remaining *rank* loses on the ordinal, the entire
-      // remaining tie is settled. No tied candidate can displace the worst.
       const settled = best && search.kept.length === search.limit
         && candidateRanksAbove(worstKeptScan(search.kept).worst, best);
       if (!best) return resultOf(block, step(search, empty), touches, counters);
       if (settled) {
-        // For strict value dominance keep the actual remaining bound. For
-        // an ordinal tie the entire remaining rank class is already resolved.
         const unseenBound = searchStopsExact(search, best.value) ? best.value : noPairValue;
         return resultOf(block, step(search, { type: "closeExact", unseenBound }), touches, counters);
       }
@@ -236,7 +228,6 @@ export function searchCandidates(w: World, index: CandidateIndex, profile: Match
     }
   }
 
-  // Packs without class bounds retain the ordinary range walk.
   const window = windowOf(block, profile, rules.parityBand);
   if (window.length === 0) return resultOf(block, step(search, empty), 0);
 

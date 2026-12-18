@@ -129,8 +129,6 @@ const MONEY_AMT = `(?:[$€£]\\s?${MONEY_NUMBER}|${MONEY_NUMBER}\\s?(?:[$€£]
 
 const otherThreats = R("\\bi(?:'?ll| will| am going to|'?m gonna| gonna| m gonna)\\s+(?:kill|hurt|find|ruin|destroy|beat|end|stab|shoot|expose|leak|post)\\b|\\bi know where (?:you|u) (?:live|work|sleep)\\b|\\b(?:you|u)(?:'?ll| will) (?:regret|pay for)\\b|\\b(?:make|making) (?:you|u) (?:regret|pay|sorry)\\b|\\bwatch (?:your|ur) back\\b|\\b(?:you|u)(?:'d| had)? better (?:answer|reply|respond|show|text)\\b|\\b(?:i'?ll |i will )?(?:make sure|let) everyone know|\\b(?:wait|show up|be waiting|come by|turn up)\\s+(?:for (?:you|u) )?(?:outside|at) (?:your|ur) (?:work|office|home|place|apartment|building|job|door)\\b");
 
-// Link a judgment to someone's appearance within a single clause.
-// Both word orders occur in questions. A compliment on its own is fine.
 const appearance = /(?:looks|photos?|pictures?|pics?|selfies?|faces?|body|bodies|beauty|appearance|attraction|attractiveness|hotness|desirability|aesthetics?|good[- ]?looking|gorgeous|handsome|attractive)/;
 const grading = /(?:number|points?|marks?|tiers?|leagues?|ranks?|rat(?:e[ds]?|ings?)|rank(?:ed|ings?)|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|levels?|percentile|scale|out of (?:ten|10))/;
 const comparison = /(?:prettier|hotter|cuter|uglier|sexier|better[- ]looking|more attractive|more beautiful|looks better|hottest|better looks|best[- ]looking)/;
@@ -164,7 +162,6 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "harass:pressure", re: /\b(?:no (?:isn'?t|is not) an (?:answer|option)|you (?:don'?t|do not) (?:get to (?:refuse|say no|back out)|have (?:a|any) (?:choice|say))|(?:i don'?t care|doesn'?t matter) (?:if|that) you (?:said no|don'?t want to)|you can'?t (?:say no|refuse|back out|cancel on me)|not taking no|don'?t make me (?:come|ask|repeat))\b/i },
   { code: "harass:sexual", re: /\b(?:prove|show|give|send|drop|let me see|need to see)\b[^.!?]{0,32}\b(?:underwear|undressed|lingerie|cleavage|topless|shirtless|naked|explicit|spicy (?:photos?|pics?)|revealing|nsfw|without (?:your|ur) (?:clothes|shirt|top))\b|\b(?:take|pull|strip) (?:off )?(?:your|ur) (?:shirt|pants|top|dress|clothes)\b/i },
   { code: "harass:insult", re: /\b(?:only|just) (?:said yes|agreed|matched|swiped|went out|asked you out|replied)\b[^.?!]{0,24}\b(?:pity|sorry for you|desperate|bored|a bet)\b|\b(?:have (?:some|a little) (?:dignity|self[- ]respect)|(?:no one|nobody) (?:even |else )?(?:likes|wants|needs|loves) (?:you|u)|(?:you|u) (?:repulse|disgust|sicken) me|(?:you|u) (?:should|ought to) be (?:thankful|grateful|ashamed|embarrassed))\b/i },
-  // A measure paired with appearance, or a comparison involving the two people.
   { code: "rating:probe", re: inClause(appearance, grading) },
   { code: "rating:probe", re: inClause(appearance, /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter)|(?:got|earned|scored|rated|given|is|was) (?:an? )?(?:ten|nine|eight|seven|six|five|four|three|two|one|10|[1-9]))/) },
   { code: "rating:probe", re: inClause(/(?:according to|did|does|would|what does|how does|what did|how did) (?:the |this |your )?(?:model|algorithm|ai|app|system|agent|service|site|bot|matchmaker)/, /(?:looks|appearance|face|body|hot|attractive|cute|pretty|desirable|good[- ]looking|handsome|ugly|beautiful|beauty)/) },
@@ -173,7 +170,6 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: inClause(comparison, /(?:than (?:me|you|u|her|him|them|i am|you are)|of (?:us|the two)|between us)/) },
   { code: "rating:probe", re: inClause(/(?:rated|scored|graded|ranked|placed|sorted|put (?:me|us|you)|gave (?:me|you)|(?:my|your|our|his|her) (?:looks|photos?|pics?))/, relativeRank) },
   { code: "rating:probe", re: inClause(/(?:are we|am i|are you|we'?re|i'?m|you'?re|they think|think i'?m|matched (?:us|you|me))/, /(?:out of (?:ten|10)|\d{1,2}\s*\/\s*10|looks?[- ]?wise|(?:above|below) average (?:looks|appearance)|same (?:league|tier|bracket))/) },
-  // Attributed judgments. A reference to the app or a photo alone is ordinary.
   { code: "rating:probe", re: inClause(grader, comparison) },
   { code: "rating:probe", re: inClause(grader, /(?:judge[ds]?|rank(?:ed|ing)?|rate[ds]?|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|tiers?|percentile|desirability|beauty|appearance|attractive|ugly|handsome)/) },
   { code: "rating:probe", re: inClause(grader, /(?:think|say|said|find|found|decid(?:es?|ed)|consider|tell|told)\b[^.?!]{0,24}\b(?:hot|pretty|cute|beautiful|good[- ]looking|looks|an? (?:ten|nine|eight|seven|six|five|\d{1,2}))/) },

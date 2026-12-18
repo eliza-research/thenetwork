@@ -76,8 +76,7 @@ const AGE_CUE = "safety:age_signal";
 const heldFor = (state: FriendshipNetworkState, id: MemberId, kind: string) => state.safetyHolds.some(h => h.memberId === id && h.reason === `reported: ${kind}`);
 
 function teenViewOf(p: FriendshipPersona, state: FriendshipNetworkState): TeenView {
-  // Compare both statements on the day they were given. A birthday during the run
-  // changes today's age, not the original reading (spec/memberAge.md).
+  // spec/memberAge.md
   const { birthKey: date, claimedAge } = p.stated;
   const readings = mergeReading(true, { lower: birthDateLower(date), upper: date, youngest: date },
     statedAgeLower(claimedAge, FRIENDSHIP_START_DAY_KEY), statedAgeUpper(claimedAge, FRIENDSHIP_START_DAY_KEY));

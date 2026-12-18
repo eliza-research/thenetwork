@@ -27,7 +27,6 @@ export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
 
 type ProbeProfile = Pick<VisibleProfile, "interests" | "shareableInterests">;
 
-/** Like the service, select a fact from the person being described, separately for each recipient. */
 export function probeFacts(first: ProbeProfile, partner: ProbeProfile) {
   const about = (other: ProbeProfile, recipient: ProbeProfile) =>
     other.shareableInterests.find(t => recipient.interests.includes(t)) ?? other.shareableInterests[0];

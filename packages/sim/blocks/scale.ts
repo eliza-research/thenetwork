@@ -92,9 +92,6 @@ function sampleProfile(w: World, r: Rung, p: MatchProfile, result: SearchResult)
     s.refusals.set(reason, (s.refusals.get(reason) ?? 0) + 1);
   }
   s.window += window.length;
-  // Count work at the actual posting reads and pair checks. A second search
-  // has no shared memo and enough budget to finish the entire walk. Recompute
-  // all pair values independently above, including those the index excluded.
   let touches = 0, checks = 0, remaining = noPairValue;
   const bounds = new Map<number, number>();
   const uncapped = searchCandidates(w, w.match.index, p, undefined, {

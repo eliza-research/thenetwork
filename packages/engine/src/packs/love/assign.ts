@@ -110,7 +110,6 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
   const budgetsByCity = new Map<string, Map<MemberId, number>>();
   for (const x of pairs) {
     const [a, b] = x.c.participants as [MemberId, MemberId];
-    // A busy or over-budget partner is not an alternative when allocating scarce seats.
     const limA = roomLimit(a), limB = roomLimit(b);
     if (limA <= 0 || limB <= 0 || x.score < o.minValue) continue;
     degree.set(a, (degree.get(a) ?? 0) + 1);
