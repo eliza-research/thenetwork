@@ -248,11 +248,18 @@ export const ASSISTANT_REDIRECT_HOSTS: Record<Exclude<AssistantKind, "web" | "lo
 
 /** Which assistant surface an OAuth client represents, from its redirect URIs (loopback CLI/IDE clients map to "local_agent"). */
 export function assistantOf(client: Pick<OAuthClient, "redirectUris" | "surface"> & { name?: string | null }): AssistantKind {
-  if (client.surface === "openai") return "chatgpt";
   const parsed = client.redirectUris.flatMap(u => { try { return [new URL(u)]; } catch { return []; } });
   const hosts = parsed.map(u => u.hostname);
-  for (const [kind, list] of Object.entries(ASSISTANT_REDIRECT_HOSTS) as [Exclude<AssistantKind, "web" | "local_agent">, string[]][])
-    if (hosts.some(h => list.some(d => h === d || h.endsWith(`.${d}`)))) return kind;
+  // Registration marks a client "openai" when any redirect is an OpenAI host, so the surface
+  // alone does not prove the grant was completed through one (see below).
+  if (client.surface === "openai" && hosts.length > 0 && hosts.length === client.redirectUris.length
+    && hosts.every(h => isOpenAiHost(h))) return "chatgpt";
+  // Every redirect must belong to the assistant, as with loopback below: a client that can
+  // also receive the code on an unrelated host could complete a grant there and still claim
+  // this assistant's surface signal.
+  if (parsed.length > 0 && parsed.length === client.redirectUris.length)
+    for (const [kind, list] of Object.entries(ASSISTANT_REDIRECT_HOSTS) as [Exclude<AssistantKind, "web" | "local_agent">, string[]][])
+      if (hosts.every(h => list.some(d => h === d || h.endsWith(`.${d}`)))) return kind;
   if (parsed.length > 0 && parsed.length === client.redirectUris.length && parsed.every(u => isLoopbackHost(u.hostname))) {
     return "local_agent";
   }
