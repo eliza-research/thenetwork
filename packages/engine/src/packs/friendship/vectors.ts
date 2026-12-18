@@ -146,22 +146,16 @@ function warmNeighborsOf(w: World): Map<MemberId, ReadonlySet<MemberId>> {
   let cached = warmNeighborsCache.get(w);
   if (cached) return cached;
   const mutable = new Map<MemberId, Set<MemberId>>();
-  const add = (x: MemberId, y: MemberId) => {
-    if (x === y) return;
-    let s = mutable.get(x);
-    if (!s) { s = new Set(); mutable.set(x, s); }
-    s.add(y);
-  };
-  for (const e of w.input.edges ?? []) {
-    if (
-      e.type !== "vouched_for" && e.type !== "knows"
-      && e.type !== "enjoyed" && e.type !== "would_interact_again" && e.type !== "invited_by"
-    ) continue;
-    const from = w.canonical(e.from);
-    const to = w.canonical(e.to);
-    if (!w.get(from) || !w.get(to)) continue;
-    add(from, to);
-    add(to, from);
+  // Read the World's warm graph, not the raw input edges: w.positive is already
+  // canonicalized, keeps minors out of the warm graph entirely (a minor is never
+  // a two-hop intermediary), and lets blocks dominate (a blocked pair is never a
+  // warm tie). Re-deriving from w.input.edges here bypassed both policies, so a
+  // shared minor neighbour, or a neighbour one side had blocked, still earned
+  // the two-hop warmth bonus.
+  for (const [id, neighbours] of w.positive) {
+    if (!w.get(id)) continue;
+    const known = [...neighbours.keys()].filter(other => other !== id && w.get(other));
+    if (known.length) mutable.set(id, new Set(known));
   }
   cached = mutable;
   warmNeighborsCache.set(w, cached);
