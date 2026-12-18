@@ -60,6 +60,9 @@ export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsStat
   if (!truth) delete out.truth;
   if (cls === "full") return out;
   delete out.truth;
+  // Member requests carry a member id and the label of what they asked for: a counts-class
+  // caller (analyst: counts and shape, never a person) must not receive them at all.
+  delete out.requests;
   return {
     ...out, members: s.members.map(countsMember), opportunities: out.opportunities.map(countsOpp),
     feed: countsFeed(s.feed), ...(s.game ? { game: { ...s.game, prompts: [] } } : {}),
@@ -69,6 +72,7 @@ export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsStat
 export function shapeDelta(d: ObsDelta, cls: ViewClass, truth: boolean): ObsDelta {
   const out: ObsDelta = d.opportunities ? { ...d, opportunities: d.opportunities.map(o => stripOracle(o, truth)) } : { ...d };
   if (cls === "full") return out;
+  delete out.requests;
   if (out.members) out.members = out.members.map(countsMember);
   if (out.opportunities) out.opportunities = out.opportunities.map(countsOpp);
   if (out.feed) out.feed = countsFeed(out.feed);
