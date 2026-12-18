@@ -255,9 +255,11 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
     const cityLanding = /^\/marketplace\/[^/]+\/?$/.test(parsed.pathname);
     if (cityLanding || parsed.pathname.includes("/search")) {
       const existingQuery = parsed.searchParams.get("query")?.trim() ?? "";
+      const baseQuery = existingQuery || terms;
       const hoodAlreadyNamed =
-        hood !== null && existingQuery.toLowerCase().includes(hood.label.toLowerCase());
-      const mergedQuery = [existingQuery || terms, hood && !hoodAlreadyNamed ? hood.label : ""]
+        hood !== null &&
+        new RegExp(`(?<![a-z0-9])${hood.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(baseQuery);
+      const mergedQuery = [baseQuery, hood && !hoodAlreadyNamed ? hood.label : ""]
         .filter(Boolean)
         .join(" ");
       if (mergedQuery && mergedQuery !== existingQuery) {
@@ -275,11 +277,13 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
     // neighborhood into `q` instead of dropping it, and move the
     // explore landing to /search when terms or a neighborhood is known.
     // Item paths stay untouched.
-    if (parsed.pathname === "/search" || parsed.pathname.startsWith("/explore/")) {
+    if (parsed.pathname === "/search" || /^\/explore\/k\/1\/?$/.test(parsed.pathname)) {
       const existingQuery = parsed.searchParams.get("q")?.trim() ?? "";
+      const baseQuery = existingQuery || terms;
       const hoodAlreadyNamed =
-        hood !== null && existingQuery.toLowerCase().includes(hood.label.toLowerCase());
-      const mergedQuery = [existingQuery || terms, hood && !hoodAlreadyNamed ? hood.label : ""]
+        hood !== null &&
+        new RegExp(`(?<![a-z0-9])${hood.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(baseQuery);
+      const mergedQuery = [baseQuery, hood && !hoodAlreadyNamed ? hood.label : ""]
         .filter(Boolean)
         .join(" ");
       if (mergedQuery && mergedQuery !== existingQuery) {
