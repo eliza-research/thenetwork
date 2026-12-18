@@ -225,6 +225,8 @@ pure def lawHeldReporterCannotUnilaterallyHoldVictim(
 
 For any minor, `leaguePairAllowed` always returns `true` so teen rules alone govern minor introductions. For `LeagueHire`, `LeagueGig`, and `LeagueExchange` (`isFirewalledLane`), economic, social-capital, aesthetic, and publicity coordinates are zeroed and high-visibility discretion or extraction-risk checks are bypassed. `LeagueGig` and `LeagueExchange` never trigger a wide league gap (`leagueGapIsWide` returns `false`), while `LeagueHire` uses only job-related domain rung, verified evidence, and trajectory. Outside `LeagueLove`, aesthetic coordinates are always zeroed.
 
+When the gap is wide after the lane firewalls apply, both adults must have verified evidence and meet the lane's compensation rules. This includes friends in a shared guild and both the mentor and the mentee.
+
 ```quint
 type LeagueLane =
   | LeagueFriend
@@ -295,10 +297,10 @@ pure def bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile, b: Le
   val rungGap = absDiff(effA.domainRung, effB.domainRung)
   if (lane == LeagueGig or lane == LeagueExchange)
     true
+  else if (not(effA.verifiedEvidence and effB.verifiedEvidence))
+    false
   else if (lane == LeagueHire)
-    effA.verifiedEvidence and effB.verifiedEvidence
-      and (effA.trajectory >= 75 or effB.trajectory >= 75)
-      and rungGap <= 35
+    (effA.trajectory >= 75 or effB.trajectory >= 75) and rungGap <= 35
   else if (lane == LeagueLove)
     false
   else if (effA.extractionRisk > 25 or effB.extractionRisk > 25)
@@ -310,16 +312,14 @@ pure def bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile, b: Le
   else if (lane == LeagueMentor)
     rungGap >= 10 and rungGap <= 30
       and effA.crossCapitalOpen and effB.crossCapitalOpen
-      and ((effA.domainRung < effB.domainRung and effA.verifiedEvidence and effA.trajectory >= 65)
-        or (effB.domainRung < effA.domainRung and effB.verifiedEvidence and effB.trajectory >= 65))
+      and ((effA.domainRung < effB.domainRung and effA.trajectory >= 65)
+        or (effB.domainRung < effA.domainRung and effB.trajectory >= 65))
   else if (lane == LeagueInvest)
-    effA.verifiedEvidence and effB.verifiedEvidence
-      and effA.crossCapitalOpen and effB.crossCapitalOpen
+    effA.crossCapitalOpen and effB.crossCapitalOpen
       and ((effA.economic < effB.economic and (effA.domainRung >= 65 or effA.trajectory >= 75))
         or (effB.economic < effA.economic and (effB.domainRung >= 65 or effB.trajectory >= 75)))
   else
-    effA.verifiedEvidence and effB.verifiedEvidence
-      and effA.crossCapitalOpen and effB.crossCapitalOpen
+    effA.crossCapitalOpen and effB.crossCapitalOpen
       and ((effA.domainRung >= 70 and (effB.economic >= 70 or effB.socialCapital >= 70))
         or (effB.domainRung >= 70 and (effA.economic >= 70 or effA.socialCapital >= 70)))
 
@@ -344,6 +344,7 @@ pure def leaguePairAllowed(lane: LeagueLane, anyMinor: bool, a: LeagueAxisProfil
 pure val aValues: Set[LeagueAxisProfile] = Set(
   { economic: 20, socialCapital: 25, domainRung: 30, aesthetic: 45, discretion: 85, extractionRisk: 10, publicity: 10, verifiedEvidence: false, trajectory: 40, crossCapitalOpen: false, sharedGuild: false },
   { economic: 85, socialCapital: 80, domainRung: 85, aesthetic: 85, discretion: 90, extractionRisk: 10, publicity: 70, verifiedEvidence: true, trajectory: 80, crossCapitalOpen: true, sharedGuild: true },
+  { economic: 95, socialCapital: 80, domainRung: 85, aesthetic: 85, discretion: 90, extractionRisk: 10, publicity: 70, verifiedEvidence: false, trajectory: 80, crossCapitalOpen: true, sharedGuild: true },
   { economic: 35, socialCapital: 40, domainRung: 75, aesthetic: 55, discretion: 85, extractionRisk: 15, publicity: 15, verifiedEvidence: true, trajectory: 80, crossCapitalOpen: true, sharedGuild: true },
   { economic: 40, socialCapital: 30, domainRung: 40, aesthetic: 50, discretion: 40, extractionRisk: 75, publicity: 20, verifiedEvidence: false, trajectory: 30, crossCapitalOpen: false, sharedGuild: false }
 )
@@ -352,6 +353,12 @@ pure val bValues: Set[LeagueAxisProfile] = aValues
 
 pure def lawMinorsNeverLeagueGated(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile): bool =
   leaguePairAllowed(lane, true, a, b)
+
+pure def lawWideAdultGapRequiresBilateralEvidence(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile): bool =
+  val effA = effectiveLeagueProfile(lane, a)
+  val effB = effectiveLeagueProfile(lane, b)
+  (leagueGapIsWide(lane, effA, effB) and leaguePairAllowed(lane, false, a, b))
+    implies (a.verifiedEvidence and b.verifiedEvidence)
 
 pure def lawCareerFirewallZeroesProtectedAxes(
   a: LeagueAxisProfile,

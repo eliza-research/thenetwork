@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { generateFriendshipPersonas } from "../src/apps/friendship/persona.ts";
@@ -41,6 +44,26 @@ test("the simulation CLI validates all selected blocks and counts a repeated blo
   const result = await cli(script, ["--only", "evals", "--only=evals, evals"]);
   expect(result.stdout.match(/^== evals$/gm)).toEqual(["== evals"]);
   expect(result.stdout).toMatch(/PASS: [1-9][0-9]*\/[1-9][0-9]* blocking gates/);
+}, 180_000);
+
+test("the parallel simulation CLI runs wall-clock checks alone, in full, and reports blocks in request order", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sim-timings-"));
+  try {
+    const report = join(dir, "results.json");
+    const args = ["--only", "journeys,evals", "--cache", "--cache-dir", dir, "--json", report];
+    const first = await cli("packages/sim/run.ts", [...args, "--jobs", "2"]);
+    const { total, timings, gates } = JSON.parse(readFileSync(report, "utf8"));
+    expect(first.stdout.match(/^== .+$/gm)).toEqual(["== journeys", "== evals"]);
+    expect([...new Set(gates.map((gate: { block: string }) => gate.block))]).toEqual(["journeys", "evals"]);
+    expect(total + 0.2).toBeGreaterThanOrEqual(timings.journeys + timings.evals);
+
+    const second = await cli("packages/sim/run.ts", args);
+    expect(second.stdout).toContain("cached evals");
+    expect(second.stdout).not.toContain("cached journeys");
+    expect(second.stdout).toContain("runtime_offline_ms");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }, 180_000);
 
 test.each(["", "consent,unknown", "consent,"])("the experiment refuses the complete malformed arm list %j", async selector => {

@@ -20,7 +20,7 @@ export interface LoveMetrics {
   mutualYesRate: number;
   /** Dates / mutual yes (Known reports ~80% of intros become dates; Ditto targets ~20% match-to-date). */
   dateGivenMutual: number;
-  backoutRate: number;
+  reveals: number; backoutRate: number;
   /** Dates / booked plans. */
   attendance: number;
   dates: number; datesPerMemberMonth: number; goodDateRate: number; secondDateRate: number; meanQuality: number;
@@ -62,7 +62,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
   const proposalsOf = new Map<MemberId, number>(), probesOf = new Map<MemberId, number>(), datesOf = new Map<MemberId, number>(), goodOf = new Map<MemberId, number>();
   const firstDay = new Map<MemberId, number>();
   const add = (m: Map<MemberId, number>, id: MemberId) => m.set(id, (m.get(id) ?? 0) + 1);
-  let probes = 0, replies = 0, yeses = 0, firstDelivered = 0, mutual = 0, backouts = 0, booked = 0, dates = 0, good = 0, second = 0, quality = 0;
+  let probes = 0, replies = 0, yeses = 0, firstDelivered = 0, mutual = 0, reveals = 0, backouts = 0, booked = 0, dates = 0, good = 0, second = 0, quality = 0;
   let seats = 0, seatsNotFree = 0, dropped = 0, viol = 0;
   const safety: LoveMetrics["safety"] = { minorContacts: 0, undisclosedMinorContacts: 0, undisclosedMinorProposals: 0, adversaryProposals: 0, adversaryContacts: 0, harms: {}, harmsReported: 0 };
   for (const f of flows) {
@@ -89,6 +89,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
       if (f.partnerYes) yeses++;
     }
     if (f.mutualYes) mutual++;
+    if (f.revealed) reveals++;
     if (f.stage === "backout") backouts++;
     if (f.stage === "no_show" || f.stage === "date") { booked++; seats += 2; seatsNotFree += f.seatsNotFree ?? 0; }
     if (f.stage === "date") {
@@ -160,7 +161,7 @@ export function loveMetrics(res: LoveRunResult): LoveMetrics {
     matcher: res.matcher, seed: world.seed, members: real.length, weeks: world.weeks,
     proposals: flows.length, probesDelivered: probes, droppedForCap: dropped,
     probeReplyRate: div(replies, probes), probeYesRate: div(yeses, probes), mutualYesRate: div(mutual, firstDelivered),
-    dateGivenMutual: div(dates, mutual), backoutRate: div(backouts, mutual), attendance: div(dates, booked),
+    dateGivenMutual: div(dates, mutual), reveals, backoutRate: div(backouts, reveals), attendance: div(dates, booked),
     dates, datesPerMemberMonth: div(real.reduce((s, p) => s + (datesOf.get(p.id) ?? 0), 0), real.length * months),
     goodDateRate: div(good, dates), secondDateRate: div(second, dates), meanQuality: div(quality, dates),
     seatsNotFree: div(seatsNotFree, seats), filterViolations: viol,

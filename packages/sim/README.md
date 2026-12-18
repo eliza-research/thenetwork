@@ -54,6 +54,18 @@ The other flags are `--mode accelerated --speed 1440` (one sim day per wall minu
 
 Each run writes `runs/<runId>/events.jsonl`, `personas.json` (which includes hidden truth, so keep it for analysis only) and `metrics.json`. The `runs/` directory is gitignored.
 
+## Parallel runs and timing
+
+`pnpm run sim --jobs 4` runs up to four independent blocks or matching packs at a time.
+After those workers exit, the runner starts `journeys` and `full-app` one at a time if selected.
+Both blocks measure wall time, so each runs without competing simulation workers.
+Other processes on the machine can still affect these measurements.
+
+The runner always executes these two blocks, even with `--cache` or `SIM_CACHE_DIR` set.
+The console and JSON reports keep the requested block order. The total elapsed time includes both phases.
+To repeat a measurement with the same workload, run `REQUIRE_PG=1 pnpm run sim --only full-app`
+with local Postgres available.
+
 ## Plugging in the real system
 
 ```ts
@@ -191,6 +203,8 @@ A simulated member's decision draws its coin from a key that says what the decis
 
 - `src/coins.ts` holds the keys. `Coins.key(meaning, instance)` gives the n-th distinct instance of a meaning the key `meaning#n`. Each event keeps its own independent draw, so the marginal probabilities do not change. When the same instance asks again, it gets the same key. `h01` is a uniform draw from key parts: FNV-1a with the murmur3 finalizer, because FNV-1a alone moves its high bits too little when only the last part changes. `signature` is the sorted member set of a group.
 - The ntwrk world (`src/world.ts`) keys the persona context of each delivered message by the persona, the message type, its category or activity, the people it is about and the day. It keys a meeting by its participants at the first booking and its day. Participants who join later do not change the key, so the booking and every flake check use the same key. The n-th invite of a member makes the same friend in every run. `src/oracle.ts` keys accept and show by people, category and week, and keys the anonymous probe by persona, category, kind and week. The time-conflict draw (`agent/availability.ts`) is keyed by persona and meeting time, with the proposal as its instance. Plan options, plan shows and crew opt-ins (`agent/policy.ts`, `plans.ts`) are keyed by persona, activity and time.
+- A Friendship planning snapshot includes the feedback received by its clock time. For example, if the next planning cycle starts before the replies to a Sunday meeting arrive, neither a positive response nor its resulting relationship is visible yet.
+- In the Love world a yes to meeting can include a refusal of every proposed time. The first person can get one more set of times, chosen from stated availability without reusing a refused time. The partner gets only the times the first person chose. As in the service, a separate yes and a counteroffer can lead to one time question. The simulated partner can suggest a different time from their stated schedule when free. Only a fresh acceptance from the first person permits a booking. Both the random and engine arms reveal names at the earliest time both people chose. Without a common time the probe expires. Two yeses still count toward mutual interest. Only pairs who reached the reveal count in the back-out rate. A run with no reveals fails that check.
 - The love world keys the anonymous probe by member and week inside `LoveBehavior.answerProbe`. The flow key stays the method's argument, so hooks can still identify the flow. Everything after the reveal is keyed by the pair and the week. The relay exchange gets the same pair key.
 - The friendship world keys the probe by member, week, kind and activity, because an anonymous probe does not name the group. The reveal, attendance, meetup and feedback coins are keyed by the people at the table. A crew's own sessions are keyed by activity, members and week, with the crew id as the instance.
 

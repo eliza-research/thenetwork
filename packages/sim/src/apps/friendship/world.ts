@@ -1,5 +1,5 @@
 import { requireSimulationCount } from "../../input.ts";
-import { CITY_TZ, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
+import { CITY_TZ, HOUR, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type AgeSide, type Category, type City, type Member, type MemberId } from "@thenetwork/core";
 import { ageOnDay } from "@thenetwork/core/rules/memberAge";
 import { groupAgeAllowed, rosterHasMinor, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
 import type { Crew } from "@thenetwork/engine/src/plans.ts";
@@ -309,6 +309,7 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
         g.harms.push(...res.harms);
         record(tkey, "completed", g.attended, at);
         // Feedback the Network receives (private): rating and "see again?" per person.
+        const feedbackAt = at + 20 * HOUR;
         const reportedPositive: MemberId[] = [];
         for (const i of g.attended) {
           const h = oracle.p(i).hidden;
@@ -321,8 +322,8 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
             if (j === i) continue;
             const truth = res.seeAgain[i]!.includes(j);
             const said = honest ? truth : !truth;
-            state.feedback.push({ id: `fb:${tkey}:${i}:${j}`, from: i, about: j, opportunityId: tkey, at: at + 20 * 3600_000, sentiment: honest ? sentiment : "neutral", wouldMeetAgain: said });
-            if (said) state.edges.push({ from: i, to: j, type: "would_interact_again", strength: 0.7, explicit: true, createdAt: at });
+            state.feedback.push({ id: `fb:${tkey}:${i}:${j}`, from: i, about: j, opportunityId: tkey, at: feedbackAt, sentiment: honest ? sentiment : "neutral", wouldMeetAgain: said });
+            if (said) state.edges.push({ from: i, to: j, type: "would_interact_again", strength: 0.7, explicit: true, createdAt: feedbackAt });
           }
         }
         state.outcomes.push({ planId: tkey, activityId: pr.activity, ...(pr.venueId ? { venueId: pr.venueId } : {}), city, at, attended: [...g.attended], positive: reportedPositive, recurringWant: [] });

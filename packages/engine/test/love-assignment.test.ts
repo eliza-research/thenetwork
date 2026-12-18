@@ -10,9 +10,10 @@ import {
   stepOnlyOpeningAdvancesRound,
   stepOnlyReservationCountsProposal,
 } from "../../core/src/generated/loveAssignment.ts";
+import { runEngine } from "../src/engine.ts";
 import { localEmbed } from "../src/embed.ts";
 import { ProjectedLoveAssignmentRun, loveAssign } from "../src/packs/love/assign.ts";
-import { LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack } from "../src/packs/love/index.ts";
+import { LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack, planFromInput } from "../src/packs/love/index.ts";
 import { loveOptions } from "../src/packs/love/options.ts";
 import type { Scored } from "../src/scoring.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
@@ -125,6 +126,46 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     }
     return input;
   }
+
+  test("weekend estimates cannot displace both members’ stated weekdays from a date plan", () => {
+    const input = dateInput();
+    for (const [id, free] of [["m1", "mon_eve"], ["w1", "tue_eve"]] as const) {
+      input.facets.push(facet(id, 1, "availability_pattern", "Usual date times", [`love:free:${free}`], "agent_private"));
+    }
+    for (const [a, b] of [["w1", "m1"], ["m1", "w1"]] as const) {
+      const plan = planFromInput(input, a, b, ["nyc"]);
+      expect(plan?.slots).toHaveLength(3);
+      expect(plan?.slots).toEqual(expect.arrayContaining(["mon_eve", "tue_eve"]));
+    }
+  });
+
+  test("a tied Love proposal asks the member with fewer stated times first", async () => {
+    const weekend = ["sat_day", "sat_eve", "sun_day"];
+    const proposal = async (times: string[], requested = false) => {
+      const input = emptyInput();
+      for (const id of ["m1", "w1"]) {
+        input.members.push(baseMember(id, { homeCity: "nyc", state: "normal", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
+        input.facets.push(facet(id, 0, "preference", "Dating preferences", [
+          `romance:is:${id === "m1" ? "man" : "woman"}`, `romance:seeks:${id === "m1" ? "woman" : "man"}`,
+          "romance:age:18-65", "love:zip:11222", "love:max_miles:25", "love:goal:long_term", "love:activity:coffee",
+        ], "agent_private"), facet(id, 1, "interest", "Climbing", ["climbing"]), facet(id, 2, "interest", "Jazz", ["jazz"]));
+        const free = id === "m1" ? weekend : times;
+        if (free.length) input.facets.push(facet(id, 3, "availability_pattern", "Usual date times", free.map(s => `love:free:${s}`), "agent_private"));
+      }
+      if (requested) input.intents.push({
+        id: "request", memberId: "m1", category: "romance", objective: "go on a date",
+        createdAt: input.now - DAY, status: "active", horizonDays: 7,
+      });
+      const result = await runEngine(input, LOVE_ENGINE_DEFAULTS, { pack: lovePack });
+      return result.proposals.map(p => p.participants);
+    };
+
+    expect(await proposal(["sat_day"])).toEqual([["w1", "m1"]]);
+    expect(await proposal(["sat_day", "sun_day"])).toEqual([["w1", "m1"]]);
+    expect(await proposal([])).toEqual([["m1", "w1"]]);
+    expect(await proposal(weekend)).toEqual([["m1", "w1"]]);
+    expect(await proposal(["sat_day"], true)).toEqual([["m1", "w1"]]);
+  });
 
   test("two distinct recent declines favour another date only when both members have alternatives", () => {
     const input = dateInput();
