@@ -93,3 +93,28 @@ describe("computeAdamicAdar held/paused targets", () => {
     expect(out.get("alice")).toBeUndefined();       
   });       
 });         
+
+describe("computeAdamicAdar hub fanout cap", () => {
+  test("already-direct neighbours do not consume the hub fanout cap", () => {
+    // carol is a hub: 128 of her neighbours are already alice's direct
+    // neighbours (ineligible 2-hop targets) and outrank bob, the only
+    // eligible target. The cap must bound scored targets, not scanned
+    // entries, so bob still receives his exact Adamic-Adar score.
+    const hubs = Array.from({ length: 128 }, (_, i) => `h${i}`);
+    const aliceNbrs = new Map<string, number>([["carol", 0.9]]);
+    const carolNbrs = new Map<string, number>([["alice", 0.9], ["bob", 0.8]]);
+    for (const h of hubs) {
+      aliceNbrs.set(h, 0.5);
+      carolNbrs.set(h, 0.99);
+    }
+    const graph = new Map<string, Map<string, number>>([
+      ["alice", aliceNbrs],
+      ["carol", carolNbrs],
+      ["bob", new Map([["carol", 0.8]])],
+    ]);
+    const out = computeAdamicAdar(["alice", "bob", "carol"], graph, none, none, none, none);
+    // sx * sb / ln(1 + deg(carol)); deg(carol) = 128 hubs + alice + bob.
+    expect(out.get("alice")?.get("bob")).toBeCloseTo((0.9 * 0.8) / Math.log(131), 9);
+    expect(out.get("alice")?.size).toBe(1);
+  });
+});

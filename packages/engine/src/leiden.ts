@@ -631,12 +631,17 @@ export function computeAdamicAdar(
       if (!xNbrs || xNbrs.size <= 1) continue;
       const invLogDeg = 1 / Math.log(1 + xNbrs.size);
       const entries = [...xNbrs.entries()].sort((p, q) => (q[1] - p[1]) || (p[0] < q[0] ? -1 : 1));
-      const cap = Math.min(entries.length, MAX_HUB_FANOUT);
-      for (let k = 0; k < cap; k++) {
-        const [b, sb] = entries[k]!;
+      // The fanout cap bounds how many eligible targets one hub may score,
+      // so ineligible entries (self, minors, held, paused, already-direct
+      // neighbours, blocked pairs) must not consume it: counting them would
+      // starve eligible 2-hop targets ranked below them of any score.
+      let fanned = 0;
+      for (const [b, sb] of entries) {
+        if (fanned >= MAX_HUB_FANOUT) break;
         if (b === a || minors.has(b) || holds.has(b) || paused.has(b) || direct.has(b)) continue;
         if (blocked.has(canonicalPairKey(a, b))) continue;
         scores.set(b, (scores.get(b) ?? 0) + sx * sb * invLogDeg);
+        fanned++;
       }
     }
     if (scores.size > 0) out.set(a, scores);
