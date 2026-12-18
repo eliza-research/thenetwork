@@ -71,7 +71,7 @@ export class Rng {
   }
 }
 
-export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+export const clamp01 = (x: number) => (Number.isNaN(x) ? 0 : Math.max(0, Math.min(1, x)));
 
 /** 32-bit FNV-1a hash of a string (engine embeddings and streams). */
 export function fnv1a(str: string): number {
