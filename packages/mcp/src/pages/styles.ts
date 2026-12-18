@@ -25,10 +25,22 @@ function readCss(): string {
  * In local dev/test checkouts (never staging/production), lazily build `connector.css` if it has
  * not been generated yet so fresh checkouts don't crash before `pnpm run connector:css` is run.
  */
+const DEPLOYED_ENV_VALUES = new Set(["production", "prod", "staging", "stage"]);
+
+/**
+ * Autobuild is a local dev/test shortcut, so it fails closed when any environment variable names a
+ * deployed environment (the same values core's dev-loopback guard treats as deployed), not only
+ * when PLATFORM_ENV does: a production process that declares itself through NODE_ENV or
+ * NETWORK_ENV must fail on the missing stylesheet, not spawn the CSS build at import time.
+ */
+export function connectorCssAutobuildAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.CONNECTOR_CSS_AUTOBUILD === "0") return false;
+  return ![env.PLATFORM_ENV, env.NETWORK_ENV, env.NODE_ENV]
+    .some((value) => value !== undefined && DEPLOYED_ENV_VALUES.has(value.trim().toLowerCase()));
+}
+
 function ensureBuiltInDev(): void {
-  const platformEnv = process.env.PLATFORM_ENV?.trim().toLowerCase();
-  if (platformEnv === "production" || platformEnv === "staging") return;
-  if (process.env.CONNECTOR_CSS_AUTOBUILD === "0") return;
+  if (!connectorCssAutobuildAllowed()) return;
   if (!existsSync(builder) || !existsSync(designBuilder) || !existsSync(designHelper)) return;
   const designTheme = resolve(repoRoot, "packages/design-system/generated/theme.css");
   if (!existsSync(designTheme)) {
