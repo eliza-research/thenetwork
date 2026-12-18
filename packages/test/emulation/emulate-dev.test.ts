@@ -52,6 +52,29 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     }
     expect(errMsg).not.toContain("super_secret_pw");
 
+    let atPasswordErrMsg = "";
+    try {
+      assertLocalDevPostgresUrl("postgres://admin:p@ss@prod.example.com:54341/network", customEnv);
+    } catch (err) {
+      atPasswordErrMsg = (err as Error).message;
+    }
+    expect(atPasswordErrMsg).not.toContain("p@ss");
+    expect(atPasswordErrMsg).not.toContain("ss@prod.example.com");
+    expect(atPasswordErrMsg).toContain("prod.example.com");
+
+    let queryPasswordErrMsg = "";
+    try {
+      assertLocalDevPostgresUrl(
+        "postgres://dev@prod.example.com:54341/network?password=query_secret&sslpassword=ssl_secret",
+        customEnv,
+      );
+    } catch (err) {
+      queryPasswordErrMsg = (err as Error).message;
+    }
+    expect(queryPasswordErrMsg).not.toContain("query_secret");
+    expect(queryPasswordErrMsg).not.toContain("ssl_secret");
+    expect(queryPasswordErrMsg).toContain("password=redacted");
+
     // Must fail closed on libpq host/hostaddr/service/passfile override query params
     expect(() =>
       assertLocalDevPostgresUrl("postgres://dev@127.0.0.1:54341/network?host=prod.db.internal", customEnv),
