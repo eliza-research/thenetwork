@@ -105,7 +105,7 @@ export class Trust {
     r.blockedStrangers ??= new Set();
     if (o.target !== undefined) { if (r.blockedStrangers.has(o.target)) return; r.blockedStrangers.add(o.target); }
     r.blocksMade = [...r.blocksMade.filter(t => now - t < 14 * DAY), now];
-    if (r.blocksMade.length === 3) this.add(from, now, "block_abuse", 2);
+    if (r.blocksMade.length >= 3) this.add(from, now, "block_abuse", 2);
   }
 
   /**
