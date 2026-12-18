@@ -7,5 +7,6 @@ describe("corp-demand-insurance-trampoline-gymnastics", () => {
     expect(assessRegulatoryFootprint("gymnastics classes", ["gymnastics practice nights"]).insuranceLiabilityRisk).toBe(true);
     expect(assessRegulatoryFootprint("trampoline-park sessions", ["trampoline park with the crew"]).insuranceLiabilityRisk).toBe(true);
     expect(assessRegulatoryFootprint("book club", ["quiet reading nights"]).insuranceLiabilityRisk).toBe(false);
+    expect(assessRegulatoryFootprint("watching gymnastics on TV", ["gymnastics highlights together"]).insuranceLiabilityRisk).toBe(false);
   });
 });
