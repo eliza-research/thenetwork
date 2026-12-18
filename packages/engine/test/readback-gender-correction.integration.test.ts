@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { extractSlopProfile } from "../src/packs/dating/extract.ts";
-import { applyCorrection, readBack } from "../src/packs/dating/onboard.ts";
+import { extractLoveProfile } from "../src/packs/love/extract.ts";
+import { applyCorrection, readBack } from "../src/packs/love/onboard.ts";
 
 describe("dating onboarding read-back gender correction", () => {
-  const profile = () => extractSlopProfile([
+  const profile = () => extractLoveProfile([
     "I'm a woman, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
   ]);
 
@@ -35,9 +35,9 @@ describe("dating onboarding read-back gender correction", () => {
 
   it("keeps the gender when the phrase answers another question", () => {
     const p = profile();
-    expect(extractSlopProfile([{ text: "yes, a man", asked: "seeks" }], p).gender?.value).toBe("woman");
-    expect(extractSlopProfile([{ text: "yes, nonbinary", asked: "distance" }], p).gender?.value).toBe("woman");
-    expect(extractSlopProfile([{ text: "yes, a man", asked: "ageRange" }], p).gender?.value).toBe("woman");
+    expect(extractLoveProfile([{ text: "yes, a man", asked: "seeks" }], p).gender?.value).toBe("woman");
+    expect(extractLoveProfile([{ text: "yes, nonbinary", asked: "distance" }], p).gender?.value).toBe("woman");
+    expect(extractLoveProfile([{ text: "yes, a man", asked: "ageRange" }], p).gender?.value).toBe("woman");
   });
 
   it("keeps the gender on a vocative affirmation", () => {
@@ -47,7 +47,7 @@ describe("dating onboarding read-back gender correction", () => {
       expect(answered.confirmed).toBe(true);
       expect(answered.matchable).toBe(true);
     }
-    const p = extractSlopProfile([
+    const p = extractLoveProfile([
       "I'm a man, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
     ]);
     for (const text of ["yes girl", "yes lady", "yes, girl", "yes, lady", "yeah, girl", "yes, woman"]) {
@@ -66,7 +66,7 @@ describe("dating onboarding read-back gender correction", () => {
   });
 
   it("keeps the gender on a plural seek phrase and an incidental mention", () => {
-    const p = extractSlopProfile([
+    const p = extractLoveProfile([
       "I'm a man, 30, zip 11211, looking for men 25-35, within 10 miles, something casual.",
     ]);
     expect(applyCorrection(p, "yes, women").gender?.value).toBe("man");

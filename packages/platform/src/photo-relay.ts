@@ -1,19 +1,19 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { DAY } from "../../core/src/clock.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   answerNo, answerYes, askReceiver, canAnswerNo, canAnswerYes, canEndOffer, canLapseAnswer, canReportOffer, canRevokeOffer, canSettleReview,
   endOffer, initial as offerInitial, lapseAnswer, offerOpen, photoCheckSetMatches, photoDraftTtlMs, photoItemWithdrawable, photoListedAs, photoOfferAdmissionFor,
   photoMineShareMatches, photoPageLinkLive, photoPageLinkTtlMs, photoSenderViewFor, photoTakeBackFor, photoViewAllowed, photoViewLinkRenewable, reportOffer,
   revokeOffer, senderNoticeDueAt, senderNoticeFor, settleReview, unsentNoticeKept,
   type OfferAdmission, type OfferNotice, type OfferPhase, type PhotoOffer, type PhotoSenderView,
-} from "../../core/src/generated/photoRelayItem.ts";
+} from "@thenetwork/core/rules/photoRelayItem";
 import {
   canCheckParties, canCheckPhoto, canRecordSelection, canResolveNotice, initial as selectionInitial,
   photoHeldForReview, photoReviewable, photoReviewMayProceed, photoScreenOutcomeFor, photoScreenRetryDelayMs, photoScreenVerdictFor,
   relayItemTtlMs, reviewAuthorizationCurrent, reviewNeedsCurrent, reviewPreviewAllowed, step as stepPhotoSelection,
   type PhotoSelection, type ReviewState, type ScreenOutcome,
-} from "../../core/src/generated/photoRelayReview.ts";
+} from "@thenetwork/core/rules/photoRelayReview";
 import type { AppId } from "./apps.ts";
 import { keyedHash } from "./phone.ts";
 import type { PhotoScreen } from "./photo-screen.ts";

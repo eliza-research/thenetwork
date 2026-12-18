@@ -1,12 +1,13 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { describe, expect, test } from "vitest";
 import { defaultApps, type McpAppId } from "../src/apps.ts";
 import { addMember, browserFlow, call, CHALLENGE, connect, origin, pendingAuthorizationCookie, PHONE_A, PHONE_B, register, rpc, setup, tokenRequest, VERIFIER, type Env } from "./harness.ts";
 
 const HUB = "ntwrk.party";
-const APPS: McpAppId[] = ["ntwrk", "slop", "peon", "friends"];
+const APPS: McpAppId[] = ["ntwrk", "love", "career", "friendship"];
 const CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
 const RETURN = "https://client.example/callback";
-const endpoint = (app: McpAppId, openai = false) => `https://ntwrk.party${app === "ntwrk" ? "/mcp" : `/mcp/${app}`}${openai ? "/openai" : ""}`;
+const endpoint = (app: McpAppId, openai = false) => `https://ntwrk.party${app === "ntwrk" ? "/mcp" : `/mcp/${publicAppId(app)}`}${openai ? "/openai" : ""}`;
 
 async function consentFor(env: Env, app: McpAppId, phone: string, o: { redirect?: string; openai?: boolean } = {}) {
   const redirect = o.redirect ?? RETURN;
@@ -91,31 +92,31 @@ describe("one ntwrk.party connector endpoint for every app", () => {
   test("a grant for one app is refused for every other app, on the same host and on the app sites", async () => {
     const env = setup();
     await addMember(env, PHONE_A, APPS.map(app => ({ app, state: "active" as const })));
-    const slop = await approve(env, await consentFor(env, "slop", PHONE_A));
-    expect((await call(env, endpoint("slop"), "check_status", {}, { token: slop.access_token })).res.status).toBe(200);
-    for (const other of ["ntwrk", "peon", "friends"] as const) {
+    const love = await approve(env, await consentFor(env, "love", PHONE_A));
+    expect((await call(env, endpoint("love"), "check_status", {}, { token: love.access_token })).res.status).toBe(200);
+    for (const other of ["ntwrk", "career", "friendship"] as const) {
       for (const tool of ["check_status", "app_info"]) {
-        const r = await call(env, endpoint(other), tool, tool === "app_info" ? { app: other } : {}, { token: slop.access_token });
+        const r = await call(env, endpoint(other), tool, tool === "app_info" ? { app: other } : {}, { token: love.access_token });
         expect(r.res.status, `${other} ${tool}`).toBe(401);
         expect(r.res.headers.get("www-authenticate"), `${other} ${tool}`).toContain('error="invalid_token"');
       }
-      expect((await call(env, endpoint(other, true), "check_status", {}, { token: slop.access_token })).res.status, other).toBe(401);
+      expect((await call(env, endpoint(other, true), "check_status", {}, { token: love.access_token })).res.status, other).toBe(401);
     }
-    expect((await call(env, endpoint("slop", true), "check_status", {}, { token: slop.access_token })).res.status).toBe(401);
-    expect((await call(env, `${origin("slop.date")}/mcp`, "check_status", {}, { token: slop.access_token })).res.status).toBe(401);
-    const peonArg = await call(env, endpoint("slop"), "check_status", { app: "peon" }, { token: slop.access_token });
-    expect(peonArg.body!.result.isError).toBe(true);
-    expect(peonArg.text).toContain("covers slop.date only");
+    expect((await call(env, endpoint("love", true), "check_status", {}, { token: love.access_token })).res.status).toBe(401);
+    expect((await call(env, `${origin("slop.date")}/mcp`, "check_status", {}, { token: love.access_token })).res.status).toBe(401);
+    const careerArg = await call(env, endpoint("love"), "check_status", { app: "career" }, { token: love.access_token });
+    expect(careerArg.body!.result.isError).toBe(true);
+    expect(careerArg.text).toContain("covers slop.date only");
 
-    const moved = await tokenRequest(env, HUB, { grant_type: "refresh_token", refresh_token: slop.refresh_token, client_id: (await env.store.auditRows()).find(r => r.kind === "client_registered")!.clientId!, resource: endpoint("peon") });
+    const moved = await tokenRequest(env, HUB, { grant_type: "refresh_token", refresh_token: love.refresh_token, client_id: (await env.store.auditRows()).find(r => r.kind === "client_registered")!.clientId!, resource: endpoint("career") });
     expect(moved.res.status).toBe(400);
 
-    const peonFlow = await consentFor(env, "peon", PHONE_A);
-    const done = await peonFlow.post("/oauth/authorize/consent", { decision: "approve" });
+    const careerFlow = await consentFor(env, "career", PHONE_A);
+    const done = await careerFlow.post("/oauth/authorize/consent", { decision: "approve" });
     const code = new URL(done.headers.get("location")!).searchParams.get("code")!;
-    const cross = await tokenRequest(env, HUB, { grant_type: "authorization_code", code, redirect_uri: peonFlow.redirect, client_id: peonFlow.clientId, code_verifier: VERIFIER, resource: endpoint("slop") });
+    const cross = await tokenRequest(env, HUB, { grant_type: "authorization_code", code, redirect_uri: careerFlow.redirect, client_id: careerFlow.clientId, code_verifier: VERIFIER, resource: endpoint("love") });
     expect(cross.res.status).toBe(400);
-    const site = await tokenRequest(env, "slop.date", { grant_type: "authorization_code", code, redirect_uri: peonFlow.redirect, client_id: peonFlow.clientId, code_verifier: VERIFIER });
+    const site = await tokenRequest(env, "slop.date", { grant_type: "authorization_code", code, redirect_uri: careerFlow.redirect, client_id: careerFlow.clientId, code_verifier: VERIFIER });
     expect(site.res.status).toBe(401);
   });
 
@@ -132,24 +133,24 @@ describe("one ntwrk.party connector endpoint for every app", () => {
 });
 
 describe("ChatGPT on the ntwrk.party endpoint", () => {
-  test("ChatGPT can authorize slop at https://ntwrk.party/mcp/slop/openai, and a new person is offered signup", async () => {
+  test("ChatGPT can authorize love at https://ntwrk.party/mcp/slop/openai, and a new person is offered signup", async () => {
     const env = setup();
-    const flow = await consentFor(env, "slop", PHONE_B, { redirect: CHATGPT, openai: true });
+    const flow = await consentFor(env, "love", PHONE_B, { redirect: CHATGPT, openai: true });
     expect(flow.consentStatus).toBe(200);
     expect(flow.consent).toContain(`· slop.date</title>`);
     expect(flow.consent).toContain('action="/oauth/authorize/signup"');
     const opened = await flow.post("/oauth/authorize/signup", { decision: "open" });
     expect(opened.status).toBe(200);
     const token = await approve(env, flow);
-    const status = await call(env, endpoint("slop", true), "check_status", {}, { token: token.access_token });
+    const status = await call(env, endpoint("love", true), "check_status", {}, { token: token.access_token });
     expect(status.res.status).toBe(200);
-    expect(status.body!.result.structuredContent).toMatchObject({ app: "slop", status: "not_joined" });
-    expect((await call(env, endpoint("slop"), "check_status", {}, { token: token.access_token })).res.status).toBe(401);
+    expect(status.body!.result.structuredContent).toMatchObject({ app: "love", status: "not_joined" });
+    expect((await call(env, endpoint("love"), "check_status", {}, { token: token.access_token })).res.status).toBe(401);
     expect((await register(env, "slop.date", { redirect_uris: [CHATGPT] })).res.status).toBe(201);
     expect((await register(env, "slop.date", { redirect_uris: ["https://platform.openai.com/callback"] })).res.status).toBe(400);
   });
 
-  test("the slop.date site has no OpenAI surface and the hub full Slop endpoint refuses a ChatGPT client, which must use /mcp/slop/openai: neither issues an authorization request", async () => {
+  test("the slop.date site has no OpenAI surface and the hub full Love endpoint refuses a ChatGPT client, which must use /mcp/slop/openai: neither issues an authorization request", async () => {
     const env = setup();
     const begin = async (host: string, resource: string, redirect: string) => {
       const reg = await register(env, host, { redirect_uris: [redirect] });
@@ -159,28 +160,28 @@ describe("ChatGPT on the ntwrk.party endpoint", () => {
       const response = await env.fetch(new Request(`${origin(host)}/oauth/authorize?${query}`));
       return [response.status, !!pendingAuthorizationCookie(response)];
     };
-    expect(await begin(HUB, endpoint("slop"), CHATGPT)).toEqual([400, false]);
+    expect(await begin(HUB, endpoint("love"), CHATGPT)).toEqual([400, false]);
     expect(await begin("slop.date", "https://slop.date/mcp/openai", RETURN)).toEqual([400, false]);
     expect(env.provider.sent).toHaveLength(0);
   });
 
-  test("the ntwrk.party Slop ChatGPT connector is open to every member at /mcp/slop/openai, with no allowlist, while slop.date allows ChatGPT on the full surface and refuses non-ChatGPT OpenAI clients", async () => {
+  test("the ntwrk.party Love ChatGPT connector is open to every member at /mcp/slop/openai, with no allowlist, while slop.date allows ChatGPT on the full surface and refuses non-ChatGPT OpenAI clients", async () => {
     const env = setup({ env: { PLATFORM_ENV: "staging" } });
     for (const [id, phone] of [["first-member", PHONE_A], ["second-member", PHONE_B]] as const) {
       await env.people.createPerson({ id, e164: phone, method: "otp_sms", at: env.clock.t, lowestAge: 30, phoneHash: env.accounts.phoneHash(phone) });
-      await env.people.putMembership({ app: "slop", personId: id, memberId: `slop_${id}`, state: "active", review: null, firstName: "Rae", profile: {}, joinedAt: env.clock.t, leftAt: null });
+      await env.people.putMembership({ app: "love", personId: id, memberId: `love_${id}`, state: "active", review: null, firstName: "Rae", profile: {}, joinedAt: env.clock.t, leftAt: null });
     }
     expect((await register(env, "slop.date", { redirect_uris: [CHATGPT] })).res.status).toBe(201);
     expect((await register(env, "slop.date", { redirect_uris: ["https://platform.openai.com/callback"] })).res.status).toBe(400);
     const hub = await register(env, HUB, { redirect_uris: [CHATGPT] });
-    const hubFlow = await browserFlow(env, HUB, hub.body.client_id, PHONE_A, { redirectUri: CHATGPT, resource: endpoint("slop") });
+    const hubFlow = await browserFlow(env, HUB, hub.body.client_id, PHONE_A, { redirectUri: CHATGPT, resource: endpoint("love") });
     expect(hubFlow.start.status).toBe(400);
-    const opts = { redirectUri: CHATGPT, resource: endpoint("slop", true) };
+    const opts = { redirectUri: CHATGPT, resource: endpoint("love", true) };
     for (const phone of [PHONE_A, PHONE_B]) {
       const member = await connect(env, HUB, phone, { ...opts, register: { redirect_uris: [CHATGPT] } });
       expect(member.tokenRes.status).toBe(200);
       const status = await call(env, opts.resource, "check_status", {}, { token: member.token.access_token });
-      expect(status.body!.result.structuredContent).toMatchObject({ app: "slop", status: "active" });
+      expect(status.body!.result.structuredContent).toMatchObject({ app: "love", status: "active" });
       env.clock.t += 61 * 60_000;
     }
   });
@@ -189,38 +190,38 @@ describe("ChatGPT on the ntwrk.party endpoint", () => {
     const calls: string[] = [];
     const env = setup({ env: { PLATFORM_ENV: "staging" }, photoHoldings: async personId => { calls.push(personId); return { text: "", photos: [] }; } });
     await env.people.createPerson({ id: "teen-member", e164: PHONE_B, method: "otp_sms", at: env.clock.t, lowestAge: 17, phoneHash: env.accounts.phoneHash(PHONE_B) });
-    await env.people.putMembership({ app: "slop", personId: "teen-member", memberId: "slop_teen-member", state: "active", review: null, firstName: "Rae", profile: {}, joinedAt: env.clock.t, leftAt: null });
+    await env.people.putMembership({ app: "love", personId: "teen-member", memberId: "love_teen-member", state: "active", review: null, firstName: "Rae", profile: {}, joinedAt: env.clock.t, leftAt: null });
     const chatGpt = await connect(env, HUB, PHONE_B, {
-      redirectUri: CHATGPT, resource: endpoint("slop", true), scope: "apps:read membership:read profile:write",
+      redirectUri: CHATGPT, resource: endpoint("love", true), scope: "apps:read membership:read profile:write",
       register: { redirect_uris: [CHATGPT] },
     });
     expect(chatGpt.tokenRes.status).toBe(200);
-    const chatGptStatus = await call(env, endpoint("slop", true), "check_status", {}, { token: chatGpt.token.access_token });
-    expect(chatGptStatus.body!.result.structuredContent).toMatchObject({ app: "slop", status: "active" });
+    const chatGptStatus = await call(env, endpoint("love", true), "check_status", {}, { token: chatGpt.token.access_token });
+    expect(chatGptStatus.body!.result.structuredContent).toMatchObject({ app: "love", status: "active" });
     env.clock.t += 61 * 60_000;
     const opts = { redirectUri: RETURN, resource: "https://slop.date/mcp", scope: "apps:read membership:read profile:write photos:use" };
     const teen = await connect(env, "slop.date", PHONE_B, { ...opts, register: { redirect_uris: [RETURN] } });
     expect(teen.tokenRes.status).toBe(200);
     const status = await call(env, opts.resource, "check_status", {}, { token: teen.token.access_token });
-    expect(status.body!.result.structuredContent).toMatchObject({ app: "slop", status: "active" });
+    expect(status.body!.result.structuredContent).toMatchObject({ app: "love", status: "active" });
     const photos = await call(env, opts.resource, "my_photos", {}, { token: teen.token.access_token });
-    expect(photos.body!.result.structuredContent).toEqual({ app: "slop", text: "Photos are not available for this person here.", photos: [] });
+    expect(photos.body!.result.structuredContent).toEqual({ app: "love", text: "Photos are not available for this person here.", photos: [] });
     expect(calls).toEqual([]);
   });
 
-  test("Peon offers unified OAuth Finish signup on the ntwrk.party endpoint with business pre-selected", async () => {
+  test("Career offers unified OAuth Finish signup on the ntwrk.party endpoint with business pre-selected", async () => {
     const env = setup();
-    const flow = await consentFor(env, "peon", PHONE_B, { redirect: CHATGPT, openai: true });
+    const flow = await consentFor(env, "career", PHONE_B, { redirect: CHATGPT, openai: true });
     expect(flow.consentStatus).toBe(200);
     expect(flow.consent).toContain('action="/oauth/authorize/signup"');
     const opened = await flow.post("/oauth/authorize/signup", { decision: "open" });
     expect(opened.status).toBe(200);
     const form = await opened.text();
-    expect(form).toContain('data-lane-checkbox="business"');
+    expect(form).toContain('data-lane-checkbox="career"');
     const field = (name: string) => new RegExp(`name="${name}" value="([^"]+)"`).exec(form)?.[1] ?? "";
     const sent = await flow.post("/oauth/authorize/signup", {
       decision: "join", signupView: field("signupView"), consentVersion: field("consentVersion"), smsConsent: "yes",
-      firstName: "Devon", birthdate: "1993-04-10", homeCity: "sf", domainsPresent: "1", domains: "business",
+      firstName: "Devon", birthdate: "1993-04-10", homeCity: "sf", domainsPresent: "1", domains: "career",
     });
     expect(sent.status).toBe(200);
     const consentHtml = await sent.text();
@@ -233,8 +234,8 @@ describe("ChatGPT on the ntwrk.party endpoint", () => {
     const tok = await tokenRequest(env, HUB, { grant_type: "authorization_code", code, redirect_uri: flow.redirect, client_id: flow.clientId, code_verifier: VERIFIER });
     expect(tok.res.status).toBe(200);
     const token = tok.body as { access_token: string; refresh_token: string };
-    const status = await call(env, endpoint("peon", true), "check_status", { app: "peon" }, { token: token.access_token });
-    expect(status.body?.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
+    const status = await call(env, endpoint("career", true), "check_status", { app: "career" }, { token: token.access_token });
+    expect(status.body?.result.structuredContent).toMatchObject({ app: "career", status: "active" });
   });
 
   test("The Network stays invite-only on the ntwrk.party endpoint: signup without an invitation creates no membership", async () => {
@@ -305,13 +306,13 @@ describe("hub findings: each browser path of ntwrk.party acts for the app of its
       return response;
     };
 
-    const friends = await start("friends");
-    const peon = await start("peon");
-    const wrongBrowser = await post(friends.rid, "phone", { phone: PHONE_A }, peon.cookie);
+    const friendship = await start("friendship");
+    const career = await start("career");
+    const wrongBrowser = await post(friendship.rid, "phone", { phone: PHONE_A }, career.cookie);
     expect(await wrongBrowser.text()).toContain("This page has expired");
-    expect((await env.store.getAuthRequest(friends.rid))?.step).toBe("phone");
+    expect((await env.store.getAuthRequest(friendship.rid))?.step).toBe("phone");
 
-    for (const [flow, phone] of [[friends, PHONE_A], [peon, PHONE_B]] as const) {
+    for (const [flow, phone] of [[friendship, PHONE_A], [career, PHONE_B]] as const) {
       env.clock.t += 31_000;
       const phonePage = await post(flow.rid, "phone", { phone });
       expect(await phonePage.text()).toContain('action="/oauth/authorize/code"');
@@ -333,21 +334,21 @@ describe("hub findings: each browser path of ntwrk.party acts for the app of its
     expect((await call(env, endpoint("ntwrk"), "check_status", {}, { token: prior.token.access_token })).res.status).toBe(200);
   });
 
-  test("the hub's Finish signup form of the stored authorization request shows the friends draft once, only in the browser that holds the request; the browser draft route is gone", async () => {
+  test("the hub's Finish signup form of the stored authorization request shows the friendship draft once, only in the browser that holds the request; the browser draft route is gone", async () => {
     const env = setup();
-    const c = await connect(env, HUB, PHONE_B, { scope: "membership:read profile:write", resource: endpoint("friends") });
-    const saved = await call(env, endpoint("friends"), "prepare_signup", { firstName: "Ari", homeCity: "sf" }, { token: c.token.access_token });
+    const c = await connect(env, HUB, PHONE_B, { scope: "membership:read profile:write", resource: endpoint("friendship") });
+    const saved = await call(env, endpoint("friendship"), "prepare_signup", { firstName: "Ari", homeCity: "sf" }, { token: c.token.access_token });
     expect(saved.body!.result.structuredContent).toMatchObject({ prepared: true });
-    const friends = cookieJar(c.flow.siteCookie).header();
+    const friendship = cookieJar(c.flow.siteCookie).header();
     const q = new URLSearchParams({
       response_type: "code", client_id: c.client.client_id, redirect_uri: RETURN, code_challenge: CHALLENGE,
-      code_challenge_method: "S256", state: "st-draft", scope: "membership:read profile:write", resource: endpoint("friends"),
+      code_challenge_method: "S256", state: "st-draft", scope: "membership:read profile:write", resource: endpoint("friendship"),
     });
-    const start = await env.fetch(new Request(`${origin(HUB)}/oauth/authorize?${q}`, { headers: { cookie: friends } }));
+    const start = await env.fetch(new Request(`${origin(HUB)}/oauth/authorize?${q}`, { headers: { cookie: friendship } }));
     const html = await start.text();
     const rid = /name="rid" value="([^"]+)"/.exec(html)?.[1];
     expect(rid, html.slice(0, 300)).toBeTruthy();
-    const jar = cookieJar(friends, start.headers.get("set-cookie"));
+    const jar = cookieJar(friendship, start.headers.get("set-cookie"));
     for (const path of ["/oauth/signup-draft", "/oauth/signup-draft/discard"]) {
       const removed = await env.fetch(new Request(`${origin(HUB)}${path}`, {
         method: "POST", headers: { cookie: jar.header(), origin: origin(HUB), "content-type": "application/json" }, body: JSON.stringify({ rid }),
@@ -358,7 +359,7 @@ describe("hub findings: each browser path of ntwrk.party acts for the app of its
       method: "POST", body: new URLSearchParams({ rid: rid!, decision: "open" }).toString(),
       headers: { "content-type": "application/x-www-form-urlencoded", origin: origin(HUB), cookie },
     }));
-    expect(await (await open(friends)).text()).not.toMatch(/name="firstName"[^>]*value="Ari"/);
+    expect(await (await open(friendship)).text()).not.toMatch(/name="firstName"[^>]*value="Ari"/);
     const shown = await open(jar.header());
     expect(shown.status).toBe(200);
     expect(await shown.text()).toMatch(/name="firstName"[^>]*value="Ari"/);
@@ -369,68 +370,68 @@ describe("hub findings: each browser path of ntwrk.party acts for the app of its
     // spec/connectedAssistants.md, "The page lists live grants only for a signed-in session"
     // spec/webSession.md, "Only a live token on the requested app can authenticate"
     const env = setup({ productionSessionCookies: true });
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }, { app: "friends", state: "active" }]);
-    const slop = await connect(env, HUB, PHONE_A, { resource: endpoint("slop") });
-    const hubBrowser = cookieJar(slop.flow.siteCookie);
-    const friends = await connect(env, HUB, PHONE_A, { resource: endpoint("friends"), cookie: hubBrowser.header() });
-    hubBrowser.take(friends.flow.siteCookie);
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }, { app: "friendship", state: "active" }]);
+    const love = await connect(env, HUB, PHONE_A, { resource: endpoint("love") });
+    const hubBrowser = cookieJar(love.flow.siteCookie);
+    const friendship = await connect(env, HUB, PHONE_A, { resource: endpoint("friendship"), cookie: hubBrowser.header() });
+    hubBrowser.take(friendship.flow.siteCookie);
     const cookie = hubBrowser.header();
     const names = defaultApps();
     const page = (path = "", host = HUB, cookies = cookie) => env.fetch(new Request(`${origin(host)}/oauth/consents${path}`, { headers: { cookie: cookies } }));
     const listed = await page();
     const html = await listed.text();
     expect(listed.status, html.slice(0, 300)).toBe(200);
-    expect(html).toContain(`Test Assistant (${names.slop.name})`);
-    expect(html).toContain(`Test Assistant (${names.friends.name})`);
-    for (const [app, connection] of [["slop", slop], ["friends", friends]] as const) {
+    expect(html).toContain(`Test Assistant (${names.love.name})`);
+    expect(html).toContain(`Test Assistant (${names.friendship.name})`);
+    for (const [app, connection] of [["love", love], ["friendship", friendship]] as const) {
       const options = connection.flow.siteCookie?.split(", ").find(header => header.startsWith(`__Host-mcp_sid_${app}=`))?.split("; ").slice(1) ?? [];
       expect(options, app).toEqual(expect.arrayContaining(["Path=/", "HttpOnly", "SameSite=Lax", "Secure"]));
       expect(options.some(option => option.startsWith("Domain=")), app).toBe(false);
     }
-    const friendsSession = hubBrowser.jar.get("__Host-mcp_sid_friends");
-    expect(friendsSession).toBeTruthy();
-    expect((await page("", HUB, `__Host-mcp_sid_slop=${friendsSession}`)).status).toBe(401);
+    const friendshipSession = hubBrowser.jar.get("__Host-mcp_sid_friendship");
+    expect(friendshipSession).toBeTruthy();
+    expect((await page("", HUB, `__Host-mcp_sid_love=${friendshipSession}`)).status).toBe(401);
     expect((await page("", "friends.help", cookie)).status).toBe(401);
-    const directFriends = await connect(env, "friends.help", PHONE_A);
-    const directCookie = cookieJar(directFriends.flow.siteCookie).header();
+    const directFriendship = await connect(env, "friends.help", PHONE_A);
+    const directCookie = cookieJar(directFriendship.flow.siteCookie).header();
     expect(directCookie).toMatch(/^__Host-sid=/);
     expect((await page("", HUB, directCookie)).status).toBe(401);
     const site = await (await page("", "friends.help", directCookie)).text();
     expect(site).toContain("Test Assistant");
-    expect(site).not.toContain(`(${names.friends.name})`);
-    expect(site).not.toContain(`(${names.slop.name})`);
+    expect(site).not.toContain(`(${names.friendship.name})`);
+    expect(site).not.toContain(`(${names.love.name})`);
 
     const key = env.accounts.phoneHash(PHONE_A);
-    const [slopGrant] = await env.store.grantsFor(key, "slop", env.clock.t);
-    const [friendsGrant] = await env.store.grantsFor(key, "friends", env.clock.t);
-    const confirm = await (await page(`?remove=${encodeURIComponent(slopGrant!.id)}`)).text();
+    const [loveGrant] = await env.store.grantsFor(key, "love", env.clock.t);
+    const [friendshipGrant] = await env.store.grantsFor(key, "friendship", env.clock.t);
+    const confirm = await (await page(`?remove=${encodeURIComponent(loveGrant!.id)}`)).text();
     const proof = /name="confirmation" value="([^"]+)"/.exec(confirm)?.[1];
     expect(proof).toBeTruthy();
     const removed = await env.fetch(new Request(`${origin(HUB)}/oauth/consents/revoke`, {
       method: "POST", headers: { cookie, origin: origin(HUB), "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant: slopGrant!.id, confirmation: proof! }),
+      body: new URLSearchParams({ grant: loveGrant!.id, confirmation: proof! }),
     }));
     expect(await removed.text()).toContain("Access removed.");
-    expect((await env.store.getGrant(slopGrant!.id))!.revokedAt).not.toBeNull();
-    expect(await env.store.getGrant(friendsGrant!.id)).toMatchObject({ revokedAt: null });
-    expect((await env.store.auditRows()).filter(r => r.kind === "consent_revoked").map(r => [r.grantId, r.app])).toEqual([[slopGrant!.id, "slop"]]);
-    expect((await call(env, endpoint("slop"), "check_status", {}, { token: slop.token.access_token })).res.status).toBe(401);
-    expect((await call(env, endpoint("friends"), "check_status", {}, { token: friends.token.access_token })).res.status).toBe(200);
-    const friendsOnly = `__Host-mcp_sid_friends=${friendsSession}`;
+    expect((await env.store.getGrant(loveGrant!.id))!.revokedAt).not.toBeNull();
+    expect(await env.store.getGrant(friendshipGrant!.id)).toMatchObject({ revokedAt: null });
+    expect((await env.store.auditRows()).filter(r => r.kind === "consent_revoked").map(r => [r.grantId, r.app])).toEqual([[loveGrant!.id, "love"]]);
+    expect((await call(env, endpoint("love"), "check_status", {}, { token: love.token.access_token })).res.status).toBe(401);
+    expect((await call(env, endpoint("friendship"), "check_status", {}, { token: friendship.token.access_token })).res.status).toBe(200);
+    const friendshipOnly = `__Host-mcp_sid_friendship=${friendshipSession}`;
     const codesSent = env.provider.sent.length;
-    const slopAgain = await connect(env, HUB, PHONE_A, { resource: endpoint("slop"), cookie });
+    const loveAgain = await connect(env, HUB, PHONE_A, { resource: endpoint("love"), cookie });
     expect(env.provider.sent).toHaveLength(codesSent);
-    const [live] = await env.store.grantsFor(key, "slop", env.clock.t);
+    const [live] = await env.store.grantsFor(key, "love", env.clock.t);
     const seeNewProof = await (await page(`?remove=${encodeURIComponent(live!.id)}`)).text();
     const currentProof = /name="confirmation" value="([^"]+)"/.exec(seeNewProof)?.[1];
     expect(currentProof).toBeTruthy();
     const refused = await env.fetch(new Request(`${origin(HUB)}/oauth/consents/revoke`, {
-      method: "POST", headers: { cookie: friendsOnly, origin: origin(HUB), "content-type": "application/x-www-form-urlencoded" },
+      method: "POST", headers: { cookie: friendshipOnly, origin: origin(HUB), "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant: live!.id, confirmation: currentProof! }),
     }));
     expect(await refused.text()).not.toContain("Access removed.");
     expect(await env.store.getGrant(live!.id)).toMatchObject({ revokedAt: null });
-    expect(slopAgain.token.access_token).toBeTruthy();
+    expect(loveAgain.token.access_token).toBeTruthy();
     expect((await page("", HUB, "")).status).toBe(401);
   });
 
@@ -443,7 +444,7 @@ describe("hub findings: each browser path of ntwrk.party acts for the app of its
       const fallback = await connect(env, HUB, PHONE_A, { register: { redirect_uris: [redirect] }, redirectUri: redirect });
       expect(fallback.tokenRes.status).toBe(200);
       expect((await call(env, endpoint("ntwrk", openai), "check_status", {}, { token: fallback.token.access_token })).res.status).toBe(200);
-      for (const app of ["slop", "peon", "friends"] as const) {
+      for (const app of ["love", "career", "friendship"] as const) {
         const r = await call(env, endpoint(app, openai), "check_status", {}, { token: fallback.token.access_token });
         expect(r.res.status, `${app} ${openai}`).toBe(401);
         const challenge = r.res.headers.get("www-authenticate") ?? "";
@@ -451,13 +452,13 @@ describe("hub findings: each browser path of ntwrk.party acts for the app of its
         expect(challenge, app).toContain(`resource_metadata="https://ntwrk.party/.well-known/oauth-protected-resource${path}"`);
         expect(challenge, app).toContain('error="invalid_token"');
       }
-      const metadataUrl = /resource_metadata="([^"]+)"/.exec((await call(env, endpoint("slop", openai), "check_status", {}, { token: fallback.token.access_token })).res.headers.get("www-authenticate")!)![1]!;
+      const metadataUrl = /resource_metadata="([^"]+)"/.exec((await call(env, endpoint("love", openai), "check_status", {}, { token: fallback.token.access_token })).res.headers.get("www-authenticate")!)![1]!;
       const prm = await (await env.fetch(new Request(metadataUrl))).json() as { resource: string };
-      expect(prm.resource).toBe(endpoint("slop", openai));
+      expect(prm.resource).toBe(endpoint("love", openai));
       const again = await connect(env, HUB, PHONE_A, { register: { redirect_uris: [redirect] }, redirectUri: redirect, resource: prm.resource });
-      const status = await call(env, endpoint("slop", openai), "check_status", {}, { token: again.token.access_token });
+      const status = await call(env, endpoint("love", openai), "check_status", {}, { token: again.token.access_token });
       expect(status.res.status).toBe(200);
-      expect(status.body!.result.structuredContent).toMatchObject({ app: "slop" });
+      expect(status.body!.result.structuredContent).toMatchObject({ app: "love" });
     }
   });
 

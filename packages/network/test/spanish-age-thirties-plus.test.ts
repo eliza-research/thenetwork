@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAdult18PlusAnswer } from "@thenetwork/core";
-import { extractSlopProfile } from "../../engine/src/packs/slop/extract.ts";
+import { extractLoveProfile } from "@thenetwork/engine/src/packs/love/extract.ts";
 import { ageAnswer, agesStated, classify } from "../src/classify.ts";
 import { Mini } from "./mini.ts";
 
@@ -56,7 +56,7 @@ it("keeps experience out of member state and restricts an actual conflicting chi
 it("never uses professional experience to supply adult evidence", () => {
   const duration = "tengo 35 años de experiencia";
   expect(parseAdult18PlusAnswer(duration)).toBe(false);
-  expect(extractSlopProfile([duration]).age).toBeUndefined();
+  expect(extractLoveProfile([duration]).age).toBeUndefined();
   expect(parseAdult18PlusAnswer("Tengo 35 años de edad")).toBe(true);
-  expect(extractSlopProfile(["Tengo 35 años de edad"]).age?.value).toBe(35);
+  expect(extractLoveProfile(["Tengo 35 años de edad"]).age?.value).toBe(35);
 });

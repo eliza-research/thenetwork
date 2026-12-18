@@ -1,5 +1,5 @@
 import type { AppId, MemberId } from "@thenetwork/core";
-import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
+import { publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
 
 export type InviteRelationship = "friend" | "coworker" | "roommate" | "family";
 export type InviteDepth = "met_once" | "somewhat" | "well";

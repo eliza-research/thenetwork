@@ -27,10 +27,10 @@ import {
   type Owned,
   type VenueRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, rosterHasMinor, teenRosterMaximum } from "../../core/src/generated/friendIntroAge.ts";
-import { meetupPhase } from "../../core/src/generated/meetupCoordination.ts";
+import { groupAgeAllowed, rosterHasMinor, teenRosterMaximum } from "@thenetwork/core/rules/friendIntroAge";
+import { meetupPhase } from "@thenetwork/core/rules/meetupCoordination";
 import { RELAY_RULES } from "../../engine/src/relay.ts";
-import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
+import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { copy, whenPhrase } from "./copy.ts";
 import { parseLateArrivalReport } from "./group-late-arrival.ts";
 import { tzForCity } from "./outreach.ts";
@@ -640,9 +640,9 @@ export class MeetupCoordinator {
     return false;
   }
 
-  /** True only when a teen meetup is on friends/ntwrk and passes canonical teen-friend policy (2-year gap, teen readiness, !teenStopped, <= 6 cap). */
+  /** True only when a teen meetup is on friendship/ntwrk and passes canonical teen-friend policy (2-year gap, teen readiness, !teenStopped, <= 6 cap). */
   private teenOnlyFriendMeetup(meetup: MeetupCoordRecord, nowMs: number): boolean {
-    if (meetup.app !== "friends" && meetup.app !== "ntwrk") return false;
+    if (meetup.app !== "friendship" && meetup.app !== "ntwrk") return false;
     if (this.host.teenStopped?.()) return false;
     const uniqueIds = [...new Set(meetup.participants)];
     if (uniqueIds.length < 2 || uniqueIds.length > teenRosterMaximum) return false;

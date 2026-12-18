@@ -22,10 +22,10 @@ type Row =
   | { kind: "lookingFor"; text: string; reading: Record<string, unknown>; decision: { apps: AppId[] } };
 
 const REPO = resolve(import.meta.dirname, "../../..");
-const ROWS: Row[] = readFileSync(`${REPO}/evals/network/line-routing.jsonl`, "utf8").trim().split("\n").map(l => JSON.parse(l) as Row);
+const ROWS: Row[] = readFileSync(`${REPO}/packages/sim/evals/network/line-routing.jsonl`, "utf8").trim().split("\n").map(l => JSON.parse(l) as Row);
 const COMMAND = { stop: "LineStop", stop_all: "LineStop", help: "LineHelp", start: "LineStart" } as const;
 const APP_WORDS = Object.values(APPS).flatMap(a => [a.id, ...a.domain.split(".")]);
-const ENROLL_ORDER = ["friends", "slop", "peon"];
+const ENROLL_ORDER = ["friendship", "love", "career"];
 
 const T = 600_000;
 const SECRET = "whsec_shared";
@@ -42,7 +42,7 @@ function service(clock: SimClock) {
   const directs: { app: string; to: string; body: string }[] = [];
   const s = new NetworkService({
     url, clock, instance: "routing", log: () => {}, env: { PLATFORM_ENV: "dev" },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "slop:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "love:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }],
     tokens: "admin:adm-tok", webhookSecret: SECRET, network: { seed: 1 },
     adapter: (_net, rt) => {
       const a = new DryRunAdapter(() => {});
@@ -72,34 +72,34 @@ const activeApps = async (e164: string) => (await sql<{ app_id: string }[]>`sele
 const memberIdOf = async (app: AppId, e164: string) => (await sql<{ id: string }[]>`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id
   where m.app_id = ${app} and ph.e164 = ${e164}`)[0]!.id;
 
-async function metInSlop(s: NetworkService, clock: SimClock) {
+async function metInLove(s: NetworkService, clock: SimClock) {
   const ana = newPhone(), ben = newPhone();
   expect(await text(s, clock, ben, "slop.date")).toBe("join_asked");
   expect(await text(s, clock, ben, "Ben, 32")).toBe("joined");
   expect(await text(s, clock, ana, "slop.date")).toBe("join_asked");
   expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
-  const anaSlop = await memberIdOf("slop", ana), benSlop = await memberIdOf("slop", ben);
-  await s.runtimeFor("slop")!.unitOfWork(n => {
+  const anaLove = await memberIdOf("love", ana), benLove = await memberIdOf("love", ben);
+  await s.runtimeFor("love")!.unitOfWork(n => {
     const state = n.exportState();
-    const anaMember = state.members.find(m => m.id === anaSlop);
+    const anaMember = state.members.find(m => m.id === anaLove);
     if (anaMember) {
       anaMember.stage = "active";
       delete anaMember.awaiting;
     }
-    state.interactions.push({ id: "routing-met", kind: "group", category: "social", at: clock.now() - DAY, outcome: "completed", participants: [anaSlop, benSlop] });
+    state.interactions.push({ id: "routing-met", kind: "group", category: "social", at: clock.now() - DAY, outcome: "completed", participants: [anaLove, benLove] });
     n.importState(state);
   });
   expect(await text(s, clock, ana, "friends.help")).toBe("join_asked");
   expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
-  expect(await activeApps(ana)).toEqual(["friends", "slop"]);
-  return { ana, anaSlop, benSlop };
+  expect(await activeApps(ana)).toEqual(["friendship", "love"]);
+  return { ana, anaLove, benLove };
 }
 
-async function askWhoInSlop(s: NetworkService, clock: SimClock, ana: string, anaSlop: string, benSlop: string) {
+async function askWhoInLove(s: NetworkService, clock: SimClock, ana: string, anaLove: string, benLove: string) {
   expect(await text(s, clock, ana, "report him, he was rude")).toBe("handled");
-  expect(await s.runtimeFor("slop")!.readState(n => n.exportState().members.find(m => m.id === anaSlop)?.pendingSafety))
-    .toMatchObject({ verb: "report", targets: [benSlop] });
-  expect(await s.runtimeFor("slop")!.readState(n => n.safetyReports())).toEqual([]);
+  expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))
+    .toMatchObject({ verb: "report", targets: [benLove] });
+  expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
 }
 
 const compare = (misses: unknown[], text: string, got: unknown, want: unknown) => {
@@ -163,7 +163,7 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     await s.people.ban({ id: "line-routing-ban", scope: "phone", personId: null, phoneHash: s.accounts.phoneHash(banned), reason: "fixture",
       reportId: null, bannedBy: "fixture", at: clock.now() });
     let mark = directs.length;
-    expect(await text(s, clock, banned, "slop")).toBe("held");
+    expect(await text(s, clock, banned, "love")).toBe("held");
     expect(await text(s, clock, banned, "hi, I'm 30")).toBe("held");
     expect(repliesTo(banned, mark)).toEqual([]);
     expect(await text(s, clock, banned, "HELP")).toBe("held");
@@ -172,11 +172,11 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await activeApps(banned)).toEqual([]);
 
     const held = newPhone();
-    expect(await text(s, clock, held, "friends")).toBe("join_asked");
+    expect(await text(s, clock, held, "friendship")).toBe("join_asked");
     expect(await text(s, clock, held, "Cy, 34")).toBe("joined");
     await s.people.setPhoneHold(held, "recycled_number", clock.now());
     mark = directs.length;
-    expect(await text(s, clock, held, "slop")).toBe("held");
+    expect(await text(s, clock, held, "love")).toBe("held");
     expect(await text(s, clock, held, "what's new?")).toBe("held");
     expect(repliesTo(held, mark)).toEqual([]);
     expect(await text(s, clock, held, "HELP")).toBe("held");
@@ -187,69 +187,69 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     expect(await text(s, clock, member, "Rae, 33")).toBe("joined");
     expect(await text(s, clock, member, "friends.help")).toBe("join_asked");
     expect(await text(s, clock, member, "Rae, 33")).toBe("joined");
-    expect(await activeApps(member)).toEqual(["friends", "slop"]);
+    expect(await activeApps(member)).toEqual(["friendship", "love"]);
     expect(await text(s, clock, member, "leave slop.date")).toBe("left");
-    expect(await activeApps(member)).toEqual(["friends"]);
+    expect(await activeApps(member)).toEqual(["friendship"]);
     expect(await text(s, clock, member, "STOP")).toBe("handled");
-    for (const app of ["friends", "slop"] as const) expect(await s.accounts.optedIn(app, member)).toBe(false);
+    for (const app of ["friendship", "love"] as const) expect(await s.accounts.optedIn(app, member)).toBe(false);
   }, T);
 
   test("a report on the shared line goes to the app where the member met the person, not to the app that wrote last", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
-    const { ana, benSlop } = await metInSlop(s, clock);
+    const { ana, benLove } = await metInLove(s, clock);
     expect(await text(s, clock, ana, "report Ben, he was rude and kept texting me")).toBe("handled");
-    expect(await s.runtimeFor("slop")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benSlop, status: "open" })]);
-    expect(await s.runtimeFor("friends")!.readState(n => n.safetyReports())).toEqual([]);
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benLove, status: "open" })]);
+    expect(await s.runtimeFor("friendship")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
   test("the answer to \"Who do you mean?\" goes to the app where the question waits, and the report is filed there", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
-    const { ana, anaSlop, benSlop } = await metInSlop(s, clock);
-    await askWhoInSlop(s, clock, ana, anaSlop, benSlop);
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
     expect(await text(s, clock, ana, "yes")).toBe("handled");
-    expect(await s.runtimeFor("slop")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benSlop })]);
-    expect(await s.runtimeFor("friends")!.readState(n => n.safetyReports())).toEqual([]);
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ subjectId: benLove })]);
+    expect(await s.runtimeFor("friendship")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
   test("a short answer after another app's newer message goes to that app and leaves the older \"Who do you mean?\" waiting", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
-    const { ana, anaSlop, benSlop } = await metInSlop(s, clock);
-    const anaFriends = await memberIdOf("friends", ana);
-    await askWhoInSlop(s, clock, ana, anaSlop, benSlop);
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
+    const anaFriendship = await memberIdOf("friendship", ana);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
     const asked = clock.now();
     const written = async (app: AppId, memberId: string) => (await sql<{ n: number }[]>`select count(*)::int as n from network.messages
       where app_id = ${app} and member_id = ${memberId} and direction = 'outbound' and ts >= ${new Date(asked)}`)[0]!.n;
     expect(["handled", "open"]).toContain(await text(s, clock, ana, "friends.help"));
-    expect(await written("friends", anaFriends)).toBeGreaterThan(0);
-    expect(await written("slop", anaSlop)).toBe(0);
-    expect(await s.runtimeFor("slop")!.readState(n => n.exportState().members.find(m => m.id === anaSlop)?.pendingSafety))
-      .toMatchObject({ verb: "report", targets: [benSlop] });
-    expect(await s.runtimeFor("slop")!.readState(n => n.safetyReports())).toEqual([]);
+    expect(await written("friendship", anaFriendship)).toBeGreaterThan(0);
+    expect(await written("love", anaLove)).toBe(0);
+    expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))
+      .toMatchObject({ verb: "report", targets: [benLove] });
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
     await text(s, clock, ana, "climbing");
-    expect(await s.runtimeFor("slop")!.readState(n => n.exportState().members.find(m => m.id === anaSlop)?.pendingSafety))
-      .toMatchObject({ verb: "report", targets: [benSlop] });
-    expect(await s.runtimeFor("slop")!.readState(n => n.safetyReports())).toEqual([]);
+    expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))
+      .toMatchObject({ verb: "report", targets: [benLove] });
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([]);
   }, T);
 
   test("a join answer with an age for a third app joins that app and leaves the waiting \"Who do you mean?\" alone", async () => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     await s.start();
-    const { ana, anaSlop, benSlop } = await metInSlop(s, clock);
+    const { ana, anaLove, benLove } = await metInLove(s, clock);
     expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
-    await askWhoInSlop(s, clock, ana, anaSlop, benSlop);
+    await askWhoInLove(s, clock, ana, anaLove, benLove);
     expect(await text(s, clock, ana, "Ana, 30, 2010-03-15")).toBe("join_asked");
-    expect(await activeApps(ana)).toEqual(["friends", "slop"]);
+    expect(await activeApps(ana)).toEqual(["friendship", "love"]);
     expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
-    expect(await activeApps(ana)).toEqual(["friends", "peon", "slop"]);
-    expect(await s.runtimeFor("slop")!.readState(n => n.exportState().members.find(m => m.id === anaSlop)?.pendingSafety))
-      .toMatchObject({ verb: "report", targets: [benSlop] });
+    expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
+    expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))
+      .toMatchObject({ verb: "report", targets: [benLove] });
   }, T);
 
   test("an answer to \"what are you looking for?\": each app wanted, refused or absent, then only the apps not refused", async () => {

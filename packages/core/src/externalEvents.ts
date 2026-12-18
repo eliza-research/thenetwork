@@ -568,7 +568,7 @@ export function buildLumaCreateEventRequest(
   const fullDescription = [
     draft.description.trim(),
     "",
-    `Hosted by ${draft.anchorFirstName} via Friends / The Network.`,
+    `Hosted by ${draft.anchorFirstName} via Friendship / The Network.`,
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
@@ -835,7 +835,7 @@ export function buildMeetupCreateEventRequest(
   const fullDescription = [
     draft.description.trim(),
     "",
-    `Hosted by ${draft.anchorFirstName} via Friends / The Network (18+ adults only).`,
+    `Hosted by ${draft.anchorFirstName} via Friendship / The Network (18+ adults only).`,
     "Everyone orders and pays their own tab.",
   ].join("\n");
   const publicCopy = `${draft.title}\n${fullDescription}`;
@@ -1070,7 +1070,7 @@ export function buildPartifulEventKit(
   const fullDescription = [
     bodyScrub.text,
     `Meet at ${draft.venueName} (${draft.venueAddress}) — ${draft.arrivalLandmark}.`,
-    `Order your own snacks/coffee at the counter. Hosted by ${draft.anchorFirstName} via Friends / The Network (18+).`,
+    `Order your own snacks/coffee at the counter. Hosted by ${draft.anchorFirstName} via Friendship / The Network (18+).`,
   ]
     .filter(Boolean)
     .join("\n\n");

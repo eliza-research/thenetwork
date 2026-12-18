@@ -25,7 +25,7 @@ test("a stated writer count reaches the confirmed gig", async () => {
   expect(isGigCommand("Do you need two writers?")).toBe(false);
   const gigs: GigPosting[] = [];
   const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30 }], {
-    app: "peon", plans: false, hooks: { postings: true }, onGigPosting: gig => gigs.push(gig),
+    app: "career", plans: false, hooks: { postings: true }, onGigPosting: gig => gigs.push(gig),
   });
   await w.onboard("mgr");
   await w.say("mgr", "post a gig: need two writers in Brooklyn, $50/hr");

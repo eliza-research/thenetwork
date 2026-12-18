@@ -11,7 +11,7 @@ import {
   getGlobalTrajectoryRecorder,
   setGlobalTrajectoryRecorder,
 } from "@thenetwork/core";
-import { loadConfig } from "../../../deploy/backend/backend.ts";
+import { loadConfig } from "../../../apps/backend/backend.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
@@ -81,7 +81,7 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
       ) values (
         'ntwrk', 'nyc', 'site_visit', '/join', 'example.com',
         'tiktok', 'organic', 'launch', 'clip1',
-        'qr_01', null, 'friends', 'desktop', null, ${new Date(Date.UTC(2026, 10, 29, 18, 0, 0))}
+        'qr_01', null, 'friendship', 'desktop', null, ${new Date(Date.UTC(2026, 10, 29, 18, 0, 0))}
       )`;
     const rows = await sql<{ app_id: string; city_bucket: string; referrer_domain: string | null; qr_code: string | null }[]>`
       select app_id, city_bucket, referrer_domain, qr_code from analytics.site_events where qr_code = 'qr_01'`;
@@ -132,14 +132,14 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
         personId,
         isMinor: false,
       });
-      const minorHooks = ledger.llmHooks("friends", "review_judge", {
+      const minorHooks = ledger.llmHooks("friendship", "review_judge", {
         city: "nyc",
         entityType: "opportunity",
         entityId: "opp-minor",
         isMinor: true,
       });
       expect(adultHooks.trajectoryMeta).toMatchObject({ app: "ntwrk", name: "dev_turn", personId, isMinor: false });
-      expect(minorHooks.trajectoryMeta).toMatchObject({ app: "friends", name: "review_judge", isMinor: true });
+      expect(minorHooks.trajectoryMeta).toMatchObject({ app: "friendship", name: "review_judge", isMinor: true });
 
       const fakeFetch = async () =>
         Response.json({
@@ -171,7 +171,7 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
       expect(manifests.length).toBeGreaterThanOrEqual(2);
       const adultRow = manifests.find(m => m.person_id === personId);
       expect(adultRow).toBeDefined();
-      const minorRow = manifests.find(m => m.app_id === "friends");
+      const minorRow = manifests.find(m => m.app_id === "friendship");
       expect(minorRow?.flags).toContain("minor_redacted");
 
       const deksBefore = await sql`select person_id from analytics.trajectory_deks where person_id = ${personId}::uuid`;
@@ -349,7 +349,7 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
       await sql`insert into platform.people (id, phone_hash, lowest_age) values (${personId}::uuid, ${"attr_" + personId}, 26)`;
       const hooks = (svc as unknown as { hooks(): { onJoinAttribution?: (ctx: unknown) => Promise<void> } }).hooks();
       await hooks.onJoinAttribution?.({
-        app: APPS.slop,
+        app: APPS.love,
         personId,
         memberId: "mem-attr-1",
         isAdultVerified: true,
@@ -366,9 +366,9 @@ describe.skipIf(!pgAvailable)("live dev wiring, trajectory recording, dev tick, 
 
       const attrRows = await sql<{ app_id: string; member_id: string; is_adult_verified: boolean; utm_source: string | null; qr_code: string | null }[]>`
         select app_id, member_id, is_adult_verified, utm_source, qr_code
-        from platform.signup_attribution where app_id = 'slop' and member_id = 'mem-attr-1'`;
+        from platform.signup_attribution where app_id = 'love' and member_id = 'mem-attr-1'`;
       expect(attrRows).toEqual([{
-        app_id: "slop",
+        app_id: "love",
         member_id: "mem-attr-1",
         is_adult_verified: true,
         utm_source: "tiktok",
