@@ -145,7 +145,7 @@ function sanitizeSearchTerms(publicTags: readonly string[]): string {
         .split(":")
         .pop()!
         .replace(/[_-]+/g, " ")
-        .replace(/[^a-zA-Z ]+/g, " ")
+        .replace(/[^a-zA-Z0-9 ]+/g, " ")
         .trim(),
     )
     .filter((w) => w.length >= 2)
