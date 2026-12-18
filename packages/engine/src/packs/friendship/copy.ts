@@ -22,7 +22,8 @@ export function friendshipProbeText(ctx: { lane: string; kind: string; when: str
   const near = ar ? ` near ${ar}` : "";
   const also = a ? ` They're into ${a.replace(/[.\s]+$/, "")}.` : "";
   if (ctx.kind === "second_encounter") return `Want to do ${activity} again with the same people from last time, ${ctx.when}${near}? I'll confirm once they're in too.`;
-  if (ctx.othersCount > 1) return `${ctx.when}: ${activity}${near} with ${ctx.othersCount} others. Want in? I'll share who's coming once enough people say yes.`;
+  const others = Number.isFinite(ctx.othersCount) ? Math.floor(ctx.othersCount) : 0;
+  if (others > 1) return `${ctx.when}: ${activity}${near} with ${others} others. Want in? I'll share who's coming once enough people say yes.`;
   return `Up for ${activity} with one other person, ${ctx.when}${near}?${also} I'll only share who it is if you both say yes.`;
 }
 
