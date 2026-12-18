@@ -408,6 +408,24 @@ export function refreshManifestHashes(
   return { total: updatedEntries.length, changed, verifiedChanged, downgraded };
 }
 
+export function resolveCaptureManifestArgs(args: readonly string[], root: string): string[] {
+  const resolved: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg === "--manifest" && args[i + 1]) {
+      const value = args[i + 1]!;
+      resolved.push(arg, path.isAbsolute(value) ? value : path.resolve(root, value));
+      i += 1;
+    } else if (arg.startsWith("--manifest=")) {
+      const value = arg.slice("--manifest=".length);
+      resolved.push(`--manifest=${path.isAbsolute(value) ? value : path.resolve(root, value)}`);
+    } else {
+      resolved.push(arg);
+    }
+  }
+  return resolved;
+}
+
 function extractManifestFlag(args: readonly string[]): string | undefined {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
@@ -511,7 +529,7 @@ export async function runThenetworkEmulateCli(
     if (subcommand === "capture" && !rest.some(arg => arg === "--out" || arg.startsWith("--out="))) {
       // The printed path must also work as --capture from the repository root.
       const write = io?.stdout ?? ((chunk: string) => process.stdout.write(chunk));
-      return await runEmulateCommand(cleanedArgs, path.join(root, MOCK_PACKAGE), {
+      return await runEmulateCommand(resolveCaptureManifestArgs(cleanedArgs, root), path.join(root, MOCK_PACKAGE), {
         ...io,
         stdout: chunk => write(chunk.replace("emulators/captures/", `${MOCK_PACKAGE}/emulators/captures/`)),
       });
