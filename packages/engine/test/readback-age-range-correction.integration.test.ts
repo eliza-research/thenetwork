@@ -48,3 +48,31 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+// Append to packages/engine/test/readback-age-range-correction.integration.test.ts
+describe("love onboarding suffix age bounds", () => {
+  const base = "I'm a woman, 30, zip 11211, looking for men ";
+  const tail = ", within 10 miles, something casual.";
+
+  it("reads suffix caps like their prefix twins", () => {
+    expect(extractLoveProfile([base + "30 and under" + tail]).ageRange?.value).toEqual([18, 30]);
+    expect(extractLoveProfile([base + "30 or under" + tail]).ageRange?.value).toEqual([18, 30]);
+    expect(extractLoveProfile([base + "30 and below" + tail]).ageRange?.value).toEqual([18, 30]);
+    expect(extractLoveProfile([base + "30 or younger" + tail]).ageRange?.value).toEqual([18, 30]);
+  });
+
+  it("reads suffix floors like their prefix twins", () => {
+    expect(extractLoveProfile([base + "25 or over" + tail]).ageRange?.value).toEqual([25, 99]);
+    expect(extractLoveProfile([base + "25 or above" + tail]).ageRange?.value).toEqual([25, 99]);
+    expect(extractLoveProfile([base + "25 and over" + tail]).ageRange?.value).toEqual([25, 99]);
+  });
+
+  it("combines a suffix floor and cap into one range", () => {
+    expect(extractLoveProfile([base + "25 or over, 30 or under" + tail]).ageRange?.value).toEqual([25, 30]);
+  });
+
+  it("leaves non-age suffix bounds unread", () => {
+    expect(extractLoveProfile([base + "30 or younger dollars" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "25 or over dollars" + tail]).ageRange?.value).toBeUndefined();
+  });
+});
