@@ -1717,7 +1717,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
     .replace(POSITIVE_NO_WAY_MISS, " yes ")
     .replace(POSITIVE_POR_QUE_NO, " yes ");
   const wordsIn = (t.match(/[a-z]+/g) ?? []).length;
-  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, unavailableAt = Infinity, cond = false, hedge = false, question = false;
+  let refusalAt = Infinity, affirmAt = Infinity, counterAt = Infinity, unavailableAt = -1, cond = false, hedge = false, question = false;
   for (const s of sentencesOf(t)) {
     // A question of the member's own ("Anyone around who'd want to meet someone to date?") is not an
     // answer: a yes elsewhere in the message ("Honestly this is great timing") is not consent to the probe.
@@ -1745,7 +1745,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       }
       for (const m of x.matchAll(UNAVAILABLE)) {
         if (UNAVAILABLE_FRAME.test(x.slice(0, m.index)) || !UNAVAILABLE_TAIL.test(s.text.slice(c.index! + m.index! + m[0].length))) continue;
-        unavailableAt = Math.min(unavailableAt, at + m.index!);
+        unavailableAt = Math.max(unavailableAt, at + m.index!);
       }
       const am0 = AFFIRM_RX.exec(y);
       // An emoji is a yes only in a short reply with no question: "Still hoping to meet someone. Anything
@@ -1785,7 +1785,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
   // it found no word it knows ("aight", "I'm game") or only about the time (this reader reads the time
   // options itself) is no veto.
   if (affirmAt < Infinity || STANDALONE_AFFIRMATION.test(t.trim())) {
-    const veto = shared.answer === "no" || (shared.answer === "unsure" && !shared.counter && shared.reason !== "no_signal") || unavailableAt > affirmAt && unavailableAt < Infinity;
+    const veto = shared.answer === "no" || (shared.answer === "unsure" && !shared.counter && shared.reason !== "no_signal") || unavailableAt > affirmAt;
     return veto ? { answer: "unclear", why: "mixed" } : { answer: "yes", why: "affirm" };
   }
   return { answer: "unclear", why: qualifiedWithdrawal ? "hedged" : "none" };
