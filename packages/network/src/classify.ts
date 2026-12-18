@@ -2372,10 +2372,17 @@ function leadingTimeRefusalAt(t: string, at: number, end?: number): number {
 
 const NEGATED_CONFLICT = new RegExp(String.raw`(?:\b(?:i|we)\s+(?:don'?t|do\s+not)\s+(?:have\s+(?:any\s+)?(?:plans|work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)s?)|have\s+to\s+work)|\b(?:i'?m|i\s+am|im|we'?re|we\s+are)\s+not\s+(?:busy|working|booked|away|out\s+of\s+town|at\s+work))\s+(?:(?:on|that|this)\s+)?(?:(?:${DAY_TOKEN})\s+(?:or|and)\s+)?$`);
 
-function probeTimeIsRefused(text: string, at: number, end: number): boolean {
+/** Where a negated conflict ("I don't have plans", "I'm not working") frees the time at `at`, or -1. */
+function negatedConflictAt(text: string, at: number): number {
   const from = lastBoundaryEnd(textBoundaries(text).clauseStart, at);
   const freed = NEGATED_CONFLICT.exec(text.slice(from, at));
-  const negated = freed ? negCueBetween(text, from, from + freed.index) || refusalAfter(text, at, end) : negatedAt(text, at, end - at);
+  return freed ? from + freed.index : -1;
+}
+
+function probeTimeIsRefused(text: string, at: number, end: number): boolean {
+  const from = lastBoundaryEnd(textBoundaries(text).clauseStart, at);
+  const freedAt = negatedConflictAt(text, at);
+  const negated = freedAt >= 0 ? negCueBetween(text, from, freedAt) || refusalAfter(text, at, end) : negatedAt(text, at, end - at);
   return negated || leadingTimeRefusalAt(text, at, end) >= 0;
 }
 
@@ -2849,7 +2856,7 @@ export function parseProbeReply(
   const all = options.map(o => o.key);
   // Every mention of an option, as a pick or a refusal. A key both picked and refused counts as picked.
   const pos = new Set<string>(), neg = new Set<string>(), strong = new Set<string>(), ownRefused = new Set<string>();
-  const individual = new Set<string>(), grouped = new Set<string>();
+  const individual = new Set<string>(), grouped = new Set<string>(), freed = new Set<string>();
   const pickedClauses = new Set<string>(), refusedClauses = new Set<string>();
   const qualifiedTimeRefusals = new Map<number, [number, readonly string[], boolean]>();
   const refusedTails = new Map<number, [number, string[]]>();
@@ -2903,9 +2910,13 @@ export function parseProbeReply(
       return refuse(keys, cl);
     }
     pickedClauses.add(cl);
+    // A day freed only by a negated conflict ("I don't have plans Saturday or Sunday") is weak like a
+    // group: a later refusal of that day ("but not Saturday") removes it.
+    const conflictFreed = negatedConflictAt(t, i) >= 0;
     for (const k of keys) {
       pos.add(k);
-      (group ? grouped : individual).add(k);
+      (group || conflictFreed ? grouped : individual).add(k);
+      if (conflictFreed) freed.add(k);
       if ((!unbound || !calendar) && onlyPick(i, len) || (clausePositivePick(t, cl) && !/\?/.test(t.slice(i + len, i + len + 2)))) strong.add(k);
     }
   };
@@ -3114,6 +3125,8 @@ export function parseProbeReply(
     && open.length && !unresolved.length && exceptSpan !== undefined
     && exceptSpanIsOnlyExcludedTimes(exceptSpan)) return explicitYes(open);
   if (c.why === "mixed" || c.why === "conditional" || c.why === "hedged") return unclear;
+  // Every freed day was refused again: ask, do not fall back to the day the member never named.
+  if (!picked.length && freed.size) return { ...unclear, why: "slot" };
   if (c.answer === "yes" && [...refusedClauses].some(clause => WORK_COMMITMENT_REFUSAL.test(clause))) {
     const clauseIdx = textBoundaries(t).clause;
     const unanchored = [...t.matchAll(BARE_CLOCK_GLOBAL)].some(m => {

@@ -408,6 +408,12 @@
 {"text":"Yes, we're not busy Thursday","answer":"yes","keys":["a"]}
 {"text":"Yes, I'm not away Saturday","answer":"yes","keys":["b"]}
 {"text":"Yes, I don't have plans Saturday or Sunday","answer":"yes","keys":["b","c"]}
+{"text":"Yes, I don't have plans Saturday or Sunday, but not Saturday","answer":"yes","keys":["c"]}
+{"text":"Yes, I don't have plans Saturday or Sunday, but I can't do Sunday","answer":"yes","keys":["b"]}
+{"text":"Yes, I'm not busy Saturday or Sunday, not Sunday","answer":"yes","keys":["b"]}
+{"text":"Yes, I'm not working Saturday or Sunday, but Saturday is out","answer":"yes","keys":["c"]}
+{"text":"Yes, I don't have plans Saturday or Sunday, but I can't do Saturday or Sunday","answer":"unclear","keys":[]}
+{"text":"Yes, I don't have plans Saturday or Sunday, Saturday works but not Sunday","answer":"yes","keys":["b"]}
 {"text":"Yes, I have no plans Thursday","answer":"yes","keys":["a"]}
 {"text":"Yes, I don't have time Thursday","answer":"no","keys":[]}
 {"text":"Yes, I don't think Thursday works","answer":"yes","keys":["b","c"]}
