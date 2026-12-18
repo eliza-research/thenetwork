@@ -275,6 +275,11 @@
 {"text":"No, I will not be working with them","answer":"no","keys":[]}
 {"text":"Yes, I will not be working Saturday but I'd rather not","answer":"no","keys":[]}
 {"text":"I can't, I will not be working Saturday","answer":"no","keys":[]}
+{"text":"Yes, I won't be working at 11am","answer":"yes","keys":["b"]}
+{"text":"Yes, I won't have a shift at 11 am","answer":"yes","keys":["b"]}
+{"text":"Yes, I will not have work at 2pm","answer":"yes","keys":["c"]}
+{"text":"Yes, I won't have a shift at 10 am","answer":"unclear","keys":[]}
+{"text":"Yes, I get out of work at 6pm","answer":"yes","keys":["a","b","c"]}
 {"text":"Saturday works. Thursday doesn't work","answer":"yes","keys":["b"]}
 {"text":"Saturday works, Thursday doesn't work, Sunday doesn't work","answer":"yes","keys":["b"]}
 {"text":"Saturday works, Thursday doesn't work, Sunday works","answer":"yes","keys":["b","c"]}

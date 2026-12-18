@@ -33,6 +33,7 @@ describe("probeReply: a negated future conflict is not a refusal", () => {
     ["Yes, I have no plans Saturday", ["Saturday"]], ["Sounds fun but I have plans Saturday", ["Sunday"]], ["Yes, but I can't do Saturday", ["Sunday"]],
     ["I won't be able to make it", []], ["Sounds fun but I won't make it", []], ["I won't be there", []], ["That won't work for me", []],
     ["I will not be able to make it", []], ["That will not be working for me", []], ["No, I will not be working with them", []],
+    ["Yes, I won't have a shift at 11 am", []],
   ])("%j books %j", async (text, days) => {
     expect(await bookedDays(text)).toEqual(days);
   });
