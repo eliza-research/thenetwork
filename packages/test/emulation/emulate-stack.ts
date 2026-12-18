@@ -154,6 +154,23 @@ export interface EmulateSiteHandle {
   readonly server: HttpServer;
 }
 
+export function resolveEmulateStackTokens(
+  overrides: Partial<EmulateStackTokens> | undefined,
+): EmulateStackTokens {
+  const pick = (value: string | undefined, fallback: string): string => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : fallback;
+  };
+  return {
+    admin: pick(overrides?.admin, DEFAULT_ADMIN_TOKEN),
+    reviewer: pick(overrides?.reviewer, DEFAULT_REVIEWER_TOKEN),
+    safety: pick(overrides?.safety, DEFAULT_SAFETY_TOKEN),
+    analyst: pick(overrides?.analyst, DEFAULT_ANALYST_TOKEN),
+    observatory: pick(overrides?.observatory, DEFAULT_OBSERVATORY_TOKEN),
+    proxySecret: pick(overrides?.proxySecret, DEFAULT_PROXY_SECRET),
+  };
+}
+
 export interface BootEmulateStackOptions {
   readonly ephemeral?: boolean;
   readonly seed?: number;
@@ -313,15 +330,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const enableAllMatching = opts.enableAllMatching !== false;
   const cities: readonly SeedCity[] = opts.cities ?? ["nyc", "sf", "la", "chicago", "miami"];
   const log = createLogger(Boolean(opts.verbose), ephemeral);
-
-  const tokens: EmulateStackTokens = {
-    admin: opts.tokens?.admin ?? DEFAULT_ADMIN_TOKEN,
-    reviewer: opts.tokens?.reviewer ?? DEFAULT_REVIEWER_TOKEN,
-    safety: opts.tokens?.safety ?? DEFAULT_SAFETY_TOKEN,
-    analyst: opts.tokens?.analyst ?? DEFAULT_ANALYST_TOKEN,
-    observatory: opts.tokens?.observatory ?? DEFAULT_OBSERVATORY_TOKEN,
-    proxySecret: opts.tokens?.proxySecret ?? DEFAULT_PROXY_SECRET,
-  };
+  const tokens = resolveEmulateStackTokens(opts.tokens);
 
   const savedEnv = new Map<string, string | undefined>();
   const setManagedEnv = (key: string, value: string | undefined): void => {
