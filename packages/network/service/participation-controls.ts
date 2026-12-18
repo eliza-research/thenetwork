@@ -111,12 +111,27 @@ export async function saveParticipationControl(tx: SQL, accounts: Pick<Accounts,
     }
     const state = !until ? participationControlState(command.pause)
       : member.participation_state === "paused" ? participationControlState(false) : member.participation_state;
-    const windowPayload = until ? { state: "paused", from: new Date(now).toISOString(), until, note: null } : null;
+    // spec/participationControls.md, "Pause and resume apply immediately to matching":
+    // repeating an already active pause with the same end is idempotent, so keep its
+    // start instead of rewriting the window and logging another setting change. A
+    // future window, a note, or any other field still makes this a replacement.
+    const existing = member.participation_window;
+    const savedWindow = existing && typeof existing === "object" && !Array.isArray(existing)
+      ? existing as Record<string, unknown> : null;
+    const savedFrom = savedWindow?.from === null ? null
+      : typeof savedWindow?.from === "string" ? Date.parse(savedWindow.from) : NaN;
+    const repeat = !!until && !!savedWindow && Object.keys(savedWindow).length === 4
+      && savedWindow.state === "paused" && savedWindow.note === null
+      && typeof savedWindow.until === "string" && Date.parse(savedWindow.until) === Date.parse(until)
+      && (savedFrom === null || (Number.isFinite(savedFrom) && savedFrom <= now && savedFrom < Date.parse(until)));
+    const windowPayload = until
+      ? repeat ? savedWindow : { state: "paused", from: new Date(now).toISOString(), until, note: null }
+      : null;
     const saved = await tx`update network.members set participation_state=${state}, participation_window=${windowPayload}::jsonb
       where app_id=${app.id} and id=${memberId} and (participation_state is distinct from ${state} or participation_window is distinct from ${windowPayload}::jsonb) returning id`;
     if (saved.length) await tx`insert into network.events(app_id, at, actor_type, actor_id, type, object_type, object_id, payload)
       values (${app.id}, ${new Date(now)}, 'member', ${memberId}, 'member_state_requested', 'member', ${memberId},
-        ${{ state: command.pause ? "paused" : "open", from: until ? new Date(now).toISOString() : null, until, source: "text" }}::jsonb)`;
+        ${{ state: command.pause ? "paused" : "open", from: windowPayload?.from ?? null, until, source: "text" }}::jsonb)`;
     if (command.pause && command.durationDays) {
       const span = command.durationDays % 7 === 0 ? `${command.durationDays / 7} week${command.durationDays === 7 ? "" : "s"}` : `${command.durationDays} day${command.durationDays === 1 ? "" : "s"}`;
       return `Matching is paused for this app for ${span}. Say ‘resume matching’ when you're ready.`;

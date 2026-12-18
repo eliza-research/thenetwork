@@ -149,6 +149,28 @@ test.skipIf(!pgAvailable)("a pause text naming a weekday stores a paused window 
       participation_state: "normal", opted_out: false,
       participation_window: { state: "paused", until: "2026-11-23T05:00:00.000Z" },
     });
+    // spec/participationControls.md, "Pause and resume apply immediately to matching":
+    // an idempotent repeat confirms without another setting-change event or a new start.
+    const firstWindow = (await member()).participation_window;
+    const stateEvents = async () => (await sql`select id from network.events where app_id='friendship' and type='member_state_requested'`).length;
+    expect(await stateEvents()).toBe(1);
+    expect(await (await send("Pause matching until Monday")).json()).toMatchObject({
+      outcome: "handled", reason: "participation_controls", replies: [expect.stringContaining("until Monday")],
+    });
+    expect((await member()).participation_window).toEqual(firstWindow);
+    expect(await stateEvents()).toBe(1);
+    // A future window with the same end is not the active pause: the text applies now.
+    await sql`update network.members set participation_window=${{ state: "paused", from: new Date(clock.now() + DAY).toISOString(), until: firstWindow.until, note: null }}::jsonb where app_id='friendship'`;
+    const immediateFrom = new Date(clock.now() + MINUTE).toISOString();
+    expect(await (await send("Pause matching until Monday")).json()).toMatchObject({ replies: [expect.stringContaining("until Monday")] });
+    expect((await member()).participation_window).toEqual({ state: "paused", from: immediateFrom, until: firstWindow.until, note: null });
+    expect(await stateEvents()).toBe(2);
+    // A window carrying a note is a different setting, so the text replaces it.
+    await sql`update network.members set participation_window=${{ state: "paused", from: firstWindow.from, until: firstWindow.until, note: "trip" }}::jsonb where app_id='friendship'`;
+    const replacedFrom = new Date(clock.now() + MINUTE).toISOString();
+    expect(await (await send("Pause matching until Monday")).json()).toMatchObject({ replies: [expect.stringContaining("until Monday")] });
+    expect((await member()).participation_window).toEqual({ state: "paused", from: replacedFrom, until: firstWindow.until, note: null });
+    expect(await stateEvents()).toBe(3);
     expect(await (await send("Resume matching")).json()).toMatchObject({ replies: [expect.stringContaining("Matching is no longer paused")] });
     expect(await member()).toMatchObject({ participation_state: "normal", participation_window: null });
     expect(await (await send("Pause matching until Friday")).json()).toMatchObject({
@@ -158,6 +180,13 @@ test.skipIf(!pgAvailable)("a pause text naming a weekday stores a paused window 
       participation_state: "normal",
       participation_window: { state: "paused", until: "2026-11-20T05:00:00.000Z" },
     });
+    // A repeated relative duration names a later end, so it is a real change.
+    expect(await (await send("Pause me for a week")).json()).toMatchObject({ replies: [expect.stringContaining("for 1 week")] });
+    const weekWindow = (await member()).participation_window;
+    const eventsBeforeRepeat = await stateEvents();
+    expect(await (await send("Pause me for a week")).json()).toMatchObject({ replies: [expect.stringContaining("for 1 week")] });
+    expect(Date.parse((await member()).participation_window.until) - Date.parse(weekWindow.until)).toBe(MINUTE);
+    expect(await stateEvents()).toBe(eventsBeforeRepeat + 1);
   } finally {
     await service?.close();
     await sql.close();
