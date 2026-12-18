@@ -104,18 +104,15 @@ function exportTarget(exportsMap: Record<string, unknown> | undefined, key: stri
   return undefined;
 }
 
-const fileImportsCache = new Map<string, readonly string[]>();
-
 function importsOf(absFile: string): readonly string[] {
-  const cached = fileImportsCache.get(absFile);
-  if (cached) return cached;
+  // No cross-call cache: a file whose imports changed since an earlier hash in this
+  // process must contribute its current imports, or the block hash keys on stale code.
   const specs: string[] = [];
   const text = readFileSync(absFile, "utf8");
   for (const match of text.matchAll(IMPORT_SPECIFIER)) {
     const spec = match[1] ?? match[2];
     if (spec) specs.push(spec);
   }
-  fileImportsCache.set(absFile, specs);
   return specs;
 }
 
