@@ -18,9 +18,10 @@ export interface OppScore { points: number; parts: { label: string; points: numb
 /** Points one opportunity earned so far. */
 export function scoreOpportunity(o: ObsOpportunity): OppScore {
   const parts: OppScore["parts"] = [];
-  const yes = o.participants.filter(id => countsAsAcceptance(o.status[id])).length;
-  const no = o.participants.filter(id => o.status[id] === "declined").length;
-  const noShow = o.participants.filter(id => o.status[id] === "no_show").length;
+  const participants = [...new Set(o.participants)];
+  const yes = participants.filter(id => countsAsAcceptance(o.status[id])).length;
+  const no = participants.filter(id => o.status[id] === "declined").length;
+  const noShow = participants.filter(id => o.status[id] === "no_show").length;
   if (yes) parts.push({ label: `${yes} accepted`, points: yes * POINTS.accept });
   if (no) parts.push({ label: `${no} declined`, points: no * POINTS.decline });
   if (isHeld(o)) parts.push({ label: `met · ${(meanEnjoyment(o) * 100).toFixed(0)}% enjoyment`, points: Math.round(POINTS.meetingScale * meanEnjoyment(o)) });
@@ -43,7 +44,7 @@ export function scoreboard(opps: Iterable<ObsOpportunity>, extra: Record<string,
     let points = extra[source] ?? 0, accepted = 0, declined = 0, meetings = 0, attended = 0, slots = 0, enj = 0, enjN = 0, compatible = 0, judged = 0, unsafe = 0;
     for (const o of list) {
       points += scoreOpportunity(o).points;
-      for (const id of o.participants) {
+      for (const id of new Set(o.participants)) {
         const st = o.status[id]!;
         if (countsAsAcceptance(st)) accepted++;
         if (st === "declined") declined++;
