@@ -87,6 +87,29 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect(await s.actOnDelivery(action, "imessage", T0 + 4)).toBe(false);
       expect(await s.signals(personId)).toMatchObject([{ surface: "claude", acted: 1, ignoredStreak: 0, lastUsedAt: T0 + 3 }]);
     });
+
+    test("expiring deliveries sent before the member used the surface again does not restart the streak", async () => {
+      const personId = "c6";
+      await s.setActive(personId, "claude", true);
+      const deliver = async (name: string, sentAt: number) => {
+        const item = (await s.addItem({ ...base, personId, subjectId: name }, T0)).item;
+        expect(await s.recordDelivery(
+          { deliveryId: `ntf_${name}`, personId, itemIds: [item.id], target: "claude", countsTowardCap: false, sentAt }, 2,
+        )).toBe(true);
+      };
+      await deliver("before-use-a", T0);
+      await deliver("before-use-b", T0);
+      // The member uses Claude again after both sends, before the outcome sweep.
+      await s.touch(personId, "claude", T0 + 24 * 3600_000);
+      await s.expireDeliveries(T0 + 1, T0 + 73 * 3600_000);
+      expect(await s.signals(personId)).toMatchObject(
+        [{ surface: "claude", active: true, ignored: 2, ignoredStreak: 0, lastUsedAt: T0 + 24 * 3600_000 }],
+      );
+      // A delivery sent after that use and left unused still counts toward the streak.
+      await deliver("after-use", T0 + 48 * 3600_000);
+      await s.expireDeliveries(T0 + 48 * 3600_000 + 1, T0 + 121 * 3600_000);
+      expect(await s.signals(personId)).toMatchObject([{ surface: "claude", ignored: 3, ignoredStreak: 1 }]);
+    });
   });
 }
 
