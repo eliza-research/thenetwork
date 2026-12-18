@@ -43,4 +43,16 @@ describe("parameterizeLocalExchangeUrl craigslist neighborhood", () => {
     expect(new URL(parameterized).searchParams.get("query")).toBe("studio Williamsburg");
     expect(validateExternalUrl(parameterized)).toBe(parameterized);
   });
+
+  test("neighborhood is not duplicated when the search terms already name it", () => {
+    const parameterized = parameterizeLocalExchangeUrl(
+      "https://newyork.craigslist.org/search/apa",
+      {
+        city: "nyc",
+        neighborhood: "Williamsburg",
+        publicTags: ["interest:williamsburg", "interest:studio"],
+      },
+    );
+    expect(new URL(parameterized).searchParams.get("query")).toBe("williamsburg studio");
+  });
 });
