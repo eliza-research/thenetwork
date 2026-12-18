@@ -83,7 +83,8 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       expect(await start.text()).not.toContain(sent.code);
       const c = await store.latestChallenge("career", p);
       expect(c).toMatchObject({ provider: "blooio", attempts: 0, expiresAt: now + 600000 });
-      expect(c!.codeHash).toBe(keyedHash(KEY, `career:${p}:${sent.code}`));
+      // Existing challenges use the public app name, even after a domain ID changes.
+      expect(c!.codeHash).toBe(keyedHash(KEY, `peon:${p}:${sent.code}`));
       expect(JSON.stringify(c)).not.toContain(sent.code);
       expect(await service(provider()).verify("friendship", p, sent.code)).toBe(false);
       const first = await post("/api/auth/otp/verify", { phone: p, code: sent.code });
@@ -148,7 +149,7 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       expect(await start.text()).not.toContain(sent.code);
       expect(await store.latestChallenge("friendship", p)).toMatchObject({
         provider: "blooio",
-        codeHash: keyedHash(KEY, `friendship:${p}:${sent.code}`),
+        codeHash: keyedHash(KEY, `friends:${p}:${sent.code}`),
         attempts: 0,
         expiresAt: now + 600000,
       });
