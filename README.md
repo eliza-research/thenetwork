@@ -112,6 +112,11 @@ pnpm run test:integration
 pnpm run test:e2e
 ```
 
+[CI](.github/workflows/ci.yml) runs on non-draft pull requests into `develop`
+or `main` and on pushes to `develop`. It skips documentation-only changes.
+It checks types, UI lint, the site builds, the worker, signed proxy requests
+and the Eliza contract. Run the full validation suite locally.
+
 The simulator runs offline and calls no model. The integration and e2e suites
 use real Postgres and HTTP. [CONTRIBUTING.md](CONTRIBUTING.md#6-the-validation-layer)
 lists the checks and test requirements.
@@ -142,8 +147,9 @@ pnpm run deploy:plan   # show the changes; read-only
 pnpm run deploy        # apply the changes
 ```
 
-Production sites deploy from the `main` release branch through a reviewed
-GitHub environment.
+Each push to `main` starts a [site deployment](.github/workflows/deploy-sites.yml).
+After production approval, the workflow builds all four sites, checks the worker
+offline, and publishes only if the commit is still the head of `main`.
 
 Build both Railway images from the repository root. In each service, set
 the config file path to [`/apps/backend/railway.toml`](apps/backend/railway.toml)
@@ -191,7 +197,7 @@ guaranteed or held in escrow.
 | `packages/claude-plugin`, `packages/openai-plugin` | [Agent plugins](apps/site/PLUGINS.md) built from the same four skills. Run `pnpm run plugins:check` to check the snapshots. |
 | [`packages/mock-services`](packages/mock-services/README.md) | Shared provider setup, service manifest, browser agents and integration tests. |
 | `packages/test` | Shared drivers, fixtures, live tests and cross-service end-to-end and QA suites. |
-| `packages/scripts` | CI planning, sharding, type checking and spec commands. |
+| `packages/scripts` | Type checking, simulation cache keys and spec commands. |
 | `packages/sim/evals`, `packages/sim/synthetic` | Evaluation corpora, runners and [synthetic members](packages/sim/synthetic/README.md). |
 
 The member conversation runs in Eliza v4, upstream in `elizaOS/eliza`

@@ -137,7 +137,7 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 | `GOOGLE_PLACES_API_KEY` | Google Places API (New) key for external venue discovery and live open checks with minimal FieldMask (`packages/platform/src/venue-provider.ts`). Makes no call when empty. | Optional | Google Cloud console |
 | `OBSERVATORY_PG_PORT`, `OBSERVATORY_PG_DIR` | Port (default 54339) and data folder (default `runs/pg`) of the dev Postgres. The integration and e2e tests use it. | Optional | |
 | `PG_BIN_DIR` | Folder of the Postgres client programs, if they are not on PATH. | Optional | |
-| `REQUIRE_PG` | `1` makes a Postgres test or sim block fail instead of skip when there is no Postgres. CI sets it. | Optional. Set it to prove that no Postgres case skipped. | |
+| `REQUIRE_PG` | `1` makes a Postgres test or sim block fail instead of skip when there is no Postgres. | Optional. Set it to prove that no Postgres case skipped. | |
 | `NETWORK_DATABASE_URL` | The Postgres database of the service. `pnpm run platform:dev` and `pnpm run db:migrate` need a local one. | Platform dev (section 8) | `postgres://$USER@localhost:54339/<your db>` |
 | `DATABASE_URL` | Fallback database URL for the Observatory and the backend. | Optional | |
 | `PLATFORM_ENV` | `dev`, `staging` or `production`. `platform:dev` sets `dev`. Never set `production` locally. | Set by the dev scripts | |

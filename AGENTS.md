@@ -91,7 +91,7 @@ accepted merges and pays after maintainer review. There is no escrow.
 
 **Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `apps/backend/backend.test.ts`, `apps/site/deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
 
-**Postgres in the simulations.** The safety, ops, pipeline, pipeline-love and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. CI's sim job has a Postgres service and `REQUIRE_PG=1`, and it fails on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
+**Postgres in the simulations.** The safety, ops, pipeline, pipeline-love and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. Set `REQUIRE_PG=1` to fail on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
 
 ## Code invariants
 
