@@ -40,7 +40,7 @@ import { serveSite } from "../../../apps/site/dev.ts";
 const REPO = resolve(import.meta.dirname, "../../..");
 const HOST = "127.0.0.1";
 
-const DEPLOYED_ENV_VALUES = new Set(["staging", "stage", "production", "prod"]);
+const LOCAL_ENV_VALUES = new Set(["dev", "development", "local", "test"]);
 
 const LIVE_PROVIDER_ENV_KEYS = [
   "SURPLUS_API_KEY",
@@ -202,11 +202,11 @@ export interface EmulateStackHandle {
   stop: () => Promise<void>;
 }
 
-function assertNonDeployedEnvironment(env: NodeJS.ProcessEnv): void {
+export function assertNonDeployedEnvironment(env: NodeJS.ProcessEnv): void {
   for (const key of ["NODE_ENV", "PLATFORM_ENV", "NETWORK_ENV"] as const) {
     const val = env[key]?.trim().toLowerCase();
-    if (val && DEPLOYED_ENV_VALUES.has(val)) {
-      throw new Error(`Emulate mode refused in deployed environment (${key}=${env[key]})`);
+    if (val && !LOCAL_ENV_VALUES.has(val)) {
+      throw new Error(`Emulate mode refused outside a local environment (${key}=${env[key]})`);
     }
   }
 }
