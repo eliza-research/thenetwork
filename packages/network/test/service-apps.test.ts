@@ -42,15 +42,14 @@ const test = base.extend("db", async ({}, { onCleanup }) => {
   const open: NetworkService[] = [];
   const sql = new SQL({ url, max: 2 });
   onCleanup(async () => {
+    const closed = await Promise.allSettled(open.map(s => s.close()));
     try {
-      await Promise.all(open.map(s => s.close()));
+      await sql.close();
     } finally {
-      try {
-        await sql.close();
-      } finally {
-        await dropDb(url, { force: false });
-      }
+      await dropDb(url, { force: false });
     }
+    const failed = closed.filter(result => result.status === "rejected");
+    if (failed.length) throw new AggregateError(failed.map(result => result.reason), "Service teardown failed");
   });
 
   function service(clock: SimClock, more: Partial<ServiceOptions> = {}) {

@@ -31,20 +31,22 @@ describe.skipIf(!pgAvailable)("service login on the first deploy (SD-163)", () =
     if (!createdRoles.length) return;
     const admin = new SQL({ url: new URL("/postgres", url).toString(), max: 1 });
     try {
-      await admin.unsafe(`drop role ${createdRoles.join(", ")}`);
+      await admin.unsafe(`drop role if exists ${createdRoles.join(", ")}`);
     } finally {
       await admin.close();
     }
   });
 
   test("a crash after create role leaves no half-made login; the next boot makes a complete one", async () => {
-    const first = new SQL({ url, max: 1 });
-    await expect(ensureServiceLogin(async q => {
-      if (q.startsWith("grant network_service")) { await first.close(); throw new Error("process killed"); }
+    await expect(asOwner(first => ensureServiceLogin(async q => {
+      if (q.startsWith("grant network_service")) {
+        createdRoles.push(crashed);
+        await first.close();
+        throw new Error("process killed");
+      }
       return first.unsafe(q);
-    }, loginUrl(crashed))).rejects.toThrow();
+    }, loginUrl(crashed)))).rejects.toThrow("process killed");
     const login = await asOwner(sql => ensureServiceLogin(q => sql.unsafe(q), loginUrl(crashed)));
-    if (login.created) createdRoles.push(crashed);
     expect(login.created).toBe(true);
     expect(await isMember(crashed)).toBe(true);
     expect(await bootCheck(crashed)).toBeUndefined();
