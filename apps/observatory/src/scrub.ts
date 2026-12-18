@@ -81,5 +81,5 @@ export function scrubText(text: string, reveal: boolean): string {
 export function scrubFacet(f: Facet, reveal: boolean): Facet {
   if (reveal) return f;
   if (f.scope === "agent_private" || f.sensitive) return { ...f, value: "[private · agent only]", tags: [] };
-  return { ...f, value: scrubText(f.value, false) };
+  return { ...f, value: scrubText(f.value, false), tags: f.tags.map(tag => scrubText(tag, false)) };
 }
