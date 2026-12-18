@@ -13,8 +13,10 @@ export function headline(n: number): string {
 }
 
 export function composeThreadText(items: readonly InboxItem[]): string {
-  const lines = items.slice(0, MAX_THREAD_LINES).map(i => i.summary.replace(/\s+/g, " ").trim());
-  const more = items.length - lines.length;
+  const summaries = items.map(i => i.summary.replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (summaries.length === 0) return headline(items.length);
+  const lines = summaries.slice(0, MAX_THREAD_LINES);
+  const more = summaries.length - lines.length;
   if (more > 0) lines.push(`+${more} more. ${UPDATE_REPLY}`);
   return lines.join("\n");
 }
