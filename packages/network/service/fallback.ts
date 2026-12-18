@@ -694,10 +694,7 @@ export class ExternalFallbackOrchestrator {
     const offset = Math.max(0, input.offset ?? 0);
 
     const session = await this.loadSession(tx, input.appId, input.memberId);
-    const excludeShownBeforeMs = input.replay
-      ? Math.min(now, input.replayReceivedAt ?? now) - 1
-      : undefined;
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, undefined);
     const exclusions = hidden.size + (session?.shownIds.size ?? 0);
     const res = await this.provider.query({
       appId: input.appId,
@@ -796,10 +793,7 @@ export class ExternalFallbackOrchestrator {
     if (isMinor && !externalRecAllowedForAge(kind, "AudienceAllAges", true, input.memberAge)) return 0;
     const now = this.clock.now();
     const session = await this.loadSession(tx, input.appId, input.memberId);
-    const excludeShownBeforeMs = input.replay
-      ? Math.min(now, input.replayReceivedAt ?? now) - 1
-      : undefined;
-    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, excludeShownBeforeMs);
+    const hidden = await this.memberHiddenRecIds(tx, input.appId, input.memberId, now, undefined);
     const exclusions = hidden.size + (session?.shownIds.size ?? 0);
     const res = await this.provider.query({
       appId: input.appId,
