@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SimClock } from "@thenetwork/core";
+import { publicAppId, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -25,8 +25,8 @@ test.skipIf(!pgAvailable).each([
   const sql = new SQL(url);
   const clock = new SimClock(START_MS);
   const turnSecret = "synthetic-area-third-person-signing-key";
-  const app = APPS.friends;
-  const appRuntime = "friends:nyc";
+  const app = APPS.friendship;
+  const appRuntime = "friendship:nyc";
   const e164 = "+12125550971";
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550970", clock, log: () => {}, provider: {
     kind: "sim", send: async request => ({ providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }),
@@ -45,7 +45,7 @@ test.skipIf(!pgAvailable).each([
       clock.advance(60_000);
       const input: TurnRequest = {
         messageId: `fixture-area-third-person-${++seq}`, channel: "blooio", transport: "imessage",
-        app: app.id, receivedAt: clock.now(), from: e164, to: null, text: body,
+        app: publicAppId(app.id), receivedAt: clock.now(), from: e164, to: null, text: body,
       };
       const json = JSON.stringify(input);
       const headers = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id: input.messageId, body: json, nowS: Math.floor(clock.now() / 1000) });
