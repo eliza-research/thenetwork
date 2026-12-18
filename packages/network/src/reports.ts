@@ -74,8 +74,33 @@ export function otherAgeStated(body: string): number | undefined {
   return lowest;
 }
 
+// One table for physical-assault reports: [base, third person, past/participle,
+// progressive, idiom guard after the object or participle, reads as danger now].
+// Every form of every verb is read the same way, instead of one past-tense
+// "<verb> me" slice per verb (choked/strangled included).
+const ASSAULT_VERBS: ReadonlyArray<readonly [string, string, string, string, string, boolean]> = [
+  ["punch", "punches", "punched", "punching", "", true],
+  ["slap", "slaps", "slapped", "slapping", "", true],
+  ["shove", "shoves", "shoved", "shoving", "", true],
+  ["push", "pushes", "pushed", "pushing", "(?!\\s+to\\b)", false],
+  ["kick", "kicks", "kicked", "kicking", "", true],
+  ["attack", "attacks", "attacked", "attacking", "", true],
+  ["choke", "chokes", "choked", "choking", "(?!\\s+(?:up|on|back|with)\\b)", true],
+  ["strangle", "strangles", "strangled", "strangling", "(?!\\s+(?:up|on|back|with)\\b)", true],
+  ["hit", "hits", "hit", "hitting", "(?!\\s+up\\b)", true],
+];
+const ASSAULT_REPORT = ASSAULT_VERBS.map(([base, third, past, progressive, guard]) =>
+  `(?:${third}|${past}|${progressive})\\s+(?:me|us)${guard}`
+  + `|(?:tried|trying|attempted|attempting)\\s+to\\s+${base}\\s+(?:me|us)${guard}`
+  + `|(?:was|were|got|been|being)\\s+${past}${guard}`,
+).join("|");
+const ASSAULT_NOW = ASSAULT_VERBS.filter(([, , , , , now]) => now)
+  .map(([, , past, progressive, guard]) =>
+    `${progressive}\\s+(?:me|us)${guard}|being\\s+${past}${guard}`)
+  .join("|");
+
 const KINDS: [ReportKind, RegExp][] = [
-  ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
+  ["unsafe", new RegExp(`\\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|${ASSAULT_REPORT}|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\\b`, "i")],
   ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
   ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
   ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
@@ -107,7 +132,9 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:need|send)\s+emergency\s+help\b/i,
   /\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i,
   /\b(?:won't|will\s+not|isn't|is\s+not|aren't|are\s+not|refus(?:es|ing)\s+to)\s+let(?:ting)?\s+(?:me|us)\s+(?:leave|go|out)\b/i,
-  /\b(?:following|stalking|chasing|threatening|attacking|cornering)\s+(?:me|us)\b(?!\s+on\s+(?:ig|insta|instagram|twitter|x|tiktok|linkedin|threads|bluesky|facebook|social)\b)/i,
+  /\b(?:following|stalking|chasing|threatening|cornering)\s+(?:me|us)\b(?!\s+on\s+(?:ig|insta|instagram|twitter|x|tiktok|linkedin|threads|bluesky|facebook|social)\b)/i,
+  new RegExp(`\\b(?:${ASSAULT_NOW})\\b`, "i"),
+  /\bpushing\s+(?:me|us)\s+(?:against|into|down)\b/i,
   /\b(?:i(?:'m| am)|we(?:'re| are))\s+(?:currently\s+)?(?:hiding\s+(?:in|inside|behind|from)|trapped)\b/i,
   /\bhiding\s+(?:in|inside)\s+(?:the\s+)?(?:bathroom|restroom|stall|car|closet|back|kitchen|corner|lobby)\b|\bhiding\s+from\s+(?:him|her|them|my\s+date)\b/i,
   /^\s*(?:help[,!\s]+)?trapped\s*[!]*$/i,
@@ -118,7 +145,6 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:llama\s+al\s+911|no\s+me\s+deja\s+salir|me\s+est[aá]\s+siguiendo|estoy\s+en\s+peligro)\b/i,
 ];
 const COUNTERPART_SUBJECT = /^(?:he|she|they|my date|the person i met)\b/i;
-const DIRECT_CHOKING_REPORT = /^(?:he|she|they|my date|the person i met) choked me[.!]?$/i;
 
 const LEADING_CONDITION = /\b(?:if|when|whenever|sometimes|unless|suppose|whether|imagine|hypothetically)\b/i;
 const FIRST_PERSON_UNSAFE_FEELING = /^\s*(?:help[,!\s]+)?(?:(?:i(?:'m| am)|we(?:'re| are))\s+(?:(?:feeling\s+)?(?:unsafe|not\s+safe)|not\s+feeling\s+safe)|(?:i|we)\s+(?:feel\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe)|(?:feel|feeling)\s+(?:unsafe|not\s+safe)|(?:don'?t|do\s+not)\s+feel\s+safe|not\s+feeling\s+safe)(?:\s+(?:here|now|right\s+now))?\s*$/i;
@@ -293,8 +319,7 @@ export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
   if (otherAgeStated(t) !== undefined || BARE_MINOR_REPORT.test(t.trim())) return "minor";
   for (const [k, re] of KINDS) {
-    const directHarm = k === "unsafe" && DIRECT_CHOKING_REPORT.test(t.trim());
-    if (reportsHarm(t, re) || directHarm || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
+    if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
   if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
   return "other";
