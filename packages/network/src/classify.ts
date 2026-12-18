@@ -1309,7 +1309,7 @@ export function areaOf(text: string, city?: CityId): { area?: string; unknown?: 
 /** Facet tags a member reveals when answering onboarding questions or asking for something. Never guesses. */
 export function extractProfile(body: string, city?: CityId): Profile {
   const t = normText(body);
-  const interests = new Set<string>(), skills = new Set<string>(), desires = new Set<string>(), notWanted = new Set<string>();
+  const interests = new Set<string>(), skills = new Set<string>(), desires = new Set<string>(), notWanted = new Set<string>(), refusedInterests = new Set<string>();
   let negatedAsk = false;
   const kept: string[] = [];
   for (const s of sentencesOf(t)) {
@@ -1328,7 +1328,9 @@ export function extractProfile(body: string, city?: CityId): Profile {
     };
     let nextPartOffset = 0;
     // A negation scopes over what comes after it in its sentence ("I like jazz but don't want a band" splits at "but").
-    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)/)) {
+    // A bare "yes <thing>" verdict restarts the clause, so an earlier
+    // refusal does not scope over it ("no hiking, yes cooking").
+    for (const part of x.split(/\b(?:but|though|although|however|except)\b|,\s*(?=(?:and )?(?:i|i'm|im)\b)|,\s*(?=(?:yes|yep|yeah)\b)/)) {
       const partOffset = x.indexOf(part, nextPartOffset);
       nextPartOffset = partOffset + part.length;
       const neg = NEG_WANT.exec(part);
@@ -1346,13 +1348,16 @@ export function extractProfile(body: string, city?: CityId): Profile {
         if (!m) continue;
         // Negated before the want ("I don't want to meet founders"), or right after it ("dating isn't for me").
         const after = part.slice(m.index + m[0].length);
-        if (excluded || NEG_WANT.test(part.slice(0, m.index)) || /^\s*(?:is|are|'s|'re)?\s*(?:n't|not|isn'?t|aren'?t)\b(?! only)/.test(after)) notWanted.add(id);
+        if (excluded || NEG_WANT.test(part.slice(0, m.index)) || /^\s*(?:is|are|'s|'re)?\s*(?:n't|not|isn'?t|aren'?t)\b(?! only)/.test(after) || /^\s*(?:[-:]\s*)?(?:is\s+a\s+)?no\b(?!\s+(?:problem|prob|worries|worry|rush|pressure|biggie|doubt|stress|sweat|complaints)\b)/.test(after)) notWanted.add(id);
         else if (wantCtx || SELF_WANTS.has(id)) desires.add(id);
         break;
       }
       for (const [tag, rx] of Object.entries(INTEREST_LEX)) {
         const m = rx.exec(part);
-        if (m && !excluded && !(m.index > negAt)) interests.add(tag);
+        if (!m) continue;
+        // A bare no verdict right after the name refuses it ("hiking no").
+        if (/^\s*(?:[-:]\s*)?(?:is\s+a\s+)?no\b(?!\s+(?:problem|prob|worries|worry|rush|pressure|biggie|doubt|stress|sweat|complaints)\b)/.test(part.slice(m.index + m[0].length))) refusedInterests.add(tag);
+        else if (!excluded && !(m.index > negAt)) interests.add(tag);
       }
       if (FIRST_PERSON.test(part)) for (const [tag, rx] of SKILL_LEX) {
         for (const m of part.matchAll(rx)) {
@@ -1387,7 +1392,8 @@ export function extractProfile(body: string, city?: CityId): Profile {
   const plain = kept.join(" ");
   const wholeWord = (phrase: string) => new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?\\b`).test(plain);
   for (const d of ALL_DESIRES) if (wholeWord(d.text.toLowerCase()) && !notWanted.has(d.id)) desires.add(d.id);
-  for (const i of INTERESTS) if (wholeWord(i.label.toLowerCase())) interests.add(i.tag);
+  for (const i of INTERESTS) if (wholeWord(i.label.toLowerCase()) && !refusedInterests.has(i.tag)) interests.add(i.tag);
+  for (const tag of refusedInterests) interests.delete(tag);
   // A negated like is not an interest ("not into running"): drop interests named only after a negation.
   const where = areaOf(body, city);
   const targetCity = where.area ? undefined : extractTargetCity(body);
