@@ -148,7 +148,7 @@ const SELF_PROMOTION_CUES = [
   String.raw`treated\s+(?:it|coffee|the\s+meetup|dinner|drinks|the\s+date)\s+as\s+a\s+(?:sales\s+call|marketing\s+opportunity|networking\s+event|business\s+meeting)`,
   String.raw`turned\s+(?:it|coffee|the\s+meetup|dinner|drinks|the\s+date)\s+into\s+a\s+(?:sales\s+call|marketing\s+pitch|business\s+meeting|networking\s+event)`,
 ];
-const SELF_PROMOTION = new RegExp(`\b(?:${SELF_PROMOTION_CUES.join("|")})\b`, "i");
+const SELF_PROMOTION = new RegExp(String.raw`\b(?:${SELF_PROMOTION_CUES.join("|")})\b`, "i");
 
 const KINDS: [ReportKind, RegExp][] = [
   ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
