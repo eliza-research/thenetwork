@@ -1,4 +1,4 @@
-// CI requires the local Postgres binaries so database tests cannot silently skip.
+// Set REQUIRE_PG=1 to fail when the local Postgres binaries are missing.
 import { pgAvailable } from "./test/pg.ts";
 
 if (import.meta.main) {
