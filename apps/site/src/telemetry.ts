@@ -124,11 +124,13 @@ export function sendSiteEvent(
   if (typeof window === "undefined") return false;
   const attr = readStoredAttribution();
   const path = cleanParam(opts.path ?? window.location.pathname);
+  const cta = cleanParam(opts.cta);
+  const app = cleanParam(opts.app);
   const payload: Record<string, string> = {
     event,
     ...(path ? { path } : {}),
-    ...(opts.cta ? { cta: opts.cta } : {}),
-    ...(opts.app ? { app: opts.app } : {}),
+    ...(cta ? { cta } : {}),
+    ...(app ? { app } : {}),
     ...(attr?.utmSource ? { utmSource: attr.utmSource } : {}),
     ...(attr?.utmMedium ? { utmMedium: attr.utmMedium } : {}),
     ...(attr?.utmCampaign ? { utmCampaign: attr.utmCampaign } : {}),
