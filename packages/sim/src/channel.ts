@@ -2,8 +2,9 @@
 // gateway (PRD 32.2, 34.2 "Channel gateway"): timestamps from the Clock, carrier-level
 // STOP/START/HELP keywords, outbound idempotency, seeded delivery failures, and a
 // per-recipient log. The Network under test talks to members only through this.
-import { HELP_TEXT, isDirectSharedLineStop, KEYWORDS, keywordKey, STOP_CONFIRMATION, type Clock, type MemberId } from "@thenetwork/core";
+import { HELP_TEXT, isDirectSharedLineStop, KEYWORDS, keywordKey, parseOptOut, STOP_CONFIRMATION, type Clock, type MemberId } from "@thenetwork/core";
 import { Rng } from "@thenetwork/core";
+import { APPS } from "../../platform/src/apps.ts";
 
 export type { ChannelKind, DeliveryStatus, Direction, Keyword, MenuOption, Reaction, SimItem, SimMessage, SimMeta, TimeOption } from "@thenetwork/core";
 export { REACTION_TEXT } from "@thenetwork/core";
@@ -18,9 +19,18 @@ const HELP_WORDS = new Set<string>(KEYWORDS.help);
 
 export { HELP_TEXT, STOP_CONFIRMATION };
 
+// The app domains a "stop <app>" / "leave <app>" names, so a per-app leave is not read
+// as a global STOP (core parseOptOut needs the list; without it "Stop slop" reads global).
+const APP_DOMAINS = Object.values(APPS).map(a => a.domain);
+
 export function detectKeyword(body: string): Keyword | undefined {
   const t = keywordKey(body);
   if (STOP_WORDS.has(t) || isDirectSharedLineStop(body)) return "STOP";
+  // A free-text opt-out ("please stop texting me", "STOP please remove me from all
+  // outreach") is a STOP on the shared line too, the way the production gateway reads it
+  // (core parseOptOut, platform consent.ts). Only a global one: a per-app leave is not a STOP.
+  const conversation = parseOptOut(body, { apps: APP_DOMAINS });
+  if (conversation.match !== "none" && conversation.scope === "all") return "STOP";
   if (START_WORDS.has(t)) return "START";
   if (HELP_WORDS.has(t)) return "HELP";
   return undefined;
