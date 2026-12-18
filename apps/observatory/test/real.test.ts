@@ -8,7 +8,7 @@ import { DATA_DIR, readJsonl, type EdgeRecord, type FacetRecord } from "../../..
 import { rowsFromDataset, rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { HIDDEN_MESSAGE, RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 180_000;
 const PHONE = /\+?1?[-\s.]?\(?\d{3}\)?[-\s.]\d{3}[-\s.]\d{4}/;

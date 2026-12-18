@@ -5,7 +5,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { DAY, HOUR } from "@thenetwork/core";
 import { RealSource } from "../src/sources/real.ts";
 import type { ObsEdge } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const START = Date.parse("2026-10-05T07:00:00Z");
 const sorted = (edges: Iterable<ObsEdge>) => [...edges].sort((a, b) => a.id.localeCompare(b.id));

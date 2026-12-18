@@ -20,7 +20,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { Lab, LAB_LIMITS, labEnv, resultsOf, validateLab } from "../src/lab.ts";
 import { createServer, WS_EXPIRED, WS_FORBIDDEN, type ObservatoryServer } from "../src/server.ts";
 import { AccessVerifier, parseTokenGrants } from "../src/staff.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { rowsFromGame, writeRows } from "../db/writer.ts";

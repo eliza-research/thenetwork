@@ -53,7 +53,7 @@ pure def careerSearchJobTypeAllowed(jobType: str): bool = careerSearchJobTypes.c
 
 ### Read back the whole draft and accept only its exact confirmation
 
-Keep one private draft per member for 15 minutes. A new draft replaces the earlier one. A command confirming the draft must quote its exact reference and arrive after the draft and before the deadline. The current member can discard the draft. An ordinary affirmative reply, a late response or an older reference cannot save it. Store the accepted facts and active search together with the confirmation reply. Replace only facts from this candidate search. The normal standing-intent controls can pause or close the search. Its normal intent horizon is 90 days.
+Keep one private draft per member for 15 minutes. A new draft replaces the earlier one. A command confirming the draft must quote its exact reference. Its receipt time must be at or after the draft time, and the service must process it before the deadline. The current member can discard the draft. An ordinary affirmative reply, a late response or an older reference cannot save it. Store the accepted facts and active search together with the confirmation reply. Replace only facts from this candidate search. The normal standing-intent controls can pause or close the search. Its normal intent horizon is 90 days.
 
 ```quint
 pure val careerSearchDraftMs = 900000

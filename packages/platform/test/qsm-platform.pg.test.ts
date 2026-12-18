@@ -10,7 +10,7 @@ import { APPS } from "../src/apps.ts";
 import { keywordEvent } from "../src/consent.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { LocalDiskPhotoStorage, PgPhotoStore, PHOTO_CONSENT, PHOTO_MAX_PER_PERSON, PHOTO_PENDING_MS, PhotoService } from "../src/photos.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 let seq = 0;
 const newPhone = () => `+1646556${String(1000 + ++seq)}`;

@@ -10,7 +10,7 @@ import {MemoryPeopleStore} from "../src/store.ts";
 import {PgNotifyStore} from "../../notify/src/pg-store.ts";
 import {NetworkService} from "../../network/service/service.ts";
 import {purgeExpiredExternalRecCache} from "../../network/service/fallback.ts";
-import {dropDb, migratedDb, pgAvailable} from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("canonical Notify erasure (PostgreSQL)", () => {
   let url: string, people: PgPeopleStore, notify: PgNotifyStore, accounts: Accounts;

@@ -406,17 +406,20 @@ export class PhotoRelayService {
 
   async saveDraft(tx: SQL, input: DraftInput): Promise<{ draftId: string; revision: number; link: string | null; promptKey: string }> {
     if (input.shownIds.length > 6 || input.proposedIds.length > 3) throw new Error("photo draft too large");
+    const shownIds = [...new Set(input.shownIds)];
+    const proposedIds = [...new Set(input.proposedIds)];
+    const wantsSet = proposedIds.length === input.proposedIds.length ? input.wantsSet : proposedIds.length > 1;
     if ((input.purpose === "send") !== (input.threadId !== null && input.recipientMemberId !== null)) throw new Error("photo draft target");
     const rows = await this.o.photos.rows(input.personId, input.app, tx);
     const own = new Set(rows.map(r => r.id));
-    if (![...input.shownIds, ...input.proposedIds].every(id => own.has(id))) throw new Error("photo draft names a photo the member does not own");
+    if (![...shownIds, ...proposedIds].every(id => own.has(id))) throw new Error("photo draft names a photo the member does not own");
     const at = this.now();
     const fresh = `pdr_${opaque()}`;
     const temporaryKey = input.prompt.via === "turn" ? input.prompt.key : `photo-draft:${fresh}:pending`;
     const [saved] = await tx`insert into platform.photo_relay_drafts (id, sender_person_id, app_id, purpose, thread_id, recipient_member_id, shown_ids, proposed_ids,
         wants_set, listed, photo_set_sha, policy_version, prompt_via, prompt_inbound_id, prompt_key, shown_at, revision)
-      values (${fresh}, ${input.personId}::uuid, ${input.app}, ${input.purpose}, ${input.threadId}, ${input.recipientMemberId}, ${input.shownIds}::text[], ${input.proposedIds}::text[],
-        ${input.wantsSet}, ${input.listed}, ${photoSetSha(rows)}, ${PHOTO_SEND_NOTICE.version}, ${input.prompt.via}, ${input.prompt.via === "turn" ? input.prompt.inboundId : null},
+      values (${fresh}, ${input.personId}::uuid, ${input.app}, ${input.purpose}, ${input.threadId}, ${input.recipientMemberId}, ${shownIds}::text[], ${proposedIds}::text[],
+        ${wantsSet}, ${input.listed}, ${photoSetSha(rows)}, ${PHOTO_SEND_NOTICE.version}, ${input.prompt.via}, ${input.prompt.via === "turn" ? input.prompt.inboundId : null},
         ${temporaryKey}, ${new Date(at)}, 1)
       on conflict (sender_person_id, app_id) do update set purpose = excluded.purpose, thread_id = excluded.thread_id, recipient_member_id = excluded.recipient_member_id,
         shown_ids = excluded.shown_ids, proposed_ids = excluded.proposed_ids, wants_set = excluded.wants_set, listed = excluded.listed,

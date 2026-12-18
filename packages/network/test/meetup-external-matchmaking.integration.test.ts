@@ -33,7 +33,8 @@ import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
 import { deliveryIdFor } from "../../notify/src/scheduler.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { createLegacyContacts } from "../../platform/test/legacy-contacts.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { PgMeetupStore } from "../service/meetup-store.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { readPublicEvents } from "../service/public-events.ts";
@@ -979,13 +980,18 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       reason: "member reported shuttered",
     });
     expect(markClosedRes.status).toBe(200);
-    expect(((await markClosedRes.json()) as { venue: VenueRecord }).venue.status).toBe("suspect_closed");
+    const hold = { status: "suspect_closed", closureReports: sampleVenue.closureReports + 1, lastVerifiedAt: sampleVenue.lastVerifiedAt };
+    expect(await markClosedRes.json()).toMatchObject({ venue: hold });
+    const saveRes = await staffReq("adm-tok", "POST", "/venues", { ...sampleVenue, name: "Updated venue" });
+    expect(saveRes.status).toBe(201);
+    expect(await saveRes.json()).toMatchObject({ venue: { ...hold, name: "Updated venue" } });
     const restoreRes = await staffReq("saf-tok", "POST", `/venues/${sampleVenue.id}/status`, {
       status: "active",
       reason: "re-verified open",
     });
     expect(restoreRes.status).toBe(200);
-    expect(((await restoreRes.json()) as { venue: VenueRecord }).venue.status).toBe("active");
+    expect(await restoreRes.json()).toMatchObject({ venue: { status: "active", closureReports: hold.closureReports } });
+    await seedCity(sql, "nyc");
 
     // 2. External events: draft -> publish blocked pre-review -> GET /external-events -> POST /external-events/:id/review (publish: true).
     const lgsVenue = venuesJson.venues.find(v => v.category === "game_store" || v.category === "board_game_cafe")!;

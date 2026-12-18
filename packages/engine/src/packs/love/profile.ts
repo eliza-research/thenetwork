@@ -7,6 +7,7 @@ import type { LoveStatement, StatedGender, TransOpenness } from "../../../../cor
 import { standingIntentLive } from "../../../../core/src/standing-intent.ts";
 import type { EngineInput, InteractionRecord } from "../../types.ts";
 import { memberIdResolver, pairKey, type MemberIdResolver } from "../../world.ts";
+import { safetyReviewCleared } from "../safety.ts";
 import { cellOfZip, isKnownZip, MARKET_ANCHOR_ZIP, normalizeZip, zipForArea, type Cell } from "./zips.ts";
 import { APPEARANCE_PREFIX, canRatePhotos, parseAppearance } from "./appearance.ts";
 
@@ -189,7 +190,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     const fs = (facetsBy.get(m.id) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
     const appearanceFacets: Facet[] = [];
     const cleanTags: string[] = [];
-    let verifyPass = false, verifyFail = false, reviewConfirmed = false, reviewCleared = false;
+    let verifyPass = false, verifyFail = false, reviewConfirmed = false;
     for (const f of fs) {
       let hasApp = false;
       for (const t of f.tags) {
@@ -199,7 +200,6 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
         if (t === "verify:age:pass") verifyPass = true;
         else if (t === "verify:age:fail") verifyFail = true;
         else if (t === "review:confirmed") reviewConfirmed = true;
-        else if (t === "review:cleared") reviewCleared = true;
       }
       if (hasApp) appearanceFacets.push(f);
     }
@@ -297,7 +297,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       appearance, appearanceEvidenceIds: [...new Set(appearanceSources.values())],
       visiting, interestFacet, silentAsks: silent.get(m.id) ?? [], openAsks: open.get(m.id) ?? [], askCounts: counts.get(m.id) ?? {},
       ...(projectedByMember.has(m.id) ? { structuredTags: projectedByMember.get(m.id), tagIdf: loveTagIdf } : {}),
-      review: reviewConfirmed ? "confirmed" : reviewCleared ? "cleared" : undefined,
+      review: reviewConfirmed ? "confirmed" : safetyReviewCleared(fs, now) ? "cleared" : undefined,
       history: hist.get(m.id) ?? emptyHistory(),
     });
   }

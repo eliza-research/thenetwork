@@ -6,7 +6,7 @@ import { Accounts, parseJoin } from "../src/accounts.ts";
 import { APPS } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { PgPhotoStore, PhotoService } from "../src/photos.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const dayOf = (key: number, hour = 12, minute = 0) => Date.UTC(Math.floor(key / 10000), Math.floor(key / 100) % 100 - 1, key % 100, hour, minute);
 
