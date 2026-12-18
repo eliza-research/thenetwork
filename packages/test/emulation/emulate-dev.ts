@@ -153,6 +153,25 @@ export function parseEmulateDevCliArgs(
   };
 }
 
+export function createEmulateShutdown(
+  stop: () => Promise<void>,
+  exit: (code: number) => void,
+): (signal: NodeJS.Signals) => Promise<void> {
+  let shuttingDown = false;
+  return async (signal) => {
+    if (shuttingDown) {
+      exit(signal === "SIGINT" ? 130 : 143);
+      return;
+    }
+    shuttingDown = true;
+    try {
+      await stop();
+    } finally {
+      exit(0);
+    }
+  };
+}
+
 const isDirectEntry =
   typeof process !== "undefined" &&
   process.argv[1] !== undefined &&
@@ -219,16 +238,10 @@ if (isDirectEntry) {
     ].join("\n"),
   );
 
-  let shuttingDown = false;
-  const shutdown = async () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    try {
-      await stack.stop();
-    } finally {
-      process.exit(0);
-    }
-  };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  const shutdown = createEmulateShutdown(
+    () => stack.stop(),
+    (code) => process.exit(code),
+  );
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 }

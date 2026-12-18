@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "@vibestack/thenetwork";
 import { pgAvailable } from "../../db/test/pg.ts";
-import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
+import { createEmulateShutdown, parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
   bootEmulateStack,
@@ -112,6 +112,25 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("a second signal forces exit while shutdown is still running", async () => {
+    const exits: number[] = [];
+    let releaseStop!: () => void;
+    const shutdown = createEmulateShutdown(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseStop = resolve;
+        }),
+      (code) => exits.push(code),
+    );
+
+    const first = shutdown("SIGINT");
+    await shutdown("SIGINT");
+    expect(exits).toEqual([130]);
+
+    releaseStop();
+    await first;
   });
 });
 
