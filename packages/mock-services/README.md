@@ -1,7 +1,7 @@
 # Test agents against external services
 
 The Network runs its backend, MCP, four sites and Postgres locally. The
-[shared Vibestack provider](https://github.com/lalalune/vibestack-emulators/tree/a80d23bfe91e683e062f49e556e1782c5a04bcae/emulators/thenetwork)
+[shared Vibestack provider](https://github.com/lalalune/vibestack-emulators/tree/4d550d90fec34270a76ab70df2fe4e3b0fae47c3/emulators/thenetwork)
 supplies the API, browser sites and synthetic people for the 67 services in
 [our manifest](emulators/manifest.json). Each session shares state across the
 browser and API. A job application submitted in the browser appears in the API
