@@ -70,6 +70,21 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   "await",
 ]);
 const REGEX_FORBIDDEN_PREFIX = new Set([")", "]", "}", "++", "--"]);
+function decodeUnicodeEscapeAt(source: string, index: number): [string, number] | null {
+  if (source[index] !== "\\" || source[index + 1] !== "u") return null;
+  if (source[index + 2] === "{") {
+    const end = source.indexOf("}", index + 3);
+    if (end === -1) return null;
+    const hex = source.slice(index + 3, end);
+    if (!/^[0-9a-fA-F]{1,6}$/.test(hex)) return null;
+    const cp = parseInt(hex, 16);
+    if (cp > 0x10ffff) return null;
+    return [String.fromCodePoint(cp), end + 1];
+  }
+  const hex = source.slice(index + 2, index + 6);
+  if (!/^[0-9a-fA-F]{4}$/.test(hex)) return null;
+  return [String.fromCharCode(parseInt(hex, 16)), index + 6];
+}
 function decodeStringEscape(source: string, index: number): [string, number] {
   const ch = source[index];
   if (ch === undefined) return ["", index];
@@ -224,12 +239,33 @@ function tokenizeSource(source: string): SourceToken[] {
           continue;
         }
       }
-      if (isIdentStart(ch)) {
-        let j = i + 1;
-        while (j < n && isIdentPart(source[j]!)) j++;
-        push("ident", source.slice(i, j));
-        i = j;
-        continue;
+      const startsEscapedIdent = ch === "\\" && source[i + 1] === "u" && decodeUnicodeEscapeAt(source, i) !== null;
+      if (isIdentStart(ch) || startsEscapedIdent) {
+        let j = i;
+        let value = "";
+        while (j < n) {
+          const c = source[j]!;
+          if (c === "\\" && source[j + 1] === "u") {
+            const esc = decodeUnicodeEscapeAt(source, j);
+            if (esc) {
+              value += esc[0];
+              j = esc[1];
+              continue;
+            }
+            break;
+          }
+          if (value === "" ? isIdentStart(c) : isIdentPart(c)) {
+            value += c;
+            j++;
+            continue;
+          }
+          break;
+        }
+        if (value !== "") {
+          push("ident", value);
+          i = j;
+          continue;
+        }
       }
       if (/[0-9]/.test(ch)) {
         let j = i + 1;
@@ -358,6 +394,10 @@ const FORBIDDEN_SOURCE_SYNTHETIC = [
   'const secret = process["env"].SECRET;',
   'const f = globalThis["fetch"];',
   'const r = Math["random"]();',
+  'const fn = ev\\u0061l;',
+  'const fn = \\u0065val;',
+  'const secret = proce\\u0073s.env.SECRET;',
+  'const body = await f\\u0065tch("https://example.com");',
 ];
 const ALLOWED_SOURCE_SYNTHETIC = [
   'import { createHash } from "node:crypto";',
@@ -550,7 +590,14 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   const b1 = first.metrics.baseline;
   const p1 = first.metrics["pii-free"];
   b.gate("vouch-cost: seed 1 top-decile fake share uses top-decile denominator", b1.topDecileFakeShare === 0.24 && p1.topDecileFakeShare === 0.12, `baseline ${b1.topDecileFakeShare} pii-free ${p1.topDecileFakeShare}`);
-  b.gate("vouch-cost: firstInvite=0 yields zero founders", runVouchCostSim({ firstInvite: 0 }).metrics.baseline.founders === 0);
+  const zeroFounder = runVouchCostSim({ firstInvite: 0 });
+  b.gate(
+    "vouch-cost: firstInvite=0 yields zero founders and zero founderCoverage",
+    zeroFounder.metrics.baseline.founders === 0 &&
+      zeroFounder.metrics.baseline.founderCoverage === 0 &&
+      zeroFounder.metrics["pii-free"].founderCoverage === 0,
+    `baseline founders=${zeroFounder.metrics.baseline.founders} coverage=${zeroFounder.metrics.baseline.founderCoverage}; pii-free coverage=${zeroFounder.metrics["pii-free"].founderCoverage}`,
+  );
   b.gate(
     "vouch-cost: seed 1 independentVouchesThreshold computed for pii-free and null for baseline",
     p1.independentVouchesThreshold !== null && p1.independentVouchesThreshold > 0 && b1.independentVouchesThreshold === null,

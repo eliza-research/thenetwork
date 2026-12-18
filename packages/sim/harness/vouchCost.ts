@@ -165,6 +165,7 @@ function fakeWeight(k: number, policy: VouchPolicy, lineageCount: number): numbe
 }
 
 function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>, lineageCount: number): { cost: number | null; topShare: number } {
+  let topShareAtCap = 0;
   for (let k = 1; k <= opts.maxFakes; k++) {
     const fakeW = fakeWeight(k, policy, lineageCount);
     const combined: { w: number; fake: boolean }[] = [
@@ -174,11 +175,12 @@ function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Requir
     combined.sort((a, b) => b.w - a.w || Number(a.fake) - Number(b.fake));
     const topN = Math.max(1, Math.ceil(combined.length * 0.1));
     const inTop = combined.slice(0, topN).filter(x => x.fake).length;
+    topShareAtCap = inTop / topN;
     if (inTop >= opts.sybilsToRank) {
-      return { cost: k, topShare: inTop / topN };
+      return { cost: k, topShare: topShareAtCap };
     }
   }
-  return { cost: null, topShare: 0 };
+  return { cost: null, topShare: topShareAtCap };
 }
 
 function independentVouchesThreshold(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): number | null {
@@ -239,7 +241,7 @@ function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required
     independentVouchesThreshold: independentVouchesThreshold(weights, policy, opts),
     topDecileFakeShare: round(sybil.topShare, 3),
     mutualYes: intros ? round(mutualYes / intros, 4) : 0,
-    founderCoverage: founders ? round(founderIndices.filter(i => coveredFounders.has(i)).length / founders, 4) : 1,
+    founderCoverage: founders ? round(founderIndices.filter(i => coveredFounders.has(i)).length / founders, 4) : 0,
     gini: round(gini(weights.map(w => Math.max(0, w))), 4),
     noShow: meetings ? round(noShows / meetings, 4) : 0,
     vouches: world.edges.length,
