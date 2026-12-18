@@ -162,7 +162,7 @@ import { currentPairAllowed } from "@thenetwork/core/rules/currentPairRestrictio
 import { draftUsesMatchingSlot, newMatchCategoryAllowed, newMatchParticipationAllowed, replacementCanTakeRole, reviewDraftWasUnsent } from "@thenetwork/core/rules/newMatchParticipation";
 import { allDesireById, DESIRES, INTERESTS, skillDefByTag, skillFirstPerson, SKILLS, type DesireDef } from "@thenetwork/engine/src/packs/network/vocabulary.ts";
 import { birthdayRecorded, minorNoticeFor, minorScopeNoticeDue, scopeNoticeTurnOpens, soloTeenApp, statedAgeNow, teenBirthDateContradicted, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
-import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
+import { againDeclineForCounterpart, ageAnswer, agesStated, allergyRetracted, attendanceRefusal, availabilityTags, bareYesNoAnswer, birthChoiceAnswer, birthDateAnswer, birthDateStated, classify, classifyStructuredTags, counterTimeChoices, explicitlyBusyThisWeek, explicitRepeatRequest, EXACT_COUNTER_DAY, extractCofounderDetails, extractProfile, extractRedLineTags, feedbackOf, redLineAdditionStated, isCompleteParticipationRefusal, isNamedProbeTime, isProbeCounterTime, NOBODY_CAME, consentOf, normText, parseProbeReply, planAgainOf, plansPlaceQuestionFor, plansPlaceQuestionForCity, probeCounterTimeDecision, publicPlanLocation, sentencesOf, statedAge, unclearBirthDateAnswer, type BirthChoice, type Classified, type CofounderDetails, type Profile, type TimeOption } from "./classify.ts";
 import { mergeConsent, type Understand, type Understood } from "./extract.ts";
 import {
   directInviteVouch, inviteReviewContactToken, inviteReviewReference, inviteVouchEvidence, inviteVouchRisk, isMemberInvitationLink,
@@ -918,6 +918,8 @@ export function explicitBookingCancellation(text: string): BookingCancellation |
   if (booking) return booking[1] ? { localStart: `${booking[1]} ${booking[2]}` } : {};
   const dayTime = DAY_TIME_CANCEL.exec(command) ?? ATTENDANCE_DAY_TIME_CANCEL.exec(command);
   if (dayTime) return parseCancelClock(dayTime);
+  const refusal = attendanceRefusal(command);
+  if (refusal?.day || refusal?.needsExactStart) return refusal;
   const namedDay = ATTENDANCE_DAY_CANCEL.exec(command);
   if (namedDay) return /\bto .+ on\s+/i.test(command) ? { needsExactStart: true, day: namedDay[1]!.toLowerCase() } : { day: namedDay[1]!.toLowerCase() };
   return STANDALONE_CANCEL.test(command) ? {} : undefined;
@@ -1005,9 +1007,9 @@ export function bookedReplyKeepsMeeting(body: string): boolean {
   return KEEP_BOOKING.test(text) || QUALIFIED_ATTENDANCE.test(text);
 }
 
-const GUEST_ABSENCE_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:my|the|a|our)\s+(?:friends?|budd(?:y|ies)|pals?|coworkers?|colleagues?|roommates?|cousins?|sisters?|brothers?|siblings?|guests?|\+1|plus[- ]?one)(?:\s+(?!(?:and|but|i|me|we|us|either|too)\b)[a-z][a-z'-]*)*|he|she|they)\s+(?:can'?t|cannot|won'?t|will not|isn'?t|aren'?t)\s+(?:come|make it|attend|be there|join)(?:\s+anymore)?[.,!]*$/;
+const GUEST_ABSENCE_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:my|the|a|our)\s+(?:friends?|budd(?:y|ies)|pals?|coworkers?|colleagues?|roommates?|cousins?|sisters?|brothers?|siblings?|guests?|\+1|plus[- ]?one)(?:\s+(?!(?:and|but|i|me|we|us|either|too)\b)[a-z][a-z'-]*)*|he|she|they)\s+(?:can'?t|cannot|(?:won'?t|will not)(?: be able to)?|isn'?t|aren'?t)\s+(?:come|make it|attend|be there|join)(?:\s+(?:anymore|today|tonight|tomorrow))?[.,!]*$/;
 const GUEST_BRING_NEGATED = /\b(?:don'?t|do not|not|can'?t|cannot|won'?t|will not)\s+(?:want to\s+)?(?:bring|add)(?:ing)?\s+(?:a\s+|my\s+|the\s+)?(?:\+1|plus[- ]?one|friends?|budd(?:y|ies)|pals?|coworkers?|colleagues?|roommates?|cousins?|sisters?|brothers?|siblings?|guests?)\b/;
-const ATTENDANCE_ALONGSIDE_GUEST_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:i\s+)?(?:can'?t|cannot|won'?t|will not)\s+(?:make it|come|attend|be there)(?:\s+(?:either|too))?|neither can i|me neither)[.,!]*$/;
+const ATTENDANCE_ALONGSIDE_GUEST_CLAUSE = /^(?:sorry[,]?\s+)?(?:(?:i\s+)?(?:can'?t|cannot|(?:won'?t|will not)(?: be able to)?)\s+(?:make it|come|attend|be there)(?:\s+(?:today|tonight|tomorrow))?(?:\s+(?:either|too))?|neither can i|me neither)[.,!]*$/;
 
 function bookedClauses(body: string): string[] {
   const text = body.toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”]/g, '"');
@@ -2429,7 +2431,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o && this.feedbackCandidate(m.id, o, now)) {
         const counterpartIds = o.participants.filter(p => p !== m.id);
         const f = feedbackOf(body, counterpartIds.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
-          this.knownOtherCounterpartNames(m.id, counterpartIds));
+          this.knownOtherCounterpartNames(m.id, counterpartIds), o.venue);
         // The prompt asks "would you want to see them again?": a bare yes or no is its answer, not an acknowledgement.
         const bareAnswer = aw?.kind === "feedback" ? bareYesNoAnswer(body) : undefined;
         if (bareAnswer === "yes" && !o.workIntro) f.again = true;
@@ -7668,7 +7670,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!o.feedbackFrom.has(m.id)) {
       m.awaiting = undefined;
       this.onFeedback(m, o, body, feedbackOf(body, others.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
-        this.knownOtherCounterpartNames(m.id, others)), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
+        this.knownOtherCounterpartNames(m.id, others), o.venue), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
       return true;
     }
     for (const other of others) this.recordMeetingSafetyReport(m.id, o, other, kind);

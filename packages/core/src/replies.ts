@@ -175,7 +175,7 @@ export const REPLY_LEXICON = {
   ],
 } as const;
 
-const WITHDRAWAL_WORDS = String.raw`\b(?:deal\s+me\s+out|go\s+ahead\s+without\s+me)\b`;
+const WITHDRAWAL_WORDS = String.raw`\b(?:deal\s+me\s+out|go\s+ahead\s+without\s+me|(?:i'?ll|i will|i have to|i need to|i've got to|i gotta|i must|(?:i'm|i am) (?:going to|gonna)) (?:have to )?(?:sit (?:this|that|it)(?: one)? out|bow out))\b`;
 const WITHDRAWAL_MENTION = new RegExp(WITHDRAWAL_WORDS);
 const DIRECT_WITHDRAWAL = new RegExp(
   String.raw`^(?:(?:yes|yeah|sure|ok|okay|actually|sorry|thanks|thank you|please|but)[\s,.!;:]+)*` +
@@ -190,7 +190,14 @@ export const directWithdrawalPhrase = (text: string): boolean => DIRECT_WITHDRAW
 const WITHDRAWAL_QUOTE = /"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'(?:[^']|'(?=[\p{L}\p{N}]))*(?:'(?![\p{L}\p{N}])|$)/gu;
 const SHORT_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:(?:(?:i'm|i am)\s+)?afraid\s+not|not\s+a\s+chance|no\s+chance|that would(?:n't| not) work(?: for me)?|let'?s not do (?:that|this|it))(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
 const SHORT_REFUSAL_CLAUSES = /[.!?,;\n]/;
-const DIRECT_AGREEMENT = /^(?:(?:i )?(?:don't|do not|can't|cannot) see (?:any )?(?:reason )?why not|why (?:the )?(?:hell|heck) not|let'?s do (?:that|this)|(?:(?:that )?would|that'd) (?:be (?:great|awesome|fun)|work(?: for me)?)|i(?:'d| would) be down)(?:[\s,]+(?:thanks|thank you|please))*[.!]*$/;
+const OFFER_AGREEMENT = /\b(?:(?:i'm|i am) (?:totally|so|definitely|all|fully) in|(?:(?:(?:i'm|i am)(?: so| totally| really| definitely)?|i'd be|(?:i )?would be) )?up for (?:it|that|this))\b/;
+const OFFER_ACKNOWLEDGMENT = /(?:thanks|thank you|please|appreciate it|lol|haha|looking forward to it|(?:honestly )?(?:(?:this is|that's) )?(?:great|perfect|good) timing|(?:i've )?been meaning to do more of (?:this|that)|(?:this|that) is (?:great|lovely|perfect))/;
+const CONFIRMED_OFFER = new RegExp(
+  String.raw`^(?:(?:yes|yeah)[\s,]+${OFFER_AGREEMENT.source}(?:[\s,.!]+${OFFER_ACKNOWLEDGMENT.source})?|(?:(?:yes|yeah)[\s,]+)?(?:i'm|i am) in (?:lol|haha))[.!]*(?:\s*(?::\)|[🙌😊👍✨🎉💯🔥]+))?$`, "u",
+);
+const DIRECT_AGREEMENT = new RegExp(
+  String.raw`^(?:${OFFER_AGREEMENT.source}|(?:i )?(?:don't|do not|can't|cannot) see (?:any )?(?:reason )?why not|why (?:the )?(?:hell|heck) not|let'?s do (?:that|this)|(?:(?:that )?would|that'd) (?:be (?:great|awesome|fun)|work(?: for me)?)|i(?:'d| would) be down|(?:i'?m|i am) (?:so |really |very )?keen)(?:[\s,]+(?:thanks|thank you|please))*[.!]*$`,
+);
 
 /** A complete reply can answer an offer with a common affirmative phrase. */
 export const directAgreementIdiom = (text: string): boolean => DIRECT_AGREEMENT.test(normalize(text).trim());
@@ -425,6 +432,10 @@ function extract(t: string): Signal[] {
   return out;
 }
 
+const DESCRIPTIVE_IN = new RegExp(
+  String.raw`\b(?:i'?m|i am) (?:(?:so|all|totally|fully|definitely) )?in\s+(?!(?:(?:for|on|at) )?(?:${DAY}|${CLOCK}|thanks|thank you|please|if|unless|as long as)\b)\w`,
+);
+
 /** Parse a free-text answer to a yes/no question. See the file header for the rules. */
 export function parseReply(text: string): ParsedReply {
   const raw = text ?? "";
@@ -435,7 +446,7 @@ export function parseReply(text: string): ParsedReply {
     ({ answer, constraints, counter: !!o.counter, ...(o.leaning ? { leaning: o.leaning } : {}), reason });
 
   if (withdrawal.reading === "DirectWithdrawal") return done("no", "refusal");
-  if (DIRECT_AGREEMENT.test(t)) return done("yes", "yes");
+  if (DIRECT_AGREEMENT.test(t) || CONFIRMED_OFFER.test(t)) return done("yes", "yes");
   let sig = extract(t);
   // A reversal keeps only what follows it ("yes. actually no" → "no").
   const lastRev = sig.map(s => s.kind).lastIndexOf("reversal");
@@ -447,6 +458,9 @@ export function parseReply(text: string): ParsedReply {
   const timeNegs = sig.filter(s => s.kind === "timeNeg");
   const conds = sig.filter(s => s.kind === "cond");
 
+  if ((DESCRIPTIVE_IN.test(t) || !counter && OFFER_AGREEMENT.test(t)) && !decisive.some(s => s.kind === "no" || s.kind === "timeNeg")) {
+    return done("unsure", "qualified_agreement");
+  }
   if (!decisive.length) {
     if (counter) return done("unsure", "counter", { counter: true });
     if (conds.length) return done("unsure", "condition_only");
@@ -587,6 +601,10 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
   const s = afterCourtesy.replace(AGAIN_YES_IDIOM, " ");
   if (/\b(probably not|(?:absolutely|definitely|certainly|surely) not|not a chance|not really|no\b|nah|nope|wouldn'?t|won'?t|would not|will not|not again|never again|don'?t think|(?:don'?t|do not) (?:really )?(?:want|wanna|sign me up)|(?:never|not) (?:\w+ ){0,4}again|once was enough|i'?ll pass|hard pass|count me out|of course not|not for me|rather not|not (?:with (?:this|that|the|these|those|them)|(?:(?:to|for) )?(?:(?:this|that) (?:group|crowd|crew|table|bunch|lineup)|(?:these|those) (?:people|folks|guys|ones|members)))|(?:wasn'?t|not) (?:really )?my (?:thing|crowd|scene|vibe))\b/.test(s)) return "no";
   if (asksForDifferentGroup(s)) return "unclear";
+  if (DESCRIPTIVE_IN.test(t)) return "unclear";
+  const answer = afterCourtesy.trim();
+  if (/^(?:(?:i'?ll|i will|i'?m going to|i have to) skip (?:the next|next|this) (?:one|time|round)|skip me (?:next time|for the next one))[.!]*$/.test(answer)) return "no";
+  if (/^(?:(?:i'?m|i am) (?:so |totally )?up for|let'?s do) another(?: one| round)?[.!]*$/.test(answer)) return "yes";
   if (afterCourtesy !== t) {
     // After a courtesy opener, require a direct answer to this plan. Ignore plain attendance and sentiment.
     const answers = s.split(/[.!;,:\n—–]+/).map(clause => clause.trim())

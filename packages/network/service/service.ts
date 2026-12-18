@@ -542,7 +542,7 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * only in a short answer: one name at most, and filler words ("Sam, 29", "Kim 16"). In a sentence
  * ("Sounds good, 7 works for me") it is not an age.
  */
-export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; name?: string; homeCity?: CityId; invalidHome?: boolean } {
+export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; name?: string; homeCity?: CityId; invalidHome?: boolean } {
   const normalized = text.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
@@ -574,11 +574,13 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   const typedKept = age !== undefined && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
   age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : undefined);
-  const unclear = askChoice && age === undefined ? { unclearDate: choice } : {};
-  if (!nameOk && age === undefined) return { ...unclear, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  const clarification = age !== undefined ? {}
+    : askChoice ? { unclearDate: choice }
+    : typedAge !== undefined ? { ageConflict: true } : {};
+  if (!nameOk && age === undefined) return { ...clarification, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
   const name = ageOnly === undefined ? words.find(w => isJoinNameToken(w, appWords)) : undefined;
-  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...unclear, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...clarification, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
 }
 
 function pendingJoinAnswer(text: string, appWords: readonly string[], dayKey: number, pending: PendingText | undefined): ReturnType<typeof parseJoinText> {
@@ -3628,7 +3630,7 @@ export class NetworkService implements RuntimeHost {
     const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
     const pendingAnswer = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
       ? pendingJoinAnswer(ev.text, this.appWords(), pendingDayKey, pending) : undefined;
-    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined;
+    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined || pendingAnswer?.ageConflict === true;
     const answerCompletesPendingJoin = pendingAnswer !== undefined
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
@@ -5449,7 +5451,7 @@ export class NetworkService implements RuntimeHost {
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
     const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
-    const age = said.unclearDate ? undefined : lowestAge(said.age, p?.age);
+    const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
