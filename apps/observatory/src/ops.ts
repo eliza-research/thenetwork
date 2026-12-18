@@ -40,7 +40,9 @@ const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
 export class CostView {
   private pools = new Map<string, SQL>();
   constructor(
-    private urlFor: (app: AppId) => string | undefined = app => process.env[appUrlEnv(app)] ?? process.env.NETWORK_DATABASE_URL ?? process.env.DATABASE_URL,
+    private urlFor: (app: AppId) => string | undefined = app =>
+      [process.env[appUrlEnv(app)], process.env.NETWORK_DATABASE_URL, process.env.DATABASE_URL]
+        .map(value => value?.trim()).find(Boolean),
     private everyAppUrl: () => string | undefined = () => peopleUrl(),
   ) {}
 
