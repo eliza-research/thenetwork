@@ -566,6 +566,35 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     expect(extractJsonLdEvents(page({ "@type": [123, null], name: "Bad Types" }))).toEqual([]);
   });
 
+  test("Luma and Eventbrite JSON-LD parsers drop cancelled or postponed events", () => {
+    const query = { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 } as const;
+    const page = (events: unknown[]) =>
+      `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const base = {
+      "@type": "Event",
+      startDate: "2099-01-01T19:00:00-05:00",
+      location: { "@type": "Place", name: "Brooklyn Hall" },
+    };
+    const lumaHtml = page([
+      { ...base, name: "Cancelled Luma Night", url: "https://lu.ma/cancelled-night", eventStatus: "https://schema.org/EventCancelled" },
+      { ...base, name: "Postponed Luma Night", url: "https://lu.ma/postponed-night", eventStatus: "https://schema.org/EventPostponed" },
+      { ...base, name: "Scheduled Luma Night", url: "https://lu.ma/scheduled-night", eventStatus: "https://schema.org/EventScheduled" },
+      { ...base, name: "Rescheduled Luma Night", url: "https://lu.ma/rescheduled-night", eventStatus: "https://schema.org/EventRescheduled" },
+    ]);
+    expect(parseLumaPublicCityHtml(lumaHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
+      "Scheduled Luma Night",
+      "Rescheduled Luma Night",
+    ]);
+    const ebHtml = page([
+      { ...base, name: "Cancelled EB Night", url: "https://www.eventbrite.com/e/cancelled-1", eventStatus: "https://schema.org/EventCancelled" },
+      { ...base, name: "Postponed EB Night", url: "https://www.eventbrite.com/e/postponed-2", eventStatus: "EventPostponed" },
+      { ...base, name: "Scheduled EB Night", url: "https://www.eventbrite.com/e/scheduled-3", eventStatus: "https://schema.org/EventScheduled" },
+    ]);
+    expect(parseEventbriteCityJsonLd(ebHtml, "nyc", query, 3600).map(c => c.title)).toEqual([
+      "Scheduled EB Night",
+    ]);
+  });
+
   test("Luma (owned calendar API without ?city= + public JSON-LD), Eventbrite (org API + city JSON-LD, zero /v3/events/search/), Meetup, Partiful, ATS+Comp, Indeed MCP/Adzuna, and TaskRabbit/Thumbtack work cleanly", async () => {
     const clock = new SimClock(START_MS);
     const seenUrls: string[] = [];
