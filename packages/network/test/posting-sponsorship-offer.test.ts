@@ -26,3 +26,13 @@ test("a not-offering sponsorship refusal reads as no sponsors", () => {
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, we are offering visa sponsorship").sponsors).toBe(true);
   expect(parsePosting("We're hiring a data analyst, $90k-$120k, remote, not only offering sponsorship but also relocation").sponsors).toBeUndefined();
 });
+
+test("standard sponsorship refusal phrasings read as no sponsors", () => {
+  const base = "We're hiring a data analyst, $90k-$120k, remote, ";
+  expect(parsePosting(`${base}no H-1B sponsorship`).sponsors).toBe(false);
+  expect(parsePosting(`${base}visa sponsorship cannot be provided`).sponsors).toBe(false);
+  expect(parsePosting(`${base}sponsorship will not be provided`).sponsors).toBe(false);
+  expect(parsePosting(`${base}candidates must be authorized to work without sponsorship`).sponsors).toBe(false);
+  expect(parsePosting(`${base}candidates must be authorized to work without H-1B sponsorship`).sponsors).toBe(false);
+  expect(parsePosting(`${base}we sponsor H-1B visas`).sponsors).toBe(true);
+});
