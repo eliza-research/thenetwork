@@ -42,7 +42,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-love": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   audit: ["packages/db", "packages/network/db", "packages/platform/db", "packages/sim/synthetic", ...sites, "packages/design-system", ...deployment],
-  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
+  "full-app": ["packages/plugin-network/src", "packages/plugin-network/spec/network", "packages/db", "packages/network/db", "packages/platform/db", ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
 };
 
 interface WorkspacePackage {

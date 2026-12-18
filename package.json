@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "prepare": "node packages/scripts/setup-vibestack.ts && node packages/scripts/eliza/cli.ts --link && node packages/design-system/build.ts build && node --import tsx packages/mcp/src/pages/build-css.ts",
-    "eliza": "node packages/scripts/eliza/cli.ts",
+    "eliza": "node packages/scripts/eliza/cli.ts && pnpm --filter @elizaos/plugin-network run build",
     "eliza:pin": "node packages/scripts/eliza/cli.ts --pin",
     "spec:setup": "node packages/scripts/setup-vibestack.ts && cd .vibestack && corepack pnpm@10.24.0 install --frozen-lockfile --ignore-scripts",
     "gen": "node packages/scripts/vibestack.ts gen",
@@ -78,7 +78,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@elizaos/core": "link:.eliza/packages/core",
-    "@elizaos/plugin-network": "link:.eliza/packages/plugin-network",
+    "@elizaos/plugin-network": "workspace:*",
     "@eslint-react/eslint-plugin": "catalog:",
     "@eslint/js": "catalog:",
     "@thenetwork/ui": "workspace:*",

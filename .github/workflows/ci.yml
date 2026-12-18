@@ -35,6 +35,8 @@ jobs:
           path: ~/.cache/thenetwork/eliza-vibestack
           key: eliza-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'eliza.lock.json', 'packages/scripts/eliza/**') }}
       - run: pnpm eliza
+      - run: pnpm --filter @elizaos/plugin-network run typecheck
+      - run: pnpm --filter @elizaos/plugin-network test
       - run: pnpm run typecheck
       - run: pnpm run lint:ui
       - run: pnpm exec vitest run --project integration apps/site/deploy/router.test.ts packages/platform/test/proxy.test.ts packages/core/test/contract-mirror.test.ts packages/scripts/ci-tier-guard.test.ts

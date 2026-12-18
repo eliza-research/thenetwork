@@ -34,6 +34,8 @@ describe("CI review requirements", () => {
       "weights/clef-weights.json",
       "packages/sim/run.ts",
       "spec/lock.json",
+      "packages/plugin-network/src/index.vibe",
+      "packages/plugin-network/spec/network/index.md",
       ".github/CODEOWNERS",
     ];
     for (const p of runtimeConfigPaths) {

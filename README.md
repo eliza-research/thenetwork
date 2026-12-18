@@ -77,6 +77,7 @@ npm install --global corepack@0.35.0
 corepack enable pnpm
 pnpm install --frozen-lockfile
 pnpm run spec:setup    # install the pinned Vibestack toolchain
+pnpm eliza             # prepare the pinned Eliza runtime and build the local Network plugin
 pnpm run gen
 cp .env.example .env   # never commit .env
 ```
@@ -189,8 +190,9 @@ guaranteed or held in escrow.
 | `packages/platform` | The shared backend for the four apps: people, phones, memberships, consent, blocks, login and the public API ([README](packages/platform/README.md)) |
 | `packages/mcp` | The remote MCP server and its OAuth for agent-first sign-up ([README](packages/mcp/README.md)) |
 | `apps/observatory` | The admin console and simulator visualizer ([README](apps/observatory/README.md)) |
-| `packages/scripts/eliza` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
-| `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
+| `packages/scripts/eliza` | Builds `@elizaos/core` at the revision in `eliza.lock.json` and links the checkout at `.eliza`. |
+| [`packages/plugin-network`](packages/plugin-network/) | The Eliza v4 plugin for `SET_STATE`, `GET_UPDATES`, and `RELAY`. |
+| `packages/core/src/svc` | The service contract and HMAC signing rules that `pnpm run check:mirror` compares with the local plugin. |
 | `apps/ntwrk.party`, `apps/slop.date`, `apps/peon.biz`, `apps/friends.help` | Domain skills, static files, Pages settings and build output. Each app uses the [shared site builder](apps/site/README.md). |
 | `apps/backend`, `apps/backup` | Service entry points, images, Railway settings and service tests ([deployment guide](#deployment)). |
 | `packages/deploy` | Shared Alchemy stack and Cloudflare command guards. Pages code lives in `apps/site/deploy`. |
@@ -200,18 +202,18 @@ guaranteed or held in escrow.
 | `packages/scripts` | Type checking, simulation cache keys and spec commands. |
 | `packages/sim/evals`, `packages/sim/synthetic` | Evaluation corpora, runners and [synthetic members](packages/sim/synthetic/README.md). |
 
-The member conversation runs in Eliza v4, upstream in `elizaOS/eliza`
-(`packages/plugin-network`). `eliza.lock.json` pins the upstream `develop`
-commit. Run `pnpm eliza` to build `@elizaos/core` and `@elizaos/plugin-network`
-outside the repository and link `.eliza`. Do not edit `.eliza`. Make shared
-changes upstream and advance `eliza.lock.json`. This repository talks to Eliza
-only over the signed contract in `packages/core/src/svc/contract.ts` and
-`svc-auth.ts`. Eliza v4 implements `/internal/set-state`, `/internal/relay`, and
-`/internal/updates`. Run `pnpm run check:mirror` to check the pin and contract
-parity. The remaining turn, signal, and delivery routes (`/internal/turn`,
-`/internal/turn-receipt`, `/internal/signals`, and
-`/api/internal/network/deliver`) stay owned locally in `packages/core/src/svc/`
-until ported upstream.
+Edit `@elizaos/plugin-network` in this workspace. The plugin signs requests to
+`/internal/set-state`, `/internal/updates`, and `/internal/relay` on the
+[Network service](packages/network/service/README.md). Run `pnpm eliza` to
+rebuild it against the pinned Eliza v4 runtime. Do not edit `.eliza`. Make
+runtime changes in `elizaOS/eliza@develop` before you advance `eliza.lock.json`.
+
+The [plugin spec](packages/plugin-network/spec/network/index.md) and its
+Dafny proof live with the plugin. `pnpm eliza` supplies the shared action
+and role definitions from the pinned checkout. It generates the local
+adapter and compiles the plugin. Run `pnpm --filter @elizaos/plugin-network test`
+to exercise the three actions or `pnpm --filter @elizaos/plugin-network check`
+to check the plugin spec and its driver.
 
 </details>
 
@@ -252,7 +254,7 @@ from The Network root.
 
 | In standalone Vibestack | In The Network | Purpose |
 |---|---|---|
-| `pnpm install` | `pnpm install --frozen-lockfile`, then `pnpm eliza` and `pnpm run spec:setup` | Install the app, the pinned Eliza v4 checkout, and the toolchain. |
+| `pnpm install` | `pnpm install --frozen-lockfile`, then `pnpm run spec:setup` and `pnpm eliza` | Install the app and toolchain, prepare Eliza v4, and build the local plugin. |
 | | `pnpm run eliza:pin`, `pnpm run check:mirror` | Check the Eliza v4 pin, wire contract parity, and compiled `@elizaos/plugin-network` exports. |
 | `pnpm gen` | `pnpm run gen` | Generate the executable modules into `gen/`. |
 | `pnpm check` | `pnpm run check` | Run the Vibestack checks on the executable spec inputs. |

@@ -33,8 +33,6 @@
 //     triggering `convertExternalOnJoin` (`ext_conv:${ticketId}`) -> Teen Safety & `teenStop` parity
 //     (all 9 `teen_*` gates === 0) -> all 6 hardened chaos waves pass with 0 leaks & 0 egress.
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
 import type { Action, IAgentRuntime, Memory } from "@elizaos/core";
 import {
   createNetworkEdgePlugin,
@@ -2118,16 +2116,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
         const elizaActor = knownActors.find((a) => a.id === actorId) ?? population.phase1Prospects[0]!;
         const stateElizaActor = knownActors.find((a) => a.id === stateActorId) ?? elizaActor;
         const turnSecret = netEnv.SERVICE_TURN_SECRET!;
-        const buildServiceOptions = async (usePluginLocalEffect: boolean): Promise<NetworkServiceOptions> => {
-          if (!usePluginLocalEffect) {
-            return { baseUrl: staffOrigin, secret: Redacted.make(turnSecret) };
-          }
-          const localReq = createRequire(import.meta.url);
-          const pluginReq = createRequire(localReq.resolve("@elizaos/plugin-network"));
-          const pluginEffect = (await import(pathToFileURL(pluginReq.resolve("effect")).href)) as typeof import("effect");
-          return { baseUrl: staffOrigin, secret: pluginEffect.Redacted.make(turnSecret) };
-        };
-        let serviceOptions = await buildServiceOptions(!process.env.VITEST);
+        const serviceOptions: NetworkServiceOptions = { baseUrl: staffOrigin, secret: Redacted.make(turnSecret) };
         const elizaRuntime = {} as IAgentRuntime;
         const timeZone = "America/New_York";
         const activeItemIds = relayTargetOpp ? [relayTargetOpp.oppId] : [];
@@ -2207,45 +2196,13 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
           const stateParams = {
             parameters: {
               state: "traveling",
-              from: fromDate,
+              starts: fromDate,
               until: untilDate,
               evidence: `traveling from ${fromDate} until ${untilDate}`,
               note: "conference trip",
             },
           };
-          let firstState: Awaited<ReturnType<Action["handler"]>>;
-          try {
-            firstState = await setStateAction.handler(elizaRuntime, memoryFor(stateText), undefined, stateParams);
-          } catch (err) {
-            if (err instanceof Error && err.message.includes("redacted")) {
-              serviceOptions = await buildServiceOptions(Boolean(process.env.VITEST));
-              const retryPlugin = createNetworkEdgePlugin({
-                service: serviceOptions,
-                authority: {
-                  turn: {
-                    memberId: stateInfo.memberId,
-                    app: elizaNetworkApp,
-                    routeGeneration: 1,
-                    messageId: stateMsgId,
-                    activeItemIds: [],
-                    messageUnits: [],
-                  },
-                  channel: "blooio",
-                  text: stateText,
-                  timeZone,
-                  singlePlayer: false,
-                },
-              });
-              firstState = await actionByName(retryPlugin.actions, "SET_STATE").handler(
-                elizaRuntime,
-                memoryFor(stateText),
-                undefined,
-                stateParams,
-              );
-            } else {
-              throw err;
-            }
-          }
+          const firstState = await setStateAction.handler(elizaRuntime, memoryFor(stateText), undefined, stateParams);
           const replayPlugin = createNetworkEdgePlugin({
             service: serviceOptions,
             authority: {

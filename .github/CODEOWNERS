@@ -23,6 +23,7 @@
 /.github/workflows/                             @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /spec/lock.json                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /eliza.lock.json                                @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/plugin-network/                       @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /pnpm-lock.yaml                                 @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /package.json                                   @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/mock-services/emulators/manifest.json @eliza-research/maintainers @eliza-research/trust-safety @lalalune
