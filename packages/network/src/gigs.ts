@@ -1,19 +1,19 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
-import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "@thenetwork/core/rules/careerGig";
+import { postingNeedsArea } from "@thenetwork/core/rules/postingPolicy";
 import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
-import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
+import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/career/copy.ts";
 import {
   GIG_CATEGORIES,
   GIG_INTENT,
   GIG_RATE_UNIT_SLUGS,
   GIG_TURNAROUNDS,
   T,
-  type BusinessMode,
+  type CareerMode,
   type GigCategory,
   type GigRateUnitSlug,
   type GigTurnaround,
-} from "../../engine/src/packs/business/schema.ts";
+} from "../../engine/src/packs/career/schema.ts";
 import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
 
 export interface GigPosting {
@@ -24,7 +24,7 @@ export interface GigPosting {
   rateUnit: GigRateUnitSlug;
   rateMinCents: number;
   rateMaxCents: number;
-  mode: BusinessMode;
+  mode: CareerMode;
   area?: string;
   city?: City;
   skills: string[];
@@ -50,7 +50,7 @@ export interface GigPostingDraft {
   rateMinCents?: number;
   rateMaxCents?: number;
   rateConflict?: boolean;
-  mode?: BusinessMode;
+  mode?: CareerMode;
   area?: string;
   city?: City;
   skills?: string[];
@@ -138,7 +138,7 @@ export interface NaturalGigIntent {
   readonly rateMinCents?: number;
   readonly rateMaxCents?: number;
   readonly turnaround?: GigTurnaround;
-  readonly mode?: BusinessMode;
+  readonly mode?: CareerMode;
   readonly area?: string;
   readonly city?: City;
   readonly skills: readonly string[];
@@ -150,7 +150,7 @@ const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|
 
 /**
  * Parse natural-language gig seeking ("I need to make $500 this weekend") or service offering
- * ("I'm a photographer selling portraits") into structured Peon gig intent. Blocks scam cues.
+ * ("I'm a photographer selling portraits") into structured Career gig intent. Blocks scam cues.
  */
 export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefined {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
@@ -272,9 +272,15 @@ function parseRateCents(text: string): { unit: GigRateUnitSlug; minCents: number
   if (usd && (GIG_BAD_RATE_PREFIX.test(prefix) || /\b(?:no|not|never|without|instead of)\s*$/i.test(prefix)
     || /\$\s*\d|\d\s+(?:dollars?|bucks?)\b/i.test(tail) || /^(?:-|–|—|to)\s*[+–—$.\d-]/i.test(tail))) return { conflict: true };
   if ((lead || usd) && (/\b(?:not|no|without)\s+(?:an?\s+)?$/i.test(prefix.slice(0, lead?.index ?? prefix.length))
-    || /^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year)|weekly|monthly|annually|yearly)\b/i.test(tail)
     || /\b(?:hourly|daily|fixed|flat)\s+rate\b/i.test(tail)
     || (!dollars && /^(?:-|–|—|to)\s*[-–—$+]/i.test(tail)))) return { conflict: true };
+  const unitTokens = [lead?.[1], range[3], range[4], range[5], range[8], range[9], range[10]]
+    .filter((t): t is string => Boolean(t)).map(t => t.toLowerCase());
+  const periodUnit = unitTokens.some(t => ["hr", "hour", "hourly", "day", "daily"].includes(t))
+    && !unitTokens.some(t => ["fixed", "flat", "total"].includes(t));
+  if (/^(?:(?:\/\s*|(?:per|an?)\s+)(?:wk|week|mo|month|yr|year|annum)|per\s+(?:two|2)\s+weeks?)\b/i.test(tail)) return { conflict: true };
+  if (!periodUnit && /^(?:weekly|monthly|annually|yearly|bi[- ]?weekly|(?:every|each)\s+(?:wk|week|mo|month|yr|year|(?:two|2)\s+weeks?)|for\s+the\s+(?:week|month|year))\b/i.test(tail)) return { conflict: true };
+  if (/\b(?:weekly|monthly|annually|yearly|annual|bi[- ]?weekly|per[- ](?:week|month|year))\s+(?:rate|pay|fee|salary|wage)\b(?:\s+(?:(?:is\s+)?(?:around|about)|starts?\s+at|starting\s+at|from|is|of))?\s*:?\s*$/i.test(prefix)) return { conflict: true };
   const duration = (lead || usd) && /(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*$/i.test(range[0]) && /^(?:hours?|hrs?|days?|weeks?|mins?|minutes?)\b/i.test(tail);
   if (!GIG_AMOUNT.test(range[1]!) || (range[6] !== undefined && !GIG_AMOUNT.test(range[6]))) return { conflict: true };
   const lo = Math.round(Number(range[1]!.replaceAll(",", "")) * (range[2] ? 100_000 : 100));
@@ -360,7 +366,14 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
-  const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
+  const area = KNOWN_AREA_TERMS.flatMap(a => {
+    const hits: { a: string; at: number }[] = [];
+    for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
+      const at = hit.index;
+      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
+    }
+    return hits;
+  }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
   if (area) {
     const resolved = resolveCity(area);
     if (resolved && isCity(resolved)) d.city = resolved;
@@ -536,7 +549,7 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
     rateUnit,
     rateMinCents: Number.isFinite(rateMinCents) ? rateMinCents : 0,
     rateMaxCents: Number.isFinite(rateMaxCents) ? rateMaxCents : 0,
-    mode: (one(T.mode) ?? "onsite") as BusinessMode,
+    mode: (one(T.mode) ?? "onsite") as CareerMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
     skills,

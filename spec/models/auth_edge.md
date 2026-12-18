@@ -68,7 +68,7 @@ Imported from `quint/auth_edge.qnt` at `30d950e`. See [model index](README.md) f
 //   packages/platform/src/pg-store.ts     hit, sessions, revokeSession, rotateSession, attachPerson (bindSessions),
 //     admitMembership, endUnboundAccess, deleteAll, purge
 //   packages/platform/src/cloud-delegation.ts and packages/core/src/svc/network-delegation.ts
-//   packages/platform/src/proxy.ts, deploy/router.ts, deploy/backend/backend.ts (normalizeEdge)
+//   packages/platform/src/proxy.ts, apps/site/deploy/router.ts, apps/backend/backend.ts (normalizeEdge)
 //   packages/core/src/svc/svc-auth.ts and the signed endpoints that use it
 //
 // Abstractions (each one is listed so that a reader can check it):
@@ -81,7 +81,7 @@ Imported from `quint/auth_edge.qnt` at `30d950e`. See [model index](README.md) f
 //    they only refuse more checks, and no invariant here needs a refused check.
 //    The OTP verify route and the Cloud callback are one action each: their internal awaits do not
 //    change any value that the invariants below read (noted at each action).
-//  - One app (slop, joins at 13; matching at 18 is outside this model), two phones, two humans. A carrier can give a number to another human
+//  - One app (love, joins at 13; matching at 18 is outside this model), two phones, two humans. A carrier can give a number to another human
 //    (number recycling); the 12-month hold (accounts.seen) cannot be reached in these bounds.
 //    Assumption: a number ages 45 days before a carrier gives it to another human, so a 10-minute OTP
 //    code of the earlier holder is never live then (web sessions, 30 to 90 days, can be).
@@ -118,7 +118,7 @@ module auth_edge {
   // proxy.ts PROXY_MAX_SKEW_S and svc-auth.ts SVC_MAX_SKEW_S
   pure val PROXY_SKEW = 60
   pure val SVC_SKEW = 60
-  // packages/platform/src/apps.ts: slop minJoinAge 13 (founder 2026-10-09: open to 13+; slop.date never
+  // packages/platform/src/apps.ts: love minJoinAge 13 (founder 2026-10-09: open to 13+; slop.date never
   // matches a minor, and a teen friendship item under teenFriendAgeRule exists only on friends.help and ntwrk;
   // neither is in this model); policy.ts: under 13 cannot join at all.
   pure val APP_MIN_AGE = 13
@@ -154,7 +154,7 @@ module auth_edge {
     bornAt: int -> int,
     bornBy: int -> int,
     alive: Set[int],             // people with deleted_at null
-    member: Set[int],            // a live slop membership
+    member: Set[int],            // a live love membership
     nextPerson: int,
     banned: Set[str],            // platform.bans by phone hash (service.ts)
     suppressed: Set[str],        // platform.suppression (delete everything, ban)
@@ -163,7 +163,7 @@ module auth_edge {
   }
   type Otp = { buckets: (str, str) -> Bucket, inflight: int -> StartReq, nextRid: int, challenge: str -> Challenge }
   type Sess = { rows: int -> Session, jar: str -> int, nextSid: int, pendingRot: Set[Rot] }
-  // One PLATFORM_PROXY_SECRET on the backend and one in the site routers (deploy/backend/backend.ts).
+  // One PLATFORM_PROXY_SECRET on the backend and one in the site routers (apps/backend/backend.ts).
   type Edge = { backendSecret: int, siteSecret: int }
   type Svc = { inflight: Set[SvcReq], seen: Set[str], effects: str -> int }
   type Ghost = {
@@ -774,7 +774,7 @@ module auth_edge {
 
   // ------------------------------------------------------------------ proxy-signature, edge-trust, proxy-secret-rotation
 
-  // deploy/router.ts signs with the site's PLATFORM_PROXY_SECRET; deploy/backend/backend.ts
+  // apps/site/deploy/router.ts signs with the site's PLATFORM_PROXY_SECRET; apps/backend/backend.ts
   // normalizeEdge verifies with the backend's secret, then with PLATFORM_PROXY_SECRET_PREVIOUS when it is
   // set (backend.ts), and the 60 s window (proxy.ts); deployed, an unverified /api or /mcp
   // request answers 421 (backend.ts). The attacker sends directly with forged headers: a

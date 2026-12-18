@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { SimClock } from "../../core/src/clock.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { OutboundQueue, isAgentInitiated, recipientWindowHasher, type AppChecks, type MessageKind, type QueueOptions } from "../src/outbound-queue.ts";
+import { IdempotencyConflictError, OutboundQueue, isAgentInitiated, recipientWindowHasher, type AppChecks, type MessageKind, type QueueOptions } from "../src/outbound-queue.ts";
 import { DryRunAdapter } from "../src/adapters/blooio-adapter.ts";
 import { ChannelSendError, type ChannelAdapter, type SendRequest } from "../src/types.ts";
 
@@ -135,6 +135,10 @@ function makeMockSql(state: MockState): SQL {
           leak_released_by: null,
         });
         return [{ id: obj.id }];
+      }
+      if (text.startsWith("select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id =")) {
+        const r = state.rows.get(String(vals[0]));
+        return r ? [{ fingerprint: r.fingerprint, app_id: r.app_id, member_id: r.member_id, opportunity_id: r.opportunity_id, time_zone: r.time_zone }] : [];
       }
       if (text.startsWith("update platform.outbound set status =") && text.includes("lease_until <")) return [];
       if (text.startsWith("select * from platform.outbound where app_id =") && text.includes("status = 'held_awaiting_reply'")) return [];
@@ -289,13 +293,13 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
     };
     const makeQ = (network?: string, checks: AppChecks = { live: () => true }) => new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends", network, checks,
+      sql, clock, provider, line: LINE, app: "friendship", network, checks,
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
     });
 
-    const nyc = makeQ("friends:nyc");
-    const sf = makeQ("friends:sf");
+    const nyc = makeQ("friendship:nyc");
+    const sf = makeQ("friendship:sf");
     const legacy = makeQ(undefined);
 
     await nyc.enqueue(sql, [{ id: "m-nyc", to: "+12125550101", kind: "transactional", text: "NYC update", timeZone: NY }]);
@@ -303,19 +307,43 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     await legacy.enqueue(sql, [{ id: "m-null", to: "+12125550103", kind: "transactional", text: "Legacy row", timeZone: NY }]);
     await sf.recordCollected(sql, [{ id: "c-sf", memberId: "mem-sf", to: "+12125550104", kind: "reply", text: "SF reply" }]);
 
-    expect(state.rows.get("m-nyc")?.network_id).toBe("friends:nyc");
-    expect(state.rows.get("m-sf")?.network_id).toBe("friends:sf");
+    expect(state.rows.get("m-nyc")?.network_id).toBe("friendship:nyc");
+    expect(state.rows.get("m-sf")?.network_id).toBe("friendship:sf");
     expect("network_id" in state.rows.get("m-null")!).toBe(false);
-    expect(state.rows.get("c-sf")?.network_id).toBe("friends:sf");
+    expect(state.rows.get("c-sf")?.network_id).toBe("friendship:sf");
 
-    // sf drain backfills null network_id to friends:nyc (so sf does NOT drain m-null or m-nyc!) and sends only m-sf.
+    // sf drain backfills null network_id to friendship:nyc (so sf does NOT drain m-null or m-nyc!) and sends only m-sf.
     await sf.drain();
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:m-sf"]);
-    expect(state.rows.get("m-null")?.network_id).toBe("friends:nyc");
+    expect(state.rows.get("m-null")?.network_id).toBe("friendship:nyc");
     expect(state.rows.get("m-nyc")?.status).toBe("pending");
 
     await nyc.drain();
     expect(sent.map(r => r.idempotencyKey)).toEqual(["tn:m-sf", "tn:m-nyc", "tn:m-null"]);
+  });
+
+  test("enqueue replay with a different member/opportunity/timezone/app is an idempotency conflict", async () => {
+    const state: MockState = { rows: new Map(), convs: new Map(), lineSafety: new Map(), members: new Map(), queries: [] };
+    const sql = makeMockSql(state);
+    const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
+    const provider: ChannelAdapter = {
+      kind: "sim",
+      async send(req) { return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
+    };
+    const makeQ = (app: string) => new OutboundQueue({
+      sql, clock, provider, line: LINE, app,
+      recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
+      checks: { live: () => true },
+    });
+    const q = makeQ("friendship");
+    const item = { id: "fp-1", memberId: "m1", oppId: "opp-1", to: "+12125550101", kind: "transactional" as const, text: "Hello", timeZone: NY };
+    await q.enqueue(sql, [item]);
+    await q.enqueue(sql, [item]); // identical replay is a no-op
+    await expect(q.enqueue(sql, [{ ...item, memberId: "m2" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(q.enqueue(sql, [{ ...item, oppId: "opp-2" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(q.enqueue(sql, [{ ...item, timeZone: "America/Los_Angeles" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(makeQ("other").enqueue(sql, [item])).rejects.toBeInstanceOf(IdempotencyConflictError);
+    expect(state.rows.get("fp-1")?.member_id).toBe("m1");
   });
 
   test("SD-475: safety kind bypasses quiet hours, invalid timezone, streak, line caps, and safety_held fence while keeping consent, hourly recipient cap, line safety, and leak guard", async () => {
@@ -331,8 +359,8 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     expect(isAgentInitiated("safety")).toBe(true);
 
     const addr = "+12125550111";
-    state.members.set("friends|m1", {
-      id: "m1", app_id: "friends", person_id: "p1", account_status: "paused", safety_held: true,
+    state.members.set("friendship|m1", {
+      id: "m1", app_id: "friendship", person_id: "p1", account_status: "paused", safety_held: true,
       opted_out: false, quiet_hours: [21, 9], time_zone: NY,
     });
     // Exhaust unanswered streak AND saturate line daily cap & new chats cap via earlier row.
@@ -341,7 +369,7 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       first_outbound_at: new Date(clock.now() - 10_000), last_outbound_at: new Date(clock.now() - 10_000), last_inbound_at: null,
     });
     await sql`insert into platform.outbound ${(sql as any)({
-      id: "prior-line-1", app_id: "friends", member_id: "m0", line: LINE, to_address: "+12125550199",
+      id: "prior-line-1", app_id: "friendship", member_id: "m0", line: LINE, to_address: "+12125550199",
       kind: "proactive", body: "Earlier proactive", media_urls: [], fingerprint: "fp0", opportunity_id: null,
       time_zone: NY, status: "sent", next_attempt_at: new Date(clock.now()), created_at: new Date(clock.now()),
       updated_at: new Date(clock.now()), ended_at: null,
@@ -352,7 +380,7 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
     let optedOut = false;
     let capTook = 0;
     const q = new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends",
+      sql, clock, provider, line: LINE, app: "friendship",
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       perLinePerDay: 1, newChatsPerLinePerDay: 1, perRecipientPerHour: 2, maxUnanswered: 3,
       checks: {
@@ -415,12 +443,12 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       kind: "sim",
       async send(req) { sent.push(req); return { providerMessageId: `sim:${req.idempotencyKey}`, status: "sent" }; },
     };
-    state.members.set("friends|m1", {
-      id: "m1", app_id: "friends", person_id: "p1", account_status: "active", safety_held: false,
+    state.members.set("friendship|m1", {
+      id: "m1", app_id: "friendship", person_id: "p1", account_status: "active", safety_held: false,
       opted_out: false, quiet_hours: [20.5, 10.5], time_zone: NY,
     });
     const q = new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends",
+      sql, clock, provider, line: LINE, app: "friendship",
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
       checks: { live: () => true },
@@ -449,7 +477,7 @@ describe("OutboundQueue unit coverage (network scoping + safety kind)", () => {
       },
     };
     const q = new OutboundQueue({
-      sql, clock, provider, line: LINE, app: "friends",
+      sql, clock, provider, line: LINE, app: "friendship",
       recipientWindowKey: recipientWindowHasher("synthetic-unit-secret"),
       newChatsPerLinePerDay: 1000, perLinePerDay: 1000,
       checks: { live: () => true },

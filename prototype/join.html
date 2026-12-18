@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-brand="peon">
+<html lang="en" data-brand="career">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -273,7 +273,7 @@
       };
 
       const state = {
-        brand: P.BRANDS.peon,
+        brand: P.BRANDS.career,
         flow: "join", // join | lanes | phone | home-help | photos-add | photos-check | photos-mine | photos-view
 
         // Browser Join (/join on peon.biz)
@@ -287,7 +287,7 @@
         joinCodeStatus: "",
         joinFirstName: "Maya",
         joinBirthday: "", // NEVER prefilled from fragment (spec/browserJoin.md)
-        joinLanes: { Business: true, Friendship: false, Dating: false },
+        joinLanes: { Career: true, Friendship: false, Love: false },
         joinConsent: false, // starts unticked
         joinViaAgent: true,
         joinProfileErr: "",
@@ -305,7 +305,7 @@
         // /lanes (spec/lanesPage.md)
         lanesScreen: "LanesEdit",
         lanesAge: 28,
-        lanesSelected: { Dating: true, Friendship: true, Business: true },
+        lanesSelected: { Love: true, Friendship: true, Career: true },
         lanesWorkModes: { hiring: false, seeking: true, "gigs-posting": false, "gigs-taking": false, cofounders: false },
         lanesExchangeEnabled: false,
         lanesSelectedTags: ["interest:bouldering", "skill:gtm_operator"],
@@ -390,9 +390,9 @@
       let joinSubmitTimer = null;
 
       function defaultBrandForFlow(flow) {
-        if (flow === "join") return "peon";
+        if (flow === "join") return "career";
         if (flow === "home-help") return "network";
-        if (flow.startsWith("photos-")) return "slop";
+        if (flow.startsWith("photos-")) return "love";
         return state.brand.id;
       }
 
@@ -404,15 +404,15 @@
       }
 
       function orderedLanesForCurrentBrand() {
-        return P.LANE_ORDER_BY_APP[state.brand.id] || ["Friendship", "Dating", "Business"];
+        return P.LANE_ORDER_BY_APP[state.brand.id] || ["Friendship", "Love", "Career"];
       }
 
       function renderLanePicker(selectedMap, age, order, prefix) {
         const isTeen = age !== null && age >= 13 && age < 18;
         const meta = {
-          Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
-          Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
-          Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
+          Career: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
+          Friendship: { title: "Friendship", desc: "Small groups and 1-on-1 friends", adultOnly: false },
+          Love: { title: "Love", desc: "1-on-1 dates", adultOnly: true },
         };
         const items = order.map((key) => {
           const m = meta[key];
@@ -660,7 +660,7 @@
           </div>`;
         }
         const isMinor = state.lanesAge < 18;
-        const showWorkModes = !isMinor && Boolean(state.lanesSelected.Business);
+        const showWorkModes = !isMinor && Boolean(state.lanesSelected.Career);
         const allowedTags = P.tagsForAge(state.lanesAge);
         const allowedTagIds = new Set(allowedTags.map((t) => t.id));
         const activeTags = state.lanesSelectedTags.filter((id) => allowedTagIds.has(id));

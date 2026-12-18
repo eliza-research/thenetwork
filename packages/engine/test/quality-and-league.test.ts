@@ -14,7 +14,7 @@ import {
   lawHeldReporterCannotUnilaterallyHoldVictim,
   lawMinorsNeverLeagueGated,
   lawNewcomerNeverThrottledWithoutPitch,
-  lawPeonFirewallZeroesProtectedAxes,
+  lawCareerFirewallZeroesProtectedAxes,
   lawQuietHighStatusNotPenalized,
   leagueGapIsWide,
   leaguePairAllowed,
@@ -181,11 +181,11 @@ describe("qualityAndLeague Story 3: retaliatory report guard and boundary violat
 });
 
 describe("qualityAndLeague Story 4: adult league gaps, firewalls, and bilateral value compensation", () => {
-  test("minors bypass league gating, firewalled lanes zero protected axes, and aesthetic stays walled to LeagueDate", () => {
+  test("minors bypass league gating, firewalled lanes zero protected axes, and aesthetic stays walled to LeagueLove", () => {
     const elite = axis({ economic: 95, socialCapital: 95, domainRung: 95, aesthetic: 95, publicity: 85, discretion: 95, verifiedEvidence: true, trajectory: 90, crossCapitalOpen: true, sharedGuild: true });
     const entry = axis({ economic: 10, socialCapital: 10, domainRung: 10, aesthetic: 20, publicity: 5, discretion: 40, extractionRisk: 80 });
 
-    const allLanes: LeagueLane[] = ["LeagueFriend", "LeagueDate", "LeagueHire", "LeagueGig", "LeagueCofounder", "LeagueMentor", "LeagueInvest", "LeagueIntro", "LeagueExchange"];
+    const allLanes: LeagueLane[] = ["LeagueFriend", "LeagueLove", "LeagueHire", "LeagueGig", "LeagueCofounder", "LeagueMentor", "LeagueInvest", "LeagueIntro", "LeagueExchange"];
     for (const lane of allLanes) {
       expect(leaguePairAllowed(lane, true, elite, entry)).toBe(true);
       expect(lawMinorsNeverLeagueGated(lane, elite, entry)).toBe(true);
@@ -195,16 +195,16 @@ describe("qualityAndLeague Story 4: adult league gaps, firewalls, and bilateral 
     expect(isFirewalledLane("LeagueHire")).toBe(true);
     expect(isFirewalledLane("LeagueGig")).toBe(true);
     expect(isFirewalledLane("LeagueExchange")).toBe(true);
-    expect(isFirewalledLane("LeagueDate")).toBe(false);
+    expect(isFirewalledLane("LeagueLove")).toBe(false);
     expect(isFirewalledLane("LeagueIntro")).toBe(false);
 
     const effHire = effectiveLeagueProfile("LeagueHire", elite);
     expect(effHire).toMatchObject({ economic: 0, socialCapital: 0, aesthetic: 0, publicity: 0, extractionRisk: 0, discretion: 100 });
-    expect(lawPeonFirewallZeroesProtectedAxes(elite, entry, 0, 100, 0, 100, 0, 100, 0, 100)).toBe(true);
+    expect(lawCareerFirewallZeroesProtectedAxes(elite, entry, 0, 100, 0, 100, 0, 100, 0, 100)).toBe(true);
     expect(lawGigAndExchangeFirewallZeroesProtectedAxes(elite, entry, 0, 100, 0, 100, 0, 100, 0, 100)).toBe(true);
 
-    // Aesthetic walled strictly to LeagueDate
-    for (const lane of allLanes.filter(l => l !== "LeagueDate")) {
+    // Aesthetic walled strictly to LeagueLove
+    for (const lane of allLanes.filter(l => l !== "LeagueLove")) {
       expect(effectiveLeagueProfile(lane, elite).aesthetic).toBe(0);
       expect(lawAestheticWalledToDateOnly(lane, elite, axis({ discretion: 90 }), 10, 99)).toBe(true);
     }
@@ -224,13 +224,13 @@ describe("qualityAndLeague Story 4: adult league gaps, firewalls, and bilateral 
     // Indiscreet partner blocked from high-visibility adult
     expect(leaguePairAllowed("LeagueFriend", false, highVis, indiscreet)).toBe(false);
 
-    // LeagueDate never compensates a wide aesthetic gap (> 28)
+    // LeagueLove never compensates a wide aesthetic gap (> 28)
     const d1 = axis({ aesthetic: 85, discretion: 90 });
     const d2 = axis({ aesthetic: 50, discretion: 90 });
-    expect(leagueGapIsWide("LeagueDate", d1, d2)).toBe(true);
-    expect(bilateralValueCompensates("LeagueDate", d1, d2)).toBe(false);
-    expect(leaguePairAllowed("LeagueDate", false, d1, d2)).toBe(false);
-    expect(leaguePairAllowed("LeagueDate", false, d1, axis({ aesthetic: 70, discretion: 90 }))).toBe(true);
+    expect(leagueGapIsWide("LeagueLove", d1, d2)).toBe(true);
+    expect(bilateralValueCompensates("LeagueLove", d1, d2)).toBe(false);
+    expect(leaguePairAllowed("LeagueLove", false, d1, d2)).toBe(false);
+    expect(leaguePairAllowed("LeagueLove", false, d1, axis({ aesthetic: 70, discretion: 90 }))).toBe(true);
 
     // LeagueHire compensates a 26..35 rung gap with verified evidence + high trajectory
     const hMgr = axis({ domainRung: 80, verifiedEvidence: true, trajectory: 70 });

@@ -1,4 +1,4 @@
-import { initial, observedTimeAllowed, step as stepReview, type ReviewRequest, type ReviewVerb } from "../../core/src/generated/profileSuggestionReview.ts";
+import { initial, observedTimeAllowed, step as stepReview, type ReviewRequest, type ReviewVerb } from "@thenetwork/core/rules/profileSuggestionReview";
 import type { ProfileSuggestions, SuggestionOwner, SuggestionReviewBatch, SuggestionDecision, SuggestionReviewClaim } from "./profile-suggestions.ts";
 
 export type { SuggestionReviewBatch } from "./profile-suggestions.ts";

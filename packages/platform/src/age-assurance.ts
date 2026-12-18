@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Clock } from "../../core/src/clock.ts";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
-import { teenReady } from "../../core/src/generated/friendIntroAge.ts";
+import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
 export type AgeAssuranceMethod =
   | "on_device_facial_estimation"
@@ -91,21 +91,32 @@ export class BiometricRetentionProhibitedError extends Error {
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
 export function assertZeroBiometricRetention(payload: unknown, depth = 0): void {
-  if (depth > 8 || payload === null || payload === undefined || typeof payload !== "object") return;
-  if (Array.isArray(payload)) {
-    for (const item of payload) assertZeroBiometricRetention(item, depth + 1);
-    return;
-  }
-  for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
-    const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-    const squashed = norm.replace(/_/g, "");
-    if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
-      throw new BiometricRetentionProhibitedError(k);
+  void depth; // kept for signature compatibility; the scan is iterative and has no depth cap
+  const seen = new WeakSet<object>();
+  const stack: Array<{ value: unknown; key: string }> = [{ value: payload, key: "(root)" }];
+  while (stack.length > 0) {
+    const { value, key } = stack.pop()!;
+    if (typeof value === "string") {
+      if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+      continue;
     }
-    if (typeof v === "string" && /^data:image\/[a-z0-9.+-]+;base64,/i.test(v)) {
-      throw new BiometricRetentionProhibitedError(k);
+    if (value === null || value === undefined || typeof value !== "object") continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) stack.push({ value: item, key });
+      continue;
     }
-    assertZeroBiometricRetention(v, depth + 1);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+      const squashed = norm.replace(/_/g, "");
+      if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
+        throw new BiometricRetentionProhibitedError(k);
+      }
+      stack.push({ value: v, key: k });
+    }
   }
 }
 
@@ -407,7 +418,7 @@ export function evaluateTeenLanePublicEnabled(input: TeenLaneLaunchGateInput): {
 export interface AgeVelocitySubmission {
   readonly identityKey: string;
   readonly accountId: string;
-  readonly app: "ntwrk" | "slop" | "peon" | "friends";
+  readonly app: "ntwrk" | "love" | "career" | "friendship";
   readonly birthDate: string;
   readonly atMs?: number;
 }
@@ -445,7 +456,7 @@ export class AgeVelocityMonitor {
 
     const distinctBirthDates = new Set(list.map((e) => e.birthDate));
     const hadUnder13Refusal = list.some((e) => e.band === "under_13");
-    const hadSlopEnrollment = list.some((e) => e.app === "slop");
+    const hadLoveEnrollment = list.some((e) => e.app === "love");
     const hadMinorClaim = list.some((e) => e.band === "minor_13_17" || e.band === "under_13");
     const recentDifferentAccounts = new Set(
       list.filter((e) => atMs - e.atMs <= 24 * 3_600_000).map((e) => e.accountId),
@@ -459,10 +470,10 @@ export class AgeVelocityMonitor {
       reasons.push("dob_retry_after_under13_refusal");
     }
     if (
-      (hadSlopEnrollment && (band === "minor_13_17" || band === "under_13")) ||
-      (sub.app === "slop" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
+      (hadLoveEnrollment && (band === "minor_13_17" || band === "under_13")) ||
+      (sub.app === "love" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
     ) {
-      reasons.push("cross_app_slop_date_minor_conflict");
+      reasons.push("cross_app_love_date_minor_conflict");
     }
     if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");

@@ -1,6 +1,6 @@
 // spec/consoleNavigation.md, "Focus on a new subject keeps the last one in a short history"
 import type { ComponentProps } from "react";
-import type { Subject } from "../../../../core/src/generated/consoleNavigation.ts";
+import type { Subject } from "@thenetwork/core/rules/consoleNavigation";
 import { cn } from "../../lib/cn.ts";
 import { Link } from "../Link.tsx";
 

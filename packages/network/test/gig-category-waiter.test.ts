@@ -52,7 +52,7 @@ test.each([
 ] as const)("the poster confirms the requested worker count for %s", async (request, category, slots) => {
   const gigs: GigPosting[] = [];
   const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30 }], {
-    app: "peon", plans: false, hooks: { postings: true }, onGigPosting: gig => gigs.push(gig),
+    app: "career", plans: false, hooks: { postings: true }, onGigPosting: gig => gigs.push(gig),
   });
   await w.onboard("mgr");
   await w.say("mgr", request + " in Brooklyn, $50/hr");

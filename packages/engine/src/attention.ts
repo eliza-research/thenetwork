@@ -93,17 +93,17 @@ export function applyLearnedCadence(explicit: CadencePrefs, learned: Partial<Cad
     const kept = explicit.digestDays.filter(d => learned.digestDays!.includes(d));
     out.digestDays = kept.length ? kept : explicit.digestDays.slice(0, 1);
   }
-  if (learned.maxItemsPerDigest !== undefined) out.maxItemsPerDigest = Math.min(explicit.maxItemsPerDigest, learned.maxItemsPerDigest) as 1 | 2 | 3;
-  if (learned.capOverride !== undefined) out.capOverride = Math.min(explicit.capOverride ?? Infinity, learned.capOverride);
+  if (learned.maxItemsPerDigest !== undefined && Number.isFinite(learned.maxItemsPerDigest)) out.maxItemsPerDigest = Math.max(1, Math.min(explicit.maxItemsPerDigest, Math.floor(learned.maxItemsPerDigest))) as 1 | 2 | 3;
+  if (learned.capOverride !== undefined && Number.isFinite(learned.capOverride)) out.capOverride = Math.min(explicit.capOverride ?? Infinity, learned.capOverride);
   if (learned.digestPeriod === "month") out.digestPeriod = "month";
   const quietness: Record<CadencePrefs["mode"], number> = { as_it_comes: 0, digest: 1, only_when_great: 2, only_when_asked: 3 };
   if (learned.mode && quietness[learned.mode] > quietness[explicit.mode]) out.mode = learned.mode;
   for (const [c, w] of Object.entries(learned.categoryWeight ?? {})) {
     const cur = explicit.categoryWeight[c as Category] ?? 1;
-    out.categoryWeight[c as Category] = Math.min(cur, w ?? cur);
+    if (w !== undefined && Number.isFinite(w)) out.categoryWeight[c as Category] = Math.min(cur, w);
   }
   // The digest hour is not a frequency: learning may move it (reply-rate by hour).
-  if (learned.digestHour !== undefined) out.digestHour = learned.digestHour;
+  if (learned.digestHour !== undefined && Number.isFinite(learned.digestHour)) out.digestHour = Math.max(0, Math.min(23, Math.floor(learned.digestHour)));
   return out;
 }
 
@@ -121,7 +121,7 @@ export function capFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENT
   const base = isMinor(m.age) ? stricterInviteBudget(cfg.minors.cap, st) : st;
   if (m.state === "paused" || m.onlyWhenAsked || m.prefs.mode === "only_when_asked") return { limit: 0, periodDays: base.periodDays };
   // An explicit request can lower the cap, or restore it, but never exceed the state cap (D11).
-  const limit = m.prefs.capOverride === undefined ? base.limit : Math.min(base.limit, Math.max(0, Math.floor(m.prefs.capOverride)));
+  const limit = m.prefs.capOverride === undefined || !Number.isFinite(m.prefs.capOverride) ? base.limit : Math.min(base.limit, Math.max(0, Math.floor(m.prefs.capOverride)));
   return { limit, periodDays: base.periodDays };
 }
 
@@ -159,7 +159,7 @@ export function unansweredInterruptions(ledger: readonly AttentionLedgerEntry[],
     if (seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + cfg.annoyance.unansweredHours * HOUR;
-    if (e.repliedAt !== undefined && e.repliedAt <= dl && e.repliedAt <= now) break;
+    if (e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= dl && e.repliedAt <= now) break;
     if (now < dl) continue;
     n++;
   }
@@ -186,6 +186,7 @@ export function knotCalibrator(knots: [number, number][] = DEFAULT_ENJOY_KNOTS, 
 }
 export function interpolate(knots: [number, number][], x: number): number {
   if (!knots.length) return x;
+  if (Number.isNaN(x)) return knots[0]![1];
   if (x <= knots[0]![0]) return knots[0]![1];
   for (let i = 1; i < knots.length; i++) {
     const [x1, y1] = knots[i]!, [x0, y0] = knots[i - 1]!;
@@ -243,7 +244,7 @@ export function annoyance(ledger: readonly AttentionLedgerEntry[], memberId: Mem
     if (e.memberId !== memberId || !e.countsAgainstCap || e.at > now || seen.has(e.messageId)) continue;
     seen.add(e.messageId);
     const dl = e.at + A.unansweredHours * HOUR;
-    const replied = e.repliedAt !== undefined && e.repliedAt <= now && e.repliedAt <= dl;
+    const replied = e.repliedAt !== undefined && e.repliedAt >= e.at && e.repliedAt <= now && e.repliedAt <= dl;
     if (replied && (e.replyKind === "less" || e.replyKind === "stop")) ev.push({ t: e.repliedAt!, f: A.less });
     else if (replied && e.replyKind === "more") ev.push({ t: e.repliedAt!, f: A.positive });
     else if (replied && e.replyKind === "pick" && e.repliedAt! - e.at <= A.fastPickHours * HOUR) ev.push({ t: e.repliedAt!, f: A.positive, learnedPositive: true });
@@ -456,7 +457,8 @@ export function itemGate(m: MemberAttention, it: AttentionItem, now: number, cfg
 /** Max items in one message for this member. */
 export function maxItemsFor(m: MemberAttention, cfg: AttentionConfig = DEFAULT_ATTENTION): number {
   const st = cfg.maxItems[m.state];
-  return Math.max(0, Math.min(st, m.prefs.maxItemsPerDigest, isMinor(m.age) ? cfg.minors.maxItems : 3));
+  const pref = Number.isFinite(m.prefs.maxItemsPerDigest) ? Math.floor(m.prefs.maxItemsPerDigest) : st;
+  return Math.max(0, Math.min(st, pref, isMinor(m.age) ? cfg.minors.maxItems : 3));
 }
 
 /**
@@ -499,7 +501,10 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   const price = shadowPrice(m, atCap ? 0 : used, cap.limit, r, cfg);
   const next = nextDigestSlot(m, now, cfg);
   const eligible: { it: AttentionItem; v: number }[] = [];
+  const seenItemIds = new Set<string>();
   for (const it of inp.items) {
+    if (seenItemIds.has(it.id)) { res.skipped.push({ itemId: it.id, reason: "duplicate_item" }); continue; }
+    seenItemIds.add(it.id);
     const why = atCap && isInitialInvite(it, cfg) ? "cap" : itemGate(m, it, now, cfg, P);
     if (why) { res.skipped.push({ itemId: it.id, reason: why }); continue; }
     eligible.push({ it, v: itemValue(it, m.prefs, cfg, next) });
@@ -564,9 +569,12 @@ export const canSendLogistics = (c: Conversation, cfg: AttentionConfig = DEFAULT
 export const canInterrupt = (c: Conversation, cfg: AttentionConfig = DEFAULT_ATTENTION) => c.outboundSinceInbound <= cfg.blooio.interruptMaxOutstanding;
 
 export function quantile(xs: number[], q: number): number {
-  if (!xs.length) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  const i = (s.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  // Out-of-range q indexed past the sorted array (undefined arithmetic -> NaN), and one
+  // NaN/Infinity sample poisoned the sort for every q.
+  const s = xs.filter(x => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!s.length || !Number.isFinite(q)) return NaN;
+  const clamped = Math.max(0, Math.min(1, q));
+  const i = (s.length - 1) * clamped, lo = Math.floor(i), hi = Math.ceil(i);
   return s[lo]! + (s[hi]! - s[lo]!) * (i - lo);
 }
 
@@ -592,8 +600,14 @@ export function reengagement(inp: {
   if (!inp.autoPaused || m.prefs.mode === "only_when_asked") return { send: false, reason: "not_auto_paused" };
   if (m.state === "paused") return { send: false, reason: "paused" };
   if (c.reengagedAt !== undefined && (c.lastInboundAt === undefined || c.reengagedAt > c.lastInboundAt)) return { send: false, reason: "already_reengaged" };
+  // A NaN joined/last-inbound stamp made `now - silentSince < wait` false, so the 30-day
+  // silence gate passed instantly. Unknown silence is not proven silence: fail closed.
+  const afterDays = Number.isFinite(cfg.blooio.reengageAfterDays) && cfg.blooio.reengageAfterDays >= 0
+    ? cfg.blooio.reengageAfterDays : 30;
+  const stamps = [inp.joinedAt, ...(c.lastInboundAt === undefined ? [] : [c.lastInboundAt])];
+  if (!Number.isFinite(now) || stamps.some(t => !Number.isFinite(t))) return { send: false, reason: "too_soon" };
   const silentSince = Math.max(c.lastInboundAt ?? inp.joinedAt, inp.joinedAt);
-  if (now - silentSince < cfg.blooio.reengageAfterDays * DAY) return { send: false, reason: "too_soon" };
+  if (now - silentSince < afterDays * DAY) return { send: false, reason: "too_soon" };
   if (inMemberQuietHours(m, now, cfg)) return { send: false, reason: "quiet_hours" };
   // The Blooio streak (1.9): never past the outstanding limit that logistics may use (engine-attention-plans-8).
   if (!canSendLogistics(c, cfg)) return { send: false, reason: "conversation_streak" };
@@ -614,9 +628,15 @@ export function holdExpiry(p: Pick<EngineProposal, "window" | "anchor" | "partic
   const days = kind === "profiling_question" || kind === "reconfirm" ? cfg.expiry.profilingDays
     : kind === "place_suggestion" ? cfg.expiry.placeDays
     : kind === "group_probe" ? cfg.expiry.groupProbeDays : cfg.expiry.introProbeDays;
-  let exp = now + days * DAY;
+  // A non-finite day count or event window made the expiry NaN, and a NaN expiry never
+  // compares as expired downstream. Bad config expires the item now; a bad window is ignored.
+  let exp = now + (Number.isFinite(days) && days >= 0 ? days : 0) * DAY;
   // Fixed-time items (event anchors, plans): the earlier of start - 24h and the probe deadline.
-  if (p.anchor?.type === "event" && p.window) exp = Math.min(exp, p.window.start - cfg.expiry.eventLeadHours * HOUR);
+  if (p.anchor?.type === "event" && p.window && Number.isFinite(p.window.start)) {
+    const lead = Number.isFinite(cfg.expiry.eventLeadHours) && cfg.expiry.eventLeadHours >= 0
+      ? cfg.expiry.eventLeadHours : 0;
+    exp = Math.min(exp, p.window.start - lead * HOUR);
+  }
   return exp;
 }
 
@@ -749,7 +769,12 @@ function itemFor(p: EngineProposal, member: MemberId, stage: "first" | "partner"
  * member's yes needs only the partner's; a group probe (quorum, parallel) the member's own.
  */
 export function itemAcceptance(p: Pick<EngineProposal, "participants" | "acceptance">, member: MemberId, stage: "first" | "partner", cfg: AttentionConfig = DEFAULT_ATTENTION): number {
-  const acc = (id: MemberId) => p.acceptance?.[id] ?? cfg.acceptancePrior;
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+  const acc = (id: MemberId): number => {
+    const v = p.acceptance?.[id] ?? cfg.acceptancePrior;
+    if (Number.isFinite(v)) return clamp01(v);
+    return Number.isFinite(cfg.acceptancePrior) ? clamp01(cfg.acceptancePrior) : 0;
+  };
   if (stage === "partner" || p.participants.length !== 2) return acc(member);
   return p.participants.reduce((x, id) => x * acc(id), 1);
 }
@@ -855,9 +880,9 @@ export function warmMention(w: World, via: MemberId | undefined, recipient: Memb
   const mv = w.get(via);
   if (!mv || isMinor(mv.m.age) || mv.m.state === "paused" || w.holds.has(via)) return null;
   if (!consented(via) || !consented(others[0]!)) return null;
-  const friends = w.positive.get(via);
-  if (!friends?.has(recipient) || !friends.has(others[0]!)) return null;
-  if ([...friends.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
+  const friendship = w.positive.get(via);
+  if (!friendship?.has(recipient) || !friendship.has(others[0]!)) return null;
+  if ([...friendship.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
   return mv.m.name.trim().split(/\s+/)[0] || null;
 }
 
@@ -1037,7 +1062,11 @@ export function availabilityProb(ev: AvailabilityEvidence, slot: TimeSlot, now: 
   else if (any > 0) p *= 1 - A.standing.outsideFactor * any;
   // (e) learned from accepted / attended times in the same weekday-or-weekend daypart.
   let pos = 0, neg = 0;
+  const seenHistory = new Set<string>();
   for (const h of ev.history ?? []) {
+    const historyKey = `${h.at}:${h.outcome}`;
+    if (seenHistory.has(historyKey)) continue;
+    seenHistory.add(historyKey);
     if (h.at > now + 14 * DAY) continue;
     const hp = localParts(h.at, ev.tz);
     const hd = (hp.weekday + 1) % 7;
@@ -1183,9 +1212,13 @@ export interface ValueEvent { memberId: MemberId; at: number }
 export function v14(events: readonly ValueEvent[], members: readonly MemberSpan[], start: number, end: number, cfg: AttentionConfig = DEFAULT_ATTENTION): { mean: number; days: number; byDay: { t: number; eligible: number; withValue: number }[] } {
   const by = new Map<MemberId, number[]>();
   for (const e of events) { if (!by.has(e.memberId)) by.set(e.memberId, []); by.get(e.memberId)!.push(e.at); }
+  const spansById = new Map<MemberId, MemberSpan[]>();
+  for (const m of members) { const spans = spansById.get(m.id); if (spans) spans.push(m); else spansById.set(m.id, [m]); }
   const byDay: { t: number; eligible: number; withValue: number }[] = [];
   for (let t = start + DAY; t <= end + 1; t += DAY) {
-    const elig = members.filter(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t));
+    const elig = [...spansById.values()]
+      .filter(spans => spans.every(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t)))
+      .map(spans => spans[0]!);
     if (!elig.length) continue;
     const withValue = elig.filter(m => (by.get(m.id) ?? []).some(x => x <= t && x > t - cfg.v14.windowDays * DAY)).length;
     byDay.push({ t, eligible: elig.length, withValue });
@@ -1223,7 +1256,9 @@ export function attentionMetrics(inp: {
     else { cur.itemIds.push(...e.itemIds); if (e.repliedAt !== undefined && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
   }
   const ints = [...msgs.values()];
-  const memberWeeks = inp.members.reduce((s, m) => s + Math.max(0, inp.end - Math.max(m.joinedAt, inp.start)) / (7 * DAY), 0);
+  const joinedById = new Map<MemberId, number>();
+  for (const m of inp.members) joinedById.set(m.id, Math.min(joinedById.get(m.id) ?? Infinity, m.joinedAt));
+  const memberWeeks = [...joinedById.values()].reduce((s, joinedAt) => s + Math.max(0, inp.end - Math.max(joinedAt, inp.start)) / (7 * DAY), 0);
   const counted = ints.filter(e => e.at + cfg.annoyance.unansweredHours * HOUR <= inp.end);
   const unanswered = counted.filter(e => e.repliedAt === undefined || e.repliedAt > e.at + cfg.annoyance.unansweredHours * HOUR).length;
   const items = ints.reduce((s, e) => s + Math.max(1, new Set(e.itemIds).size), 0);
@@ -1231,7 +1266,7 @@ export function attentionMetrics(inp: {
   const inWin = (t: number) => t >= inp.start && t <= inp.end;
   const values = inp.values.filter(v => inWin(v.at));
   for (const v of values) first.set(v.memberId, Math.min(first.get(v.memberId) ?? Infinity, v.at));
-  const join = new Map(inp.members.map(m => [m.id, m.joinedAt]));
+  const join = joinedById;
   const ttv = [...first].filter(([id]) => join.has(id)).map(([id, t]) => (t - join.get(id)!) / DAY).sort((a, b) => a - b);
   const safe = (a: number, b: number) => (b ? a / b : 0);
   return {

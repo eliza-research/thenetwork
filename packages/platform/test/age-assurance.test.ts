@@ -6,7 +6,7 @@ import {
   AGE_ASSURANCE_TWIN_SECRET,
   startMockServices,
   type MockServicesServer,
-} from "../../mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 import {
   AgeVelocityMonitor,
   assertZeroBiometricRetention,
@@ -227,8 +227,8 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     // 18yo enrolls on slop.date, then claims 16yo on friends.help
     const first = monitor.recordAndEvaluate({
       identityKey: "line:+12125550188",
-      accountId: "acc_slop_1",
-      app: "slop",
+      accountId: "acc_love_1",
+      app: "love",
       birthDate: "2008-03-01",
     });
     expect(first.ageConflict).toBe(false);
@@ -236,14 +236,32 @@ describe("Privacy-Preserving Age-Assurance Adapter & Loopback Twin (Issue #1684)
     clock.advance(5 * MINUTE);
     const pivot = monitor.recordAndEvaluate({
       identityKey: "line:+12125550188",
-      accountId: "acc_friends_1",
-      app: "friends",
+      accountId: "acc_friendship_1",
+      app: "friendship",
       birthDate: "2010-06-01",
     });
     expect(pivot.ageConflict).toBe(true);
     expect(pivot.teenReady).toBe(false);
     expect(pivot.escalateToHeldForStaff).toBe(true);
-    expect(pivot.reasons).toContain("cross_app_slop_date_minor_conflict");
+    expect(pivot.reasons).toContain("cross_app_love_date_minor_conflict");
     expect(pivot.reasons).toContain("multi_account_dob_probing_velocity");
+  });
+
+  test("zero-retention guard rejects prohibited fields nested past the old depth cap and data URLs inside arrays", () => {
+    let deep: Record<string, unknown> = { selfie: "raw-bytes" };
+    for (let i = 0; i < 12; i++) deep = { metadata: deep };
+    expect(() => assertZeroBiometricRetention(deep)).toThrow(BiometricRetentionProhibitedError);
+
+    expect(() =>
+      assertZeroBiometricRetention({ photos: ["data:image/png;base64,iVBORw0KGgo="] }),
+    ).toThrow(BiometricRetentionProhibitedError);
+
+    let benign: Record<string, unknown> = { note: "ok" };
+    for (let i = 0; i < 12; i++) benign = { metadata: benign };
+    expect(() => assertZeroBiometricRetention(benign)).not.toThrow();
+
+    const cyclic: Record<string, unknown> = { note: "ok" };
+    cyclic.self = cyclic;
+    expect(() => assertZeroBiometricRetention(cyclic)).not.toThrow();
   });
 });
