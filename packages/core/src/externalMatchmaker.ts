@@ -292,7 +292,8 @@ const URL_OR_BRAND_PATTERNS: RegExp[] = [
   /\bpromo\s+code\b/i,
   /\b(?:check|see)\s+(?:out\s+)?(?:my|our)\s+(?:link|bio)\b/i,
   /\b(?:check|see|look at|visit|go to)\s+(?:out\s+)?(?:my|our)\s+profile\b(?!\s+(?:picture|pic|photo)\b)/i,
-  /\blink\s+in\s+(?:my|our)\s+bio\b/i,
+  /\blinks?\s+(?:is\s+)?in\s+(?:(?:my|our|the)\s+)?bio\b/i,
+  /\bbio\s+links?\b/i,
   /\blink\s+(?:in|on)\s+(?:my|our)\s+profile\b/i,
 ];
 
