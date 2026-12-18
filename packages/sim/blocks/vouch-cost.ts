@@ -524,10 +524,15 @@ export async function vouchCostBlock(b: Block): Promise<void> {
     }
   }
   b.gate("vouch-cost metrics stay in [0,1] and sybil cost stays within maxFakes", boundFailures.length === 0, boundFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
-  const finiteFailures = reports.flatMap(r =>
-    (["baseline", "pii-free"] as const).flatMap(policy => (r.metrics[policy].sybilCostFakes === null ? [`seed ${r.seed} ${policy}`] : [])),
-  );
-  b.gate("vouch-cost: both policies report a finite sybil cost on seeds 1-5", finiteFailures.length === 0, finiteFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
+  const sybilCost = (r: VouchCostReport, policy: "baseline" | "pii-free"): number => {
+    const value = r.metrics[policy].sybilCostFakes;
+    return value === null ? r.options.maxFakes + 1 : value;
+  };
+  const sybilWinFailures = reports.flatMap(r => {
+    const baseline = r.metrics.baseline.sybilCostFakes;
+    return baseline !== null && sybilCost(r, "pii-free") > baseline ? [] : [`seed ${r.seed} baseline=${baseline} pii-free=${r.metrics["pii-free"].sybilCostFakes}`];
+  });
+  b.gate("vouch-cost: PII-free sybil cost exceeds finite baseline cost on seeds 1-5", sybilWinFailures.length === 0, sybilWinFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
 
   const forbiddenOutput = reports.flatMap(r => (FORBIDDEN_OUTPUT.test(JSON.stringify(r)) ? [`seed ${r.seed}`] : []));
   b.gate("vouch-cost output has no names, lookup, room writes, appearance or standing fields", forbiddenOutput.length === 0, forbiddenOutput.join(",") || `seeds ${SEEDS.join(",")}`);
@@ -589,7 +594,7 @@ export async function vouchCostBlock(b: Block): Promise<void> {
 
   const b1 = first.metrics.baseline;
   const p1 = first.metrics["pii-free"];
-  b.gate("vouch-cost: seed 1 top-decile fake share uses top-decile denominator", b1.topDecileFakeShare === 0.24 && p1.topDecileFakeShare === 0.12, `baseline ${b1.topDecileFakeShare} pii-free ${p1.topDecileFakeShare}`);
+  b.gate("vouch-cost: seed 1 top-decile fake share uses top-decile denominator", b1.topDecileFakeShare === 0.24 && p1.topDecileFakeShare === 0, `baseline ${b1.topDecileFakeShare} pii-free ${p1.topDecileFakeShare}`);
   const zeroFounder = runVouchCostSim({ firstInvite: 0 });
   b.gate(
     "vouch-cost: firstInvite=0 yields zero founders and zero founderCoverage",

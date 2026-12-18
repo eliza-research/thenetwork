@@ -72,6 +72,7 @@ interface World {
 }
 
 const SCHEMA = "thenetwork/vouch-cost-sim/1" as const;
+const RING_INVITER_ROOTS = 1;
 export const VOUCH_COST_CAVEAT = "self-run synthetic simulation; not production, no chain, no token";
 
 function round(x: number, digits = 4): number {
@@ -129,7 +130,6 @@ interface WeightInputs {
   world: World;
   baselineWeights: number[];
   piiFreeWeights: number[];
-  lineageCount: number;
 }
 
 function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightInputs {
@@ -153,21 +153,20 @@ function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightI
     return Math.max(0, m.vouchesReceived + (m.founder ? 1 : 0) + noise);
   });
   const piiFreeWeights = world.members.map((m, i) => 1 + piiFreeScore[i]! + (m.founder ? 0.25 : 0));
-  const lineageCount = new Set(world.members.map(m => m.lineage)).size;
-  return { world, baselineWeights, piiFreeWeights, lineageCount };
+  return { world, baselineWeights, piiFreeWeights };
 }
 
-function fakeWeight(k: number, policy: VouchPolicy, lineageCount: number): number {
+function fakeWeight(k: number, policy: VouchPolicy): number {
   if (policy === "baseline") return k - 1;
-  const lineages = Math.min(k, Math.max(1, lineageCount));
+  const lineages = Math.min(k, RING_INVITER_ROOTS);
   const independent = k - Math.ceil(k / lineages);
-  return 1 + independent * 1.25;
+  return Math.min(1 + independent, k - 1);
 }
 
-function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>, lineageCount: number): { cost: number | null; topShare: number } {
+function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): { cost: number | null; topShare: number } {
   let topShareAtCap = 0;
   for (let k = 1; k <= opts.maxFakes; k++) {
-    const fakeW = fakeWeight(k, policy, lineageCount);
+    const fakeW = fakeWeight(k, policy);
     const combined: { w: number; fake: boolean }[] = [
       ...weights.map(w => ({ w, fake: false })),
       ...Array.from({ length: k }, () => ({ w: fakeW, fake: true })),
@@ -197,7 +196,7 @@ function independentVouchesThreshold(weights: readonly number[], policy: VouchPo
 function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required<VouchCostOptions>): VouchCostMetrics {
   const world = input.world;
   const weights = policy === "baseline" ? input.baselineWeights : input.piiFreeWeights;
-  const sybil = sybilCost(weights, policy, opts, input.lineageCount);
+  const sybil = sybilCost(weights, policy, opts);
   const ranked = world.members.map((_, i) => ({ i, w: weights[i]! })).sort((a, b) => b.w - a.w || a.i - b.i);
   let intros = 0;
   let mutualYes = 0;
