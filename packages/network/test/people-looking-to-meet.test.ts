@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { classify } from "../src/classify.ts";
+import { Mini } from "./mini.ts";
 
 describe("people request reading", () => {
   test("reads a looking-to-meet people ask as a people request", () => {
@@ -51,5 +52,19 @@ describe("people request reading", () => {
     ]) {
       expect(classify(sample).kind, sample).toBe("people_request");
     }
+  });
+
+  test.each([
+    ["I could use new friends", 1],
+    ["Just moved here. New friends would be great", 1],
+    ["I made some new friends at work", 0],
+    ["My sister could use new friends", 0],
+  ] as const)("people requests opened by \"%s\" (expected %i)", async (message, expected) => {
+    const world = new Mini([{ id: "member", name: "Member", age: 30 }]);
+    await world.onboard("member");
+    const count = () => world.net.exportState().requests.filter(r => r.memberId === "member" && r.kind === "people").length;
+    const before = count();
+    await world.say("member", message);
+    expect(count() - before, message).toBe(expected);
   });
 });
