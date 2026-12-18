@@ -445,7 +445,10 @@ export function contactOrCode(text: string): boolean {
         continue;
       }
       const range = /^(\d{1,3})-(\d{1,3})$/.exec(run);
-      if (range && Number(range[1]) >= 1 && Number(range[1]) <= Number(range[2]) && Number(range[2]) <= 120) continue;
+      if (range && Number(range[1]) >= 1 && Number(range[1]) <= Number(range[2]) && Number(range[2]) <= 120) {
+        if (VERIFICATION_CODE_LABEL.test(head) || VERIFICATION_CODE_SUFFIX.test(tail)) return true;
+        continue;
+      }
       if (/^[0-5]\d\s*-\s*(?:[01]?\d|2[0-3])$/.test(run) && /(?<![\d:])(?:[01]?\d|2[0-3]):$/.test(head) && /^:[0-5]\d(?![\d:])/.test(tail)
         && !CODE_CONTEXT_CUE.test(head.slice(-32)) && !CODE_CONTEXT_CUE.test(tail.slice(0, 24))) continue;
       const alone = !/\w/.test(s[m.index! - 1] ?? "") && !/\w/.test(s[m.index! + run.length] ?? "");
