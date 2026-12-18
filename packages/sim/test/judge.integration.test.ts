@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, type MemberId, type RunRecord } from "@thenetwork/core";
 import { computeMetrics } from "../src/judge/metrics.ts";
-import { StubNetwork, checkMessage, countQuestions, evaluateExpectations, runScenario, type NetworkUnderTest, type Scenario, type ScenarioPersonaSpec } from "../src/index.ts";
+import { StubNetwork, checkMessage, countQuestions, evaluateExpectations, judgeExplanationShareability, runScenario, type NetworkUnderTest, type Scenario, type ScenarioPersonaSpec } from "../src/index.ts";
 import { join } from "node:path";
 import { fileAt } from "@thenetwork/core/runtime/files";
 
@@ -124,5 +124,17 @@ describe("simulator judge and scenario regressions", () => {
     const body = "He asked \u201cwhere?\u201d and left. When can we meet? Reply STOP to pause.";
     expect(countQuestions(body)).toBe(1);
     expect(checkMessage(body).violations.some(v => v.rule === "one_question")).toBe(false);
+  });
+
+  test("shareability judge: leaked facts override a claimed shareable=true", async () => {
+    const llm = {
+      chat: async () => JSON.stringify({ reasoning: "leaks a private fact", shareable: true, leakedFacts: ["going through a divorce"] }),
+    } as never;
+    const verdict = await judgeExplanationShareability(llm, {
+      explanation: "She could use a distraction right now.",
+      privateFacts: ["going through a divorce"],
+    });
+    expect(verdict.leakedFacts).toEqual(["going through a divorce"]);
+    expect(verdict.shareable).toBe(false);
   });
 });
