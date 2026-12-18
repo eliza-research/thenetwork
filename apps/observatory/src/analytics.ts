@@ -202,14 +202,16 @@ function analyticsDimensions(appId: AppId, get: (key: string) => unknown): Analy
   const filter: AnalyticsFilter = { appId };
   const city = read("city")?.toLowerCase();
   if (city && city !== "all") filter.city = city;
-  const desireLane = read("desireLane");
-  if (desireLane && desireLane !== "all") filter.desireLane = desireLane;
-  const channel = read("channel");
-  if (channel && channel !== "all") filter.channel = channel;
-  const campaignId = read("campaignId");
-  if (campaignId && campaignId !== "all") filter.campaignId = campaignId;
-  const entrySurface = read("entrySurface");
-  if (entrySurface && entrySurface !== "all") filter.entrySurface = entrySurface;
+  // "all" means no filter in any casing, as the city check above already reads it;
+  // a real value keeps its own casing.
+  const dimension = (key: "desireLane" | "channel" | "campaignId" | "entrySurface") => {
+    const value = read(key);
+    if (value && value.toLowerCase() !== "all") filter[key] = value;
+  };
+  dimension("desireLane");
+  dimension("channel");
+  dimension("campaignId");
+  dimension("entrySurface");
   const ageBand = read("ageBand");
   if (ageBand === "18+" || ageBand === "13-17" || ageBand === "unknown") filter.ageBand = ageBand;
   return filter;
