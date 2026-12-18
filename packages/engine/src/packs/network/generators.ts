@@ -210,6 +210,10 @@ function warmTie(w: World, a: MemberId, b: MemberId): { via: MemberId; strength:
     const onward = w.positive.get(via)?.get(b);
     if (onward === undefined) continue;
     const strength = direct.get(via)! * onward;
+    // A non-finite product (NaN/Infinity tie strength) is not a usable route: once it
+    // becomes best, every later comparison against it fails and a valid intermediary
+    // further down the list can never win.
+    if (!Number.isFinite(strength)) continue;
     if (!best || strength > best.strength) best = { via, strength };
   }
   return best;
