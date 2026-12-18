@@ -129,6 +129,8 @@ describe("SQL analytics guard", () => {
         expect(validateReadOnlyAnalyticsSql("SELECT current_role, current_catalog FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT has_table_privilege('network.members', 'SELECT') FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT has_schema_privilege('network', 'USAGE') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT has_any_column_privilege('network.members', 'SELECT') FROM analytics.funnel_daily").ok).toBe(false);
+        expect(validateReadOnlyAnalyticsSql("SELECT has_parameter_privilege('log_statement', 'SET') FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT to_regclass('network.members') FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT to_regtype('network.members') FROM analytics.funnel_daily").ok).toBe(false);
         expect(validateReadOnlyAnalyticsSql("SELECT obj_description('network.members'::regclass) FROM analytics.funnel_daily").ok).toBe(false);
