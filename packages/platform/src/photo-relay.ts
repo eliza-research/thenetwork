@@ -1,19 +1,19 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { DAY } from "../../core/src/clock.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   answerNo, answerYes, askReceiver, canAnswerNo, canAnswerYes, canEndOffer, canLapseAnswer, canReportOffer, canRevokeOffer, canSettleReview,
   endOffer, initial as offerInitial, lapseAnswer, offerOpen, photoCheckSetMatches, photoDraftTtlMs, photoItemWithdrawable, photoListedAs, photoOfferAdmissionFor,
   photoMineShareMatches, photoPageLinkLive, photoPageLinkTtlMs, photoSenderViewFor, photoTakeBackFor, photoViewAllowed, photoViewLinkRenewable, reportOffer,
   revokeOffer, senderNoticeDueAt, senderNoticeFor, settleReview, unsentNoticeKept,
   type OfferAdmission, type OfferNotice, type OfferPhase, type PhotoOffer, type PhotoSenderView,
-} from "../../core/src/generated/photoRelayItem.ts";
+} from "@thenetwork/core/rules/photoRelayItem";
 import {
   canCheckParties, canCheckPhoto, canRecordSelection, canResolveNotice, initial as selectionInitial,
   photoHeldForReview, photoReviewable, photoReviewMayProceed, photoScreenOutcomeFor, photoScreenRetryDelayMs, photoScreenVerdictFor,
   relayItemTtlMs, reviewAuthorizationCurrent, reviewNeedsCurrent, reviewPreviewAllowed, step as stepPhotoSelection,
   type PhotoSelection, type ReviewState, type ScreenOutcome,
-} from "../../core/src/generated/photoRelayReview.ts";
+} from "@thenetwork/core/rules/photoRelayReview";
 import type { AppId } from "./apps.ts";
 import { keyedHash } from "./phone.ts";
 import type { PhotoScreen } from "./photo-screen.ts";
@@ -261,7 +261,7 @@ export class PhotoRelayService {
     return (await tx`update platform.photo_page_links set device_hash = ${deviceHash} where id = ${linkId} and device_hash is null returning id`).length === 1;
   }
   async snapshotView(tx: SQL, linkId: string, itemIds: readonly string[]): Promise<void> {
-    await tx`update platform.photo_page_links set view_item_ids = ${[...itemIds]}::text[] where id = ${linkId} and purpose = 'view'`;
+    await tx`update platform.photo_page_links set view_item_ids = ${[...new Set(itemIds)]}::text[] where id = ${linkId} and purpose = 'view'`;
   }
   linkLive(link: PhotoPageLink, deviceHash: string | null, sameRevision: boolean): boolean {
     return photoPageLinkLive(link.issuedAt, this.now(), link.deviceHash !== null, link.deviceHash !== null && link.deviceHash === deviceHash, sameRevision);
@@ -433,7 +433,8 @@ export class PhotoRelayService {
     return { draftId, revision, link, promptKey };
   }
 
-  async pickOnPage(tx: SQL, link: PhotoPageLink, proposedIds: string[]): Promise<{ revision: number } | undefined> {
+  async pickOnPage(tx: SQL, link: PhotoPageLink, rawProposedIds: string[]): Promise<{ revision: number } | undefined> {
+    const proposedIds = [...new Set(rawProposedIds)];
     if (!link.draftId || proposedIds.length < 1 || proposedIds.length > 3) return;
     const [r] = await tx`update platform.photo_relay_drafts set proposed_ids = ${proposedIds}::text[], wants_set = ${proposedIds.length > 1},
         revision = revision + 1, prompt_via = 'send', prompt_inbound_id = null, prompt_key = ${`photo-page:${link.id.slice(0, 32)}:${this.now()}`}

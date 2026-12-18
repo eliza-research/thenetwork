@@ -13,7 +13,7 @@ const sorted = (edges: Iterable<ObsEdge>) => [...edges].sort((a, b) => a.id.loca
 test.skipIf(!pgAvailable)("database graph refresh replaces stale edge values and emits the changed edges", async () => {
   const url = await testDb(), sql = new SQL(url);
   try {
-    for (const app of ["ntwrk", "friends"] as const) {
+    for (const app of ["ntwrk", "friendship"] as const) {
       const a = `${app}:a`, b = `${app}:b`, c = `${app}:c`;
       await sql`insert into network.members (app_id, id, name, home_city, age, account_status) values
         (${app}, ${a}, 'Alex Example', 'nyc', 30, 'active'), (${app}, ${b}, 'Blair Example', 'nyc', 32, 'active'), (${app}, ${c}, 'Casey Example', 'nyc', 34, 'active')`;
@@ -22,7 +22,7 @@ test.skipIf(!pgAvailable)("database graph refresh replaces stale edge values and
         (${app}, ${a}, ${c}, 'met', 0.3, false, ${new Date(START)}),
         (${app}, ${a}, ${b}, 'invited_by', 0.6, true, ${new Date(START)}), (${app}, ${b}, ${a}, 'invited_by', 0.7, true, ${new Date(START)})`;
     }
-    for (const app of ["ntwrk", "friends"] as const) {
+    for (const app of ["ntwrk", "friendship"] as const) {
       const a = `${app}:a`;
       const warm = new RealSource({ url, app, service: false, pollMs: HOUR, pushMs: HOUR });
       try {

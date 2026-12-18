@@ -219,16 +219,16 @@ pure def lawHeldReporterCannotUnilaterallyHoldVictim(
 
 ## Story: Block wide adult league gaps unless verified bilateral value compensates
 
-> As an adult member, I want wide gaps in status, wealth, domain rung, or dating aesthetics blocked unless explicit, verified compensating value exists on both sides, while minors, hiring firewalls, and dating-only aesthetic walls remain strictly invariant.
+> As an adult member, I want wide gaps in status, wealth, domain rung, or dating aesthetics blocked unless explicit, verified compensating value exists on both sides, while minors, hiring firewalls, and love-only aesthetic walls remain strictly invariant.
 
 ### Lane firewalls zero protected attributes before any gap or discretion check
 
-For any minor, `leaguePairAllowed` always returns `true` so teen rules alone govern minor introductions. For `LeagueHire`, `LeagueGig`, and `LeagueExchange` (`isFirewalledLane`), economic, social-capital, aesthetic, and publicity coordinates are zeroed and high-visibility discretion or extraction-risk checks are bypassed. `LeagueGig` and `LeagueExchange` never trigger a wide league gap (`leagueGapIsWide` returns `false`), while `LeagueHire` uses only job-related domain rung, verified evidence, and trajectory. Outside `LeagueDate`, aesthetic coordinates are always zeroed.
+For any minor, `leaguePairAllowed` always returns `true` so teen rules alone govern minor introductions. For `LeagueHire`, `LeagueGig`, and `LeagueExchange` (`isFirewalledLane`), economic, social-capital, aesthetic, and publicity coordinates are zeroed and high-visibility discretion or extraction-risk checks are bypassed. `LeagueGig` and `LeagueExchange` never trigger a wide league gap (`leagueGapIsWide` returns `false`), while `LeagueHire` uses only job-related domain rung, verified evidence, and trajectory. Outside `LeagueLove`, aesthetic coordinates are always zeroed.
 
 ```quint
 type LeagueLane =
   | LeagueFriend
-  | LeagueDate
+  | LeagueLove
   | LeagueHire
   | LeagueGig
   | LeagueCofounder
@@ -274,7 +274,7 @@ pure def effectiveLeagueProfile(lane: LeagueLane, a: LeagueAxisProfile): LeagueA
     economic: clampRange(a.economic, 0, 100),
     socialCapital: clampRange(a.socialCapital, 0, 100),
     domainRung: clampRange(a.domainRung, 0, 100),
-    aesthetic: if (lane == LeagueDate) clampRange(a.aesthetic, 0, 100) else 0,
+    aesthetic: if (lane == LeagueLove) clampRange(a.aesthetic, 0, 100) else 0,
     discretion: clampRange(a.discretion, 0, 100),
     extractionRisk: clampRange(a.extractionRisk, 0, 100),
     publicity: clampRange(a.publicity, 0, 100),
@@ -299,7 +299,7 @@ pure def bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile, b: Le
     effA.verifiedEvidence and effB.verifiedEvidence
       and (effA.trajectory >= 75 or effB.trajectory >= 75)
       and rungGap <= 35
-  else if (lane == LeagueDate)
+  else if (lane == LeagueLove)
     false
   else if (effA.extractionRisk > 25 or effB.extractionRisk > 25)
     false
@@ -325,7 +325,7 @@ pure def bilateralValueCompensates(lane: LeagueLane, a: LeagueAxisProfile, b: Le
 
 pure def leagueGapIsWide(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile): bool =
   if (lane == LeagueGig or lane == LeagueExchange) false
-  else if (lane == LeagueDate) absDiff(a.aesthetic, b.aesthetic) > 28
+  else if (lane == LeagueLove) absDiff(a.aesthetic, b.aesthetic) > 28
   else if (lane == LeagueHire) absDiff(a.domainRung, b.domainRung) > 25
   else if (lane == LeagueFriend) absDiff(a.economic, b.economic) > 50 or absDiff(a.socialCapital, b.socialCapital) > 50
   else absDiff(a.economic, b.economic) > 45 or absDiff(a.socialCapital, b.socialCapital) > 45 or absDiff(a.domainRung, b.domainRung) > 35
@@ -353,7 +353,7 @@ pure val bValues: Set[LeagueAxisProfile] = aValues
 pure def lawMinorsNeverLeagueGated(lane: LeagueLane, a: LeagueAxisProfile, b: LeagueAxisProfile): bool =
   leaguePairAllowed(lane, true, a, b)
 
-pure def lawPeonFirewallZeroesProtectedAxes(
+pure def lawCareerFirewallZeroesProtectedAxes(
   a: LeagueAxisProfile,
   b: LeagueAxisProfile,
   econA: int,
@@ -469,5 +469,5 @@ pure def lawAestheticWalledToDateOnly(
     crossCapitalOpen: b.crossCapitalOpen,
     sharedGuild: b.sharedGuild
   }
-  (lane != LeagueDate) implies (leaguePairAllowed(lane, false, a, b) == leaguePairAllowed(lane, false, modA, modB))
+  (lane != LeagueLove) implies (leaguePairAllowed(lane, false, a, b) == leaguePairAllowed(lane, false, modA, modB))
 ```

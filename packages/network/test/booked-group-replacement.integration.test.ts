@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { DAY, HOUR, seedVenuesForCity, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, seedVenuesForCity, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -82,9 +82,9 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
   const url = await migratedDb(`booked_group_${scene.replaceAll(/[^a-z]+/g, "_")}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const openTable = scene === "open table seat cap";
-  const networkId = "friends:nyc";
+  const networkId = "friendship:nyc";
   const secret = "synthetic-booked-group-replacement-turn-secret";
   const people = [
     { name: "Ari", e164: "+12125550371" },
@@ -107,7 +107,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       networks: [{ id: networkId }], devMatching: [networkId],
       network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6,
         ...(openTable ? { size: { min: 3, target: 3, max: 3 } } : {}) } },
-      tokens: "reviewer@friends:group-reviewer,safety@friends:group-safety",
+      tokens: "reviewer@friendship:group-reviewer,safety@friendship:group-safety",
     }) };
   };
   let { adapter, service } = makeService();
@@ -115,7 +115,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
   const runtime = () => service.runtimes.get(networkId)!;
   const booking = async (id: string) => (await runtime().pg.load())?.opps.find(opportunity => opportunity.id === id);
   const request = (path: string, init: RequestInit) => fetch(new URL(path, loopback!.url), init);
-  const reviewPath = "/apps/friends/review";
+  const reviewPath = "/apps/friendship/review";
   const staff = { authorization: "Bearer group-reviewer", "content-type": "application/json" };
   const awaitingReview = async () => {
     const response = await request(reviewPath, { headers: staff });
@@ -126,7 +126,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision }),
   });
   const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail") => {
-    const response = await request(`/apps/friends/members/${encodeURIComponent(memberId)}/verify`, {
+    const response = await request(`/apps/friendship/members/${encodeURIComponent(memberId)}/verify`, {
       method: "POST", headers: { authorization: "Bearer group-safety", "content-type": "application/json" },
       body: JSON.stringify({ check, result, note: "Friends group fixture" }),
     });
@@ -138,7 +138,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const turn = (messageId: string, from: string, text: string): TurnRequest => ({
-    app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now(),
+    app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now(),
   });
   const answer = async (input: TurnRequest) => {
     const response = await post(TURN_PATH, input.messageId, input);
@@ -213,12 +213,12 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     }) : undefined;
     await runtime().unitOfWork(net => {
       const state = net.exportState();
-      if (partner) state.interactions.push({ id: "completed-friends-group", kind: "group", category: "social", at: now - DAY, outcome: "completed",
+      if (partner) state.interactions.push({ id: "completed-friendship-group", kind: "group", category: "social", at: now - DAY, outcome: "completed",
         participants: [ari, blair, charlie] });
       net.importState({ ...state, members: fixture.net.exportState().members.map(member => ({ ...member, stated })) });
       if (openTable) {
         const evidence = new Map(ids.map(id => [id, { memberId: id, tz: "America/New_York", quietHours: [22, 8] as [number, number], stated }]));
-        const [table] = net["friendsWeekPlans"](now, evidence);
+        const [table] = net["friendshipWeekPlans"](now, evidence);
         if (!table) throw new Error("The production Friends planner did not choose an open table");
         expect([...table.invited, ...table.alternates].sort()).toEqual(ids.toSorted());
         expect(table.size.max).toBe(3);
@@ -233,7 +233,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     if (scene === "changed queued availability" || scene === "expired generic invite") await adapter.queue.setLineSafety("review");
     expect((await approve(original)).status).toBe(200);
     if (openTable) {
-      // spec/friendsWeek.md, "A standby has no initial invitation and holds one bench place"
+      // spec/friendshipWeek.md, "A standby has no initial invitation and holds one bench place"
       const probes = await delivered(original.oppId, "plan_probe");
       expect(probes.map(call => call.to).sort()).toEqual(people.slice(0, 4).map(person => person.e164));
       expect(original.proposal.participants.toSorted()).toEqual(ids.toSorted());
@@ -273,7 +273,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
       return;
     }
     if (partner) {
-      // spec/friendsPlanTimeChoice.md, "Only explicit picks from the delivered invitation count"
+      // spec/friendshipPlanTimeChoice.md, "Only explicit picks from the delivered invitation count"
       expect((await delivered(original.oppId, "plan_probe")).map(call => call.to)).toEqual([people[0].e164]);
       expect((await booking(original.oppId))?.offered?.[ari]).toHaveLength(1);
       await answer(turn("single-time-ari-yes", people[0].e164, "yes"));
@@ -337,7 +337,7 @@ test.runIf(pgAvailable).each(scenes)("a reviewed Friends group keeps current adm
     await answer(turn("original-blair-yes", people[1].e164, "yes"));
     if (venue) {
       expect(await booking(original.oppId)).toMatchObject({ stage: "probing" });
-      const closeVenue = () => recordVenueProviderObservation(sql, venue, { status: "closed_temporary" }, "friends", clock.now());
+      const closeVenue = () => recordVenueProviderObservation(sql, venue, { status: "closed_temporary" }, "friendship", clock.now());
       const confirmedClosure = { recorded: true, venue: { id: venue.id, status: "closed_temporary" } };
       const finalAssent = turn("named-venue-final-assent", people[2].e164, "yes");
       let replyNamedVenue = false;

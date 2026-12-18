@@ -11,7 +11,7 @@ import {
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
 import { listedEventMinimumAge } from "../../../core/src/public-event-age.ts";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,
@@ -21,8 +21,11 @@ import {
   type ExternalRecProviderResult,
 } from "./types.ts";
 
+const MUNICIPAL_PAGE_SIZE = 1000;
+const MUNICIPAL_MAX_PAGES = 20;
+
 const ONLINE_RE = /\b(?:virtual|online|webinar|zoom\s+link)\b/i;
-const ALCOHOL_OR_NIGHTLIFE_RE = /\b(?:bar\s+crawl|cocktail|brewery|wine\s+tasting|beer\s+garden|21\+|18\+|adults?\s+only|burlesque|nightclub)\b/i;
+const ALCOHOL_OR_NIGHTLIFE_RE = /\b(?:bar\s+crawls?|cocktails?|brewer(?:y|ies)|wine\s+tastings?|beer\s+gardens?|21\+|18\+|adults?\s+only|burlesque|nightclubs?)\b/i;
 
 const CITY_CANONICAL_FALLBACK_URL: Readonly<Record<City, string>> = {
   nyc: "https://www.nycgovparks.org/events",
@@ -79,6 +82,27 @@ function parseTimestamp(value: unknown, timeZone: string): number | undefined {
   }
   const parsed = Date.parse(trimmed);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+const TZ_CIVIL_FMT = new Map<string, Intl.DateTimeFormat>();
+
+function socrataFloatingTimestamp(atMs: number, timeZone: string): string {
+  let fmt = TZ_CIVIL_FMT.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    TZ_CIVIL_FMT.set(timeZone, fmt);
+  }
+  const parts = Object.fromEntries(fmt.formatToParts(atMs).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 const MUNICIPAL_TOPIC_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
@@ -273,42 +297,56 @@ export class MunicipalOpenDataProvider implements ExternalRecProvider {
       return { ok: true, provider: this.id, candidates: [], status: 200 };
     }
     const fetchFn = ctx.fetchImpl ?? fetch;
-    const url = new URL(baseUrl);
-    url.searchParams.set("$limit", String(Math.min(50, Math.max(10, query.limit * 3))));
+    const nowMs = ctx.clock.now();
+    const timeZone = spec?.tz ?? "America/New_York";
     const headers: Record<string, string> = { accept: "application/json", "user-agent": ctx.userAgent };
     const appToken = ctx.env.SOCRATA_APP_TOKEN?.trim();
     if (appToken) headers["x-app-token"] = appToken;
 
     try {
-      const res = await fetchFn(url.toString(), {
-        method: "GET",
-        redirect: "error",
-        headers,
-        signal: AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs)),
-      });
-      const rawBytes = await readCapped(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
-      if (rawBytes === "too_large") {
-        void res.body?.cancel().catch(() => {});
-        return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+      const signal = AbortSignal.timeout(Math.min(ctx.timeoutMs, this.pacing.timeoutMs));
+      const rows: Record<string, unknown>[] = [];
+      let status = 200;
+      for (let page = 0; page < MUNICIPAL_MAX_PAGES; page++) {
+        const url = new URL(baseUrl);
+        url.searchParams.set("$select", "guid,link,title,description,location,parknames,starttime,endtime,categories");
+        url.searchParams.set("$where", `starttime >= '${socrataFloatingTimestamp(nowMs, timeZone)}' OR starttime IS NULL`);
+        url.searchParams.set("$order", "starttime,guid");
+        url.searchParams.set("$limit", String(MUNICIPAL_PAGE_SIZE));
+        url.searchParams.set("$offset", String(page * MUNICIPAL_PAGE_SIZE));
+        const res = await fetchFn(url.toString(), {
+          method: "GET",
+          redirect: "error",
+          headers,
+          signal,
+        });
+        status = res.status;
+        const rawBytes = await readCapped(res, Math.min(ctx.maxResponseBytes, this.pacing.maxResponseBytes));
+        if (rawBytes === "too_large") {
+          void res.body?.cancel().catch(() => {});
+          return { ok: false, provider: this.id, candidates: [], status: res.status, errorReason: "response_too_large" };
+        }
+        const text = new TextDecoder("utf-8").decode(rawBytes);
+        if (!res.ok || looksLikeCaptchaOrBlock(res.status, text)) {
+          return {
+            ok: false,
+            provider: this.id,
+            candidates: [],
+            status: res.status,
+            retryAfterHeader: res.headers.get("retry-after"),
+            captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, text),
+            errorReason: `municipal_http_${res.status}`,
+          };
+        }
+        const parsed: unknown = JSON.parse(text);
+        const pageRows = Array.isArray(parsed) ? parsed : [];
+        rows.push(...pageRows.filter(
+          (r): r is Record<string, unknown> => Boolean(r) && typeof r === "object" && !Array.isArray(r),
+        ));
+        if (pageRows.length < MUNICIPAL_PAGE_SIZE) break;
       }
-      const text = new TextDecoder("utf-8").decode(rawBytes);
-      if (!res.ok || looksLikeCaptchaOrBlock(res.status, text)) {
-        return {
-          ok: false,
-          provider: this.id,
-          candidates: [],
-          status: res.status,
-          retryAfterHeader: res.headers.get("retry-after"),
-          captchaOrBlockDetected: looksLikeCaptchaOrBlock(res.status, text),
-          errorReason: `municipal_http_${res.status}`,
-        };
-      }
-      const parsed: unknown = JSON.parse(text);
-      const rows = Array.isArray(parsed)
-        ? parsed.filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object" && !Array.isArray(r))
-        : [];
-      const candidates = parseMunicipalOpenDataRows(rows, query.city, ctx.clock.now(), query.limit, query.publicTags);
-      return { ok: true, provider: this.id, candidates, status: res.status };
+      const candidates = parseMunicipalOpenDataRows(rows, query.city, nowMs, query.limit, query.publicTags);
+      return { ok: true, provider: this.id, candidates, status };
     } catch (err) {
       return {
         ok: false,

@@ -15,7 +15,7 @@ test.skipIf(!pgAvailable)("the staff timeline shows only exact scoped delivery a
   const providerError = "fixture detailed provider error";
   const releaseActor = "fixture safety reviewer";
   const address = "+12125550148";
-  const safety = "fixture-ntwrk-safety-staff", friends = "fixture-friends-safety-staff";
+  const safety = "fixture-ntwrk-safety-staff", friendship = "fixture-friendship-safety-staff";
   const audit: AuditEntry[] = [];
   let workspace: Awaited<ReturnType<typeof createServer>> | undefined;
 
@@ -46,7 +46,7 @@ test.skipIf(!pgAvailable)("the staff timeline shows only exact scoped delivery a
       if (!status) continue;
       await sql`insert into platform.outbound (app_id,id,member_id,line,kind,to_address,body,fingerprint,status,attempts,time_zone,
         note,last_error,leak_released_by,sent_at,next_attempt_at,created_at,updated_at)
-        values (${id === "wrong-app" ? "friends" : "ntwrk"},${id},${id === "wrong-member" ? other : member},'fixture-line','transactional',
+        values (${id === "wrong-app" ? "friendship" : "ntwrk"},${id},${id === "wrong-member" ? other : member},'fixture-line','transactional',
           ${address},${id === "different-body" ? "An earlier body" : body},${`fixture:${id}`},${status},${attempts},'America/New_York',
           ${id === "ineligible" ? "plan_availability_changed" : note},${providerError},${id === "released" ? releaseActor : null},
           ${attempts ? at : null},${at},${at},${at})`;
@@ -66,11 +66,11 @@ test.skipIf(!pgAvailable)("the staff timeline shows only exact scoped delivery a
     })).rejects.toMatchObject({ code: "42501" });
     await expect(sql.begin(async tx => {
       await tx`set local role network_observatory_ntwrk`;
-      return tx`select * from network.outbound_evidence_friends`;
+      return tx`select * from network.outbound_evidence_friendship`;
     })).rejects.toMatchObject({ code: "42501" });
 
     const running = workspace = await createServer({ hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, platformEnv: "dev",
-      tokens: `safety@ntwrk:${safety},safety@friends:${friends}`, minTokenLength: 10, staffRolesUrl: false, peopleUrl: false,
+      tokens: `safety@ntwrk:${safety},safety@friendship:${friendship}`, minTokenLength: 10, staffRolesUrl: false, peopleUrl: false,
       real: { url, service: false }, audit: { kind: "file", async write(entry) { audit.push(entry); }, async list() { return audit; }, async close() {} },
     });
     const api = (path: string, token = safety, body?: object) => fetch(new URL(path, running.url), {
@@ -78,7 +78,7 @@ test.skipIf(!pgAvailable)("the staff timeline shows only exact scoped delivery a
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const timeline = `/api/member/${member}/timeline?app=ntwrk`;
-    expect((await api(timeline, friends)).status).toBe(403);
+    expect((await api(timeline, friendship)).status).toBe(403);
     const response = await api(timeline);
     expect(response.status).toBe(200);
     const opened = await response.json() as MemberTimeline;

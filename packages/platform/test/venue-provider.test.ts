@@ -279,11 +279,11 @@ describe("GooglePlacesNewVenueProvider & offline Digital Twin HTTP server", () =
     expect(calls).toBe(0);
   });
 
-  test("routes to MARKETING_MOCK_BASE_URL/google/places, sends strict X-Goog-FieldMask, enforces minor safety & ToS place_id-only ref", async () => {
+  test("routes to MOCK_SERVICES_URL/google/places, sends strict X-Goog-FieldMask, enforces minor safety & ToS place_id-only ref", async () => {
     const nowMs = fromLocal(2026, 11, 18, 14, "America/New_York");
     const clock = new SimClock(nowMs);
     const provider = new GooglePlacesNewVenueProvider({
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: twinBaseUrl },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: twinBaseUrl },
       clock,
     });
     expect(provider.isConfigured()).toBe(true);

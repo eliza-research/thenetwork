@@ -1,4 +1,4 @@
-import { appMayText } from "../../core/src/generated/carrierConsent.ts";
+import { appMayText } from "@thenetwork/core/rules/carrierConsent";
 import { appLeaveNamesDomain, KEYWORDS, keywordKey, optOutPhrase as coreOptOutPhrase, readAppLeaveName, stopCourtesyLanguage, stopStatementIsDirect } from "../../core/src/replies.ts";
 import { type AppId, type AppInfo, APPS } from "./apps.ts";
 
@@ -38,8 +38,9 @@ export function resolveConsent(last: ConsentLast): ConsentState | undefined {
 /** Pick the two last events from a list (the memory store and tests). Ties go to the later entry. */
 export function lastEvents(events: readonly ConsentEvent[], e164: string, app: AppId): ConsentLast {
   const out: ConsentLast = {};
+  const wanted = e164.trim();
   for (const e of events) {
-    if (e.e164 !== e164) continue;
+    if (e.e164.trim() !== wanted) continue;
     if (e.app === app && (!out.app || e.at >= out.app.at)) out.app = e;
     if (e.app === null && (!out.global || e.at >= out.global.at)) out.global = e;
   }
@@ -83,7 +84,7 @@ export function optOutPhrase(text: string): boolean {
   return coreOptOutPhrase(text, t => leaveTarget(t) !== undefined);
 }
 
-/** "leave slop", "leave slop.date", "stop slop", "quit peon", "leave the network": the app to leave (that app only), or undefined. */
+/** "leave love", "leave slop.date", "stop love", "quit career", "leave the network": the app to leave (that app only), or undefined. */
 export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain" | "name">> = APPS): AppId | undefined {
   const leave = readAppLeaveName(text);
   if (!leave) return undefined;
@@ -93,7 +94,7 @@ export function leaveTarget(text: string, apps: Record<AppId, Pick<AppInfo, "id"
 
 /** The consent event and the reply for a keyword received on an app's line. HELP writes no event. */
 export function keywordEvent(kw: Keyword, e164: string, app: AppInfo, at: number, opts: { line?: string; ref?: string } = {}): { event?: ConsentEvent; reply: string } {
-  const base = { e164, line: opts.line ?? null, at, source: `keyword:${kw}`, ref: opts.ref ?? null };
+  const base = { e164: e164.trim(), line: opts.line?.trim() || null, at, source: `keyword:${kw}`, ref: opts.ref?.trim() || null };
   switch (kw) {
     case "stop":
     case "stop_all":

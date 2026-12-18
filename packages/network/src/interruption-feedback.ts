@@ -1,5 +1,5 @@
 import { sha256, stableStringify } from "@thenetwork/engine/src/hash.ts";
-import { interruptionSampleBuckets } from "../../core/src/generated/interruptionFeedback.ts";
+import { interruptionSampleBuckets } from "@thenetwork/core/rules/interruptionFeedback";
 
 export interface InterruptionSurvey { opportunityId: string; answeredAt: number; sentAt?: number }
 export const interruptionFeedbackPrefix = "interruption-feedback:";
@@ -21,6 +21,8 @@ export function interruptionFeedbackKey(app: string, memberId: string, opportuni
 }
 
 export function interruptionFeedbackAnswer(line: string): { worthwhile: boolean; app: string; code: string } | undefined {
-  const match = /^WORTH (YES|NO) ([a-z]+) ([a-p]{16})[.!]?$/i.exec(line.trim().replace(/\s+/g, " "));
-  if (match) return { worthwhile: match[1]!.toLowerCase() === "yes", app: match[2]!.toLowerCase(), code: match[3]!.toLowerCase() };
+  // Members group the long code ("abcd efgh ijkl mnop"), separate fields with commas,
+  // or add a courtesy tail; the answer is the same.
+  const match = /^WORTH:? (YES|NO),? ([a-z]+),? ([a-p]{4}(?:[ -][a-p]{4}){3}|[a-p]{16})(?:[, ]+(?:please|thanks|thank you))?[.!]?$/i.exec(line.trim().replace(/\s+/g, " "));
+  if (match) return { worthwhile: match[1]!.toLowerCase() === "yes", app: match[2]!.toLowerCase(), code: match[3]!.toLowerCase().replace(/[ -]/g, "") };
 }

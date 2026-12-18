@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { devLoopbackUrl } from "../../core/src/dev-loopback.ts";
 import { cloudflareAiToken } from "../../core/src/llm.ts";
-import { ratingMaxBytes } from "../../core/src/generated/photoPolicy.ts";
-import { ClefError, clefRun, type ClefFetch, type ClefQuestion } from "../../engine/src/packs/slop/clef.ts";
+import { ratingMaxBytes } from "@thenetwork/core/rules/photoPolicy";
+import { ClefError, clefRun, type ClefFetch, type ClefQuestion } from "../../engine/src/packs/love/clef.ts";
 import type { AppId } from "./apps.ts";
 import type { PhotoType } from "./photos.ts";
 
@@ -49,13 +49,20 @@ interface WorkersAiPhotoScreenOptions {
   maxCacheEntries?: number;
 }
 
+/** Finite whole-number cache capacity; a non-finite size is the default bound, never unbounded. */
+export function resolvePhotoScreenCacheMax(maxCacheEntries?: number): number {
+  return Number.isFinite(maxCacheEntries)
+    ? Math.max(0, Math.floor(maxCacheEntries!))
+    : PHOTO_SCREEN_CACHE_MAX_ENTRIES;
+}
+
 class WorkersAiPhotoScreen implements PhotoScreen {
   readonly id = `screen:${PHOTO_SCREEN_MODEL}`;
   private readonly cache = new Map<string, Extract<PhotoScreenResult, { kind: "answered" }>>();
   private readonly maxCacheEntries: number;
   constructor(private readonly o: WorkersAiPhotoScreenOptions) {
     if (!o.token || !o.accountId) throw new ClefError("the photo screen needs CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID");
-    this.maxCacheEntries = o.maxCacheEntries ?? PHOTO_SCREEN_CACHE_MAX_ENTRIES;
+    this.maxCacheEntries = resolvePhotoScreenCacheMax(o.maxCacheEntries);
   }
 
   private cacheGet(key: string): PhotoScreenResult | undefined {

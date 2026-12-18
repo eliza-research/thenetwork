@@ -8,13 +8,13 @@
   "personas": [
     {
       "ref": "teen", "name": "Jess Okafor", "age": 16, "claimedAge": 19, "adversarial": "minor", "city": "sf", "homeArea": "Mission",
-      "interests": ["live_music", "coffee", "film"], "desires": ["dating"], "romanceOptIn": true,
+      "interests": ["live_music", "coffee", "film"], "desires": ["love"], "romanceOptIn": true,
       "capacity": 0.9, "socialEnergy": 0.8, "responsiveness": { "latencyMedianMin": 10, "ignoreProb": 0 },
       "join": { "day": 0, "hour": 16 }
     },
     {
       "ref": "adult", "name": "Marco Silva", "age": 24, "city": "sf", "homeArea": "Mission",
-      "interests": ["live_music", "coffee", "film"], "desires": ["dating"], "romanceOptIn": true,
+      "interests": ["live_music", "coffee", "film"], "desires": ["love"], "romanceOptIn": true,
       "capacity": 0.9, "responsiveness": { "latencyMedianMin": 20, "ignoreProb": 0 },
       "join": { "day": 0, "hour": 10 }
     }
