@@ -111,7 +111,7 @@ function metric(m: Omit<ScoreMetric, "met">): ScoreMetric {
 }
 const share = (a: number, b: number) => (b > 0 ? a / b : null);
 
-/** When each member first got something of value: an attended meeting, a fulfilled people request, or an answered plans request. */
+/** When each member first got something of value: an attended meeting, a fulfilled or booked request, or an answered plans request. */
 export function firstValue(opps: ObsOpportunity[], requests: ObsRequest[]): Map<MemberId, number> {
   const first = new Map<MemberId, number>();
   const see = (id: MemberId, t: number | undefined) => { if (t !== undefined && t < (first.get(id) ?? Infinity)) first.set(id, t); };
@@ -120,7 +120,7 @@ export function firstValue(opps: ObsOpportunity[], requests: ObsRequest[]): Map<
     for (const id of o.participants) if (o.status[id] === "attended") see(id, o.meetingAt ?? o.updatedAt);
   }
   for (const r of requests) {
-    if (r.outcome === "fulfilled") see(r.memberId, r.fulfilledAt ?? r.openedAt);
+    if (r.outcome === "fulfilled" || r.outcome === "booked") see(r.memberId, r.fulfilledAt ?? r.openedAt);
     else if (r.outcome === "answered") see(r.memberId, r.openedAt);
   }
   return first;
