@@ -288,6 +288,22 @@ async function registerStackWebhooks(
 }
 
 let ephemeralSeq = 0;
+let emulateStackBootClaimed = false;
+
+export function claimEmulateStackBoot(): () => void {
+  if (emulateStackBootClaimed) {
+    throw new Error(
+      "An emulate stack is already booting or running in this process; stop it before booting another",
+    );
+  }
+  emulateStackBootClaimed = true;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    emulateStackBootClaimed = false;
+  };
+}
 
 export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Promise<EmulateStackHandle> {
   assertNonDeployedEnvironment(process.env);
@@ -344,16 +360,18 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     }
     cleanupSteps.length = 0;
   };
-
+  
+  const releaseBootClaim = claimEmulateStackBoot();
+  cleanupSteps.push(releaseBootClaim);
   try {
     for (const k of LIVE_PROVIDER_ENV_KEYS) {
       setManagedEnv(k, undefined);
-    }
+  }
     cleanupSteps.push(() => restoreManagedEnv());
 
     const mockPort = opts.mockPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.MOCK_SERVICES_PORT, EMULATE_DEFAULT_PORTS.mock));
     const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld ? timeScale : 1)));
-    const simMode = await startEmulatorProcess({
+const simMode = await startEmulatorProcess({
       verifyTtlMs: twilioVerifyTtlMs,
       port: mockPort,
       seed,
