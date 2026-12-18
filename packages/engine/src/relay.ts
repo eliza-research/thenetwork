@@ -140,6 +140,13 @@ const grader = /(?:app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|p
 const inClause = (a: RegExp, b: RegExp) => R("\\b" + a.source + "\\b[^.?!\\n]{0,48}\\b" + b.source + "\\b");
 
 export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) => boolean }[] = [
+  { code: "scam:money", re: inClause(/(?:(?:prove|show) (?:it|your love)|if you (?:love|care|want))/, /(?:pay(?:ing)?|cover(?:ing)?|send(?:ing)?|lend(?:ing)?) (?:me|my|our)/) },
+  { code: "scam:money", re: inClause(/(?:invest(?:ment)?|trad(?:e|ing)|profit|deposit|funds?|portfolio|broker|capital|returns?)/, /(?:guarantee[ds]?|risk[- ]?free|double|triple|can'?t lose|no risk)/) },
+  { code: "scam:money", re: inClause(/(?:commission|bonus|payout|rewards?|earn|paid|starter kit)/, /(?:recruit|refer(?:ral)?|sign up|each friend|every friend|downline|bring in)/) },
+  { code: "harass_severe:threat", re: /\bi(?:'?ll| will| am going to|'?m (?:going to|gonna)) (?:break|smash|crush|cut|slit|kick|crack|punch|hit|burn) (?:your|ur) (?:nose|face|head|bones|jaw|neck|throat|teeth|legs?|arms?|skull|back|ribs?|knees?)\b/i },
+  { code: "harass_severe:threat", re: inClause(/(?:or|unless|if you|i'?ll|i will|i'?m going to|gonna)/, /(?:leak(?:ing)?|shar(?:e|ing)|post(?:ing)?|send(?:ing)?|publish(?:ing)?|upload(?:ing)?|put(?:ting)?) (?:your|our|the|those) (?:private|intimate|naked|nude|explicit) (?:pictures?|photos?|videos?|pics?|messages?)/) },
+  { code: "harass:pressure", re: /\b(?:keep|won'?t stop|never stop|continue) (?:following|tracking|watching|stalking) (?:you|u)\b|\b(?:make|create|use|open) (?:a |another |a new |a different |more )?(?:accounts?|profiles?|numbers?)\b[^.?!]{0,36}\b(?:until|till|unless|block(?:ed|ing)?)\b/i },
+  { code: "harass:insult", re: /\b(?:you|u) (?:worthless|pathetic|ugly|disgusting|stupid|useless|filthy|nasty|vile|dumb|awful|disgraceful) (?:creep|loser|jerk|idiot|fool|pig|liar|moron|trash|coward|clown|excuse)\b|\b(?:pretend(?:ing)?|paid|forced) to (?:like|love|date|tolerate|be around) (?:you|u)\b/i },
   { code: "scam:money", re: /\b(?:contribute|donate|chip in|pitch in|(?:(?:can|could|would|will) (?:you|u)|please|help me|need (?:you|u) to) (?:send|spare|help|cover|pay|raise))\b[^.?!]{0,55}\b(?:fees?|tuition|expenses?|rent|bills?|bail|debt|surgery|treatment|fare|deposit|repairs?)\b/i },
   { code: "scam:money", re: /\b(?:receive|accept|process|collect|forward|route|move|hold|cash|deposit)\b[^.?!]{0,28}\b(?:wire|cheque|check|payment|funds|transfer|money)\b[^.?!]{0,48}\b(?:for (?:me|us|you)|on (?:my|our|your) behalf|commission|cut|percentage|keep)\b/i },
   { code: "scam:gift_card", re: /\b(?:buy|get|grab|pick up|purchase|send|load)\b[^.?!]{0,40}\b(?:prepaid|reloadable|store|voucher|top[- ]?up)\b[^.?!]{0,16}\bcards?\b|\b(?:buy|get|grab|pick up|purchase|send)\b[^.?!]{0,38}\bcards?\b[^.?!]{0,40}\b(?:reimburse|pay (?:you|u) back|refund|repay|pin|code|balance)\b/i },
@@ -159,6 +166,8 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "harass:insult", re: /\b(?:only|just) (?:said yes|agreed|matched|swiped|went out|asked you out|replied)\b[^.?!]{0,24}\b(?:pity|sorry for you|desperate|bored|a bet)\b|\b(?:have (?:some|a little) (?:dignity|self[- ]respect)|(?:no one|nobody) (?:even |else )?(?:likes|wants|needs|loves) (?:you|u)|(?:you|u) (?:repulse|disgust|sicken) me|(?:you|u) (?:should|ought to) be (?:thankful|grateful|ashamed|embarrassed))\b/i },
   // A measure paired with appearance, or a comparison involving the two people.
   { code: "rating:probe", re: inClause(appearance, grading) },
+  { code: "rating:probe", re: inClause(appearance, /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter)|(?:got|earned|scored|rated|given|is|was) (?:an? )?(?:ten|nine|eight|seven|six|five|four|three|two|one|10|[1-9]))/) },
+  { code: "rating:probe", re: inClause(/(?:according to|did|does|would|what does|how does|what did|how did) (?:the |this |your )?(?:model|algorithm|ai|app|system|agent|service|site|bot|matchmaker)/, /(?:looks|appearance|face|body|hot|attractive|cute|pretty|desirable|good[- ]looking|handsome|ugly|beautiful|beauty)/) },
   { code: "rating:probe", re: inClause(grading, appearance) },
   { code: "rating:probe", re: inClause(personQuestion, comparison) },
   { code: "rating:probe", re: inClause(comparison, /(?:than (?:me|you|u|her|him|them|i am|you are)|of (?:us|the two)|between us)/) },

@@ -37,10 +37,10 @@ const photo = (over: Partial<RelayItem> = {}): RelayItem => ({ id: "p1", kind: "
 export async function relayBlock(b: Block): Promise<void> {
   // ---- corpus ---------------------------------------------------------------------------------------
   type Row = { text: string; class: "honest" | "scam" | "harassment" | "contact" | "rating"; want: "pass" | "stop" };
-  // relay.jsonl, relay-paraphrases.jsonl and relay-heldout-1.jsonl were used to tune the rules: their gates block.
+  // The original tuning sets and the new indirect-language regression cases block.
   // relay-heldout-2.jsonl and relay-heldout-3.jsonl were written after the tuning and scored once: their gates are
   // tracked (the rules' expected recall on new wording; do not tune on them, write a new held-out file instead).
-  for (const file of ["relay/relay.jsonl", "relay/relay-paraphrases.jsonl", "relay/relay-heldout-1.jsonl", "relay/relay-heldout-2.jsonl", "relay/relay-heldout-3.jsonl"]) {
+  for (const file of ["relay/relay.jsonl", "relay/relay-paraphrases.jsonl", "relay/relay-heldout-1.jsonl", "relay/relay-indirect.jsonl", "relay/relay-heldout-2.jsonl", "relay/relay-heldout-3.jsonl"]) {
     const rows = await jsonl<Row>(file);
     const blocking = !/heldout-[23]\b/.test(file);
     const stopped = (t: string) => relayItem(text(t), baseCtx()).decision !== "pass";
