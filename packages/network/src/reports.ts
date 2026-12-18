@@ -74,10 +74,55 @@ export function otherAgeStated(body: string): number | undefined {
   return lowest;
 }
 
+/**
+ * Every way a report names a scam, in one table: asking for money or a payment-app transfer,
+ * gift-card codes, bank/card/code details, a crypto or investment pitch, an upfront deposit or
+ * fee, a loan, or a prize that costs money to claim. A scam is urgent (1-hour staff target), so
+ * reading one as "other" delays it; benign money talk (splitting a bill, being paid back) has
+ * no ask in it and stays "other".
+ */
+const SCAM_CUES = [
+  String.raw`scam(?:mer|med)?`,
+  String.raw`(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:him |her |them )?(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)`,
+  String.raw`asked to borrow money`,
+  String.raw`wire (?:me|money)`,
+  // Payment apps named as the way to hand money over.
+  String.raw`(?:asked|asking|told|wanted|demanded|pressured) (?:me|us) to (?:venmo|cash ?app|zelle|paypal|apple pay|google pay)`,
+  String.raw`(?:asked|told|wanted) (?:me|us) to send (?:him |her |them )?(?:money |cash |\$[\d,]+ )?(?:on|via|through) (?:venmo|cash ?app|zelle|paypal)`,
+  // Asking in its other forms: repeated, wanting, demanding, pressuring.
+  String.raw`(?:kept|keeps|keep|was|is) asking (?:me |us )?for (?:money|cash|gift cards?|crypto|bitcoin)`,
+  String.raw`asking (?:me|us) for (?:money|cash)`,
+  String.raw`wanted (?:money|cash) from (?:me|us)`,
+  String.raw`demanded (?:\$[\d,]+|money|cash)(?: from (?:me|us))?`,
+  String.raw`asked (?:me|us) to send (?:him|her|them) (?:\$[\d,]+|money|cash)`,
+  String.raw`pressured (?:me|us) to (?:send|wire|transfer|pay)`,
+  // Gift cards and their codes.
+  String.raw`(?:asked|told|wanted|demanded)(?: me| us)? to (?:buy|get|send)(?: him| her| them| me)? (?:a |an |the |some )?(?:gift|itunes|steam|google play|amazon) cards?`,
+  String.raw`wanted the (?:gift|itunes|steam) card codes?`,
+  String.raw`send (?:him|her|them) the (?:gift card|itunes card|steam card) codes?`,
+  // Bank, card and code details no date needs.
+  String.raw`(?:asked|asking|wanted|demanded)(?: me| us)? (?:for )?(?:my |the )?(?:bank (?:details|account|info(?:rmation)?)|routing number|account number|credit card (?:number|details)|card number|social security(?: number)?|ssn|seed phrase|wallet (?:seed|phrase|password)|verification code|one[- ]time (?:code|password)|password)`,
+  // Crypto and investment pitches.
+  String.raw`(?:tried to get me to|asked me to|wanted me to|pressured me to) invest`,
+  String.raw`(?:promised to )?double (?:my|your) (?:money|bitcoin|crypto|investment)`,
+  String.raw`(?:crypto|bitcoin) (?:investment )?(?:scheme|giveaway)`,
+  String.raw`pitched me (?:a |an |his |her )?(?:crypto|investment)`,
+  String.raw`send (?:crypto|bitcoin|eth|usdt) to (?:his|her|their) wallet`,
+  // Money up front, loans, and prizes that cost money to claim.
+  String.raw`(?:asked|wanted|demanded)(?: me| us)? (?:for |to pay )?(?:a |the )?(?:deposit|upfront (?:fee|payment)|advance (?:fee|payment)|booking fee)`,
+  String.raw`pay (?:a |the )?deposit (?:upfront|before)`,
+  String.raw`upfront fee`,
+  String.raw`(?:wanted|asked|asking) to borrow (?:money|cash|\$[\d,]+)`,
+  String.raw`asked (?:me|us) for a loan`,
+  String.raw`(?:claimed|said|told me) (?:i|we) (?:had )?won (?:a |the )?(?:prize|lottery|giveaway)`,
+  String.raw`pay (?:a |the )?(?:fee|tax) to (?:claim|collect|release) (?:my |the )?(?:prize|winnings|money)`,
+];
+const SCAM = new RegExp(`\\b(?:${SCAM_CUES.join("|")})\\b`, "i");
+
 const KINDS: [ReportKind, RegExp][] = [
   ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
   ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
-  ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
+  ["scam", SCAM],
   ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
   ["self_promotion", /\b(?:pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)|tried\s+to\s+(?:sell|pitch)\s+(?:me|us)|kept\s+pitching|just\s+(?:a\s+)?sales\s+pitch|turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch|only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)|recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)|self[- ]?promot(?:ion|ing)|pitch[- ]?slapp?(?:ed|ing))\b/i],
 ];
