@@ -109,12 +109,25 @@ const MIXED_ALNUM_ID = "gggg1234zzzz5678";
 const DOT_SPLIT_MIXED_ALNUM_ID = "gggg1234.zzzz5678.aaaa9012";
 const PREFIXED_MIXED_ALNUM_ID = "r_gggg1234zzzz5678";
 const COMPACTED_HEX_IDS = ["r_95bfc7c0.d8eddb7d", "r_95bfc7c0-d8eddb7d", "r_95bfc7c0_d8eddb7d", "r_95bf.c7c0d8eddb"];
+const B64URL_SHORT_DIGEST_ID = "r2s2l__cl1-1t4ugosdj_w";
+const B64URL_LOWER_DIGEST_ID = "lvokfjhtxffobje6";
+const SHORT_LOWER_DIGIT_ID = "abcd1234efgh";
+const SHORT_UPPER_DIGIT_ID = "Ab3dEf7g";
+const MIXED_12BYTE_DIGEST_ID = "abcdefgh12ijkl";
+const SHORT_UPPER_ALNUM_ID = "XYZ123ABC45";
+const LONG_LOWER_ID = "abcdefghijklmnopqrstuvwxyzabcdef";
 const BENIGN_IDENTIFIERS: [string, Partial<NonPrivateRunInput>][] = [
   ["app_photography", { app: "photography" }],
   ["app_hidden_lake", { app: "hidden_lake" }],
   ["run_photo_run", { run_id: "photo_run" }],
   ["run_non_private_year", { run_id: "non_private_run_2026" }],
   ["app_winter_solstice_year", { app: "winter_solstice_2026" }],
+  ["run_camel_year_spring", { run_id: "SpringRelease2026" }],
+  ["app_camel_year_annual", { app: "RunAnnual2026" }],
+  ["run_date_suffix", { run_id: "match_20260115" }],
+  ["app_date_suffix", { app: "match_20260115" }],
+  ["run_date_segments", { run_id: "run_2026_12_18a" }],
+  ["app_date_segments", { app: "run_2026_12_18a" }],
 ];
 
 function rejectsBuild(input: unknown): boolean {
@@ -177,6 +190,25 @@ function buildRejections(): [string, unknown][] {
     ["body dot-split mixed alnum app", { ...SAMPLE, app: DOT_SPLIT_MIXED_ALNUM_ID }],
     ["body prefixed mixed alnum run_id", { ...SAMPLE, run_id: PREFIXED_MIXED_ALNUM_ID }],
     ["match truncated hex match_id", { ...base, matches: [{ ...match, match_id: SHORT_HEX_HASH_ID }] }],
+    ["match short base64url-like match_id", { ...base, matches: [{ ...match, match_id: B64URL_SHORT_DIGEST_ID }] }],
+    ["match lower alnum digest match_id", { ...base, matches: [{ ...match, match_id: B64URL_LOWER_DIGEST_ID }] }],
+    ["match lower digit token match_id", { ...base, matches: [{ ...match, match_id: SHORT_LOWER_DIGIT_ID }] }],
+    ["match mixed 12-byte token match_id", { ...base, matches: [{ ...match, match_id: MIXED_12BYTE_DIGEST_ID }] }],
+    ["match long lowercase token match_id", { ...base, matches: [{ ...match, match_id: LONG_LOWER_ID }] }],
+    ["body short base64url-like run_id", { ...SAMPLE, run_id: B64URL_SHORT_DIGEST_ID }],
+    ["body short base64url-like app", { ...SAMPLE, app: B64URL_SHORT_DIGEST_ID }],
+    ["body lower alnum digest run_id", { ...SAMPLE, run_id: B64URL_LOWER_DIGEST_ID }],
+    ["body lower alnum digest app", { ...SAMPLE, app: B64URL_LOWER_DIGEST_ID }],
+    ["body lower digit token run_id", { ...SAMPLE, run_id: SHORT_LOWER_DIGIT_ID }],
+    ["body lower digit token app", { ...SAMPLE, app: SHORT_LOWER_DIGIT_ID }],
+    ["body short mixed-case token run_id", { ...SAMPLE, run_id: SHORT_UPPER_DIGIT_ID }],
+    ["body short mixed-case token app", { ...SAMPLE, app: SHORT_UPPER_DIGIT_ID }],
+    ["body mixed 12-byte token run_id", { ...SAMPLE, run_id: MIXED_12BYTE_DIGEST_ID }],
+    ["body mixed 12-byte token app", { ...SAMPLE, app: MIXED_12BYTE_DIGEST_ID }],
+    ["body short uppercase token run_id", { ...SAMPLE, run_id: SHORT_UPPER_ALNUM_ID }],
+    ["body short uppercase token app", { ...SAMPLE, app: SHORT_UPPER_ALNUM_ID }],
+    ["body long lowercase token run_id", { ...SAMPLE, run_id: LONG_LOWER_ID }],
+    ["body long lowercase token app", { ...SAMPLE, app: LONG_LOWER_ID }],
     ["body non-array matches", { ...SAMPLE, matches: {} }],
     ["body sparse matches hole", { ...SAMPLE, matches: new Array(1) }],
     ["body sparse matches second hole", { ...SAMPLE, matches: (() => { const a = new Array(2); a[1] = { ...match }; return a; })() }],
@@ -358,7 +390,26 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     ["app mixed alnum token", { ...SAMPLE, app: MIXED_ALNUM_ID }],
     ["app dot-split mixed alnum token", { ...SAMPLE, app: DOT_SPLIT_MIXED_ALNUM_ID }],
     ["run_id prefixed mixed alnum token", { ...SAMPLE, run_id: PREFIXED_MIXED_ALNUM_ID }],
+    ["run_id short base64url-like token", { ...SAMPLE, run_id: B64URL_SHORT_DIGEST_ID }],
+    ["app short base64url-like token", { ...SAMPLE, app: B64URL_SHORT_DIGEST_ID }],
+    ["run_id lower alnum digest token", { ...SAMPLE, run_id: B64URL_LOWER_DIGEST_ID }],
+    ["app lower alnum digest token", { ...SAMPLE, app: B64URL_LOWER_DIGEST_ID }],
+    ["run_id lower digit token", { ...SAMPLE, run_id: SHORT_LOWER_DIGIT_ID }],
+    ["app lower digit token", { ...SAMPLE, app: SHORT_LOWER_DIGIT_ID }],
+    ["run_id short mixed-case token", { ...SAMPLE, run_id: SHORT_UPPER_DIGIT_ID }],
+    ["app short mixed-case token", { ...SAMPLE, app: SHORT_UPPER_DIGIT_ID }],
+    ["run_id mixed 12-byte token", { ...SAMPLE, run_id: MIXED_12BYTE_DIGEST_ID }],
+    ["app mixed 12-byte token", { ...SAMPLE, app: MIXED_12BYTE_DIGEST_ID }],
+    ["run_id short uppercase token", { ...SAMPLE, run_id: SHORT_UPPER_ALNUM_ID }],
+    ["app short uppercase token", { ...SAMPLE, app: SHORT_UPPER_ALNUM_ID }],
+    ["run_id long lowercase token", { ...SAMPLE, run_id: LONG_LOWER_ID }],
+    ["app long lowercase token", { ...SAMPLE, app: LONG_LOWER_ID }],
     ["match_id truncated hex hash", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SHORT_HEX_HASH_ID }] }],
+    ["match_id short base64url-like token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: B64URL_SHORT_DIGEST_ID }] }],
+    ["match_id lower alnum digest token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: B64URL_LOWER_DIGEST_ID }] }],
+    ["match_id lower digit token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SHORT_LOWER_DIGIT_ID }] }],
+    ["match_id mixed 12-byte token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: MIXED_12BYTE_DIGEST_ID }] }],
+    ["match_id long lowercase token", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: LONG_LOWER_ID }] }],
   ];
   const encodedRejected = encodedRejections.filter(([, input]) => rejectsBuild(input)).map(([label]) => label);
   b.gate(
