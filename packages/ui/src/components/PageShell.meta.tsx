@@ -1,4 +1,4 @@
-import { ntwrkBrand, peonBrand, slopBrand, friendsBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { ntwrkBrand, careerBrand, loveBrand, friendshipBrand } from "@thenetwork/core/rules/brandIdentity";
 import { privacyFor } from "../content/legal/index.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import { LegalDocument } from "./LegalDocument.tsx";
@@ -6,12 +6,12 @@ import { NotFoundView } from "./NotFoundView.tsx";
 import type { PageShellProps } from "./PageShell.tsx";
 
 export const meta: ComponentMeta<PageShellProps> = {
-  args: { brand: slopBrand, children: <NotFoundView name={slopBrand.name} /> },
+  args: { brand: loveBrand, children: <NotFoundView name={loveBrand.name} /> },
   examples: {
     Network: { brand: ntwrkBrand, children: <NotFoundView name={ntwrkBrand.name} /> },
-    Friends: { brand: friendsBrand, children: <NotFoundView name={friendsBrand.name} /> },
-    Peon: { brand: peonBrand, children: <NotFoundView name={peonBrand.name} /> },
-    Privacy: { brand: slopBrand, children: <LegalDocument app="Slop" text={privacyFor.Slop} /> },
+    Friendship: { brand: friendshipBrand, children: <NotFoundView name={friendshipBrand.name} /> },
+    Career: { brand: careerBrand, children: <NotFoundView name={careerBrand.name} /> },
+    Privacy: { brand: loveBrand, children: <LegalDocument app="Love" text={privacyFor.Love} /> },
   },
   play: {
     Default: ({ canvasElement }: { canvasElement: HTMLElement }) => {

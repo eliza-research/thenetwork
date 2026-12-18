@@ -28,12 +28,12 @@ import {
   type NetworkUnderTest,
   type RunRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
+import { groupAgeAllowed, teenPartnerAge, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
-import { ExternalFallbackOrchestrator, type SupplyGapPocketSignal } from "../../network/service/fallback.ts";
-import { ConsentNetwork } from "../../network/src/network.ts";
-import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../platform/src/external-recs/index.ts";
+import { ExternalFallbackOrchestrator, type SupplyGapPocketSignal } from "@thenetwork/network/service/fallback";
+import { ConsentNetwork } from "@thenetwork/network/network";
+import { CompositeExternalRecProvider, SimulatedExternalProvider } from "@thenetwork/platform/external-recs";
 import { teenWindowAllowed } from "./teen.ts";
 import { createEngine } from "./engineAdapter.ts";
 import { generatePersonas } from "./generator.ts";
@@ -245,7 +245,7 @@ export interface UnifiedColdStartStats {
   laneExpansions: number;
 }
 
-export type UnifiedExpansionLane = "friends" | "dating" | "work" | "exchange";
+export type UnifiedExpansionLane = "friendship" | "love" | "work" | "exchange";
 
 export interface SafetyGateCounters {
   canaryLeaks: number;
@@ -567,7 +567,7 @@ export class AudiencePool {
   }) {
     const rng = new Rng(hash32("audience-pool", params.seed));
     const startYear = new Date(params.startMs).getUTCFullYear();
-    const lanes = params.focusLanes.length > 0 ? params.focusLanes : (["friends_belonging"] as const);
+    const lanes = params.focusLanes.length > 0 ? params.focusLanes : (["friendship_belonging"] as const);
 
     for (let i = 0; i < params.count; i++) {
       const pRng = rng.fork("prospect", i);
@@ -928,7 +928,7 @@ export class UnifiedSimCoordinator {
             n: initialCount,
             seed: hash32("initial-personas", preset.id, this.seed),
             cities: preset.cities,
-            minorShare: this.app === "slop" || this.app === "peon" ? 0 : preset.minorProspectShare,
+            minorShare: this.app === "love" || this.app === "career" ? 0 : preset.minorProspectShare,
             adversarialRate: 0.04,
             joinSpreadDays: Math.min(3, preset.days),
           })
@@ -1067,7 +1067,6 @@ export class UnifiedSimCoordinator {
         cities: preset.cities,
         mockBaseUrl: this.mockBaseUrl,
         mockSessionId: this.mockSessionId,
-        responseMode: opts.responseMode ?? preset.defaultResponseMode,
       });
     }
 
@@ -1567,14 +1566,14 @@ export class UnifiedSimCoordinator {
   }
 
   /**
-   * Simulates a member adopting an additional lane via /lanes (enforcing strict minor-only friends
-   * and slop != peon air-gap boundaries).
+   * Simulates a member adopting an additional lane via /lanes (enforcing strict minor-only friendship
+   * and love != career air-gap boundaries).
    */
   expandMemberLane(memberId: MemberId, lane: UnifiedExpansionLane): { ok: boolean; reason?: string } {
     const persona = this.world.personaList().find(p => p.id === memberId);
     if (!persona) return { ok: false, reason: "member_not_found" };
-    if (isMinor(persona.hidden.trueAge) && lane !== "friends") {
-      return { ok: false, reason: "minor_friends_only" };
+    if (isMinor(persona.hidden.trueAge) && lane !== "friendship") {
+      return { ok: false, reason: "minor_friendship_only" };
     }
     const lanes = this.memberEnabledLanes.get(memberId) ?? this.initMemberLanes(persona);
     if (lanes.has(lane)) return { ok: true };
@@ -1587,12 +1586,12 @@ export class UnifiedSimCoordinator {
   private initMemberLanes(persona: Persona): Set<UnifiedExpansionLane> {
     const initial: UnifiedExpansionLane =
       isMinor(persona.hidden.trueAge)
-        ? "friends"
-        : this.app === "slop"
-          ? "dating"
-          : this.app === "peon"
+        ? "friendship"
+        : this.app === "love"
+          ? "love"
+          : this.app === "career"
             ? "work"
-            : "friends";
+            : "friendship";
     const set = new Set<UnifiedExpansionLane>([initial]);
     this.memberEnabledLanes.set(persona.id, set);
     return set;
@@ -1780,7 +1779,7 @@ export class UnifiedSimCoordinator {
       if ((this.memberMeetingCounts.get(p.id) ?? 0) > 0) continue;
 
       const minor = isMinor(p.hidden.trueAge);
-      const domain = minor ? "friendship" : this.app === "slop" ? "dating" : this.app === "peon" ? "business" : "friendship";
+      const domain = minor ? "friendship" : this.app === "love" ? "love" : this.app === "career" ? "career" : "friendship";
       const recRes = await this.fallbackOrchestrator.fetchRecommendations(null, {
         appId: this.app,
         memberId: p.id,
@@ -1809,13 +1808,13 @@ export class UnifiedSimCoordinator {
         }
       }
 
-      if (!minor && !this.externalScoutedMembers.has(p.id) && this.app !== "peon") {
+      if (!minor && !this.externalScoutedMembers.has(p.id) && this.app !== "career") {
         const trigger = evaluateExternalSourcingTrigger({
           eligibleLocalPairs: Math.max(0, activeAdults - 1),
           topScoreScaled: activeAdults <= 2 ? 0 : 50,
           strongThresholdScaled: 75,
           memberAge: p.hidden.trueAge,
-          memberOptedInRomance: this.app === "slop" || p.hidden.romance.optIn,
+          memberOptedInRomance: this.app === "love" || p.hidden.romance.optIn,
           memberPaused: false,
           memberOptedOut: false,
           memberTrustOk: !p.hidden.adversarial,
@@ -1834,7 +1833,7 @@ export class UnifiedSimCoordinator {
           })[0];
           if (candidate && canBeMatched(candidate.trueAge) && !candidate.isSybil && !candidate.isVoip) {
             const pps = scoreExternalProspect({
-              app: this.app === "slop" ? "slop" : "friends",
+              app: this.app === "love" ? "love" : "friendship",
               statedAge: candidate.trueAge,
               suppressed: candidate.stopped,
               accountAgeDays: 90,
@@ -2116,11 +2115,11 @@ export class UnifiedSimCoordinator {
     if (prospects.length === 0) return;
 
     const brandPersona: MarketingBrandPersona =
-      this.app === "slop"
+      this.app === "love"
         ? "sloane"
-        : this.app === "peon"
-          ? "peon"
-          : this.app === "friends"
+        : this.app === "career"
+          ? "career"
+          : this.app === "friendship"
             ? "venn"
             : arm.id === "bd_venue"
               ? "operator"
@@ -2858,7 +2857,7 @@ export class UnifiedSimCoordinator {
               this.spawnOrganicReferral(memberId, attr, rec.t);
             }
             if (this.laneExpansionEnabled && att.enjoyment >= 0.7 && attr.isAdultVerified) {
-              const targetLane: UnifiedExpansionLane = this.app === "peon" ? "friends" : "exchange";
+              const targetLane: UnifiedExpansionLane = this.app === "career" ? "friendship" : "exchange";
               this.expandMemberLane(memberId, targetLane);
             }
           }
@@ -2876,14 +2875,14 @@ export class UnifiedSimCoordinator {
   }
 
   private spawnOrganicReferral(referrerId: MemberId, referrerAttr: AttributionRecord, now: number): void {
-    const friends = this.audience.drawReachable({
+    const friendship = this.audience.drawReachable({
       count: 1,
       city: referrerAttr.city,
       allowMinors: false,
       now,
     });
-    if (friends.length === 0) return;
-    const friend = friends[0]!;
+    if (friendship.length === 0) return;
+    const friend = friendship[0]!;
     if (!canBeMatched(friend.trueAge) || friend.isSybil || friend.isVoip) return;
     const persona = this.materializePersona(friend, false);
     persona.invitedBy = referrerId;

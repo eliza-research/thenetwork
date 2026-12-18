@@ -1,6 +1,6 @@
 // spec/monthlyGathering.md, "The gathering panel offers the draft form and one confirmation at a time"
 import { useEffect, useRef, useState } from "react";
-import { GatheringPanel, type GatheringChoice, type GatheringRow } from "@thenetwork/ui";
+import { GatheringPanel, type GatheringChoice, type GatheringRow } from "@thenetwork/ui/console";
 import { VENUES } from "@thenetwork/network/geo";
 import { HOUR, MINUTE } from "../../../packages/core/src/clock.ts";
 import { CITY_TZ, fromLocal, localParts } from "../../../packages/core/src/time.ts";

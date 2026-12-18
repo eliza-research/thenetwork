@@ -40,7 +40,7 @@ import {
   type ConnectionOntologyType,
 } from "./vocabulary.ts";
 
-export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
+export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Love", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
 const SIDES: readonly LaneSide[] = ["Peer", "Offering", "Seeking"];
 
 interface LaneRole { readonly lane: MatchLane; readonly side: LaneSide }
@@ -69,7 +69,7 @@ const isProfessionalTag = (tag: string): boolean => PROFESSIONAL_INTERESTS.has(t
 const INVEST_OFFERED = /\b(invest(ing)? in (startups?|companies|founders|early[- ]stage \w+)|angel invest\w*|(meet|find|looking for|seeking) (startups?|companies|founders) to invest in|back(ing)? (independent|research|early founders)|non[- ]dilutive patron)\b/i;
 const INVEST_SOUGHT = /\b(fundrais\w*|rais(e|ing) (money|a round|capital|funds?|a seed)|seed round|(find|meet) investors?|research grant|patron(age)?|sponsor(ship)?)\b/i;
 const COFOUNDER = /\b(find|get|meet|need|want|seek(ing)?|looking for) (a |another )?((potential|technical|business) )?co-?founders?\b/i;
-const MENTOR_OFFERED = /\bmentor(ing)? (someone|people|others|founders|juniors?)\b/i;
+const MENTOR_OFFERED = /\bmentor(ing)? (someone|people|others|founders|juniors?)\b|\b(offer|offers|offering|provide|provides|providing|give|gives|giving) mentorship\b/i;
 const MENTOR_SOUGHT = /\b(find|get|need|want) (a )?mentor\b|\bmentorship\b|\badvice from\b|\bsomeone senior\b|\bstep[- ]ahead\b|\bone step ahead\b|\bcareer advice\b/i;
 const INVESTOR_OFFER = /\b(investor|angel invest\w*|angel_patron|non_dilutive_patron|vc (fund|firm)|venture capital\w*|fund manager|general partner)\b/i;
 const MENTOR_OFFER = /\bmentor\w*\b/i;
@@ -111,7 +111,7 @@ function connectionLaneRole(ct: ConnectionOntologyType, direction: "seeks" | "of
     case "work_hiring":
     case "executive_peer_council":
       return INTRO;
-    case "dating":
+    case "love":
       return undefined;
     default:
       return FRIEND;
@@ -717,5 +717,5 @@ export const networkVectors: PackVectors = {
   standing,
   packValue,
   packBound: networkPackBound,
-  packClasses: { of: networkPackClass, cap: networkPackClassCap },
+  packClasses: { usesBaseOnly: (a, b) => a === 0 && b === 0, of: networkPackClass, cap: networkPackClassCap },
 };

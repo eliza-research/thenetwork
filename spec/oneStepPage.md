@@ -22,12 +22,12 @@ pure def oneStepIsPhoto(kind: OneStepKind): bool =
 
 pure def oneStepOnSite(kind: OneStepKind, app: AppKey): bool =
   if (kind == StepHomeHelp) app == Ntwrk
-  else if (oneStepIsPhoto(kind)) app == Slop
+  else if (oneStepIsPhoto(kind)) app == Love
   else true
 
-pure def lawPhotoUploadOnlyOnSlop(app: AppKey): bool = oneStepOnSite(StepPhotoUpload, app) iff app == Slop
-pure def lawPhotoStepsOnlyOnSlop(kind: OneStepKind, app: AppKey): bool =
-  oneStepIsPhoto(kind) implies (oneStepOnSite(kind, app) iff app == Slop)
+pure def lawPhotoUploadOnlyOnLove(app: AppKey): bool = oneStepOnSite(StepPhotoUpload, app) iff app == Love
+pure def lawPhotoStepsOnlyOnLove(kind: OneStepKind, app: AppKey): bool =
+  oneStepIsPhoto(kind) implies (oneStepOnSite(kind, app) iff app == Love)
 pure def lawHomeHelpOnlyOnHub(app: AppKey): bool = oneStepOnSite(StepHomeHelp, app) iff app == Ntwrk
 pure def lawPhoneChangeOnEverySite(app: AppKey): bool = oneStepOnSite(StepPhone, app)
 pure def lawLanesOnEverySite(app: AppKey): bool = oneStepOnSite(StepLanes, app)

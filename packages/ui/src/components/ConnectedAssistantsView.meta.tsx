@@ -8,7 +8,7 @@ const grants: GrantSummary[] = [
 ];
 
 export const meta: ComponentMeta<ConnectedAssistantsViewProps> = {
-  args: { app: "Friends", view: "ListView", grants },
+  args: { app: "Friendship", view: "ListView", grants },
   examples: {
     Confirming: { view: "ConfirmingRemoval", confirmingGrantId: "grant_a1" },
     "Access removed": { view: "ListView", grants: grants.slice(1), notice: true },

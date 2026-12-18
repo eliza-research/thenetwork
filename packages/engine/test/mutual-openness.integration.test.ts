@@ -9,18 +9,18 @@ import { localEmbed } from "../src/embed.ts";
 import { runEngine } from "../src/engine.ts";
 import { pairReason } from "../src/filters.ts";
 import { eligiblePair } from "../src/match/pair.ts";
-import { FT, friendsPack, VERIFY_PASS } from "../src/packs/friends/index.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/peon/index.ts";
-import { emptyOnboarding, extractSlopProfile, slopPack, SLOP_ENGINE_DEFAULTS, slopOnboardTags } from "../src/packs/slop/index.ts";
-import { nextOnboardingPrompt } from "../src/packs/slop/onboard.ts";
-import { datingFactsOf } from "../src/packs/slop/profile.ts";
+import { FT, friendshipPack, VERIFY_PASS } from "../src/packs/friendship/index.ts";
+import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
+import { emptyOnboarding, extractLoveProfile, lovePack, LOVE_ENGINE_DEFAULTS, loveOnboardTags } from "../src/packs/love/index.ts";
+import { nextOnboardingPrompt } from "../src/packs/love/onboard.ts";
+import { loveFactsOf } from "../src/packs/love/profile.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 function dater(input: EngineInput, id: string, tags: string[]): void {
   input.members.push(baseMember(id, { homeCity: "nyc", prefs: { romanceOptIn: true, categoriesOptIn: ["romance"] } }));
-  input.facets.push(facet(id, 0, "preference", "Private dating preferences", [...tags, "romance:age:18-65", "slop:zip:11222", "slop:max_miles:10"], "agent_private"));
+  input.facets.push(facet(id, 0, "preference", "Private dating preferences", [...tags, "romance:age:18-65", "love:zip:11222", "love:max_miles:10"], "agent_private"));
 }
 
 const DATERS: Record<string, string[]> = {
@@ -41,8 +41,8 @@ const DATERS: Record<string, string[]> = {
 describe("Date mutual openness", () => {
   const input = emptyInput();
   for (const [id, tags] of Object.entries(DATERS)) dater(input, id, tags);
-  const w = new World(input, SLOP_ENGINE_DEFAULTS, localEmbed, slopPack);
-  const open = (a: string, b: string) => pairReason(w, a, b, "romance", "Date") !== "orientation_mismatch";
+  const w = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+  const open = (a: string, b: string) => pairReason(w, a, b, "romance", "Love") !== "orientation_mismatch";
 
   it.each([
     ["straightMan", "cisWoman", true],
@@ -65,17 +65,17 @@ describe("Date mutual openness", () => {
   });
 
   it("reads an unknown gender, trans or openness tag as not stated", () => {
-    expect(datingFactsOf(["romance:is:robot", "romance:seeks:robot", "romance:seeks:man", "romance:trans:maybe", "romance:open_trans:sometimes"]))
+    expect(loveFactsOf(["romance:is:robot", "romance:seeks:robot", "romance:seeks:man", "romance:trans:maybe", "romance:open_trans:sometimes"]))
       .toEqual({ is: undefined, seeks: ["man"], trans: undefined, transOpenness: undefined, shownTo: [] });
   });
 
-  it("the Date segment never refuses a pair the pair rules admit", () => {
+  it("the Lovesegment never refuses a pair the pair rules admit", () => {
     const ids = Object.keys(DATERS);
     let admitted = 0;
     for (const a of ids) for (const b of ids) {
       if (a === b) continue;
-      const pa = w.match.profileIn(a, "Date"), pb = w.match.profileIn(b, "Date");
-      if (!pa || !pb || pairReason(w, a, b, "romance", "Date") !== null) continue;
+      const pa = w.match.profileIn(a, "Love"), pb = w.match.profileIn(b, "Love");
+      if (!pa || !pb || pairReason(w, a, b, "romance", "Love") !== null) continue;
       admitted++;
       expect(eligiblePair(w, pa, pb)).not.toBe("segment_unreachable");
     }
@@ -85,26 +85,26 @@ describe("Date mutual openness", () => {
 
 describe("Date onboarding never infers who a member seeks", () => {
   it("asks a stated bi member plainly instead of defaulting, and reads a stated exclusion", () => {
-    const bi = extractSlopProfile(["I'm a woman, bi", "idk tbh", "depends lol"], { ...emptyOnboarding(), askCounts: { slop_seeks: 2 } });
+    const bi = extractLoveProfile(["I'm a woman, bi", "idk tbh", "depends lol"], { ...emptyOnboarding(), askCounts: { love_seeks: 2 } });
     expect(bi.seeks).toBeUndefined();
-    expect(nextOnboardingPrompt({ ...bi, age: { value: 30, confidence: 1, evidence: bi.gender!.evidence, source: "rules" } })?.reason).toBe("slop_seeks_genders");
-    const p = extractSlopProfile(["i'm a guy looking for women but not trans women"]);
+    expect(nextOnboardingPrompt({ ...bi, age: { value: 30, confidence: 1, evidence: bi.gender!.evidence, source: "rules" } })?.reason).toBe("love_seeks_genders");
+    const p = extractLoveProfile(["i'm a guy looking for women but not trans women"]);
     expect(p.seeks?.value).toEqual(["woman"]);
-    const tags = slopOnboardTags(p).tags;
+    const tags = loveOnboardTags(p).tags;
     expect(tags.find(t => t.tag === "romance:open_trans:not_open")?.scope).toBe("agent_private");
   });
 
   it("reads stated orientation from plain person wording", () => {
-    const orientTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("slop:orientation:"))?.tag;
-    expect(orientTag("I'm openly gay")).toBe("slop:orientation:gay");
-    expect(orientTag("I'm proudly gay")).toBe("slop:orientation:gay");
-    expect(orientTag("I'm openly bisexual")).toBe("slop:orientation:bisexual");
-    expect(orientTag("I'm openly queer")).toBe("slop:orientation:queer");
-    expect(orientTag("I'm openly lesbian")).toBe("slop:orientation:lesbian");
-    expect(orientTag("I'm openly pansexual")).toBe("slop:orientation:pansexual");
-    expect(orientTag("I'm an asexual person")).toBe("slop:orientation:asexual");
-    expect(orientTag("I'm openly a gay person")).toBe("slop:orientation:gay");
-    expect(orientTag("I'm an openly gay person")).toBe("slop:orientation:gay");
+    const orientTag = (text: string) => loveOnboardTags(extractLoveProfile([text])).tags.find(t => t.tag.startsWith("love:orientation:"))?.tag;
+    expect(orientTag("I'm openly gay")).toBe("love:orientation:gay");
+    expect(orientTag("I'm proudly gay")).toBe("love:orientation:gay");
+    expect(orientTag("I'm openly bisexual")).toBe("love:orientation:bisexual");
+    expect(orientTag("I'm openly queer")).toBe("love:orientation:queer");
+    expect(orientTag("I'm openly lesbian")).toBe("love:orientation:lesbian");
+    expect(orientTag("I'm openly pansexual")).toBe("love:orientation:pansexual");
+    expect(orientTag("I'm an asexual person")).toBe("love:orientation:asexual");
+    expect(orientTag("I'm openly a gay person")).toBe("love:orientation:gay");
+    expect(orientTag("I'm an openly gay person")).toBe("love:orientation:gay");
     expect(orientTag("I'm gay-friendly")).toBeUndefined();
     expect(orientTag("my friend is gay")).toBeUndefined();
     expect(orientTag("I'm not gay")).toBeUndefined();
@@ -115,7 +115,7 @@ describe("Date onboarding never infers who a member seeks", () => {
   });
 
   it("reads a stated gender only when the gender word ends the phrase", () => {
-    const genderTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:is:"))?.tag;
+    const genderTag = (text: string) => loveOnboardTags(extractLoveProfile([text])).tags.find(t => t.tag.startsWith("romance:is:"))?.tag;
     expect(genderTag("I'm a girl dad looking for women")).toBeUndefined();
     expect(genderTag("I'm a boy mom, 34, looking for a man")).toBeUndefined();
     expect(genderTag("I'm a girl-dad")).toBeUndefined();
@@ -132,7 +132,7 @@ describe("Date onboarding never infers who a member seeks", () => {
   });
 
   it("reads stated trans status from plain person wording", () => {
-    const transTag = (text: string) => slopOnboardTags(extractSlopProfile([text])).tags.find(t => t.tag.startsWith("romance:trans:"))?.tag;
+    const transTag = (text: string) => loveOnboardTags(extractLoveProfile([text])).tags.find(t => t.tag.startsWith("romance:trans:"))?.tag;
     expect(transTag("I'm a trans person")).toBe("romance:trans:yes");
     expect(transTag("I'm openly trans")).toBe("romance:trans:yes");
     expect(transTag("I'm openly a trans person")).toBe("romance:trans:yes");
@@ -159,18 +159,18 @@ describe("Date onboarding never infers who a member seeks", () => {
     ["It does matter", false],
     ["I don't mind, but only cis", false],
   ] as const)("answers %j to the trans question: open to a trans woman %s", (answer, expected) => {
-    const p = extractSlopProfile([{ text: "I'm a guy looking for women" }, { text: answer, asked: "transOpenness" }]);
+    const p = extractLoveProfile([{ text: "I'm a guy looking for women" }, { text: answer, asked: "transOpenness" }]);
     const input = emptyInput();
-    dater(input, "answerer", slopOnboardTags(p).tags.map(t => t.tag));
+    dater(input, "answerer", loveOnboardTags(p).tags.map(t => t.tag));
     dater(input, "transWoman", DATERS.transWoman!);
-    const w = new World(input, SLOP_ENGINE_DEFAULTS, localEmbed, slopPack);
-    expect(pairReason(w, "answerer", "transWoman", "romance", "Date") !== "orientation_mismatch").toBe(expected);
+    const w = new World(input, LOVE_ENGINE_DEFAULTS, localEmbed, lovePack);
+    expect(pairReason(w, "answerer", "transWoman", "romance", "Love") !== "orientation_mismatch").toBe(expected);
   });
 });
 
 describe("Friend openness", () => {
   function friend(input: EngineInput, id: string, tags: string[]): void {
-    input.members.push(baseMember(id, { homeCity: "nyc", apps: ["friends"], prefs: { categoriesOptIn: ["social", "hobby"] } }));
+    input.members.push(baseMember(id, { homeCity: "nyc", apps: ["friendship"], prefs: { categoriesOptIn: ["social", "hobby"] } }));
     input.presence.push({ memberId: id, city: "nyc", type: "home", areas: ["williamsburg"] });
     input.facets.push(facet(id, 0, "fact", "Verified", [`${FT.liveness}${VERIFY_PASS}`, `${FT.age}${VERIFY_PASS}`], "agent_private"));
     if (tags.length) input.facets.push(facet(id, 1, "preference", "Friendship openness", tags, "agent_private"));
@@ -180,7 +180,7 @@ describe("Friend openness", () => {
   friend(input, "woman", [`${FT.gender}woman`]);
   friend(input, "man", [`${FT.gender}man`]);
   friend(input, "unstated", []);
-  const w = new World(input, resolveConfig({ seed: 1 }), localEmbed, friendsPack);
+  const w = new World(input, resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
   const reason = (a: string, b: string) => pairReason(w, a, b, "social", "Friend");
 
   it.each([
@@ -203,17 +203,17 @@ describe("Friend openness", () => {
 describe("Cofounders as equals", () => {
   const now = Date.UTC(2026, 10, 16, 16);
   const adult = (id: string): Member => ({
-    id, name: id, age: 28, joinedAt: now - 7 * DAY, state: "normal", homeCity: "nyc", unansweredProactive: 0, apps: ["peon"],
+    id, name: id, age: 28, joinedAt: now - 7 * DAY, state: "normal", homeCity: "nyc", unansweredProactive: 0, apps: ["career"],
     prefs: { categoriesOptIn: ["professional"], romanceOptIn: false, formats: ["one_to_one"], quietHours: [22, 8], maxTravelMinutes: 30, onlyWhenAsked: false },
   });
-  const work = (id: string, tags: string[], kind: Facet["kind"] = "fact"): Facet => ({ id: `${id}:${tags[0]}`, memberId: id, app: "peon", kind, value: tags[0]!, tags, scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true });
-  const goal = (memberId: string): Intent => ({ id: `${memberId}-goal`, memberId, app: "peon", objective: cofounderIntentObjective, details: cofounderIntentDetails, category: "professional", horizonDays: 60, status: "active", createdAt: now - DAY });
+  const work = (id: string, tags: string[], kind: Facet["kind"] = "fact"): Facet => ({ id: `${id}:${tags[0]}`, memberId: id, app: "career", kind, value: tags[0]!, tags, scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true });
+  const goal = (memberId: string): Intent => ({ id: `${memberId}-goal`, memberId, app: "career", objective: cofounderIntentObjective, details: cofounderIntentDetails, category: "professional", horizonDays: 60, status: "active", createdAt: now - DAY });
   const input = (ari: string[], ren: string[]): EngineInput => ({
     now, members: [adult("ari"), adult("ren")], intents: [goal("ari"), goal("ren")],
     facets: [work("ari", ["design"], "skill"), work("ren", ["fundraising"], "skill"), ...(ari.length ? [work("ari", ari)] : []), ...(ren.length ? [work("ren", ren)] : [])],
     presence: [], edges: [], recentProposals: [], events: [],
   });
-  const proposals = async (ari: string[], ren: string[]) => (await runEngine(input(ari, ren), PEON_ENGINE_CONFIG, { pack: peonPack })).proposals;
+  const proposals = async (ari: string[], ren: string[]) => (await runEngine(input(ari, ren), CAREER_ENGINE_CONFIG, { pack: careerPack })).proposals;
 
   it("proposes complementary roles as peers", async () => {
     const p = await proposals(["cofounder:role:technical", "cofounder:must:role", "cofounder:commitment:full_time_now"], ["cofounder:role:business", "cofounder:commitment:full_time_now"]);

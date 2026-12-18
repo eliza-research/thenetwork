@@ -7,7 +7,7 @@ import { CITY_TZ } from "../../../packages/core/src/time.ts";
 import {
   AreaLink as AreaSubjectLink, Countdown as ClockCountdown, formatDuration, MemberLink as MemberSubjectLink, MeterBars, OpportunityLink, StatusMark,
   type MeterRow, type StatusTone,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import { canJumpToTab, type ConsoleNav, type FilterKey as NavFilterKey, jumpToTab } from "../../../packages/core/src/generated/consoleNavigation.ts";
 import { initial as initialWorkspace, receiveViewer as receiveWorkViewer, type StaffView, type WorkMode } from "../../../packages/core/src/generated/consoleWorkspace.ts";
 import { type IdentityAnswer, methodForAnswer, phaseForAnswer, type StaffSignIn } from "../../../packages/core/src/generated/staffSignIn.ts";
