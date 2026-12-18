@@ -15,6 +15,11 @@ describe("scrubText handle masking", () => {
     expect(scrubText("cash app is down today", false)).toBe("cash app is down today");
     expect(scrubText("my cash app is $maya-rose", true)).toBe("my cash app is $maya-rose");
   });
+  test("masks a one- or two-character handle after an explicit app label", () => {
+    expect(scrubText("ig: ab", false)).toBe("ig: [handle]");
+    expect(scrubText("insta: m", false)).toBe("insta: [handle]");
+    expect(scrubText("snap = x-y", false)).toBe("snap = [handle]");
+  });
   test("still masks plain handles and leaves reveal mode untouched", () => {
     expect(scrubText("insta: maya.rose", false)).toBe("insta: [handle]");
     expect(scrubText("venmo: maya-rose", true)).toBe("venmo: maya-rose");
