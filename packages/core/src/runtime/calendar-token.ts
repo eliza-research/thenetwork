@@ -33,13 +33,12 @@ export function verifyCalendarToken(token: string, secret: string, now: number):
   const sig = cleaned.slice(dot + 1);
   if (!TOKEN_PART_RE.test(body) || !TOKEN_PART_RE.test(sig)) return undefined;
   const expected = createHmac("sha256", secret).update(`${TOKEN_VERSION_PREFIX}${body}`).digest();
-  let provided: Buffer;
-  try {
-    provided = Buffer.from(sig, "base64url");
-  } catch {
-    return undefined;
-  }
-  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return undefined;
+  // Compare the canonical base64url spelling, not just the decoded bytes: the
+  // final character of a 43-character signature carries only two data bits, so
+  // sixteen spellings decode to the same HMAC and one token would verify under
+  // many different strings.
+  const expectedSig = expected.toString("base64url");
+  if (sig.length !== expectedSig.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
