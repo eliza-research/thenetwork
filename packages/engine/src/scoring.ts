@@ -208,6 +208,11 @@ function recentThemesFor(w: World, id: MemberId): readonly RecentThemeEntry[] {
   return cache.get(id) ?? [];
 }
 
+// Whole word/phrase only: a raw substring test matched the "art" anchor inside
+// "start"/"party" (and "run" inside "brunch"), decaying a theme never seen.
+const anchorInObjective = (objective: string, anchorLabel: string): boolean =>
+  new RegExp(`(^|[^a-z0-9_])${anchorLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9_]|$)`).test(objective);
+
 function sameThemeRepetitionDecay(w: World, c: Candidate): number {
   if (c.kind === "second_encounter" || isCareerDomain(w.pack.id)) return 0;
   const obj = c.objective.trim().toLowerCase();
@@ -218,7 +223,7 @@ function sameThemeRepetitionDecay(w: World, c: Candidate): number {
   for (const id of c.participants) {
     for (const prev of recentThemesFor(w, id)) {
       const exactMatch = Boolean(obj) && prev.objective === obj;
-      const anchorMatch = anchorLabel.length >= 3 && (prev.tokens.has(anchorLabel) || prev.objective.includes(anchorLabel));
+      const anchorMatch = anchorLabel.length >= 3 && (prev.tokens.has(anchorLabel) || anchorInObjective(prev.objective, anchorLabel));
       let shared = 0;
       if (!exactMatch && !anchorMatch && candTokens.size > 0 && prev.tokens.size > 0) {
         for (const t of candTokens) if (prev.tokens.has(t)) shared++;
