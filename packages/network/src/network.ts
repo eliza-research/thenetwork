@@ -7072,6 +7072,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         this.projectReliability(m, "late_cancel_24h");
         m.lateCancels24h = (m.lateCancels24h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel24hStrikes;
+        m.completedSinceNoShow = 0;
       }
     }
     if (o.planRun) o.planRun = { ...o.planRun, answers: { ...o.planRun.answers, [m.id]: "no" } };
