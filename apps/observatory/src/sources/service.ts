@@ -57,7 +57,14 @@ export const SERVICE_TIMEOUT = "service_timeout";
 const SERVICE_TIMEOUT_TEXT = "the Network service did not answer in time: the action may have run, so read the state again before you repeat it";
 
 export function isTimeout(e: unknown): boolean {
-  return (e as { name?: unknown } | null)?.name === "TimeoutError";
+  let current: unknown = e;
+  for (let depth = 0; depth < 8 && current && typeof current === "object"; depth++) {
+    const { name, code, cause } = current as { name?: unknown; code?: unknown; cause?: unknown };
+    if (name === "TimeoutError" || code === "UND_ERR_CONNECT_TIMEOUT" || code === "ETIMEDOUT") return true;
+    if (cause === current) return false;
+    current = cause;
+  }
+  return false;
 }
 
 export function serviceTimeout(): ControlResult {
