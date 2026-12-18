@@ -594,6 +594,11 @@ export function screenExternalRecommendation(
   }
 
   const ttlMs = Math.max(60_000, raw.ttlMs ?? DEFAULT_REC_TTL_MS);
+  const startsAt = raw.startsAt !== undefined && Number.isFinite(raw.startsAt) ? raw.startsAt : undefined;
+  const startsBefore = raw.startsBefore !== undefined && Number.isFinite(raw.startsBefore) ? raw.startsBefore : undefined;
+  const endsAt = raw.endsAt !== undefined && Number.isFinite(raw.endsAt) && (startsAt === undefined || raw.endsAt > startsAt)
+    ? raw.endsAt
+    : undefined;
   return {
     ok: true,
     simHash: hash,
@@ -607,9 +612,9 @@ export function screenExternalRecommendation(
       summary,
       url: urlCheck.url,
       ...(venue ? { venue } : {}),
-      ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
-      ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
-      ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),
+      ...(startsAt !== undefined ? { startsAt } : {}),
+      ...(startsBefore !== undefined ? { startsBefore } : {}),
+      ...(endsAt !== undefined ? { endsAt } : {}),
       ...(raw.priceCents !== undefined ? { priceCents: raw.priceCents } : {}),
       audienceCeiling,
       vettedAllAges,
