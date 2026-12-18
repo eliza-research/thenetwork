@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { isAlias, isMap, isSeq, parseDocument } from "yaml";
 import { findExecutable, spawnProcessSync } from "../core/src/runtime/process.ts";
@@ -193,6 +194,7 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
     mkdirSync(scripts, { recursive: true });
     copyFileSync(new URL("./formal-shard-artifacts.py", import.meta.url), join(scripts, "formal-shard-artifacts.py"));
     const receipt = `action-${"a".repeat(24)}.json.gz`;
+    const shared = `action-${"b".repeat(24)}.json.gz`;
     writeFileSync(join(scripts, "precompute-formal-shard.ts"), `
       import { writeFileSync } from "node:fs";
       import { gzipSync } from "node:zlib";
@@ -201,6 +203,7 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
       } else {
         writeFileSync(".spec-cache/formal/${receipt}", gzipSync(JSON.stringify({ completed: true })));
         writeFileSync(".spec-cache/formal/${receipt}.tmp", "incomplete receipt");
+        writeFileSync(".spec-cache/formal/${shared}", gzipSync(JSON.stringify({ at: "peer", completed: true })));
         process.exit(Number(process.env.PRECOMPUTE_EXIT));
       }
     `);
@@ -220,9 +223,21 @@ test("formal-shard publishes complete receipts after a precompute timeout and re
     expect(timeout.stdout.toString()).toContain("Publishing completed receipts");
     const completed = readFileSync(join(cache, receipt));
     rmSync(cache, { recursive: true });
-    const restore = spawnProcessSync(["python3", "packages/scripts/formal-shard-artifacts.py", "--shard", "2", "4", "restore", artifact], { cwd: dir, env });
-    expect(restore.exitCode, restore.stderr.toString()).toBe(0);
-    expect(readdirSync(cache)).toEqual([receipt]);
+    mkdirSync(cache);
+    const local = gzipSync(JSON.stringify({ at: "local", completed: true }));
+    writeFileSync(join(cache, shared), local);
+    const restore = () => spawnProcessSync(["python3", "packages/scripts/formal-shard-artifacts.py", "--shard", "2", "4", "restore", artifact], { cwd: dir, env });
+    // Even a duplicate which will not be imported has to match the peer manifest.
+    const peerFile = join(artifact, "raw", shared);
+    const peer = readFileSync(peerFile);
+    writeFileSync(peerFile, "corrupt");
+    expect(restore().exitCode).not.toBe(0);
+    expect(readdirSync(cache)).toEqual([shared]);
+    writeFileSync(peerFile, peer);
+    const restored = restore();
+    expect(restored.exitCode, restored.stderr.toString()).toBe(0);
+    expect(readdirSync(cache).sort()).toEqual([receipt, shared]);
+    expect(readFileSync(join(cache, shared))).toEqual(local);
     expect(readFileSync(join(cache, receipt))).toEqual(completed);
 
     rmSync(artifact, { recursive: true });
