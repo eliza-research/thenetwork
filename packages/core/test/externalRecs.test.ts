@@ -103,6 +103,35 @@ describe("5-stage deterministic external recommendation safety screener", () => 
     vettedAllAges: true,
   };
 
+  test("screened event windows keep only finite bounds with an end after the start", () => {
+    const startsAt = clock.now() + 86_400_000;
+    const backwards = screenExternalRecommendation(
+      { ...baseCandidate, startsAt, endsAt: startsAt - 3_600_000 }, "nyc", clock);
+    expect(backwards.ok).toBe(true);
+    if (backwards.ok) {
+      expect(backwards.rec.startsAt).toBe(startsAt);
+      expect(backwards.rec.endsAt).toBeUndefined();
+    }
+    const equal = screenExternalRecommendation(
+      { ...baseCandidate, startsAt, endsAt: startsAt }, "nyc", clock);
+    expect(equal.ok).toBe(true);
+    if (equal.ok) expect(equal.rec.endsAt).toBeUndefined();
+    const nonFinite = screenExternalRecommendation(
+      { ...baseCandidate, startsAt: Number.NaN, endsAt: Number.POSITIVE_INFINITY }, "nyc", clock);
+    expect(nonFinite.ok).toBe(true);
+    if (nonFinite.ok) {
+      expect(nonFinite.rec.startsAt).toBeUndefined();
+      expect(nonFinite.rec.endsAt).toBeUndefined();
+    }
+    const usable = screenExternalRecommendation(
+      { ...baseCandidate, startsAt, endsAt: startsAt + 7_200_000 }, "nyc", clock);
+    expect(usable.ok).toBe(true);
+    if (usable.ok) {
+      expect(usable.rec.startsAt).toBe(startsAt);
+      expect(usable.rec.endsAt).toBe(startsAt + 7_200_000);
+    }
+  });
+
   test("Stage 1: rejects non-HTTPS, shorteners, unallowlisted hosts, bare social profile paths, quarantined IDs/domains, and raw contact info", () => {
     expect(screenExternalRecommendation({ ...baseCandidate, url: "http://www.nycgovparks.org/events/1" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "non_https_url" });
     expect(screenExternalRecommendation({ ...baseCandidate, url: "https://bit.ly/free-event" }, "nyc", clock)).toMatchObject({ ok: false, stage: 1, reason: "url_shortener_blocked" });
