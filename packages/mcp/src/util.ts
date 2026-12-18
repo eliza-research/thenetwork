@@ -45,9 +45,35 @@ export async function readForm(req: Request, options?: { repeatableField: string
 }
 
 /** A JSON object body of at most 16 KiB, or undefined. */
+function hasDuplicateJsonKeys(text: string): boolean {
+  const stack: { keys: Set<string> | null; expectKey: boolean }[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i]!;
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (top?.keys && top.expectKey) {
+        let key: string;
+        try { key = JSON.parse(text.slice(i, j + 1)) as string; } catch { return false; }
+        if (top.keys.has(key)) return true;
+        top.keys.add(key);
+        top.expectKey = false;
+      }
+      i = j + 1;
+    } else if (ch === "{") { stack.push({ keys: new Set(), expectKey: true }); i++; }
+    else if (ch === "[") { stack.push({ keys: null, expectKey: false }); i++; }
+    else if (ch === "}" || ch === "]") { stack.pop(); i++; }
+    else if (ch === ",") { const top = stack[stack.length - 1]; if (top?.keys) top.expectKey = true; i++; }
+    else i++;
+  }
+  return false;
+}
+
 export async function readJson(req: Request): Promise<Record<string, unknown> | undefined> {
   const text = await readCappedText(req, 16_384);
-  if (text === "too_large") return undefined;
+  if (text === "too_large" || hasDuplicateJsonKeys(text)) return undefined;
   try {
     const v = JSON.parse(text);
     return v && typeof v === "object" && !Array.isArray(v) ? v : undefined;
