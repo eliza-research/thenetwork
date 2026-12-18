@@ -13,7 +13,9 @@ export class Coins {
   private readonly next = new Map<string, number>();
 
   key(meaning: string, instance: string): string {
-    const id = `${meaning}\u0000${instance}`;
+    // JSON keeps the boundary: joining with a NUL let meaning "a\u0000b" + instance "c"
+    // forge meaning "a" + instance "b\u0000c" and share one coin stream.
+    const id = JSON.stringify([meaning, instance]);
     const known = this.byInstance.get(id);
     if (known !== undefined) return known;
     const n = this.next.get(meaning) ?? 0;
