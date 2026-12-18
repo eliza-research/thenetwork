@@ -12,7 +12,7 @@ import {
   CANNOT_RUN_REASONS, CODE_FLAG_REASONS, FLAG_REASONS, JUDGE_VERDICTS, REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, SIMULATED_REASONS, UNDECIDED_REASONS,
   uncalledJudgment, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudge, type ReviewJudgment, type ReviewPacket,
 } from "../../engine/src/reviewJudge.ts";
-import type { JudgeWork } from "../src/network.ts";
+import { NETWORK_STATE_VERSION, type JudgeWork, type SafetyCase } from "../src/network.ts";
 import type { AppId } from "@thenetwork/platform/apps";
 import type { TeenAgeFacts } from "@thenetwork/platform/accounts";
 import { dayOf, type CostLedger, type CostRow } from "./cost.ts";
@@ -461,10 +461,9 @@ export class ReviewJudgeWorker {
       this.waitingReceipts.delete(id);
     }
     const now = this.o.clock.now();
-    const { work, close, openCaseMembers } = await rt.readState(n => ({
-      ...n.judgePackets(now),
-      openCaseMembers: n.safetyCases().filter(c => c.status !== "closed").map(c => c.memberId),
-    }));
+    const pending = await rt.readPending("review", n => n.judgePackets(now), { work: [], close: [] });
+    if (!pending) return;
+    const { work, close } = pending;
     if (close.length) await rt.unitOfWork(n => n.closeUnjudgeable(close));
     const judge = this.o.judgeFor(rt.app.id);
     const minorJudge = this.o.minorJudgeFor?.(rt.app.id) ?? judge;
@@ -495,7 +494,7 @@ export class ReviewJudgeWorker {
       if (!signal.aborted) await this.apply(rt, items);
     }
     this.transferReceipts(rt);
-    await this.purge(rt, now, new Set(openCaseMembers));
+    await this.purge(rt, now);
   }
 
   private async enrich(rt: NetworkRuntime, work: JudgeWork): Promise<Item> {
@@ -859,13 +858,24 @@ export class ReviewJudgeWorker {
     }
   }
 
-  private async purge(rt: NetworkRuntime, now: number, openCaseMembers: ReadonlySet<string>): Promise<void> {
+  private async purge(rt: NetworkRuntime, now: number): Promise<void> {
+    const cutoff = now - reviewJudgmentRetentionMs;
     await rt.scoped(async tx => {
+      const [current] = await tx<{ version: number; cases: SafetyCase[] }[]>`
+        select state->'version' as version, state->'cases' as cases from network.network_state
+        where id = ${rt.pg.id} and (
+          exists (select 1 from network.review_judgments
+            where app_id = ${rt.app.id} and network_id = ${rt.id} and claimed_at <= ${new Date(cutoff)})
+          or exists (select 1 from network.review_judge_reservations
+            where app_id = ${rt.app.id} and receipts is null and day < ${dayOf(cutoff)})
+        ) for share`;
+      if (current?.version !== NETWORK_STATE_VERSION || !Array.isArray(current.cases)) return;
+      const openCaseMembers = new Set(current.cases.filter(c => c.status !== "closed").map(c => c.memberId));
       await tx`delete from network.review_judge_reservations where app_id = ${rt.app.id} and receipts is null
-        and day < ${dayOf(now - reviewJudgmentRetentionMs)}`;
+        and day < ${dayOf(cutoff)}`;
       const rows = await tx<{ opportunity_id: string; revision: number; packet_hash: string; claimed_at: Date; member_ids: string[] }[]>`
         select opportunity_id, revision, packet_hash, claimed_at, member_ids from network.review_judgments
-        where app_id = ${rt.app.id} and network_id = ${rt.id} and claimed_at <= ${new Date(now - reviewJudgmentRetentionMs)}
+        where app_id = ${rt.app.id} and network_id = ${rt.id} and claimed_at <= ${new Date(cutoff)}
           and not (member_ids && ${tx.array([...openCaseMembers], "TEXT")})
         order by claimed_at limit 500`;
       const expired = rows.filter(r => !judgmentRetained(now - new Date(r.claimed_at).getTime(), r.member_ids.some(id => openCaseMembers.has(id))));

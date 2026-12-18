@@ -382,16 +382,20 @@ export class PgStore implements NetworkStore {
     this.edgesSchemaCache = undefined;
   }
 
+  async readScoped(tx: SQL): Promise<{ state?: NetworkState; version?: string }> {
+    const [row] = await tx`select state, xmin::text as v from network.network_state where id = ${this.id}`;
+    const parsed = typeof row?.state === "string" ? JSON.parse(row.state) as NetworkState : row?.state as NetworkState | undefined;
+    const schema = parsed && !parsed.relay?.log.length ? await this.getRelaySchema(tx) : undefined;
+    return { state: await loadRelayRows(tx, parsed, this.app, this.id, schema), version: row?.v };
+  }
+
   async load(): Promise<NetworkState | undefined> {
     return this.sql.begin(async tx => {
       await tx`select set_config('app.app_id', ${this.app}, true)`;
-      const rows = await tx`select state, xmin::text as v from network.network_state where id = ${this.id}`;
-      const s = rows[0]?.state;
-      this.seen = rows[0]?.v;
-      const parsed = s === undefined ? undefined : ((typeof s === "string" ? JSON.parse(s) : s) as NetworkState);
-      const schema = parsed && !parsed.relay?.log.length ? await this.getRelaySchema(tx) : undefined;
-      return loadRelayRows(tx, parsed, this.app, this.id, schema);
-    }) as Promise<NetworkState | undefined>;
+      const { state, version } = await this.readScoped(tx);
+      this.seen = version;
+      return state;
+    });
   }
 
   /**

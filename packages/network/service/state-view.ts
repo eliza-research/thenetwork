@@ -12,9 +12,9 @@ export class StateView {
     return row ? String(row.version) : "none";
   }
 
-  async load(db: SQL): Promise<void> {
+  load(version: string | undefined): void {
     this.current = "";
-    this.loaded = await this.stored(db);
+    this.loaded = version ?? "none";
   }
 
   imported(): void {
