@@ -15,7 +15,7 @@ import {
   type RawExternalCandidate,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import { readCapped } from "../body.ts";
+import { readCapped } from "@thenetwork/core/body";
 import {
   cleanExternalSnippet,
   looksLikeCaptchaOrBlock,
@@ -162,7 +162,7 @@ export const CURATED_STARTUP_ATS_BOARDS: readonly AtsBoardConfig[] = [
 ];
 
 function resolveLoopbackMockBase(env: Record<string, string | undefined>): string | null {
-  return devLoopbackUrl(env.MARKETING_MOCK_BASE_URL, env) ?? devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
+  return devLoopbackUrl(env.MOCK_SERVICES_URL, env) ?? null;
 }
 
 export function filterExcludedEmployers(
@@ -468,7 +468,7 @@ function extractAshbyCompSummary(job: Record<string, unknown>): string {
 
 export class PublicAtsJobsProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "public_ats";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -662,7 +662,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
             id: `ats:${board.system}:${board.slug}:${rawId}`,
             provider: this.id,
             kind: "ExtJobOrGig",
-            domain: "business",
+            domain: "career",
             title: `${title} at ${company}`,
             summary,
             url: canonicalUrl,
@@ -698,7 +698,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
  */
 export class IndeedMcpJobsProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "indeed_mcp";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -860,7 +860,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         id: `indeed-mcp:${rawId}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: company ? `${title} at ${company}` : title,
         summary: summary.slice(0, 240),
         url: canonicalUrl,
@@ -953,7 +953,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         id: `adzuna:${rawId}`,
         provider: "adzuna",
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: company ? `${title} at ${company}` : title,
         summary: desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`,
         url: canonicalUrl,
@@ -995,7 +995,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
 
 export class HnHiringProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "hn_hiring";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1136,7 +1136,7 @@ export class HnHiringProvider implements ExternalRecProvider {
         id: `hn-hiring:${objectId}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: firstLine || `HN Who's Hiring (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
@@ -1155,11 +1155,11 @@ export class HnHiringProvider implements ExternalRecProvider {
 /**
  * Partner-API-backed local gigs & services provider for TaskRabbit and Thumbtack.
  * Supports configurable base URLs (`TASKRABBIT_API_BASE_URL`, `THUMBTACK_API_BASE_URL`,
- * or loopback `MARKETING_MOCK_BASE_URL`) for offline Digital Twin verification.
+ * or loopback `MOCK_SERVICES_URL`) for offline Digital Twin verification.
  */
 export class TaskRabbitThumbtackGigProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "taskrabbit_thumbtack";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1361,7 +1361,7 @@ const HN_SEEKING_COMMENT_RE = /\b(?:location:|remote:|technologies:|willing\s+to
  */
 export class RentAHumanBountiesProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "rentahuman";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1578,7 +1578,7 @@ const UPWORK_MARKETPLACE_JOBS_QUERY = `query SearchMarketplaceJobs($filter: Mark
 
 export class UpworkGigProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "upwork";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business", "exchange"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career", "exchange"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig", "ExtClassifiedExchange"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1769,11 +1769,11 @@ export class UpworkGigProvider implements ExternalRecProvider {
 
 /**
  * YC Work at a Startup & Co-Founder Matching provider (official API / Digital Twin).
- * Strictly 18+ adults only, zero PII egress, ADEA-clean, Slop-firewalled.
+ * Strictly 18+ adults only, zero PII egress, ADEA-clean, Love-firewalled.
  */
 export class YcCofounderAndStartupProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "yc_cofounder";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -1863,7 +1863,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               id: `yc-cofounder:${rawId}`,
               provider: this.id,
               kind: "ExtJobOrGig",
-              domain: "business",
+              domain: "career",
               title,
               summary: desc || "YC Co-Founder Matching opportunity.",
               url: `https://www.ycombinator.com/cofounder-matching`,
@@ -1936,7 +1936,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
                 id: `yc-job:${rawId}`,
                 provider: this.id,
                 kind: "ExtJobOrGig",
-                domain: "business",
+                domain: "career",
                 title: company ? `${title} at ${company}` : title,
                 summary: desc || `YC startup role${company ? ` at ${company}` : ""}.`,
                 url: `https://www.workatastartup.com/jobs/${rawId}`,
@@ -1965,7 +1965,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
  */
 export class GithubPublicTalentProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "github_talent";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -2103,7 +2103,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
         id: `github:${login.toLowerCase()}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: `${displayName} (@${login}) — Open to Work on GitHub`,
         summary: bio || `Public opt-in GitHub profile (${location || (citySpec?.name ?? query.city)}).`,
         url: `https://github.com/${login}`,
@@ -2125,7 +2125,7 @@ export class GithubPublicTalentProvider implements ExternalRecProvider {
  */
 export class HnSeekingWorkProvider implements ExternalRecProvider {
   readonly id: ExternalRecProviderId = "hn_seeking";
-  readonly supportedDomains: readonly ExternalRecDomain[] = ["business"];
+  readonly supportedDomains: readonly ExternalRecDomain[] = ["career"];
   readonly supportedKinds: readonly ExternalRecKind[] = ["ExtJobOrGig"];
   readonly allowsMinors = false;
   readonly pacing: ExternalRecProviderPacing = {
@@ -2268,7 +2268,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
         id: `hn-seeking:${objectId}`,
         provider: this.id,
         kind: "ExtJobOrGig",
-        domain: "business",
+        domain: "career",
         title: firstLine || `HN Who Wants to Be Hired (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,

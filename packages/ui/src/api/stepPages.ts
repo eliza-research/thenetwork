@@ -1,5 +1,5 @@
 // spec/oneStepPage.md, "The sign-in moves as the browser join sign-in does"
-import type { SignInAnswer, StepSession } from "../../../core/src/generated/oneStepPage.ts";
+import type { SignInAnswer, StepSession } from "@thenetwork/core/rules/oneStepPage";
 
 /** One answer of the same-origin API as the one-step pages read it: the status, the `error` code ("" when there is none), the JSON object and the `retry-after` wait in whole seconds; or no answer, when the request did not reach a server. */
 export type StepAnswer =

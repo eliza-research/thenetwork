@@ -8,7 +8,7 @@ import { MemoryNotifyStore, type NotifyStore } from "../src/index.ts";
 import { PgNotifyStore } from "../src/pg-store.ts";
 
 const T0 = Date.UTC(2026, 9, 8, 16);
-const base = { app: "friends", eventType: "plan", urgency: "normal" as const, summary: "An update." };
+const base = { app: "friendship", eventType: "plan", urgency: "normal" as const, summary: "An update." };
 
 function contract(name: string, make: () => Promise<NotifyStore>) {
   describe(`NotifyStore contract: ${name}`, () => {

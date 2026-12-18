@@ -4,7 +4,7 @@
 // accepting members of a group plan are asked again through a fresh partner plan, never booked as a pair.
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { friendsPack, FRIENDS_PLANS, type plans } from "@thenetwork/engine";
+import { friendshipPack, FRIENDSHIP_PLANS, type plans } from "@thenetwork/engine";
 import { copy } from "../src/copy.ts";
 import { Mini, START } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
@@ -19,22 +19,22 @@ const submit = (w: Mini, plan: plans.Plan, now: number) =>
   (w.net as unknown as { submitPlan(plan: plans.Plan, at: number): { id: string } | undefined }).submitPlan(plan, now)!.id;
 const heldItem = (w: Mini, oppId: string) => w.net.reviewQueue().find(i => i.oppId === oppId)!;
 
-async function friendsPartnerFixture(partner: boolean, bothAttended: boolean) {
+async function friendshipPartnerFixture(partner: boolean, bothAttended: boolean) {
   const ids = ["a", "b", "c", "d"];
-  const w = new Mini(ids.map(climber), { app: "friends", pack: friendsPack, plansConfig: FRIENDS_PLANS, inlineJudge: holdEveryItem.inline });
+  const w = new Mini(ids.map(climber), { app: "friendship", pack: friendshipPack, plansConfig: FRIENDSHIP_PLANS, inlineJudge: holdEveryItem.inline });
   const now = w.clock.now();
   for (const id of ids) w.facets.push({ id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified", tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1 });
   await w.onboard(...ids);
   const state = w.net.exportState();
   state.interactions.push({
-    id: "friends_group_attended", kind: "group", category: "social", at: now - DAY, outcome: "completed",
+    id: "friendship_group_attended", kind: "group", category: "social", at: now - DAY, outcome: "completed",
     participants: bothAttended ? ids : ["a", "c", "d"],
   });
   w.net.importState(state);
   const invited = ids.slice(0, partner ? 2 : 3);
   const count = invited.length;
   const plan: plans.Plan = {
-    id: "friends_partner_check", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
+    id: "friendship_partner_check", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
     window: { start: now + 6 * DAY, end: now + 6 * DAY + 2 * HOUR }, invited, alternates: [], partner,
     size: { min: count, target: count, max: count }, quorum: count, probeDeadline: now + 4 * DAY,
     score: 0.6, u: {}, familiar: {}, createdAt: now, category: partner ? "hobby" : "social",
@@ -45,12 +45,12 @@ async function friendsPartnerFixture(partner: boolean, bothAttended: boolean) {
 }
 
 describe("plan probe replies", () => {
-  test.each([false, true])("a weekly Friends pair books only a reviewed time both selected (changed availability: %s)", async unavailable => {
+  test.each([false, true])("a weekly Friendship pair books only a reviewed time both selected (changed availability: %s)", async unavailable => {
     const ids = ["a", "b"];
     const w = new Mini([...ids.map(id => ({ ...climber(id), area: "Astoria", interests: ["tennis"],
       wants: [{ objective: "find a regular tennis partner", category: "hobby" as const }] })),
       ...["c", "d", "e", "f"].map(id => ({ id, name: id, age: 30, area: "Astoria" }))],
-    { app: "friends", pack: friendsPack, plansConfig: FRIENDS_PLANS, inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true });
+    { app: "friendship", pack: friendshipPack, plansConfig: FRIENDSHIP_PLANS, inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true });
     for (const id of ids) w.facets.push({ id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified",
       tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1 });
     await w.onboard(...ids);
@@ -101,12 +101,12 @@ describe("plan probe replies", () => {
 
   test.each(["None of those work, sorry.", "Sorry, none of those work.", "Neither works, sorry."])(
     "a reviewed Friends invitation declines on %s", async reply => {
-    // spec/friendsPlanTimeChoice.md: a direct no or "none of those work" declines the invitation.
+    // spec/friendshipPlanTimeChoice.md: a direct no or "none of those work" declines the invitation.
     const ids = ["a", "b"];
     const w = new Mini([...ids.map(id => ({ ...climber(id), area: "Astoria", interests: ["tennis"],
       wants: [{ objective: "find a regular tennis partner", category: "hobby" as const }] })),
       ...["c", "d", "e", "f"].map(id => ({ id, name: id, age: 30, area: "Astoria" }))],
-    { app: "friends", pack: friendsPack, plansConfig: FRIENDS_PLANS, inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true });
+    { app: "friendship", pack: friendshipPack, plansConfig: FRIENDSHIP_PLANS, inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true });
     for (const id of ids) w.facets.push({ id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified",
       tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1 });
     await w.onboard(...ids);
@@ -341,12 +341,12 @@ describe("plan probe replies", () => {
     // spec/planDecision.md, "A Friends replacement needs a current pair value with every remaining member"
     const primary = ["a", "b", "c"];
     const ids = [...primary, "d", "e"];
-    const w = new Mini(ids.map(climber), { app: "friends", pack: friendsPack, inlineJudge: holdEveryItem.inline });
+    const w = new Mini(ids.map(climber), { app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline });
     const now = w.clock.now();
     for (const id of ids) w.facets.push({ id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified", tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1 });
     await w.onboard(...ids);
     const plan: plans.Plan = {
-      id: "friends_reviewed_backfill", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
+      id: "friendship_reviewed_backfill", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
       window: { start: now + 6 * DAY, end: now + 6 * DAY + 2 * HOUR }, invited: primary, alternates: ["d", "e"], partner: false,
       size: { min: 3, target: 3, max: 3 }, quorum: 3, probeDeadline: now + 4 * DAY, score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
     };
@@ -376,12 +376,12 @@ describe("plan probe replies", () => {
     const primary = ["a", "b", "c"];
     const history = [["a", "d", "e"], ["a", "f", "g"]];
     const ids = [...new Set([...primary, ...history.flat()])];
-    const w = new Mini(ids.map(climber), { app: "friends", pack: friendsPack, inlineJudge: holdEveryItem.inline });
+    const w = new Mini(ids.map(climber), { app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline });
     const now = w.clock.now();
     for (const id of ids) w.facets.push({ id: `${id}:verified`, memberId: id, kind: "fact", value: "Verified", tags: ["verify:liveness:pass", "verify:age:pass"], scope: "agent_private", provenance: "said", confidence: 1 });
     await w.onboard(...ids);
     const plan: plans.Plan = {
-      id: "friends_reviewed_last_slot", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
+      id: "friendship_reviewed_last_slot", city: "nyc", activityId: "bouldering", place: { name: "Brooklyn Boulders", area: "Gowanus" },
       window: { start: now + 6 * DAY, end: now + 6 * DAY + 2 * HOUR }, invited: primary, alternates: [], partner: false,
       size: { min: 3, target: 3, max: 3 }, quorum: 3, probeDeadline: now + 4 * DAY, score: 0.6, u: {}, familiar: {}, createdAt: now, category: "social",
     };
@@ -392,7 +392,7 @@ describe("plan probe replies", () => {
     const pending = state.opps.find(o => o.id === item.oppId)!;
     for (const [index, invited] of history.entries()) {
       state.opps.push({
-        ...pending, id: `friends_previous_${index}`, createdAt: now - (index + 1) * DAY, stage: "done",
+        ...pending, id: `friendship_previous_${index}`, createdAt: now - (index + 1) * DAY, stage: "done",
         participants: invited, contacted: invited, status: invited.map(id => [id, "yes"]), plan: { ...plan, invited },
         review: undefined, recorded: true,
       });
@@ -408,9 +408,9 @@ describe("plan probe replies", () => {
     expect(w.meetings).toMatchObject([{ proposalId: item.oppId, participants: primary }]);
   });
 
-  test.each([false, true])("a smaller Friends plan checks both members before partner review (both attended: %s)", async bothAttended => {
+  test.each([false, true])("a smaller Friendship plan checks both members before partner review (both attended: %s)", async bothAttended => {
     // spec/planDecision.md, "Both Friends activity partners need prior group attendance"
-    const { w, invited, item } = await friendsPartnerFixture(false, bothAttended);
+    const { w, invited, item } = await friendshipPartnerFixture(false, bothAttended);
     const b = w.members.find(m => m.id === "b")!;
     b.prefs = { ...b.prefs, categoriesOptIn: ["social"] };
     expect(w.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
@@ -434,7 +434,7 @@ describe("plan probe replies", () => {
 
   test.each(["first contact", "booking"])("a restored Friends partner plan rechecks both members before %s", async at => {
     // spec/planDecision.md, "Both Friends activity partners need prior group attendance"
-    const { w, item } = await friendsPartnerFixture(true, at === "booking");
+    const { w, item } = await friendshipPartnerFixture(true, at === "booking");
     w.restart();
     expect(w.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);
     if (at === "first contact") {
@@ -445,7 +445,7 @@ describe("plan probe replies", () => {
       await w.say("a", "yes");
       expect(await w.runUntil(() => w.probed("b"), DAY)).toBe(true);
       const state = w.net.exportState();
-      state.interactions.find(r => r.id === "friends_group_attended")!.participants = ["a", "c", "d"];
+      state.interactions.find(r => r.id === "friendship_group_attended")!.participants = ["a", "c", "d"];
       w.net.importState(state);
       w.restart();
       await w.say("b", "yes");

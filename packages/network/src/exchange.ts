@@ -34,7 +34,7 @@ import {
   type FhaComplianceResult,
   type SafeBoundaryResult,
 } from "@thenetwork/core";
-import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+import type { QualityBand } from "@thenetwork/core/rules/qualityAndLeague";
 
 export {
   checkChildcareOrRideshareBoundary,
@@ -166,16 +166,19 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
     const picked = items[cmd.index - 1];
     return picked ? { ok: true, item: picked } : { ok: false, reason: "not_found" };
   }
-  const q = cmd.query?.trim().toLowerCase() ?? "";
+  const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const q = fold(cmd.query?.trim() ?? "");
   if (!q) return { ok: false, reason: "not_found" };
   const tokens = q.split(/[^a-z0-9]+/).filter(t => t.length >= 2);
   if (!tokens.length) return { ok: false, reason: "not_found" };
   const matches = items.filter(item => {
     const words = new Set(
-      `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
+      fold(`${item.title} ${item.subCategory.replace(/_/g, " ")}`).split(/[^a-z0-9]+/).filter(Boolean),
     );
     return tokens.every(tok =>
       words.has(tok) || words.has(`${tok}s`) || words.has(`${tok}es`)
+      || (tok.endsWith("y") && words.has(`${tok.slice(0, -1)}ies`))
+      || (tok.endsWith("ies") && words.has(`${tok.slice(0, -3)}y`))
       || (tok.endsWith("es") && words.has(tok.slice(0, -2)))
       || (tok.endsWith("s") && words.has(tok.slice(0, -1))));
   });

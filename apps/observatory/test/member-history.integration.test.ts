@@ -20,7 +20,7 @@ test.skipIf(!pgAvailable)("staff history starts at the latest records and pages 
     await sql`insert into network.members (app_id, id, name, home_city, age, joined_at) values
       ('ntwrk', 'history', 'Synthetic Member', 'nyc', 30, ${start}),
       ('ntwrk', 'other', 'Other Member', 'nyc', 30, ${start}),
-      ('slop', 'other-app', 'Other App', 'nyc', 30, ${start})`;
+      ('love', 'other-app', 'Other App', 'nyc', 30, ${start})`;
     await sql`insert into network.opportunities (app_id, id, kind, state, city, objective, created_at, updated_at)
       values ('ntwrk', 'history-opportunity', 'pair', 'PROPOSED', 'nyc', 'Synthetic history', ${start}, ${start})`;
     await sql`insert into network.participations (app_id, opportunity_id, member_id, status)
@@ -40,13 +40,13 @@ test.skipIf(!pgAvailable)("staff history starts at the latest records and pages 
     await sql`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id) values
       ('ntwrk', ${start}, 'agent', null, 'checkin_sent', 'member', 'history-opportunity'),
       ('ntwrk', ${start}, 'agent', null, 'probe_sent', 'opportunity', 'different-opportunity'),
-      ('slop', ${start}, 'agent', null, 'probe_sent', 'opportunity', 'history-opportunity')`;
+      ('love', ${start}, 'agent', null, 'probe_sent', 'opportunity', 'history-opportunity')`;
     await sql`insert into network.messages (app_id, id, member_id, direction, body, ts) values
       ('ntwrk', 'other-message', 'other', 'inbound', 'Other private history', ${start}),
-      ('slop', 'other-app-message', 'other-app', 'inbound', 'Other app private history', ${start})`;
+      ('love', 'other-app-message', 'other-app', 'inbound', 'Other app private history', ${start})`;
     await sql`insert into network.events (app_id, at, actor_type, actor_id, type, object_type, object_id) values
       ('ntwrk', ${start}, 'member', 'other', 'member_joined', 'member', 'other'),
-      ('slop', ${start}, 'member', 'other-app', 'member_joined', 'member', 'other-app')`;
+      ('love', ${start}, 'member', 'other-app', 'member_joined', 'member', 'other-app')`;
     obs = await createServer({ port: 0, development: false, mode: "real", token,
       staffRolesUrl: false, peopleUrl: false, audit: { dir: join(dir, "audit") }, lab: { dir: join(dir, "lab") },
       real: { url, service: false, pollMs: 3_600_000, pushMs: 3_600_000 } });
@@ -98,7 +98,7 @@ test.skipIf(!pgAvailable)("staff history starts at the latest records and pages 
       expect(opportunityEvents.every(e => e.opportunityId === "history-opportunity" && e.memberId === "history" && e.type === "probe_sent")).toBe(true);
       expect(opportunityEvents.every((e, i, all) => !i || all[i - 1]!.t <= e.t)).toBe(true);
       const other = await request("/api/member/other") as MemberDetail;
-      const otherApp = await request("/api/member/other-app?app=slop") as MemberDetail;
+      const otherApp = await request("/api/member/other-app?app=love") as MemberDetail;
       expect([other.messages[0]?.body, otherApp.messages[0]?.body]).toEqual([HIDDEN_MESSAGE, HIDDEN_MESSAGE]);
     }
     const invalid = await fetch(new URL("/api/member/history?messagesBefore=broken", obs.url),

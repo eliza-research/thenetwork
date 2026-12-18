@@ -1,5 +1,5 @@
 import type { MemberId, OpportunityKind } from "@thenetwork/core";
-import { lateArrivalDeliveryPrefix, lateArrivalIsPair } from "../../core/src/generated/groupLateArrival.ts";
+import { lateArrivalDeliveryPrefix, lateArrivalIsPair } from "@thenetwork/core/rules/groupLateArrival";
 
 export interface LateArrivalDelivery {
   app: string;

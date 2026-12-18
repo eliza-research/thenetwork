@@ -28,6 +28,11 @@ export function registerCityTimezone(city: string, tz: string): void {
   const key = city.trim().toLowerCase();
   const zone = tz.trim();
   if (!key || !zone) return;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    return;
+  }
   dynamicCityTimezones.set(key, zone);
 }
 

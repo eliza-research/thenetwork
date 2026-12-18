@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
-import { friendsPack, type plans } from "@thenetwork/engine";
+import { friendshipPack, type plans } from "@thenetwork/engine";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { planCatalogPlace } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
@@ -140,7 +140,7 @@ test("teen table venue swap stays in the all-ages plan catalog, notifies peers, 
   const ids = cast.map(c => c.id);
   const w = new Mini(
     cast.map(c => ({ id: c.id, name: c.name, age: c.age, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] })),
-    { app: "friends", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendsPack },
+    { app: "friendship", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendshipPack },
   );
   for (const c of cast) {
     Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageConflict: false, teenBarred: false });
@@ -220,7 +220,7 @@ test("teen table venue swap does not pass a wheelchair red line on catalog place
   const ids = cast.map(c => c.id);
   const w = new Mini(
     cast.map(c => ({ id: c.id, name: c.name, age: c.age, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] })),
-    { app: "friends", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendsPack },
+    { app: "friendship", city: "nyc", inlineJudge: holdEveryItem.inline, plans: false, pack: friendshipPack },
   );
   for (const c of cast) {
     Object.assign(w.members.find(m => m.id === c.id)!, { birthKey: c.born, birthExact: true, ageConflict: false, teenBarred: false });

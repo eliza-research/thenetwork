@@ -51,11 +51,11 @@ pure def lawNextSuggestionStopsAtLimitOrEmpty(pivotsUsed: int, remainingCandidat
 
 ### Classify local supply into dense, medium, or sparse tiers
 
-Friends uses thresholds `>= 6` (dense), `2..5` (medium), and `<= 1` (sparse). Dating (`"slop"`) uses thresholds `>= 3` (dense), `1..2` (medium), and `<= 0` (sparse).
+Friendship uses thresholds `>= 6` (dense), `2..5` (medium), and `<= 1` (sparse). Love (`"love"`) uses thresholds `>= 3` (dense), `1..2` (medium), and `<= 0` (sparse).
 
 ```quint
 pure def computeDensityTier(appKind: str, qualifiedLocalCount: int): str =
-  if (appKind == "slop")
+  if (appKind == "love")
     if (qualifiedLocalCount >= 3) "dense"
     else if (qualifiedLocalCount >= 1) "medium"
     else "sparse"
@@ -64,17 +64,17 @@ pure def computeDensityTier(appKind: str, qualifiedLocalCount: int): str =
     else if (qualifiedLocalCount >= 2) "medium"
     else "sparse"
 
-pure def lawFriendsDensityTierThresholds(qualifiedLocalCount: int): bool =
-  (qualifiedLocalCount >= 6 implies computeDensityTier("friends", qualifiedLocalCount) == "dense")
-    and ((qualifiedLocalCount >= 2 and qualifiedLocalCount <= 5) implies computeDensityTier("friends", qualifiedLocalCount) == "medium")
-    and (qualifiedLocalCount <= 1 implies computeDensityTier("friends", qualifiedLocalCount) == "sparse")
+pure def lawFriendshipDensityTierThresholds(qualifiedLocalCount: int): bool =
+  (qualifiedLocalCount >= 6 implies computeDensityTier("friendship", qualifiedLocalCount) == "dense")
+    and ((qualifiedLocalCount >= 2 and qualifiedLocalCount <= 5) implies computeDensityTier("friendship", qualifiedLocalCount) == "medium")
+    and (qualifiedLocalCount <= 1 implies computeDensityTier("friendship", qualifiedLocalCount) == "sparse")
 
-pure def lawSlopDensityTierThresholds(qualifiedLocalCount: int): bool =
-  (qualifiedLocalCount >= 3 implies computeDensityTier("slop", qualifiedLocalCount) == "dense")
-    and ((qualifiedLocalCount >= 1 and qualifiedLocalCount <= 2) implies computeDensityTier("slop", qualifiedLocalCount) == "medium")
-    and (qualifiedLocalCount <= 0 implies computeDensityTier("slop", qualifiedLocalCount) == "sparse")
+pure def lawLoveDensityTierThresholds(qualifiedLocalCount: int): bool =
+  (qualifiedLocalCount >= 3 implies computeDensityTier("love", qualifiedLocalCount) == "dense")
+    and ((qualifiedLocalCount >= 1 and qualifiedLocalCount <= 2) implies computeDensityTier("love", qualifiedLocalCount) == "medium")
+    and (qualifiedLocalCount <= 0 implies computeDensityTier("love", qualifiedLocalCount) == "sparse")
 
-pure val appKindValues = Set("friends", "slop", "ntwrk")
+pure val appKindValues = Set("friendship", "love", "ntwrk")
 ```
 
 ### Exclude alcohol, high-walking, loud, and after-dark date activities when red lines apply
@@ -82,7 +82,7 @@ pure val appKindValues = Set("friends", "slop", "ntwrk")
 Forbid `"drinks"`, `"wine_bar"`, `"cocktail"`, `"bar"`, and `"brewery"` when any participant is strict sober or a non-drinker. Forbid `"hike"`, `"long_walk"`, `"climbing"`, and `"walk"` when any participant requires low walking. Forbid `"live_music"` and `"comedy"` when any participant requires low noise or daytime-only scheduling. Forbid `"outdoor_night_walk"` when daytime-only applies, and forbid any activity when daytime-only meets after dark.
 
 ```quint
-pure def dateActivityAllowed(
+pure def loveActivityAllowed(
   activityKind: str,
   anyStrictSober: bool,
   anyNonDrinker: bool,
@@ -127,9 +127,9 @@ pure def lawSoberOrNonDrinkerNeverGetsDrinksActivity(
   isAfterDark: bool
 ): bool =
   (anyStrictSober or anyNonDrinker) implies
-    (not(dateActivityAllowed("drinks", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark))
-      and not(dateActivityAllowed("wine_bar", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark))
-      and not(dateActivityAllowed("cocktail", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark)))
+    (not(loveActivityAllowed("drinks", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark))
+      and not(loveActivityAllowed("wine_bar", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark))
+      and not(loveActivityAllowed("cocktail", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark)))
 
 pure def lawLowWalkingForbidsHike(
   anyStrictSober: bool,
@@ -138,9 +138,9 @@ pure def lawLowWalkingForbidsHike(
   anyDaytimeOnly: bool,
   isAfterDark: bool
 ): bool =
-  not(dateActivityAllowed("hike", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark))
-    and not(dateActivityAllowed("climbing", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark))
-    and not(dateActivityAllowed("walk", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark))
+  not(loveActivityAllowed("hike", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark))
+    and not(loveActivityAllowed("climbing", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark))
+    and not(loveActivityAllowed("walk", anyStrictSober, anyNonDrinker, true, anyLowNoise, anyDaytimeOnly, isAfterDark))
 
 pure def lawLowNoiseOrDaytimeForbidsLoudActivities(
   anyStrictSober: bool,
@@ -151,8 +151,8 @@ pure def lawLowNoiseOrDaytimeForbidsLoudActivities(
   isAfterDark: bool
 ): bool =
   (anyLowNoise or anyDaytimeOnly) implies
-    (not(dateActivityAllowed("live_music", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark))
-      and not(dateActivityAllowed("comedy", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark)))
+    (not(loveActivityAllowed("live_music", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark))
+      and not(loveActivityAllowed("comedy", anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, anyDaytimeOnly, isAfterDark)))
 
 pure def lawDaytimeOnlyForbidsAfterDark(
   activityKind: str,
@@ -161,7 +161,7 @@ pure def lawDaytimeOnlyForbidsAfterDark(
   anyLowWalking: bool,
   anyLowNoise: bool
 ): bool =
-  not(dateActivityAllowed(activityKind, anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, true, true))
+  not(loveActivityAllowed(activityKind, anyStrictSober, anyNonDrinker, anyLowWalking, anyLowNoise, true, true))
 
 pure val activityKindValues = Set("coffee", "drinks", "wine_bar", "cocktail", "hike", "climbing", "walk", "live_music", "comedy", "outdoor_night_walk")
 ```
@@ -172,14 +172,14 @@ pure val activityKindValues = Set("coffee", "drinks", "wine_bar", "cocktail", "h
 
 ### Compute a bounded 0..100 score with capped niche-hobby bonus on dates
 
-Friends weights activity fit (35%), group rubric (30%), travel (15%), budget (10%), and persona (10%). Dating weights date vibe (30%), persona (25%), travel (20%), budget (15%), and safety/acoustics (10%), plus a capped 0..15 niche-hobby bonus only when both members share high hobby affinity and opted into activity dates.
+Friendship weights activity fit (35%), group rubric (30%), travel (15%), budget (10%), and persona (10%). Love weights date vibe (30%), persona (25%), travel (20%), budget (15%), and safety/acoustics (10%), plus a capped 0..15 niche-hobby bonus only when both members share high hobby affinity and opted into activity dates.
 
 ```quint
 type ModeVenueScoreInput = {
   scoreMode: str,
   activityFit: int,
   groupRubric: int,
-  dateVibeFit: int,
+  loveVibeFit: int,
   personaScore: int,
   travelScore: int,
   budgetFit: int,
@@ -190,7 +190,7 @@ type ModeVenueScoreInput = {
   midpointBonus: int
 }
 
-pure def slopNicheHobbyBonus(
+pure def loveNicheHobbyBonus(
   bothShareHighHobbyAffinity: bool,
   bothOptedIntoActivityDates: bool,
   requestedBonus: int
@@ -203,26 +203,26 @@ pure def slopNicheHobbyBonus(
 pure def modeVenueScore(m: ModeVenueScoreInput): int =
   val act = clampSuggestionScore(m.activityFit, 0, 100)
   val grp = clampSuggestionScore(m.groupRubric, 0, 100)
-  val vibe = clampSuggestionScore(m.dateVibeFit, 0, 100)
+  val vibe = clampSuggestionScore(m.loveVibeFit, 0, 100)
   val prs = clampSuggestionScore(m.personaScore, 0, 100)
   val trv = clampSuggestionScore(m.travelScore, 0, 100)
   val bdg = clampSuggestionScore(m.budgetFit, 0, 100)
   val safe = clampSuggestionScore(m.safetyAcoustics, 0, 100)
   val mid = clampSuggestionScore(m.midpointBonus, 0, 10)
-  val friendsBase = (35 * act + 30 * grp + 15 * trv + 10 * bdg + 10 * prs) / 100
-  val slopBase = (30 * vibe + 25 * prs + 20 * trv + 15 * bdg + 10 * safe) / 100
-  val hobbyBonus = slopNicheHobbyBonus(m.bothShareHighHobbyAffinity, m.bothOptedIntoActivityDates, m.nicheHobbyBonus)
-  if (m.scoreMode == "friends")
-    clampSuggestionScore(friendsBase + mid, 0, 100)
+  val friendshipBase = (35 * act + 30 * grp + 15 * trv + 10 * bdg + 10 * prs) / 100
+  val loveBase = (30 * vibe + 25 * prs + 20 * trv + 15 * bdg + 10 * safe) / 100
+  val hobbyBonus = loveNicheHobbyBonus(m.bothShareHighHobbyAffinity, m.bothOptedIntoActivityDates, m.nicheHobbyBonus)
+  if (m.scoreMode == "friendship")
+    clampSuggestionScore(friendshipBase + mid, 0, 100)
   else
-    clampSuggestionScore(slopBase + hobbyBonus + mid, 0, 100)
+    clampSuggestionScore(loveBase + hobbyBonus + mid, 0, 100)
 
 pure def lawNicheHobbyBonusRequiresMutualOptInAndCap(
   bothShareHighHobbyAffinity: bool,
   bothOptedIntoActivityDates: bool,
   requestedBonus: int
 ): bool =
-  val b = slopNicheHobbyBonus(bothShareHighHobbyAffinity, bothOptedIntoActivityDates, requestedBonus)
+  val b = loveNicheHobbyBonus(bothShareHighHobbyAffinity, bothOptedIntoActivityDates, requestedBonus)
   b >= 0 and b <= 15 and (not(bothShareHighHobbyAffinity and bothOptedIntoActivityDates) implies b == 0)
 
 pure def lawModeVenueScoreBounded(m: ModeVenueScoreInput): bool =
@@ -231,17 +231,17 @@ pure def lawModeVenueScoreBounded(m: ModeVenueScoreInput): bool =
 
 pure val mValues = Set(
   {
-    scoreMode: "friends", activityFit: 95, groupRubric: 90, dateVibeFit: 60, personaScore: 80,
+    scoreMode: "friendship", activityFit: 95, groupRubric: 90, loveVibeFit: 60, personaScore: 80,
     travelScore: 85, budgetFit: 90, safetyAcoustics: 90,
     bothShareHighHobbyAffinity: true, bothOptedIntoActivityDates: false, nicheHobbyBonus: 15, midpointBonus: 6
   },
   {
-    scoreMode: "slop", activityFit: 50, groupRubric: 70, dateVibeFit: 88, personaScore: 85,
+    scoreMode: "love", activityFit: 50, groupRubric: 70, loveVibeFit: 88, personaScore: 85,
     travelScore: 80, budgetFit: 100, safetyAcoustics: 90,
     bothShareHighHobbyAffinity: true, bothOptedIntoActivityDates: true, nicheHobbyBonus: 25, midpointBonus: 6
   },
   {
-    scoreMode: "slop", activityFit: 0, groupRubric: 0, dateVibeFit: 0, personaScore: 0,
+    scoreMode: "love", activityFit: 0, groupRubric: 0, loveVibeFit: 0, personaScore: 0,
     travelScore: 0, budgetFit: 0, safetyAcoustics: 0,
     bothShareHighHobbyAffinity: false, bothOptedIntoActivityDates: true, nicheHobbyBonus: 15, midpointBonus: -5
   }

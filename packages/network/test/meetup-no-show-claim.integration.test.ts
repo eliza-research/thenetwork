@@ -1,6 +1,6 @@
 // spec/meetupArrival.md, "Story: Escalate no-shows and pivot to a verified backup venue"
 import { expect, test } from "vitest";
-import { DAY, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
+import { publicAppId, DAY, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
 import { ChannelSendError, type SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -41,8 +41,8 @@ test.skipIf(!pgAvailable).each([
   const sql = new SQL(url);
   const start = START + (scenario.quietUntil === undefined ? 0 : (60 - scenario.quietUntil) * MINUTE);
   const clock = new SimClock(start - 3 * DAY);
-  const app = APPS.friends;
-  const runtimeId = "friends:nyc";
+  const app = APPS.friendship;
+  const runtimeId = "friendship:nyc";
   const secret = "synthetic-signed-no-show-fixture-2026";
   const firstPhone = "+12125550971", secondPhone = "+12125550972";
   const phones = scenario.leaveAfterArrival || scenario.stop
@@ -77,7 +77,7 @@ test.skipIf(!pgAvailable).each([
     adapter: (_net, rt) => rt.id === runtimeId ? adapter : new DryRunAdapter(),
     networks: [
       { id: runtimeId, matchingEnabled: false },
-      ...(scenario.leaveAfterArrival ? [{ id: "peon:nyc", matchingEnabled: false }] : []),
+      ...(scenario.leaveAfterArrival ? [{ id: "career:nyc", matchingEnabled: false }] : []),
     ],
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, network: { plans: false, growth: false },
   });
@@ -131,12 +131,12 @@ test.skipIf(!pgAvailable).each([
 
     const text = async (id: string, from: string, message: string) => {
       const body = JSON.stringify({
-        app: app.id, from, messageId: id, text: message, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null,
+        app: publicAppId(app.id), from, messageId: id, text: message, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null,
       } satisfies TurnRequest);
       const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1_000) });
       const response = await fetch(new URL(TURN_PATH, server.url), { method: "POST", headers, body });
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ outcome: "handled", app: app.id });
+      expect(await response.json()).toMatchObject({ outcome: "handled", app: publicAppId(app.id) });
     };
     const tick = async (minute: number) => {
       clock.set(start + minute * MINUTE);
@@ -155,16 +155,16 @@ test.skipIf(!pgAvailable).each([
     if (scenario.leaveAfterArrival) {
       const person = await service.accounts.personFor(firstPhone);
       if (!person) throw new Error("Fixture member has no verified phone owner");
-      const otherMembership = await service.accounts.join(APPS.peon, { e164: firstPhone, personId: person.id },
-        { firstName: "Ari", age: 30, consent: { sms: true, wording: APPS.peon.consent.text } });
+      const otherMembership = await service.accounts.join(APPS.career, { e164: firstPhone, personId: person.id },
+        { firstName: "Ari", age: 30, consent: { sms: true, wording: APPS.career.consent.text } });
       if (!otherMembership.ok || !arrived) throw new Error("Fixture memberships or recorded arrival are missing");
       expect(arrived.updates).toEqual([expect.objectContaining({ memberId: ids[0], safeOutfitCue: "blue jacket" })]);
 
       await text("app-leave-a", firstPhone, "leave friends.help");
-      expect(await service.accounts.optedIn("friends", firstPhone)).toBe(false);
-      expect(await service.accounts.optedIn("peon", firstPhone)).toBe(true);
-      expect(await service.people.getMembership(person.id, "friends")).toMatchObject({ memberId: ids[0], state: "removed" });
-      expect(await service.people.getMembership(person.id, "peon")).toMatchObject({ memberId: otherMembership.membership.memberId, state: "active" });
+      expect(await service.accounts.optedIn("friendship", firstPhone)).toBe(false);
+      expect(await service.accounts.optedIn("career", firstPhone)).toBe(true);
+      expect(await service.people.getMembership(person.id, "friendship")).toMatchObject({ memberId: ids[0], state: "removed" });
+      expect(await service.people.getMembership(person.id, "career")).toMatchObject({ memberId: otherMembership.membership.memberId, state: "active" });
       const afterLeave = await rt.pg.load();
       if (!afterLeave?.meetups) throw new Error("Fixture arrival state is missing");
       expect(afterLeave.opps.some(item => item.id === oppId)).toBe(false);
@@ -200,7 +200,7 @@ test.skipIf(!pgAvailable).each([
 
       clock.set(START + at * MINUTE);
       await text("stop-a", firstPhone, "STOP");
-      expect(await service.accounts.optedIn("friends", firstPhone)).toBe(false);
+      expect(await service.accounts.optedIn("friendship", firstPhone)).toBe(false);
       expect((await rt.pg.load())?.opps.find(o => o.id === oppId)?.stage).toBe("scheduled");
       expect(await readMeetup()).toMatchObject({ confirmed: ids.slice(1), arrivedIds: anotherWaiting ? [ids[1]] : [] });
       for (const [index, phone] of phones.slice(2).entries()) await text(`recent-reply-${index}`, phone, "Okay.");

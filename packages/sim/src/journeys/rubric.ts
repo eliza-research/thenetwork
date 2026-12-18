@@ -1,5 +1,5 @@
 import { LeakGuard, type LLM } from "@thenetwork/core";
-import { outputLeaks } from "../../../mcp/src/leaks.ts";
+import { outputLeaks } from "@thenetwork/core/model-output";
 import {
   judgeConversationFriction,
   type ConversationFrictionVerdict,

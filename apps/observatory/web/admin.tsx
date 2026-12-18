@@ -108,30 +108,12 @@ import {
 import type { ReportPhase } from "../../../packages/core/src/generated/safetyCase.ts";
 import { getCity } from "../../../packages/core/src/cities.ts";
 import { teenFriendApp, teenFriendCategory } from "../../../packages/core/src/generated/matchLane.ts";
-import { Alert } from "../../../packages/ui/src/components/Alert.tsx";
-import { Button } from "../../../packages/ui/src/components/Button.tsx";
-import { Checkbox } from "../../../packages/ui/src/components/Checkbox.tsx";
-import { Disclosure } from "../../../packages/ui/src/components/Disclosure.tsx";
-import { Input } from "../../../packages/ui/src/components/Input.tsx";
-import { Label } from "../../../packages/ui/src/components/Label.tsx";
-import { Select, SelectItem } from "../../../packages/ui/src/components/Select.tsx";
-import { TableRow } from "../../../packages/ui/src/components/Table.tsx";
-import { AuditQuery, AuditRow, auditColumns } from "../../../packages/ui/src/components/console/AuditRow.tsx";
-import { CaseCard } from "../../../packages/ui/src/components/console/CaseCard.tsx";
-import { ConfigField } from "../../../packages/ui/src/components/console/ConfigField.tsx";
-import { Countdown } from "../../../packages/ui/src/components/console/Countdown.tsx";
-import { DataCell, DataTable, type DataColumn } from "../../../packages/ui/src/components/console/DataTable.tsx";
-import { FactLine } from "../../../packages/ui/src/components/console/FactLine.tsx";
-import { HeldItemCard } from "../../../packages/ui/src/components/console/HeldItemCard.tsx";
-import { InspectorSection } from "../../../packages/ui/src/components/console/InspectorSection.tsx";
-import { Kpi } from "../../../packages/ui/src/components/console/Kpi.tsx";
-import { KpiGrid } from "../../../packages/ui/src/components/console/KpiGrid.tsx";
-import { MeterBars, type MeterRow } from "../../../packages/ui/src/components/console/MeterBars.tsx";
-import { ReportCard } from "../../../packages/ui/src/components/console/ReportCard.tsx";
-import { RequestRow, requestColumns, requestSegmentOptions } from "../../../packages/ui/src/components/console/RequestRow.tsx";
-import { Segments } from "../../../packages/ui/src/components/console/Segments.tsx";
-import { StatusMark, type StatusTone } from "../../../packages/ui/src/components/console/StatusMark.tsx";
-import { StatusRow } from "../../../packages/ui/src/components/console/StatusRow.tsx";
+import { Alert, Button, Checkbox, Disclosure, Input, Label, Select, SelectItem, TableRow } from "@thenetwork/ui/controls";
+import {
+  AuditQuery, AuditRow, auditColumns, CaseCard, ConfigField, Countdown, DataCell, DataTable, type DataColumn,
+  FactLine, HeldItemCard, InspectorSection, Kpi, KpiGrid, MeterBars, type MeterRow, ReportCard, RequestRow,
+  requestColumns, requestSegmentOptions, Segments, StatusMark, type StatusTone, StatusRow,
+} from "@thenetwork/ui/console";
 import type { AuditEntry, BiasReportView, ConfigInfo, DiffNum, EngineRunSummary, HeldQueue, HeldText, LabArm, LabRun, ObsRequest, ObsSafetyCase, ObsVenue, RunDiff, SafetyAction, SafetyInfo, SafetyReport, ScoreMetric } from "../src/types.ts";
 import { store, useStore, type CityOpsRow, type ExternalEventRow } from "./store.ts";
 import { dur, humanize, MemberLink as Member, num, OppLink as Opportunity, pct, stamp } from "./ui.tsx";
@@ -269,7 +251,7 @@ export function SafetyCases() {
         {!info.canAct && <p className={quiet}>Read-only here: real mode acts through the Network service (set NETWORK_SERVICE_URL and NETWORK_SERVICE_TOKEN).</p>}
       </InspectorSection>
       <InspectorSection title="Minor safety">
-        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (single-player until birth date) · 13–17 friendship intros on friends.help and ntwrk Friend lane only (dating, work and relays 18+)</p>
+        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (single-player until birth date) · 13–17 friendship intros on friends.help and ntwrk Friend lane only (love, work and relays 18+)</p>
         {minors.inOpportunities.length
           ? minors.inOpportunities.map(x => {
             const opp = s.opps.get(x.opportunityId);
