@@ -278,8 +278,11 @@ export function resolveDesireLane(input: {
 }
 
 export function computeUnfulfilledDemandRatio(openRequests7d: number, fulfilledProposals7d: number): number {
-  const open = Math.max(0, openRequests7d);
-  const fulfilled = Math.max(1, fulfilledProposals7d);
+  // A corrupt count must not poison the signal: NaN made the ratio NaN (which then
+  // breaks the demand sort, since every comparison against it is false) and an
+  // infinite open count pinned the lane to the top of the ranking forever.
+  const open = Number.isFinite(openRequests7d) ? Math.max(0, openRequests7d) : 0;
+  const fulfilled = Number.isFinite(fulfilledProposals7d) ? Math.max(1, fulfilledProposals7d) : 1;
   return Number((open / fulfilled).toFixed(3));
 }
 
@@ -299,8 +302,11 @@ export function summarizeIntentDemand(
   const buckets = new Map<string, { appId: AppId; city: string; desireLane: AnalyticsDesireLaneId; open: number; fulfilled: number }>();
   for (const req of requests) {
     const desireLane = resolveDesireLane(req);
-    const key = `${req.appId}:${req.city}:${desireLane}`;
-    const bucket = buckets.get(key) ?? { appId: req.appId, city: req.city, desireLane, open: 0, fulfilled: 0 };
+    // City ids are lowercase slugs; "NYC", " nyc " and "nyc" are one market, not
+    // three demand buckets each understating the same unfulfilled demand.
+    const city = req.city.trim().toLowerCase();
+    const key = `${req.appId}:${city}:${desireLane}`;
+    const bucket = buckets.get(key) ?? { appId: req.appId, city, desireLane, open: 0, fulfilled: 0 };
     if (req.fulfilled) bucket.fulfilled += 1;
     else bucket.open += 1;
     buckets.set(key, bucket);
@@ -315,5 +321,6 @@ export function summarizeIntentDemand(
       unfulfilledDemandRatio: computeUnfulfilledDemandRatio(b.open, b.fulfilled),
       teenEligible: TAXONOMY_BY_ID.get(b.desireLane)?.teenEligible ?? false,
     }))
-    .sort((a, b) => b.unfulfilledDemandRatio - a.unfulfilledDemandRatio || a.city.localeCompare(b.city));
+    .sort((a, b) => b.unfulfilledDemandRatio - a.unfulfilledDemandRatio || a.city.localeCompare(b.city)
+      || a.appId.localeCompare(b.appId) || a.desireLane.localeCompare(b.desireLane));
 }
