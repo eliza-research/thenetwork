@@ -93,6 +93,12 @@ function refusedRole(role: string): RegExp {
 }
 const CONTRACT_ROLE = "(?:(?:independent )?contract(?:[- ]to[- ]hire|ors?)?|freelanc(?:e|ers?)|temporary|fixed[- ]term)";
 const CONTRACT_TYPE = new RegExp(String.raw`\b${CONTRACT_ROLE}\b(?! (?:visa|housing|accommodation|relocation|work permit|sponsorship|schedule|office|location)\b)`, "i");
+const JOB_TYPE_HINTS: readonly [RegExp, CareerJobType][] = [
+  [/\bfull[- ]?time\b/i, "full_time"],
+  [/\bpart[- ]?time\b/i, "part_time"],
+  [CONTRACT_TYPE, "contract"],
+  [/\bintern(?:ship)?s?\b/i, "internship"],
+];
 const REFUSED_CONTRACT = refusedRole(CONTRACT_ROLE);
 const REFUSED_INTERN = refusedRole("(?:(?:paid|unpaid|spring|summer|fall|winter) ){0,2}intern(?:ship)?s?");
 const REFUSED_NEW_GRAD = refusedRole(NEW_GRAD);
@@ -375,10 +381,11 @@ export function parsePosting(body: string): PostingDraft {
     .replace(/\b(?:no|not|never|non)[- ]+(?:a )?(?:full|part)[- ]?time\b/gi, " ")
     .replace(REFUSED_CONTRACT, " ")
     .replace(/\b(?:work(?:ing)? with|manag(?:e|ing)|supervis(?:e|ing)) (?:independent )?contractors?\b/gi, " ");
-  if (/\bfull[- ]?time\b/i.test(typeText)) d.jobType = "full_time";
-  else if (/\bpart[- ]?time\b/i.test(typeText)) d.jobType = "part_time";
-  else if (CONTRACT_TYPE.test(typeText)) d.jobType = "contract";
-  else if (/\bintern(?:ship)?s?\b/i.test(typeText)) d.jobType = "internship";
+  let typeAt = Infinity;
+  for (const [pattern, jobType] of JOB_TYPE_HINTS) {
+    const at = typeText.search(pattern);
+    if (at >= 0 && at < typeAt) { typeAt = at; d.jobType = jobType; }
+  }
   const zoneText = t
     .replace(/\b(?:not|no|never) (?:in )?(?:america\/(?:new_york|chicago|denver|los_angeles)|(?:eastern|central|mountain|pacific)(?: time)?|(?:us[- ]?)?[ecmp][sd]?t|utc|gmt)\b/gi, " ")
     .replace(/\b(?:(?:eastern|central|mountain|pacific)[ -]+(?:european|african|australian|asian)|(?:european|african|australian|asian)[ -]+(?:eastern|central|mountain|pacific))\b/gi, " ")
