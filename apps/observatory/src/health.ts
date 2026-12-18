@@ -320,8 +320,15 @@ export function safetyInfo(x: SafetyInput): SafetyInfo {
   const minors = treated.filter(m => !m.ageUnknown).map(m => m.id), unknownAge = treated.filter(m => m.ageUnknown).map(m => m.id);
   const minorSet = new Set(treated.map(m => m.id));
   const inOpportunities = x.opps
-    .filter(o => o.source !== "shadow" && !CLOSED_OPP.has(o.state) && o.participants.length >= 2)
-    .flatMap(o => o.participants.filter(id => minorSet.has(id)).map(id => ({ opportunityId: o.id, memberId: id, state: o.state })));
+    .filter(o => o.source !== "shadow" && !CLOSED_OPP.has(o.state))
+    .flatMap(o => {
+      // Alternates can be swapped into the roster, so a minor waiting as an
+      // alternate is in the opportunity too, not only a named participant.
+      const roster = [...new Set([...o.participants, ...o.alternates])];
+      return roster.length >= 2
+        ? roster.filter(id => minorSet.has(id)).map(id => ({ opportunityId: o.id, memberId: id, state: o.state }))
+        : [];
+    });
   return {
     cases, watch: x.watch, hold: x.hold, minors: { members: minors, unknownAge, inOpportunities }, canAct: x.canAct,
     ...(x.reports ? { reports: reportQueue(x.now, x.reports) } : {}), ...(x.canBan !== undefined ? { canBan: x.canBan } : {}),
