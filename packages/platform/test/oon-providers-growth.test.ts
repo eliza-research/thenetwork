@@ -523,6 +523,7 @@ describe("career city filter matches whole words, not substrings", () => {
         { id: "sf-short", location: "SF, CA" },
         { id: "sf-remote", location: "Remote" },
         { id: "sf-hybrid", location: "Hybrid - Austin, TX" },
+        { id: "sf-hybrid-local", location: "Hybrid - San Francisco, CA" },
       ])),
     );
     expect(sfRes.ok).toBe(true);
@@ -530,7 +531,7 @@ describe("career city filter matches whole words, not substrings", () => {
       "rentahuman:sf:sf-full",
       "rentahuman:sf:sf-short",
       "rentahuman:sf:sf-remote",
-      "rentahuman:sf:sf-hybrid",
+      "rentahuman:sf:sf-hybrid-local",
     ]);
 
     const nycRes = await provider.fetchCandidates(
