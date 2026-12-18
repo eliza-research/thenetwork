@@ -230,6 +230,15 @@ function createLogger(verbose: boolean, quiet: boolean): Logger {
   };
 }
 
+
+export function createEmulateStop(runCleanup: () => Promise<void>): () => Promise<void> {
+  let stopPromise: Promise<void> | null = null;
+  return () => {
+    stopPromise ??= runCleanup();
+    return stopPromise;
+  };
+}
+
 async function ensureLocalDatabase(url: string): Promise<void> {
   const parsed = assertLocalDevPostgresUrl(url);
   await devPgUp();
@@ -712,7 +721,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       });
     }
 
-    let stopped = false;
     return {
       clock,
       seed,
@@ -734,12 +742,10 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       svc,
       observatory,
       fallbacks,
-      stop: async () => {
-        if (stopped) return;
-        stopped = true;
+      stop: createEmulateStop(async () => {
         await runCleanup();
         void ownsDb;
-      },
+      }),
     };
   } catch (err) {
     await runCleanup();
