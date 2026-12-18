@@ -1907,7 +1907,7 @@ export class NetworkRuntime {
       const legacy = projection.has(change.memberId) ? undefined : change.legacy;
       const before = legacy && (!saved || reliabilityEvidenceMoreRestrictive(legacy, current))
         ? { ...current, ...legacy, strikes: legacy.strikes } : current;
-      const next = recordReliabilityChange(before, change.kind);
+      const next = recordReliabilityChange(before, change.kind, { provisional: change.provisional });
       if (!saved && next.strikes === 0) continue;
       await accounts.upsertMemberReliability({ ...next, personId: change.personId, phoneHash: owner.phone_hash,
         strikes: next.strikes ?? 0, cleanStreak: next.completedSinceLastNoShow });
