@@ -30,33 +30,34 @@ export interface ProfileReviewCallbacks {
 export function profileReviewFactory(o: CloudProfileReviewOwnerOptions): ProfileReviewCallbacks {
   const identity = cloudProfileReviewOwner(o), post = profileReviewProofTransport(o);
   const transactions = new WeakMap<SQL, TransactionReview>();
-  const current = (entry: TransactionReview, tx: SQL) => {
-    const now = o.now();
-    return transactions.get(tx) === entry && Number.isSafeInteger(now) && now < entry.ownerUntil && now < entry.sourceUntil
+  const currentAt = (entry: TransactionReview, tx: SQL, now: number) =>
+    transactions.get(tx) === entry && Number.isSafeInteger(now) && now >= 0 && now < entry.ownerUntil && now < entry.sourceUntil
       && now < o.routePolicy.admitUntil && routeEnvelopeAllowed(o.routePolicy, entry.turn.networkAuthority, now);
-  };
+  const current = (entry: TransactionReview, tx: SQL) => currentAt(entry, tx, o.now());
   const revokedOwner: SuggestionRevokedOwnerResolver = async (request, requestSha256) => {
     try {
       const before = o.now();
       if (!parseProfileReviewDisconnectRequest(request) || !/^[a-f0-9]{64}$/u.test(requestSha256)
-        || !Number.isSafeInteger(before) || before >= o.routePolicy.admitUntil) return null;
+        || !Number.isSafeInteger(before) || before < 0 || before >= o.routePolicy.admitUntil) return null;
       const result = await post(PROFILE_REVIEW_DISCONNECT_PROOF_PATH, `connection-cleanup:${request.requestNonce}`, { request, requestSha256 });
       if (!result || result.now < before || result.now >= o.routePolicy.admitUntil) return null;
       const proof = parseProfileReviewDisconnectProof(result.value, request, requestSha256, result.now);
-      return proof && proof.expiresAt <= o.routePolicy.admitUntil && o.now() >= result.now && o.now() < proof.expiresAt
-        && o.now() < o.routePolicy.admitUntil ? proof : null;
+      const after = o.now();
+      return proof && proof.expiresAt <= o.routePolicy.admitUntil && Number.isSafeInteger(after)
+        && after >= result.now && after < proof.expiresAt && after < o.routePolicy.admitUntil ? proof : null;
     } catch { return null; }
   };
   const withdrawalOwner: SuggestionWithdrawalOwnerResolver = async (request, requestSha256) => {
     try {
       const before = o.now();
       if (!parseProfileReviewWithdrawalRequest(request) || !/^[a-f0-9]{64}$/u.test(requestSha256)
-        || !Number.isSafeInteger(before) || before >= o.routePolicy.admitUntil) return null;
+        || !Number.isSafeInteger(before) || before < 0 || before >= o.routePolicy.admitUntil) return null;
       const result = await post(PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH, `learning-withdrawal:${request.requestNonce}`, { request, requestSha256 });
       if (!result || result.now < before || result.now >= o.routePolicy.admitUntil) return null;
       const proof = parseProfileReviewWithdrawalProof(result.value, request, requestSha256, result.now);
-      return proof && proof.expiresAt <= o.routePolicy.admitUntil && o.now() >= result.now && o.now() < proof.expiresAt
-        && o.now() < o.routePolicy.admitUntil ? proof : null;
+      const after = o.now();
+      return proof && proof.expiresAt <= o.routePolicy.admitUntil && Number.isSafeInteger(after)
+        && after >= result.now && after < proof.expiresAt && after < o.routePolicy.admitUntil ? proof : null;
     } catch { return null; }
   };
   return {
@@ -73,8 +74,8 @@ export function profileReviewFactory(o: CloudProfileReviewOwnerOptions): Profile
     },
     profileSuggestionAuthorization: async (owner, consent, tx) => {
       try {
-        const entry = transactions.get(tx);
-        if (!entry || !current(entry, tx) || !["decide", "collect"].includes(entry.turn.action)
+        const entry = transactions.get(tx), before = o.now();
+        if (!entry || !currentAt(entry, tx, before) || !["decide", "collect"].includes(entry.turn.action)
           || Object.entries(entry.owner).some(([key, value]) => owner[key as keyof SuggestionOwner] !== value)) return false;
         const review = parseProfileReviewOwnerRequest({ version: 1, channel: entry.turn.channel, messageId: entry.turn.messageId,
           app: entry.turn.app, memberId: entry.turn.memberId, batchId: entry.turn.batchId, action: entry.turn.action,
@@ -82,14 +83,16 @@ export function profileReviewFactory(o: CloudProfileReviewOwnerOptions): Profile
         const request = parseProfileReviewSourceRequest({ version: 1, review, personId: owner.personId, consent });
         if (!review || !request) return false;
         const result = await post(PROFILE_REVIEW_SOURCE_PATH, `${review.messageId}:suggestions:source:${review.requestNonce}`, request);
-        if (!result || !current(entry, tx)) return false;
+        if (!result || result.now < before || !currentAt(entry, tx, result.now)) return false;
         const proof = parseProfileReviewSourceProof(result.value, request, result.selectorSha256, result.now);
-        if (!proof || proof.userId !== owner.userId || proof.organizationId !== owner.organizationId || proof.chatId !== owner.chatId
+        const after = o.now();
+        if (!proof || !Number.isSafeInteger(after) || after < result.now
+          || proof.userId !== owner.userId || proof.organizationId !== owner.organizationId || proof.chatId !== owner.chatId
           || proof.personId !== owner.personId || proof.app !== owner.app || proof.expiresAt > o.routePolicy.admitUntil
           || (entry.turn.action === "collect" && (!Number.isSafeInteger(entry.turn.pendingExpiresAt)
-            || entry.turn.pendingExpiresAt! > proof.pendingExpiresAt || entry.turn.pendingExpiresAt! <= o.now()))) return false;
+            || entry.turn.pendingExpiresAt! > proof.pendingExpiresAt || entry.turn.pendingExpiresAt! <= after))) return false;
         entry.sourceUntil = Math.min(entry.sourceUntil, proof.expiresAt);
-        return current(entry, tx) && { issuedAt: proof.issuedAt };
+        return currentAt(entry, tx, after) && { issuedAt: proof.issuedAt };
       } catch { return false; }
     },
   };
