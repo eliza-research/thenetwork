@@ -49,7 +49,7 @@ test.each([
   ["janitors", "labor_moving"], ["housekeepers", "labor_moving"], ["maids", "labor_moving"],
   ["gardeners", "labor_moving"], ["landscapers", "labor_moving"], ["groundskeepers", "labor_moving"],
   ["locksmiths", "labor_moving"], ["arborists", "labor_moving"], ["barbers", "creative"],
-  ["hairdressers", "creative"], ["tailors", "creative"], ["seamstresses", "creative"],
+  ["hairdressers", "creative"], ["tailors", "creative"], ["seamstresses", "creative"], ["piriists", "creative"],
   ["roofers", "labor_moving"], ["welders", "labor_moving"], ["mechanics", "labor_moving"],
   ["chauffeurs", "event_staff"], ["ushers", "event_staff"], ["masons", "labor_moving"],
   ["bricklayers", "labor_moving"], ["tilers", "labor_moving"], ["glaziers", "labor_moving"],
@@ -76,7 +76,7 @@ test.each([
     "a cameraman", "a camerawoman", "a videographer",
   ]],
   ["creative", [
-    "a barber", "a florist for a wedding", "a hairdresser", "a magician", "a mural", "a musician", "a seamstress",
+    "a barber", "a florist for a wedding", "a hairdresser", "a magician", "a mural", "a musician", "a piriist", "a seamstress",
     "a stylist", "a tailor", "an illustrator", "floral arrangements",
   ]],
   ["dev_design", [
