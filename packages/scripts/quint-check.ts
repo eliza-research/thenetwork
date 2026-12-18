@@ -302,25 +302,80 @@ async function checkModel(file: string, verify: boolean, typecheckOnly: boolean,
   return failures;
 }
 
+export interface QuintCheckArgs {
+  verify: boolean;
+  cacheDir: string | undefined;
+  jobs: number;
+  safetyCap: number;
+  named: string[];
+  tangleOnly: boolean;
+  typecheckOnly: boolean;
+}
+
+/**
+ * Parse the CLI. Value options accept `--jobs 4` and `--jobs=4`; an unknown option is an
+ * error, so a typo such as `--verfy` cannot silently run a weaker check than asked for.
+ */
+export function parseQuintCheckArgs(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): QuintCheckArgs {
+  let verify = false;
+  let useCache = Boolean(env.QUINT_CACHE_DIR);
+  let cacheDir: string | undefined;
+  let jobs: number | undefined;
+  let safetyCap: number | undefined;
+  let tangleOnly = false;
+  let typecheckOnly = false;
+  const named: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("--")) { named.push(arg); continue; }
+    const eq = arg.indexOf("=");
+    const flag = eq >= 0 ? arg.slice(0, eq) : arg;
+    const inline = eq >= 0 ? arg.slice(eq + 1) : undefined;
+    const value = () => {
+      const v = inline ?? argv[++i];
+      if (v === undefined || v === "" || v.startsWith("--")) throw new Error(`${flag} takes a value`);
+      return v;
+    };
+    switch (flag) {
+      case "--verify": verify = true; break;
+      case "--cache": useCache = true; break;
+      case "--tangle-only": tangleOnly = true; break;
+      case "--typecheck-only": typecheckOnly = true; break;
+      case "--cache-dir": cacheDir = value(); break;
+      case "--jobs": jobs = Number(value()); break;
+      case "--safety-samples": safetyCap = Number(value()); break;
+      default: throw new Error(`unknown option ${flag}`);
+    }
+    if (inline !== undefined && ["--verify", "--cache", "--tangle-only", "--typecheck-only"].includes(flag)) {
+      throw new Error(`${flag} takes no value`);
+    }
+  }
+  const resolvedJobs = jobs ?? availableParallelism();
+  if (!Number.isInteger(resolvedJobs) || resolvedJobs < 1) throw new Error("--jobs takes a whole number of 1 or more");
+  const resolvedCap = safetyCap ?? Infinity;
+  if (safetyCap !== undefined && (!Number.isInteger(resolvedCap) || resolvedCap < 1)) {
+    throw new Error("--safety-samples takes a whole number of 1 or more");
+  }
+  return {
+    verify,
+    cacheDir: cacheDir ?? (useCache ? (env.QUINT_CACHE_DIR || DEFAULT_CACHE_DIR) : undefined),
+    jobs: resolvedJobs,
+    safetyCap: resolvedCap,
+    named,
+    tangleOnly,
+    typecheckOnly,
+  };
+}
+
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
-  const verify = argv.includes("--verify");
-  const useCache = argv.includes("--cache") || Boolean(process.env.QUINT_CACHE_DIR);
-  const cacheDirAt = argv.indexOf("--cache-dir");
-  const cacheDir = cacheDirAt >= 0 ? argv[cacheDirAt + 1] : useCache ? (process.env.QUINT_CACHE_DIR || DEFAULT_CACHE_DIR) : undefined;
-  const jobsAt = argv.indexOf("--jobs");
-  const jobs = jobsAt >= 0 ? Number(argv[jobsAt + 1]) : availableParallelism();
-  if (!Number.isInteger(jobs) || jobs < 1) {
-    console.error("--jobs takes a whole number of 1 or more");
+  let parsed: QuintCheckArgs;
+  try {
+    parsed = parseQuintCheckArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
-  const capAt = argv.indexOf("--safety-samples");
-  const safetyCap = capAt >= 0 ? Number(argv[capAt + 1]) : Infinity;
-  if (capAt >= 0 && (!Number.isInteger(safetyCap) || safetyCap < 1)) {
-    console.error("--safety-samples takes a whole number of 1 or more");
-    process.exit(1);
-  }
-  const named = argv.filter((a, i) => !a.startsWith("--") && argv[i - 1] !== "--jobs" && argv[i - 1] !== "--safety-samples" && argv[i - 1] !== "--cache-dir");
+  const { verify, cacheDir, jobs, safetyCap, named } = parsed;
   const names = named.length ? [...new Set(named.map((a) => basename(a).replace(/\.(qnt|md)$/, "")))] : modelNames();
   if (!names.length) {
     console.error(`No Quint models in ${MODEL_DIR}/`);
@@ -328,7 +383,7 @@ if (import.meta.main) {
   }
   mkdirSync(join(ROOT, OUTPUT_DIR), { recursive: true });
   const files = names.map(tangle);
-  if (argv.includes("--tangle-only")) {
+  if (parsed.tangleOnly) {
     console.log(`Tangled ${files.length} models to ${OUTPUT_DIR}/`);
     process.exit(0);
   }
@@ -336,7 +391,7 @@ if (import.meta.main) {
     console.error("Quint is missing. Run pnpm run spec:setup.");
     process.exit(1);
   }
-  const typecheckOnly = argv.includes("--typecheck-only");
+  const typecheckOnly = parsed.typecheckOnly;
   const t0 = performance.now();
   const run = pool(jobs);
   const rustThreads = rustThreadsFor(Math.min(jobs, files.length === 1 ? jobs : files.length));
