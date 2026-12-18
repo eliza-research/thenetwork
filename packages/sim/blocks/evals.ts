@@ -46,7 +46,7 @@ export async function evalsBlock(b: Block): Promise<void> {
       "pick my kid up", "who can pick my two kids up", "drop my kid off",
       "dropping the kids off", "drop my 5 y.o. off", "pick up my kid",
     ];
-    const benign = ["parents with young kids", "watch my kidney stone symptoms", "watch my 6 y.o. startup",
+    const benign = ["parents with young kids", "watch my kidney stone symptoms", "watch my 6 y.o. startup", "watch my 6 y.o. business",
       "pick a book for my child up", "pick the parcel up", "pick me up at the airport", "dog sitter available"];
     expect(risky.filter(body => riskTerms(cfg, body).length === 0)).toEqual([]);
     expect(benign.filter(body => riskTerms(cfg, body).length > 0)).toEqual([]);
