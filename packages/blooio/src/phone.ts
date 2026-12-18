@@ -19,7 +19,10 @@ export function toE164(raw: string): string | null {
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
-  const body = s.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
+  // A parenthesised trunk 0 is dropped for the countries that write one and whose
+  // national number never starts with 0. Italy (39) is absent on purpose: its 0 is
+  // part of the number. NANP (1) has no trunk 0 either.
+  const body = s.replace(/^(\+|00)(\s*(?:353|358|27|31|32|33|41|43|44|46|48|49|61|64|81|82|91)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
