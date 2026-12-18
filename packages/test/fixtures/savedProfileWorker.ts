@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import type { Event, ProfileApp, ProfileMemberships, ProfileShown } from "../../core/src/generated/savedProfileJourney.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { withSignedTurnFixture, type FixtureApp, type FixtureMember } from "./signedTurnFixture.ts";
@@ -46,7 +47,7 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
         if (joined(before[target === "love" ? 0 : 1]) && (response.outcome !== "handled"
           || response.consent?.state !== "opted_out"
           || response.consent.scope !== "app"
-          || response.consent.app !== target)) throw new Error("A member's leave did not return an app opt-out");
+          || response.consent.app !== publicAppId(target))) throw new Error("A member's leave did not return an app opt-out");
         if (await service.accounts.optedIn(target, member.phone)
           || await service.accounts.optedIn(other, member.phone) !== otherMayText)
           throw new Error("A member's leave did not preserve app consent scope");
