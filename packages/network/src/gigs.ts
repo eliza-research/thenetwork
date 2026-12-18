@@ -188,17 +188,18 @@ const GIG_DECLINED_BEFORE = String.raw`no need for|not (?:looking|searching) for
 const GIG_DECLINED_CLOSED = `(?:will|would|are|is|were|was|have|has|had|been|${GIG_DECLINED_ADVERBS})`;
 const GIG_DECLINED_CORE = String.raw`(?:(?:not|isn'?t|aren'?t|is not|are not|won'?t|wouldn'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|not\s+(?:anymore|any more|any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:needed|required|wanted|necessary)|(?:not|isn'?t|aren'?t|is not|are not)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity))\b`;
 const GIG_DECLINED_AUX = String.raw`(?:(?:have|has|had)(?:\s+(?:now|just|recently|already))?\s+been|(?:now|just|recently|already)\s+been|(?:were|was|are|is)(?:\s+(?:now|just|recently|already))?)\s+(?:declined|rejected)\b`;
-const GIG_DECLINED_NEG = String.raw`(?:${GIG_DECLINED_CORE}|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
-// After a comma/semicolon separator, "not required to <action>" is a
-// separate condition on the role ("React developer, not required to
-// work weekends"), so the comma form of the negation does not match
-// when the participle takes an infinitive complement -- except a
-// passive participle after "to be" ("audits, not required to be
-// submitted" still refuses; "to be on call / in the office /
-// available on weekends" is a stative role condition and keeps
-// the skill). Without the comma the plain negation above still
-// applies.
+// "Not required to <action>" is a separate condition on the role
+// ("React developer, not required to work weekends" and the same
+// without the comma), so the negation does not match when the
+// participle takes an infinitive complement -- except a passive
+// participle after "to be" ("audits, not required to be submitted"
+// still refuses; "to be on call / in the office / available on
+// weekends" is a stative role condition and keeps the skill).
 const GIG_DECLINED_NEG_COMMA = String.raw`(?:${GIG_DECLINED_CORE}(?!\s+to\s+(?!be\s+(?:submitted|approved|reviewed|completed|delivered|published|uploaded|provided|finished|shared|posted|sent|done)\b)[\w'])|(?:unnecessary|declined|rejected)\b|${GIG_DECLINED_AUX}|(?:are not|is not|aren'?t|isn'?t|not)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))`;
+// The plain trailing arms use the same core: "not required to
+// <action>" is a role condition with or without the comma, so
+// the plain negation is this same pattern (nalaa #24940).
+const GIG_DECLINED_NEG = GIG_DECLINED_NEG_COMMA;
 const GIG_DECLINED_PLURAL = String.raw`(?:(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?(?:be\s+)?(?:needed|required|wanted|necessary)|(?:are\s+not|aren'?t)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|are\s+(?:(?:${GIG_DECLINED_ADVERBS})\s+){0,2}?(?:not|never|no longer|not anymore|not any more|not any longer)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?an?\s+(?:requirement|necessity)|(?:(?:will|would)\s+(?:not|never)|won't|wouldn't)\s+(?:(?:${GIG_DECLINED_POST_ADVERBS}|at all)\s+){0,2}?be\s+(?:needed|required|wanted|necessary)|(?:will|would)\s+no longer\s+be\s+(?:needed|required|wanted|necessary)|are\s+unnecessary|(?:have|has)(?:\s+(?:now|just|recently|already))?\s+been\s+(?:declined|rejected)|(?:are not|aren'?t)(?=\s*(?:[.,;]|$)|\s+(?:in\s+demand|anymore|any more|any longer)\b(?!\s+(?:needed|required|wanted|necessary)\b)))\b`;
 const GIG_DECLINED_SKILL = String.raw`react|typescript|javascript|python|shopify|figma|photo(?:graph(?:er|y))?|video(?:graph(?:er|y))?|bartend(?:er|ing)|tutor(?:ing)?|copywrit(?:er|ing)|design(?:er)?|gempages|zipify`;
 // "who"/"that" introducing a relative clause are boundaries for
