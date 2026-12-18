@@ -12,6 +12,7 @@
 // decision 3) and at most one booked date a week. Proposals past a cap are dropped and counted.
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, DAY, HOUR, canBeMatched, fromLocal, type MemberId } from "@thenetwork/core";
+import { shouldLookForOtherTimes } from "@thenetwork/core/rules/probeDispatch";
 import { closesForMinor } from "@thenetwork/core/rules/opportunityLifecycle";
 import type { InteractionRecord, RecentProposal } from "@thenetwork/engine/src/types.ts";
 import { Rng, hash32 } from "@thenetwork/core";
@@ -54,7 +55,7 @@ export interface LoveMatcher { name: string; propose(ctx: MatcherContext): Match
 export interface FlowRecord {
   key: string; week: number; first: MemberId; partner: MemberId; city: LoveCity; activity: LoveActivity; options: number[];
   stage: "dropped_policy" | "dropped_first_cap" | "first_silent" | "first_no" | "dropped_partner_cap" | "partner_silent" | "partner_no"
-    | "cancelled_for_age" | "backout" | "no_show" | "date";
+    | "no_common_time" | "cancelled_for_age" | "backout" | "no_show" | "date";
   firstYes?: boolean; partnerYes?: boolean; mutualYes: boolean;
   /** The reveal happened (names exchanged): the members are in contact. */
   revealed: boolean; slot?: number; seatsNotFree?: number;
@@ -158,7 +159,7 @@ export function runLoveWorld(o: LoveRunOptions): LoveRunResult {
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
     const out = matcher.propose(ctx);
     if (out instanceof Promise) throw new Error(`matcher ${matcher.name} is async: use runLoveWorldAsync`);
-    resolveWeek(rc, week, out, askedNow);
+    resolveWeek(rc, ctx, out, askedNow);
   }
   return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), ...(world.state.platform?.photos ? { photos: rc.photoCount } : {}) };
 }
@@ -170,13 +171,13 @@ export async function runLoveWorldAsync(o: LoveRunOptions): Promise<LoveRunResul
   const rc: RunCtx = { world, cap: o.capPerWeek ?? 2, flows: [], likedWeek: new Map(), asks: { sent: 0, answered: 0, byField: {} }, relay: { holds: 0, truePositive: 0, falsePositive: 0, prevented: 0, ...(o.platform?.relay?.engine ? { engine: emptyRelayStats() } : {}) }, photoCount: { withPhoto: 0, withoutPhoto: 0 } };
   for (let week = 0; week < world.weeks; week++) {
     const { ctx, askedNow } = beginWeek(rc, week, o.seed);
-    resolveWeek(rc, week, await matcher.propose(ctx), askedNow);
+    resolveWeek(rc, ctx, await matcher.propose(ctx), askedNow);
   }
   return { world, flows: rc.flows, matcher: matcher.name, ...(rc.asks.sent ? { asks: rc.asks } : {}), ...(world.state.platform?.relay ? { relay: rc.relay } : {}), ...(world.state.platform?.photos ? { photos: rc.photoCount } : {}) };
 }
 
 /** The week's asks (answered or not) and the probe-first flows for the week's proposals. */
-function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set<MemberId>) {
+function resolveWeek(rc: RunCtx, { week, profiles }: MatcherContext, out: MatcherOutput, askedNow: Set<MemberId>) {
   const { world, cap, flows, likedWeek } = rc;
   const { oracle, behavior, state } = world;
   const proposals = Array.isArray(out) ? out : out.proposals;
@@ -256,18 +257,26 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
     f.firstYes = ans1.yes;
     if (!ans1.replied) { f.stage = "first_silent"; done("expired", { noResponse: [a.id] }); return; }
     if (!ans1.yes) { f.stage = "first_no"; done("declined", { declinedBy: [a.id] }); return; }
-    // 2. partner probe, offered the first member's picks (or the original options)
+    let opts2 = ans1.picks;
+    if (shouldLookForOtherTimes(pr.options.length > 0, opts2.length > 0, false)) {
+      const availability = (s: number) => Number(profiles.get(a.id)?.usuallyFree.includes(SLOTS[s]!) ?? false)
+        + Number(profiles.get(b.id)?.usuallyFree.includes(SLOTS[s]!) ?? false);
+      const fresh = SLOTS.map((_, i) => i)
+        .filter(s => !pr.options.includes(s) && (pr.activity !== "hike" || SLOTS[s]!.endsWith("_day")))
+        .sort((x, y) => availability(y) - availability(x) || x - y).slice(0, 3);
+      if (fresh.length) opts2 = behavior.answerOtherTimes(a.id, week, coin, fresh);
+    }
+    if (!opts2.length) { f.stage = "no_common_time"; done("expired", { noResponse: [], acceptedBy: [a.id] }); return; }
     if ((invites.get(b.id) ?? 0) >= cap || booked.has(b.id)) { f.stage = "dropped_partner_cap"; done("expired", { acceptedBy: [a.id] }); return; }
-    const opts2 = ans1.picks.length ? ans1.picks : pr.options;
     const c2 = probeCtx(b.id); inc(b.id);
     const ans2 = behavior.answerProbe(b.id, key, c2, opts2);
     f.partnerYes = ans2.yes;
     if (!ans2.replied) { f.stage = "partner_silent"; done("expired", { acceptedBy: [a.id], noResponse: [b.id] }); return; }
     if (!ans2.yes) { f.stage = "partner_no"; done("declined", { acceptedBy: [a.id], declinedBy: [b.id] }); return; }
     f.mutualYes = true;
-    // 3. reveal = booked plan, at a slot both picked, else the agent's best guess (first option offered)
-    const both = ans1.picks.filter(s => ans2.picks.includes(s));
-    const slot = both[0] ?? opts2[0]!;
+    const both = opts2.filter(s => ans2.picks.includes(s));
+    if (!both.length) { f.stage = "no_common_time"; done("expired", { noResponse: [], acceptedBy: [a.id, b.id] }); return; }
+    const slot = Math.min(...both);
     f.slot = slot; f.revealed = true; f.day = week * 7 + SLOT_DAY[SLOTS[slot]!];
     const revealHarms = behavior.harms(a.id, b.id, coin, "reveal");
     if (relay?.engine) {

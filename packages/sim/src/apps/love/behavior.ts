@@ -53,6 +53,12 @@ export class LoveBehavior {
     return { replied: true, yes: true, yesProb, picks, latencyMin };
   }
 
+  answerOtherTimes(id: MemberId, week: number, flowKey: string, options: readonly number[]): number[] {
+    const member = this.oracle.p(id);
+    if (!this.r("other-times", flowKey, id).bool(member.hidden.replyProb)) return [];
+    return this.oracle.freeSlots(id, week, options);
+  }
+
   /**
    * Decision on the booked-plan reveal ("You're both in: meet Sam, Thu 7pm near the Mission. Reply
    * if you can't make it."). Silence = in. `statedOk`: the other person is inside this member's

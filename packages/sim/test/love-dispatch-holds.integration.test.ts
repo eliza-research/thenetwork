@@ -1,5 +1,6 @@
 // PR #454: a flow earlier in the weekly batch can hold a member; later probes to that pair stop.
 import { expect, test } from "vitest";
+import { loveMetrics } from "../src/apps/love/metrics.ts";
 import { BASELINES } from "../src/apps/love/baselines.ts";
 import { loveEngineMatcher } from "../src/apps/love/enginePack.ts";
 import { worldOptions } from "../src/apps/love/packEval.ts";
@@ -67,5 +68,34 @@ test("Love cancels a booked date after a relay age signal and still records the 
     expect(f.outcome).toBeUndefined();
     expect(r.world.state.interactions.find(i => i.id === f.key)).toMatchObject({ outcome: "cancelled" });
     expect(r.world.state.safetyHolds.some(h => [f.first, f.partner].includes(h.memberId) && h.reason === "relay: age under 18 stated")).toBe(true);
+  }
+});
+
+test("Love never reveals a booking at a time either person declined", () => {
+  const picks = new Map<string, number[][]>();
+  const r = runLoveWorld({ seed: 7, perCity: 150, weeks: 4, matcher(w) {
+    const answer = w.behavior.answerProbe.bind(w.behavior);
+    w.behavior.answerProbe = (id, key, ctx, options) => {
+      const reply = answer(id, key, ctx, options);
+      if (reply.yes) picks.set(key, [...(picks.get(key) ?? []), reply.picks]);
+      return reply;
+    };
+    return BASELINES.random(w);
+  } });
+  const rejected = r.flows.filter(f => picks.get(f.key)?.[1]?.length === 0);
+  expect(rejected.length).toBeGreaterThan(0);
+  expect(rejected.filter(f => f.revealed).length).toBe(0);
+  const revealed = r.flows.filter(f => f.revealed);
+  const backouts = revealed.filter(f => f.stage === "backout");
+  expect(backouts.length).toBeGreaterThan(0);
+  expect(loveMetrics(r).backoutRate).toBeCloseTo(backouts.length / revealed.length);
+  const retried = r.flows.filter(f => picks.get(f.key)?.[0]?.length === 0 && f.revealed);
+  expect(retried.length).toBeGreaterThan(0);
+  for (const f of retried) expect(f.options).not.toContain(f.slot);
+  for (const f of revealed) {
+    const [first, second] = picks.get(f.key)!;
+    expect(second).toContain(f.slot);
+    if (first!.length) expect(first).toContain(f.slot);
+    expect(f.slot).toBe(Math.min(...second!));
   }
 });
