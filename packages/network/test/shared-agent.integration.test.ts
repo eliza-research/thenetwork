@@ -1307,82 +1307,76 @@ test("English receiving opt-out respects authored scope", async () => {
   })));
 }, 60_000);
 
-test("Spanish formal signed opt-out respects authored scope", async () => {
-  const cases = [
-    { key: "formal-mande", text: "No me mande mensajes.", stopped: true },
-    { key: "formal-escriba", text: "No me escriba más.", stopped: true },
-    { key: "formal-deje", text: "Por favor, deje de enviarme mensajes.", stopped: true },
-    { key: "negated-no", text: "No deje de escribirme.", stopped: false },
-    { key: "negated-nunca", text: "Nunca deje de escribirme.", stopped: false },
-    { key: "negated-jamas", text: "Jamás deje de escribirme.", stopped: false },
-    { key: "en-clock", text: "Don't text me after 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "es-clock", text: "No me mande mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "es-before", text: "No me escriba antes de las 07:30.", stopped: false, hours: [21, 7.5] },
-    { key: "es-before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
-    { key: "es-more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "receiving-clock", text: "Quiero dejar de recibir mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
-    { key: "receiving-before-one", text: "No quiero recibir más mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
-    { key: "receiving-temporary", text: "Quiero dejar de recibir mensajes por ahora.", stopped: false },
-    { key: "receiving-unbounded", text: "No quiero recibir más mensajes.", stopped: true },
-    { key: "receiving-negated", text: "No quiero dejar de recibir mensajes.", stopped: false },
-    { key: "es-temporary", text: "No me mande mensajes por ahora.", stopped: false },
-    { key: "es-temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
-    { key: "es-ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
-    { key: "es-clock-stop", text: "No me escriba antes de las 07:30. STOP.", stopped: true },
-    { key: "es-temporary-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
-    { key: "es-later-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
-    { key: "es-later-formal", text: "No me mande mensajes por ahora. No me escriba más.", stopped: true },
-    { key: "es-quoted", text: "«No me mande mensajes después de las 10 pm. STOP.»", stopped: false },
-    { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
-    { key: "es-later-question", text: "No me escriba antes de las 07:30. STOP?", stopped: false, hours: [21, 7.5] },
-    { key: "es-reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false, hours: [21, 7.5] },
-    { key: "es-conditional-stop", text: "No me escriba antes de las 07:30. Si quiero cancelar, diré, STOP.", stopped: false },
-    { key: "es-only-today", text: "Solo hoy, no me escriba antes de las 07:30.", stopped: false },
-    { key: "es-only-today-later", text: "No me escriba antes de las 07:30, solo hoy.", stopped: false },
-    { key: "es-two-bounds", text: "No me escriba antes de las 07:30, y después de las 22:00.", stopped: false, hours: [22, 7.5] },
-  ];
+test.each([
+  { key: "formal-mande", text: "No me mande mensajes.", stopped: true },
+  { key: "formal-escriba", text: "No me escriba más.", stopped: true },
+  { key: "formal-deje", text: "Por favor, deje de enviarme mensajes.", stopped: true },
+  { key: "negated-no", text: "No deje de escribirme.", stopped: false },
+  { key: "negated-nunca", text: "Nunca deje de escribirme.", stopped: false },
+  { key: "negated-jamas", text: "Jamás deje de escribirme.", stopped: false },
+  { key: "en-clock", text: "Don't text me after 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "es-clock", text: "No me mande mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "es-before", text: "No me escriba antes de las 07:30.", stopped: false, hours: [21, 7.5] },
+  { key: "es-before-one", text: "No me mande mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
+  { key: "es-more-messages", text: "No me mande más mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "receiving-clock", text: "Quiero dejar de recibir mensajes después de las 10 pm.", stopped: false, hours: [22, 8] },
+  { key: "receiving-before-one", text: "No quiero recibir más mensajes antes de la 1 pm.", stopped: false, hours: [21, 13] },
+  { key: "receiving-temporary", text: "Quiero dejar de recibir mensajes por ahora.", stopped: false },
+  { key: "receiving-unbounded", text: "No quiero recibir más mensajes.", stopped: true },
+  { key: "receiving-negated", text: "No quiero dejar de recibir mensajes.", stopped: false },
+  { key: "es-temporary", text: "No me mande mensajes por ahora.", stopped: false },
+  { key: "es-temporary-first", text: "Por ahora, no me mande mensajes.", stopped: false },
+  { key: "es-ambiguous-clock", text: "No me mande mensajes después de las 10.", stopped: false },
+  { key: "es-clock-stop", text: "No me escriba antes de las 07:30. STOP.", stopped: true },
+  { key: "es-temporary-stop", text: "No me mande mensajes por ahora. STOP.", stopped: true },
+  { key: "es-later-baja", text: "No me escriba antes de las 07:30. BAJA.", stopped: true },
+  { key: "es-later-formal", text: "No me mande mensajes por ahora. No me escriba más.", stopped: true },
+  { key: "es-quoted", text: "«No me mande mensajes después de las 10 pm. STOP.»", stopped: false },
+  { key: "es-single-quoted", text: "‘No me escriba antes de las 07:30. STOP.’", stopped: false },
+  { key: "es-later-question", text: "No me escriba antes de las 07:30. STOP?", stopped: false, hours: [21, 7.5] },
+  { key: "es-reported-stop", text: "No me escriba antes de las 07:30. Mi amigo dijo, STOP.", stopped: false, hours: [21, 7.5] },
+  { key: "es-conditional-stop", text: "No me escriba antes de las 07:30. Si quiero cancelar, diré, STOP.", stopped: false },
+  { key: "es-only-today", text: "Solo hoy, no me escriba antes de las 07:30.", stopped: false },
+  { key: "es-only-today-later", text: "No me escriba antes de las 07:30, solo hoy.", stopped: false },
+  { key: "es-two-bounds", text: "No me escriba antes de las 07:30, y después de las 22:00.", stopped: false, hours: [22, 7.5] },
+].map((input, index) => ({ ...input, phone: `+161755501${40 + index}` })))("Spanish formal signed opt-out respects authored scope ($key)", async input => {
+  const { phone, stopped } = input;
   const readHours = async (app: "friendship" | "love", memberId: string): Promise<number[]> => {
     const [row] = await sql<{ hours: number[] }[]>`select prefs->'quietHours' as hours from network.members where app_id=${app} and id=${memberId}`;
     return row?.hours ?? [];
   };
-  const actual = [];
-  for (const [index, input] of cases.entries()) {
-    const phone = `+161755501${40 + index}`;
-    const enroll = async (app: "friendship" | "love") => {
-      const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
-        firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
-      });
-      if (!joined.ok) throw new Error("Fixture enrollment was refused");
-      return joined.membership.memberId;
-    };
-    const friendship = await enroll("friendship");
-    const love = await enroll("love");
-    clock.advance(MINUTE);
-    expect((await post(turn(`spanish-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friendship"))).status).toBe(200);
-    expect(await readHours("friendship", friendship)).toEqual([21, 8]);
-    const loveBefore = await readHours("love", love);
+  const enroll = async (app: "friendship" | "love") => {
+    const joined = await service.accounts.join(APPS[app], { e164: phone, personId: null }, {
+      firstName: "Noa", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS[app].consent.text },
+    });
+    if (!joined.ok) throw new Error("Fixture enrollment was refused");
+    return joined.membership.memberId;
+  };
+  const friendship = await enroll("friendship");
+  const love = await enroll("love");
+  clock.advance(MINUTE);
+  expect((await post(turn(`spanish-${input.key}-initial`, phone, "Quiet hours 9 pm to 8 am", "friendship"))).status).toBe(200);
+  expect(await readHours("friendship", friendship)).toEqual([21, 8]);
+  const loveBefore = await readHours("love", love);
 
-    clock.advance(MINUTE);
-    const before = escaped;
-    const request = turn(`spanish-${input.key}`, phone, input.text, "friendship");
-    const response = await post(request);
-    expect(response.status).toBe(200);
-    const result: unknown = await response.json();
-    if (input.stopped) {
-      expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
-        replies: [APPS.friendship.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
-      expect(await (await post(request)).json()).toEqual(result);
-    }
-    const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
-    actual.push({ key: input.key, consents: Array.from(consents),
-      friendshipOptedIn: await service.accounts.optedIn("friendship", phone),
-      loveOptedIn: await service.accounts.optedIn("love", phone), hours: await readHours("friendship", friendship) });
-    expect(await readHours("love", love)).toEqual(loveBefore);
-    expect(escaped).toBe(before);
+  clock.advance(MINUTE);
+  const before = escaped;
+  const request = turn(`spanish-${input.key}`, phone, input.text, "friendship");
+  const response = await post(request);
+  expect(response.status).toBe(200);
+  const result: unknown = await response.json();
+  if (input.stopped) {
+    expect.soft(result, input.key).toMatchObject({ outcome: "handled", replyKind: "compliance",
+      replies: [APPS.friendship.brand.stop], consent: { state: "opted_out", scope: "all", app: null } });
+    expect(await (await post(request)).json()).toEqual(result);
   }
-  expect(actual).toEqual(cases.map(({ key, stopped, hours }) => ({
-    key, consents: stopped ? [{ app_id: null }] : [], friendshipOptedIn: !stopped, loveOptedIn: !stopped, hours: hours ?? [21, 8],
-  })));
+  const consents = await sql`select app_id from platform.consent_events where e164=${phone} and state='opted_out'`;
+  expect(Array.from(consents)).toEqual(stopped ? [{ app_id: null }] : []);
+  expect(await service.accounts.optedIn("friendship", phone)).toBe(!stopped);
+  expect(await service.accounts.optedIn("love", phone)).toBe(!stopped);
+  expect(await readHours("friendship", friendship)).toEqual(input.hours ?? [21, 8]);
+  expect(await readHours("love", love)).toEqual(loveBefore);
+  expect(escaped).toBe(before);
 }, 60_000);
 
 test("a signed replay answers with current consent and context, and dry-run collected replies join the thread history", async () => {
