@@ -6,6 +6,7 @@ import {
   EMULATOR_MANIFEST,
   refreshManifestHashes,
   REPO_ROOT,
+  resolveCaptureManifestArgs,
   runThenetworkEmulateCli,
   VerifiedHashDriftError,
 } from "../../scripts/vibestack-emulate.ts";
@@ -233,6 +234,32 @@ describe("refreshManifestHashes verified-entry guard", () => {
       expect(stdout.join("\n")).toContain("--downgrade-verified");
       expect(stdout.join("\n")).toContain("--allow-verified");
     });
+  });
+});
+
+describe("capture manifest path resolution", () => {
+  it("resolves a repository-relative --manifest against the repository root", () => {
+    const root = path.resolve("/repo");
+    expect(
+      resolveCaptureManifestArgs(["capture", "--manifest", "custom/manifest.json", "--service", "alpha"], root),
+    ).toEqual(["capture", "--manifest", path.join(root, "custom", "manifest.json"), "--service", "alpha"]);
+    expect(resolveCaptureManifestArgs(["capture", "--manifest=custom/manifest.json"], root)).toEqual([
+      "capture",
+      `--manifest=${path.join(root, "custom", "manifest.json")}`,
+    ]);
+  });
+
+  it("leaves absolute manifest paths and other arguments unchanged", () => {
+    expect(resolveCaptureManifestArgs(["capture", "--manifest", "/abs/manifest.json"], path.resolve("/repo"))).toEqual([
+      "capture",
+      "--manifest",
+      "/abs/manifest.json",
+    ]);
+    expect(resolveCaptureManifestArgs(["capture", "--service", "alpha"], path.resolve("/repo"))).toEqual([
+      "capture",
+      "--service",
+      "alpha",
+    ]);
   });
 });
 
