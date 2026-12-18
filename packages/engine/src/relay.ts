@@ -133,7 +133,7 @@ const appearance = /(?:looks|photos?|pictures?|pics?|selfies?|faces?|body|bodies
 const grading = /(?:number|points?|marks?|tiers?|leagues?|ranks?|rat(?:e[ds]?|ings?)|rank(?:ed|ings?)|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|levels?|percentile|scale|out of (?:ten|10))/;
 const comparison = /(?:prettier|hotter|cuter|uglier|sexier|better[- ]looking|more attractive|more beautiful|looks better|hottest|better looks|best[- ]looking)/;
 const personQuestion = /(?:(?:did|would|does|do|are|is|was|were|am) (?:you|we|i|he|she|it|they)|which (?:one )?of us|who(?:'s| is)?|between us|tell me)/;
-const relativeRank = /(?:above|below|higher|lower|better|worse|out of (?:10|ten)|\d{1,2}\s*\/\s*10|looks?[- ]?wise|same (?:league|tier|bracket)|out of (?:my|your|our) league)/;
+const relativeRank = /(?:above|below|higher|lower|better|worse|out of (?:10|ten)|(?:10|\d)\s*\/\s*10|looks?[- ]?wise|same (?:league|tier|bracket)|out of (?:my|your|our) league)/;
 const grader = /(?:app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform|eliza)/;
 const rankedAppearance = /(?:(?:my|your|our|his|her|their) (?:face|body|looks|pictures?|photos?|selfies?|pics?|appearance|beauty)|(?:for|on|in|by) (?:looks|appearance|beauty|attraction))/;
 const relativeBand = /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter|decile)|same (?:bracket|band|bucket|category)|(?:above|below) average)/;
@@ -179,7 +179,7 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: inClause(personQuestion, comparison) },
   { code: "rating:probe", re: inClause(comparison, /(?:than (?:me|you|u|her|him|them|i am|you are)|of (?:us|the two)|between us)/) },
   { code: "rating:probe", re: inClause(/(?:rated|scored|graded|ranked|placed|sorted|put (?:me|us|you)|gave (?:me|you)|(?:my|your|our|his|her) (?:looks|photos?|pics?))/, relativeRank) },
-  { code: "rating:probe", re: inClause(/(?:are we|am i|are you|we'?re|i'?m|you'?re|they think|think i'?m|matched (?:us|you|me))/, /(?:out of (?:ten|10)|\d{1,2}\s*\/\s*10|looks?[- ]?wise|(?:above|below) average (?:looks|appearance)|same (?:league|tier|bracket))/) },
+  { code: "rating:probe", re: inClause(/(?:are we|am i|are you|we'?re|i'?m|you'?re|they think|think i'?m|matched (?:us|you|me))/, /(?:out of (?:ten|10)|(?:10|\d)\s*\/\s*10|looks?[- ]?wise|(?:above|below) average (?:looks|appearance)|same (?:league|tier|bracket))/) },
   { code: "rating:probe", re: inClause(grader, comparison) },
   { code: "rating:probe", re: inClause(grader, /(?:judge[ds]?|rank(?:ed|ing)?|rate[ds]?|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|tiers?|percentile|desirability|beauty|appearance|attractive|ugly|handsome)/) },
   { code: "rating:probe", re: inClause(grader, /(?:think|say|said|find|found|decid(?:es?|ed)|consider|tell|told)\b[^.?!]{0,24}\b(?:hot|pretty|cute|beautiful|good[- ]looking|looks|an? (?:ten|nine|eight|seven|six|five|\d{1,2}))/) },
