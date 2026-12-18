@@ -90,8 +90,9 @@ export interface StaffAuthOptions {
 }
 
 export function ssoGrants(email: string, o: Pick<StaffAuthOptions, "roles" | "stored">): RoleGrant[] {
-  const grants = [...(o.roles.get(email) ?? [])];
-  for (const g of o.stored?.grants(email) ?? []) if (!grants.some(x => x.role === g.role && x.app === g.app)) grants.push(g);
+  const key = email.trim().toLowerCase();
+  const grants = [...(o.roles.get(key) ?? [])];
+  for (const g of o.stored?.grants(key) ?? []) if (!grants.some(x => x.role === g.role && x.app === g.app)) grants.push(g);
   return grants;
 }
 
@@ -108,7 +109,7 @@ export async function authenticateStaff(req: Request, o: StaffAuthOptions): Prom
   const v = await o.access.verify(jwt);
   if ("error" in v) return { status: 401, error: `Cloudflare Access token refused: ${v.error}` };
   const header = req.headers.get("cf-access-authenticated-user-email")?.trim().toLowerCase();
-  if (header && header !== v.email) return { status: 401, error: "Cloudflare Access email does not match the token" };
+  if (header && header !== v.email.trim().toLowerCase()) return { status: 401, error: "Cloudflare Access email does not match the token" };
   const grants = ssoGrants(v.email, o);
   if (!grants.length) return { status: 403, error: "no staff role for this account" };
   return { user: { ...staffUser(v.email, grants, "sso"), expiresAt: v.exp, secondFactor: v.secondFactor } };
