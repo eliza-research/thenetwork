@@ -1,0 +1,11 @@
+{
+  "name": "@thenetwork/deploy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "plan": "pnpm -w run deploy:plan",
+    "dev": "pnpm -w run dev:cf",
+    "typecheck": "tsc --noEmit -p tsconfig.alchemy.json"
+  }
+}

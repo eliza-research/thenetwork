@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { businessSeats } from "@thenetwork/engine";
+import { careerSeats } from "@thenetwork/engine";
 import { POSTING_COPY, isPostingCommand, parsePosting, postingFacts, postingFromDraft, readPostingText, type JobPosting } from "../src/jobs.ts";
 import { Mini } from "./mini.ts";
 
@@ -151,10 +151,10 @@ describe("posting close command", () => {
       const seatId = `job:${p.id}`;
       w.members.splice(0, w.members.length, ...w.members.filter(m => m.id !== seatId));
       w.intents.splice(0, w.intents.length, ...w.intents.filter(i => i.id !== p.id));
-      w.facets.splice(0, w.facets.length, ...w.facets.filter(f => f.memberId !== seatId && !f.tags.includes(`peon:posting:${p.id}`)));
+      w.facets.splice(0, w.facets.length, ...w.facets.filter(f => f.memberId !== seatId && !f.tags.includes(`career:posting:${p.id}`)));
       w.intents.push(facts.intent);
       w.facets.push(...facts.facets);
-      const projected = businessSeats({ members: [...w.members], facets: [...w.facets], intents: [...w.intents], presence: [...w.presence], edges: [...w.edges] });
+      const projected = careerSeats({ members: [...w.members], facets: [...w.facets], intents: [...w.intents], presence: [...w.presence], edges: [...w.edges] });
       w.members.splice(0, w.members.length, ...projected.members);
       w.facets.splice(0, w.facets.length, ...projected.facets);
       w.intents.splice(0, w.intents.length, ...projected.intents);

@@ -152,7 +152,7 @@ pure def lawPairValueBounded(side: PairSide, other: PairSide, offset: int, rules
 
 > As a member, I want introductions to people at about my level in this kind of relationship, so that the match is useful to both of us.
 
-For example, an investor with a long and strong record is not introduced as a peer to a person who is starting a first company. The same holds for private appearance standing in dating. In a lane where one side is meant to sit above the other, such as a mentor and a mentee, the lane gives an offset and the gap is measured from that offset.
+For example, an investor with a long and strong record is not introduced as a peer to a person who is starting a first company. The same holds for private appearance standing in love. In a lane where one side is meant to sit above the other, such as a mentor and a mentee, the lane gives an offset and the gap is measured from that offset.
 
 ### The standing gap is measured from the intended offset
 

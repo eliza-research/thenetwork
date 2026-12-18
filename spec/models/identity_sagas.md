@@ -146,7 +146,7 @@ module identity_sagas {
   pure val HUMANS = Set("h1", "h2")
   pure val PERSONS = Set(1, 2, 3)
   pure val PIDS = Set(0, 1, 2, 3)          // 0 = no person
-  pure val APPS = Set("slop", "peon")
+  pure val APPS = Set("love", "career")
   pure val STALE = 1                       // RECYCLED_AFTER_MS (12 months) in ticks
   pure val MAX_T = 6
   pure val MAX_CRASH = 1
@@ -548,7 +548,7 @@ module identity_sagas {
     crashes: 0,
   }
 
-  // Person 1 (human h1) is a live member of both apps on number A, with a slop photo, a rating, a zip
+  // Person 1 (human h1) is a live member of both apps on number A, with a love photo, a rating, a zip
   // fact, an MCP grant per app and the one-time Eliza notice. Number B is free.
   action initWith(lg: Set[(str, int, str)], holderB: str, cloudA: bool, suppB: bool): bool = all {
     w' = {
@@ -561,16 +561,16 @@ module identity_sagas {
       gen: tuples(PIDS, APPS).mapBy(k => if (k._1 == 1) 1 else 0),
       net: tuples(PIDS, APPS).mapBy(k => if (k._1 == 1) "active" else "none"),
       netBanned: Set(),
-      photos: Set((1, "slop")),
+      photos: Set((1, "love")),
       ratings: Set(1),
-      privFacts: Set((1, "slop")),
-      grants: Set((1, "slop"), (1, "peon")),
+      privFacts: Set((1, "love")),
+      grants: Set((1, "love"), (1, "career")),
       cloudGrant: if (cloudA) Set("A") else Set(),
       bans: Set(),
       completedBans: Set(),
       suppression: if (suppB) Set("B") else Set(),
       floors: Set("A"),
-      ledger: Set({ ph: "A", app: "slop", out: false, at: 0, seq: 1 }, { ph: "A", app: "peon", out: false, at: 0, seq: 2 }),
+      ledger: Set({ ph: "A", app: "love", out: false, at: 0, seq: 1 }, { ph: "A", app: "career", out: false, at: 0, seq: 2 }),
       seq: 2,
       lineRows: Set(),
       runs: Set(),
@@ -595,7 +595,7 @@ module identity_sagas {
   }
 
   action init = {
-    nondet lg = Set(Set(), Set(("A", 1, "slop"))).oneOf()
+    nondet lg = Set(Set(), Set(("A", 1, "love"))).oneOf()
     nondet hb = HUMANS.oneOf()
     nondet ca = Set(false, true).oneOf()
     nondet sb = Set(false, true).oneOf()
@@ -697,7 +697,7 @@ module identity_sagas {
         mem: w0.mem.set((q, a), "active"),
         gen: if (existing == "invited") w0.gen else w0.gen.set((q, a), w0.gen.get((q, a)) + 1),
         net: w0.net.set((q, a), "active"),
-        privFacts: if (a == "slop") w0.privFacts.union(Set((q, a))) else w0.privFacts,
+        privFacts: if (a == "love") w0.privFacts.union(Set((q, a))) else w0.privFacts,
       }
       set3(addEv(w1, ph, a, false, w0.now), s, {
         ...g,
@@ -756,9 +756,9 @@ module identity_sagas {
   // A photo upload by the person (photos.ts, mayTake: not banned).
   action uploadPhoto(p: int): bool = all {
     w.people.get(p).live,
-    Set("active", "paused").contains(w.mem.get((p, "slop"))),
+    Set("active", "paused").contains(w.mem.get((p, "love"))),
     not(personBanned(w, p)),
-    set3({ ...w, photos: w.photos.union(Set((p, "slop"))) }, s, { ...g, last: "photo upload", args: [] }),
+    set3({ ...w, photos: w.photos.union(Set((p, "love"))) }, s, { ...g, last: "photo upload", args: [] }),
   }
 
   // YES PHOTOS: photoIntake.ts consentAnswer reads the membership, checks mayTake (ban), then writes. Since
@@ -770,15 +770,15 @@ module identity_sagas {
       ph != "",
       personFor(w, ph) == p,
       w.photoSnap.get(p) == "",
-      Set("active", "paused", "onboarding").contains(w.mem.get((p, "slop"))),
+      Set("active", "paused", "onboarding").contains(w.mem.get((p, "love"))),
       not(personBanned(w, p)),
-      set3({ ...w, photoSnap: w.photoSnap.set(p, w.mem.get((p, "slop"))) }, s, { ...g, last: "YES PHOTOS: read membership, mayTake ok", args: [] }),
+      set3({ ...w, photoSnap: w.photoSnap.set(p, w.mem.get((p, "love"))) }, s, { ...g, last: "YES PHOTOS: read membership, mayTake ok", args: [] }),
     }
   }
   action photoWrite(p: int): bool = all {
     w.photoSnap.get(p) != "",
     set3({ ...w, photoSnap: w.photoSnap.set(p, "") }, s,
-      { ...g, last: if (w.mem.get((p, "slop")) == w.photoSnap.get(p)) "YES PHOTOS: consent merged, state as read"
+      { ...g, last: if (w.mem.get((p, "love")) == w.photoSnap.get(p)) "YES PHOTOS: consent merged, state as read"
                     else "YES PHOTOS: state changed since the read, nothing written", args: [] }),
   }
 
@@ -1195,22 +1195,22 @@ module identity_sagas {
   // The full ban of person 1 (both apps) with no crash.
   action banAll(scope: str): bool =
     banStart(1, scope)
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("slop")).then(banStep("slop"))
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("peon")).then(banStep("peon")).then(banStep("slop"))
+      .then(banStep("love")).then(banStep("love")).then(banStep("love")).then(banStep("love"))
+      .then(banStep("love")).then(banStep("love")).then(banStep("career")).then(banStep("career")).then(banStep("love"))
 
   // SD-005 (fixed in e361184): rows are written and the process stops. The staff retry finishes the ban
   // without new rows, and a third request is refused as already_banned.
   run banCrashRetryFinishesTest =
     init0
       .then(banStart(1, "person"))
-      .then(banStep("slop"))
+      .then(banStep("love"))
       .then(crash("ban"))
-      .expect(w.mem.get((1, "slop")) == "active" and banRetryOk(1) and retryCompletes and bannedNotMatchable)
+      .expect(w.mem.get((1, "love")) == "active" and banRetryOk(1) and retryCompletes and bannedNotMatchable)
       .then(banStart(1, "person"))
       .expect(s.ban.pc == 2 and g.banRefused == 0)
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("slop"))
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("peon")).then(banStep("peon")).then(banStep("slop"))
-      .expect(g.banDone == 1 and w.bans.size() == 1 and w.mem.get((1, "slop")) == "restricted" and w.net.get((1, "peon")) == "restricted" and bannedNotMatchable)
+      .then(banStep("love")).then(banStep("love")).then(banStep("love"))
+      .then(banStep("love")).then(banStep("love")).then(banStep("career")).then(banStep("career")).then(banStep("love"))
+      .expect(g.banDone == 1 and w.bans.size() == 1 and w.mem.get((1, "love")) == "restricted" and w.net.get((1, "career")) == "restricted" and bannedNotMatchable)
       .then(banStart(1, "person"))
       .expect(g.banRefused == 1)
 
@@ -1218,20 +1218,20 @@ module identity_sagas {
   run banCrashAfterMarkTest =
     init0
       .then(banStart(1, "phone"))
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("slop")).then(banStep("slop"))
-      .then(banStep("slop"))
+      .then(banStep("love")).then(banStep("love")).then(banStep("love")).then(banStep("love"))
+      .then(banStep("love"))
       .then(crash("ban"))
-      .expect(w.netBanned.contains((1, "slop")) and w.net.get((1, "slop")) == "restricted" and banRetryOk(1) and retryCompletes)
+      .expect(w.netBanned.contains((1, "love")) and w.net.get((1, "love")) == "restricted" and banRetryOk(1) and retryCompletes)
 
-  // Q-identity_sagas-3: a new Peon membership commits before the ban. The projection includes it.
+  // Q-identity_sagas-3: a new Career membership commits before the ban. The projection includes it.
   run banJoinRaceTest =
     init0
-      .then(leaveText("A", "peon")).then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep)
+      .then(leaveText("A", "career")).then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep)
       .then(banStart(1, "person"))
-      .then(join("A", "peon"))
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("slop")).then(banStep("slop"))
-      .then(banStep("slop")).then(banStep("slop")).then(banStep("peon")).then(banStep("peon")).then(banStep("slop"))
-      .expect(g.banDone == 1 and w.mem.get((1, "peon")) == "restricted" and w.net.get((1, "peon")) == "restricted"
+      .then(join("A", "career"))
+      .then(banStep("love")).then(banStep("love")).then(banStep("love")).then(banStep("love"))
+      .then(banStep("love")).then(banStep("love")).then(banStep("career")).then(banStep("career")).then(banStep("love"))
+      .expect(g.banDone == 1 and w.mem.get((1, "career")) == "restricted" and w.net.get((1, "career")) == "restricted"
               and bannedNotMatchable)
 
   // Q-identity_sagas-4: deletion starts on A, the person moves to B, and another account joins on A.
@@ -1240,28 +1240,28 @@ module identity_sagas {
     init0
       .then(delStart("A"))
       .then(mvStart(1, "B")).then(mvStep).then(mvStep)
-      .then(join("A", "peon"))
-      .then(leaveApi("A", "peon", false)).then(leaveStep).then(leaveStep)
+      .then(join("A", "career"))
+      .then(leaveApi("A", "career", false)).then(leaveStep).then(leaveStep)
       .then(crash("leave"))
-      .then(delStep("slop")).then(delStep("slop")).then(delStep("peon")).then(delStep("slop"))
+      .then(delStep("love")).then(delStep("love")).then(delStep("career")).then(delStep("love"))
       .expect(g.delDone == 1 and not(w.people.get(1).live) and w.people.get(2).live and phoneOf(w, 2) == "A"
               and not(w.suppression.contains("A")) and w.suppression.contains("B") and retryCompletes)
 
   // The admitted phone binding and the selected membership must still match at the consent write.
   run leavePreservesReassignedNumberTest =
     init0
-      .then(leaveApi("A", "slop", false))
+      .then(leaveApi("A", "love", false))
       .then(mvStart(1, "B")).then(mvStep).then(mvStep)
-      .then(join("A", "slop"))
+      .then(join("A", "love"))
       .then(leaveStep)
-      .expect(s.leave.pc == 0 and g.leaveDone == 0 and phoneOf(w, 2) == "A" and w.mem.get((2, "slop")) == "active"
-              and not(w.ledger.exists(e => e.ph == "A" and e.app == "slop" and e.out)))
+      .expect(s.leave.pc == 0 and g.leaveDone == 0 and phoneOf(w, 2) == "A" and w.mem.get((2, "love")) == "active"
+              and not(w.ledger.exists(e => e.ph == "A" and e.app == "love" and e.out)))
 
   // A ban with no crash: every membership restricted, the Network holds both members.
   run banCompletesTest =
     init0
       .then(banAll("person"))
-      .expect(g.banDone == 1 and bannedNotMatchable and w.mem.get((1, "peon")) == "restricted" and w.netBanned.contains((1, "slop")))
+      .expect(g.banDone == 1 and bannedNotMatchable and w.mem.get((1, "career")) == "restricted" and w.netBanned.contains((1, "love")))
 
   // SD-017 (fixed in 709be0b): YES PHOTOS reads `active`, the ban restricts, the photo write changes nothing.
   run photoAfterBanTest =
@@ -1269,18 +1269,18 @@ module identity_sagas {
       .then(photoRead(1))
       .then(banAll("person"))
       .then(photoWrite(1))
-      .expect(w.mem.get((1, "slop")) == "restricted" and bannedNotMatchable)
+      .expect(w.mem.get((1, "love")) == "restricted" and bannedNotMatchable)
 
   // SD-029 (fixed in a3d1797): leave by text stops after the forget unit; the second leave text finishes it.
   run leaveCrashTest =
     init0
-      .then(leaveText("A", "slop"))
+      .then(leaveText("A", "love"))
       .then(leaveStep).then(leaveStep).then(leaveStep)
       .then(crash("leave"))
-      .expect(w.mem.get((1, "slop")) == "active" and w.net.get((1, "slop")) == "removed" and leaveRetryOk(1, "slop") and pairAgreesHere and retryCompletes)
-      .then(leaveText("A", "slop"))
+      .expect(w.mem.get((1, "love")) == "active" and w.net.get((1, "love")) == "removed" and leaveRetryOk(1, "love") and pairAgreesHere and retryCompletes)
+      .then(leaveText("A", "love"))
       .then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep)
-      .expect(w.mem.get((1, "slop")) == "removed" and g.leaveDone == 1 and g.leavePending == Set() and pairAgreesHere)
+      .expect(w.mem.get((1, "love")) == "removed" and g.leaveDone == 1 and g.leavePending == Set() and pairAgreesHere)
 
   // SD-016 (fixed in 2f0dbed): new_owner stops after the forget paths; the hold stays, so the staff retry
   // runs; the one-transaction delete detaches the tombstone, and the new holder's join is a new person.
@@ -1288,15 +1288,15 @@ module identity_sagas {
     init0
       .then(tick).then(tick).then(tick)
       .then(reassign("A", "h2"))
-      .then(inbound("A", "slop"))
+      .then(inbound("A", "love"))
       .then(chStart("A", "new_owner"))
-      .then(chStep("slop")).then(chStep("peon"))
+      .then(chStep("love")).then(chStep("career"))
       .then(crash("ch"))
       .expect(chRetryOk("A") and retryCompletes)
       .then(chStart("A", "new_owner"))
-      .then(chStep("slop")).then(chStep("peon")).then(chStep("slop"))
+      .then(chStep("love")).then(chStep("career")).then(chStep("love"))
       .expect(g.newOwnerDone == 1 and w.people.get(1).hash == "" and not(w.suppression.contains("A")) and not(w.floors.contains("A")) and retryCompletes)
-      .then(join("A", "slop"))
+      .then(join("A", "love"))
       .expect(not(g.revivedForOther) and w.people.get(2).live and w.humanOf.get(2) == "h2" and w.humanOf.get(1) == "h1" and newOwnerNotRevived)
 
   // SD-381 (fixed in a0536cc): same_owner lifts the hold and marks the number seen in one write; the next
@@ -1304,10 +1304,10 @@ module identity_sagas {
   run sameOwnerNoReholdTest =
     init0
       .then(tick).then(tick).then(tick)
-      .then(inbound("A", "slop"))
+      .then(inbound("A", "love"))
       .then(chStart("A", "same_owner"))
-      .then(chStep("slop"))
-      .then(inbound("A", "slop"))
+      .then(chStep("love"))
+      .then(inbound("A", "love"))
       .expect(g.sameOwnerDone == 1 and not(w.phones.get("A").hold) and holdMeansSilent)
 
   // SD-055 (fixed in 154cc2e): STOP from the old number is received, the move commits, the STOP is
@@ -1318,7 +1318,7 @@ module identity_sagas {
       .then(mvStart(1, "B"))
       .then(mvStep)
       .then(stopCommit({ ph: "A", at: 0, owner: 1, h: "h1" }))
-      .expect(resolvedOut(w, "B", "slop") and resolvedOut(w, "B", "peon") and w.mem.get((1, "slop")) == "paused" and stopFollowsPerson)
+      .expect(resolvedOut(w, "B", "love") and resolvedOut(w, "B", "career") and w.mem.get((1, "love")) == "paused" and stopFollowsPerson)
 
   // SD-056 (fixed in 20f421e), first order: a phone ban reads hash A, the move commits, the ban also names B.
   run phoneBanDuringMoveTest =
@@ -1326,7 +1326,7 @@ module identity_sagas {
       .then(banStart(1, "phone"))
       .then(mvStart(1, "B"))
       .then(mvStep)
-      .then(banStep("slop"))
+      .then(banStep("love"))
       .expect(codeBanned(w, "B", 1) and banCoversPerson)
 
   // SD-056, second order: the ban rows commit between the code check and movePhone: the move is refused.
@@ -1334,7 +1334,7 @@ module identity_sagas {
     init0
       .then(mvStart(1, "B"))
       .then(banStart(1, "phone"))
-      .then(banStep("slop"))
+      .then(banStep("love"))
       .then(mvStep)
       .expect(phoneOf(w, 1) == "A" and s.mv.pc == 0 and banCoversPerson)
 
@@ -1344,26 +1344,26 @@ module identity_sagas {
     init0
       .then(mvStart(1, "B")).then(mvStep).then(mvStep)
       .then(banStart(1, "person"))
-      .then(banStep("slop"))
-      .then(join("A", "peon"))
-      .expect(w.people.get(2).live and w.mem.get((2, "peon")) == "active" and not(banCoversOldNumbers))
+      .then(banStep("love"))
+      .then(join("A", "career"))
+      .expect(w.people.get(2).live and w.mem.get((2, "career")) == "active" and not(banCoversOldNumbers))
 
   // SD-098 (fixed in 9d84e7d): the number is silent past the stale period and the carrier gives it to h2;
   // the send is refused.
   run staleSendTest =
     init0
       .then(tick)
-      .then(sendProactive(1, "slop"))
+      .then(sendProactive(1, "love"))
       .then(tick)
       .then(reassign("A", "h2"))
-      .expect(w.holder.get("A") == "h2" and not(sendAllowed(w, 1, "slop")) and not(g.wrongHuman))
+      .expect(w.holder.get("A") == "h2" and not(sendAllowed(w, 1, "love")) and not(g.wrongHuman))
 
   // SD-092 (fixed in a0c33d8): one proactive text, then delete everything: no line row keeps the number.
   run deleteClearsLineRowTest =
     init0
-      .then(sendProactive(1, "slop"))
+      .then(sendProactive(1, "love"))
       .then(delStart("A"))
-      .then(delStep("slop")).then(delStep("slop")).then(delStep("peon")).then(delStep("slop"))
+      .then(delStep("love")).then(delStep("love")).then(delStep("career")).then(delStep("love"))
       .expect(g.delDone == 1 and not(w.lineRows.contains("A")) and noPlainPhoneAfterDelete and deleteKeepsSafety)
 
   // SD-108 (fixed in 9ec3665): a Cloud grant on the old number is revoked and the number moves.
@@ -1377,7 +1377,7 @@ module identity_sagas {
   run moveCleanTest =
     init0
       .then(mvStart(1, "B")).then(mvStep).then(mvStep)
-      .expect(g.moveDone == 1 and phoneOf(w, 1) == "B" and w.floors.contains("B") and not(resolvedOut(w, "B", "slop"))
+      .expect(g.moveDone == 1 and phoneOf(w, 1) == "B" and w.floors.contains("B") and not(resolvedOut(w, "B", "love"))
               and w.notices == Set("B") and noticeFollowsMove)
 
   // Q-identity_sagas-1 (fixed in c759b9a): B was suppressed by an earlier owner's delete; the move commits
@@ -1396,40 +1396,40 @@ module identity_sagas {
       .then(mvStart(1, "B"))
       .then(delStart("A"))
       .then(mvStep)
-      .then(delStep("slop")).then(delStep("slop")).then(delStep("peon")).then(delStep("slop"))
+      .then(delStep("love")).then(delStep("love")).then(delStep("career")).then(delStep("love"))
       .expect(g.delDone == 1 and w.suppression.contains("B") and not(w.suppression.contains("A")) and not(w.ledger.exists(e => e.ph == "B"))
               and deleteKeepsSafety and noPlainPhoneAfterDelete)
 
   // SD-026 (fixed in a75f361): a legacy row for A; the member moves to B; A goes to h2; h2's text reaches nobody.
   run legacyRouteTest =
-    initWith(Set(("A", 1, "slop")), "h1", false, false)
+    initWith(Set(("A", 1, "love")), "h1", false, false)
       .then(mvStart(1, "B")).then(mvStep).then(mvStep)
       .then(reassign("A", "h2"))
-      .then(inbound("A", "slop"))
-      .expect(not(g.misrouted) and routesText(w, "A", "slop") == 0)
+      .then(inbound("A", "love"))
+      .expect(not(g.misrouted) and routesText(w, "A", "love") == 0)
 
-  // SD-275 / SD-256 (fixed in 8e96df9): a banned person leaves slop by text: the safety photos stay.
+  // SD-275 / SD-256 (fixed in 8e96df9): a banned person leaves love by text: the safety photos stay.
   run bannedLeaveKeepsPhotosTest =
     init0
       .then(banAll("person"))
-      .then(leaveText("A", "slop"))
+      .then(leaveText("A", "love"))
       .then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep).then(leaveStep)
-      .expect(g.leaveDone == 1 and w.photos.contains((1, "slop")) and banKeepsPhotos)
+      .expect(g.leaveDone == 1 and w.photos.contains((1, "love")) and banKeepsPhotos)
 
   // 8e96df9: a leave by a person who is not banned still deletes the photos.
   run leaveDeletesPhotosTest =
     init0
-      .then(leaveText("A", "slop"))
+      .then(leaveText("A", "love"))
       .then(leaveStep).then(leaveStep)
-      .expect(not(w.photos.contains((1, "slop"))))
+      .expect(not(w.photos.contains((1, "love"))))
 
   // SD-178 (fixed in 8e96df9): a banned person deletes everything with a fresh login: the photos stay.
   run bannedDeleteTest =
     init0
       .then(banAll("person"))
       .then(delStart("A"))
-      .then(delStep("slop")).then(delStep("slop")).then(delStep("peon")).then(delStep("slop"))
-      .expect(g.delDone == 1 and w.photos.contains((1, "slop")) and banKeepsPhotos)
+      .then(delStep("love")).then(delStep("love")).then(delStep("career")).then(delStep("love"))
+      .expect(g.delDone == 1 and w.photos.contains((1, "love")) and banKeepsPhotos)
 
   // SD-051 (fixed in 0dbb09e): h2 holds A (silent, recycled), sends STOP, then a text puts A on hold;
   // new_owner keeps the STOP (it is after the phone's last_seen_at).
@@ -1439,37 +1439,37 @@ module identity_sagas {
       .then(reassign("A", "h2"))
       .then(stopRecv("A"))
       .then(stopCommit({ ph: "A", at: 3, owner: 1, h: "h2" }))
-      .then(inbound("A", "slop"))
+      .then(inbound("A", "love"))
       .then(chStart("A", "new_owner"))
-      .then(chStep("slop")).then(chStep("peon")).then(chStep("slop"))
-      .expect(g.newOwnerDone == 1 and resolvedOut(w, "A", "slop") and not(w.ledger.exists(e => e.ph == "A" and e.at == 0)) and holderStopRespected)
+      .then(chStep("love")).then(chStep("career")).then(chStep("love"))
+      .expect(g.newOwnerDone == 1 and resolvedOut(w, "A", "love") and not(w.ledger.exists(e => e.ph == "A" and e.at == 0)) and holderStopRespected)
 
   // SD-124 (fixed in 0c49218) and SD-385 (fixed in 9b127be): a run summary names the member and a
   // connection receipt is stored; a leave, then delete everything, remove both.
   run forgetRowsTest =
     init0
-      .then(matchRun(1, "slop"))
-      .then(connReceipt(1, "peon"))
-      .then(leaveText("A", "slop"))
+      .then(matchRun(1, "love"))
+      .then(connReceipt(1, "career"))
+      .then(leaveText("A", "love"))
       .then(leaveStep).then(leaveStep).then(leaveStep)
       .expect(w.runs == Set())
       .then(leaveStep).then(leaveStep)
       .then(delStart("A"))
-      .then(delStep("peon")).then(delStep("peon")).then(delStep("peon"))
+      .then(delStep("career")).then(delStep("career")).then(delStep("career"))
       .expect(g.delDone == 1 and w.receipts == Set() and forgetLeavesNoRows)
 
   // SD-378 and SD-294 (fixed in decd288 and 7b6413b): the export holds the photo and the stated zip.
   run exportTest =
     init0
-      .then(exportReq("A", "slop"))
+      .then(exportReq("A", "love"))
       .expect(not(g.exportGap) and exportComplete)
 
   // SD-089 (module oauth_mcp, not fixed here): an under-13 decline removes both memberships and leaves the
   // MCP grants. forgetRevokesGrants is not in `safety`.
   run u13GrantsTest =
     init0
-      .then(u13Start("A", "slop"))
-      .then(u13Step("slop")).then(u13Step("slop")).then(u13Step("peon")).then(u13Step("slop"))
-      .expect(g.u13Done == 1 and w.grants.contains((1, "peon")) and not(forgetRevokesGrants))
+      .then(u13Start("A", "love"))
+      .then(u13Step("love")).then(u13Step("love")).then(u13Step("career")).then(u13Step("love"))
+      .expect(g.u13Done == 1 and w.grants.contains((1, "career")) and not(forgetRevokesGrants))
 }
 ```

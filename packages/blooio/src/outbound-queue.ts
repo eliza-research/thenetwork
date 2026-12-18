@@ -33,6 +33,7 @@
 //  - Delivery receipts (Blooio webhooks) move a row to delivered, read or failed. Statuses never go back.
 //  - A row to someone who is not a member keeps the address and the text only until it ends.
 import { createHash, createHmac } from "node:crypto";
+import { isAppId, publicAppId } from "@thenetwork/core";
 import {
   consentPolicy, conversationPolicy, dispatchFailurePolicy, duePolicy, holdForReply, lineCaps, linePolicy, livePolicy, personPolicy,
   quietPolicy, recipientPolicy, replyPolicy, textPolicy,
@@ -289,6 +290,13 @@ const fingerprint = (to: string, text: string, media: string[], kind: string,
 /** Pre-scope fingerprint, still accepted when matching rows written before app/member/opp/tz were included. */
 const legacyFingerprint = (to: string, text: string, media: string[], kind: string) =>
   createHash("sha256").update(JSON.stringify([to, text, media, kind])).digest("hex");
+function matchingFingerprints(row: Pick<QueueRow, "to" | "text" | "mediaUrls" | "kind" | "app" | "memberId" | "oppId" | "timeZone">): string[] {
+  const { to, text, mediaUrls, kind, app, memberId, oppId, timeZone } = row;
+  const scoped = (id: string) => fingerprint(to, text, mediaUrls, kind, id, memberId ?? null, oppId ?? null, timeZone);
+  const matches = [scoped(app), legacyFingerprint(to, text, mediaUrls, kind)];
+  if (isAppId(app) && publicAppId(app) !== app) matches.push(scoped(publicAppId(app)));
+  return matches;
+}
 const ms = (v: unknown) => (v == null ? undefined : new Date(v as string).getTime());
 
 /** One drain at a time per line and connection pool (the advisory lock covers other pools and processes). */
@@ -338,10 +346,11 @@ export class OutboundQueue {
         continue;
       }
       const [old] = await tx`select fingerprint, app_id, member_id, opportunity_id, time_zone from platform.outbound where id = ${i.id}`;
-      const legacyReplay = old?.fingerprint === legacyFingerprint(to, i.text, media, i.kind)
-        && old.app_id === this.app && (old.member_id ?? null) === (i.memberId ?? null)
+      const sameScope = old?.app_id === this.app && (old.member_id ?? null) === (i.memberId ?? null)
         && (old.opportunity_id ?? null) === (i.oppId ?? null) && old.time_zone === (zone ?? "UTC");
-      if (old?.fingerprint !== fp && !legacyReplay) throw new IdempotencyConflictError(i.id);
+      if (!sameScope || !matchingFingerprints({ ...i, app: this.app, to, mediaUrls: media, timeZone: zone ?? "UTC" }).includes(old.fingerprint)) {
+        throw new IdempotencyConflictError(i.id);
+      }
     }
   }
 
@@ -722,7 +731,7 @@ export class OutboundQueue {
       const decision = await this.o.checks.admit?.(row, tx);
       const start = this.now;
       const pending = tx`id=${row.id} and app_id=${row.app} and line=${this.line} and status=${row.status} and lease_until is null
-        and to_address=${row.to} and body=${row.text} and fingerprint in (${fingerprint(row.to,row.text,row.mediaUrls,row.kind,row.app,row.memberId ?? null,row.oppId ?? null,row.timeZone)}, ${legacyFingerprint(row.to,row.text,row.mediaUrls,row.kind)})`;
+        and to_address=${row.to} and body=${row.text} and fingerprint = any(${tx.array(matchingFingerprints(row), "TEXT")})`;
       if (decision?.ok === false) {
         if (!("retryAt" in decision)) return { kind: "ended", ended: "suppressed_ineligible", note: decision.reason } as const;
         const deferred = await tx`update platform.outbound set status='retry_scheduled',next_attempt_at=${new Date(decision.retryAt)},
@@ -872,7 +881,7 @@ export class OutboundQueue {
         to_address=case when ${terminal} and member_id is null then null else to_address end,
         body=case when ${terminal} and member_id is null then null else body end
         where id=${row.id} and app_id=${row.app} and line=${this.line} and status in ('sending','unknown_acceptance')
-        and to_address=${row.to} and body=${row.text} and fingerprint in (${fingerprint(row.to,row.text,row.mediaUrls,row.kind,row.app,row.memberId ?? null,row.oppId ?? null,row.timeZone)}, ${legacyFingerprint(row.to,row.text,row.mediaUrls,row.kind)}) returning member_id,sent_at`;
+        and to_address=${row.to} and body=${row.text} and fingerprint = any(${tx.array(matchingFingerprints(row), "TEXT")}) returning member_id,sent_at`;
       if (!wrote) return false;
       await this.preserveRecipientWindow(tx, row.id, accepted.phase,
         { line: row.line, address: row.to, memberId: wrote.member_id, sentAt: wrote.sent_at });

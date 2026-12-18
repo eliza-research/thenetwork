@@ -4,32 +4,37 @@ import { detectKeyword, leaveTarget } from "../src/consent.ts";
 describe("a first-person leave request leaves one app only", () => {
   test("direct requests name the app to leave", () => {
     for (const text of [
-      "I want to leave slop",
-      "I'd like to leave slop",
-      "I need to leave slop",
-      "I want to quit slop",
-      "I want to unsubscribe from slop",
-      "can you remove me from slop",
-      "could you unsubscribe me from slop",
+      "I want to leave love",
+      "I'd like to leave love",
+      "I need to leave love",
+      "I want to quit love",
+      "I want to unsubscribe from love",
+      "can you remove me from the love app",
+      "can you remove me from slop.date",
+      "could you unsubscribe me from love",
     ]) {
-      expect(leaveTarget(text), text).toBe("slop");
+      expect(leaveTarget(text), text).toBe("love");
       expect(detectKeyword(text), text).toBeUndefined();
     }
   });
 
   test("the bare form still leaves one app", () => {
-    expect(leaveTarget("leave slop")).toBe("slop");
-    expect(leaveTarget("unsubscribe from slop now")).toBe("slop");
+    expect(leaveTarget("leave love")).toBe("love");
+    for (const text of ["remove me from love", "can you remove me from career", "remove me from friendship please"]) {
+      expect(leaveTarget(text), text).toBeUndefined();
+      expect(detectKeyword(text), text).toBeUndefined();
+    }
+    expect(leaveTarget("unsubscribe from love now")).toBe("love");
   });
 
   test("negated, conditional, questioned and non-app forms leave nothing", () => {
     for (const text of [
-      "I don't want to leave slop",
-      "I want to leave slop if it gets worse",
-      "should I leave slop?",
-      "can you leave slop?",
+      "I don't want to leave love",
+      "I want to leave love if it gets worse",
+      "should I leave love?",
+      "can you leave love?",
       "could you leave friends?",
-      "can you quit peon?",
+      "can you quit career?",
       "can you exit friends?",
       "I want to leave early",
       "I want to leave the party",

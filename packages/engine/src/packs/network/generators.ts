@@ -513,6 +513,7 @@ export function newcomerWelcome(ctx: GenCtx): Candidate[] {
     const others = searchFor(ctx, profile).kept.map(k => k.profile).filter(p => {
       const mi = w.get(p.memberId);
       return !!mi && !mi.newcomer && (mi.m.state === "open" || mi.m.state === "normal")
+        && !memberReason(w, p.memberId, { category, role: "guest", format: "small_group", timeSensitive: false })
         && welcomePairMayRank(pairReason(w, n, p.memberId, category, WELCOME_LANE, [profile.standing, p.standing]) === null, w.canMeet([n, p.memberId]));
     });
     const floor = laneLimits(WELCOME_LANE).circlePairFloor;

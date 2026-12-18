@@ -1,12 +1,12 @@
 // GENERATED from spec/agentSignup.md by vibestack/spec.ts. Do not edit: change the spec and run `pnpm gen`.
 //@ backend dafny
-import { type AppKey as brandIdentity_AppKey, type JoinMode as brandIdentity_JoinMode, type Accent as brandIdentity_Accent, type LogoMark as brandIdentity_LogoMark, type Brand as brandIdentity_Brand, type AccentTokens as brandIdentity_AccentTokens, type Surface as brandIdentity_Surface, type SharedPart as brandIdentity_SharedPart, type StateColor as brandIdentity_StateColor, type MarkFill as brandIdentity_MarkFill, type ColorScheme as brandIdentity_ColorScheme, appKeys as brandIdentity_appKeys, joinModes as brandIdentity_joinModes, accents as brandIdentity_accents, logoMarks as brandIdentity_logoMarks, ntwrkBrand as brandIdentity_ntwrkBrand, slopBrand as brandIdentity_slopBrand, peonBrand as brandIdentity_peonBrand, friendsBrand as brandIdentity_friendsBrand, brandFor as brandIdentity_brandFor, lawBrandNamesItsApp as brandIdentity_lawBrandNamesItsApp, lawBrandsAreDistinct as brandIdentity_lawBrandsAreDistinct, designBrandId as brandIdentity_designBrandId, lawDesignBrandIdsAreDistinct as brandIdentity_lawDesignBrandIdsAreDistinct, lawOnlyTheNetworkIsInviteOnly as brandIdentity_lawOnlyTheNetworkIsInviteOnly, accentTokens as brandIdentity_accentTokens, lawAccentInkDiffersFromAccent as brandIdentity_lawAccentInkDiffersFromAccent, supportEmail as brandIdentity_supportEmail, agentAccessPage as brandIdentity_agentAccessPage, connectorEndpoint as brandIdentity_connectorEndpoint, openaiConnectorEndpoint as brandIdentity_openaiConnectorEndpoint, hubTextsOnAppSurface as brandIdentity_hubTextsOnAppSurface, isUnifiedAccountSurface as brandIdentity_isUnifiedAccountSurface, lawAppEndpointsAreDistinct as brandIdentity_lawAppEndpointsAreDistinct, lawOnlyTheSkillNamesTheEndpoint as brandIdentity_lawOnlyTheSkillNamesTheEndpoint, mayName as brandIdentity_mayName, lawAppSiteNeverNamesTheNetworkOnBrandSurfaces as brandIdentity_lawAppSiteNeverNamesTheNetworkOnBrandSurfaces, lawUnifiedAccountSurfaceMayNameTheNetwork as brandIdentity_lawUnifiedAccountSurfaceMayNameTheNetwork, lawAppSiteNamesNoOtherApp as brandIdentity_lawAppSiteNamesNoOtherApp, lawHubLandingNamesNoApp as brandIdentity_lawHubLandingNamesNoApp, siteUsesPart as brandIdentity_siteUsesPart, lawSitesShareParts as brandIdentity_lawSitesShareParts, partTokens as brandIdentity_partTokens, lawPartsTakeTheBrandTokens as brandIdentity_lawPartsTakeTheBrandTokens, stateColors as brandIdentity_stateColors, stateToken as brandIdentity_stateToken, nearColorFloorPermille as brandIdentity_nearColorFloorPermille, inverseTextContrastFloorTenths as brandIdentity_inverseTextContrastFloorTenths, inverseEdgeContrastFloorTenths as brandIdentity_inverseEdgeContrastFloorTenths, ringIsTheAccent as brandIdentity_ringIsTheAccent, colorIsClearOfAccent as brandIdentity_colorIsClearOfAccent, hoverFillIsClear as brandIdentity_hoverFillIsClear, inverseIsReadable as brandIdentity_inverseIsReadable, lawRingEqualsTheAccent as brandIdentity_lawRingEqualsTheAccent, lawTheAccentIsNeverClearOfItself as brandIdentity_lawTheAccentIsNeverClearOfItself, lawStateTokensAreDistinct as brandIdentity_lawStateTokensAreDistinct, lawInverseNeedsBothContrasts as brandIdentity_lawInverseNeedsBothContrasts, colorSchemes as brandIdentity_colorSchemes, markTileFill as brandIdentity_markTileFill, faviconMedia as brandIdentity_faviconMedia, lawOnlyTheTwoCirclesTileTakesThePageColor as brandIdentity_lawOnlyTheTwoCirclesTileTakesThePageColor, lawLightFaviconHasNoCondition as brandIdentity_lawLightFaviconHasNoCondition } from "./brandIdentity.ts";
+import { type AppKey as brandIdentity_AppKey, type JoinMode as brandIdentity_JoinMode, type Accent as brandIdentity_Accent, type LogoMark as brandIdentity_LogoMark, type Brand as brandIdentity_Brand, type AccentTokens as brandIdentity_AccentTokens, type Surface as brandIdentity_Surface, type SharedPart as brandIdentity_SharedPart, type StateColor as brandIdentity_StateColor, type MarkFill as brandIdentity_MarkFill, type ColorScheme as brandIdentity_ColorScheme, appKeys as brandIdentity_appKeys, joinModes as brandIdentity_joinModes, accents as brandIdentity_accents, logoMarks as brandIdentity_logoMarks, ntwrkBrand as brandIdentity_ntwrkBrand, loveBrand as brandIdentity_loveBrand, careerBrand as brandIdentity_careerBrand, friendshipBrand as brandIdentity_friendshipBrand, brandFor as brandIdentity_brandFor, lawBrandNamesItsApp as brandIdentity_lawBrandNamesItsApp, lawBrandsAreDistinct as brandIdentity_lawBrandsAreDistinct, designBrandId as brandIdentity_designBrandId, lawDesignBrandIdsAreDistinct as brandIdentity_lawDesignBrandIdsAreDistinct, lawOnlyTheNetworkIsInviteOnly as brandIdentity_lawOnlyTheNetworkIsInviteOnly, accentTokens as brandIdentity_accentTokens, lawAccentInkDiffersFromAccent as brandIdentity_lawAccentInkDiffersFromAccent, supportEmail as brandIdentity_supportEmail, agentAccessPage as brandIdentity_agentAccessPage, connectorEndpoint as brandIdentity_connectorEndpoint, openaiConnectorEndpoint as brandIdentity_openaiConnectorEndpoint, hubTextsOnAppSurface as brandIdentity_hubTextsOnAppSurface, isUnifiedAccountSurface as brandIdentity_isUnifiedAccountSurface, lawAppEndpointsAreDistinct as brandIdentity_lawAppEndpointsAreDistinct, lawOnlyTheSkillNamesTheEndpoint as brandIdentity_lawOnlyTheSkillNamesTheEndpoint, mayName as brandIdentity_mayName, lawAppSiteNeverNamesTheNetworkOnBrandSurfaces as brandIdentity_lawAppSiteNeverNamesTheNetworkOnBrandSurfaces, lawUnifiedAccountSurfaceMayNameTheNetwork as brandIdentity_lawUnifiedAccountSurfaceMayNameTheNetwork, lawAppSiteNamesNoOtherApp as brandIdentity_lawAppSiteNamesNoOtherApp, lawHubLandingNamesNoApp as brandIdentity_lawHubLandingNamesNoApp, siteUsesPart as brandIdentity_siteUsesPart, lawSitesShareParts as brandIdentity_lawSitesShareParts, partTokens as brandIdentity_partTokens, lawPartsTakeTheBrandTokens as brandIdentity_lawPartsTakeTheBrandTokens, stateColors as brandIdentity_stateColors, stateToken as brandIdentity_stateToken, nearColorFloorPermille as brandIdentity_nearColorFloorPermille, inverseTextContrastFloorTenths as brandIdentity_inverseTextContrastFloorTenths, inverseEdgeContrastFloorTenths as brandIdentity_inverseEdgeContrastFloorTenths, ringIsTheAccent as brandIdentity_ringIsTheAccent, colorIsClearOfAccent as brandIdentity_colorIsClearOfAccent, hoverFillIsClear as brandIdentity_hoverFillIsClear, inverseIsReadable as brandIdentity_inverseIsReadable, lawRingEqualsTheAccent as brandIdentity_lawRingEqualsTheAccent, lawTheAccentIsNeverClearOfItself as brandIdentity_lawTheAccentIsNeverClearOfItself, lawStateTokensAreDistinct as brandIdentity_lawStateTokensAreDistinct, lawInverseNeedsBothContrasts as brandIdentity_lawInverseNeedsBothContrasts, colorSchemes as brandIdentity_colorSchemes, markTileFill as brandIdentity_markTileFill, faviconMedia as brandIdentity_faviconMedia, lawOnlyTheTwoCirclesTileTakesThePageColor as brandIdentity_lawOnlyTheTwoCirclesTileTakesThePageColor, lawLightFaviconHasNoCondition as brandIdentity_lawLightFaviconHasNoCondition } from "./brandIdentity.ts";
 import { type HandoffPhase as agentPhoneHandoff_HandoffPhase, type PhoneHandoff as agentPhoneHandoff_PhoneHandoff, type Approval as agentPhoneHandoff_Approval, initial as agentPhoneHandoff_initial, canDecideApproval as agentPhoneHandoff_canDecideApproval, decideApproval as agentPhoneHandoff_decideApproval, canOfferHandoff as agentPhoneHandoff_canOfferHandoff, offerHandoff as agentPhoneHandoff_offerHandoff, alwaysHandoffNeedsPriorApproval as agentPhoneHandoff_alwaysHandoffNeedsPriorApproval, stepOfferFollowsApproval as agentPhoneHandoff_stepOfferFollowsApproval, canObserveBrowser as agentPhoneHandoff_canObserveBrowser, observeBrowser as agentPhoneHandoff_observeBrowser, canCheckSiteStatus as agentPhoneHandoff_canCheckSiteStatus, checkSiteStatus as agentPhoneHandoff_checkSiteStatus, alwaysSignupWriteNeedsVerifiedAuthority as agentPhoneHandoff_alwaysSignupWriteNeedsVerifiedAuthority, alwaysGrantFollowsVerifiedEnrollment as agentPhoneHandoff_alwaysGrantFollowsVerifiedEnrollment, canSubmitProfile as agentPhoneHandoff_canSubmitProfile, submitProfile as agentPhoneHandoff_submitProfile, canConfirmProfile as agentPhoneHandoff_canConfirmProfile, confirmProfile as agentPhoneHandoff_confirmProfile, stepHandoffSaveRequiresReadBack as agentPhoneHandoff_stepHandoffSaveRequiresReadBack, sometimesSignupProfileSaved as agentPhoneHandoff_sometimesSignupProfileSaved, sometimesSignupProfileUnconfirmed as agentPhoneHandoff_sometimesSignupProfileUnconfirmed, sometimesHandoffRefused as agentPhoneHandoff_sometimesHandoffRefused } from "./agentPhoneHandoff.ts";
 
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
 export type Transport = "TransportUndecided" | "NativeConnectorHandoff" | "ConnectorHandoff" | "MessagesHandoff" | "NoTransport";
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
-export type SkillKind = "NativeConnectorSkill" | "PeonSkill";
+export type SkillKind = "NativeConnectorSkill" | "CareerSkill";
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
 export type ConnectorSetup = "SetupNotChecked" | "SetupOffered" | "SetupImpossible";
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) */
@@ -42,19 +42,19 @@ export const initial: AgentSignup = { phase: "CheckingCapability", transport: "T
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: AgentSignup): boolean {
-  return alwaysTransportFixedAfterChoice(current) && alwaysAwaitingConnectorWasOffered(current) && alwaysNoConnectorPathFollowsSetupCheck(current) && alwaysNoTransportStops(current) && alwaysUnderThirteenStops(current) && alwaysMinorToldMatchingIsAdult(current) && alwaysApprovedProfileHasJoinAge(current) && alwaysNothingSentBeforeApproval(current) && alwaysTextHandoffIsApproved(current) && alwaysNoApprovalBeforeDecision(current) && alwaysNativeEnrollmentKeepsInvitationGate(current) && alwaysOneApprovedNativeHandoff(current) && alwaysHandedOffBeforeBrowserResult(current) && alwaysPeonConnectorStepsFollowApproval(current) && alwaysBrowserStepFollowsHandoff(current) && alwaysOneAuthorizedSubmission(current) && alwaysSavedNeedsConfirmedSave(current) && alwaysExistingMemberKeepsProfile(current) && alwaysNothingSubmittedBeforeSubmit(current);
+  return alwaysTransportFixedAfterChoice(current) && alwaysAwaitingConnectorWasOffered(current) && alwaysNoConnectorPathFollowsSetupCheck(current) && alwaysNoTransportStops(current) && alwaysUnderThirteenStops(current) && alwaysMinorToldMatchingIsAdult(current) && alwaysApprovedProfileHasJoinAge(current) && alwaysNothingSentBeforeApproval(current) && alwaysTextHandoffIsApproved(current) && alwaysNoApprovalBeforeDecision(current) && alwaysNativeEnrollmentKeepsInvitationGate(current) && alwaysOneApprovedNativeHandoff(current) && alwaysHandedOffBeforeBrowserResult(current) && alwaysCareerConnectorStepsFollowApproval(current) && alwaysBrowserStepFollowsHandoff(current) && alwaysOneAuthorizedSubmission(current) && alwaysSavedNeedsConfirmedSave(current) && alwaysExistingMemberKeepsProfile(current) && alwaysNothingSubmittedBeforeSubmit(current);
 }
 
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function skillKindFor(app: brandIdentity_AppKey): SkillKind {
-  return app === "Peon" ? "PeonSkill" : "NativeConnectorSkill";
+  return app === "Career" ? "CareerSkill" : "NativeConnectorSkill";
 }
 
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
 //@ pure
 export function transportFor(skillKind: SkillKind, connectorTools: boolean): Transport {
-  return skillKind === "PeonSkill" ? (connectorTools ? "ConnectorHandoff" : "MessagesHandoff") : (connectorTools ? "NativeConnectorHandoff" : "NoTransport");
+  return skillKind === "CareerSkill" ? (connectorTools ? "ConnectorHandoff" : "MessagesHandoff") : (connectorTools ? "NativeConnectorHandoff" : "NoTransport");
 }
 
 /** Story: Join through my agent and confirm my own phone / The selected app determines the available transport (spec/agentSignup.md) @throws {never} */
@@ -87,7 +87,7 @@ export function checkConnectorSetup(s: AgentSignup, clientCanAdd: boolean): Agen
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canCheckConnectorSetup(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -121,7 +121,7 @@ export function resumeAfterConnector(s: AgentSignup): AgentSignup {
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canResumeAfterConnector(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -155,7 +155,7 @@ export function chooseTransport(s: AgentSignup, skillKind: SkillKind, connectorT
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canChooseTransport(s, connectorTools)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -208,7 +208,7 @@ export function readAppFacts(s: AgentSignup, appMatches: boolean, inviteMode: bo
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canReadAppFacts(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -254,7 +254,7 @@ export function draftProfile(s: AgentSignup, statedAge: AgeBand): AgentSignup {
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canDraftProfile(s, statedAge)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -289,7 +289,7 @@ export function decideApproval(s: AgentSignup, decision: agentPhoneHandoff_Appro
   //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canDecideApproval(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -359,7 +359,7 @@ export function offerHandoff(s: AgentSignup, linkAvailable: boolean): AgentSignu
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canOfferHandoff(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -393,7 +393,7 @@ export function observeBrowser(s: AgentSignup, result: BrowserResult, appWriteGr
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canObserveBrowser(s, result)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -423,9 +423,9 @@ export function alwaysHandedOffBeforeBrowserResult(s: AgentSignup): boolean {
   return !(s.phase === "HandedOff") || !s.browserEnrolled;
 }
 
-/** Story: Join through my agent and confirm my own phone / The Peon connector path also confirms the phone in the browser (spec/agentSignup.md) @throws {never} */
+/** Story: Join through my agent and confirm my own phone / The Career connector path also confirms the phone in the browser (spec/agentSignup.md) @throws {never} */
 //@ pure
-export function alwaysPeonConnectorStepsFollowApproval(s: AgentSignup): boolean {
+export function alwaysCareerConnectorStepsFollowApproval(s: AgentSignup): boolean {
   return !(s.transport === "ConnectorHandoff" && (s.phase === "HandedOff" || s.phase === "CheckingStatus" || s.phase === "ReadyToSubmit")) || (s.approved && s.submits === 0 && !s.browserEnrolled);
 }
 
@@ -458,7 +458,7 @@ export function checkSiteStatus(s: AgentSignup, siteApp: boolean, siteStatus: Si
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canCheckSiteStatus(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -492,7 +492,7 @@ export function submitProfile(s: AgentSignup, accepted: boolean): AgentSignup {
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canSubmitProfile(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -526,7 +526,7 @@ export function confirmProfile(s: AgentSignup, stillLive: boolean): AgentSignup 
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysNativeEnrollmentKeepsInvitationGate(\result)
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysOneApprovedNativeHandoff(\result)
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysHandedOffBeforeBrowserResult(\result)
-  //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysPeonConnectorStepsFollowApproval(\result)
+  //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysCareerConnectorStepsFollowApproval(\result)
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysBrowserStepFollowsHandoff(\result)
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysOneAuthorizedSubmission(\result)
   //@ ensures (inv(s) && canConfirmProfile(s)) ==> alwaysSavedNeedsConfirmedSave(\result)
@@ -615,7 +615,7 @@ export function sometimesSavedWithBrowserInvitation(s: AgentSignup): boolean {
 
 /** Story: Join through my agent and confirm my own phone / Each skill ends with a truthful report (spec/agentSignup.md) @throws {never} */
 //@ pure
-export function sometimesSavedThroughPeonConnector(s: AgentSignup): boolean {
+export function sometimesSavedThroughCareerConnector(s: AgentSignup): boolean {
   return s.phase === "Saved" && s.transport === "ConnectorHandoff";
 }
 
@@ -764,7 +764,7 @@ export function parseEvent(x: unknown): Event | undefined {
     const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
     if (type === "checkConnectorSetup") { const r0 = Object.hasOwn(raw, "clientCanAdd") ? raw["clientCanAdd"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "checkConnectorSetup", clientCanAdd: p0 }; }
     if (type === "resumeAfterConnector") return { type: "resumeAfterConnector" };
-    if (type === "chooseTransport") { const r0 = Object.hasOwn(raw, "skillKind") ? raw["skillKind"] : undefined; const p0 = (r0 === "NativeConnectorSkill" || r0 === "PeonSkill") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "connectorTools") ? raw["connectorTools"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "chooseTransport", skillKind: p0, connectorTools: p1 }; }
+    if (type === "chooseTransport") { const r0 = Object.hasOwn(raw, "skillKind") ? raw["skillKind"] : undefined; const p0 = (r0 === "NativeConnectorSkill" || r0 === "CareerSkill") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "connectorTools") ? raw["connectorTools"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "chooseTransport", skillKind: p0, connectorTools: p1 }; }
     if (type === "readAppFacts") { const r0 = Object.hasOwn(raw, "appMatches") ? raw["appMatches"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "inviteMode") ? raw["inviteMode"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; return { type: "readAppFacts", appMatches: p0, inviteMode: p1 }; }
     if (type === "draftProfile") { const r0 = Object.hasOwn(raw, "statedAge") ? raw["statedAge"] : undefined; const p0 = (r0 === "AgeNotStated" || r0 === "Under13" || r0 === "Teen" || r0 === "Adult") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "draftProfile", statedAge: p0 }; }
     if (type === "decideApproval") { const r0 = Object.hasOwn(raw, "decision") ? raw["decision"] : undefined; const p0 = (r0 === "ApproveExact" || r0 === "AskChanges" || r0 === "DeclineSignup") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "decideApproval", decision: p0 }; }

@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { APP_IDS, siteHosts, stagingSiteOrigins, type AppId } from "../../packages/platform/src/apps.ts";
+import { APP_IDS, siteHosts, stagingSiteOrigins, type AppId } from "../../platform/src/apps.ts";
 import type { BudgetState, EnvMap, PreflightSafetyStatus, RecipientKind } from "./types.ts";
 
 export type SafetyErrorCode =

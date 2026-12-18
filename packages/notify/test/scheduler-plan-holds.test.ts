@@ -21,7 +21,7 @@ describe("Notifier.plan hold invariants", () => {
     const r = makeRecipient();
     const notifier = new Notifier(store, { get: id => (id === r.personId ? r : undefined) }, { weeklyCap: 0 });
     await notifier.add({
-      personId: r.personId, app: "friends", eventType: "plan", subjectId: "coffee",
+      personId: r.personId, app: "friendship", eventType: "plan", subjectId: "coffee",
       urgency: "normal", summary: "Coffee tomorrow?",
     }, NOW - 5 * 3600_000);
 
@@ -66,7 +66,7 @@ describe("Notifier.plan hold invariants", () => {
       get: id => { if (id === "a-bad") throw new Error("directory boom"); return id === good.personId ? good : undefined; },
     });
     for (const personId of ["a-bad", good.personId])
-      await notifier.add({ personId, app: "friends", eventType: "plan", subjectId: personId, urgency: "requested", summary: "Dinner at 7." }, NOW);
+      await notifier.add({ personId, app: "friendship", eventType: "plan", subjectId: personId, urgency: "requested", summary: "Dinner at 7." }, NOW);
 
     const { sends, holds } = await notifier.plan(NOW);
     expect(sends.map(s => s.personId)).toEqual([good.personId]);
@@ -80,7 +80,7 @@ describe("Notifier.plan hold invariants", () => {
     const people = new Map([[bad.personId, bad], [good.personId, good]]);
     const notifier = new Notifier(store, { get: id => people.get(id) });
     for (const personId of [bad.personId, good.personId])
-      await notifier.add({ personId, app: "friends", eventType: "plan", subjectId: personId, urgency: "requested", summary: "Dinner at 7." }, NOW);
+      await notifier.add({ personId, app: "friendship", eventType: "plan", subjectId: personId, urgency: "requested", summary: "Dinner at 7." }, NOW);
 
     const enqueued: string[] = [];
     const { sent, holds } = await notifier.dispatch(NOW, {
