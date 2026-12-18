@@ -261,8 +261,15 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 		runtimeUrl = parsed.href;
 	}, 30000);
 	beforeEach(async () => {
-		if (runtime) await runtime.close();
-		await applySchema(url, { reset: true, lockTimeout: "5s" });
+		if (runtime) {
+			await runtime.close();
+			await admin.begin(async tx => {
+				await tx`delete from platform.inbound where sender_hash = 'retry-phone-one'`;
+				await tx`delete from platform.memberships where member_id in ('reconcile-one', 'reconcile-two')`;
+				await tx`delete from network.members where id in ('reconcile-one', 'reconcile-two')`;
+				await tx`delete from platform.people where phone_hash in ('retry-phone-one', 'retry-phone-two')`;
+			});
+		}
 		runtime = new SQL({
 			url: runtimeUrl,
 			max: 4,
