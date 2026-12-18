@@ -162,7 +162,10 @@ export function toE164(input: string): string | null {
   const digits = input.replace(/\D/g, "");
   const national = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
   if (national.length !== 10) return null;
+  // NANP: the area code and the exchange start with 2-9, and neither is an N11 service code
+  // (211, 311, ..., 911) — the same rule the server applies in normalizePhone.
   if (/^[01]/.test(national) || /^[01]/.test(national.slice(3))) return null;
+  if (/^[2-9]11/.test(national) || /^[2-9]11/.test(national.slice(3))) return null;
   return `+1${national}`;
 }
 
