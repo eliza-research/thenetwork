@@ -144,9 +144,13 @@ describe.skipIf(!pgAvailable)("the service as the platform's channel (Postgres)"
     const sl = (await memberOf("love", p))!, fr = (await memberOf("friendship", p))!;
     expect([sl.account_status, fr.account_status]).toEqual(["active", "active"]);
     expect((await sql`select app_id, source from platform.consent_events where e164 = ${p} order by id`).map((r: any) => `${r.app_id}:${r.source}`)).toEqual(["love:inbound_message", "friendship:web_form"]);
-    // Each site sees only its own app.
+    // Domain controls are shared. Membership and profile data stay on the current site.
     const me = await web.call("friendship", "GET", "/api/me");
-    expect(JSON.stringify(me.body)).not.toContain("love");
+    const { enabledDomains, availableDomains, ...profile } = me.body;
+    expect(enabledDomains).toEqual(["love", "friendship"]);
+    expect(availableDomains).toEqual(["love", "friendship", "career"]);
+    expect(profile).toMatchObject({ app: "friendship", membership: { state: "active" } });
+    expect(JSON.stringify(profile)).not.toMatch(/love|slop[.]date/i);
 
     // STOP on the shared line: every app, one ledger event for all apps.
     expect(await text(s, clock, p, "STOP")).toBe("handled");
