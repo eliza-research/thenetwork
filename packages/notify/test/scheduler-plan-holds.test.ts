@@ -90,4 +90,23 @@ describe("Notifier.plan hold invariants", () => {
     expect(enqueued).toEqual([good.to]);
     expect(holds).toEqual([{ personId: bad.personId, reason: "error" }]);
   });
+
+  test("an enqueue error rolls the delivery back, so the next dispatch retries it", async () => {
+    const store = new MemoryNotifyStore();
+    const r = makeRecipient();
+    const notifier = new Notifier(store, { get: id => (id === r.personId ? r : undefined) });
+    await notifier.add({ personId: r.personId, app: "friends", eventType: "plan", subjectId: "coffee", urgency: "requested", summary: "Dinner at 7." }, NOW);
+
+    const first = await notifier.dispatch(NOW, { enqueue: () => { throw new Error("queue down"); } });
+    expect(first.sent).toEqual([]);
+    expect(first.holds).toEqual([{ personId: r.personId, reason: "error" }]);
+    const [item] = await store.unseen(r.personId, NOW);
+    expect(item?.notifiedAt).toBeUndefined();
+    expect(await store.pendingDeliveries(r.personId)).toEqual([]);
+
+    const enqueued: string[] = [];
+    const second = await notifier.dispatch(NOW + 60_000, { enqueue: input => { enqueued.push(input.text); } });
+    expect(second.sent.map(s => s.personId)).toEqual([r.personId]);
+    expect(enqueued).toEqual(["Dinner at 7."]);
+  });
 });

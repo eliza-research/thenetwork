@@ -57,6 +57,24 @@ function contract(name: string, make: () => Promise<NotifyStore>) {
       expect((await s.getDelivery("ntf_c3b"))!.outcome).toBe("ignored");
     });
 
+    test("rollbackDelivery drops a pending delivery and un-notifies its items", async () => {
+      const a = (await s.addItem({ ...base, personId: "c4", subjectId: "a" }, T0)).item;
+      const d = { deliveryId: "ntf_c4a", personId: "c4", itemIds: [a.id], target: "imessage" as const, countsTowardCap: true, sentAt: T0 + 100 };
+      expect(await s.recordDelivery(d, 2)).toBe(true);
+      expect(await s.rollbackDelivery("ntf_c4a")).toBe(true);
+      expect(await s.rollbackDelivery("ntf_c4a")).toBe(false);
+      expect(await s.getDelivery("ntf_c4a")).toBeUndefined();
+      const [got] = await s.getItems([a.id]);
+      expect(got?.notifiedAt).toBeUndefined();
+      expect(got?.deliveryId).toBeUndefined();
+      expect(await s.peopleWithPending(T0 + 200)).toContain("c4");
+      expect(await s.capSendsSince("c4", T0)).toEqual([]);
+      // A settled delivery is history, not a rollback candidate.
+      expect(await s.recordDelivery(d, 2)).toBe(true);
+      expect(await s.actOnDelivery("ntf_c4a", "imessage", T0 + 300)).toBe(true);
+      expect(await s.rollbackDelivery("ntf_c4a")).toBe(false);
+    });
+
     test("tokens: unique, first redemption kept", async () => {
       const a = (await s.addItem({ ...base, personId: "c4", subjectId: "a" }, T0)).item;
       const t = { token: "T-ABCDEF", personId: "c4", itemIds: [a.id], issuedAt: T0, expiresAt: T0 + 1000 };
