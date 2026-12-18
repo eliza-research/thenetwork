@@ -9,6 +9,8 @@ import {
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
+  EMULATE_MAX_TICK_MS,
+  normalizeEmulateTickMs,
   parseEmulatePort,
   resolveAllowedDevPgPort,
 } from "./emulate-stack.ts";
@@ -112,6 +114,14 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("caps the world tick interval at the largest delay setInterval accepts", () => {
+    expect(normalizeEmulateTickMs(undefined)).toBe(EMULATE_DEFAULT_TICK_MS);
+    expect(normalizeEmulateTickMs(Number.NaN)).toBe(EMULATE_DEFAULT_TICK_MS);
+    expect(normalizeEmulateTickMs(10)).toBe(50);
+    expect(normalizeEmulateTickMs(250)).toBe(250);
+    expect(normalizeEmulateTickMs(20_000_000_000)).toBe(EMULATE_MAX_TICK_MS);
   });
 });
 
