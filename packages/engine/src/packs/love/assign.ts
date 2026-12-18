@@ -1,4 +1,4 @@
-import type { MemberId } from "@thenetwork/core";
+import { DAY, type MemberId } from "@thenetwork/core";
 import { canReservePair, initial, step, type AssignmentPhase, type AssignmentRun, type Event as AssignmentEvent } from "../../../../core/src/generated/loveAssignment.ts";
 import type { AssignContext } from "../../pack.ts";
 import { exposureFloor, type Selected, type SelectionResult } from "../../policy.ts";
@@ -6,7 +6,7 @@ import type { Scored } from "../../scoring.ts";
 import { solveChooSiowIPFP, type MarketEquilibrium, type SparsePairEdge } from "../../sinkhorn.ts";
 import { pairKey, type World } from "../../world.ts";
 import type { LovePackOptions } from "./options.ts";
-import { LOVE_MATCH_LANE } from "./rules.ts";
+import { LOVE_LANE, LOVE_MATCH_LANE } from "./rules.ts";
 
 interface Edge { s: Scored; a: MemberId; b: MemberId; key: string; v: number }
 
@@ -87,7 +87,7 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
   const C = o.congestion;
   const pairs = scored.filter(x => x.eligible && x.c.participants.length === 2 && !x.c.exploration);
   const degree = new Map<MemberId, number>();
-  for (const x of pairs) for (const id of x.c.participants) degree.set(id, (degree.get(id) ?? 0) + 1);
+  const counted = new Set<string>();
   const capacity = (id: MemberId) => w.match.profileIn(id, LOVE_MATCH_LANE)?.capacity ?? 0;
   const budgetLeft = (id: MemberId) => {
     const mi = w.get(id)!;
@@ -106,19 +106,22 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
   };
   const debt = (id: MemberId) => Math.min(C.debtCap, Math.max(0, ctx.debt[id] ?? 0));
 
-  const rawPairs: { s: Scored; a: MemberId; b: MemberId; key: string; city: string; baseV: number }[] = [];
+  const rawPairs: { s: Scored; a: MemberId; b: MemberId; key: string; city: string }[] = [];
   const edgesByCity = new Map<string, SparsePairEdge[]>();
   const budgetsByCity = new Map<string, Map<MemberId, number>>();
   for (const x of pairs) {
     const [a, b] = x.c.participants as [MemberId, MemberId];
-    if (budgetLeft(a) <= 0 || budgetLeft(b) <= 0 || ctx.exclude?.has(a) || ctx.exclude?.has(b)) continue;
-    if (w.get(a)!.inOpenOpportunity || w.get(b)!.inOpenOpportunity || x.score < o.minValue) continue;
-    const key = pairKey(a, b);
-    const city = x.c.city ?? w.get(a)!.m.homeCity;
-    const baseV = x.score + (C.debtWeight * (debt(a) + debt(b))) / 2;
-    rawPairs.push({ s: x, a, b, key, city, baseV });
     const limA = roomLimit(a), limB = roomLimit(b);
-    if (limA > 0 && limB > 0 && !w.minors.has(a) && !w.minors.has(b)) {
+    if (limA <= 0 || limB <= 0 || x.score < o.minValue) continue;
+    const key = pairKey(a, b);
+    if (!counted.has(key)) {
+      counted.add(key);
+      degree.set(a, (degree.get(a) ?? 0) + 1);
+      degree.set(b, (degree.get(b) ?? 0) + 1);
+    }
+    const city = x.c.city ?? w.get(a)!.m.homeCity;
+    rawPairs.push({ s: x, a, b, key, city });
+    if (!w.minors.has(a) && !w.minors.has(b)) {
       let cBud = budgetsByCity.get(city);
       if (!cBud) { cBud = new Map(); budgetsByCity.set(city, cBud); }
       cBud.set(a, limA);
@@ -138,7 +141,7 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
     }
   }
 
-  const edges: Edge[] = rawPairs.map(({ s, a, b, key, city, baseV }) => {
+  const edges: Edge[] = rawPairs.map(({ s, a, b, key, city }) => {
     let lift = 0;
     const eq = eqByCity.get(city);
     if (eq) {
@@ -149,7 +152,18 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
         lift = Math.max(-0.06, Math.min(0.06, 0.06 * adj));
       }
     }
-    return { s, a, b, key, v: baseV + lift };
+    let value = s.score;
+    const history = w.pairInteractions.get(key);
+    if (history && history.length > 1 && value > 0 && degree.get(a)! > 1 && degree.get(b)! > 1) {
+      const declined = new Set<string>();
+      for (const r of history) {
+        if (r.kind !== "intro" || r.category !== LOVE_LANE || r.at > w.now || w.now - r.at >= 30 * DAY) continue;
+        if (r.outcome === "declined" && r.declinedBy?.some(id => id === a || id === b)) declined.add(r.opportunityId ?? r.id);
+      }
+      if (declined.size >= 2) value /= 1 + declined.size;
+    }
+    const debtLift = (C.debtWeight * (debt(a) + debt(b))) / 2;
+    return { s, a, b, key, v: value + debtLift + lift };
   });
 
   const tier = (e: Edge) => (C.scarceDegree > 0 && Math.min(degree.get(e.a) ?? 0, degree.get(e.b) ?? 0) <= C.scarceDegree ? 0 : 1);

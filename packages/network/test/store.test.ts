@@ -460,7 +460,7 @@ describe("runTick and the tick lock", () => {
 });
 
 // ------------------------------------------------------------------ Postgres (local dev cluster)
-// A database of its own per test process (the apps/observatory/test/pg.ts pattern). Skipped when Postgres is absent.
+// A database of its own per test process (the packages/db/test/pg.ts pattern). Skipped when Postgres is absent.
 const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
 const DB = `network_store_test_${process.pid}`;
 const ADMIN_URL = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/postgres`;

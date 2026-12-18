@@ -46,6 +46,9 @@ interface PackTraits {
   of(w: World, entity: MatchEntity): readonly number[];
 }
 interface PackClasses {
+  usesBaseOnly?(mine: number, theirs: number): boolean;
+  affinityCaps?(w: World, p: MatchProfile): readonly number[] | undefined;
+  range?(w: World, p: MatchProfile): { own: number; min: number; max: number } | undefined;
   of(w: World, entity: MatchEntity): number;
   cap(w: World, a: MatchProfile, packClass: number, untouched: boolean): number;
 }
