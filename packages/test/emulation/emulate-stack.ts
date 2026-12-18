@@ -146,6 +146,34 @@ export interface EmulateStackTokens {
   readonly proxySecret: string;
 }
 
+export function assertEmulateStackTokens(tokens: EmulateStackTokens): void {
+  const staff = [
+    ["admin", tokens.admin],
+    ["reviewer", tokens.reviewer],
+    ["safety", tokens.safety],
+    ["analyst", tokens.analyst],
+  ] as const;
+  for (const [role, value] of staff) {
+    if (value.includes(",") || value !== value.trim()) {
+      throw new Error(
+        `emulate ${role} token must not contain a comma or leading/trailing whitespace: ` +
+          "staff tokens are serialized as comma-joined role:token entries, so this value would not round-trip",
+      );
+    }
+  }
+  const entries = Object.entries(tokens);
+  for (let i = 0; i < entries.length; i += 1) {
+    for (let j = i + 1; j < entries.length; j += 1) {
+      if (entries[i]![1] === entries[j]![1]) {
+        throw new Error(
+          `emulate ${entries[i]![0]} and ${entries[j]![0]} tokens must differ: ` +
+            "one credential must not hold two staff roles or surfaces",
+        );
+      }
+    }
+  }
+}
+
 export interface EmulateSiteHandle {
   readonly app: AppId;
   readonly domain: string;
@@ -322,6 +350,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     observatory: opts.tokens?.observatory ?? DEFAULT_OBSERVATORY_TOKEN,
     proxySecret: opts.tokens?.proxySecret ?? DEFAULT_PROXY_SECRET,
   };
+  assertEmulateStackTokens(tokens);
 
   const savedEnv = new Map<string, string | undefined>();
   const setManagedEnv = (key: string, value: string | undefined): void => {
