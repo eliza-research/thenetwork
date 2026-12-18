@@ -430,6 +430,35 @@ describe.skipIf(!pgAvailable)("text join by birthday (Postgres)", () => {
     expect(await friendship.readState(n => n.memberList().find(x => x.id === moId)?.olderReported === true)).toBe(true);
   }, T);
 
+  test("a pending age cannot resolve a conflicting birthday and age in a later join answer", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const sam = newPhone();
+    expect(await text(s, clock, sam, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, sam, "24")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinNeedName);
+    expect(await text(s, clock, sam, "Sam, 24, 2010-03-15")).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(friendshipCopy.joinAsk(APPS.friendship.minJoinAge));
+    expect(await personOf(sam)).toBeUndefined();
+    expect(await text(s, clock, sam, "2010-03-15")).toBe("joined");
+    const row = await birthRowOf(sam);
+    expect(row.birth_date).toBe(20100315);
+    expect(row.birth_lower!).toBeGreaterThanOrEqual(row.birth_upper!);
+    expect(await teenReadyOf(s, await memberIdOf("friendship", sam))).toBe(false);
+  }, T);
+
+  test("a birthday one day short of 13 still declines when the sender rounds up", async () => {
+    const clock = new SimClock(START);
+    const { s, directs } = service(clock);
+    await s.start();
+    const lee = newPhone();
+    expect(await text(s, clock, lee, "friends.help")).toBe("join_asked");
+    expect(await text(s, clock, lee, "Lee, 13, born 2013-11-23")).toBe("under_age");
+    expect(directs.at(-1)!.body).toBe(APPS.friendship.brand.underAge);
+    expect(await personOf(lee)).toBeUndefined();
+  }, T);
+
   test("a previous age does not choose a month for a later birthday", async () => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);

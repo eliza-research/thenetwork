@@ -366,7 +366,7 @@ A named app or domain selects that app. A no-keyword text join starts at The Net
 
 Models: [generated site enrollment](../siteEnrollment.md), [agent-assisted signup draft](../mcpSignupDraft.md), [Cloud authentication](../models/cloud_auth.md), [OAuth and MCP](../models/oauth_mcp.md), [turn consent](../models/turn_consent.md), [profile read](../models/profile_read.md).
 
-## Story F31 — Add my adult dating photos privately
+## Story F31 — Add my adult Love photos privately
 
 > As an adult Love member, I want to choose photos for matching and retain control of sharing them.
 

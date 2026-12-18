@@ -1,11 +1,12 @@
 // The migrations and the database guards: the runner, the platform schema, composite keys across
 // apps, row-level security per app, the synthetic-phone guard, and the upgrade of a database that
 // has only the old schema files (as every dev database has today).
+import { createHash } from "node:crypto";
 import { publicAppId } from "../../core/src/types.ts";
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { checkMigrationFileNames, migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
+import { lockDatabaseMigrations, SQL } from "../../core/src/runtime/postgres.ts";
+import { checkMigrationFileNames, migrate, type Migration, migrations, withDevMigrationLock } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { dropDb, emptyDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
@@ -15,6 +16,17 @@ afterAll(async () => { for (const u of urls) await dropDb(u); });
 
 const member = (sql: SQL, app: string, id: string) =>
   sql`insert into network.members (id, app_id, name, home_city, account_status) values (${id}, ${app}, ${id}, 'nyc', 'active')`;
+
+async function installEarlierSchema(sql: SQL, earlier: readonly Migration[], oldChecksum?: string) {
+  await sql`create table public.__migrations (id text primary key, checksum text not null,
+    repeatable boolean not null default false, applied_at timestamptz not null default now())`;
+  for (const m of earlier) {
+    const text = await fileAt(m.file).text();
+    await sql.unsafe(text);
+    const checksum = oldChecksum ?? createHash("sha256").update(text).digest("hex");
+    await sql`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, ${checksum}, ${m.repeatable})`;
+  }
+}
 
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
   test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
@@ -103,9 +115,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
     const sql = new SQL({ url, max: 1 });
     await withDevMigrationLock(url, async () => {
       try {
-        for (const m of all.slice(0, upTo)) await sql.unsafe(await fileAt(m.file).text());
-        await sql`create table if not exists public.__migrations (id text primary key, checksum text not null, repeatable boolean not null default false, applied_at timestamptz not null default now())`;
-        for (const m of all.slice(0, upTo)) await sql`insert into public.__migrations (id, checksum, repeatable) values (${m.id}, 'old', ${m.repeatable})`;
+        await installEarlierSchema(sql, all.slice(0, upTo), "old");
         const [p] = await sql`insert into platform.people (id) values (gen_random_uuid()) returning id`;
         await sql`insert into platform.phone_identities (e164, person_id, verified_at, method) values ('+12125550161', ${p.id}, now(), 'otp_sms')`;
         await sql`insert into platform.memberships (app_id, person_id, member_id, state, first_name) values ('buddies', ${p.id}, 'buddies_m1', 'active', 'Bea')`;
@@ -176,6 +186,46 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       // The composite keys are back: a friendship facet still needs its friendship member.
       expect(await db`insert into network.facets (id, app_id, member_id, kind, value, privacy_scope, provenance) values ('f2', 'friendship', 'nobody', 'k', 'v', 'matchable', 'said')`.then(() => "ok", e => String(e.message))).toContain("foreign key");
     } finally { await db.close(); }
+  }, T);
+
+  test("0134 preserves a queued arrival notice and its recorded report across the app rename", async () => {
+    const url = await emptyDb("rename_notice"); urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    const id = "group-late:friends:group%3A1:1000:1:friends_a:friends_b";
+    const body = "The person you are meeting is running late.";
+    const fingerprint = createHash("sha256").update(JSON.stringify([
+      "+12125550282", body, [], "transactional", "friends", "friends_b", "group:1", "America/New_York",
+    ])).digest("hex");
+    const state = { opps: [{ id: "group:1", meetingAt: 1000, scheduleRevision: 1, lateArrivalReported: { friends_a: 1 } }] };
+    try {
+      const all = migrations();
+      const rename = all.findIndex(m => m.id === "0134_concept_ids");
+      expect(rename).toBeGreaterThan(0);
+      await withDevMigrationLock(url, () => sql.begin(async tx => {
+        await lockDatabaseMigrations(tx);
+        await installEarlierSchema(tx, all.slice(0, rename));
+        await member(tx, "friends", "friends_a");
+        await member(tx, "friends", "friends_b");
+        await tx`insert into network.network_state (id, version, state) values ('friends:nyc', 1, ${state}::jsonb)`;
+        await tx`insert into network.messages (id, app_id, member_id, direction, type, opportunity_id, body, status, ts)
+          values (${id}, 'friends', 'friends_b', 'outbound', 'relay', 'group:1', ${body}, 'queued', now())`;
+        await tx`insert into platform.outbound (id, app_id, network_id, member_id, line, to_address, kind, body,
+          opportunity_id, time_zone, fingerprint, status, next_attempt_at, created_at, updated_at)
+          values (${id}, 'friends', 'friends:nyc', 'friends_b', '+12125550280', '+12125550282', 'transactional', ${body},
+            'group:1', 'America/New_York', ${fingerprint}, 'retry_scheduled', now(), now(), now())`;
+      }));
+      expect((await migrate(url)).applied).toContain("0134_concept_ids");
+      expect(await sql`select id, app_id, state from network.network_state`).toEqual([
+        { id: "friendship:nyc", app_id: "friendship", state },
+      ]);
+      const binding = { id, app_id: "friendship", member_id: "friends_b", opportunity_id: "group:1", body };
+      expect(await sql`select id, app_id, member_id, opportunity_id, body, type, status from network.messages`).toEqual([
+        { ...binding, type: "relay", status: "queued" },
+      ]);
+      expect(await sql`select id, app_id, member_id, opportunity_id, body, network_id, fingerprint, status from platform.outbound`).toEqual([
+        { ...binding, network_id: "friendship:nyc", fingerprint, status: "retry_scheduled" },
+      ]);
+    } finally { await sql.close(); }
   }, T);
 
   describe("guards", () => {

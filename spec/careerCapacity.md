@@ -8,7 +8,7 @@ The [matching engine model](models/matching_engine.md) follows job postings and 
 
 ### Only live or successful introductions occupy an opening
 
-The engine includes pending, accepted, and completed interactions and current open opportunities. Declined, expired, cancelled, and no-show interactions do not add occupancy. A candidate with several records on one posting occupies one opening there. Each posting has its own ledger. The service uses the accepted and completed records from the same projection to decide whether another introduction can stay in review. A meeting that has not closed adds a synthetic acceptance until it has recorded feedback. A recorded no-show without a completion frees the opening for a replacement that still needs staff review.
+The engine includes pending, accepted, and completed interactions and current open opportunities. Declined, expired, cancelled, and no-show interactions do not add occupancy. A candidate with several records on one posting occupies one opening there. Each posting has its own ledger. The service uses the accepted and completed records from the same projection to decide whether another introduction can stay in review. A meeting that has not closed adds a synthetic acceptance until it has recorded feedback. A recorded no-show without a completion frees the opening for a replacement that still needs [approval from the judge or, for a held item, from staff](automatedReview.md).
 
 ```quint
 type LedgerPhase = Collecting | Published
@@ -120,7 +120,7 @@ pure def lawSlateRespectsRemaining(planned: int, remaining: int): bool =
 A normal hiring manager's synthetic job seat uses the open budget. The manager's
 member record and each candidate keep their own participation state. Quiet,
 receiving, and paused seats keep their manager's state. The open budget also
-leaves the posting's opening limit and required staff review in force.
+leaves the posting's opening limit and required introduction review in force.
 
 Before the company has answered an application, count sent proposals in the
 seven-day budget window across its job seats. Count seats already reserved in
