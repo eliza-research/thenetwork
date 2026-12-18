@@ -190,6 +190,10 @@ export const CONTACT_PATTERNS: { name: string; re: RegExp }[] = [
   // "123 Bedford Ave", "40 W 25th St" (a number, one to three words, a street suffix).
   // Not a time ("7 PM at St. Mary's Park") and no preposition in between.
   { name: "street_address", re: /\b\d{1,5}(?!\s*(?:am|pm|a\.m|p\.m|:\d))(?:\s+(?!(?:at|in|on|near|by|to|from)\b)[a-z0-9.]+){1,3}\s+(?:st|street|ave|avenue|rd|road|blvd|boulevard|ln|lane|dr|drive|ct|court|pl|place|ter|terrace|pkwy|parkway)\b/ },
+  // A precise coordinate pair ("40.7128, -74.0060", either order, 4+ decimal places, also
+  // space-separated, plus-signed, or hemisphere-suffixed "40.7128° N, 74.0060° W"): an exact
+  // location, the same leak as a street address. Shorter decimal pairs ("4.5, 3.5") stay clean.
+  { name: "coordinates", re: /[-+]?(?:90\.0{4,}|[0-8]?\d\.\d{4,})(?:\s*°?\s*(?:north|south|east|west|[nsew])\b)?(?:\s*[,;]\s*|\s+)[-+]?(?:180\.0{4,}|1[0-7]\d\.\d{4,}|\d{1,2}\.\d{4,})(?:\s*°?\s*(?:north|south|east|west|[nsew])\b)?\b|[-+]?(?:180\.0{4,}|1[0-7]\d\.\d{4,})(?:\s*°?\s*(?:north|south|east|west|[nsew])\b)?(?:\s*[,;]\s*|\s+)[-+]?(?:90\.0{4,}|[0-8]?\d\.\d{4,})(?:\s*°?\s*(?:north|south|east|west|[nsew])\b)?\b/ },
   { name: "url", re: new RegExp(`\\b(?:https?|hxxps?|h\\*\\*ps?|tg|telegram|whatsapp|signal|snapchat|instagram|discord|venmo|cashapp|kik|line|weixin|viber|skype|messenger|fb-messenger|zoommtg|zoomus|wire|session|fb|sms|facetime|duo|imo|revolut|wise|qq|briar|simplex|threema|element|zelle|paypal|wechat|kakaotalk|threads|linkedin|slack):\\/\\/\\S+|\\bwww\\.\\S+|\\b[a-z0-9][a-z0-9-]*\\.(?:${TLDS})\\b(?:\\/\\S*)?|\\b[a-z0-9][a-z0-9-]+\\.(?!(?:${FILE_EXTS})\\/)[a-z]{2,24}\\/\\S+`) },
   // "@samlee", "dm me@samlee" (an @ inside a word but not an email).
   { name: "handle", re: /(?:^|[^a-z0-9._%+-])@[a-z0-9_][a-z0-9_.]{1,29}|[a-z0-9]@[a-z0-9_]{2,30}(?![a-z0-9_]*\.[a-z])/ },
