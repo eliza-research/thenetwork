@@ -32,4 +32,12 @@ describe("parseJson think blocks", () => {
   test("a fenced json block still wins", () => {
     expect(parseJson('```json\n{"ok":true}\n```')).toEqual({ ok: true });
   });
+
+  test("a fenced json block inside a think block is draft, not the answer", () => {
+    expect(parseJson('<think>```json\n{"draft":true}\n```</think>{"ok":true}')).toEqual({ ok: true });
+    expect(() => parseJson('<think>```json\n{"draft":true}\n```')).toThrowError(
+      expect.objectContaining({ code: "no_json" }),
+    );
+    expect(parseJson('<think>```json\n{"draft":true}\n```</think>```json\n{"ok":true}\n```')).toEqual({ ok: true });
+  });
 });
