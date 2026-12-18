@@ -92,7 +92,10 @@ export function resolveDelivery(prefs: SurfacePrefs, signals: SurfaceSignal[], n
   }
 
   const channelSig = bySurface.get(prefs.channel);
-  const channelScore = channelSig ? score(channelSig, now) : 0;
+  // The member's own channel is always active (see SurfaceSignal.active); its stored
+  // signal is created blank (active: false) and setActive is only called for assistants,
+  // so score it as active or the assistant needs one point less of a lead than spec'd.
+  const channelScore = channelSig ? score({ ...channelSig, active: true }, now) : 0;
   const ranked = assistants
     .map(a => ({ a, s: score(bySurface.get(a)!, now) }))
     .sort((x, y) => y.s - x.s || x.a.localeCompare(y.a));
