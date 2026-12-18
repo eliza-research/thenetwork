@@ -46,7 +46,8 @@ export function consoleSettings(env: ConsoleDeployEnv): Record<string, string> {
     } catch {
       throw new Error(`Console ${name} must be a PostgreSQL connection URL`);
     }
-    if (!["postgres:", "postgresql:"].includes(database.protocol) || database.hostname.endsWith(".railway.internal")) {
+    const host = database.hostname.toLowerCase().replace(/\.$/, "");
+    if (!["postgres:", "postgresql:"].includes(database.protocol) || host === "railway.internal" || host.endsWith(".railway.internal")) {
       throw new Error(`Console ${name} must be externally reachable PostgreSQL`);
     }
   }
