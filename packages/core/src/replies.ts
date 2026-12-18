@@ -268,6 +268,8 @@ export const SHARED_COUNTER_RE = new RegExp(SHARED_COUNTER_SRC);
 const RULES: Rule[] = [
   // Positive idioms that contain a negation word (incl. colloquial "no yeah" / "nah yeah").
   r("yes", "\\b(?:no problem|no prob(?:lem)?s?|not a problem|no doubt|no question|why not|why the hell not|por que no|can't wait|cannot wait|can not wait|wouldn't miss it|would not miss it|don't see why not|i don't mind|don't mind|no reason not to|how could i say no|never say no|not gonna say no|(?:no|nah),?\\s+yeah(?!\\s*,?\\s*(?:no|nah|nope)\\b)|" + NO_WAY_MISS_SRC + ")\\b", true),
+  // A negated refusal verb accepts: "don't count me out", "never pass on this", "I won't decline".
+  r("yes", "\\b(?:don't|do not|never|won't|will not)\\s+(?:ever\\s+)?(?:count me out|pass on (?:this|that|it|a|an|the)\\b|decline|bail)\\b", true),
   // Double negatives ("not not interested", "I wouldn't say no"): hedge/clarify, NEVER hard no.
   r("unsure", DOUBLE_NEGATIVE_HEDGE_SRC),
   // Reversals: what follows replaces what came before.
