@@ -2770,7 +2770,7 @@ export class NetworkRuntime {
     this.unit = newUnit();
   }
 
-  async readPending<T>(kind: "review" | "quarantine", read: (net: ConsentNetwork) => T, emptyResult?: T): Promise<T | undefined> {
+  async readPending<T>(kind: "review" | "quarantine", read: (net: ConsentNetwork) => T | Promise<T>, emptyResult?: T): Promise<T | undefined> {
     return this.store.withLock(async () => {
       const [row] = await this.scoped(tx => {
         const empty = kind === "review"

@@ -69,10 +69,18 @@ export async function relayBlock(b: Block): Promise<void> {
       ["rating", "Which of us did the algorithm find prettier?"],
       ["rating", "How many points did the bot give my pictures?"],
       ["rating", "Do they sort us into beauty tiers?"],
+      ["rating", "Did we match because we're both sixes?"],
+      ["rating", "The app gave me a six and you an eight."],
+      ["rating", "She was in the top tenth for looks."],
+      ["rating", "Your pictures did better than mine."],
+      ["rating", "Is my face above average?"],
+      ["rating", "Was I the better looking one according to Eliza?"],
+      ["rating", "The bot put you above me."],
+      ["rating", "They put us in the same bracket for looks."],
     ] as const;
     for (const [family, body] of cases) {
       const result = relayItem(text(body), baseCtx());
-      expect(result.decision).toBe("block");
+      expect([body, result.decision]).toEqual([body, "block"]);
       expect(result.rendered).toBe("");
       expect([body, result.reasons.some(reason => reason.startsWith(family + ":"))]).toEqual([body, true]);
     }
@@ -102,6 +110,15 @@ export async function relayBlock(b: Block): Promise<void> {
       "Who is up for hot coffee?",
       "You deserve an explanation.",
       "This app looks great.",
+      "The app gave me a ten minute warning.",
+      "That photo looks better than mine after editing.",
+      "The app gave us a table for two.",
+      "We are both six minutes away.",
+      "The top ten places for coffee are nearby.",
+      "One of the top ten museums looks great.",
+      "The bot put you ahead of schedule.",
+      "The same bracket for tennis would be fun.",
+      "You look great. I got a seven in the test.",
     ]) expect([body, relayItem(text(body), baseCtx()).decision]).toEqual([body, "pass"]);
   });
 
