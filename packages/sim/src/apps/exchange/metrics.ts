@@ -74,6 +74,6 @@ export function exchangeMetrics(run: ExchangeWorldRun): ExchangeMetrics {
     mutualYesLift,
     intakePositiveControlsOk,
     availabilityRepliesListed: run.availabilityIntake.repliesListed,
-    newMissesVsDevelop: run.availabilityIntake.giveawaysTotal - run.availabilityIntake.giveawaysListed,
+    newMissesVsDevelop: Math.max(0, run.availabilityIntake.giveawaysTotal - run.availabilityIntake.giveawaysListed) || 0,
   };
 }
