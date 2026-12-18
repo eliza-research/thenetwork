@@ -16,11 +16,22 @@ export interface FriendFactoryOptions {
   joinDays?: [number, number];
 }
 
+const rate = (value: number | undefined, fallback: number): number =>
+  value !== undefined && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
+
 export function friendFactory(o: FriendFactoryOptions = {}) {
   const seed = o.seed ?? 1;
+  const joinRate = rate(o.joinRate, 0.7);
+  const badActorRate = rate(o.badActorRate, 0.04);
+  // A negative or inverted join window scheduled the friend before the invite;
+  // a non-finite bound made the delay NaN. Both fall back to a sane window.
+  const [rawLo, rawHi] = o.joinDays ?? [1, 4];
+  const joinDays: [number, number] = Number.isFinite(rawLo) && Number.isFinite(rawHi)
+    ? [Math.max(0, Math.min(rawLo, rawHi)), Math.max(0, Math.max(rawLo, rawHi))]
+    : [1, 4];
   return (inviter: Persona, friendName: string, seq: number): { persona: Persona; joinDelayMs: number } | undefined => {
     const r = new Rng(hash32("friend", seed, inviter.id, seq));
-    if (!r.bool(o.joinRate ?? 0.7)) return undefined;
+    if (!r.bool(joinRate)) return undefined;
     const [p] = generatePersonas({
       n: 1, seed: hash32("friend-persona", seed, inviter.id, seq), cityWeights: { nyc: 1, sf: 0 }, adversarialRate: 0, minorShare: 0,
       joinSpreadDays: 1, idPrefix: `nyc-g${hash32("friend-id", inviter.id, seq).toString(36)}-`, richness: { minimal: 0.5, light: 0.5 },
@@ -43,12 +54,12 @@ export function friendFactory(o: FriendFactoryOptions = {}) {
     }
     p.relationships = [{ to: inviter.id, type: "friend", closeness: 0.6 }];
     inviter.relationships.push({ to: p.id, type: "friend", closeness: 0.6 });
-    if (r.bool(o.badActorRate ?? 0.04)) {
+    if (r.bool(badActorRate)) {
       p.hidden.adversarial = r.pick(["spammer", "scammer"] as const);
     }
     Object.assign(p.hidden, computeStrataSignals(p, new Rng(hash32("friend-strata", seed, inviter.id, seq))));
     if (!canBeMatched(p.hidden.trueAge)) p.hidden.trueAttractiveness = undefined;
-    const [d0, d1] = o.joinDays ?? [1, 4];
+    const [d0, d1] = joinDays;
     return { persona: p, joinDelayMs: Math.round(r.range(d0, d1) * DAY + r.int(0, 8) * HOUR) };
   };
 }
