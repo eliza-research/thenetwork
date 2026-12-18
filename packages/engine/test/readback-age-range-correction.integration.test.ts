@@ -48,3 +48,19 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+// Append to packages/engine/test/readback-age-range-correction.integration.test.ts
+describe("love onboarding Portuguese and Spanish digit age ranges", () => {
+  it("reads Portuguese and Spanish digit ranges like their between twin", () => {
+    expect(extractLoveProfile([{ text: "entre 25 e 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "entre 25 y 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "between 25 and 35", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile(["busco alguém entre 25 e 35 anos"]).ageRange?.value).toEqual([25, 35]);
+    expect(extractLoveProfile([{ text: "de 25 a 35 anos", asked: "ageRange" }]).ageRange?.value).toEqual([25, 35]);
+  });
+
+  it("leaves non-age entre pairs unread", () => {
+    expect(extractLoveProfile([{ text: "entre 25 e 35 dólares", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([{ text: "tengo entre 25 y 35 dólares", asked: "ageRange" }]).ageRange?.value).toBeUndefined();
+  });
+});

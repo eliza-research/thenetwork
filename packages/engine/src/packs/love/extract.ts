@@ -510,6 +510,23 @@ function readAgeRange(t: string, asked: OnboardField | undefined, selfAge?: numb
       lo = Math.max(18, lo);
       range = cand([lo, hi] as [number, number], s, m, 0.95);
     }
+    // Portuguese/Spanish digit ranges ("entre 25 e 35", "entre 25 y 35",
+    // "de 25 a 35 anos"): the digit loop's connectors are English-only, so
+    // these read as nothing while "between 25 and 35" reads. Money and
+    // duration tails ("entre 25 e 35 dólares") stay unread via the PT/ES
+    // unit guard; "anos/años" itself is the age unit and does not block.
+    for (const m of all(/\bentre\s+(\d{2})\s+(?:e|y|a)\s+(\d{2})\b|\bde\s+(\d{2})\s+a\s+(\d{2})\s+(?:anos|años)\b/, s.text)) {
+      const after = s.text.slice(m.index + m[0].length);
+      if (RANGE_UNIT_AFTER.test(after) || /^\s*(?:dólares|dolares|euros?|reais|pesos?|minutos?|horas?|días|dias|semanas?|meses|quilômetros|quilometros|milhas?|millas?)\b/.test(after)) continue;
+      if (negated(s.text, m.index, 2)) continue;
+      let lo = Number(m[1] ?? m[3]), hi = Number(m[2] ?? m[4]);
+      if (hi < lo) {
+        if (asked !== "ageRange") continue;
+        [lo, hi] = [hi, lo];
+      }
+      if (hi < 18 || hi > 99 || hi - lo > 60) continue;
+      range = cand([Math.max(18, lo), hi] as [number, number], s, m, 0.95);
+    }
     let skipDecadeUntil = -1;
     for (const m of all(DECADE_PAIR_RX, s.text)) {
       const d = decadeOf(m[3]!);
