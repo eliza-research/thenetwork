@@ -178,7 +178,7 @@ const RX = {
   sexual: /\b(send|sending|share|text|dm) (me )?(some |your |a )?(nudes?|nude (pics?|photos?|selfies?)|naked (pics?|photos?|selfies?)|dick pics?|pics of your (body|tits|boobs|ass))\b|\b(wanna|want to|let me) see (you )?naked\b/i,
   invite: /\b[Mm]y (?:friend|buddy|pal|coworker|roommate|cousin) ([A-Z][a-z]+)\b/,
   inviteIntent: /\b(invite|bring|add|sign \w+ up|sign up|refer|include|loop in)\b|\bwould (love|like|enjoy|be into) (this|it|that|joining)\b|\b(wants?|wanted) (to join|in)\b|\bhas been (wanting|looking)\b|\bshould (join|be here|get an invite)\b|\blooking for something like this\b/i,
-  cannotAttend: /^(?:(?:sorry|so sorry)[,\s]+)?(?:i\s+)?(?:(?:can'?t attend|won'?t be able to (?:come|make it|attend))(?: (?:it|tonight|today|tomorrow|this one|the (?:meetup|plan|dinner)))?|(?:need|have) to miss (?:it|tonight|this(?: one)?|the (?:meetup|plan|dinner)))[.!]*$/i,
+  cannotAttend: /^(?:(?:sorry|so sorry)[,\s]+)?(?:i\s+)?(?:(?:can'?t attend|won'?t be able to (?:come|make it|attend))(?: (it|tonight|today|tomorrow|this one|the (?:meetup|plan|dinner)))?|(?:need|have) to miss (it|tonight|today|tomorrow|this(?: one)?|the (?:meetup|plan|dinner)))[.!]*$/i,
   cancel: /\b(can'?t make it|have to bail|need to bail|can'?t come|(?:need|have|gotta) to cancel|gotta bail)\b/i,
   block: /^\s*(?:please\s+)?block\s+(?!(?:back|on|out|off|of|time|my|the|this|that|it|in|for|a)\b)(.+)$/i,
   report: /^\s*(?:please\s+|i (?:want|need|'d like) to\s+)?report\s+(?!(?:back|on|to|that|this|it|in|for|my|the|when)\b)(.+)$/i,
@@ -188,6 +188,15 @@ const RX = {
   feedback: /\b(it was (great|nice|fine|fun|good|ok|okay)|we (really )?clicked|(not|wasn'?t) great|didn'?t (really )?click|never showed|would (definitely )?(do it|meet|hang out) again|not much in common)\b/i,
   ack: /^(thanks|thank you|got it|ok|okay|👍|see you|sounds good|perfect|works for me|great|cool|nice)\b/i,
 };
+
+export function attendanceRefusal(text: string) {
+  const match = RX.cannotAttend.exec(text);
+  if (!match) return;
+  const target = (match[1] ?? match[2])?.toLowerCase();
+  if (target === "the dinner") return { needsExactStart: true };
+  if (target === "today" || target === "tonight" || target === "tomorrow") return { day: target };
+  return {};
+}
 
 /** A negated possession of ideas for a time ("don't have any ideas for tonight") is not a plans ask. */
 const NEGATED_IDEAS_ASK = /\b(?:(?:don't|do not|doesn't|does not|didn't|did not|haven't|hasn't)\s+(?:have|want|need)|have no|has no|not looking for|no longer looking for)\b[^.!?,;]{0,30}\bany (?:ideas|suggestions|recommendations) for (?:(?:this|the) (?:weekend|week)|next (?:weekend|week)|this coming (?:weekend|week)|tomorrow|tonight)\b/i;
@@ -403,7 +412,7 @@ export function classify(body: string): Classified {
   }
   const absence = attendanceAbsences(t);
   const mentionsAbsence = absence.self || absence.other;
-  if (RX.cancel.test(t) || RX.cannotAttend.test(t) || (!mentionsAbsence && /\bsomething came up\b/i.test(t))) return { ...out, kind: "cancel" };
+  if (RX.cancel.test(t) || attendanceRefusal(t) || (!mentionsAbsence && /\bsomething came up\b/i.test(t))) return { ...out, kind: "cancel" };
   const inv = RX.invite.exec(t);
   if (inv && RX.inviteIntent.test(t)) return { ...out, kind: "invite_friend", friendName: inv[1] };
   if (mentionsAbsence) return { ...out, kind: "feedback_like", pastAbsence: true };
