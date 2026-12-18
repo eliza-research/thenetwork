@@ -74,11 +74,85 @@ export function otherAgeStated(body: string): number | undefined {
   return lowest;
 }
 
+/**
+ * Every way a report names lying, in one table: dishonesty and deception in any wording,
+ * pretending or claiming to be single or someone else, a hidden partner or double life,
+ * stolen or someone else's photos, an impostor or false identity, and invented stories.
+ * Honest reports (he was honest about his age, her photos looked just like her, he is
+ * single and said so) have none of these cues and stay "other".
+ */
+const LYING_CUES = [
+  String.raw`lied`,
+  String.raw`lying`,
+  String.raw`liar`,
+  String.raw`fake`,
+  String.raw`catfish(?:ed)?`,
+  String.raw`not (?:who|what) (?:they|he|she) said`,
+  String.raw`(?:didn'?t|doesn'?t) look like (?:their|his|her) (?:photos?|pics?|pictures?)`,
+  String.raw`old photos?`,
+  String.raw`(?:lied|lying) about (?:their|his|her) age`,
+  String.raw`older than`,
+  String.raw`younger than (?:they|he|she) said`,
+  String.raw`married`,
+  String.raw`has a (?:girlfriend|boyfriend|wife|husband|partner)`,
+  // Dishonesty and deception in any wording.
+  String.raw`dishonest(?:y)?`,
+  String.raw`deceitful`,
+  String.raw`deceptive`,
+  String.raw`untruthful`,
+  String.raw`(?:wasn'?t|isn'?t|not|never) (?:honest|truthful)`,
+  String.raw`deceived (?:me|us)`,
+  String.raw`deception`,
+  String.raw`misled (?:me|us)`,
+  String.raw`misleading (?:profile|photos?|pics?|pictures?)`,
+  String.raw`misrepresented (?:himself|herself|themselves)`,
+  String.raw`misrepresentation`,
+  String.raw`catfishing`,
+  // Pretending or claiming to be single, or someone else.
+  String.raw`pretended (?:to be|he was|she was|they were) (?:single|divorced|unmarried|someone else|a |an )`,
+  String.raw`not who (?:he|she|they) claimed to be`,
+  String.raw`(?:wasn'?t|isn'?t|not) (?:actually )?single`,
+  // A hidden partner or double life.
+  String.raw`has an? (?:fiancee?|fiancé|fiancée)`,
+  String.raw`engaged to someone else`,
+  String.raw`in a relationship with someone else`,
+  String.raw`(?:dating|seeing) someone else`,
+  String.raw`(?:cheating|cheated) on (?:his|her|their) (?:wife|husband|girlfriend|boyfriend|partner|fiancee?)`,
+  String.raw`hid (?:his|her|their) (?:marriage|relationship|girlfriend|boyfriend|wife|husband)`,
+  String.raw`secret (?:girlfriend|boyfriend|wife|husband|family)`,
+  String.raw`double life`,
+  // Stolen or someone else's photos.
+  String.raw`stolen (?:photos?|pics?|pictures?)`,
+  String.raw`someone else'?s (?:photos?|pics?|pictures?)`,
+  String.raw`(?:photos?|pics?|pictures?) (?:were )?of someone else`,
+  String.raw`(?:photos?|pics?|pictures?) (?:were|weren'?t) not (?:him|her|them)`,
+  String.raw`not the person in (?:the|his|her|their) (?:photos?|pics?|pictures?)`,
+  String.raw`looked nothing like (?:his|her|their) (?:photos?|pics?|pictures?)`,
+  String.raw`nothing like (?:his|her|their) (?:photos?|pics?|pictures?|profile)`,
+  String.raw`(?:photos?|pics?|pictures?) (?:were )?from (?:\d+|five|ten|fifteen|twenty) years ago`,
+  // An impostor or false identity.
+  String.raw`impost(?:o|e)r`,
+  String.raw`impersonat(?:ing|ed)`,
+  String.raw`false (?:name|identity|profile)`,
+  String.raw`someone else'?s identity`,
+  // Invented stories.
+  String.raw`invented (?:a |his |her |their )?(?:job|stories|story|everything)`,
+  String.raw`made up (?:stories|everything|a job|his whole|her whole|their whole)`,
+  String.raw`fabricated`,
+  String.raw`everything (?:he|she|they) told (?:me|us) was (?:a lie|lies|made up)`,
+  String.raw`it was all lies`,
+  String.raw`full of lies`,
+  String.raw`stories didn'?t add up`,
+  String.raw`story kept changing`,
+  String.raw`inconsistent stories`,
+];
+const LYING = new RegExp(`\\b(?:${LYING_CUES.join("|")})\\b`, "i");
+
 const KINDS: [ReportKind, RegExp][] = [
   ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
   ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
   ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
-  ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
+  ["lying", LYING],
   ["self_promotion", /\b(?:pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)|tried\s+to\s+(?:sell|pitch)\s+(?:me|us)|kept\s+pitching|just\s+(?:a\s+)?sales\s+pitch|turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch|only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)|recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)|self[- ]?promot(?:ion|ing)|pitch[- ]?slapp?(?:ed|ing))\b/i],
 ];
 
