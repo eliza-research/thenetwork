@@ -68,6 +68,8 @@ export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsStat
 
 export function shapeDelta(d: ObsDelta, cls: ViewClass, truth: boolean): ObsDelta {
   const out: ObsDelta = d.opportunities ? { ...d, opportunities: d.opportunities.map(o => stripOracle(o, truth)) } : { ...d };
+  // Mirror shapeState: hidden truth only travels to a full view with the truth lens on.
+  if (!truth || cls === "counts") delete out.truth;
   if (cls === "full") return out;
   if (out.members) out.members = out.members.map(countsMember);
   if (out.opportunities) out.opportunities = out.opportunities.map(countsOpp);
