@@ -487,7 +487,14 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         }
       }
       const baseOk = (v: Venue) => venueFits(v, p.invited, maxBudget);
-      const best = (strictestBudget ? chooseVenueForCity(p.city, inp.venues, inv, v => baseOk(v) && venueCostFitsTier(strictestBudget!, v.priceTier), withinTravelLimit) : undefined)
+      // spec/planFormation.md, "Friends prefers a venue every primary invitee can reach": the
+      // spend preference only ranks venues every invitee can reach. A free/low venue outside
+      // an invitee's travel limit must not beat a reachable venue, or the travel filter below
+      // drops the invitees the reachable venue would have seated.
+      const strictBest = strictestBudget
+        ? chooseVenueForCity(p.city, inp.venues, inv, v => baseOk(v) && venueCostFitsTier(strictestBudget, v.priceTier), withinTravelLimit)
+        : undefined;
+      const best = (strictBest && Object.entries(strictBest.minutes).every(([id, minutes]) => withinTravelLimit(id, minutes)) ? strictBest : undefined)
         ?? chooseVenueForCity(p.city, inp.venues, inv, baseOk, withinTravelLimit);
       if (!best) return null;
       venue = best.venue;
