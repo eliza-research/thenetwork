@@ -80,6 +80,15 @@ describe("stripMetadata keeps photo orientation for PNG and WebP, like JPEG", ()
     expect(has(stripMetadata(webp(), "image/webp", false), "EXIF")).toBe(false);
   });
 
+  test("a Buffer WebP input is not mutated when the VP8X flags are rewritten", () => {
+    const input = Buffer.from(webp());
+    const before = Buffer.from(input);
+    const w = stripMetadata(input, "image/webp");
+    expect(w[20]! & 0x08).toBe(0x08);
+    expect(w[20]! & 0x24).toBe(0);
+    expect(Buffer.compare(input, before)).toBe(0);
+  });
+
   test("a simple-format WebP with a stray EXIF chunk and no VP8X drops the EXIF instead of emitting it undeclared", () => {
     const body = cat(
       enc("WEBP"),

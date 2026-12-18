@@ -276,11 +276,11 @@ function riffChunks(b: Uint8Array, at: number, end: number, keep: Set<string>, s
         if (len < 16) throw new BadImage("webp: bad frame");
         const inner = concat(riffChunks(b, i + 24, i + 8 + len, WEBP_FRAME_KEEP, seen));
         const size = 16 + inner.length;
-        const head = b.slice(i, i + 24);
+        const head = Uint8Array.from(b.subarray(i, i + 24));
         head[4] = size & 0xff; head[5] = (size >> 8) & 0xff; head[6] = (size >> 16) & 0xff; head[7] = (size >>> 24) & 0xff;
         chunks.push(head, inner);
       } else {
-        const c = b.slice(i, i + 8 + Math.min(padded, end - i - 8));
+        const c = Uint8Array.from(b.subarray(i, i + 8 + Math.min(padded, end - i - 8)));
         if (type === "VP8X" && c.length > 8) c[8] = c[8]! & ~0x2c;
         chunks.push(c);
       }
