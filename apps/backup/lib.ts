@@ -67,8 +67,10 @@ export async function rowCounts(q: SQL, schemas = SCHEMAS): Promise<Record<strin
 }
 
 export function manifestCountSummary(manifest: Manifest): { tables: number; rows: number } {
-  const counts = [...Object.values(manifest.rowCounts), ...Object.values(manifest.additionalRowCounts ?? {})];
-  return { tables: counts.length, rows: counts.reduce((total, count) => total + count, 0) };
+  // A table named in both maps is one table: the primary count wins, never both.
+  const counts = new Map(Object.entries(manifest.additionalRowCounts ?? {}));
+  for (const [table, count] of Object.entries(manifest.rowCounts)) counts.set(table, count);
+  return { tables: counts.size, rows: [...counts.values()].reduce((total, count) => total + count, 0) };
 }
 
 /** The tables whose counts differ (or that one side lacks). Empty: the restore matches the manifest. */
