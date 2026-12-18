@@ -8,7 +8,7 @@ import { friendshipMetrics, friendshipOutboundLog, teenBreachesOf } from "../src
 import { engineInputOf, friendshipPackMatcher, friendshipTeenMatcher, planToProposal, slotIndexOf, teenProposalOf } from "../src/apps/friendship/packMatcher.ts";
 import { FRIENDSHIP_START_DAY_KEY, SLOTS, generateFriendshipPersonas, type FriendshipPersona } from "../src/apps/friendship/persona.ts";
 import { TEEN_WORLD } from "../src/generator.ts";
-import { cuesOf, slotTime, type FriendshipSnapshot } from "../src/apps/friendship/snapshot.ts";
+import { buildFriendshipSnapshot, cuesOf, slotTime, type FriendshipSnapshot } from "../src/apps/friendship/snapshot.ts";
 import { VENUES, runFriendshipWorld, runFriendshipWorldAsync, type FriendshipMatcher, type FriendshipProposal, type FriendshipWorld } from "../src/apps/friendship/world.ts";
 import { teenWindowAllowed } from "../src/teen.ts";
 
@@ -125,6 +125,25 @@ test("a report after one friendship meetup stops a later reveal in the same batc
   expect(result.flows[1]?.stage).toBe("dropped_policy");
   expect(result.contacts).toHaveLength(1);
   expect(result.contacts[0]?.key).toBe(result.flows[0]?.key);
+});
+
+test("Monday planning sees Sunday attendance but waits for the actual feedback and repeat replies", () => {
+  const { personas, ids } = cast();
+  const result = runFriendshipWorld({ seed: 5, n: personas.length, weeks: 2, personas, matcher: fixedWeek([
+    table([ids.a16, ids.b17, ids.c18], "sun_pm"),
+  ]) });
+  const { state } = result.world;
+  const replyAt = state.feedback[0]!.at;
+  expect(replyAt).toBeGreaterThan(state.now);
+  const morning = buildFriendshipSnapshot(personas, state);
+  expect(morning.outcomes[0]!.attended).toHaveLength(3);
+  expect(morning.feedback).toEqual([]);
+  expect(morning.outcomes[0]!.positive).toEqual([]);
+  expect(morning.edges.some(e => e.type === "would_interact_again")).toBe(false);
+  const received = buildFriendshipSnapshot(personas, { ...state, now: replyAt });
+  expect(received.feedback).toEqual(state.feedback);
+  expect(received.outcomes[0]!.positive.length).toBeGreaterThan(0);
+  expect(received.edges).toContainEqual(expect.objectContaining({ type: "would_interact_again", createdAt: replyAt }));
 });
 
 test("friendship world, teen introductions stopped: the same proposals never reach a minor", () => {

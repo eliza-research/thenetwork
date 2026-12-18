@@ -237,11 +237,18 @@ export function buildFriendshipSnapshot(personas: readonly FriendshipPersona[], 
     if (canBeMatched(view.age) || view.ready) intents.push({ id: `${p.id}:friendship`, memberId: p.id, category: "social", objective: "meet people nearby to do things with", horizonDays: 365, status: "active", createdAt: joinedAt });
     presence.push({ memberId: p.id, city: pCity, type: "home", areas: [hoodOf(p.stated.home, pCity).name, ...p.stated.often.map(h => hoodOf(h, pCity).name)] });
   }
+  const feedback = state.feedback.filter(f => f.at <= state.now).map(f => ({ ...f }));
+  const replied = new Map<string, Set<MemberId>>();
+  for (const f of feedback) if (f.opportunityId) {
+    if (!replied.has(f.opportunityId)) replied.set(f.opportunityId, new Set());
+    replied.get(f.opportunityId)!.add(f.from);
+  }
   return {
-    now: state.now, members, facets, intents, presence, edges: state.edges.map(e => ({ ...e })), recentProposals: [],
-    interactions: state.interactions.map(i => ({ ...i })), feedback: state.feedback.map(f => ({ ...f })), safetyHolds: state.safetyHolds.map(h => ({ ...h })),
+    now: state.now, members, facets, intents, presence, edges: state.edges.filter(e => e.createdAt <= state.now).map(e => ({ ...e })), recentProposals: [],
+    interactions: state.interactions.map(i => ({ ...i })), feedback, safetyHolds: state.safetyHolds.map(h => ({ ...h })),
     crews: state.crews.map(c => ({ ...c, members: [...c.members], sessions: [...c.sessions] })), offered: state.offered.map(c => ({ ...c })),
-    outcomes: state.outcomes.map(o => ({ ...o })), checkIns: Object.fromEntries([...state.checkIns].map(([k, v]) => [k, [...v]])),
+    outcomes: state.outcomes.map(o => ({ ...o, positive: o.positive.filter(id => replied.get(o.planId)?.has(id)) })),
+    checkIns: Object.fromEntries([...state.checkIns].map(([k, v]) => [k, [...v]])),
     lastPlannedAt: Object.fromEntries(state.lastPlannedAt), week: state.week,
     ...(teenIntrosStoredOn(teenFriendApp("friendship"), state.teenStop) ? { teenIntros: true } : {}),
   };
