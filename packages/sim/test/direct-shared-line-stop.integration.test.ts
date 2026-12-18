@@ -30,6 +30,11 @@ test.each([
   { text: "My ex said I never want to hear from you again", stops: false },
   { text: "I never want to hear from you again?", stops: false },
   { text: "Stop love", stops: false, leave: "love" },
+  { text: "Stop slop.date", stops: false, leave: "love" },
+  { text: "leave friendship", stops: false, leave: "friendship" },
+  { text: "leave friends.help", stops: false, leave: "friendship" },
+  { text: "Stop career", stops: false, leave: "career" },
+  { text: "Stop peon.biz", stops: false, leave: "career" },
 ])("the shared line honors the scope of $text", ({ text, stops, leave }) => {
   const phone = "+12125550111";
   const now = Date.UTC(2026, 10, 22, 17);
@@ -44,7 +49,8 @@ test.each([
     expect(resolveConsent({ app: appEvent, global })).toBe(stops ? "opted_out" : "opted_in");
   }
 
-  const conversation = parseOptOut(text, { apps: apps.map(app => app.domain) });
+  const conversation = parseOptOut(text, { apps: apps.flatMap(app => [app.id, app.domain]) });
+  if (leave) expect(conversation).toMatchObject({ match: "likely", scope: "app" });
   expect(conversation.match !== "none" && conversation.scope === "all").toBe(stops);
   const channel = new SimChannel(new SimClock(now));
   channel.register(phone);

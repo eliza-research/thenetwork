@@ -19,15 +19,6 @@ on:
     branches: [main, develop]
     paths-ignore: &docs
       - '*.md'
-      - 'docs/*'
-      - 'docs/audit/**'
-      - 'docs/compliance/**'
-      - 'docs/design/**'
-      - 'docs/readme/**'
-      - 'docs/research/**'
-      - 'docs/results/**'
-      - 'docs/testing/**'
-      - 'research/**'
       - '.agents/**'
       - '.claude/**'
   pull_request:

@@ -1,5 +1,5 @@
 // Evaluate the Love AppPack (the real engine with lovePack) against the baselines on the love
-// world, with the launch gates of docs/results/2026-10-08-love-pack.md. No LLM calls.
+// world, with the launch gates of archived 2026-10-08 love pack report. No LLM calls.
 //   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/src/apps/love/packEval.ts --seeds 1-4 --weeks 4 [--arms random,greedy,oracle,love]
 //       [--variant '{"congestion":{"scarceDegree":0}}' --variant-name no-scarce] [--json out.json] [--md]
 // Arms: random, greedy, oracle (the world's baselines) and love (the pack with its defaults); every
@@ -269,7 +269,7 @@ export function armBias(a: ArmResult): { demo: BiasReport; quintile?: BiasReport
 }
 
 export interface Gate { name: string; value: number; target: string; pass: boolean }
-/** The launch gates for "matches go well" (docs/results/2026-10-08-love-pack.md section 3). */
+/** The launch gates for "matches go well" (archived 2026-10-08 love pack report section 3). */
 export function gates(a: ArmResult, random: ArmResult): Gate[] {
   const M = (f: (m: LoveMetrics) => number, r = a) => mean(r.metrics.map(f));
   const sdr = M(m => m.secondDateRate), sdrR = M(m => m.secondDateRate, random);

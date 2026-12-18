@@ -1,7 +1,7 @@
 // Love ground-truth oracle (pure, offline, deterministic in its seed). Reads hidden truth. The
 // matcher under test never sees it; the harness and the metrics compare the matcher against it.
 //
-// Model (docs/results/2026-10-08-love-world.md, "Oracle"):
+// Model (archived 2026-10-08 love world report, "Oracle"):
 //   perceived latent  L(a->b) = c0 + warmth_a + wD * D_b + wT * taste_a . traits_b + ageFit_a(b) - wS * D_a
 //                     (actor effect, partner effect = desirability hierarchy, revealed "type", selectivity)
 //   after meeting     L'(a->b) = L(a->b) + chem(a,b) + side noise; chem is SYMMETRIC per pair, seeded,

@@ -1,7 +1,7 @@
 // Friendship personas (NYC): a New Yorker with HIDDEN truth (only the oracle reads it) and a
 // STATED side (what they would tell the agent at onboarding; domain research C6). The snapshot
 // (snapshot.ts) shows only the stated side, filtered by profile richness, plus the verification
-// results and safety cues the Network itself observed. See docs/results/2026-10-08-friendship-pack.md.
+// results and safety cues the Network itself observed. See archived 2026-10-08 friendship pack report.
 import { requireSimulationCount } from "../../input.ts";
 import type { City, MemberId } from "@thenetwork/core";
 import { ACTIVITIES, activityAllAges, type ActivityType } from "@thenetwork/engine/src/packs/network/activities.ts";

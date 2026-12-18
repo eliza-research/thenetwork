@@ -1,4 +1,4 @@
-// State persistence (docs/network.md 11, admin-console gap 1): exportState / importState, the
+// State persistence (archived network guide 11, admin-console gap 1): exportState / importState, the
 // stores (MemoryStore, PgStore) and runTick. The proof: a Network that restarts from its stored
 // state does exactly what an uninterrupted one does.
 import { fileAt } from "../../core/src/runtime/files.ts";

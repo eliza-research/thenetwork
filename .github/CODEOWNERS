@@ -14,7 +14,7 @@
 # 2. Consent, Leak Guards & Privacy Keyring
 /packages/core/src/guard.ts                     @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/core/src/model-output-guard.ts        @eliza-research/maintainers @eliza-research/trust-safety @lalalune
-/packages/mcp/src/leaks.ts                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
+/packages/mcp/src/tools.ts                      @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /spec/carrierConsent.md                         @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 /packages/core/src/trajectory/                  @eliza-research/maintainers @eliza-research/trust-safety @lalalune
 

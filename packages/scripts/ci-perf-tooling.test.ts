@@ -10,7 +10,7 @@ describe("CI performance tooling", () => {
   test("vitest-shard partitions node and browser files cleanly and balances LPT load", () => {
     const sample = [
       "packages/core/test/foundation.test.ts",
-      "packages/network/test/opp-detail-messages.integration.test.ts",
+      "apps/observatory/test/opp-detail-messages.integration.test.ts",
       "packages/network/test/probe-offered-slots.integration.test.ts",
       "packages/network/test/probe-offered-slots-2.integration.test.ts",
       "packages/network/test/review-judge.integration.test.ts",
@@ -27,6 +27,7 @@ describe("CI performance tooling", () => {
     ]);
     expect(node.length + browser.length).toBe(sample.length);
 
+    expect(fileWeight("apps/observatory/test/opp-detail-messages.integration.test.ts")).toBe(100);
     const shards = assignShards(node.map((file) => ({ file, weight: fileWeight(file) })), 3);
     expect(shards).toHaveLength(3);
     expect(shards.flat().sort()).toEqual([...node].sort());
@@ -59,11 +60,11 @@ describe("CI performance tooling", () => {
     expect(sched.sims).toBe(true);
     expect(sched.packs).toBe(true);
 
-    const mainPr = plan({ event: "pull_request", ref: "refs/pull/9/merge" }, () => ["docs/results/report.md"]);
+    const mainPr = plan({ event: "pull_request", ref: "refs/pull/9/merge" }, () => ["README.md"]);
     expect(mainPr.integration).toBe("all");
     expect(mainPr.packs).toBe(true);
 
-    const pushMain = plan({ event: "push", ref: "refs/heads/main", before: "abc1234567890" }, () => ["docs/a.md"]);
+    const pushMain = plan({ event: "push", ref: "refs/heads/main", before: "abc1234567890" }, () => ["CONTRIBUTING.md"]);
     expect(pushMain.integration).toBe("all");
     expect(pushMain.packs).toBe(true);
 
@@ -78,7 +79,7 @@ describe("CI performance tooling", () => {
     expect(pushDev.sims).toBe(true);
     expect(pushDev.packs).toBe(false);
 
-    const docPush = plan({ event: "push", ref: "refs/heads/develop", before: "abc1234567890" }, () => ["docs/results/report.md"]);
+    const docPush = plan({ event: "push", ref: "refs/heads/develop", before: "abc1234567890" }, () => ["README.md"]);
     expect(docPush.fast).toBe(false);
     expect(docPush.integration).toBe("none");
     expect(docPush.sims).toBe(false);
@@ -119,7 +120,14 @@ describe("CI performance tooling", () => {
         mkdirSync(dirname(join(tree, rel)), { recursive: true });
         writeFileSync(join(tree, rel), text);
       };
-      for (const [block, started] of [["network", "packages/sim/synthetic/validate.ts"], ["network", "packages/sim/synthetic/generate.ts"], ["network", "packages/sim/src/cli.ts"], ["clef", "packages/engine/clef-fit.ts"]] as const) {
+      for (const [block, started] of [
+        ["network", "packages/sim/synthetic/validate.ts"],
+        ["network", "packages/sim/synthetic/generate.ts"],
+        ["network", "packages/sim/src/cli.ts"],
+        ["clef", "packages/engine/clef-fit.ts"],
+        ["ops", "packages/mcp/db/oauth.sql"],
+        ["pipeline", "packages/notify/db/schema.sql"],
+      ] as const) {
         write(`packages/sim/blocks/${block}.ts`, "");
         write(started, "a");
         const before = simBlockHash(block, tree);

@@ -1,5 +1,5 @@
 // Reports, holds and bans across apps, staff verification, and private photos through the service
-// (docs/admin-console.md 3.7.1; founder decisions 2026-10-08: photos and ratings are for verified
+// (archived admin console guide 3.7.1; founder decisions 2026-10-08: photos and ratings are for verified
 // adults only). Postgres in a database of its own per test process; dry-run sends; fictional numbers
 // (+1 212 555 01xx); photos in a temporary folder (no R2).
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -402,7 +402,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const askLove = async (id: string) => {
       const at = clock.now();
       expect(await signed(id, "Report him, he harassed me.", "love")).toMatchObject({
-        outcome: "handled", app: "love", replies: [expect.stringContaining(`Who do you mean: ${otherNames?.[0].split(" ", 1)[0] ?? "Ben"}?`)],
+        outcome: "handled", app: publicAppId("love"), replies: [expect.stringContaining(`Who do you mean: ${otherNames?.[0].split(" ", 1)[0] ?? "Ben"}?`)],
       });
       expect(await pending("love")).toMatchObject({ at, targets: [loveBen] });
       clock.advance(MINUTE);
@@ -465,7 +465,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
 
     clock.advance(MINUTE);
     expect(await signed("pending-career-report", "Report him, he harassed me.", "career")).toMatchObject({
-      outcome: "handled", app: "career", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
+      outcome: "handled", app: publicAppId("career"), replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
     });
     await competingCareerItem();
     const careerBefore = await pending("career");
@@ -491,7 +491,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const loveMary = (await memberOf("love", mary))!.id;
     await recordMeeting("love", [loveAri, loveMary]);
     expect(await signed("pending-multiword-name-ask", "Report her, she harassed me.", "love")).toMatchObject({
-      app: "love", replies: [expect.stringMatching(/^Who do you mean: Mary\s+Jane\?/)],
+      app: publicAppId("love"), replies: [expect.stringMatching(/^Who do you mean: Mary\s+Jane\?/)],
     });
     await competingCareerItem();
     expect(await signed("pending-multiword-name-answer", "Mary Jane")).toMatchObject({ outcome: "handled", app: publicAppId("love") });
@@ -549,7 +549,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { askLove, pending, reports, signed, clock, loveBen, careerAri } = await signedSafetyFixture(onTestFinished);
     await askLove("ask-qualified-shared-love");
     expect(await signed("ask-qualified-shared-career", "Report him, he harassed me.", "career")).toMatchObject({
-      outcome: "handled", app: "career", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
+      outcome: "handled", app: publicAppId("career"), replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
     });
     clock.advance(MINUTE);
     const competingCareer = async (id: string) => {
@@ -579,11 +579,11 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
   test("an affirmative-looking alternate name still makes a signed shared reply ambiguous", async ({ onTestFinished }) => {
     const { competingLoveProbe, pending, reports, signed, clock } = await signedSafetyFixture(onTestFinished, ["Yeah\tYes", "Yes"]);
     expect(await signed("ask-literal-app", "Report him, he harassed me.", "love")).toMatchObject({
-      app: "love", replies: [expect.stringMatching(/^Who do you mean: Yeah\s+Yes\?/)],
+      app: publicAppId("love"), replies: [expect.stringMatching(/^Who do you mean: Yeah\s+Yes\?/)],
     });
     clock.advance(MINUTE);
     expect(await signed("ask-qualified-app", "Report him, he harassed me.", "career")).toMatchObject({
-      app: "career", replies: [expect.stringMatching(/^Who do you mean: Yes\?/)],
+      app: publicAppId("career"), replies: [expect.stringMatching(/^Who do you mean: Yes\?/)],
     });
     clock.advance(MINUTE);
     const loveQuestion = await pending("love");
@@ -1812,7 +1812,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       return await response.json() as TurnResponse;
     };
     expect(await signed(reporterPhone, "stranger-minor-report", "report Ari, he's only 15")).toMatchObject({
-      outcome: "handled", app: "friendship",
+      outcome: "handled", app: publicAppId("friendship"),
     });
     const initial = s.runtimeFor("friendship")!;
     const state = await initial.pg.load();
@@ -1823,8 +1823,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const reportId = report!.id;
 
     expect(await signed(subjectPhone, "minor-report-subject-leave", "leave friends.help")).toMatchObject({
-      outcome: "handled", app: "friendship", replies: [expect.any(String)],
-      consent: { state: "opted_out", scope: "app", app: "friendship" },
+      outcome: "handled", app: publicAppId("friendship"), replies: [expect.any(String)],
+      consent: { state: "opted_out", scope: "app", app: publicAppId("friendship") },
     });
     expect(await memberOf("friendship", subjectPhone)).toBeUndefined();
     await s.close();

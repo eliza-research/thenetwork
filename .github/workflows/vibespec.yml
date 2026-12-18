@@ -99,7 +99,7 @@ jobs:
           browser=false
           for f in "${files[@]}"; do
             case "$f" in
-              spec/models/*|docs/*|prototype/*)
+              spec/models/*|prototype/*)
                 ;;
               spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|packages/scripts/vibestack.ts|packages/scripts/setup-vibestack.ts|packages/test/bombadil.ts|packages/test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
                 formal=true; browser=true

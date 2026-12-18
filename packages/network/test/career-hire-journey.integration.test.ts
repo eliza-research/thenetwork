@@ -200,7 +200,7 @@ test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed durin
   expect(await decide(item(candidateStop))).toEqual({ ok: true });
   await runtime().deliver();
   expect((await turn(candidateStop!.candidatePhone, "STOP")).body).toMatchObject({ consent: { state: "opted_out", scope: "all" } });
-  expect((await turn(candidateStop!.candidatePhone, "Yes")).body.replies).toEqual(["You're unsubscribed from career, so I can't reply. Reply START to resume."]);
+  expect((await turn(candidateStop!.candidatePhone, "Yes")).body.replies).toEqual(["You're unsubscribed from peon, so I can't reply. Reply START to resume."]);
   await runtime().deliver();
   expect(await messagesOf(item(candidateStop).oppId)).toEqual([expect.objectContaining({ to: candidateStop!.candidate, type: "probe", status: "sent" })]);
   expect(await stateOf(item(candidateStop).oppId)).toBe("SKIPPED");
@@ -210,7 +210,7 @@ test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed durin
   await turn(employerStop!.candidatePhone, "Yes");
   await runtime().deliver();
   expect((await turn(employerStop!.employerPhone, "STOP")).body).toMatchObject({ consent: { state: "opted_out", scope: "all" } });
-  expect((await turn(employerStop!.employerPhone, "Yes")).body.replies).toEqual(["You're unsubscribed from career, so I can't reply. Reply START to resume."]);
+  expect((await turn(employerStop!.employerPhone, "Yes")).body.replies).toEqual(["You're unsubscribed from peon, so I can't reply. Reply START to resume."]);
   await runtime().deliver();
   const after = await messagesOf(item(employerStop).oppId);
   expect(after.map(m => [m.to, m.type])).toEqual(expect.arrayContaining([[employerStop!.employer, "probe"], [employerStop!.candidate, "probe"], [employerStop!.candidate, "cancellation"]]));

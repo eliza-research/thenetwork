@@ -192,7 +192,7 @@ test.skipIf(!pgAvailable)("a signed Career candidate read-back becomes a Hire pr
   // spec/standingIntentManagement.md: an owner pauses an intent while its first probe is queued.
   const pausedPhone = "+12125550186";
   // Fix the membership and draft IDs so the legacy list reference contains a seven-digit run.
-  const memberId = "career_00000000-0000-4000-8000-000000000003";
+  const memberId = "career_00000000-0000-4000-8000-000000000005";
   const invitation = await service.accounts.invite(APPS.career, pausedPhone);
   await db`update platform.memberships set member_id=${memberId} where app_id='career' and member_id=${invitation!.memberId}`;
   expect((await turn("join-pause-candidate", pausedPhone, "join career\nMy name is Vic. I am 31 years old.")).body)
@@ -215,8 +215,8 @@ test.skipIf(!pgAvailable)("a signed Career candidate read-back becomes a Hire pr
   const pausedProbe = await queuedProbe(pausedItem.oppId, memberId);
   expect(pausedProbe?.status).toBe("pending");
   const listed = await turn("list-search", pausedPhone, "LIST MY INTENTS");
-  const reference = "INT-MPGPEEACABCL";
-  const legacyReference = "I-CF6F4402012B";
+  const reference = "INT-OMAPHCAGJHGJ";
+  const legacyReference = "I-EC0F72069769";
   const searchLine = listed.body.replies.join("\n").split("\n").find((line: string) => line.includes("Find work as a data analyst"));
   expect(searchLine).toMatch(/^\d+\. .* · active( · introduction in progress)?( · ends [^·]+)? · INT-[A-P]{12}$/);
   expect(searchLine!.endsWith(` · ${reference}`)).toBe(true);

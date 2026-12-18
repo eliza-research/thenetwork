@@ -33,6 +33,7 @@ describe("CI review requirements", () => {
       "prompts/review-judge.txt",
       "weights/clef-weights.json",
       "packages/sim/run.ts",
+      "packages/mcp/src/tools.ts",
       "spec/lock.json",
       ".github/CODEOWNERS",
     ];

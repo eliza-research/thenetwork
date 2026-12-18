@@ -1,4 +1,4 @@
-// Reports about another member (PRD 36.3, 40.5; docs/admin-console.md 3.7.1): "report X ..." in any
+// Reports about another member (PRD 36.3, 40.5; archived admin console guide 3.7.1): "report X ..." in any
 // app, and the answer to love's check-in after a date. A report keeps ids and a kind, never the
 // reporter's words. Urgent kinds (harassment, unsafe, scam, minor) have a 1-hour staff target; the
 // others 24 hours.

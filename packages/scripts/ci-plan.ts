@@ -33,7 +33,7 @@ const WIDE_IMPACT_PREFIXES = [
   "packages/mcp/src/",
   "packages/db/",
 ] as const;
-const docs = /^(docs\/|research\/|\.agents\/|\.claude\/|[^/]+\.md$)/;
+const docs = /^(\.agents\/|\.claude\/|[^/]+\.md$)/;
 
 function changesSince(since: string): string[] | undefined {
   const diff = spawnSync("git", ["diff", "--name-only", "--no-renames", "-z", since, "HEAD"], { encoding: "utf8" });

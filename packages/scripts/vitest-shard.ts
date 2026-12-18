@@ -6,7 +6,7 @@ import { isBrowserTestPath } from "./ci-triggers.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 
 const HEAVY_FILE_WEIGHTS: Readonly<Record<string, number>> = {
-  "packages/network/test/opp-detail-messages.integration.test.ts": 100,
+  "apps/observatory/test/opp-detail-messages.integration.test.ts": 100,
   "packages/network/test/probe-offered-slots.integration.test.ts": 95,
   "packages/network/test/probe-offered-slots-2.integration.test.ts": 95,
   "packages/network/test/review-judge.integration.test.ts": 70,

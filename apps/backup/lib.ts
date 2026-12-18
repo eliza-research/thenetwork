@@ -1,4 +1,4 @@
-// Shared parts of the backup and restore scripts (docs/deploy.md section 8, runbook-real.md section 8).
+// Shared parts of the backup and restore scripts.
 // A backup is three files under one prefix: db.dump (pg_dump custom format), roles.sql (pg_dumpall
 // --roles-only --no-role-passwords) and manifest.json (exact row counts per table, taken in the same
 // snapshot as the dump, so a restore can be checked table by table).
@@ -103,7 +103,7 @@ export function withDatabase(url: string, db: string): string {
   return u.toString();
 }
 
-// ------------------------------------------------------------------ encryption (docs/deploy.md 8.1)
+// ------------------------------------------------------------------ encryption
 
 /** The first bytes of an encrypted file; then a 12-byte IV, the ciphertext and a 16-byte GCM tag. */
 const MAGIC = Buffer.from("NTBKENC1");
@@ -171,7 +171,7 @@ export async function decryptFile(src: string, dst: string, k: BackupKey): Promi
   }
 }
 
-// ------------------------------------------------------------------ bucket privacy (docs/deploy.md 8.1)
+// ------------------------------------------------------------------ bucket privacy
 
 /**
  * Check that the bucket is not public before anything is uploaded: write a probe object, then GET it

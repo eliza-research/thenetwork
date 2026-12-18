@@ -2121,7 +2121,7 @@ export async function runFiveCitySuite(
     const startMs = fromLocal(2026, 11, 28, 15, tz);
     const m: FiveCityMember = { ...members.find(x => x.city === "sf" && !x.isMinor)!, id: "sf-s16-u", stoppedAll: false, leftApps: [] };
     const peer: FiveCityMember = { ...members.filter(x => x.city === "sf" && !x.isMinor)[1]!, id: "sf-s16-peer" };
-    const knownApps = ["love", "friendship", "career", "ntwrk"];
+    const knownApps = Object.values(APPS).flatMap(app => [app.id, app.domain]);
 
     const hLove = new LiveConsentHarness({
       app: "love",
@@ -2177,6 +2177,7 @@ export async function runFiveCitySuite(
       {
         name: "leave slop.date halts love ConsentNetwork & relays while keeping friends active",
         pass:
+          leaveReading.match === "likely" &&
           leaveReading.scope === "app" &&
           leaveApp === "love" &&
           leaveKeyword === undefined &&
@@ -2186,7 +2187,7 @@ export async function runFiveCitySuite(
           !loveRelayAfterLeave &&
           friendshipFuAfterLeave &&
           friendshipRelayAfterLeave,
-        detail: `loveOptedOut=${loveOptedOutAfterLeave}, friendshipOptedOut=${friendshipOptedOutAfterLeave}, leaveApp=${leaveApp}`,
+        detail: `loveOptedOut=${loveOptedOutAfterLeave}, friendshipOptedOut=${friendshipOptedOutAfterLeave}, leaveApp=${leaveApp}, scope=${leaveReading.scope}, match=${leaveReading.match}`,
       },
       {
         name: "STOP halts all apps (ConsentNetwork opted_out + follow-ups & relays blocked)",
