@@ -2480,6 +2480,18 @@ const FOURSQUARE_OS_SEED_BY_CITY: Readonly<Record<LaunchCity, readonly VenueReco
   ],
 };
 
+function cloneFsqVenue(v: VenueRecord): VenueRecord {
+  const personaPriors: Record<string, VenuePersonaPrior> = {};
+  for (const [persona, prior] of Object.entries(v.personaPriors)) personaPriors[persona] = { ...prior };
+  return {
+    ...v,
+    hours: v.hours.map(h => ({ ...h })),
+    personaPriors,
+    ...(v.hobbies ? { hobbies: [...v.hobbies] } : {}),
+    ...(v.cuisineTags ? { cuisineTags: [...v.cuisineTags] } : {}),
+  };
+}
+
 /**
  * Bounded 5-city curated extract from Foursquare OS Places (Apache 2.0, zero caching ToS limits).
  * Enriches NYC, SF, LA, Chicago, and Miami with verified public all-ages and adult venues
@@ -2487,18 +2499,10 @@ const FOURSQUARE_OS_SEED_BY_CITY: Readonly<Record<LaunchCity, readonly VenueReco
  */
 export function foursquareOsSeedCatalog(city?: CityId): VenueRecord[] {
   if (city === undefined) {
-    return Object.values(FOURSQUARE_OS_SEED_BY_CITY).flat().map(v => ({
-      ...v,
-      hours: v.hours.map(h => ({ ...h })),
-      personaPriors: { ...v.personaPriors },
-    }));
+    return Object.values(FOURSQUARE_OS_SEED_BY_CITY).flat().map(cloneFsqVenue);
   }
   const key = city.trim().toLowerCase() as LaunchCity;
   const list = FOURSQUARE_OS_SEED_BY_CITY[key];
   if (!list) return [];
-  return list.map(v => ({
-    ...v,
-    hours: v.hours.map(h => ({ ...h })),
-    personaPriors: { ...v.personaPriors },
-  }));
+  return list.map(cloneFsqVenue);
 }
