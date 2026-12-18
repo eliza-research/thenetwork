@@ -137,7 +137,7 @@ export function assertLocalDevPostgresUrl(url: string, env: NodeJS.ProcessEnv = 
   return parsed;
 }
 
-export export function resolveEmulateDbUrl(
+export function resolveEmulateDbUrl(
   raw: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
@@ -150,7 +150,7 @@ export export function resolveEmulateDbUrl(
   return trimmed;
 }
 
-interface EmulateStackTokens {
+export interface EmulateStackTokens {
   readonly admin: string;
   readonly reviewer: string;
   readonly safety: string;
