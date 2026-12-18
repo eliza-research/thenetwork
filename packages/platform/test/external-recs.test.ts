@@ -1434,6 +1434,64 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const ebParsed = parseEventbriteCityJsonLd(ebHtml, "nyc", baseQuery, 3_600_000, START_MS);
     expect(ebParsed.map(c => c.url)).toEqual(["https://www.eventbrite.com/e/future-pottery-2"]);
 
+    // A structured JSON-LD locality is a whole locality name, not city-page
+    // membership: another city's event on the public city page is dropped,
+    // while borough/zone localities and locality-free listings stay.
+    const localityEvent = (name: string, locality?: string, region?: string) => ({
+      "@type": "Event",
+      name,
+      description: "Coffee chat",
+      url: `https://lu.ma/${name.toLowerCase().replaceAll(" ", "-")}`,
+      startDate: "2026-11-20T15:00:00Z",
+      location: {
+        "@type": "Place",
+        name: "Cafe",
+        ...(locality ? { address: { "@type": "PostalAddress", addressLocality: locality, addressRegion: region, addressCountry: "US" } } : {}),
+      },
+    });
+    const localityHtml = (events: unknown[]) =>
+      `<html><script type="application/ld+json">${JSON.stringify(events)}</script></html>`;
+    const sfQuery = { ...baseQuery, city: "sf" as const };
+    expect(parseLumaPublicCityHtml(localityHtml([
+      localityEvent("SF Tea", "San Francisco", "CA"),
+      localityEvent("South SF Tea", "South San Francisco", "CA"),
+      localityEvent("Oakland Tea", "Oakland", "CA"),
+      localityEvent("No Locality Tea"),
+    ]), "sf", sfQuery, 3_600_000, START_MS).map(c => c.title)).toEqual(["SF Tea", "No Locality Tea"]);
+    expect(parseEventbriteCityJsonLd(localityHtml([
+      localityEvent("Brooklyn Tea", "Brooklyn", "NY"),
+      localityEvent("West New York Tea", "West New York", "NJ"),
+      localityEvent("Bronx Tea", "The Bronx", "NY"),
+      localityEvent("Staten Tea", "Staten Island", "NY"),
+    ]), "nyc", baseQuery, 3_600_000, START_MS).map(c => c.title)).toEqual(["Brooklyn Tea", "Bronx Tea", "Staten Tea"]);
+
+    // The string-address form schema.org also allows ("Oakland, CA") is
+    // checked the same way, and a present non-string addressLocality
+    // fails closed instead of passing unchecked.
+    const rawEvent = (name: string, location: unknown) => ({
+      "@type": "Event",
+      name,
+      description: "Coffee chat",
+      url: `https://lu.ma/${name.toLowerCase().replaceAll(" ", "-")}`,
+      startDate: "2026-11-20T15:00:00Z",
+      location,
+    });
+    const place = (address: unknown) => ({ "@type": "Place", name: "Cafe", address });
+    expect(parseLumaPublicCityHtml(localityHtml([
+      rawEvent("SF String Tea", place("San Francisco, CA")),
+      rawEvent("Oakland String Tea", place("Oakland, CA")),
+      rawEvent("Oakland Street Tea", place("123 Main St, Oakland, CA 94612")),
+      rawEvent("SF Street Tea", place("456 Mission St, San Francisco, CA 94105")),
+      rawEvent("Numeric Locality Tea", place({ "@type": "PostalAddress", addressLocality: 94105, addressRegion: "CA" })),
+      rawEvent("Object Locality Tea", place({ "@type": "PostalAddress", addressLocality: { name: "Oakland" }, addressRegion: "CA" })),
+      rawEvent("No Locality Tea", { "@type": "Place", name: "Cafe" }),
+    ]), "sf", sfQuery, 3_600_000, START_MS).map(c => c.title)).toEqual(["SF String Tea", "SF Street Tea", "No Locality Tea"]);
+    expect(parseEventbriteCityJsonLd(localityHtml([
+      rawEvent("Brooklyn String Tea", place("Brooklyn, NY")),
+      rawEvent("West NY String Tea", place("West New York, NJ")),
+      rawEvent("Bronx String Tea", place("The Bronx, NY")),
+    ]), "nyc", baseQuery, 3_600_000, START_MS).map(c => c.title)).toEqual(["Brooklyn String Tea", "Bronx String Tea"]);
+
     const fetchMock: ExternalRecFetchFn = async (input) => {
       const url = String(input);
       if (url.includes("/v1/calendars/events/list")) {

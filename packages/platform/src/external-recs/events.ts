@@ -187,6 +187,49 @@ function cityMatchesLocality(locality: string, city: City): boolean {
   return terms.has(lower);
 }
 
+// A structured JSON-LD locality (location.address.addressLocality) is a
+// whole locality name like a Meetup venue city: an event whose locality is
+// another city does not become local by appearing on the public city page.
+// Listings without a structured locality keep the city page's word for it,
+// and borough/zone localities count through the alias/zone terms. The
+// string-address form schema.org also allows ("Oakland, CA", optionally
+// with a street segment before it and a ZIP or country after the state)
+// names its locality just as explicitly, so it is checked the same way;
+// a string with no "City, ST" segment names no locality and keeps the
+// city page's word. A present addressLocality that is not a string is
+// malformed structured data and fails closed.
+function localityMatchesCity(locality: string, region: string, city: City): boolean {
+  const specState = /^([a-z]{2})--/.exec(getCity(city)?.externalSlugs?.eventbrite ?? "")?.[1];
+  if (/^[a-z]{2}$/.test(region) && specState && region !== specState) return false;
+  if (city === "nyc" && locality.toLowerCase().replace(/\s+/g, " ") === "the bronx") return true;
+  return cityMatchesLocality(locality, city);
+}
+
+function stringAddressMatchesCity(address: string, city: City): boolean {
+  const parts = address.split(",").map(p => p.trim()).filter(Boolean);
+  while (parts.length > 0 && /^(?:us|usa|united states|\d{5}(?:-\d{4})?)$/i.test(parts[parts.length - 1]!)) parts.pop();
+  if (parts.length < 2) return true;
+  const state = /^([a-z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/i.exec(parts[parts.length - 1]!);
+  if (!state) return true;
+  return localityMatchesCity(parts[parts.length - 2]!, state[1]!.toLowerCase(), city);
+}
+
+function structuredLocalityMatchesCity(location: unknown, city: City): boolean {
+  if (typeof location === "string") return stringAddressMatchesCity(location, city);
+  if (!location || typeof location !== "object") return true;
+  const address = (location as Record<string, unknown>).address;
+  if (address === undefined || address === null) return true;
+  if (typeof address === "string") return stringAddressMatchesCity(address, city);
+  if (Array.isArray(address)) return address.every(a => structuredLocalityMatchesCity({ address: a }, city));
+  if (typeof address !== "object") return false;
+  const a = address as Record<string, unknown>;
+  if (a.addressLocality !== undefined && a.addressLocality !== null && typeof a.addressLocality !== "string") return false;
+  const locality = typeof a.addressLocality === "string" ? a.addressLocality.trim() : "";
+  if (!locality) return true;
+  const region = typeof a.addressRegion === "string" ? a.addressRegion.trim().toLowerCase() : "";
+  return localityMatchesCity(locality, region, city);
+}
+
 const MEETUP_SEARCH_QUERY = `query SearchPublicEvents($query: String!, $lat: Float!, $lon: Float!, $first: Int!) {
   keywordSearch(filter: { query: $query, lat: $lat, lon: $lon, source: EVENTS }, input: { first: $first }) {
     edges {
@@ -357,6 +400,7 @@ export function parseLumaPublicCityHtml(
         ? `https://lu.ma/${rawUrl.replace(/^\/+/, "")}`
         : "";
     if (!title || !canonical) continue;
+    if (!structuredLocalityMatchesCity(ev.location, city)) continue;
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (isPast) continue;
     const endsAt = isDateOnlyString(ev.endDate) ? undefined : parseIsoMs(ev.endDate);
@@ -625,6 +669,7 @@ export function parseEventbriteCityJsonLd(
     const title = stripInlineContacts(cleanExternalSnippet(ev.name, 140));
     const evUrl = typeof ev.url === "string" ? ev.url.trim() : "";
     if (!title || !evUrl) continue;
+    if (!structuredLocalityMatchesCity(ev.location, city)) continue;
     const startsBefore = localEventStartBound(ev.startDate, ev.location, city);
     const { startsAt, isPast } = parseEventDateTime(ev.startDate, nowMs);
     if (startsBefore !== undefined ? isEventPast(startsBefore, nowMs) : isPast) continue;
