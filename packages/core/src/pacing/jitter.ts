@@ -61,7 +61,8 @@ export function poissonSpacingMs(
   const safeMean = Math.max(1, finiteOr(meanIntervalMs, 1));
   const lo = Math.max(0.05, finiteOr(minFactor, 0.4));
   const hi = Math.max(lo, finiteOr(maxFactor, 2.5));
-  const u = Math.min(1 - 1e-12, Math.max(1e-12, rng.next()));
+  const draw = rng.next();
+  const u = Math.min(1 - 1e-12, Math.max(1e-12, Number.isFinite(draw) ? draw : 0.5));
   const raw = -Math.log(1 - u) * safeMean;
   return Math.round(Math.max(safeMean * lo, Math.min(safeMean * hi, raw)));
 }
