@@ -54,11 +54,19 @@ export const LOVE_DEFAULT_OPTIONS: LovePackOptions = {
 };
 
 export function loveOptions(over: DeepPartial<LovePackOptions> = {}): LovePackOptions {
+  // Every call returns fresh nested objects and arrays: mutating one call's
+  // options must not rewrite LOVE_DEFAULT_OPTIONS for the next caller.
+  const clone = (v: any): any =>
+    Array.isArray(v) ? v.map(clone)
+    : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)]))
+    : v;
   const merge = (b: any, o: any): any => {
-    if (o === undefined) return b;
-    if (Array.isArray(b) || typeof b !== "object" || b === null) return o;
-    const out: any = { ...b };
-    for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
+    if (o === undefined) return clone(b);
+    if (Array.isArray(b) || typeof b !== "object" || b === null) return clone(o);
+    if (typeof o !== "object" || o === null) return o;
+    const out: any = {};
+    for (const k of Object.keys(b)) out[k] = merge(b[k], o[k]);
+    for (const k of Object.keys(o)) if (!(k in b)) out[k] = clone(o[k]);
     return out;
   };
   return merge(LOVE_DEFAULT_OPTIONS, over);
