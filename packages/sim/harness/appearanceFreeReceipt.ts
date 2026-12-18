@@ -100,16 +100,23 @@ function hasForbiddenText(value: string): boolean {
 function looksEncodedDigest(value: string): boolean {
   if (/[0-9a-f]{12,}/i.test(value)) return true;
   const compact = value.replace(/[._-]/g, "");
-  if (/^[0-9a-f]{12,}$/i.test(compact)) return true;
-  const dotJoined = value.replace(/\./g, "");
-  for (const token of [dotJoined, ...(value.match(/[A-Za-z0-9_-]{16,}/g) ?? [])]) {
-    if (!/^[A-Za-z0-9_-]{16,}$/.test(token)) continue;
-    const hasLower = /[a-z]/.test(token);
-    const hasUpper = /[A-Z]/.test(token);
-    const hasDigit = /[0-9]/.test(token);
+  if (/[0-9a-f]{12,}/i.test(compact)) return true;
+  const candidates = new Set<string>([compact, value.replace(/\./g, "")]);
+  for (const token of value.match(/[A-Za-z0-9_-]+/g) ?? []) candidates.add(token);
+  for (const token of candidates) {
+    if (!/^[A-Za-z0-9_-]+$/.test(token)) continue;
+    const clean = token.replace(/[_-]/g, "");
+    if (clean.length < 8) continue;
+    const hasLower = /[a-z]/.test(clean);
+    const hasUpper = /[A-Z]/.test(clean);
+    const hasDigit = /[0-9]/.test(clean);
     const classes = [hasLower, hasUpper, hasDigit].filter(Boolean).length;
-    if (hasUpper && classes >= 2) return true;
-    if (token.length >= 32 && classes >= 2) return true;
+    if (hasUpper && classes >= 2 && clean.length >= 12) return true;
+    if (clean.length >= 32 && classes >= 2) return true;
+    const digits = clean.replace(/[^0-9]/g, "");
+    const longDigitRuns = (clean.match(/[0-9]+/g) ?? []).filter(run => run.length >= 2);
+    if (clean.length >= 12 && hasLower && hasDigit && longDigitRuns.length >= 2 && digits.length >= 4) return true;
+    if (clean.length >= 12 && hasLower && hasDigit && digits.length >= 4 && digits.length / clean.length >= 0.4) return true;
   }
   return false;
 }
