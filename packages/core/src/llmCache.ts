@@ -179,7 +179,11 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
 
       misses += 1;
       const forwardOpts = chatOpts ? { ...chatOpts } : undefined;
-      if (forwardOpts) delete forwardOpts.signal;
+          // The shared call is not bound by one caller's signal or deadline: a joiner with a later
+      // (or no) deadline must not fail on the originator's budget, and the result still caches.
+      // Each caller enforces its own signal/deadline in awaitWithSignal below; the underlying
+      // client's own default deadline still bounds the shared call.
+      if (forwardOpts) { delete forwardOpts.signal; delete forwardOpts.deadlineMs; }
 
       const runGeneration = generation;
       const run = Promise.resolve()
@@ -206,7 +210,7 @@ export function withLLMCache(llm: LLM, opts: LLMCacheOptions): CachedLLM {
         });
 
       inFlight.set(key, run);
-      return awaitWithSignal(run, chatOpts?.signal);
+      return awaitWithSignal(run, chatOpts?.signal, chatOpts?.deadlineMs);
     },
 
     cacheStats(): LLMCacheStats {
