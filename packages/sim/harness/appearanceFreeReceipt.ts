@@ -76,13 +76,23 @@ export function canonicalJson(value: unknown): string {
     const parts: string[] = [];
     for (let i = 0; i < value.length; i++) {
       const item = value[i];
-      parts.push(item === undefined ? "null" : canonicalJson(item));
+      if (item === undefined || typeof item === "function" || typeof item === "symbol") {
+        parts.push("null");
+      } else {
+        parts.push(canonicalJson(item));
+      }
     }
     return `[${parts.join(",")}]`;
   }
   const obj = value as Record<string, unknown>;
   const keys = Object.keys(obj).sort();
-  return `{${keys.map(k => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(",")}}`;
+  const parts: string[] = [];
+  for (const key of keys) {
+    const item = obj[key];
+    if (item === undefined || typeof item === "function" || typeof item === "symbol") continue;
+    parts.push(`${JSON.stringify(key)}:${canonicalJson(item)}`);
+  }
+  return `{${parts.join(",")}}`;
 }
 
 function tokensOf(value: string): string[] {
@@ -141,6 +151,11 @@ function assertNoForbiddenTerms(value: unknown, path: string): void {
     return;
   }
   if (value && typeof value === "object") {
+    for (const key of ["run_id", "app", "match_id"]) {
+      if (!Object.prototype.hasOwnProperty.call(value, key) && key in value) {
+        throw new ReceiptPrivacyError(`${path}.${key}`);
+      }
+    }
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
       if (hasForbiddenText(key)) throw new ReceiptPrivacyError(`${path}.${key}`);
       const lowKey = key.toLowerCase();

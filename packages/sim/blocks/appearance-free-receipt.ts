@@ -129,6 +129,20 @@ function rejectsBuild(input: unknown): boolean {
 function buildRejections(): [string, unknown][] {
   const match = SAMPLE.matches[0]!;
   const base = { ...SAMPLE, matches: [{ ...match }] };
+  const inheritedBody = (key: "run_id" | "app", value: string) =>
+    Object.assign(Object.create({ [key]: value }), {
+      ...(key === "run_id" ? {} : { run_id: SAMPLE.run_id }),
+      seed: SAMPLE.seed,
+      days: SAMPLE.days,
+      ...(key === "app" ? {} : { app: SAMPLE.app }),
+      matches: SAMPLE.matches,
+    });
+  const inheritedMatch = Object.assign(Object.create({ match_id: "appearance" }), {
+    lane: match.lane,
+    member_a: match.member_a,
+    member_b: match.member_b,
+    outcome: match.outcome,
+  });
   return [
     ["match appearance", { ...base, matches: [{ ...match, appearance: 7 }] }],
     ["match body_type", { ...base, matches: [{ ...match, body_type: "athletic" }] }],
@@ -167,6 +181,10 @@ function buildRejections(): [string, unknown][] {
     ["body sparse matches hole", { ...SAMPLE, matches: new Array(1) }],
     ["body sparse matches second hole", { ...SAMPLE, matches: (() => { const a = new Array(2); a[1] = { ...match }; return a; })() }],
     ["body undefined match", { ...SAMPLE, matches: [undefined] }],
+    ["body prototype run_id", inheritedBody("run_id", "appearance")],
+    ["body prototype app", inheritedBody("app", "photography")],
+    ["body prototype benign run_id", inheritedBody("run_id", SAMPLE.run_id)],
+    ["match prototype match_id", { ...SAMPLE, matches: [inheritedMatch] }],
   ];
 }
 
@@ -269,6 +287,23 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
       /no chain/.test(base.caveat) &&
       /no token/.test(base.caveat),
     `${base.schema}; ${base.kind}; ${base.scope}; ${base.caveat}`,
+  );
+
+  const canonicalFn = () => 1;
+  const canonicalSym = Symbol("x");
+  const canonicalCases: [string, unknown][] = [
+    ["object undefined/function/symbol values", { a: 1, b: undefined, c: canonicalFn, d: canonicalSym }],
+    ["nested object undefined value", { nested: { keep: 1, drop: undefined } }],
+    ["array undefined/function/symbol values", [undefined, canonicalFn, canonicalSym, { a: undefined, b: 2 }]],
+    ["sparse array holes", new Array(2)],
+  ];
+  const canonicalFailures = canonicalCases
+    .filter(([, value]) => canonicalJson(value) !== JSON.stringify(value))
+    .map(([label]) => label);
+  b.gate(
+    "appearance-free receipt canonicalJson matches JSON.stringify for undefined, function and symbol values",
+    canonicalFailures.length === 0,
+    canonicalFailures.join(",") || `${canonicalCases.length}/${canonicalCases.length}`,
   );
 
   const bodyBytes = canonicalJson(base.body);
