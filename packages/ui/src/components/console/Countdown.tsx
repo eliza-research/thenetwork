@@ -3,9 +3,9 @@ import type { ComponentProps } from "react";
 import { type CountdownMark, countdownMark, countdownText } from "@thenetwork/core/rules/consolePanels";
 import { cn } from "../../lib/cn.ts";
 
-/** A compact duration: "45m", "4h 12m", "2d 3h". */
+/** A compact duration: "45m", "4h 12m", "2d 3h". A non-finite span reads as no time left, never "NaNm". */
 export function formatDuration(ms: number): string {
-  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  const minutes = Math.floor(Math.max(0, Number.isFinite(ms) ? ms : 0) / 60_000);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
   if (days >= 1) return `${days}d${hours % 24 ? ` ${hours % 24}h` : ""}`;
@@ -41,8 +41,12 @@ export type CountdownProps = Omit<ComponentProps<"time">, "children"> & {
 export function Countdown({ deadline, now, prefix = "", what = "Review deadline", deadlineLabel, overdue = false, className, ...props }: CountdownProps) {
   const left = deadline - now;
   const text = countdownText(overdue, left);
+  // A deadline outside the Date range (NaN from a bad row, an infinite or
+  // overflowing stamp) has no ISO form: toISOString would throw and take
+  // the whole panel down with it, so the attribute is simply left off.
+  const at = new Date(deadline);
   return (
-    <time dateTime={new Date(deadline).toISOString()} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
+    <time dateTime={Number.isNaN(at.getTime()) ? undefined : at.toISOString()} title={deadlineLabel ? `${what} ${deadlineLabel}` : what} className={cn("text-sm font-medium whitespace-nowrap tabular-nums", toneOf[countdownMark(overdue, left)], className)} {...props}>
       {text === "CountdownOverdue" ? "overdue" : text === "CountdownDueNow" ? "Due now" : `${prefix}${formatDuration(left)}`}
     </time>
   );
