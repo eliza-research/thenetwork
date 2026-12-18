@@ -442,7 +442,7 @@ test("a trip cancellation text removes the saved trip", async () => {
 
 // spec/travelPresence.md, "Story: Tell the Network my travel dates": a cancellation written as got cancelled or I've cancelled
 test("a got cancelled or I've cancelled text removes the saved trip", async () => {
-  const phone = "+12125550219", app = APPS.friends;
+  const phone = "+12125550219", app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -452,7 +452,7 @@ test("a got cancelled or I've cancelled text removes the saved trip", async () =
   const day = (offset: number) => new Date(clock.now() + offset * DAY).toISOString().slice(0, 10);
   const trips = () => sql`select city from network.presence where app_id=${app.id}
     and member_id=${joined.membership.memberId} and type='temporary' order by city`;
-  const say = (id: string, text: string) => post(turn(id, phone, text, "friends"));
+  const say = (id: string, text: string) => post(turn(id, phone, text, "friendship"));
   expect((await (await say("travel-got-save-chicago", `I will be in Chicago from ${day(20)} until ${day(22)}.`)).json()).replies[0]).toContain("Saved in friends.help");
   expect((await (await say("travel-got-save-miami", `I will be in Miami from ${day(30)} until ${day(32)}.`)).json()).replies[0]).toContain("Saved in friends.help");
   const got = await say("travel-got-cancelled", "My trip to Chicago got cancelled.");
