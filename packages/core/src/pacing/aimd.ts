@@ -184,7 +184,12 @@ export class AimdController {
       return this.snapshot();
     }
 
-    if (feedback.ok) {
+    if (!feedback.ok) {
+      // A client error does not shrink concurrency, but it is not a healthy
+      // response either: it breaks the streak, so an error in the middle of
+      // a healthy run cannot count toward the next concurrency increase.
+      this.healthyStreak = 0;
+    } else {
       this.healthyStreak += 1;
       if (this.healthyStreak >= this.healthyWindow) {
         this.concurrency = Math.min(this.maxConcurrency, this.concurrency + this.additiveStep);
