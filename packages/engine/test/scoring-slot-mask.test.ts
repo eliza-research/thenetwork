@@ -52,6 +52,26 @@ describe("availability slot mask", () => {
     expect(overlap([], "tue. evenings", [], "wed evening")).toBe(0);
   });
 
+  test("dayparts stated together all apply to their day run", () => {
+    expect(overlap([], "tue morning and evening", [], "tue evening")).toBeGreaterThan(0);
+    expect(overlap([], "tue morning and evening", [], "tue morning")).toBeGreaterThan(0);
+    expect(overlap([], "tue mornings & evenings", [], "tue evening")).toBeGreaterThan(0);
+    expect(overlap([], "weekday mornings and evenings", [], "wed evening")).toBeGreaterThan(0);
+    expect(overlap([], "weekday mornings and evenings", [], "wed afternoon")).toBe(0);
+    expect(overlap([], "mornings and evenings tue", [], "tue evening")).toBeGreaterThan(0);
+    // Parts stay with their own day when a second day follows.
+    expect(overlap([], "tue evening and thu morning", [], "tue morning")).toBe(0);
+    expect(overlap([], "tue evening and thu morning", [], "thu evening")).toBe(0);
+    expect(overlap([], "tue evening and thu morning", [], "thu morning")).toBeGreaterThan(0);
+  });
+
+  test("an ampersand joins a day run like a slash does", () => {
+    expect(overlap([], "tue & thu evenings", [], "tue morning")).toBe(0);
+    expect(overlap([], "tue & thu evenings", [], "tue evening")).toBeGreaterThan(0);
+    expect(overlap([], "tue & thu evenings", [], "thu evening")).toBeGreaterThan(0);
+    expect(overlap([], "tue+thu evenings", [], "wed evening")).toBe(0);
+  });
+
   test("the existing free:mon_eve form still parses", () => {
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:mon_eve"], "mon_eve")).toBe(1);
     expect(overlap(["free:mon_eve"], "mon_eve", ["free:thu_eve"], "thu_eve")).toBe(0);
