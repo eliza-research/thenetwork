@@ -9742,7 +9742,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const r = plans.checkPlanDeadline(o.planRun, now);
         if (r.action.kind === "fallback") { o.planRun = r.run; this.planFallback(o); }
       }
-      this.planLane(o, now);
+      this.planLane(o, this.now());
     }
     if (o.stage === "probing" && !o.plan) {
       for (const p of [...o.participants]) {
