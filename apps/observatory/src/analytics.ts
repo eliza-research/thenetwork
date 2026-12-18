@@ -911,8 +911,9 @@ export function scopeAnalyticsSqlToApp(validatedSql: string, appId: string): str
 }
 
 export function scrubSqlRows(rows: Record<string, unknown>[], maxRows = 500): ObservatorySqlResult {
-  const truncated = rows.length > maxRows;
-  const sliced = truncated ? rows.slice(0, maxRows) : rows;
+  const cap = Number.isFinite(maxRows) ? Math.max(0, Math.floor(maxRows)) : 500;
+  const truncated = rows.length > cap;
+  const sliced = truncated ? rows.slice(0, cap) : rows;
   const colSet = new Set<string>();
   for (const r of sliced) {
     for (const k of Object.keys(r)) colSet.add(k);
