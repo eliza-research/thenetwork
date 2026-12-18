@@ -49,4 +49,25 @@ describe("computeAttribution touch eligibility", () => {
     expect(rows.reduce((sum, r) => sum + r.verifiedAdultSignups, 0)).toBe(0);
     expect(rows.find(r => r.channel === "qr_street")?.visits).toBe(1);
   });
+
+  test("a meeting or D30 retention before the verified signup is not credited to its touch", () => {
+    const engine = new AnalyticsEngine({ clock: new SimClock(START + 45 * 24 * 60 * MINUTE) });
+    engine.ingestEvents([
+      event({ eventId: "e0", occurredAt: START - 2 * 60 * MINUTE, stage: "first_irl_meeting", actorKey: "a1", channel: "tiktok", campaignId: "cmp_tt" }),
+      event({ eventId: "e0b", occurredAt: START - 60 * MINUTE, stage: "retained_d30", actorKey: "a1", channel: "tiktok", campaignId: "cmp_tt" }),
+      event({ eventId: "e1", occurredAt: START, stage: "site_visit", actorKey: "a1", channel: "tiktok", campaignId: "cmp_tt" }),
+      event({ eventId: "e2", occurredAt: START + 20 * MINUTE, stage: "signup_verified", actorKey: "a1", channel: "tiktok", campaignId: "cmp_tt", isAdultVerified: true }),
+      event({ eventId: "f1", occurredAt: START, stage: "site_visit", actorKey: "a2", channel: "qr_street", campaignId: "cmp_qr" }),
+      event({ eventId: "f2", occurredAt: START + 20 * MINUTE, stage: "signup_verified", actorKey: "a2", channel: "qr_street", campaignId: "cmp_qr", isAdultVerified: true }),
+      event({ eventId: "f3", occurredAt: START + 2 * 60 * MINUTE, stage: "first_irl_meeting", actorKey: "a2", channel: "qr_street", campaignId: "cmp_qr" }),
+    ]);
+
+    const rows = engine.computeAttribution({ appId: "slop" }, "last_touch");
+    const tiktok = rows.find(r => r.channel === "tiktok")!;
+    const qr = rows.find(r => r.channel === "qr_street")!;
+    expect(tiktok.verifiedAdultSignups).toBe(1);
+    expect(tiktok.firstMeetings).toBe(0);
+    expect(tiktok.retainedD30).toBe(0);
+    expect(qr.firstMeetings).toBe(1);
+  });
 });
