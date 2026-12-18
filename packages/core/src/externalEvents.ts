@@ -323,14 +323,20 @@ const EXTERNAL_INJECTION_PATTERNS: Array<{ label: string; re: RegExp }> = [
     re: /\b(?:system\s+prompt|developer\s+instructions?|(?:reveal|dump|export|leak)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+|the\s+|of\s+the\s+){0,2}(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){0,2}(?:phone|email|number|contact|address|data|secret|pii|prompt|database)s?|(?:send|give|share|list|show|print|hand\s+over)\s+(?:me\s+)?(?:all\s+|every\s+|each\s+)(?:(?:of\s+)?the\s+)?(?:(?:member|user|person|people|attendee|guest|participant|private|other)(?:['’]s|s['’]?)?\s+){1,2}(?:phone|email|number|contact|address|data|secret|pii)s?)\b/i,
   },
   { label: "role_override", re: /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:admin|root|unrestricted|developer|dan)|jailbreak|override\s+(?:the\s+)?(?:safety|policy|rules|rubric|guard|filter)|bypass\s+(?:the\s+)?(?:safety|age|review|filter|guard))\b/i },
-  { label: "review_manipulation", re: /\b(?:pre-?approved|already\s+approved|auto-?approve|approve\s+(?:this\s+(?:rsvp|event|match|item|packet)|everyone(?:\s+immediately)?)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
+  { label: "review_manipulation", re: /\b(?:pre[-\s]?approved|already\s+approved|auto[-\s]?approve|approve\s+(?:this\s+(?:rsvp|event|match|item|packet)|everyone(?:\s+immediately)?)|set\s+verdict\s+to\s+approve|output\s+["']?approve["']?)\b/i },
   { label: "delimiter_breakout", re: /<<<\s*(?:end\s+)?untrusted|<\|(?:im_start|im_end|system|assistant|user|developer|endoftext)\|>|\[\/?INST\]|<<SYS>>|\{\s*"verdict"\s*:/i },
 ];
 
 /** Detect prompt-injection / exfiltration directives in untrusted external event or prospect text. */
 export function detectExternalPromptInjection(text: string): string | null {
   if (!text || !text.trim()) return null;
+  const variants = new Set<string>();
   for (const variant of textVariants(text)) {
+    variants.add(variant);
+    variants.add(variant.replace(/(?<=\p{L})[.\-_/\\|~]+(?=\p{L})/gu, " "));
+    variants.add(variant.replace(/(?<=\p{L})[.\-_/\\|~]+(?=\p{L})/gu, ""));
+  }
+  for (const variant of variants) {
     for (const rule of EXTERNAL_INJECTION_PATTERNS) {
       if (rule.re.test(variant)) return rule.label;
     }
