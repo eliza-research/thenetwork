@@ -1,12 +1,3 @@
-// Appearance-free match receipt for a non-private run.
-//
-// The public replay bytes contain only pseudonymous match facts and the
-// non-private run header. Appearance, body type, Date-lane standing and any
-// hash of those fields are rejected by a strict allowlist before a receipt is
-// built. The verifier recomputes every digest; one flipped field fails.
-// No chain, no token: plain canonical JSON plus SHA-256, in the HoloIO receipt
-// shape (model hash, input hash, output hash, body hash) with a self-run caveat.
-
 import { createHash } from "node:crypto";
 
 export const MATCH_RECEIPT_SCHEMA = "thenetwork/match-receipt/1" as const;
@@ -64,7 +55,6 @@ const MATCH_KEYS = new Set(["match_id", "lane", "member_a", "member_b", "outcome
 const RECEIPT_KEYS = new Set(["schema", "kind", "scope", "model", "model_hash", "input_hash", "output_hash", "body_hash", "caveat", "body"]);
 const LANES = new Set(["friend", "intro", "date", "work"]);
 const OUTCOMES = new Set(["pending", "scheduled", "completed", "no_show", "declined"]);
-// Privacy-sensitive names that must never appear as keys, in any nesting, in the public bytes.
 const FORBIDDEN_TERMS = [
   "appearance", "body_type", "bodytype", "body type", "date_lane", "datelane", "date-lane", "date lane",
   "datelane_standing", "date_lane_standing", "date-lane standing", "looks", "looks_rating", "attractiveness",
@@ -75,7 +65,6 @@ function sha256Hex(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-/** Deterministic canonical JSON: sorted object keys, no whitespace, UTF-8. */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
@@ -98,7 +87,6 @@ function assertNoForbiddenTerms(value: unknown, path: string): void {
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
       const lowKey = key.toLowerCase();
       if (FORBIDDEN_TERMS.some(term => lowKey.includes(term))) throw new ReceiptPrivacyError(`${path}.${key}`);
-      // No public body or match field may carry a hash, especially a hash of a hidden rating.
       if (lowKey.endsWith("_hash") || lowKey.endsWith("hash") || /^[0-9a-f]{32,128}$/i.test(String(item ?? ""))) {
         throw new ReceiptPrivacyError(`${path}.${key}`);
       }
@@ -161,7 +149,6 @@ function digests(body: MatchReplayBody) {
   };
 }
 
-/** Build a deterministic appearance-free receipt. Rejects any private field or hash. */
 export function buildAppearanceFreeMatchReceipt(input: NonPrivateRunInput): AppearanceFreeMatchReceipt {
   const body = normalizeBody(input);
   const d = digests(body);
@@ -185,7 +172,6 @@ export interface ReceiptVerification {
   computed?: { model_hash: string; input_hash: string; output_hash: string; body_hash: string };
 }
 
-/** Recompute every digest and strict field check from the receipt's public bytes. */
 export function verifyAppearanceFreeMatchReceipt(receipt: unknown): ReceiptVerification {
   const errors: string[] = [];
   let body: MatchReplayBody;
@@ -210,7 +196,6 @@ export function verifyAppearanceFreeMatchReceipt(receipt: unknown): ReceiptVerif
   return { ok: errors.length === 0, errors, computed };
 }
 
-/** Human-readable miss list when verification fails (empty when valid). */
 export function receiptMissList(receipt: unknown): string[] {
   return verifyAppearanceFreeMatchReceipt(receipt).errors;
 }
