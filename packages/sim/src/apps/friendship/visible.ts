@@ -31,7 +31,7 @@ export function visibleProfiles(s: FriendshipSnapshot): Map<MemberId, VisiblePro
     if (!v) continue;
     for (const t of f.tags) {
       if (f.kind === "interest") for (const a of planActivitiesFor(v.claimedAge)) if (a.tags.includes(t) && !v.activities.includes(a.id)) v.activities.push(a.id);
-      if (t.startsWith(FT.free)) { const sl = t.slice(FT.free.length) as FriendshipSlot; if ((SLOTS as readonly string[]).includes(sl)) v.free.push(sl); }
+      if (t.startsWith(FT.free)) { const sl = t.slice(FT.free.length) as FriendshipSlot; if ((SLOTS as readonly string[]).includes(sl) && !v.free.includes(sl)) v.free.push(sl); }
       if (t.startsWith(FT.maxTravel)) v.tolerance = Number(t.slice(FT.maxTravel.length)) || DEFAULT_TOLERANCE;
       if (t.startsWith(FT.energy)) v.energy = t.slice(FT.energy.length);
     }
