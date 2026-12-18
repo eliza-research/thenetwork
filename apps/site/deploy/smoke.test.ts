@@ -9,7 +9,7 @@ import { APP_IDS, PAGES_PROJECT, publicAppId, type AppId } from "../../../packag
 import { runCli } from "../../../packages/test/live-test/cli.ts";
 import { loadState, readCaseLog, saveState } from "../../../packages/test/live-test/state.ts";
 import type { EnvMap } from "../../../packages/test/live-test/types.ts";
-import { smoke } from "./smoke.ts";
+import { parseSmokeArgs, smoke } from "./smoke.ts";
 
 const STAGING_ORIGINS = Object.fromEntries(APP_IDS.map(app => [app, `https://${PAGES_PROJECT[app]}-fixture.pages.dev`]));
 
@@ -223,4 +223,12 @@ test("opt-in Cloud smoke requires Cloud mode and the same backend build on each 
   } finally {
     await server.close();
   }
+});
+
+test("a mistyped smoke flag is refused instead of silently skipping its checks", () => {
+  expect(parseSmokeArgs(["https://slop.date", "love", "--apii"])).toBeNull();
+  expect(parseSmokeArgs(["https://slop.date", "love", "--api", "--cloud-auth"])).toEqual({
+    base: "https://slop.date", app: "love", api: true, cloudAuth: true,
+  });
+  expect(parseSmokeArgs(["https://slop.date"])).toBeNull();
 });
