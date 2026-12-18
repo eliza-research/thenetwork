@@ -102,7 +102,7 @@ export function planYesProb(oracle: Oracle, p: Persona, like: number, size: numb
 export const planYesDraw = (seed: number | string, coin: string, id: MemberId) => new Rng(hash32(seed, "plan-probe", coin, id)).next();
 
 /** A stated window covers `t` (the plan starts inside it, within an hour of its start). */
-export const windowCovers = (w: { start: number; end: number }, t: number) => t >= w.start - HOUR && t < w.end;
+export const windowCovers = (w: { start: number; end: number }, t: number) => w.end > w.start && t >= w.start - HOUR && t < w.end;
 
 // ------------------------------------------------------------------------------------------------
 // The plan oracle
