@@ -50,6 +50,14 @@ describe("CI change classification", () => {
       });
     }
 
+    // Install/workspace config can redirect where dependencies come from, like a lockfile:
+    // ci-triggers.ts already treats .npmrc as a whole-suite trigger.
+    for (const p of [".npmrc", "packages/mcp/.npmrc", "pnpm-workspace.yaml"]) {
+      expect(classifyAffectedPaths([p]), p).toMatchObject({
+        pathClass: "CiOrLockfile", tier: "Tier2Protected", requiredCanarySoakHours: 72,
+      });
+    }
+
     const tier0 = classifyAffectedPaths(["packages/core/src/telemetry.ts"]);
     expect(tier0.tier).toBe("Tier0DraftFix");
     expect(tier0.requiredCanarySoakHours).toBe(24);
