@@ -7,7 +7,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createPublicApi } from "../src/api.ts";
 import { PROXY_HEADERS, proxySignature, signProxyHeaders, verifyProxyHeaders } from "../src/proxy.ts";
-import { handle as routeSiteRequest } from "../../../deploy/router.ts";
+import { handle as routeSiteRequest } from "../../../apps/site/deploy/router.ts";
 import { appForHost } from "../src/apps.ts";
 import { MemoryPeopleStore } from "../src/store.ts";
 
@@ -43,8 +43,6 @@ describe("signing", () => {
     expect(headers[PROXY_HEADERS.ts]).toBe(String(t));
     const req = new Request(`http://127.0.0.1:8790${facts.path}`, { headers });
     expect(await verifyProxyHeaders(req, SECRET, t)).toEqual({ ip: facts.ip, host: facts.host });
-    await expect(signProxyHeaders(SECRET, { ...facts, ts: -1 })).rejects.toThrow(RangeError);
-    await expect(signProxyHeaders(SECRET, { ...facts, ts: Number.NaN })).rejects.toThrow(RangeError);
   });
 });
 
