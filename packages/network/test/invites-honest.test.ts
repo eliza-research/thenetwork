@@ -429,6 +429,74 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
 });
 
+test("inviteVouchEvidence reads every companion noun as well depth, negated as somewhat", () => {
+  // One table for the whole family: bare companion nouns, every
+  // strong-companion adjective over them, and good/great friends read as
+  // well; negating any of them reads as somewhat, never well, and a
+  // possessive relative ("my pals' sister") states no depth at all.
+  const well = (durationMonths: number) => ({ durationMonths, depth: "well" as const });
+  const somewhat = (durationMonths: number) => ({ durationMonths, depth: "somewhat" as const });
+  const W = well, S = somewhat;
+  const cases = [
+    ["We're good friends and have known each other for 2 years", W(24)],
+    ["good friends for six months", W(6)],
+    ["5 years, we're great friends", W(60)],
+    ["5 years, we're buddies", W(60)], ["5 years, we are pals", W(60)],
+    ["5 years, we're mates", W(60)], ["5 years, we're chums", W(60)],
+    ["5 years, we are homies", W(60)], ["5 years, homies from way back", W(60)],
+    ["5 years, we are best buds", W(60)],
+    ["5 years, we're real mates", W(60)], ["2 years, they are real mates", W(24)],
+    ["5 years, we’re real mates", W(60)], ["5 years, we're real pals", W(60)],
+    ["5 years, we're true pals", W(60)], ["5 years, we're loyal pals", W(60)],
+    ["5 years, we're devoted pals", W(60)], ["5 years, we're devoted mates", W(60)],
+    ["5 years, we're loyal mates", W(60)], ["5 years, we're staunch mates", W(60)],
+    ["5 years, we're steadfast mates", W(60)], ["5 years, we're staunch pals", W(60)],
+    ["5 years, we're steadfast pals", W(60)], ["5 years, we're firm pals", W(60)],
+    ["5 years, we're staunch buddies", W(60)], ["5 years, we're firm buddies", W(60)],
+    ["5 years, we're solid mates", W(60)], ["5 years, we're solid pals", W(60)],
+    ["5 years, we're solid buddies", W(60)], ["5 years, we're devoted buddies", W(60)],
+    ["5 years, we're devoted chums", W(60)], ["5 years, we're steadfast buddies", W(60)],
+    ["5 years, we're steadfast chums", W(60)], ["5 years, we’re steadfast chums", W(60)],
+    ["2 years, they are steadfast chums", W(24)],
+    ["5 years, we've been steadfast chums", W(60)],
+    ["5 years, we've been loyal pals", W(60)],
+    ["5 months, we aren't real mates", S(5)],
+    ["5 months, we aren't steadfast chums", S(5)],
+    ["5 years, wouldn't say we're steadfast chums", S(60)],
+    ["5 years, we are not steadfast chums", S(60)],
+    ["5 months, not good friends yet", S(5)],
+    ["5 months, we aren't great friends", S(5)],
+    ["5 months, we're not buddies", S(5)],
+    ["5 months, never pals, just coworkers", S(5)],
+    ["5 months, we aren't mates", S(5)], ["5 months, not chums", S(5)],
+    ["5 months, we are not homies", S(5)],
+    ["5 months, we are not best buds", S(5)],
+    ["5 months, wouldn't say we're devoted buddies", S(5)],
+    ["5 months, we've never been loyal pals", S(5)],
+    ["5 months, not my solid mates", S(5)],
+    ["5 months, hardly firm pals", S(5)],
+    ["5 months, my pals' sister", undefined],
+    ["5 months, my mates’ sister", undefined],
+    ["5 months, we're good friends' sister", undefined],
+    ["5 months, my best buds' sister", undefined],
+    ["5 months, met once, my pals' sister", { durationMonths: 5, depth: "met_once" as const }],
+    ["5 years, he's my pal", undefined],
+    ["5 years, she's a great friend of mine", undefined],
+    ["5 years, a great colleague", undefined],
+    ["5 years, he's my buddy", undefined],
+    ["5 years, workmates from the office", undefined],
+    ["5 years, we're best friends", W(60)],
+    ["5 months, we aren't best friends", S(5)],
+    ["known her 2 years, I know her well", W(24)],
+    ["known her 2 years, somewhat", S(24)],
+    ["Well, I've known him for 6 months", undefined],
+  ] as const;
+  for (const [input, expected] of cases) {
+    if (expected === undefined) expect(inviteVouchEvidence(input)).toBeUndefined();
+    else expect(inviteVouchEvidence(input)).toEqual(expected);
+  }
+});
+
 test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
   expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });

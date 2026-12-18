@@ -101,12 +101,33 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Companion nouns state the same well depth as besties, in one table instead
+// of one pattern per noun or adjective: the bare nouns (pals, mates, buddies,
+// chums, homies, best buds), every strong-companion adjective over them
+// (real/true/loyal/devoted/staunch/steadfast/firm/solid mates, pals, buddies
+// or chums), and good/great friends. Negating any of them reads as somewhat,
+// as negating best friends already does; the possessive guard keeps a
+// following relative ("my pals' sister") from reading as the depth itself.
+const companionNouns = ["pals", "mates", "buddies", "chums", "homies"] as const;
+const companionAdjectives = [
+  "real", "true", "loyal", "devoted", "staunch", "steadfast", "firm", "solid",
+] as const;
+const companionPhrase =
+  String.raw`(?:(?:${companionAdjectives.join("|")})\s+)?(?:${companionNouns.join("|")})` +
+  String.raw`|best\s+buds|(?:good|great)\s+friends`;
+const negatedCompanionDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:${companionPhrase})\b(?!['’])`,
+  "i",
+);
+const companionDepth = new RegExp(String.raw`\b(?:${companionPhrase})\b(?!['’])`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedCompanionDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
+  [companionDepth, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
 ] as const;
 
