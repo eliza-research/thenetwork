@@ -651,7 +651,7 @@ export const ALLOWED_ANALYTICS_SQL_TABLES: ReadonlySet<string> = new Set([
   "analytics.trajectory_manifests",
 ]);
 
-const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|into|nextval|setval|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*|current_user|session_user|current_role|current_database|current_catalog|current_schema|current_schemas|has_(?:table|column|schema|function|database|language|server|foreign_data_wrapper|tablespace|type)_privilege|to_reg(?:class|collation|namespace|oper|operator|proc|procedure|role|type)|obj_description|col_description|shobj_description)\b/i;
+const FORBIDDEN_SQL_KEYWORDS = /\b(insert|update|delete|into|nextval|setval|drop|alter|truncate|create|grant|revoke|copy|execute|exec|call|set|do|lock|vacuum|analyze|cluster|refresh|listen|notify|prepare|deallocate|discard|reset|checkpoint|merge|replace|attach|pragma|values|table|lateral|tablesample|current_setting|set_config|current_query|version|inet_server_addr|inet_server_port|inet_client_addr|inet_client_port|lo_[a-z0-9_]+|txid_[a-z0-9_]+|dblink[a-z0-9_]*|pg_[a-z0-9_]+|[a-z0-9_]*_to_xml[a-z0-9_]*|xml[a-z0-9_]*|xpath(?:_exists)?|information_schema|pg_catalog|trajectory_deks|wrapped_dek|channel_identities|staff_audit|_obs_[a-z0-9_]*|current_user|session_user|current_role|current_database|current_catalog|current_schema|current_schemas|has_(?:table|column|any_column|schema|function|database|language|server|foreign_data_wrapper|tablespace|type|sequence|parameter)_privilege|to_reg(?:class|collation|namespace|oper|operator|proc|procedure|role|type)|obj_description|col_description|shobj_description)\b/i;
 
 const FORBIDDEN_SCHEMA_PREFIX = /\b(network|platform|public|marketing|oauth|notify|auth|extensions|pg_[a-z0-9_]+|information_schema)\s*\./i;
 
@@ -711,13 +711,54 @@ function hasCommaInFromClause(strippedSql: string): boolean {
 
 function extractCteNames(sanitizedSql: string): { ctes: Set<string>; reserved?: string } {
   const ctes = new Set<string>();
-  const re = /(?:with(?:\s+recursive)?|,)\s*([a-z_][a-z0-9_]*)\s*(?:\([^)]*\))?\s+as\s*\(/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(sanitizedSql)) !== null) {
-    if (m[1]) {
-      const name = m[1].toLowerCase();
+  // Only names defined by an actual WITH clause are CTEs. The same
+  // `, name AS (...)` shape appears in a WINDOW clause
+  // (`WINDOW a AS (), members AS ()`), where `members` is a window name:
+  // registering it as a CTE would exempt a JOIN to that table from the
+  // allowlist. So parse each WITH clause's definitions in order instead of
+  // matching `, name AS (` anywhere in the statement.
+  const withRe = /\bwith\b/gi;
+  let w: RegExpExecArray | null;
+  while ((w = withRe.exec(sanitizedSql)) !== null) {
+    let i = w.index + w[0].length;
+    const skipWs = () => { while (i < sanitizedSql.length && /\s/.test(sanitizedSql[i]!)) i++; };
+    const word = () => {
+      skipWs();
+      const m = /^[a-z_][a-z0-9_]*/i.exec(sanitizedSql.slice(i));
+      if (!m) return undefined;
+      i += m[0].length;
+      return m[0].toLowerCase();
+    };
+    const skipBalanced = () => {
+      // sanitizedSql[i] is "("; advance past its matching ")".
+      let depth = 0;
+      while (i < sanitizedSql.length) {
+        const ch = sanitizedSql[i++]!;
+        if (ch === "(") depth++;
+        else if (ch === ")" && --depth === 0) return true;
+      }
+      return false;
+    };
+    skipWs();
+    const first = word();
+    let name = first === "recursive" ? word() : first;
+    while (name !== undefined) {
       if (RESERVED_CTE_NAMES.has(name)) return { ctes, reserved: name };
+      skipWs();
+      if (sanitizedSql[i] === "(" && !skipBalanced()) break; // column-name list
+      if (word() !== "as") break;
+      skipWs();
+      const save = i;
+      const materialized = word();
+      if (materialized === "not") { if (word() !== "materialized") break; }
+      else if (materialized !== "materialized") i = save;
+      skipWs();
+      if (sanitizedSql[i] !== "(" || !skipBalanced()) break;
       ctes.add(name);
+      skipWs();
+      if (sanitizedSql[i] !== ",") break;
+      i++;
+      name = word();
     }
   }
   return { ctes };
