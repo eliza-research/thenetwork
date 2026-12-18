@@ -171,10 +171,19 @@ export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopb
   if (type === "message.reaction") {
     const contact = isPlainObject(d.contact) ? d.contact : {};
     const from = str(d.sender) ?? str(contact.identifier);
-    if ((typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") || !from) return { kind: "ignored", eventId, type, reason: "own or anonymous reaction" };
+    const reaction = str(d.reaction);
+    const targetMessageId = str(d.target_message_id) ?? str(d.message_id);
+    if (
+      (typeof d.direction === "string" && d.direction.trim().toLowerCase() === "outbound") ||
+      !from ||
+      !reaction ||
+      !targetMessageId
+    ) {
+      return { kind: "ignored", eventId, type, reason: "own or incomplete reaction" };
+    }
     return {
       kind: "reaction", channel: "blooio", eventId, chatId: str(d.chat_id) ?? from, from,
-      reaction: str(d.reaction) ?? "", targetMessageId: str(d.target_message_id) ?? str(d.message_id), at,
+      reaction, targetMessageId, at,
     };
   }
 
