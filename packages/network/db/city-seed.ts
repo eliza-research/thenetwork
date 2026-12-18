@@ -7,10 +7,10 @@ import {
   type CityLaunchStatus,
   type CitySpec,
   type MatchmakerPersona,
-} from "../packages/core/src/index.ts";
-import { SQL } from "../packages/core/src/runtime/postgres.ts";
-import { devPgUp } from "../packages/db/dev-pg.ts";
-import { upsertVenue } from "../packages/network/service/meetup-store.ts";
+} from "../../core/src/index.ts";
+import { SQL } from "../../core/src/runtime/postgres.ts";
+import { devPgUp } from "../../db/dev-pg.ts";
+import { upsertVenue } from "../service/meetup-store.ts";
 
 export interface CitySeedSummary {
   city: string;
@@ -28,7 +28,7 @@ function defaultPersonasForCity(spec: CitySpec): [MatchmakerPersona, MatchmakerP
   const existing = DEFAULT_MATCHMAKER_REGISTRY.getCityMatchmakers(spec.id);
   if (existing) return [existing.female, existing.male];
   const hubs = spec.neighborhoods.slice(0, 4).map(n => n.name);
-  const disclosure = `Local matchmaker & small-group host in ${spec.name} (not dating here myself — setting up real offline intros).`;
+  const disclosure = `Local matchmaker & small-group host in ${spec.name} (not love here myself — setting up real offline intros).`;
   return [
     {
       id: `${spec.id}-f`,
@@ -37,7 +37,7 @@ function defaultPersonasForCity(spec: CitySpec): [MatchmakerPersona, MatchmakerP
       firstName: "Maya",
       tz: spec.tz,
       hubs,
-      verticals: ["slop", "friends"],
+      verticals: ["love", "friendship"],
       humanOperated: true,
       bioDisclosure: disclosure,
       status: "active",
@@ -53,7 +53,7 @@ function defaultPersonasForCity(spec: CitySpec): [MatchmakerPersona, MatchmakerP
       firstName: "Devon",
       tz: spec.tz,
       hubs,
-      verticals: ["slop", "friends"],
+      verticals: ["love", "friendship"],
       humanOperated: true,
       bioDisclosure: disclosure,
       status: "active",
@@ -170,8 +170,8 @@ export function parseArgs(argv: readonly string[]): CliArgs {
         if (!value || value.startsWith("--")) throw new Error("--url needs a value");
         url = value;
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: node --import tsx scripts/city-seed.ts --city <id> [--json] [--url <postgres-url>]");
-      console.log("       node --import tsx scripts/city-seed.ts --all [--json]");
+      console.log("Usage: node --import tsx packages/network/db/city-seed.ts --city <id> [--json] [--url <postgres-url>]");
+      console.log("       node --import tsx packages/network/db/city-seed.ts --all [--json]");
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);

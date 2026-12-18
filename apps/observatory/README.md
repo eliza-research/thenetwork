@@ -20,7 +20,7 @@ pnpm run observatory [--port 4747] [--mode game|real] [--seed 1] [--personas 0] 
 
 ## Apps and roles
 
-Every route and the socket take `?app=ntwrk|slop|peon|friends` (default ntwrk). Roles are per app (`role@app` or `role@*`): admin, reviewer, safety, analyst, engineer (simulated worlds only) and cross_app_safety (`@*` only). The route and command checks come from [spec/staffPermissions.md](../../spec/staffPermissions.md). An analyst gets counts only: members carry no name, age, minor flag, under-13 decline, weekly or calendar opt-in, community, trust level or occupation.
+Every route and the socket take `?app=ntwrk|love|career|friendship` (default ntwrk). Roles are per app (`role@app` or `role@*`): admin, reviewer, safety, analyst, engineer (simulated worlds only) and cross_app_safety (`@*` only). The route and command checks come from [spec/staffPermissions.md](../../spec/staffPermissions.md). An analyst gets counts only: members carry no name, age, minor flag, under-13 decline, weekly or calendar opt-in, community, trust level or occupation.
 
 The app list, the names, the domains and the ages come from the platform registry (`packages/platform/src/apps.ts`). A change there also changes the console. `src/apps.ts` adds only the review reason codes and the review SLA of each app.
 
@@ -58,7 +58,6 @@ Every PII reveal, staff read of a member, timeline or opportunity, and staff act
 
 - 0078 photo upload links: [spec/photoUploadLink.md](../../spec/photoUploadLink.md). Only a keyed hash of the token is kept.
 - 0093 privacy requests, 0094 the privacy replay with the STOP replay and runner claim, 0074 the erasure ledger: [spec/accountPrivacy.md](../../spec/accountPrivacy.md) and [spec/databaseRestore.md](../../spec/databaseRestore.md). The rows keep the keyed phone hash, never the number.
-- 0075 the commit order of capital events: [spec/capitalLedger.md](../../spec/capitalLedger.md). Two events of one unit can have the same time, and their ids do not sort in emit order.
 - 0076 the photo reservation: [spec/photoRetention.md](../../spec/photoRetention.md). Rows from before 0076 are stored photos.
 
 The runner gives only a warning for a migration whose text changed after it ran. Rebuild a local database from the start after you pull migration changes.

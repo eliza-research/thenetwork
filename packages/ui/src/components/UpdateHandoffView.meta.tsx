@@ -1,7 +1,7 @@
 import { expect, within } from "storybook/test";
-import { ntwrkBrand } from "../../../core/src/generated/brandIdentity.ts";
-import { buttonPageButtons, UPDATE_HANDOFF_ASSISTANTS } from "../../../notify/src/links.ts";
-import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "../../../notify/src/reference.ts";
+import { ntwrkBrand } from "@thenetwork/core/rules/brandIdentity";
+import { buttonPageButtons, UPDATE_HANDOFF_ASSISTANTS } from "@thenetwork/notify/links";
+import { UPDATE_HANDOFF_TEMPLATE_REFERENCE } from "@thenetwork/notify/reference";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { UpdateHandoffViewProps } from "./UpdateHandoffView.tsx";
 

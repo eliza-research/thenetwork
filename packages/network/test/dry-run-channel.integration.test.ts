@@ -1,9 +1,10 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -28,7 +29,7 @@ describe.skipIf(!pgAvailable)("a service with no channel configured (Postgres)",
     url = await migratedDb("dry_run_channel");
     service = new NetworkService({
       url, clock, photoStorage: null, instance: "dry-run-channel", env, network: { seed: 1 }, log: () => {},
-      networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }],
+      networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }],
       adapter: () => {
         const a = new DryRunAdapter(() => {});
         a.direct = async () => { queued++; return "dry_run"; };
@@ -46,12 +47,12 @@ describe.skipIf(!pgAvailable)("a service with no channel configured (Postgres)",
     await dropDb(url);
   });
 
-  test("with no channel configured, friends and peon queue nothing, and signed-turn replies of every app go back to the gateway", async () => {
-    for (const [app, from] of [["friends", "+12125550171"], ["peon", "+12125550172"]] as const) {
+  test("with no channel configured, friends and career queue nothing, and signed-turn replies of every app go back to the gateway", async () => {
+    for (const [app, from] of [["friendship", "+12125550171"], ["career", "+12125550172"]] as const) {
       const r = await post({ messageId: `dry-run-${app}`, from, text: app, channel: "blooio", to: null, transport: "imessage", receivedAt: clock.now() });
       expect(r.status).toBe(200);
       const answer = await r.json() as { outcome: string; app: string; delivery: string; replies: string[] };
-      expect(answer).toMatchObject({ outcome: "handled", app, delivery: "collected" });
+      expect(answer).toMatchObject({ outcome: "handled", app: publicAppId(app), delivery: "collected" });
       expect(answer.replies.length).toBeGreaterThan(0);
     }
     expect(queued).toBe(0);

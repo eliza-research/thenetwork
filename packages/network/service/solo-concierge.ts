@@ -4,13 +4,13 @@ import {
 } from "@thenetwork/core";
 import {
   soloReplyHasRoom, soloEventAgeAllowed, soloEventCityAllowed, soloEventEligible, soloEventPrecedes,
-} from "../../core/src/generated/soloConcierge.ts";
-import { requestedAreaAllowsEvent, recommendationLocation } from "../../core/src/generated/plansLocation.ts";
-import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "../../core/src/generated/travelPresence.ts";
+} from "@thenetwork/core/rules/soloConcierge";
+import { requestedAreaAllowsEvent, recommendationLocation } from "@thenetwork/core/rules/plansLocation";
+import { presenceWindowContains, presenceWindowCovers, presenceWindowsOverlap, type PresenceWindow } from "@thenetwork/core/rules/travelPresence";
 import { listedEventMinimumAge } from "../../core/src/public-event-age.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, remainingVenueSeeds, venueProviderIds } from "../../platform/src/venue-store.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { currentVenueCatalog, hasFirstPartyVenueMetadata, readVenueOpenChecks, remainingVenueSeeds, venueProviderIds } from "@thenetwork/platform/venue-store";
 import { extractTargetCity, plansPlaceQuestionForCity, publicPlanLocation } from "../src/classify.ts";
 import { NEIGHBORHOOD, travelMinutes } from "../src/geo.ts";
 import { statedWindows } from "../src/plans.ts";
@@ -36,9 +36,9 @@ function resolveSoloFallbackDomainAndKind(
   hobbies: readonly string[],
 ): { domain: ExternalRecDomain; kind: ExternalRecKind } {
   if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
-  if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
-  if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
-  if (appId === "friends") return { domain: "friendship", kind: "ExtPublicEvent" };
+  if (appId === "love") return { domain: "love", kind: "ExtLoveSingles" };
+  if (appId === "career") return { domain: "career", kind: "ExtJobOrGig" };
+  if (appId === "friendship") return { domain: "friendship", kind: "ExtPublicEvent" };
   if (hobbies.some(tag => EXCHANGE_TAG_RE.test(tag))) {
     return { domain: "exchange", kind: "ExtClassifiedExchange" };
   }

@@ -43,14 +43,72 @@ function maskContactPatterns(text: string): string {
   return t.replace(LONG_DIGITS, "[number]");
 }
 
-const contactRemains = (text: string) => findLeaks(text).some(reason => reason === "too_long" || reason.startsWith("contact:"));
+const contactRemains = (leaks: readonly string[]) => leaks.some(reason => reason === "too_long" || reason.startsWith("contact:"));
+
+function guardMasked(masked: string, leaks: readonly string[]): string {
+  if (!contactRemains(leaks)) return masked;
+  for (const variant of contactVariants(masked)) {
+    const cleaned = maskContactPatterns(variant);
+    if (!contactRemains(findLeaks(cleaned))) return cleaned;
+  }
+  return "[message withheld: contact details]";
+}
 
 export function maskPii(text: string): string {
   const masked = maskContactPatterns(text ?? "");
-  if (!contactRemains(masked)) return masked;
-  for (const variant of contactVariants(masked)) {
-    const cleaned = maskContactPatterns(variant);
-    if (!contactRemains(cleaned)) return cleaned;
+  return guardMasked(masked, findLeaks(masked));
+}
+
+function scrubTraceText(text: string): { value: string; leakDetected: boolean } {
+  const leaks = findLeaks(text);
+  const masked = maskContactPatterns(text);
+  return { value: guardMasked(masked, text === masked ? leaks : findLeaks(masked)), leakDetected: leaks.length > 0 };
+}
+
+const SENSITIVE_KEYS = new Set([
+  "authorization",
+  "cookie",
+  "password",
+  "secret",
+  "token",
+  "apikey",
+  "api_key",
+  "access_token",
+  "refresh_token",
+  "phone",
+  "e164",
+  "email",
+  "birth_date",
+  "birthdate",
+  "ssn",
+]);
+
+export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
+  if (depth > 8) return { value: "[truncated]", leakDetected: false };
+  if (typeof value === "string") return scrubTraceText(value);
+  if (Array.isArray(value)) {
+    let leakDetected = false;
+    const out = value.map(item => {
+      const cleaned = scrubTrajectoryValue(item, depth + 1);
+      if (cleaned.leakDetected) leakDetected = true;
+      return cleaned.value;
+    });
+    return { value: out, leakDetected };
   }
-  return "[message withheld: contact details]";
+  if (value !== null && typeof value === "object") {
+    let leakDetected = false;
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+        out[key] = "[redacted]";
+        leakDetected = true;
+        continue;
+      }
+      const cleaned = scrubTrajectoryValue(entry, depth + 1);
+      if (cleaned.leakDetected) leakDetected = true;
+      out[key] = cleaned.value;
+    }
+    return { value: out, leakDetected };
+  }
+  return { value, leakDetected: false };
 }
