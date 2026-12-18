@@ -220,14 +220,14 @@ export function parseBudgetConfig(
   const envReq =
     rawReq !== undefined && rawReq.trim() !== "" ? Number(rawReq) : DEFAULT_MAX_REQUESTS;
   const maxRequests = overrides.maxRequests ?? envReq;
-  if (!Number.isFinite(maxRequests) || maxRequests <= 0) {
+  if (!Number.isSafeInteger(maxRequests) || maxRequests <= 0) {
     throw new LiveTestSafetyError(
       "budget_exceeded",
       `Invalid LIVE_TEST_MAX_REQUESTS value: ${String(overrides.maxRequests ?? rawReq)}`,
     );
   }
 
-  return { limitUsd, maxRequests: Math.floor(maxRequests) };
+  return { limitUsd, maxRequests };
 }
 
 export function assertWithinBudget(
@@ -235,6 +235,10 @@ export function assertWithinBudget(
   estimatedAdditionalUsd = 0,
   additionalRequests = 0,
 ): void {
+  const figures = [budget.spentUsd, budget.limitUsd, estimatedAdditionalUsd, budget.requests, budget.maxRequests, additionalRequests];
+  if (!figures.every(Number.isFinite)) {
+    throw new LiveTestSafetyError("budget_exceeded", "Budget figures must be finite numbers.");
+  }
   const projectedUsd = budget.spentUsd + Math.max(0, estimatedAdditionalUsd);
   if (budget.spentUsd >= budget.limitUsd || projectedUsd > budget.limitUsd + 1e-9) {
     throw new LiveTestSafetyError(
