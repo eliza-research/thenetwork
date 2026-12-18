@@ -106,9 +106,25 @@ export function resolveAllowedDevPgPort(env: NodeJS.ProcessEnv = process.env): n
   return DEV_PG_PORT;
 }
 
+function redactPostgresUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.username = "";
+    parsed.password = "";
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/password|passfile/i.test(key)) parsed.searchParams.set(key, "redacted");
+    }
+    return parsed.href;
+  } catch {
+    return url
+      .replace(/\/\/[^/?#]*@/, "//")
+      .replace(/([?&][^=&#]*(?:password|passfile)[^=&#]*=)[^&#]*/gi, "$1redacted");
+  }
+}
+
 export function assertLocalDevPostgresUrl(url: string, env: NodeJS.ProcessEnv = process.env): URL {
   const allowedPort = resolveAllowedDevPgPort(env);
-  const redacted = url.replace(/\/\/[^@]*@/, "//");
+  const redacted = redactPostgresUrl(url);
   let parsed: URL;
   try {
     parsed = new URL(url);
