@@ -217,7 +217,7 @@ function teenEventKind(type: string, action: unknown): TeenEvent["kind"] | undef
 
 export function ageView(recordAge: number | null, net?: AgeState): { minor: boolean; ageUnknown?: true } {
   if (net) return { minor: net.minor || recordMinor(recordAge), ...(net.unknown ? { ageUnknown: true as const } : {}) };
-  return recordAge === null ? { minor: true, ageUnknown: true } : { minor: recordMinor(recordAge) };
+  return validAge(recordAge) ? { minor: recordMinor(recordAge) } : { minor: true, ageUnknown: true };
 }
 
 export function minorAt(info: Pick<AgeInfo, "latest" | "changes">, id: string, recordAge: number | null | undefined, t: number): boolean {
