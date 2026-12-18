@@ -35,9 +35,13 @@ export interface Manifest {
   encryption?: { alg: "aes-256-gcm"; kdf: "hkdf-sha256"; keyId: string };
 }
 
-/** A Postgres client program: PG_BIN_DIR, then Homebrew's postgresql@16..18, then PATH. */
-export function pgBin(name: "pg_dump" | "pg_dumpall" | "pg_restore" | "psql"): string {
-  const dirs = [process.env.PG_BIN_DIR, "/opt/homebrew/opt/postgresql@16/bin", "/opt/homebrew/opt/postgresql@17/bin", "/opt/homebrew/opt/postgresql@18/bin"].filter(Boolean) as string[];
+/**
+ * A Postgres client program: PG_BIN_DIR, then Homebrew's postgresql@18..16, then PATH.
+ * Newest first: a pg_dump/pg_restore client must be the server's major version or newer, so
+ * picking an older installed client over a newer one makes the backup refuse a newer server.
+ */
+export function pgBin(name: "pg_dump" | "pg_dumpall" | "pg_restore" | "psql", homebrewOpt = "/opt/homebrew/opt"): string {
+  const dirs = [process.env.PG_BIN_DIR, ...[18, 17, 16].map(v => `${homebrewOpt}/postgresql@${v}/bin`)].filter(Boolean) as string[];
   for (const d of dirs) if (existsSync(`${d}/${name}`)) return `${d}/${name}`;
   const w = findExecutable(name);
   if (!w) throw new Error(`${name} not found: install the Postgres client (apps/backup/Dockerfile has it), or set PG_BIN_DIR`);
