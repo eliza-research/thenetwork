@@ -271,7 +271,7 @@ function buildDeepLinksForQuery(
   const relevantTagPattern =
     spec.exchangeCategory.startsWith("housing")
       ? /^housing_type:/
-      : spec.exchangeCategory === "services"
+      : spec.exchangeCategory === "services" || spec.exchangeCategory.startsWith("gigs")
         ? /^(?:service_type|gig_type):/
         : spec.exchangeCategory === "rentals"
           ? /^rental_category:/
@@ -418,7 +418,7 @@ function buildDeepLinksForQuery(
         : `https://${clSlug}.craigslist.org/search/sub`,
       ["craigslist", "sublet"],
     );
-  } else if (spec.exchangeCategory === "gigs") {
+  } else if (spec.exchangeCategory === "gigs" || spec.exchangeCategory.startsWith("gigs_")) {
     const clCode = spec.code === "cpg" || spec.code === "crg" || spec.code === "evg" ? spec.code : "ggg";
     pushLink(
       `craigslist_${clCode}`,
