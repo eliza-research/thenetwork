@@ -112,8 +112,18 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
-  });
-});
+      });
+
+      test("accepts explicit boolean flag values with the last value winning", () => {
+        const explicit = parseEmulateDevCliArgs(["--no-world=false", "--verbose=true", "--help=false"], {});
+        expect(explicit.noWorld).toBe(false);
+        expect(explicit.verbose).toBe(true);
+        expect(explicit.help).toBe(false);
+        expect(parseEmulateDevCliArgs(["--verbose", "--verbose=false"], {}).verbose).toBe(false);
+        expect(parseEmulateDevCliArgs(["--no-world=false", "--no-world"], {}).noWorld).toBe(true);
+        expect(() => parseEmulateDevCliArgs(["--verbose=yes"], {})).toThrow();
+      });
+    });
 
 describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, autonomous matchmaker, engineJudge)", () => {
   test("boots with Living World ON, live ticks advancing, autonomous matchmaker + engineJudge wired, all surfaces 200, zero egress, and clean shutdown", async () => {
