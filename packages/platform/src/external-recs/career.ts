@@ -848,6 +848,10 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.snippet ?? row.summary ?? row.description ?? "", 220));
+      const fullDesc =
+        stripInlineContacts(cleanExternalSnippet(row.description ?? "", 8192)) ||
+        stripInlineContacts(cleanExternalSnippet(row.summary ?? "", 8192)) ||
+        stripInlineContacts(cleanExternalSnippet(row.snippet ?? "", 8192));
       const comp = stripInlineContacts(cleanExternalSnippet(row.compensation ?? row.salary ?? "", 60));
       const rawUrl = typeof row.url === "string" ? validateExternalUrl(row.url.trim()) : null;
       const canonicalUrl = rawUrl ?? (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
@@ -855,7 +859,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
         : (desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`);
-      const priceCents = parseCompensationCents(comp || desc);
+      const priceCents = parseCompensationCents(comp || fullDesc) ?? parseCompensationCents(desc);
       candidates.push({
         id: `indeed-mcp:${rawId}`,
         provider: this.id,
@@ -866,7 +870,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, desc, company], "indeed", "Hire"),
+        tags: extractCareerTags([title, fullDesc, desc, company], "indeed", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -937,6 +941,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const companyObj = row.company && typeof row.company === "object" ? (row.company as Record<string, unknown>) : undefined;
       const company = stripInlineContacts(cleanExternalSnippet(companyObj?.display_name ?? row.company ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.description ?? "", 240));
+      const fullDesc = stripInlineContacts(cleanExternalSnippet(row.description ?? "", 8192));
       const redirectUrl = typeof row.redirect_url === "string" ? validateExternalUrl(row.redirect_url) : null;
       const canonicalUrl = redirectUrl ?? (rawId ? `https://www.adzuna.com/details/${encodeURIComponent(rawId)}` : "");
       if (!rawId || !title || !canonicalUrl) continue;
@@ -948,7 +953,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         const monthlyCents = Math.round((mid * 100) / 12);
         if (monthlyCents > 0 && monthlyCents <= MAX_EXTERNAL_GIG_PRICE_CENTS) structuredPriceCents = monthlyCents;
       }
-      const priceCents = structuredPriceCents ?? parseCompensationCents(desc);
+      const priceCents = structuredPriceCents ?? parseCompensationCents(fullDesc);
       candidates.push({
         id: `adzuna:${rawId}`,
         provider: "adzuna",
@@ -959,7 +964,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, desc, company], "adzuna", "Hire"),
+        tags: extractCareerTags([title, fullDesc, company], "adzuna", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
