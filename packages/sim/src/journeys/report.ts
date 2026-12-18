@@ -30,9 +30,9 @@ export interface JourneyReportMeta {
 }
 
 function wilson95(k: number, n: number): [number, number] {
-  if (n <= 0) return [0, 0];
+  if (!(n > 0)) return [0, 0];
   const z = 1.96;
-  const p = k / n;
+  const p = Math.min(Math.max(k, 0), n) / n;
   const denom = 1 + (z * z) / n;
   const center = (p + (z * z) / (2 * n)) / denom;
   const margin = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / denom;
