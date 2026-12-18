@@ -42,9 +42,11 @@ export function takeCloudReturn(): CloudReturn {
  * @model spec/oneStepPage.md
  */
 export function keepLinkFragment(key: KeptLinkKey, fragment: string): void {
-  if (fragment === "") return;
   try {
-    window.sessionStorage.setItem(storageKey(key), fragment);
+    // Keeping nothing must not leave an earlier link behind: a stale kept fragment
+    // would be handed to the next sign-in return as if it were this page's link.
+    if (fragment === "") window.sessionStorage.removeItem(storageKey(key));
+    else window.sessionStorage.setItem(storageKey(key), fragment);
   } catch {
     return;
   }
