@@ -111,9 +111,16 @@ export function savedProfileText(app: AppInfo, membership: Membership, age?: num
     .filter(Boolean)
     .join(" · ");
   const about = typeof p.about === "string" && p.about.trim() ? p.about.trim() : undefined;
-  const interests = Array.isArray(p.interests) && p.interests.every((v) => typeof v === "string") && p.interests.length
-    ? p.interests
-    : undefined;
+  const seenInterests = new Set<string>();
+  const interestList = Array.isArray(p.interests) && p.interests.every((v) => typeof v === "string")
+    ? p.interests.map((v) => v.trim()).filter((v) => {
+        const key = v.toLowerCase();
+        if (!v || seenInterests.has(key)) return false;
+        seenInterests.add(key);
+        return true;
+      })
+    : [];
+  const interests = interestList.length ? interestList : undefined;
   const zip = typeof p.zip === "string" && p.zip.trim() ? p.zip.trim() : undefined;
   const fields = [
     title,
