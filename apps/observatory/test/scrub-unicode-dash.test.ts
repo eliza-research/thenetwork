@@ -13,6 +13,10 @@ describe("scrubText unicode-dash card, SSN, and phone groupings", () => {
     expect(scrubText("ssn 123—45—6789 here", false)).toBe("ssn [ssn] here");
     expect(scrubText("call 212–555–0102 tonight", false)).toBe("call [phone] tonight");
     expect(displayName("212–555–0102 Smith", false)).toBe("[phone] S.");
+    expect(scrubText("call 212 – 555 – 0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call (212)–555–0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("call 212―555―0102 tonight", false)).toBe("call [phone] tonight");
+    expect(scrubText("card 4111－1111－1111－1111 here", false)).toBe("card [card] here");
   });
 
   test("leaves ordinary unicode-dash prose, dates, and ranges alone", () => {

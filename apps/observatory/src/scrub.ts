@@ -25,7 +25,7 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
   // A bracket-dot domain: "example[.]com/x".
   { re: /\b[a-z0-9-]+\s{0,3}[[({<]\s{0,3}(?:\.|dot)\s{0,3}[\])}>]\s{0,3}[a-z]{2,}(?:\/\S*)?/gi, label: "[link]" },
   // A phone grouped with middle dots: "212·555·0102", "555·0102".
-  { re: /\b(?:\+?\d{1,3}[·•・‐‑‒–—−])?\d{3}[·•・‐‑‒–—−](?:\d{3}[·•・‐‑‒–—−])?\d{4}\b/g, label: "[phone]" },
+  { re: /(?<!\d)(?:\+?\d{1,3}[ \t]*[·•・‐‑‒–—−―－][ \t]*)?\(?\d{3}\)?[ \t]*[·•・‐‑‒–—−―－][ \t]*(?:\d{3}[ \t]*[·•・‐‑‒–—−―－][ \t]*)?\d{4}\b/g, label: "[phone]" },
   // Number words and digit groups in a row that hold 7 or more digits: "five five five, oh one two three", "212 five five five 0114".
   { re: new RegExp(`\\b${NUM_WORD}(?:[\\s,.\\-]+${NUM_WORD}){2,}\\b`, "gi"), label: "[phone]", when: spelledPhone },
   // "insta: maya.rose", "venmo: maya-rose", "snap = mayaxo": the app, a colon, the handle, hyphens included.
@@ -37,7 +37,7 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));
 const CANARY_REF = /\(ref [^)]+\)/g;
 
-const SEPARATOR = "(?:[ \\t\\u00a0]*(?:[-.‐‑‒–—−]|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
+const SEPARATOR = "(?:[ \\t\\u00a0]*(?:[-.‐‑‒–—−―－]|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
 const OVERLAPPING_MASKS = [
   { re: new RegExp("\\b(?:\\d" + SEPARATOR + "?){12,18}\\d\\b|\\b\\d{4}(?:\\.\\d{4}){2}\\b", "g"), label: "[card]" },
   { re: new RegExp("\\b\\d{3}" + SEPARATOR + "\\d{2}" + SEPARATOR + "\\d{4}\\b", "g"), label: "[ssn]" },
