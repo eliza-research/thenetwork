@@ -43,7 +43,7 @@
 //   clef      P2 Clef weight fitting: synthetic labels from the love world's hidden appearance (seed 1, 2,000 labels
 //             per dimension); ranking recovery, weights file round trip, extraction, bias audit
 //   five-city 5-city (sf, nyc, la, chicago, miami) conversation-script suite through ConsentNetwork, VenueManager & MeetupCoordinator (--transcripts prints transcripts)
-//   vouch-cost deterministic synthetic vouch graph: baseline vs PII-free vouch weight (seeds 1-5), miss list
+//   vouch-cost deterministic synthetic vouch graph: baseline vs PII-free vouch weight (seeds 1-5), 500-seed miss summary
 //   journeys  stratified 28-persona 4-channel suite + broad-spectrum 14-style / 6-age-bracket / 4-surface /
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
 import { spawn } from "node:child_process";

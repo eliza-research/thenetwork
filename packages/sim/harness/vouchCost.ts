@@ -104,7 +104,7 @@ function clamp(x: number, lo: number, hi: number): number {
 function buildWorld(opts: Required<VouchCostOptions>): World {
   const rng = mulberry32(opts.seed);
   const members: Member[] = [];
-  const firstInvite = Math.max(1, Math.min(opts.firstInvite, opts.members));
+  const firstInvite = Math.max(0, Math.min(opts.firstInvite, opts.members));
   for (let i = 0; i < opts.members; i++) {
     const newcomer = i < firstInvite;
     let inviter = 0;
@@ -199,7 +199,7 @@ function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Requir
     const topN = Math.max(1, Math.ceil(combined.length * 0.1));
     const inTop = combined.slice(0, topN).filter(x => x.fake).length;
     if (inTop >= opts.sybilsToRank) {
-      return { cost: k, topShare: inTop / k };
+      return { cost: k, topShare: inTop / topN };
     }
   }
   return { cost: null, topShare: 0 };

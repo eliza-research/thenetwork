@@ -85,6 +85,14 @@ describe("vouch-cost simulation", () => {
     expect(gini([1, 2, 3, 4])).toBeLessThanOrEqual(1);
   });
 
+  test("reports true top-decile fake share and firstInvite=0 yields no newcomers", () => {
+    const seed1 = runVouchCostSim({ seed: 1 });
+    expect(seed1.metrics.baseline.topDecileFakeShare).toBe(0.24);
+    expect(seed1.metrics["pii-free"].topDecileFakeShare).toBe(0.12);
+    expect(runVouchCostSim({ firstInvite: 0 }).metrics.baseline.newcomers).toBe(0);
+    expect(runVouchCostSim({ firstInvite: 0 }).metrics["pii-free"].newcomerCoverage).toBe(1);
+  });
+
   test("honors options and keeps an empty world bounded", () => {
     const custom = runVouchCostSim({ seed: 3, members: 300, firstInvite: 20, sybilsToRank: 2, maxFakes: 40 });
     expect(custom.options).toMatchObject({ seed: 3, members: 300, firstInvite: 20, sybilsToRank: 2, maxFakes: 40 });
