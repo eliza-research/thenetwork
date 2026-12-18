@@ -21,7 +21,7 @@ function hnFetch(commentText: string, storyTitle: string): ExternalRecFetchConte
     if (url.includes("ask_hn")) {
       return new Response(
         JSON.stringify({
-          hits: [{ objectID: "46000001", title: storyTitle, created_at_i: Math.floor(NOW / 1000) - 86_400 }],
+          hits: storyTitle ? [{ objectID: "46000001", title: storyTitle, created_at_i: Math.floor(NOW / 1000) - 86_400 }] : [],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -64,6 +64,18 @@ const QUERY = {
 } as const;
 
 describe("HN providers read the full comment, not the display snippet", () => {
+  test("recognizes late hiring and work cues when the discussion is missing", async () => {
+    const intro = FILLER.repeat(2);
+    const hiring = await new HnHiringProvider().fetchCandidates(
+      QUERY, ctx(hnFetch(`${intro}Hiring a developer. Compensation: $120,000 per year. Travel costs $40 - $60.`, "")),
+    );
+    expect(hiring.candidates[0]?.priceCents).toBe(1_000_000);
+    const seeking = await new HnSeekingWorkProvider().fetchCandidates(
+      QUERY, ctx(hnFetch(`${intro}Seeking work in NYC.`, "")),
+    );
+    expect(seeking.candidates).toHaveLength(1);
+  });
+
   test("HnHiringProvider parses pay and stack tags past char 260", async () => {
     const comment =
       `FreshLabs | Staff Backend Engineer | NYC Hybrid | ${FILLER}` +

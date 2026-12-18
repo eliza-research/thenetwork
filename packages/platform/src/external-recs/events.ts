@@ -948,6 +948,7 @@ export class PartifulMemberEventsProvider implements ExternalRecProvider {
           continue;
         }
         const ld = extractJsonLdEvents(html)[0];
+        if (ld && isCancelledOrPostponedJsonLdEvent(ld)) continue;
         const title = stripInlineContacts(
           cleanExternalSnippet(
             ld?.name ??

@@ -307,10 +307,19 @@ function monthlyCompCents(dollars: number, unit: string, impliedAnnual: boolean)
   return isAnnual ? Math.round((dollars * 100) / 12) : Math.round(dollars * 100);
 }
 
+const COMP_AMOUNT = String.raw`\s*([\d,]+(?:\.\d+)?)(?:\s*([km])(?![a-z]))?${COMP_UNIT}`;
+const COMP_RANGE_END = String.raw`\s*(?:-|–|—|to)\s*\$?${COMP_AMOUNT}`;
+const COMP_LABELED = new RegExp(
+  String.raw`\b(?:salary|compensation|budget|payout|reward|pay)\s*:?\s*\$${COMP_AMOUNT}(?:${COMP_RANGE_END})?`,
+  "i",
+);
+const COMP_RANGE = new RegExp(String.raw`\$${COMP_AMOUNT}${COMP_RANGE_END}`, "i");
+const COMP_SINGLE = new RegExp(String.raw`\$${COMP_AMOUNT}`, "i");
+
 export function parseCompensationCents(text: string): number | undefined {
   if (!text.trim()) return undefined;
-  const rangeRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
-  const rangeMatch = rangeRe.exec(text);
+  const labeled = COMP_LABELED.exec(text);
+  const rangeMatch = labeled ? (labeled[4] ? labeled : null) : COMP_RANGE.exec(text);
   let midpointDollars: number | undefined;
   let unit = "";
   let impliedK = false;
@@ -327,8 +336,7 @@ export function parseCompensationCents(text: string): number | undefined {
       impliedK = Boolean(suffix1 || suffix2);
     }
   } else {
-    const singleRe = new RegExp(String.raw`\$\s*([\d,]+(?:\.\d+)?)(?:\s*([kKmM])(?![a-zA-Z]))?${COMP_UNIT}`, "i");
-    const singleMatch = singleRe.exec(text);
+    const singleMatch = labeled ?? COMP_SINGLE.exec(text);
     if (singleMatch) {
       const suffix = singleMatch[2]?.toLowerCase();
       const val = parseDollarToken(singleMatch[1]!, suffix);
@@ -343,17 +351,6 @@ export function parseCompensationCents(text: string): number | undefined {
   const rawCents = monthlyCompCents(midpointDollars, unit, impliedK || midpointDollars >= 30_000);
   if (!Number.isFinite(rawCents) || rawCents <= 0 || rawCents > MAX_EXTERNAL_GIG_PRICE_CENTS) return undefined;
   return rawCents;
-}
-
-const PAYOUT_AMOUNT = String.raw`\s*[\d,]+(?:\.\d+)?(?:\s*[km](?![a-z]))?${COMP_UNIT}`;
-const LABELED_PAYOUT = new RegExp(
-  String.raw`\b(?:budget|payout|reward|pay)\s*:\s*(\$${PAYOUT_AMOUNT}(?:\s*(?:-|–|—|to)\s*\$?${PAYOUT_AMOUNT})?)`,
-  "i",
-);
-
-function parseLabeledPayoutCents(text: string): number | undefined {
-  const amount = LABELED_PAYOUT.exec(text)?.[1];
-  return amount ? parseCompensationCents(amount) : undefined;
 }
 
 function parseTimestampMs(raw: unknown): number | undefined {
@@ -861,7 +858,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.snippet ?? row.summary ?? row.description ?? "", 220));
-      const fullDesc = listingText(row.description) || listingText(row.summary) || listingText(row.snippet);
+      const fullDesc = [row.description, row.summary, row.snippet].map(listingText).join("\n");
       const comp = stripInlineContacts(cleanExternalSnippet(row.compensation ?? row.salary ?? "", 60));
       const rawUrl = typeof row.url === "string" ? validateExternalUrl(row.url.trim()) : null;
       const canonicalUrl = rawUrl ?? (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
@@ -869,7 +866,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
         : (desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`);
-      const priceCents = parseCompensationCents(comp) ?? parseCompensationCents(fullDesc) ?? parseCompensationCents(desc);
+      const priceCents = parseCompensationCents(comp) ?? parseCompensationCents(fullDesc);
       candidates.push({
         id: `indeed-mcp:${rawId}`,
         provider: this.id,
@@ -880,7 +877,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, fullDesc, desc, company], "indeed", "Hire"),
+        tags: extractCareerTags([title, fullDesc, company], "indeed", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1144,7 +1141,7 @@ export class HnHiringProvider implements ExternalRecProvider {
       const storyTitle = typeof hit.story_title === "string" ? hit.story_title.trim() : "";
       if (storyTitle) {
         if (!HN_HIRING_STORY_RE.test(storyTitle)) continue;
-      } else if (!storyId && !comment.includes("|") && !HN_HIRING_COMMENT_RE.test(comment)) {
+      } else if (!storyId && !fullComment.includes("|") && !HN_HIRING_COMMENT_RE.test(fullComment)) {
         continue;
       }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
@@ -1540,7 +1537,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const rawId = String(row.id ?? row.bountyId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
-      const fullDesc = listingText(row.description) || listingText(row.summary);
+      const fullDesc = [row.description, row.summary].map(listingText).join("\n");
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1550,8 +1547,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
           ? Math.round(row.rewardCents)
           : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
             ? Math.round(row.priceCents)
-            : parseLabeledPayoutCents(`${title} ${fullDesc}`)
-              ?? parseCompensationCents(`${title} ${fullDesc}`) ?? parseCompensationCents(desc);
+            : parseCompensationCents(`${title} ${fullDesc}`);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1562,7 +1558,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
         summary: desc || `Paid local task bounty in ${citySpec?.name ?? query.city} via RentAHuman.`,
         url: `https://rentahuman.ai/bounties/${rawId}`,
         ...(budgetCents !== undefined ? { priceCents: budgetCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, fullDesc, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, location], "rentahuman", "Gig"), "gig", "bounty"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1749,7 +1745,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
       const urlSlug = ciphertext || rawId;
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
-      const fullDesc = listingText(row.description) || listingText(row.summary);
+      const fullDesc = [row.description, row.summary].map(listingText).join("\n");
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
       const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
@@ -1759,7 +1755,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
           : parseRawMoneyCents(row.amount) ??
             parseRawMoneyCents(row.hourlyBudgetMax) ??
             parseRawMoneyCents(row.hourlyBudgetMin) ??
-            parseCompensationCents(`${title} ${fullDesc}`) ?? parseCompensationCents(desc);
+            parseCompensationCents(`${title} ${fullDesc}`);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
@@ -1776,7 +1772,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
         url: `https://www.upwork.com/jobs/${urlSlug}`,
         ...(client ? { venue: client } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, fullDesc, desc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1955,7 +1951,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const priceCents =
                 monthlyFromAnnual !== undefined && monthlyFromAnnual <= MAX_EXTERNAL_GIG_PRICE_CENTS
                   ? monthlyFromAnnual
-                  : parseCompensationCents(`${title} ${fullDesc}`) ?? parseCompensationCents(summaryText);
+                  : parseCompensationCents(`${title} ${fullDesc}\n${summaryText}`);
               candidates.push({
                 id: `yc-job:${rawId}`,
                 provider: this.id,
@@ -2285,7 +2281,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
       const storyTitle = typeof hit.story_title === "string" ? hit.story_title.trim() : "";
       if (storyTitle) {
         if (!HN_SEEKING_STORY_RE.test(storyTitle)) continue;
-      } else if (!storyId && !HN_SEEKING_COMMENT_RE.test(comment)) {
+      } else if (!storyId && !HN_SEEKING_COMMENT_RE.test(fullComment)) {
         continue;
       }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();

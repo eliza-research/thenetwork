@@ -105,6 +105,13 @@ describe("IndeedMcpJobsProvider full description parsing", () => {
                 "You will build machine learning systems with PyTorch. Salary $180k - $220k.",
               redirect_url: "https://www.adzuna.com/details/491234568",
             },
+            {
+              id: "491234569",
+              title: "Builder wanted",
+              company: { display_name: "Orbit" },
+              description: `Salary: $120,000 per year. ${pitch}Training materials cost $40 - $60.`,
+              redirect_url: "https://www.adzuna.com/details/491234569",
+            },
           ],
         }),
         { status: 200 },
@@ -115,7 +122,8 @@ describe("IndeedMcpJobsProvider full description parsing", () => {
       makeCtx(fetchMock, { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" }),
     );
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(1);
+    expect(res.candidates).toHaveLength(2);
+    expect(res.candidates[1]!.priceCents).toBe(1_000_000);
     const c = res.candidates[0]!;
     expect(c.priceCents).toBe(1_666_667);
     expect(c.tags).toContain("skill:ml_engineering");
@@ -128,8 +136,8 @@ describe("IndeedMcpJobsProvider full description parsing", () => {
         job_key: "jk_snippet_1",
         title: "Builder wanted",
         company: "Orbit",
-        snippet: "ML engineer. Salary $180k - $220k.",
-        description: "Join our team in NYC building products.",
+        snippet: `${pitch}ML engineer. Salary $180k - $220k.`,
+        description: "Training materials cost $40 - $60.",
       },
       {
         job_key: "jk_snippet_2",

@@ -36,6 +36,19 @@ const QUERY = {
 } as const;
 
 describe("UpworkGigProvider reads the full description, not the display snippet", () => {
+  test("uses a late summary budget ahead of supply costs and keeps structured pay first", async () => {
+    const job = {
+      title: "Build customer portal",
+      summary: `${FILLER} Budget: $400. Stack: Postgres and distributed systems.`,
+      description: "Supplies cost $40 - $60.",
+    };
+    const res = await new UpworkGigProvider().fetchCandidates(QUERY, ctx(async () =>
+      Response.json({ jobs: [{ ...job, id: "summary" }, { ...job, id: "structured", budgetCents: 50000 }] }),
+    ));
+    expect(res.candidates.map(c => c.priceCents)).toEqual([40000, 50000]);
+    expect(res.candidates[0]?.tags).toContain("skill:backend_postgres");
+  });
+
   test("parses budget and stack tags past char 220 when no structured amount is present", async () => {
     const description =
       `${FILLER}` +

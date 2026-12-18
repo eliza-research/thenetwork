@@ -2594,6 +2594,34 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(adzRes.candidates[0]!.priceCents).toBe(Math.round((200_000 * 100) / 12));
   });
 
+  test("Partiful skips cancelled and postponed events even when they still have a future date and title", async () => {
+    const page = (name: string, eventStatus: string) => {
+      const event = { "@type": "Event", name, eventStatus, startDate: "2026-11-20T23:00:00Z" };
+      return `<meta property="og:title" content="${name}"><script type="application/ld+json">${JSON.stringify(event)}</script>`;
+    };
+    const pages = new Map([
+      ["https://partiful.com/e/artNight", page("Art Night", "https://schema.org/EventCancelled")],
+      ["https://partiful.com/e/bookClub", page("Book Club", "EventPostponed")],
+      ["https://partiful.com/e/openMic", page("Open Mic", "https://schema.org/EventScheduled")],
+      ["https://partiful.com/e/games", '<meta property="og:title" content="Board Games">'],
+    ]);
+    const provider = new PartifulMemberEventsProvider({ submittedUrlsByCity: { nyc: [...pages.keys()] } });
+    const res = await provider.fetchCandidates(
+      { city: "nyc", domain: "friendship", kind: "ExtPublicEvent", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: false,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: {},
+        fetchImpl: async input => textResponse(pages.get(String(input)) ?? ""),
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates.map(c => c.title)).toEqual(["Open Mic", "Board Games"]);
+  });
+
   test("Partiful skips a dead submitted URL instead of losing the live ones after it", async () => {
     const liveHtml = `<html><head><meta property="og:title" content="Rooftop Board Games"></head><body><script type="application/ld+json">${JSON.stringify({
       "@type": "Event",
