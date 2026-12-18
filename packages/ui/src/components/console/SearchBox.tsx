@@ -130,6 +130,10 @@ export function SearchBox({
   const current = open && active >= 0 && active < choices.length ? active : -1;
   const dismiss = () => { setDismissed(true); setActive(-1); };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // An Enter that confirms an IME composition (for example choosing a
+    // candidate while typing a name) belongs to the composition, not to the
+    // list: it must not open a hit or start a conversation search.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (!open) {
