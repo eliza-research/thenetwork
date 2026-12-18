@@ -30,3 +30,36 @@ describe("hexGridDisk radius", () => {
     expect(hexGridDisk(center, 1)).toHaveLength(7);
   });
 });
+
+describe("SpatialIndex non-finite embeddings", () => {
+  test("non-finite components do not poison fastDot or LSH buckets", () => {
+    const members: SpatialMemberInput[] = [];
+    for (let i = 0; i < 500; i++) {
+      members.push({
+        ...member(`m${String(i).padStart(4, "0")}`),
+        profileEmb: [1, 0], capEmb: [1, 0], desireEmb: [1, 0],
+      });
+    }
+    members.push({
+      ...member("zz-nan"),
+      profileEmb: [Number.NaN, Number.NaN],
+      capEmb: [Number.POSITIVE_INFINITY, 0],
+      desireEmb: [0, 0],
+      matchFacetEmbs: [[Number.NaN, Number.NaN]],
+      capFacetEmbs: [[Number.NaN, 1]],
+    });
+    const index = new SpatialIndex(members, {
+      now: 0, windowDays: 7, adultMin: 18, dim: 2, seed: 1,
+    });
+    expect(index.fastDot("zz-nan", [1, 0], "match")).toBe(0);
+    expect(index.fastDot("zz-nan", [1, 0], "caps")).toBe(0);
+    expect(index.fastDot("m0000", [Number.NaN, 0], "match")).toBe(0);
+    // A non-finite query must not collide with the non-finite member in
+    // bucket 0 of every LSH table.
+    const r = index.queryCandidates({
+      queryVec: [Number.NaN, Number.NaN], channel: "match", candidateLimit: 10,
+    });
+    expect(r.exact).toBe(false);
+    expect(r.ids).not.toContain("zz-nan");
+  });
+});
