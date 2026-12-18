@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  auditThenetworkExternalServices,
   EMULATOR_MANIFEST,
   refreshManifestHashes,
   REPO_ROOT,
@@ -163,6 +164,19 @@ describe("refreshManifestHashes verified-entry guard", () => {
         verified: null as unknown as "refuse",
       }),
     ).toThrow(/invalid verified refresh policy/i);
+    expect(readRaw()).toBe(before);
+  });
+
+  it("refuses an empty, missing, or non-directory root for audit and refresh instead of using the working directory", () => {
+    const before = readRaw();
+    const missing = path.join(root, "does-not-exist");
+    expect(() => refreshManifestHashes("")).toThrow(/emulate root must not be empty/);
+    expect(() => refreshManifestHashes("   ")).toThrow(/emulate root must not be empty/);
+    expect(() => refreshManifestHashes(missing)).toThrow(/emulate root does not exist/);
+    expect(() => refreshManifestHashes(manifestFile())).toThrow(/emulate root is not a directory/);
+    expect(() => auditThenetworkExternalServices("")).toThrow(/emulate root must not be empty/);
+    expect(() => auditThenetworkExternalServices(missing)).toThrow(/emulate root does not exist/);
+    expect(() => auditThenetworkExternalServices(manifestFile())).toThrow(/emulate root is not a directory/);
     expect(readRaw()).toBe(before);
   });
 
