@@ -8,16 +8,16 @@ When local dating supply in a city is sparse, human-operated city matchmaker per
 
 ### Route each prospect deterministically to one locked matchmaker persona
 
-Each city runs two personas: female (`0`) and male (`1`). Once a prospect has a persona lock (`0` or `1`), routing must always return that locked persona and never switch to the sibling persona. Without a lock, `slop` (`1`) routes by member and prospect gender, and `friends` (`3`) routes deterministically by tie-break bit.
+Each city runs two personas: female (`0`) and male (`1`). Once a prospect has a persona lock (`0` or `1`), routing must always return that locked persona and never switch to the sibling persona. Without a lock, `love` (`1`) routes by member and prospect gender, and `friendship` (`3`) routes deterministically by tie-break bit.
 
 ```quint
 pure val matchmakerPersonaFemale: int = 0
 pure val matchmakerPersonaMale: int = 1
 
 pure val matchmakerAppNtwrk: int = 0
-pure val matchmakerAppSlop: int = 1
-pure val matchmakerAppPeon: int = 2
-pure val matchmakerAppFriends: int = 3
+pure val matchmakerAppLove: int = 1
+pure val matchmakerAppCareer: int = 2
+pure val matchmakerAppFriendship: int = 3
 
 pure val genderWoman: int = 0
 pure val genderMan: int = 1
@@ -47,7 +47,7 @@ type RouteMatchmakerPersonaInput = {
 pure def routeMatchmakerPersona(req: RouteMatchmakerPersonaInput): int =
   if (req.existingLockPersona == matchmakerPersonaFemale) matchmakerPersonaFemale
   else if (req.existingLockPersona >= matchmakerPersonaMale) matchmakerPersonaMale
-  else if (req.appCode == matchmakerAppSlop)
+  else if (req.appCode == matchmakerAppLove)
     if (req.targetProspectGender == genderMan)
       if (req.memberGender == genderMan) matchmakerPersonaMale else matchmakerPersonaFemale
     else if (req.targetProspectGender == genderWoman)
@@ -519,17 +519,17 @@ pure def lawNetworkInviteBlocksFlagsMinorsAndDuplicates(safetyOrRedFlag: bool, s
   ok implies (not(safetyOrRedFlag) and statedAge >= 18 and statedAge <= 120 and inviteAttempts == 0)
 ```
 
-### Isolate external dating prospects strictly inside `slop` and block `peon`
+### Isolate external dating prospects strictly inside `love` and block `career`
 
-External dating prospect records and signals may be read only inside `slop` (`1`). The work and hiring app `peon` (`2`) and every other non-`slop` app always receive `false`.
+External dating prospect records and signals may be read only inside `love` (`1`). The work and hiring app `career` (`2`) and every other non-`love` app always receive `false`.
 
 ```quint
 pure def canReadExternalProspectInApp(appCode: int): bool =
-  appCode == matchmakerAppSlop
+  appCode == matchmakerAppLove
 
-pure def lawPeonCannotReadExternalProspects(appCode: int): bool =
+pure def lawCareerCannotReadExternalProspects(appCode: int): bool =
   and {
-    not(canReadExternalProspectInApp(matchmakerAppPeon)),
-    canReadExternalProspectInApp(appCode) iff appCode == matchmakerAppSlop
+    not(canReadExternalProspectInApp(matchmakerAppCareer)),
+    canReadExternalProspectInApp(appCode) iff appCode == matchmakerAppLove
   }
 ```

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock, fromLocal } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock, fromLocal } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -51,7 +51,7 @@ async function run({ name, lane, proposedHour }: Case) {
     return fetch(new URL(path, loopback!.url), { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const answer = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);

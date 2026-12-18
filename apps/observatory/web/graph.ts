@@ -1,5 +1,5 @@
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
-import type { LegendTone } from "@thenetwork/ui";
+import type { LegendTone } from "@thenetwork/ui/console";
 import type { ObsMember, ObsOpportunity } from "../src/types.ts";
 import { type EDGE_TYPES, OPEN, store, type ColorLens } from "./store.ts";
 import { pickMember } from "./ui.tsx";

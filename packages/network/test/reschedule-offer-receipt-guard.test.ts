@@ -7,7 +7,7 @@ async function bookWithReceipts() {
   const sim = new Mini([
     { id: "r1", name: "Rachel Cho", age: 30, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
     { id: "r2", name: "Roman Diaz", age: 31, area: "SoHo", interests: ["coffee", "books"], quietHours: [23, 7] },
-  ], { app: "friends", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
+  ], { app: "friendship", city: "nyc", plans: false, growth: false, arrivalBriefs: false });
 
   sim.verify("r1", "r2");
   await sim.onboard("r1", "r2");

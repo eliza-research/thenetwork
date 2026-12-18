@@ -128,7 +128,7 @@ The store first reserves the exact pending request for the enrollment attempt. T
 
 ```quint
 pure def browserSignupAppAllowed(app: str, surfaceOffered: bool, canReadMembership: bool, canWriteProfile: bool): bool =
-  (app == "ntwrk" or app == "slop" or app == "peon" or app == "friends") and surfaceOffered and canReadMembership and canWriteProfile
+  (app == "ntwrk" or app == "love" or app == "career" or app == "friendship") and surfaceOffered and canReadMembership and canWriteProfile
 
 pure def browserSignupOpenAllowed(flow: BrowserFlow, page: StoredPage, hasPhone: bool, sameSession: bool, appAllowed: bool): bool =
   flow.phase == BrowserBound and page == ConsentPage and hasPhone and sameSession and appAllowed

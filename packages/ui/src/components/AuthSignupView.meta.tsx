@@ -8,7 +8,7 @@ const consentCheckbox = (canvasElement: HTMLElement) =>
 
 export const meta: ComponentMeta<AuthSignupViewProps> = {
   args: {
-    app: "Friends",
+    app: "Friendship",
     rid: "r_0123456789abcdefghijk",
     consent: { text: "I agree to receive recurring text messages from friends.help. Reply STOP to stop and HELP for help.", version: "example" },
     requiresInvitation: false,
@@ -16,9 +16,9 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
   },
   examples: {
     "Invitation required": { app: "Ntwrk", requiresInvitation: true },
-    "Multi-lane opt-in": { app: "Peon", selectedLanes: ["business", "friendship"] },
-    "Minor (13-17)": { app: "Slop", minorOnly: true },
-    "OpenAI non-dating surface": { app: "Peon", availableLanes: ["friendship", "business"] },
+    "Multi-lane opt-in": { app: "Career", selectedLanes: ["career", "friendship"] },
+    "Minor (13-17)": { app: "Love", minorOnly: true },
+    "OpenAI restricted surface": { app: "Career", availableLanes: ["friendship", "career"] },
     "Signup error": { error: "Check your details and try again." },
     "Birthday refused": { birthdateError: "Enter your birthday. It must be a real date, not after today.", prefill: { firstName: "Ari", homeCity: "sf" } },
     "Prefilled from the agent": { prefill: { firstName: "Ari", homeCity: "sf" } },
@@ -37,8 +37,8 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
       await expect(sms.checked).toBe(false);
       await expect(canvasElement.querySelector("input[name=domainsPresent]")?.getAttribute("value")).toBe("1");
       await expect((canvasElement.querySelector('[data-lane-checkbox="friendship"]') as HTMLInputElement).checked).toBe(true);
-      await expect((canvasElement.querySelector('[data-lane-checkbox="dating"]') as HTMLInputElement).checked).toBe(false);
-      await expect((canvasElement.querySelector('[data-lane-checkbox="business"]') as HTMLInputElement).checked).toBe(false);
+      await expect((canvasElement.querySelector('[data-lane-checkbox="love"]') as HTMLInputElement).checked).toBe(false);
+      await expect((canvasElement.querySelector('[data-lane-checkbox="career"]') as HTMLInputElement).checked).toBe(false);
       await expect(canvasElement.querySelector("input[name=phone], input[name=code]")).toBeNull();
       await expect((canvasElement.querySelector("input[name=invitation]") as HTMLInputElement).required).toBe(false);
       await expect(canvasElement.querySelector("input[name=consentVersion]")?.getAttribute("value")).toBe("example");
@@ -62,30 +62,30 @@ export const meta: ComponentMeta<AuthSignupViewProps> = {
     },
     "Multi-lane opt-in": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
       await expect(within(canvasElement).getByText("One Network account. Starting with Work.")).toBeTruthy();
-      await expect((canvasElement.querySelector('[data-lane-checkbox="business"]') as HTMLInputElement).checked).toBe(true);
+      await expect((canvasElement.querySelector('[data-lane-checkbox="career"]') as HTMLInputElement).checked).toBe(true);
       await expect((canvasElement.querySelector('[data-lane-checkbox="friendship"]') as HTMLInputElement).checked).toBe(true);
-      await expect((canvasElement.querySelector('[data-lane-checkbox="dating"]') as HTMLInputElement).checked).toBe(false);
+      await expect((canvasElement.querySelector('[data-lane-checkbox="love"]') as HTMLInputElement).checked).toBe(false);
       const birthdayHint = canvasElement.querySelector("#signup-birthdate-description")?.textContent ?? "";
       await expect(birthdayHint).toMatch(/except friendship for ages 13–17/);
       await expect(birthdayHint).not.toMatch(/friends\.help|ntwrk/i);
     },
     "Minor (13-17)": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-      const dating = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="dating"]')!;
-      const work = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="business"]')!;
-      const friends = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
-      await expect(dating.disabled).toBe(true);
-      await expect(dating.checked).toBe(false);
+      const love = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="love"]')!;
+      const work = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="career"]')!;
+      const friendship = canvasElement.querySelector<HTMLInputElement>('[data-lane-checkbox="friendship"]')!;
+      await expect(love.disabled).toBe(true);
+      await expect(love.checked).toBe(false);
       await expect(work.disabled).toBe(true);
       await expect(work.checked).toBe(false);
-      await expect(friends.disabled).toBe(false);
+      await expect(friendship.disabled).toBe(false);
       await expect(within(canvasElement).getByText(MINOR_LANE_NOTE)).toBeTruthy();
       const birthdayHint = canvasElement.querySelector("#signup-birthdate-description")?.textContent ?? "";
       await expect(birthdayHint).toMatch(/except friendship for ages 13–17/);
       await expect(birthdayHint).not.toMatch(/friends\.help|ntwrk/i);
     },
-    "OpenAI non-dating surface": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-      await expect(canvasElement.querySelector('[data-lane-checkbox="dating"]')).toBeNull();
-      await expect((canvasElement.querySelector('[data-lane-checkbox="business"]') as HTMLInputElement).checked).toBe(true);
+    "OpenAI restricted surface": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      await expect(canvasElement.querySelector('[data-lane-checkbox="love"]')).toBeNull();
+      await expect((canvasElement.querySelector('[data-lane-checkbox="career"]') as HTMLInputElement).checked).toBe(true);
     },
     "Refused with a draft": async ({ canvasElement }: { canvasElement: HTMLElement }) => {
       const page = within(canvasElement);

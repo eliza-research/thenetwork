@@ -896,9 +896,9 @@ export function warmMention(w: World, via: MemberId | undefined, recipient: Memb
   const mv = w.get(via);
   if (!mv || isMinor(mv.m.age) || mv.m.state === "paused" || w.holds.has(via)) return null;
   if (!consented(via) || !consented(others[0]!)) return null;
-  const friends = w.positive.get(via);
-  if (!friends?.has(recipient) || !friends.has(others[0]!)) return null;
-  if ([...friends.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
+  const friendship = w.positive.get(via);
+  if (!friendship?.has(recipient) || !friendship.has(others[0]!)) return null;
+  if ([...friendship.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
   return mv.m.name.trim().split(/\s+/)[0] || null;
 }
 

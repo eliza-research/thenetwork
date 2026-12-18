@@ -37,7 +37,7 @@ pure def lawJoiningNeedsUsableAge(age: int): bool =
 
 ### Matching requires a usable age of at least 18
 
-Members aged 13 through 17 can use Eliza for themselves. A known adult age is necessary for matching. App and opportunity rules can require more. The romance item gates of the ntwrk and slop packs and the peon job seat gate call this rule through `canBeMatched`. A person aged 13 to 17 can also get a friendship introduction, but only when every rule of [friend introductions with a minor](friendIntroAge.md) holds; this rule decides every other match. Changed (owner decision D1 of 2026-11-22): the friendship exception for minors is new, and the pack gates now call this rule because they compared the age with 18 and let an age above 120 through.
+Members aged 13 through 17 can use Eliza for themselves. A known adult age is necessary for matching. App and opportunity rules can require more. The romance item gates of the ntwrk and love packs and the career job seat gate call this rule through `canBeMatched`. A person aged 13 to 17 can also get a friendship introduction, but only when every rule of [friend introductions with a minor](friendIntroAge.md) holds; this rule decides every other match. Changed (owner decision D1 of 2026-11-22): the friendship exception for minors is new, and the pack gates now call this rule because they compared the age with 18 and let an age above 120 through.
 
 ```quint
 pure val adultAge: int = 18
@@ -118,7 +118,7 @@ pure def lawConfirmedUnderageCannotRestart(age: int): bool =
 
 ### A near birthday gives an estimate for the present age
 
-The Network and Slop accept a current age qualified by words such as “still” or “currently,” including ages written with “y.o.” If a direct self-age clause names the age of a near birthday, use one year less in onboarding and conversation. Treat the result as an estimate. It can keep someone out of matching but does not confirm an under-13 refusal. The direct-only relay check does not commit an estimate. Keep a following birthday qualifier with an age written as “y.o.” The qualifier stays with the age for a near or a distant birthday. A distant birthday does not give a current age. Quoted, reported, or hypothetical wording does not supply a direct current age.
+The Network and Love accept a current age qualified by words such as “still” or “currently,” including ages written with “y.o.” If a direct self-age clause names the age of a near birthday, use one year less in onboarding and conversation. Treat the result as an estimate. It can keep someone out of matching but does not confirm an under-13 refusal. The direct-only relay check does not commit an estimate. Keep a following birthday qualifier with an age written as “y.o.” The qualifier stays with the age for a near or a distant birthday. A distant birthday does not give a current age. Quoted, reported, or hypothetical wording does not supply a direct current age.
 
 ```quint
 pure def precedingBirthdayAge(nextAge: int): int =

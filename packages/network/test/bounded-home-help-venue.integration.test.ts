@@ -29,7 +29,7 @@ const draft: HomeHelpDraft = {
 };
 
 let sql: SQL;
-const useApp = <T>(run: (tx: SQL) => Promise<T>, app: "ntwrk" | "friends" = "ntwrk") => sql.begin(async tx => {
+const useApp = <T>(run: (tx: SQL) => Promise<T>, app: "ntwrk" | "friendship" = "ntwrk") => sql.begin(async tx => {
   await tx.unsafe("set local role network_service");
   await tx`select set_config('app.app_id', ${app}, true)`;
   return run(tx);
@@ -106,13 +106,13 @@ test.skipIf(!pgAvailable)("private addresses need exact consent and are erased o
     from network.bounded_home_help_venue v where plan_id=${plan.id}`);
   expect(sealed?.payload).not.toContain(address);
   expect(sealed?.size).toBe(Buffer.byteLength(address));
-  expect(await useApp(tx => tx`select * from network.bounded_home_help_venue`, "friends")).toHaveLength(0);
+  expect(await useApp(tx => tx`select * from network.bounded_home_help_venue`, "friendship")).toHaveLength(0);
   expect(await useApp(tx => makeVenue(2).reveal(tx, helper, plan))).toBeUndefined();
   expect(await useApp(tx => makeVenue(1).reveal(tx, helper, plan))).toEqual({ address });
   expect(await useApp(tx => venue.reveal(tx, otherHelper, plan))).toEqual({ address });
   expect(await useApp(tx => venue.reveal(tx, owner, plan))).toBeUndefined();
   expect(await useApp(tx => venue.reveal(tx, { ...helper, memberId: "staff" }, plan))).toBeUndefined();
-  expect(await useApp(tx => venue.reveal(tx, { ...helper, app: "friends" }, plan), "friends")).toBeUndefined();
+  expect(await useApp(tx => venue.reveal(tx, { ...helper, app: "friendship" }, plan), "friendship")).toBeUndefined();
   expect(await useApp(tx => venue.reveal(tx, helper, { ...plan, revision: 1 }))).toBeUndefined();
   expect(await useApp(tx => venue.revoke(tx, helper, plan))).toBe(false);
 

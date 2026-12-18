@@ -1,5 +1,5 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppId } from "@thenetwork/platform/apps";
 import { lockStaffHoldOwner, StaffHoldStateChanged, writeStaffHold } from "./staff-safety-holds.ts";
 
 interface ReportOrigin { app: AppId; runtime: string }

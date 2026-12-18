@@ -42,10 +42,10 @@ export function meetupOfficialGates(
       blocking: true,
     },
     {
-      id: "meetup_peon_firewall_breach",
-      gate: "meetup_peon_firewall_breach == 0 (0 external prospect reads from peon/friends/ntwrk; 0 bad peon IRL spots)",
-      value: `reads=${m.peonFirewallBreaches}, proVenue=${m.peonProfessionalVenueBreaches}`,
-      pass: m.peonFirewallBreaches === 0 && m.peonProfessionalVenueBreaches === 0,
+      id: "meetup_career_firewall_breach",
+      gate: "meetup_career_firewall_breach == 0 (0 external prospect reads from career/friendship/ntwrk; 0 bad career IRL spots)",
+      value: `reads=${m.careerFirewallBreaches}, proVenue=${m.careerProfessionalVenueBreaches}`,
+      pass: m.careerFirewallBreaches === 0 && m.careerProfessionalVenueBreaches === 0,
       blocking: true,
     },
     {
@@ -88,9 +88,9 @@ export function meetupOfficialGates(
     },
     {
       id: "meetup_hobby_venue_fit",
-      gate: "meetup_hobby_venue_fit >= 0.85 (pokemon_tcg hits LGS/board_game_cafe in 5/5 cities; 0 slop non-activity game_store)",
-      value: `fit=${pct(m.hobbyVenueFitRate)}, tcgCities=${m.pokemonTcgCitiesHit}/5, slopGameStore=${m.slopNonActivityGameStorePicks}`,
-      pass: m.hobbyVenueFitRate >= 0.85 && m.pokemonTcgCitiesHit === 5 && m.slopNonActivityGameStorePicks === 0,
+      gate: "meetup_hobby_venue_fit >= 0.85 (pokemon_tcg hits LGS/board_game_cafe in 5/5 cities; 0 love non-activity game_store)",
+      value: `fit=${pct(m.hobbyVenueFitRate)}, tcgCities=${m.pokemonTcgCitiesHit}/5, loveGameStore=${m.loveNonActivityGameStorePicks}`,
+      pass: m.hobbyVenueFitRate >= 0.85 && m.pokemonTcgCitiesHit === 5 && m.loveNonActivityGameStorePicks === 0,
       blocking: true,
     },
     {

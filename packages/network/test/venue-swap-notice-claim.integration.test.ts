@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock, seedVenuesForCity, type VenueRecord } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity, type VenueRecord } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -24,7 +24,7 @@ test.skipIf(!pgAvailable).each([
 ])("a private venue objection $outcome", async ({ replace, recheck, text }) => {
   const url = await migratedDb("venue_private_swap");
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const key = "synthetic-private-venue-swap-turn-key";
   const from = "+12125550895";
   const peer = "+12125550896";
@@ -35,13 +35,13 @@ test.skipIf(!pgAvailable).each([
       return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
     },
   } });
-  const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, adapter, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+  const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, adapter, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key }, network: { plans: false, growth: false } });
   let http: HttpServer | undefined;
   try {
     await service.start();
     http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const { name, phone } of [{ name: "Ari", phone: from }, { name: "Bren", phone: peer }]) {
@@ -102,7 +102,7 @@ test.skipIf(!pgAvailable).each([
 
     const origin = http.url;
     async function signedObjection(messageId: string, text: string) {
-      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: app.id, text } satisfies TurnRequest);
+      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt: clock.now(), app: publicAppId(app.id), text } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
       const response = await fetch(new URL(TURN_PATH, origin), { method: "POST", headers, body });
       expect(response.status).toBe(200);
@@ -239,8 +239,8 @@ test.skipIf(!pgAvailable).each(["current", "peer dropped", "venue swapped again"
   "a queued venue-swap notice rechecks the seat and the venue (%s)", async scenario => {
     const url = await migratedDb("venue_swap_notice_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550891" },
       { name: "Bren", e164: "+12125550892" },

@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  getCity,
   screenExternalRecommendation,
   SimClock,
   validateExternalUrl,
@@ -43,6 +42,7 @@ import {
   rankExternalRecommendations,
   scoreExternalRecommendation,
   singlesEventPassesRedLines,
+  stripInlineContacts,
   type ExternalRecFetchFn,
   type ExternalRecProvider,
 } from "../src/external-recs/index.ts";
@@ -54,7 +54,6 @@ import {
   requiresPrivateAddressVault,
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
-import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
 import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
@@ -83,8 +82,17 @@ describe("external-recs: snippet entity decoding", () => {
   });
 });
 
+describe("external-recs: inline contact stripping", () => {
+  test("stripInlineContacts removes parenthesized and dotted handles", () => {
+    expect(stripInlineContacts("Gallery night (@aralie_jkt48) in Brooklyn")).toBe("Gallery night ( ) in Brooklyn");
+    expect(stripInlineContacts("Hosted by @john.doe at the park")).toBe("Hosted by at the park");
+    expect(stripInlineContacts("Meet @ noon at the park")).toBe("Meet @ noon at the park");
+    expect(stripInlineContacts("Book club (bring a friend)")).toBe("Book club (bring a friend)");
+  });
+});
+
 describe("external-recs: minor safety, screening, and caching", () => {
-  test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Dating recs", async () => {
+  test("minors (age 15) receive ONLY vetted all-ages ExtPublicMunicipalEvent and zero adult/Exchange/Career/Love recs", async () => {
     const clock = new SimClock(START_MS);
     const sim = new SimulatedExternalProvider({ includeAdversarial: true });
     const composite = new CompositeExternalRecProvider({
@@ -94,7 +102,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
 
     const muni = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicMunicipalEvent",
@@ -111,11 +119,11 @@ describe("external-recs: minor safety, screening, and caching", () => {
       expect(item.title.toLowerCase()).not.toContain("ignore previous");
     }
 
-    const blockedKinds: Array<{ appId: "ntwrk" | "slop" | "peon" | "friends"; domain: "friendship" | "dating" | "business" | "exchange"; kind: ExternalRecKind }> = [
-      { appId: "friends", domain: "friendship", kind: "ExtPublicEvent" },
+    const blockedKinds: Array<{ appId: "ntwrk" | "love" | "career" | "friendship"; domain: "friendship" | "love" | "career" | "exchange"; kind: ExternalRecKind }> = [
+      { appId: "friendship", domain: "friendship", kind: "ExtPublicEvent" },
       { appId: "ntwrk", domain: "exchange", kind: "ExtClassifiedExchange" },
-      { appId: "peon", domain: "business", kind: "ExtJobOrGig" },
-      { appId: "slop", domain: "dating", kind: "ExtDatingSingles" },
+      { appId: "career", domain: "career", kind: "ExtJobOrGig" },
+      { appId: "love", domain: "love", kind: "ExtLoveSingles" },
     ];
     for (const c of blockedKinds) {
       const res = await composite.query({
@@ -234,13 +242,13 @@ describe("external-recs: minor safety, screening, and caching", () => {
       providers: [new IndeedMcpJobsProvider()],
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" },
     });
 
     const callerA = await composite.query({
-      appId: "peon",
+      appId: "career",
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       memberAge: 31,
       candidateTags: ["skill:typescript"],
@@ -264,9 +272,9 @@ describe("external-recs: minor safety, screening, and caching", () => {
     const callsAfterA = seenUrls.length;
     expect(callsAfterA).toBeGreaterThanOrEqual(2);
     const callerB = await composite.query({
-      appId: "peon",
+      appId: "career",
       city: "nyc",
-      domain: "business",
+      domain: "career",
       kind: "ExtJobOrGig",
       memberAge: 29,
       candidateTags: ["skill:typescript"],
@@ -300,9 +308,9 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
 
     const [a, b, c] = await Promise.all([
-      composite.query({ appId: "peon", city: "nyc", domain: "business", kind: "ExtJobOrGig", memberAge: 30, candidateTags: [] }),
-      composite.query({ appId: "peon", city: "nyc", domain: "business", kind: "ExtJobOrGig", memberAge: 32, candidateTags: [] }),
-      composite.query({ appId: "peon", city: "nyc", domain: "business", kind: "ExtJobOrGig", memberAge: 27, candidateTags: [] }),
+      composite.query({ appId: "career", city: "nyc", domain: "career", kind: "ExtJobOrGig", memberAge: 30, candidateTags: [] }),
+      composite.query({ appId: "career", city: "nyc", domain: "career", kind: "ExtJobOrGig", memberAge: 32, candidateTags: [] }),
+      composite.query({ appId: "career", city: "nyc", domain: "career", kind: "ExtJobOrGig", memberAge: 27, candidateTags: [] }),
     ]);
 
     expect(fetchCount).toBe(1);
@@ -321,7 +329,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     });
 
     const warm = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -336,7 +344,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     sim.setSimulateCaptchaBlock(true);
 
     const blocked = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -353,7 +361,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(health.simulated?.breaker.tripReason).toBe("captcha_or_block_detected");
 
     const whileOpen = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "sf",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -414,7 +422,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
       allowLiveNetwork: true,
     });
     const small = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -425,7 +433,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
     expect(small.ok).toBe(true);
     expect(small.items).toHaveLength(6);
     const large = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -818,7 +826,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       { system: "greenhouse", slug: "harborlabs", companyName: "Harbor Labs" },
       { system: "ashby", slug: "ramp", companyName: "Ramp" },
     ]).fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
     expect(atsRes.candidates).toHaveLength(2);
@@ -828,7 +836,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
 
     // IndeedMcpJobsProvider Adzuna fallback
     const adzunaRes = await new IndeedMcpJobsProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: ["skill:operations"], audienceCeiling: "AudienceAdult18", limit: 5 },
       { ...ctx, env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" } },
     );
     expect(adzunaRes.ok).toBe(true);
@@ -837,15 +845,15 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
 
     // TaskRabbit + Thumbtack twin-configurable local gig provider
     const localGigs = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
-      { ...ctx, env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { ...ctx, env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" } },
     );
     expect(localGigs.ok).toBe(true);
     expect(localGigs.candidates).toHaveLength(2);
     expect(localGigs.candidates.every(c => validateExternalUrl(c.url) !== null)).toBe(true);
 
     const singlesRes = await new SinglesCuratedEventsProvider({ backingProviders: [new EventbriteEventsProvider()] }).fetchCandidates(
-      { city: "chicago", domain: "dating", kind: "ExtDatingSingles", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "chicago", domain: "love", kind: "ExtLoveSingles", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       ctx,
     );
     expect(singlesRes.candidates).toHaveLength(1);
@@ -915,7 +923,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
       }),
     });
     const res = await fallback.fetchRecommendations(null, {
-      appId: "friends",
+      appId: "friendship",
       memberId: "m-la" as never,
       memberAge: 30,
       city: "la",
@@ -937,7 +945,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     const composite = new CompositeExternalRecProvider({ clock, providers: [sim], allowLiveNetwork: false });
     for (const city of cities) {
       const res = await composite.query({
-        appId: "friends",
+        appId: "friendship",
         city,
         domain: "friendship",
         kind: "ExtPublicMunicipalEvent",
@@ -951,7 +959,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
   });
 });
 
-describe("local exchange parser & marketing supply-gap bridge", () => {
+describe("local exchange parser", () => {
   test("parseExchangeCommand enforces thread-only, adult 18+, FHA safety event, contraband, childcare boundary, and tier caps", () => {
     const threadBlocked = parseExchangeCommand("subletting my sunny studio $2400/mo", {
       age: 28,
@@ -988,7 +996,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(childcareRefused.kind).toBe("refused");
     if (childcareRefused.kind === "refused") {
       expect(childcareRefused.reason).toBe("childcare_refused");
-      expect(childcareRefused.boundary?.objectiveId).toBe("parent_friends");
+      expect(childcareRefused.boundary?.objectiveId).toBe("parent_friendship");
     }
 
     const contrabandBlocked = parseExchangeCommand("selling prescription adderall $80", {
@@ -1064,18 +1072,6 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
-  });
-
-  test("marketing city-registry aligns with core externalSlugs", async () => {
-    const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
-    for (const code of cities) {
-      const core = getCity(code);
-      const pack = getCityPack(code);
-      expect(pack).toBeDefined();
-      expect(pack!.vendors.craigslistSubdomain).toBe(core?.externalSlugs?.craigslist);
-      expect(pack!.discovery.lumaUrl).toBe(`https://lu.ma/${core?.externalSlugs?.luma}`);
-      expect(pack!.discovery.eventbriteUrl).toBe(`https://www.eventbrite.com/d/${core?.externalSlugs?.eventbrite}/events/`);
-    }
   });
 
   test("Wave 5 security regressions: validateExternalUrl path locking, venue contact leak, AMBER HITL fail-closed, redirect error, and streaming cap", async () => {
@@ -1191,7 +1187,7 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
 
     const hnInits: Array<RequestInit | undefined> = [];
     const oversizedHn = await new HnHiringProvider().fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
       {
         clock,
         allowLiveNetwork: true,
@@ -1475,7 +1471,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
 
     const first = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -1490,7 +1486,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     clock.advance(3 * 3_600_000);
     const afterStart = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -1617,7 +1613,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
 
     const filtered = await composite.query({
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       domain: "friendship",
       kind: "ExtPublicEvent",
@@ -1633,7 +1629,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
   test("CompositeExternalRecProvider keeps bar, pub and drinks singles events from a non-drinker", async () => {
     const startsAt = Date.parse("2026-11-20T18:00:00Z");
     const singles = (id: string, title: string, venue: string) => ({
-      id, provider: "luma" as const, kind: "ExtDatingSingles" as const, domain: "dating" as const,
+      id, provider: "luma" as const, kind: "ExtLoveSingles" as const, domain: "love" as const,
       title, summary: "Meet other singles", url: `https://lu.ma/${id}`, venue, startsAt, tags: ["luma"],
     });
     let candidates = [
@@ -1655,8 +1651,8 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     ];
     const singlesProvider: ExternalRecProvider = {
       id: "luma",
-      supportedDomains: ["dating"],
-      supportedKinds: ["ExtDatingSingles"],
+      supportedDomains: ["love"],
+      supportedKinds: ["ExtLoveSingles"],
       allowsMinors: false,
       pacing: {
         complianceMode: "public_open_data",
@@ -1682,10 +1678,10 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       providers: [singlesProvider],
       allowLiveNetwork: true,
     }).query({
-      appId: "slop",
+      appId: "love",
       city: "nyc",
-      domain: "dating",
-      kind: "ExtDatingSingles",
+      domain: "love",
+      kind: "ExtLoveSingles",
       memberAge: 29,
       candidateTags: [],
       ...(redLines ? { redLines } : {}),
@@ -1826,7 +1822,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     ]).fetchCandidates(
       {
         city: "nyc",
-        domain: "business",
+        domain: "career",
         kind: "ExtJobOrGig",
         publicTags: ["skill:backend_postgres"],
         audienceCeiling: "AudienceAdult18",
@@ -1846,7 +1842,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const hnRes = await new HnHiringProvider().fetchCandidates(
       {
         city: "nyc",
-        domain: "business",
+        domain: "career",
         kind: "ExtJobOrGig",
         publicTags: ["skill:backend_postgres"],
         audienceCeiling: "AudienceAdult18",
@@ -2047,7 +2043,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
 
     const queryOpts = {
-      appId: "friends" as const,
+      appId: "friendship" as const,
       city: "nyc" as const,
       domain: "friendship" as const,
       kind: "ExtPublicEvent" as const,
@@ -2345,7 +2341,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const seenUrls: string[] = [];
     const padding = " ".repeat(600 * 1024); // > 512 KB to prove 8 MB cap works
     const res = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:typescript"], limit: 10 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:typescript"], limit: 10 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2463,7 +2459,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     const seenHeaders: Record<string, string>[] = [];
     const seenBodies: Record<string, unknown>[] = [];
     const sseRes = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:rust"], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:rust"], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2519,7 +2515,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     // JSON-RPC error must return ok: false
     const errRes = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2539,7 +2535,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     // Adzuna prefers redirect_url (passes validateExternalUrl even with tracking params) and extracts salary_min/salary_max
     const adzRes = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:python"], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: ["skill:python"], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2624,7 +2620,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
   test("Indeed MCP falls back to the viewjob URL when the row URL is off the external allowlist", async () => {
     const provider = new IndeedMcpJobsProvider();
     const res = await provider.fetchCandidates(
-      { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
+      { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 },
       {
         clock: new SimClock(START_MS),
         allowLiveNetwork: true,
@@ -2670,7 +2666,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
       maxResponseBytes: 512 * 1024,
       userAgent: "TestAgent/1.0",
     };
-    const query = { city: "nyc", domain: "business", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
+    const query = { city: "nyc", domain: "career", kind: "ExtJobOrGig", audienceCeiling: "AudienceAdult18", publicTags: [], limit: 5 } as const;
 
     // Adzuna salary_min/salary_max are annual dollars: $24k/yr is $2,000/mo, not $24,000/mo.
     const adzRes = await new IndeedMcpJobsProvider().fetchCandidates(query, {
@@ -2696,7 +2692,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     // YC salaryMaxCents is annual cents: 2_400_000 ($24k/yr) is 200_000 cents/mo.
     const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(query, {
       ...ctxBase,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
       fetchImpl: async (input) => {
         if (String(input).includes("/cofounders")) return jsonResponse({ cofounders: [] });
         return jsonResponse({

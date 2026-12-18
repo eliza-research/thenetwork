@@ -2,20 +2,20 @@
 
 The [photo flow model](models/photos_rating.md) covers storage, asynchronous rating, deletion, and the authority checks around each effect.
 
-## Story: Let slop use my photos for private matching
+## Story: Let love use my photos for private matching
 
 > As an adult slop.date member, I want the service to keep my own photos private and use a bounded set for matching.
 
-### Only a shared or Slop line can accept photos for Slop
+### Only a shared or Love line can accept photos for Love
 
-A text attachment on another app's dedicated line cannot trigger a Slop consent request, attachment fetch, or upload. A shared line or a Slop line still checks the sender's age, membership, and consent before it fetches the attachment.
+A text attachment on another app's dedicated line cannot trigger a Love consent request, attachment fetch, or upload. A shared line or a Love line still checks the sender's age, membership, and consent before it fetches the attachment.
 
 ```quint
-pure def textPhotoLineAllowed(sharedLine: bool, slopLine: bool): bool =
-  sharedLine or slopLine
+pure def textPhotoLineAllowed(sharedLine: bool, loveLine: bool): bool =
+  sharedLine or loveLine
 
-pure def lawDedicatedOtherLineCannotTakeSlopPhoto(sharedLine: bool, slopLine: bool): bool =
-  (not(sharedLine) and not(slopLine)) implies not(textPhotoLineAllowed(sharedLine, slopLine))
+pure def lawDedicatedOtherLineCannotTakeLovePhoto(sharedLine: bool, loveLine: bool): bool =
+  (not(sharedLine) and not(loveLine)) implies not(textPhotoLineAllowed(sharedLine, loveLine))
 ```
 
 ### The rater requires an adult age without a failed age check
@@ -32,7 +32,7 @@ pure def lawRatingRequiresAdult(ageCheckFailed: bool): bool =
 
 ### Photo intake and rating have separate limits
 
-Slop accepts up to six stored photos per person, at most eight MiB per upload. A rating uses up to four photos at most four MiB each. The text attachment handler also reads at most four photos in one message.
+Love accepts up to six stored photos per person, at most eight MiB per upload. A rating uses up to four photos at most four MiB each. The text attachment handler also reads at most four photos in one message.
 
 ```quint
 pure val uploadMaxBytes: int = 8388608

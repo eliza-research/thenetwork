@@ -26,7 +26,7 @@ OBSERVATORY_ENABLED = "false"
 
 [[env.staging.containers]]
 class_name = "ObservatoryConsole"
-image = "../../../deploy/backend/Dockerfile"
+image = "../../backend/Dockerfile"
 image_build_context = "../../.."
 max_instances = 1
 instance_type = "standard-1"
@@ -45,7 +45,7 @@ OBSERVATORY_ENABLED = "false"
 
 [[env.production.containers]]
 class_name = "ObservatoryConsole"
-image = "../../../deploy/backend/Dockerfile"
+image = "../../backend/Dockerfile"
 image_build_context = "../../.."
 max_instances = 1
 instance_type = "standard-1"

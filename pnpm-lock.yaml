@@ -148,6 +148,9 @@ importers:
 
   .:
     dependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:packages/core
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -182,15 +185,18 @@ importers:
       '@eslint/js':
         specifier: 'catalog:'
         version: 10.0.1(eslint@10.15.0(jiti@2.7.0))
-      '@thenetwork/eliza-harness':
+      '@thenetwork/ui':
         specifier: workspace:*
-        version: link:packages/eliza-harness
+        version: link:packages/ui
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
+      '@vibestack/thenetwork':
+        specifier: github:lalalune/vibestack-emulators#4d550d90fec34270a76ab70df2fe4e3b0fae47c3&path:/emulators/thenetwork
+        version: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/4d550d90fec34270a76ab70df2fe4e3b0fae47c3#path:/emulators/thenetwork(vibestack@vibestack)
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -224,6 +230,9 @@ importers:
       typescript-eslint:
         specifier: 'catalog:'
         version: 8.73.0(eslint@10.15.0(jiti@2.7.0))(typescript@5.9.3)
+      vibestack:
+        specifier: link:.vibestack
+        version: link:.vibestack
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -234,48 +243,13 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
-  apps/marketing:
-    dependencies:
-      '@tailwindcss/postcss':
-        specifier: ^4.3.5
-        version: 4.3.5
-      '@thenetwork/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@thenetwork/design-system':
-        specifier: workspace:*
-        version: link:../../packages/design-system
-      '@thenetwork/mock-services':
-        specifier: workspace:*
-        version: link:../../packages/mock-services
-      '@thenetwork/sim':
-        specifier: workspace:*
-        version: link:../../packages/sim
-      '@thenetwork/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      esbuild:
-        specifier: 0.28.2
-        version: 0.28.2
-      postcss:
-        specifier: 8.5.33
-        version: 8.5.33
-      react:
-        specifier: 'catalog:'
-        version: 19.3.1
-      react-dom:
-        specifier: 'catalog:'
-        version: 19.3.1(react@19.3.1)
-      tailwindcss:
-        specifier: 'catalog:'
-        version: 4.3.5
-    devDependencies:
-      '@types/react':
-        specifier: 'catalog:'
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: 'catalog:'
-        version: 19.3.0(@types/react@19.3.0)
+  apps/backend: {}
+
+  apps/backup: {}
+
+  apps/friends.help: {}
+
+  apps/ntwrk.party: {}
 
   apps/observatory:
     dependencies:
@@ -291,12 +265,12 @@ importers:
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../../packages/engine
-      '@thenetwork/mock-services':
-        specifier: workspace:*
-        version: link:../../packages/mock-services
       '@thenetwork/network':
         specifier: workspace:*
         version: link:../../packages/network
+      '@thenetwork/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
       '@thenetwork/sim':
         specifier: workspace:*
         version: link:../../packages/sim
@@ -341,11 +315,19 @@ importers:
         specifier: 20.14.0
         version: 20.14.0
 
+  apps/peon.biz: {}
+
   apps/site:
     dependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@thenetwork/design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       '@thenetwork/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -381,13 +363,15 @@ importers:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
+  apps/slop.date: {}
+
   packages/blooio:
     dependencies:
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
 
-  packages/capital: {}
+  packages/claude-plugin: {}
 
   packages/core:
     dependencies:
@@ -417,15 +401,17 @@ importers:
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
 
-  packages/corporation: {}
+  packages/deploy: {}
 
   packages/design-system:
     dependencies:
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.5
-
-  packages/eliza-harness: {}
+    devDependencies:
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/engine:
     dependencies:
@@ -438,9 +424,15 @@ importers:
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
       '@thenetwork/design-system':
         specifier: workspace:*
         version: link:../design-system
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
       '@thenetwork/platform':
         specifier: workspace:*
         version: link:../platform
@@ -464,7 +456,7 @@ importers:
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
 
-  packages/mock-services:
+  packages/network:
     dependencies:
       '@thenetwork/blooio':
         specifier: workspace:*
@@ -472,18 +464,18 @@ importers:
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
-
-  packages/network:
-    dependencies:
-      '@thenetwork/core':
-        specifier: workspace:*
-        version: link:../core
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../engine
-      '@thenetwork/sim':
+      '@thenetwork/mcp':
         specifier: workspace:*
-        version: link:../sim
+        version: link:../mcp
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
+      '@thenetwork/platform':
+        specifier: workspace:*
+        version: link:../platform
       effect:
         specifier: 4.1.1
         version: 4.1.1
@@ -495,7 +487,16 @@ importers:
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
 
-  packages/notify: {}
+  packages/notify:
+    dependencies:
+      '@thenetwork/blooio':
+        specifier: workspace:*
+        version: link:../blooio
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/openai-plugin: {}
 
   packages/platform:
     dependencies:
@@ -505,15 +506,49 @@ importers:
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
+      '@thenetwork/engine':
+        specifier: workspace:*
+        version: link:../engine
+    devDependencies:
+      '@thenetwork/ui':
+        specifier: workspace:*
+        version: link:../ui
+
+  packages/scripts: {}
 
   packages/sim:
     dependencies:
+      '@thenetwork/blooio':
+        specifier: workspace:*
+        version: link:../blooio
       '@thenetwork/core':
         specifier: workspace:*
         version: link:../core
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../engine
+      '@thenetwork/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@thenetwork/network':
+        specifier: workspace:*
+        version: link:../network
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
+      '@thenetwork/platform':
+        specifier: workspace:*
+        version: link:../platform
+    devDependencies:
+      '@thenetwork/ui':
+        specifier: workspace:*
+        version: link:../ui
+
+  packages/test:
+    devDependencies:
+      '@thenetwork/ui':
+        specifier: workspace:*
+        version: link:../ui
 
   packages/ui:
     dependencies:
@@ -550,6 +585,9 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: 'catalog:'
         version: 1.4.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@thenetwork/core':
+        specifier: workspace:*
+        version: link:../core
       '@thenetwork/design-system':
         specifier: workspace:*
         version: link:../design-system
@@ -581,6 +619,9 @@ importers:
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.5(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@thenetwork/notify':
+        specifier: workspace:*
+        version: link:../notify
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -2731,6 +2772,13 @@ packages:
     resolution: {integrity: sha512-a0M+uwCuQZEPAo65NYkFSJ14O5c213KoSZmPdoCfuFvUhfULi4T2Z6Tpjv6lTVMW9RoLm74RpRAjNEa43KcN+g==}
     peerDependencies:
       valibot: ^1.5.0
+
+  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/4d550d90fec34270a76ab70df2fe4e3b0fae47c3#path:/emulators/thenetwork':
+    resolution: {path: /emulators/thenetwork, tarball: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/4d550d90fec34270a76ab70df2fe4e3b0fae47c3}
+    version: 0.1.0
+    engines: {node: '>=26'}
+    peerDependencies:
+      vibestack: '>=0.3.4'
 
   '@vitejs/plugin-react@6.3.0':
     resolution: {integrity: sha512-H9E955aVvD2F4zNHCw4eIZbIfF6xKldlh7MNu+hSU7xwQzh65lI/N+CJWqmfhi0PEjDXIt/H7T7J/4wU63KJiw==}
@@ -6205,6 +6253,10 @@ snapshots:
   '@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@5.9.3))':
     dependencies:
       valibot: 1.5.0(typescript@5.9.3)
+
+  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/4d550d90fec34270a76ab70df2fe4e3b0fae47c3#path:/emulators/thenetwork(vibestack@vibestack)':
+    dependencies:
+      vibestack: link:.vibestack
 
   '@vitejs/plugin-react@6.3.0(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:

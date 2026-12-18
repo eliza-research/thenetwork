@@ -1,6 +1,6 @@
 // spec/meetupArrival.md, "Story: Escalate no-shows and pivot to a verified backup venue"
 import { expect, test } from "vitest";
-import { SimClock, seedVenuesForCity } from "@thenetwork/core";
+import { publicAppId, SimClock, seedVenuesForCity } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -36,7 +36,7 @@ test.skipIf(!pgAvailable).each([
 ])("a signed venue report only affects the reported booking venue ($name)", async scenario => {
   const url = await migratedDb("meetup_pivot_authority");
   const clock = new SimClock(START_MS - 10 * MINUTE);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const birthDates = [20100315, 20090601];
   const key = "synthetic-backup-pivot-signed-turn-key";
   const phones = ["+12125550885", "+12125550886"] as const;
@@ -48,14 +48,14 @@ test.skipIf(!pgAvailable).each([
     },
   } });
   const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, adapter,
-    networks: [{ id: "friends:nyc", matchingEnabled: false }], env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key },
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }], env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: key },
     network: { plans: false, growth: false } });
   let http: HttpServer | undefined;
   try {
     await service.start();
     http = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => service.fetch(request) });
     const origin = http.url;
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const [index, e164] of phones.entries()) {
@@ -138,7 +138,7 @@ test.skipIf(!pgAvailable).each([
       }
     }
     const turn = async (messageId: string, from: string, receivedAt: number, text = scenario.report) => {
-      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt, app: app.id, text } satisfies TurnRequest);
+      const body = JSON.stringify({ messageId, channel: "blooio", from, to: null, transport: "imessage", receivedAt, app: publicAppId(app.id), text } satisfies TurnRequest);
       const headers = await svcSign(key, { method: "POST", path: TURN_PATH, body, id: messageId, nowS: Math.floor(clock.now() / 1000) });
       return fetch(new URL(TURN_PATH, origin), { method: "POST", headers, body });
     };
@@ -261,8 +261,8 @@ test.skipIf(!pgAvailable).each([
   "a queued backup-pivot notice rechecks the phase and the venue ($name)", async scenario => {
     const url = await migratedDb("meetup_pivot_notice_claim");
     const clock = new SimClock(START_MS - 180 * MINUTE);
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550891" },
       { name: "Bren", e164: "+12125550892" },
