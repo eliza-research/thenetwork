@@ -181,7 +181,8 @@ export class PgNotifyStore implements NotifyStore {
         insert into notify.surface_signals (person_id, surface, acted, last_used_at)
         select person_id, ${on}, 1, ${new Date(at)} from settled
         on conflict (person_id, surface) do update
-          set acted = notify.surface_signals.acted + 1, ignored_streak = 0, last_used_at = excluded.last_used_at
+          set acted = notify.surface_signals.acted + 1, ignored_streak = 0,
+              last_used_at = greatest(coalesce(notify.surface_signals.last_used_at, excluded.last_used_at), excluded.last_used_at)
       )
       select delivery_id from settled`;
     return rows.length > 0;
@@ -247,6 +248,8 @@ export class PgNotifyStore implements NotifyStore {
   async touch(personId: string, surface: Surface, at: number) {
     await this.sql`
       insert into notify.surface_signals (person_id, surface, last_used_at) values (${personId}, ${surface}, ${new Date(at)})
-      on conflict (person_id, surface) do update set last_used_at = excluded.last_used_at, ignored_streak = 0`;
+      on conflict (person_id, surface) do update
+        set last_used_at = greatest(coalesce(notify.surface_signals.last_used_at, excluded.last_used_at), excluded.last_used_at),
+            ignored_streak = 0`;
   }
 }
