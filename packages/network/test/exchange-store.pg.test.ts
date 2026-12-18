@@ -472,3 +472,52 @@ describe.skipIf(!pgAvailable)("exchange-store Postgres hardening", () => {
     }
   });
 });
+
+describe("exchange-store staff create validation (no Postgres needed)", () => {
+  test("handleExchangeStaff create rejects a present but invalid field instead of silently defaulting it", async () => {
+    let txCalls = 0;
+    const deps: ExchangeStaffDeps = {
+      transaction: async () => { txCalls += 1; throw new Error("invalid create must not reach the transaction"); },
+      writeAudit: writeExchangeStaffAudit,
+      now: () => NOW,
+    };
+    const adminUser = {
+      id: "staff-admin-invalid",
+      roles: ["admin" as const],
+      grants: [{ role: "admin" as const, app: "ntwrk" }],
+      via: "token" as const,
+    };
+    const base = { memberId: "mem_ex_ops", title: "Official task", city: "nyc" };
+    for (const body of [
+      { ...base, city: "banana" },
+      { ...base, side: "offer" },
+      { ...base, category: "item" },
+      { ...base, mode: "paid" },
+      { ...base, subCategory: "bogus" },
+      { ...base, category: "housing", subCategory: "items_general" },
+      { ...base, priceCents: "5000" },
+      { ...base, priceCents: 12.5 },
+      { ...base, priceCents: -5 },
+      { ...base, tags: "urgent" },
+      { ...base, tags: [123] },
+      { ...base, summary: 123 },
+      { ...base, neighborhood: 123 },
+      { ...base, tags: ["urgent", "  "] },
+      { ...base, tags: Array.from({ length: 11 }, (_, i) => `tag${i}`) },
+      { ...base, tags: Array.from({ length: 10 }, (_, i) => `tag${i}`) },
+    ]) {
+      const res = await handleExchangeStaff(
+        deps,
+        new Request("https://ops.ntwrk.party/exchange", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        { app: "ntwrk", path: "/exchange", url: new URL("https://ops.ntwrk.party/exchange"), user: adminUser },
+      );
+      expect(res?.status, JSON.stringify(body)).toBe(400);
+      expect(await res?.json()).toEqual({ ok: false, error: "invalid_exchange_item" });
+    }
+    expect(txCalls).toBe(0);
+  });
+});
