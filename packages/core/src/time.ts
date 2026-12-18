@@ -144,9 +144,10 @@ export function fromLocal(y: number, mo: number, d: number, h: number, tz: strin
   let ts = guess - off(guess);
   ts = guess - off(ts);
   // A wall-clock time inside a spring-forward gap does not exist: use the first instant after the
-  // gap (02:30 -> 03:00), not an hour early (engine-attention-plans-17).
+  // gap (02:30 -> 03:00), not an hour early (engine-attention-plans-17). A dateline jump skips a
+  // whole day (Pacific/Apia 2011-12-30), so the walk must cover more than a day of quarter hours.
   const local = (t: number) => { const p = localParts(t, tz); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute); };
-  for (let i = 0; i < 12 && local(ts) < guess; i++) ts = Math.floor(ts / (15 * MINUTE)) * 15 * MINUTE + 15 * MINUTE;
+  for (let i = 0; i < 128 && local(ts) < guess; i++) ts = Math.floor(ts / (15 * MINUTE)) * 15 * MINUTE + 15 * MINUTE;
   return ts;
 }
 
