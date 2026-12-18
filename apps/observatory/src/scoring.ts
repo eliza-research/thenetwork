@@ -9,7 +9,12 @@ const HELD = new Set(["COMPLETED", "FEEDBACK_COLLECTED"]);
 
 export const isHeld = (o: ObsOpportunity) => HELD.has(o.state);
 export function meanEnjoyment(o: ObsOpportunity): number {
-  const v = Object.values(o.enjoyment);
+  // Enjoyment is a 0..1 score: a non-finite entry otherwise turns the mean (and the
+  // meeting points and percentage built on it) into NaN, and an out-of-range entry
+  // scores a meeting above 100% or below 0%.
+  const v = Object.values(o.enjoyment)
+    .filter((x) => Number.isFinite(x))
+    .map((x) => Math.min(1, Math.max(0, x)));
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
 }
 
