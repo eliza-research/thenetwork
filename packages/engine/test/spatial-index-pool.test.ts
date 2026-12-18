@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hexGridDisk, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
+import { buildWeeklyAvailabilityMask, hexGridDisk, latLonToHex, SpatialIndex, weeklyMaskOverlapHours, type SpatialMemberInput } from "../src/spatialIndex.ts";
 
 const member = (id: string): SpatialMemberInput => ({
   m: { id, age: 30, state: "active", homeCity: "nyc", prefs: {} } as unknown as SpatialMemberInput["m"],
@@ -28,5 +28,27 @@ describe("hexGridDisk radius", () => {
     expect(hexGridDisk(center, Number.NaN)).toEqual([center.key]);
     expect(hexGridDisk(center, -1)).toEqual([center.key]);
     expect(hexGridDisk(center, 1)).toHaveLength(7);
+  });
+});
+
+describe("weekly availability weeknights", () => {
+  test("weeknights reads as weekday evenings, not the default daytime window", () => {
+    const weeknights = buildWeeklyAvailabilityMask(undefined, ["free weeknights"]);
+    const mornings = buildWeeklyAvailabilityMask(undefined, ["weekday mornings"]);
+    expect(weeklyMaskOverlapHours(weeknights, 0, mornings, 0)).toBe(0);
+    const evenings = buildWeeklyAvailabilityMask(undefined, ["weekday evenings"]);
+    expect(weeklyMaskOverlapHours(weeknights, 0, evenings, 0)).toBe(30);
+  });
+
+  test("weeknights in a mixed entry stays on weekday evenings", () => {
+    const mixed = buildWeeklyAvailabilityMask(undefined, ["Free weeknights and Sunday mornings"]);
+    const sundayEvenings = buildWeeklyAvailabilityMask(undefined, ["Sunday evenings"]);
+    expect(weeklyMaskOverlapHours(mixed, 0, sundayEvenings, 0)).toBe(0);
+    const weekdayEvenings = buildWeeklyAvailabilityMask(undefined, ["weekday evenings"]);
+    expect(weeklyMaskOverlapHours(mixed, 0, weekdayEvenings, 0)).toBe(30);
+    const sundayMornings = buildWeeklyAvailabilityMask(undefined, ["Sunday mornings"]);
+    expect(weeklyMaskOverlapHours(mixed, 0, sundayMornings, 0)).toBeGreaterThan(0);
+    const weekdayMornings = buildWeeklyAvailabilityMask(undefined, ["weekday mornings"]);
+    expect(weeklyMaskOverlapHours(mixed, 0, weekdayMornings, 0)).toBe(0);
   });
 });
