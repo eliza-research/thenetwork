@@ -13341,10 +13341,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     const anyMinor = opp.teenRuleAt !== undefined || prefs.some(p => !canBeMatched(p.age));
     if (anyMinor && !isVenueAllAges(backup)) return false;
     const tz = opp.meetingTimeZone ?? this.cityTz();
-    if (backup.hours.length > 0 && !isVenueOpenAt(backup, tz, nowMs, 60).open) return false;
+    const meetAt = Math.max(nowMs, opp.meetingAt ?? nowMs);
+    if (backup.hours.length > 0 && !isVenueOpenAt(backup, tz, meetAt, 60).open) return false;
     const concurrentHeadcount = Math.max(0, (this.venueRuntimeCtx.concurrentHeadcountByVenue?.[backup.id] ?? 0) - (holdsRoster ? roster.length : 0));
     if (concurrentHeadcount + Math.max(1, roster.length) > backup.walkInGroupCapacity) return false;
-    const parts = localParts(nowMs, tz);
+    const parts = localParts(meetAt, tz);
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
     if (backup.outdoor && !backup.indoor && isAfterDark) return false;
     if (backup.liveMusicAtNight && isAfterDark) return false;
