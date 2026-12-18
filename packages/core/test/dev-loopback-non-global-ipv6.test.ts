@@ -23,6 +23,17 @@ describe("isPrivateOrLoopbackHost non-global IPv6", () => {
     expect(isPrivateOrLoopbackHost("[2001:2:1::1]")).toBe(false);
   });
 
+  test("rejects identifier-only IPv6 blocks and the deprecated 6to4 relay prefix", () => {
+    for (const host of ["[2001:5::1]", "[2001:10::1]", "[2001:1f::1]", "[2001:20::1]", "[2001:2f::1]", "[2001:30::1]", "[2001:3f::1]", "192.88.99.1"]) {
+      expect(isPrivateOrLoopbackHost(host)).toBe(true);
+      expect(resolvePublicHttpsUrl(`https://${host}/hook`)).toBeUndefined();
+    }
+    expect(isPrivateOrLoopbackHost("[2001:3::1]")).toBe(false);
+    expect(isPrivateOrLoopbackHost("[2001:4:112::1]")).toBe(false);
+    expect(isPrivateOrLoopbackHost("[2001:40::1]")).toBe(false);
+    expect(isPrivateOrLoopbackHost("192.88.98.1")).toBe(false);
+  });
+
   test("rejects special-use domain suffixes", () => {
     for (const host of [
       "router.home.arpa",
