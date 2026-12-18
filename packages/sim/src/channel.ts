@@ -71,7 +71,9 @@ export class SimChannel {
       from: "network", to, memberId: to, body, status, idempotencyKey: opts.idempotencyKey, meta: opts.meta,
     };
     this.record(m);
-    if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
+    // Only a delivered message deduplicates a retry: a failed or STOP-suppressed attempt
+    // must be sendable again under the same key (after START, or when the carrier recovers).
+    if (opts.idempotencyKey && status === "delivered") this.sentKeys.set(opts.idempotencyKey, m);
     if (status === "delivered") for (const cb of this.memberListeners) cb(m);
     return m;
   }
