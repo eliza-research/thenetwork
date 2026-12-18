@@ -600,7 +600,7 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
               expect(data.next_step).toContain("disconnect friends.help in your agent's connector settings, then connect it again");
               expect(data.next_step).toContain("choose Finish signup");
             }
-            expect(data.next_step).toContain('Or text "friendship" as your first message to The Network\'s line.');
+            expect(data.next_step).toContain('Or text "friends" as your first message to The Network\'s line.');
           }
         }
         expect(await st.svc.people.getMembership(person.id, app)).toBeUndefined();
@@ -1015,9 +1015,11 @@ describe.skipIf(!pgAvailable)("the platform end to end (sites -> router -> backe
       expect(new URL(c.location!).searchParams.get("iss")).toBe(st.sites.career.origin);
       const token = c.token!.access_token as string;
       const status = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token));
-      expect(status.app).toBe("career");
-      expect(status.status).toBe("active");
-      expect(JSON.stringify(status)).not.toMatch(/love|\+1212|"age"/);
+      const { enabled_domains, available_domains, ...careerStatus } = status;
+      expect(enabled_domains).toEqual(["love", "career"]);
+      expect(available_domains).toEqual(["love", "friendship", "career"]);
+      expect(careerStatus).toMatchObject({ app: "career", status: "active" });
+      expect(JSON.stringify(careerStatus)).not.toMatch(/love|slop[.]date|\+1212|"age"/i);
       // Another app named in the call: refused, never answered with love's state.
       const other = toolData(await rpc(st, "career", "/mcp", "tools/call", { name: "check_status", arguments: { app: "love" } }, token));
       expect(other.error ?? other.app).not.toBe("love");

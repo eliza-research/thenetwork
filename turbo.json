@@ -32,6 +32,11 @@
       "dependsOn": [
         "@thenetwork/design-system#build"
       ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/ui/package.json",
+        "$TURBO_ROOT$/packages/ui/select.css"
+      ],
       "outputs": [
         "src/pages/generated/**"
       ]
@@ -142,6 +147,9 @@
         "packages/design-system/**",
         "packages/ui/**",
         "packages/core/src/**",
+        "packages/notify/package.json",
+        "packages/notify/src/links.ts",
+        "packages/notify/src/reference.ts",
         "packages/platform/src/**"
       ],
       "env": [

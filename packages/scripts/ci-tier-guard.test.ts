@@ -45,6 +45,17 @@ describe("CI review requirements", () => {
       expect(cls.requiredCanarySoakHours).toBe(72);
     }
 
+    // Check each destination separately. A stronger path in a combined diff can mask a regression.
+    for (const [path, pathClass] of [
+      ["packages/platform/src/pg-store.ts", "ConsentOrLeak"],
+      ["packages/core/src/model-output-guard.ts", "ConsentOrLeak"],
+      ["packages/sim/clef-fit.ts", "PromptOrWeights"],
+    ] as const) {
+      expect(classifyAffectedPaths([path]), path).toMatchObject({
+        pathClass, tier: "Tier2Protected", requiredApprovals: 2, requiredCanarySoakHours: 72,
+      });
+    }
+
     // Tier 0 telemetry vs Tier 1 routine feature
     const tier0 = classifyAffectedPaths(["packages/core/src/telemetry.ts"]);
     expect(tier0.tier).toBe("Tier0DraftFix");
