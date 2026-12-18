@@ -1,35 +1,35 @@
 import { createHash } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { DAY, MINUTE, isBusinessDomain, isCity, isDatingDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { DAY, MINUTE, isCareerDomain, isCity, isLoveDomain, isFriendshipDomain, type Category, type City, type MemberId, type Presence, type TimeOption, type WorkIntroState } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
 import { arrivalRelayDeliveryPrefix, blooioRecipientPolicy, nonVideoWorkIntro, bookedReminderKey, bookedReminderKind, bookedReminderWindow, crewFormedPrefix, crewOfferDeliveryPrefix, emptyIntentPrefix, forbiddenProvider, gatheringRepeatOppPrefix, meetingFeedbackKey, meetupPivotDeliveryPrefix, noneYetPrefix, presentFor, replacementProbeKey, replacementProbePrefix, retryFoundPrefix, reviewApproved, standingRenewalPrefix, storedCrewFormedCurrent, storedCrewOfferCurrent, storedEmptyIntentCurrent, storedInterruptionSurveyCurrent, storedNoneYetCurrent, storedRetryFoundCurrent, storedStandingRenewalCurrent, storedWorkBounceCurrent, waitingNoticeDeliveryPrefix, weeklyCheckinDeliveryPrefix, workBouncePrefix, type BookedReminderKind, type NetworkState, type StoredReview } from "../src/network.ts";
-import { noShowPingLateMin } from "../../core/src/generated/meetupArrival.ts";
+import { noShowPingLateMin } from "@thenetwork/core/rules/meetupArrival";
 import { interruptionFeedbackPrefix } from "../src/interruption-feedback.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { cleanPhrase } from "../../core/src/smsCopy.ts";
 import { RESCHEDULE_QUEUE_PREFIX, rescheduleNoticeCurrent, rescheduleOfferKey, rescheduleUpdateKey, rescheduleUpdatePrefix, VENUE_SWAP_PREFIX, venueSwapUpdateKey } from "../src/rescheduling.ts";
-import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "../../blooio/src/outbound-queue.ts";
-import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "../../blooio/src/types.ts";
+import { OutboundQueue, WAITING, type AppChecks, type ClaimCheck, type MessageKind, type QueueRow, type RecipientCheck } from "@thenetwork/blooio/queue";
+import { ChannelSendError, type Clock, type ChannelAdapter as ProviderAdapter, type StatusUpdate } from "@thenetwork/blooio/types";
 import type { NetworkRuntime } from "./runtime.ts";
-import { APPS } from "../../platform/src/apps.ts";
+import { APPS } from "@thenetwork/platform/apps";
 import { isMemberInvitationLink } from "../src/invitation.ts";
 import { EXPECTED_INVITATION_PREFIX } from "./expected-invitation-store.ts";
-import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDispatch.ts";
-import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "../../core/src/generated/meetingReschedule.ts";
-import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, feedbackClaimWindow, meetingFeedbackPrefix, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "../../core/src/generated/meetingSettlement.ts";
-import { lateArrivalDeliveryPrefix } from "../../core/src/generated/groupLateArrival.ts";
+import { cofounderDeliveryIdPrefix } from "@thenetwork/core/rules/cofounderDispatch";
+import { bookingNoticeRosterCurrent, originalBookingNoticeCurrent } from "@thenetwork/core/rules/meetingReschedule";
+import { bookingNoticePending, bookingNoticeReceived, bookingNoticeReceiptMayArrive, bookingNoticeRetryMs, dayBeforeReminderEndMs, feedbackClaimWindow, meetingFeedbackPrefix, queuedBookingCancellationClaim, queuedMeetingFeedbackClaim, queuedReminderClaim, settlementDelayMs } from "@thenetwork/core/rules/meetingSettlement";
+import { lateArrivalDeliveryPrefix } from "@thenetwork/core/rules/groupLateArrival";
 import { deferredNoShowPingKey, evaluateMeetupPhase, noShowPingDeliveryKey, noShowPingDeliveryPrefix, noShowPingText, type MeetupCoordRecord } from "../src/meetup-coord.ts";
 import { isPanicHaltedState } from "../src/relay.ts";
 import { parseLateArrivalDeliveryId } from "../src/group-late-arrival.ts";
-import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "../../core/src/generated/outboundAdmission.ts";
-import { bookedGroupCanContinue } from "../../core/src/generated/opportunityLifecycle.ts";
-import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
-import { friendPlanProbeDeliveryPrefix } from "../../core/src/generated/friendsPlanTimeChoice.ts";
-import { queuedPlanProbeAllowed } from "../../core/src/generated/planDispatch.ts";
+import { bookedCancellationAllowed, bookedCancellationPrefix, bookedDropNoticeAllowed, bookedDropNoticePrefix, closedOpportunityRowStale, queuedProbePolicy } from "@thenetwork/core/rules/outboundAdmission";
+import { bookedGroupCanContinue } from "@thenetwork/core/rules/opportunityLifecycle";
+import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "@thenetwork/core/rules/engineAsks";
+import { friendPlanProbeDeliveryPrefix } from "@thenetwork/core/rules/friendshipPlanTimeChoice";
+import { queuedPlanProbeAllowed } from "@thenetwork/core/rules/planDispatch";
 import { queuedProbeRosterAdmission } from "./probe-roster-admission.ts";
-import { probeAvailability } from "../../core/src/generated/probeDispatch.ts";
-import { reengagementDeliveryPrefix, reengagementMayDispatch } from "../../core/src/generated/outreachPolicy.ts";
-import { recoveryPlanCanProceed } from "../../core/src/generated/bookedGroupReplacement.ts";
+import { probeAvailability } from "@thenetwork/core/rules/probeDispatch";
+import { reengagementDeliveryPrefix, reengagementMayDispatch } from "@thenetwork/core/rules/outreachPolicy";
+import { recoveryPlanCanProceed } from "@thenetwork/core/rules/bookedGroupReplacement";
 import { birthColumns, birthFieldsOf, effectiveAgeOf, effectiveParticipation, presenceOf, type AgeRow } from "./snapshot.ts";
 import { storedAgeReading } from "./teen-roster.ts";
 import { lockGatheringAdmission, monthlyGatheringInvitePrefix } from "./monthly-gathering-delivery.ts";
@@ -37,7 +37,7 @@ import { lockGatheringNoticeAdmission, monthlyGatheringNoticePrefix } from "./mo
 import { lockPublicEventContact, publicEventContactAdmission } from "./public-event-admission.ts";
 import { lockPeerOpportunityContact, peerOpportunityContactRestricted } from "./peer-opportunity-admission.ts";
 import { approvedVenueBookingLink, bookingNoticeRevision, venueBookingNoticeBase, venueBookingNoticeKey } from "../src/venue-booking-link.ts";
-import { friendsPlanOfferedWindows, friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
+import { friendshipPlanOfferedWindows, friendshipPlanProbeDeliveryKey, friendshipPlanTimeOptions } from "../src/friendship-plan-time-choice.ts";
 import { BOOKING_GAP } from "../src/plans.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
 
@@ -680,7 +680,7 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
   const selected = row.memberId === first ? undefined : Array.isArray(current.first_picks) ? current.first_picks : [];
   const reviewed = current.reviewed_options;
   const offered = current.offered;
-  if (!exactMessage || !row.oppId || !row.memberId || row.id !== friendsPlanProbeDeliveryKey(row.oppId, current.review_revision, row.memberId)
+  if (!exactMessage || !row.oppId || !row.memberId || row.id !== friendshipPlanProbeDeliveryKey(row.oppId, current.review_revision, row.memberId)
     || !isFriendshipDomain(row.app) || current.stage !== "probing" || current.partner !== true
     || invited.length !== 2 || !first || !second || first === second || !current.pending_delivery
     || (row.memberId !== first && row.memberId !== second) || !current.peer_id
@@ -688,13 +688,13 @@ function reviewedFriendPlanProbe(current: StoredPlanProbe, row: QueueRow, exactM
   if (selected !== undefined && current.first_answer !== "yes") return refused;
   const picks = selected === undefined ? undefined
     : (Array.isArray(current.first_offered) ? current.first_offered : []).filter(option => selected.includes(option.start));
-  const allowed = friendsPlanOfferedWindows(reviewed, picks, slot => slot.start > now
+  const allowed = friendshipPlanOfferedWindows(reviewed, picks, slot => slot.start > now
     && plans.planWindowMatchesStated(current.stated ?? undefined, slot, now)
     && plans.planWindowMatchesStated(current.peer_stated ?? undefined, slot, now)
     && !bookedNear(current.recipient_booked_starts, slot.start)
     && !bookedNear(current.peer_booked_starts, slot.start)
     && slotPresent(slot));
-  const currentOptions = friendsPlanTimeOptions(reviewed, allowed, tzForCity(city));
+  const currentOptions = friendshipPlanTimeOptions(reviewed, allowed, tzForCity(city));
   let reviewedIndex = -1;
   for (const option of offered) {
     const index = currentOptions.findIndex(candidate => sameTimeOption(candidate, option));
@@ -1011,7 +1011,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
     },
     lockAdmission: async (row, tx) => {
       if (!(await rt.stateCurrent(tx))) return false;
-      if (isDatingDomain(row.app) && row.oppId) await rt.lockSlopPairAdmission(tx, row);
+      if (isLoveDomain(row.app) && row.oppId) await rt.lockLovePairAdmission(tx, row);
       if (row.oppId) await lockPublicEventContact(tx, row, rt.pg.id);
       if (row.id.startsWith(monthlyGatheringInvitePrefix)) await lockGatheringAdmission(tx, rt.app.id, rt.pg.id, row);
       if (row.id.startsWith(monthlyGatheringNoticePrefix)) await lockGatheringNoticeAdmission(tx, rt.app.id, rt.pg.id, row);
@@ -1024,12 +1024,12 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
       if (row.id.startsWith("ntf_")) {
         return await rt.notificationClaimCurrent(tx, row) ? { ok: true } : { ok: false, reason: "notification_obsolete" };
       }
-      if (isDatingDomain(row.app) && row.oppId) {
-        const authority = await rt.slopPairAdmission(tx, row);
+      if (isLoveDomain(row.app) && row.oppId) {
+        const authority = await rt.lovePairAdmission(tx, row);
         if (!authority.ok) return authority;
       }
-      if (isBusinessDomain(row.app) && row.oppId) {
-        const authority = await rt.peonHireAdmission(tx, row);
+      if (isCareerDomain(row.app) && row.oppId) {
+        const authority = await rt.careerHireAdmission(tx, row);
         if (!authority.ok) return authority;
       }
       if (row.id.startsWith(monthlyGatheringInvitePrefix)) return rt.gatheringInvitationAdmission(tx, row);
@@ -1104,7 +1104,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
     return decision.ok && !await rt.view.isCurrent(tx) ? { ok: false, reason: "network_state_changed", retryAt: o.clock.now() } : decision;
   };
   return new OutboundQueue({
-sql: rt.db, clock: o.clock, provider: o.provider, line: o.line, app: o.app, network: rt.id, checks, instance: rt.instance,
+    sql: rt.db, clock: o.clock, provider: o.provider, line: o.line, app: o.app, network: rt.id, checks, instance: rt.instance,
     recipientWindowKey: rt.outboundRecipientKey,
     perLinePerDay: num("BLOOIO_LINE_DAILY_CAP"), newChatsPerLinePerDay: num("BLOOIO_LINE_NEW_CHATS_PER_DAY"), ...o.limits, leakAllow: OWN_DOMAINS,
     onAlert: (id, why) => o.log(`[blooio] alert ${why} on ${id} (${o.app})`),

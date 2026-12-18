@@ -37,7 +37,7 @@ let admin: SQL, runtime: SQL, url: string, runtimeUrl: string;
 let owner: SuggestionOwner, connectionId: string, memberId: string;
 let role: string;
 
-async function person(app: "friends" | "slop", suffix: string) {
+async function person(app: "friendship" | "love", suffix: string) {
 	const value: SuggestionOwner = {
 		app,
 		personId: randomUUID(),
@@ -258,7 +258,7 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 			max: 4,
 			connection: { application_name: "network-retry-runtime" },
 		});
-		({ owner, memberId } = await person("friends", "one"));
+		({ owner, memberId } = await person("friendship", "one"));
 		connectionId = randomUUID();
 	}, 30000);
 	afterAll(async () => {
@@ -542,7 +542,7 @@ suite("isolated PostgreSQL completed cleanup reconciliation", () => {
 	});
 
 	test("concurrent cross-app owners sharing one V1 nonce commit once and roll the losing profile back", async () => {
-		const other = await person("slop", "two"),
+		const other = await person("love", "two"),
 			otherConnection = randomUUID();
 		const firstBatch = await seed(owner, connectionId, false, true),
 			secondBatch = await seed(other.owner, otherConnection, false, true);

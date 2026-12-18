@@ -1,7 +1,7 @@
 // spec/consoleWorkspace.md, "A reveal needs real data, the safety role and a reason"
 // spec/consoleWorkspace.md, "A reveal ends early on request or when its time passes"
 import type { ComponentProps } from "react";
-import { type RevealForm, maxRevealMinutes, minReasonChars, revealMinuteChoices } from "../../../../core/src/generated/consoleWorkspace.ts";
+import { type RevealForm, maxRevealMinutes, minReasonChars, revealMinuteChoices } from "@thenetwork/core/rules/consoleWorkspace";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Input } from "../Input.tsx";

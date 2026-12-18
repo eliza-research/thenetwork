@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { DAY } from "@thenetwork/core";
 import { emptySearchTally } from "@thenetwork/engine";
-import { DATA_DIR, readJsonl, type EdgeRecord, type FacetRecord } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR, readJsonl, type EdgeRecord, type FacetRecord } from "../../../packages/sim/synthetic/common.ts";
 import { rowsFromDataset, rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { HIDDEN_MESSAGE, RealSource } from "../src/sources/real.ts";

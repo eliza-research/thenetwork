@@ -55,7 +55,7 @@ export interface DataSource {
   safetyAction(a: SafetyAction, actor: string): Promise<ControlResult>;
   config(): Promise<ConfigInfo>;
   /**
-   * slop photos of one member (real mode: the Network service, GET /members/:id/photos). The server
+   * love photos of one member (real mode: the Network service, GET /members/:id/photos). The server
    * checks the role, the reason, the member's age and writes the audit row first. Absent: no photos.
    */
   photos?(memberId: string, actor: string, reason: string): Promise<{ ok: true; photos: MemberPhoto[] } | ControlResult>;

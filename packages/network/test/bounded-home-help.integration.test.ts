@@ -21,7 +21,7 @@ const plan = { app: "ntwrk", id: "7a457330-6b92-49b3-a7bd-2156f9801fac" } as con
 
 describe.skipIf(!pgAvailable)("bounded home-help intake and review (Postgres)", () => {
   let sql: SQL;
-  const useApp = <T>(run: (tx: SQL) => Promise<T>, app: "ntwrk" | "friends" = "ntwrk") => sql.begin(async tx => {
+  const useApp = <T>(run: (tx: SQL) => Promise<T>, app: "ntwrk" | "friendship" = "ntwrk") => sql.begin(async tx => {
     await tx.unsafe("set local role network_service");
     await tx`select set_config('app.app_id', ${app}, true)`;
     return run(tx);
@@ -54,7 +54,7 @@ describe.skipIf(!pgAvailable)("bounded home-help intake and review (Postgres)", 
       { app: "ntwrk", member: "helper-a", age: 31, person: helperPerson },
       { app: "ntwrk", member: "helper-b", age: 29, person: "7a457330-6b92-49b3-a7bd-2156f9801fa2" },
       { app: "ntwrk", member: "helper-c", age: 28, person: "7a457330-6b92-49b3-a7bd-2156f9801fa3" },
-      { app: "friends", member: "friends-helper", age: 36, person: "7a457330-6b92-49b3-a7bd-2156f9801fa4" },
+      { app: "friendship", member: "friends-helper", age: 36, person: "7a457330-6b92-49b3-a7bd-2156f9801fa4" },
     ];
     for (const person of people) {
       await sql`insert into platform.people (id,lowest_age) values (${person.person},${person.age})`;
@@ -90,7 +90,7 @@ describe.skipIf(!pgAvailable)("bounded home-help intake and review (Postgres)", 
     store = makeStore();
     const review = { ...reviewer, ...helpers, revision: 2 };
     expect(await useApp(tx => store.listForReview(tx, { ...reviewer, staffId: "ordinary-member" }))).toEqual([]);
-    expect(await useApp(tx => store.listForReview(tx, reviewer), "friends")).toEqual([]);
+    expect(await useApp(tx => store.listForReview(tx, reviewer), "friendship")).toEqual([]);
     expect(await useApp(tx => store.listForReview(tx, reviewer))).toEqual([{
       ...plan, ...owner, draft, revision: 2, phase: "AwaitingReview", helperIds: ["helper-a", "helper-b"],
     }]);

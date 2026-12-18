@@ -1,9 +1,9 @@
 import { CITY_TZ, fromLocal, isCity, localParts, resolveCity, temporaryPresenceWindow, type City } from "@thenetwork/core";
 import {
   decideTravelCancellation, decideTravelEntry, presenceWindowsOverlap, samePresenceWindow, travelEntryReplyAllowed, type PresenceWindow,
-} from "../../core/src/generated/travelPresence.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { homeCityOf, type Accounts } from "../../platform/src/accounts.ts";
+} from "@thenetwork/core/rules/travelPresence";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { homeCityOf, type Accounts } from "@thenetwork/platform/accounts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { presenceOf } from "./snapshot.ts";
 

@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Clock } from "../../core/src/clock.ts";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
-import { teenReady } from "../../core/src/generated/friendIntroAge.ts";
+import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
 export type AgeAssuranceMethod =
   | "on_device_facial_estimation"
@@ -418,7 +418,7 @@ export function evaluateTeenLanePublicEnabled(input: TeenLaneLaunchGateInput): {
 export interface AgeVelocitySubmission {
   readonly identityKey: string;
   readonly accountId: string;
-  readonly app: "ntwrk" | "slop" | "peon" | "friends";
+  readonly app: "ntwrk" | "love" | "career" | "friendship";
   readonly birthDate: string;
   readonly atMs?: number;
 }
@@ -456,7 +456,7 @@ export class AgeVelocityMonitor {
 
     const distinctBirthDates = new Set(list.map((e) => e.birthDate));
     const hadUnder13Refusal = list.some((e) => e.band === "under_13");
-    const hadSlopEnrollment = list.some((e) => e.app === "slop");
+    const hadLoveEnrollment = list.some((e) => e.app === "love");
     const hadMinorClaim = list.some((e) => e.band === "minor_13_17" || e.band === "under_13");
     const recentDifferentAccounts = new Set(
       list.filter((e) => atMs - e.atMs <= 24 * 3_600_000).map((e) => e.accountId),
@@ -470,10 +470,10 @@ export class AgeVelocityMonitor {
       reasons.push("dob_retry_after_under13_refusal");
     }
     if (
-      (hadSlopEnrollment && (band === "minor_13_17" || band === "under_13")) ||
-      (sub.app === "slop" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
+      (hadLoveEnrollment && (band === "minor_13_17" || band === "under_13")) ||
+      (sub.app === "love" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
     ) {
-      reasons.push("cross_app_slop_date_minor_conflict");
+      reasons.push("cross_app_love_minor_conflict");
     }
     if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");

@@ -7,7 +7,7 @@ import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
-import { friendsPlanProbeDeliveryKey, friendsPlanTimeOptions } from "../src/friends-plan-time-choice.ts";
+import { friendshipPlanProbeDeliveryKey, friendshipPlanTimeOptions } from "../src/friendship-plan-time-choice.ts";
 import { NY } from "../src/outreach.ts";
 import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
@@ -17,8 +17,8 @@ test.skipIf(!pgAvailable).each(["trip cancelled", "trip present", "home member"]
     const url = await migratedDb("travel_cancel_queued_probe");
     const sql = new SQL(url);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [{ name: "Ari", e164: "+12125550981" }, { name: "Bren", e164: "+12125550982" }];
     const calls: SendRequest[] = [];
     const adapter = new BlooioAdapter({ app: app.id, from: "+12125550980", clock, log: () => {}, provider: {
@@ -64,13 +64,13 @@ test.skipIf(!pgAvailable).each(["trip cancelled", "trip present", "home member"]
       const { id: oppId } = fixture.net["submitPlan"](plan, now)!;
       const saved = fixture.net.exportState();
       const opp = saved.opps.find(o => o.id === oppId)!;
-      const deliveryId = friendsPlanProbeDeliveryKey(oppId, 0, second);
+      const deliveryId = friendshipPlanProbeDeliveryKey(oppId, 0, second);
       const probeId = "travel-cancel-regular-probe";
-      const offered = friendsPlanTimeOptions(slots, [slots[0]!, slots[2]!], NY);
+      const offered = friendshipPlanTimeOptions(slots, [slots[0]!, slots[2]!], NY);
       opp.stage = "probing";
       opp.review = { queuedAt: now, deadline: now + DAY, decision: "approve", reviewer: "fixture-staff" };
       opp.planRun = { plan, answers: { [first]: "yes", [second]: "pending" }, bench: [], stage: "probing" };
-      opp.offered = { [first]: friendsPlanTimeOptions(slots, slots, NY), [second]: offered };
+      opp.offered = { [first]: friendshipPlanTimeOptions(slots, slots, NY), [second]: offered };
       opp.picks = { [first]: offered.map(option => option.start) };
       opp.status = [[first, "available"], [second, "probing"]];
       opp.contacted = [first, second];

@@ -1,7 +1,7 @@
 // Outbound leak and contact guard (PRD 28.5, 32.14: "leak checks on every outbound message").
 // Deterministic, no model. Every message the Network sends goes through `LeakGuard.check` (or
 // `findLeaks`) right before it leaves; a violation means the message is not sent as written.
-// This is the one shared guard (the 2026-10-07 consolidation review, summarized in docs/results/SUMMARY.md): the engine's
+// This is the one shared guard (the 2026-10-07 consolidation review, summarized in archived results summary): the engine's
 // member-facing gates, the MCP connector's output guard and the Blooio outbound queue all call it.
 //
 // What it catches:
@@ -413,7 +413,7 @@ let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<st
 
 /**
  * Key the leak labels (core-6). Production and staging call it at start with LEAK_LABEL_KEY (at least 32
- * bytes; deploy/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
+ * bytes; apps/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
  * hashing guesses. Dev and the simulations stay unkeyed, so their labels are reproducible.
  */
 export function setLeakLabelKey(key: string | undefined): void {

@@ -31,8 +31,8 @@ test.skipIf(!pgAvailable).each(SCENARIOS)(
   "a queued crew offer rechecks the offer at claim (%s)", async scenario => {
     const url = await migratedDb("crew_offer_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550981" },
       { name: "Bren", e164: "+12125550982" },

@@ -1,6 +1,6 @@
 // spec/consoleWorkspace.md, "Each panel shows a loading, refused, unavailable, failed, empty or full view"
 import type { ComponentProps, ReactNode } from "react";
-import type { PanelView } from "../../../../core/src/generated/consoleWorkspace.ts";
+import type { PanelView } from "@thenetwork/core/rules/consoleWorkspace";
 import { cn } from "../../lib/cn.ts";
 import { Spinner } from "../Spinner.tsx";
 
