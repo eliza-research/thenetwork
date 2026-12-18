@@ -6,6 +6,17 @@ import type { InboxItem } from "@thenetwork/notify/types";
 
 const EMPTY_INBOX = "You have no new updates from The Network.";
 const MAX_SUMMARY_CHARS = 500;
+const graphemeSegmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+function truncateSummary(text: string): string {
+  if (text.length <= MAX_SUMMARY_CHARS) return text;
+  let out = "";
+  for (const { segment } of graphemeSegmenter.segment(text)) {
+    if (out.length + segment.length > MAX_SUMMARY_CHARS) break;
+    out += segment;
+  }
+  return out;
+}
 
 export function threadUpdateRequested(text: string): boolean {
   return text.trim().toLowerCase() === threadUpdateCommand;
@@ -36,7 +47,7 @@ export async function unpreviewedThreadUpdates(tx: SQL, store: NotifyStore, e164
 
 export function threadUpdateBody(items: readonly InboxItem[], remaining: number): string {
   if (!items.length) return EMPTY_INBOX;
-  const lines = items.map(item => item.summary.replace(/\s+/g, " ").trim().slice(0, MAX_SUMMARY_CHARS));
+  const lines = items.map(item => truncateSummary(item.summary.replace(/\s+/g, " ").trim()));
   if (remaining > 0) lines.push(`+${remaining} more. Reply "${threadUpdateCommand}" to see them.`);
   return lines.join("\n");
 }
