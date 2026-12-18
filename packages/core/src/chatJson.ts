@@ -104,7 +104,13 @@ export async function tryChatJson<T>(llm: LLMSource, messages: ChatMessage[], pa
       // spec/chatRetry.md, "Terminal errors stop the retry loop"
       run = step(run, { type: "rejectReply", terminal: e instanceof LLMError && isFinalCode(e.code) });
       if (run.phase !== "TerminalFailure" && o.grow && maxTokens !== undefined) {
-        try { maxTokens = o.grow(maxTokens); } catch { /* keep the current budget */ }
+        try {
+          const grown = o.grow(maxTokens);
+          // A grow that returns NaN, zero, a negative or Infinity would poison
+          // every later attempt's budget; keep the current budget instead,
+          // exactly as when grow throws.
+          if (Number.isFinite(grown) && grown > 0) maxTokens = grown;
+        } catch { /* keep the current budget */ }
       }
       if (run.phase === "Ready" && rawReply !== undefined) {
         const snippet = rawReply.trim().slice(0, 600) || "(empty)";
