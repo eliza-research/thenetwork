@@ -58,6 +58,11 @@ const ALIAS_TRIE = buildAliasTrie();
 
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
 const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
+// A word that starts a new predication after a comma, so a negation before the
+// comma no longer governs what follows it: "not allergic to dogs, allergic to
+// cats" restarts at "allergic", while "don't like dogs, cats, hiking" keeps
+// the negation governing the whole bare list.
+const PREDICATE_RESTART_RE = /\b(?:love|loves|like|likes|enjoy|enjoys|prefer|prefers|want|wants|need|needs|allergic|into|seeking|looking|offering|offer|speak|speaks|speaking|teach|teaches|play|plays|go|goes|going|am|is|are|was|were|be|been|have|has|had|do|does|did|non)\b/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
 const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
 const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
@@ -97,6 +102,34 @@ function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clause
   if (HARD_FILTER_RE.test(clauseText.replace(NEGATED_DEALBREAKER_RE, "")) || DEALBREAKER_AFTER_TAG_RE.test(afterTag)) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
+}
+
+// The negation window for one tag match: walk back from the tag across
+// commas. A comma is transparent when the words after it (up to and including
+// the first word of this tag) start no new predication, so the negation
+// governing a comma-list reaches every bare item in it; each transparent
+// comma resets the 4-word budget. An opaque comma stops the walk, keeping
+// the negation behind it ("not allergic to dogs, allergic to cats" restarts
+// at "allergic"; "don't smoke, no smoking" restarts at "no").
+function negationWindowFor(words: readonly string[], wordRawOffsets: readonly number[], rawClause: string, i: number): string {
+  let start = i;
+  let wordsBack = 0;
+  for (let k = i - 1; k >= 0; k--) {
+    const between = rawClause.slice(
+      (wordRawOffsets[k] ?? 0) + words[k]!.length,
+      wordRawOffsets[k + 1] ?? rawClause.length,
+    );
+    if (between.includes(",")) {
+      const segment = words.slice(k + 1, i + 1).join(" ");
+      if (NEGATION_RE.test(segment) || PREDICATE_RESTART_RE.test(segment)) break;
+      wordsBack = 0;
+    } else {
+      wordsBack++;
+      if (wordsBack > 4) break;
+    }
+    start = k;
+  }
+  return words.slice(start, i).join(" ");
 }
 
 export function extractTagsDeterministic(text: string, ctx: TagExtractContext): TagExtractResult {
@@ -167,10 +200,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       const beforeWindow = words.slice(Math.max(0, i - 4), i).join(" ");
       const tagRawOffset = wordRawOffsets[i] ?? 0;
       const prevComma = rawClause.lastIndexOf(",", tagRawOffset - 1);
-      const negationWindow = words
-        .slice(Math.max(0, i - 4), i)
-        .filter((_, k) => (wordRawOffsets[Math.max(0, i - 4) + k] ?? 0) > prevComma)
-        .join(" ");
+      const negationWindow = negationWindowFor(words, wordRawOffsets, rawClause, i);
       const nextComma = rawClause.indexOf(",", tagRawOffset);
       const commaSegment = rawClause.slice(prevComma + 1, nextComma === -1 ? undefined : nextComma);
       const nodeMeta = TAG_BY_ID.get(best.target.tagId);
