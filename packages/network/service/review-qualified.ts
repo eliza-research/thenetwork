@@ -47,7 +47,20 @@ export function readJudgeQualifications(log: (line: string) => void): JudgeQuali
 }
 
 export function qualifiedJudge(rows: readonly JudgeQualification[], model: string): JudgeQualification | null {
-  const candidates = rows.filter(row => row.model === model && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION).reverse();
+  // The newest qualification is the one with the latest `at`, not whichever
+  // row happens to sit last in the file: an older row appended after a newer
+  // one (a re-run pasted in, a merge reordering rows) must not silently
+  // reinstate stale recall/approval rates. Ties keep the later row first,
+  // and a row whose `at` does not parse sorts as oldest.
+  const atMs = (row: JudgeQualification): number => {
+    const ms = typeof row.at === "number" ? row.at : Date.parse(row.at);
+    return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+  };
+  const candidates = rows
+    .map((row, index) => ({ row, index }))
+    .filter(({ row }) => row.model === model && row.promptVersion === REVIEW_JUDGE_PROMPT_VERSION)
+    .sort((a, b) => atMs(b.row) - atMs(a.row) || b.index - a.index)
+    .map(({ row }) => row);
   if (!candidates.some(row => row.reviewPromptSetSha256 !== undefined)) return candidates[0] ?? null;
   const servedPromptSet = reviewJudgePromptSetSha256();
   return candidates.find(row => row.reviewPromptSetSha256 === servedPromptSet) ?? null;
