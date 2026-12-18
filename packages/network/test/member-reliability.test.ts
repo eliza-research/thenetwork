@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
+import { memberReliabilityMultiplier, recordReliabilityChange, reliabilityEvidenceMoreRestrictive } from "../src/member-reliability.ts";
 
 describe("first no-show grace", () => {
   test("first no-show adds two strikes even with late-cancel strikes", () => {
@@ -50,5 +50,14 @@ describe("first no-show grace", () => {
     expect(Number.isFinite(multiplier)).toBe(true);
     expect(multiplier).toBeGreaterThanOrEqual(0.5);
     expect(multiplier).toBeLessThanOrEqual(1);
+  });
+
+  test("a non-finite clean-attendance count does not erase restrictive evidence", () => {
+    const clean = { noShows: 0, completedSinceLastNoShow: 0, strikes: 0 };
+    for (const completedSinceLastNoShow of [Number.POSITIVE_INFINITY, Number.NaN]) {
+      const restrictive = { noShows: 3, completedSinceLastNoShow, strikes: 10 };
+      expect(reliabilityEvidenceMoreRestrictive(restrictive, clean)).toBe(true);
+      expect(reliabilityEvidenceMoreRestrictive(clean, restrictive)).toBe(false);
+    }
   });
 });
