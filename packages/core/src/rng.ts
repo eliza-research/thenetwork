@@ -4,13 +4,30 @@
 
 /** 32-bit FNV-1a hash of any number of string/number parts. */
 export function hash32(...parts: (string | number)[]): number {
+  const strs = parts.map((part) => String(part));
   let h = 0x811c9dc5;
-  for (const part of parts) {
-    const s = String(part);
+  const feed = (s: string) => {
     for (let i = 0; i < s.length; i++) {
       h ^= s.charCodeAt(i);
       h = Math.imul(h, 0x01000193);
     }
+  };
+  // The "|" separator below cannot tell ("a|", "b") from ("a", "|b"): a part that
+  // itself contains the separator forges the boundary. Such parts (and any part
+  // containing the tag character) take a length-prefixed encoding instead, tagged
+  // with a leading NUL that the separator encoding never emits, so the two
+  // encodings cannot collide either. Parts without "|" or NUL keep the exact
+  // hash they have always had, so existing seeds and streams do not move.
+  if (strs.some((s) => s.includes("|") || s.includes("\u0000"))) {
+    feed("\u0000");
+    for (const s of strs) {
+      feed(`${s.length}:`);
+      feed(s);
+    }
+    return h >>> 0;
+  }
+  for (const s of strs) {
+    feed(s);
     h ^= 0x7c; // separator so ("ab","c") != ("a","bc")
     h = Math.imul(h, 0x01000193);
   }
