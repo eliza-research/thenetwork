@@ -215,6 +215,10 @@ until ported upstream.
 
 </details>
 
+Earlier reports cited in the source are in the [documentation archive](https://github.com/eliza-research/thenetwork/tree/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs).
+Use the [product specification](spec/product/README.md) for current rules and
+[deployment instructions](#deployment) for current service paths.
+
 ## Built on Vibestack
 
 [Vibestack](https://github.com/lalalune/vibestack) puts each story, its

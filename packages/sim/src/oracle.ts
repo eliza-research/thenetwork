@@ -57,8 +57,8 @@ export interface OracleVerdict {
 /** SD of the idiosyncratic pair-chemistry term (systematic SD is about the same). */
 export const PAIR_CHEMISTRY_SD = 0.13;
 /**
- * Acceptance of a primed persona (see Oracle.evaluatePrimed). Mutable for sensitivity analysis
- * (packages/sim/experiments/primed-sweep.ts). `identity` is the accept rate of a probe-primed
+ * Acceptance of a primed persona (see Oracle.evaluatePrimed). Mutable for sensitivity analysis.
+ * `identity` is the accept rate of a probe-primed
  * persona once they learn who the others are. With `identityFit` set (opt-in, audit
  * matching-e2e-4), that rate is reached only when their perceived fit with the others is at least
  * `identityFit`; below it the rate falls off with the same sigmoid as an unprimed decision. Unset,
@@ -584,7 +584,7 @@ export class Oracle {
    * the probe; only identity is new, so accept with PRIMED_MODEL.identity (with
    * PRIMED_MODEL.identityFit set, scaled down when these people seem a poor fit). Ask-primed: their time and
    * appetite are settled, so their decision rests on whether these people deliver what they wanted.
-   * MODELING ASSUMPTIONS (docs/network.md, PRIMED_MODEL): ask-primed members accept with
+   * MODELING ASSUMPTIONS (archived network guide, PRIMED_MODEL): ask-primed members accept with
    * PRIMED_MODEL.met when the others meet one of their wants in the category (desireMet >= 0.8),
    * PRIMED_MODEL.partial for a partial fit (>= 0.45), otherwise the unprimed perceived-fit sigmoid.
    * Exes and absence still sink it. Enjoyment and show-up are unchanged (chemistry stays honest).

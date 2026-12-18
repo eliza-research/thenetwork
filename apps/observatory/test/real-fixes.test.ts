@@ -2,7 +2,7 @@
 // the per-app Member 360 panels (love preferences behind a reveal, photos for verified adults
 // only and never a score; career roles and applications), and the post-date report queue with hold and
 // ban by phone or person through the Network service (a local fake of the contract in
-// docs/admin-console.md 3.7.1). Skipped without Postgres. Phone numbers are 555-01xx.
+// archived admin console guide 3.7.1). Skipped without Postgres. Phone numbers are 555-01xx.
 import { serveHttp, type HttpServer } from "../../../packages/core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -107,7 +107,7 @@ describe.skipIf(!pgAvailable)("real mode fixes and per-app panels (Postgres)", (
     await sql.unsafe(`drop role if exists ${LOGIN}`);
     await sql.unsafe(`create role ${LOGIN} login in role network_observatory_career`);
 
-    // A local fake of the Network service's staff API (docs/admin-console.md 3.7.1).
+    // A local fake of the Network service's staff API (archived admin console guide 3.7.1).
     fake = await serveHttp({
       port: 0, hostname: "127.0.0.1",
       async fetch(req) {
