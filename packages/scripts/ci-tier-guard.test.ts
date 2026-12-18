@@ -50,6 +50,15 @@ describe("CI change classification", () => {
       });
     }
 
+    for (const p of [
+      "vitest.config.ts", "apps/site/deploy/vitest.config.ts", "apps/site/vite.config.ts",
+      "turbo.json", "tsconfig.json", "apps/site/tsconfig.tools.json", "eslint.config.js", ".nvmrc",
+    ]) {
+      expect(classifyAffectedPaths([p]), p).toMatchObject({
+        pathClass: "CiOrLockfile", tier: "Tier2Protected", requiredCanarySoakHours: 72,
+      });
+    }
+
     const tier0 = classifyAffectedPaths(["packages/core/src/telemetry.ts"]);
     expect(tier0.tier).toBe("Tier0DraftFix");
     expect(tier0.requiredCanarySoakHours).toBe(24);
