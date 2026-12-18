@@ -48,3 +48,48 @@ describe("dating onboarding read-back decade age-range correction", () => {
     expect(extractLoveProfile([{ text: "yes, thirties", asked: "distance" }], p).ageRange?.value).toEqual([25, 35]);
   });
 });
+
+describe("dating onboarding spelled single-digit own ages", () => {
+  const tail = ", woman, zip 11211, looking for men 25-35, within 10 miles, something casual.";
+
+  it("reads a spelled one-nine own age like its digit twin", () => {
+    expect(extractLoveProfile(["I'm nine" + tail]).age?.value).toBe(9);
+    expect(extractLoveProfile(["I'm nine years old" + tail]).age?.value).toBe(9);
+    expect(extractLoveProfile(["I'm five" + tail]).age?.value).toBe(5);
+    expect(extractLoveProfile(["I just turned nine" + tail]).age?.value).toBe(9);
+    expect(extractLoveProfile(["I'm a nine year old" + tail]).age?.value).toBe(9);
+    expect(extractLoveProfile(["I'm eight and a half" + tail]).age?.value).toBe(8);
+  });
+
+  it("keeps digit twins identical and non-age one-nine phrases unread", () => {
+    expect(extractLoveProfile(["I'm 9" + tail]).age?.value).toBe(9);
+    expect(extractLoveProfile(["I'm 9 years old" + tail]).age?.value).toBe(9);
+    expect(extractLoveProfile(["I'm 30" + tail]).age?.value).toBe(30);
+    expect(extractLoveProfile(["I'm thirty" + tail]).age?.value).toBe(30);
+    expect(extractLoveProfile(["I'm one of those people" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["I'm one year sober" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["I'm two weeks clean" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["I'm nine months sober" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["I'm seven feet tall" + tail]).age?.value).toBeUndefined();
+  });
+  it("reads spelled one-nine birthday frames like their digit twins", () => {
+    expect(extractLoveProfile(["almost nine" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["almost 9" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["turning nine" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["turning 9" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["nearly eight" + tail]).age?.value).toBe(7);
+    expect(extractLoveProfile(["I'm nine next month" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["I'm 9 next month" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["I'll be nine in June" + tail]).age?.value).toBe(8);
+    expect(extractLoveProfile(["I turn nine next week" + tail]).age?.value).toBe(8);
+  });
+
+  it("keeps distant and non-age birthday frames unread in both spellings", () => {
+    expect(extractLoveProfile(["turning nine in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["turning 9 in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["turning thirty-five in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["turning thirty five in two years" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["almost nine minutes" + tail]).age?.value).toBeUndefined();
+    expect(extractLoveProfile(["almost 9 minutes" + tail]).age?.value).toBeUndefined();
+  });
+});
