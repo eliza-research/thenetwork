@@ -76,5 +76,8 @@ export async function readPublicEvents(sql: SQL, now: number, city?: string, eve
     }
   }
 
+  // Each source query orders by start time; merge the two lists into one chronological order
+  // instead of leaving every external event behind the whole NYC catalog.
+  out.sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return out;
 }
