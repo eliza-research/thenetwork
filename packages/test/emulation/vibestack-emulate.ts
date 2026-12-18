@@ -244,6 +244,25 @@ function canonicalizeService(ref: ExternalServiceReference): string {
   return SERVICE_ALIASES[ref.service] ?? ref.service;
 }
 
+function resolveEmulateRoot(root: string): string {
+  if (!root.trim()) {
+    throw new Error(
+      "emulate root must not be empty: an empty root would silently use the process working directory",
+    );
+  }
+  const resolved = path.resolve(root);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    throw new Error(`emulate root does not exist: ${resolved}`);
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`emulate root is not a directory: ${resolved}`);
+  }
+  return resolved;
+}
+
 export interface ThenetworkAuditOptions {
   readonly manifestPath?: string;
   readonly scanDirs?: readonly string[];
@@ -258,7 +277,7 @@ export function auditThenetworkExternalServices(
   root = REPO_ROOT,
   options?: ThenetworkAuditOptions,
 ): ExternalServiceAudit {
-  const resolvedRoot = path.resolve(root);
+  const resolvedRoot = resolveEmulateRoot(root);
   const manifestPath = options?.manifestPath ?? EMULATOR_MANIFEST;
   const scanDirs = options?.scanDirs ?? PRODUCTION_SCAN_DIRS;
 
@@ -386,12 +405,13 @@ export function refreshManifestHashes(
       `invalid verified refresh policy ${JSON.stringify(policy)}; expected "refuse", "downgrade", or "allow"`,
     );
   }
-  const manifest = loadManifest(root, manifestPath);
+  const resolvedRoot = resolveEmulateRoot(root);
+  const manifest = loadManifest(resolvedRoot, manifestPath);
   const changed: string[] = [];
   const verifiedChanged: string[] = [];
   const downgraded: string[] = [];
   const updatedEntries = manifest.entries.map((entry): EmulatorEntry => {
-    const contractHash = computeContractHash(root, entry.files);
+    const contractHash = computeContractHash(resolvedRoot, entry.files);
     if (contractHash === entry.contractHash) return entry;
     changed.push(entry.service);
     if (entry.status !== "verified") return { ...entry, contractHash };
@@ -404,7 +424,7 @@ export function refreshManifestHashes(
   if (policy === "refuse" && verifiedChanged.length > 0) {
     throw new VerifiedHashDriftError(verifiedChanged, manifestPath);
   }
-  saveManifest(root, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
+  saveManifest(resolvedRoot, { ...manifest, version: 1, entries: updatedEntries }, manifestPath);
   return { total: updatedEntries.length, changed, verifiedChanged, downgraded };
 }
 
