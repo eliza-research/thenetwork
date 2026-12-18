@@ -32,7 +32,15 @@ export class TakeoverAgent implements PersonaAgent {
         prompt: { id, memberId: ctx.persona.id, messageId: msg.id, body: msg.body, type: msg.meta?.type, proposalId: msg.meta?.proposalId, at: ctx.now },
         ctx, msg, resolve,
       });
-      this.onPrompt();
+      try {
+        this.onPrompt();
+      } catch (error) {
+        // The caller awaiting this reply gets the failure, so the prompt must not stay
+        // pending: nobody is waiting on its resolve any more, and `waiting` would stay
+        // true on a prompt that can no longer unpause the world.
+        this.pending.delete(id);
+        throw error;
+      }
     });
   }
 
