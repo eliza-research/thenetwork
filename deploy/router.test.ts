@@ -7,6 +7,7 @@ import { join, posix } from "node:path";
 import { build } from "esbuild";
 import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
+import { publicAppId } from "../packages/core/src/types.ts";
 import { PROXY_HEADERS, proxySignature, verifyProxyHeaders } from "../packages/platform/src/proxy.ts";
 import { handle, isBackendPath, MAX_BODY_BYTES, MAX_TELEMETRY_BODY_BYTES, RETIRED_SITE_PATHS, RETIRED_SIGNUP_PATHS, RUN_WORKER_FIRST, TELEMETRY_PATHS, UNKNOWN_IP, UPDATE_HANDOFF_PATHS, type Env, type ExecutionContextLike } from "./router.ts";
 
@@ -21,7 +22,7 @@ function setup(over: Partial<Env> = {}) {
   const env: Env = {
     ASSETS: { fetch: async (r) => { assets.push(new URL(r.url).pathname); return new Response("asset", { status: 200, headers: { "content-type": "text/html" } }); } },
     BACKEND_ORIGIN: "https://api.example.test",
-    APP_ID: "slop",
+    APP_ID: publicAppId("love"),
     SITE_HOST: "slop.date",
     PLATFORM_PROXY_SECRET: SECRET,
     ...over,
@@ -87,7 +88,7 @@ describe("which paths reach the backend", () => {
       // A Workers config (main, [assets], custom-domain routes) would deploy a Worker, not the Pages project.
       expect([toml.main, toml.assets, toml.routes, toml.account_id], s.domain).toEqual([undefined, undefined, undefined, undefined]);
       expect(toml.vars.SITE_HOST, s.domain).toBe(s.domain);
-      expect(toml.vars.APP_ID, s.domain).toBe(s.app);
+      expect(toml.vars.APP_ID, s.domain).toBe(publicAppId(s.app));
       expect(toml.vars.BACKEND_ORIGIN, s.domain).toBe("https://api.ntwrk.party");
       expect("PLATFORM_PROXY_SECRET" in toml.vars, `${s.domain} must not hold the secret`).toBe(false);
     }
@@ -134,8 +135,8 @@ describe("the built Pages _worker.js", () => {
     const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(join(tmpdir(), "pages-worker-"));
     try {
-      const slop = SITES.find(x => x.app === "slop")!;
-      expect((await buildSite(slop, dir, { ...process.env, BACKEND_ORIGIN: "", MCP_URL: "" })).ok).toBe(true);
+      const love = SITES.find(x => x.app === "love")!;
+      expect((await buildSite(love, dir, { ...process.env, BACKEND_ORIGIN: "", MCP_URL: "" })).ok).toBe(true);
       const worker = (await import(join(dir, "_worker.js"))).default as { fetch(r: Request, e: Partial<Env>): Promise<Response> };
       const seen: string[] = [];
       const realFetch = globalThis.fetch;
@@ -333,7 +334,7 @@ describe("fails closed", () => {
   });
 
   test("backend down: 502 api_unreachable (the pages show their own message)", async () => {
-    const env: Env = { ASSETS: { fetch: async () => new Response("asset") }, BACKEND_ORIGIN: "https://api.example.test", APP_ID: "slop", SITE_HOST: "slop.date", PLATFORM_PROXY_SECRET: SECRET };
+    const env: Env = { ASSETS: { fetch: async () => new Response("asset") }, BACKEND_ORIGIN: "https://api.example.test", APP_ID: "love", SITE_HOST: "slop.date", PLATFORM_PROXY_SECRET: SECRET };
     const res = await handle(new Request("https://slop.date/api/app"), env, (async () => { throw new Error("down"); }) as unknown as typeof fetch);
     expect(res.status).toBe(502);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -358,7 +359,7 @@ describe("fails closed", () => {
 
 
 test("retired signup routes cannot expose cached forms or forward writes", async () => {
-  for (const app of ["friends", "slop", "ntwrk"]) {
+  for (const app of ["friendship", "love", "ntwrk"]) {
     const { env, seen, assets, run } = setup(); env.APP_ID = app;
     for (const path of ["/join", "/join/", "/join.html", "/join?via=agent"]) {
       for (const method of ["GET", "HEAD", "POST"]) {
@@ -379,7 +380,7 @@ test("retired signup routes cannot expose cached forms or forward writes", async
 });
 
 test("retired settings paths answer 404 with no page and no cache on every site, and never reach the backend or the assets", async () => {
-  for (const app of ["ntwrk", "slop", "peon", "friends"]) {
+  for (const app of ["ntwrk", "love", "career", "friendship"]) {
     const { env, seen, assets, run } = setup(); env.APP_ID = app;
     for (const path of ["/settings", "/settings/", "/settings.html"]) {
       for (const method of ["GET", "HEAD", "POST"]) {
@@ -398,7 +399,7 @@ test("retired settings paths answer 404 with no page and no cache on every site,
 });
 
 test("peon.biz keeps its browser join page: the join paths are static files, for every method", async () => {
-  const { env, seen, assets, run } = setup(); env.APP_ID = "peon";
+  const { env, seen, assets, run } = setup(); env.APP_ID = "career";
   for (const path of ["/join", "/join/", "/join.html"]) for (const method of ["GET", "HEAD", "POST"]) expect((await run(path, { method })).status).toBe(200);
   expect(seen).toHaveLength(0);
   expect(assets).toHaveLength(9);
@@ -452,7 +453,7 @@ describe("first-party telemetry /_t and shortlink /r/*", () => {
     expect(aePoints).toHaveLength(1);
     expect(pipelineEvents).toHaveLength(1);
     const ev = pipelineEvents[0]!;
-    expect(ev.app).toBe("slop");
+    expect(ev.app).toBe("love");
     expect(ev.event).toBe("page_view");
     expect(ev.utmSource).toBe("ig");
     expect(typeof ev.visitHash).toBe("string");

@@ -1,7 +1,7 @@
 import { serveHttp } from "../packages/core/src/runtime/http.ts";
 // Local dev server for the four app sites (sites/*).
-//   pnpm run sites:dev                 all four: ntwrk 5101, slop 5102, peon 5103, friends 5104
-//   pnpm run sites:dev slop peon       only some
+//   pnpm run sites:dev                 all four: ntwrk 5101, love 5102, career 5103, friendship 5104
+//   pnpm run sites:dev love career       only some
 // Each site is prerendered by the shared React app into sites/<domain>/dist and rebuilt on change.
 // The backend paths of the production router (deploy/router.ts: /api/*, /mcp, /oauth/*,
 // /.well-known/oauth-*) are proxied to PLATFORM_API_ORIGIN (default http://127.0.0.1:8790), the

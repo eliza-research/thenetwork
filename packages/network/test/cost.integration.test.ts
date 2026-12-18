@@ -7,7 +7,7 @@ import {afterAll,beforeAll,expect,test} from "vitest";
 import {randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import {cloneTestDb,DEV_PG_PORT} from "../../db/dev-pg.ts";
-import {CLEF_PRICE_PER_M_INPUT} from "../../engine/src/packs/slop/clef.ts";
+import {CLEF_PRICE_PER_M_INPUT} from "../../engine/src/packs/love/clef.ts";
 import {
   CostLedger,
   PgCostSink,
@@ -35,7 +35,7 @@ afterAll(async()=>{await sql?.close();await admin.unsafe(`drop database if exist
 test("each relay Clef call that reached Workers AI is a cost row for its app; a cached answer or a miss costs nothing",async()=>{
   await sql`delete from network.cost_ledger`;
   const sink=new Tracked(sql),ledger=new CostLedger({sink,clock,rates:costRatesFromEnv({})});
-  const meter=ledger.relayClefEvent("slop");
+  const meter=ledger.relayClefEvent("love");
   meter({model:"clef-flash",outcome:"ok",ms:120,inputTokens:1500,hold:["scam"],block:[],uncertain:false});
   meter({model:"clef-flash",outcome:"timeout",ms:2500,hold:[],block:[],uncertain:false});
   meter({model:"clef-flash",outcome:"cached",ms:1,hold:[],block:[],uncertain:false});
@@ -43,7 +43,7 @@ test("each relay Clef call that reached Workers AI is a cost row for its app; a 
   await sink.flush();
   const rows=await sql`select app_id,kind,provider,cost_usd::float8 as usd,detail from network.cost_ledger order by detail->>'outcome'`;
   expect(rows).toHaveLength(2);
-  expect(rows.map((r:any)=>[r.app_id,r.kind,r.provider,r.detail.purpose,r.detail.outcome])).toEqual([["slop","other","workers_ai","relay_classifier","ok"],["slop","other","workers_ai","relay_classifier","timeout"]]);
+  expect(rows.map((r:any)=>[r.app_id,r.kind,r.provider,r.detail.purpose,r.detail.outcome])).toEqual([["love","other","workers_ai","relay_classifier","ok"],["love","other","workers_ai","relay_classifier","timeout"]]);
   expect(rows[0].usd).toBeCloseTo(1500*CLEF_PRICE_PER_M_INPUT["clef-flash"]/1e6,12);
   // Codes and counts only: no text, no category, no member.
   expect(Object.keys(rows[0].detail).sort()).toEqual(["inputTokens","model","outcome","purpose"]);
@@ -51,17 +51,17 @@ test("each relay Clef call that reached Workers AI is a cost row for its app; a 
   // COST_CLEF_RELAY_USD is a flat price per call.
   await sql`delete from network.cost_ledger`;
   const flat=new CostLedger({sink,clock,rates:costRatesFromEnv({COST_CLEF_RELAY_USD:"0.0002"})});
-  flat.relayClefEvent("friends")({model:"clef",outcome:"ok",ms:90,inputTokens:9000,hold:[],block:[],uncertain:false});
+  flat.relayClefEvent("friendship")({model:"clef",outcome:"ok",ms:90,inputTokens:9000,hold:[],block:[],uncertain:false});
   await sink.flush();
-  expect((await sql`select app_id,cost_usd::float8 as usd from network.cost_ledger`).map((r:any)=>[r.app_id,r.usd])).toEqual([["friends",0.0002]]);
+  expect((await sql`select app_id,cost_usd::float8 as usd from network.cost_ledger`).map((r:any)=>[r.app_id,r.usd])).toEqual([["friendship",0.0002]]);
 
-  await expect(relayClassifierFromEnv({},()=>{},ledger)("slop")({text:"see you at 7",kind:"text",context:[],met:false})).rejects.toThrow("relay classifier not configured");
+  await expect(relayClassifierFromEnv({},()=>{},ledger)("love")({text:"see you at 7",kind:"text",context:[],met:false})).rejects.toThrow("relay classifier not configured");
 },60_000);
 
 test("llmHooks writes one llm row per priced attempt with the real app and purpose",async()=>{
   await sql`delete from network.cost_ledger`;
   const sink=new Tracked(sql),ledger=new CostLedger({sink,clock});
-  const {onResponse}=ledger.llmHooks("slop","slop_onboarding");
+  const {onResponse}=ledger.llmHooks("love","love_onboarding");
   const info={model:"gpt-6-luna",baseUrl:"https://api.surplus.example/v1",status:200,ok:true,latencyMs:800,attempt:0,regrows:0,request:{},
     usage:{promptTokens:900,completionTokens:120,reasoningTokens:0},costMicro:420,costKnown:true};
   onResponse!(info);
@@ -69,7 +69,7 @@ test("llmHooks writes one llm row per priced attempt with the real app and purpo
   await sink.flush();
   const rows=await sql`select app_id,kind,provider,cost_usd::float8 as usd,estimated,detail from network.cost_ledger`;
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({app_id:"slop",kind:"llm",provider:"api.surplus.example",estimated:false});
+  expect(rows[0]).toMatchObject({app_id:"love",kind:"llm",provider:"api.surplus.example",estimated:false});
   expect(rows[0].usd).toBeCloseTo(0.00042,12);
-  expect(rows[0].detail).toEqual({purpose:"slop_onboarding",model:"gpt-6-luna",promptTokens:900,completionTokens:120,attempt:0,latencyMs:800});
+  expect(rows[0].detail).toEqual({purpose:"love_onboarding",model:"gpt-6-luna",promptTokens:900,completionTokens:120,attempt:0,latencyMs:800});
 },60_000);

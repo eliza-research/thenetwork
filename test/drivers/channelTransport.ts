@@ -117,7 +117,7 @@ export const driver: Driver = {
         if (s.outcome !== "DeliveryPending") return "refused";
         slot.clock.advance(1_000);
         const chId = rt.fromSpecChannel(event.ch);
-        for (const b of ["ntwrk", "slop", "peon", "friends"] as const) {
+        for (const b of ["ntwrk", "love", "career", "friendship"] as const) {
           await slot.consentStore.recordOptIn({
             personId: `p_${key}`,
             phone: slot.phone,

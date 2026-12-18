@@ -68,7 +68,7 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
 
   test("Cloud sign-in keeps the same account and assistant on return and binds each grant to its site", async () => {
     const realm = "fresh-person-20261015";
-    const target = networkTarget("friends", realm);
+    const target = networkTarget("friendship", realm);
     const verifier = "a".repeat(64);
     const challenge = createHash("sha256").update(verifier).digest("hex");
     const clock = server.registry.clock;
@@ -82,7 +82,7 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     async function authorize(phone: string) {
       const url = new URL("/network/sign-in", server.url);
       url.search = new URLSearchParams({
-        auto: "1", app: "friends", realm, state: "b".repeat(64), challenge, phone,
+        auto: "1", app: "friendship", realm, state: "b".repeat(64), challenge, phone,
       }).toString();
       const response = await fetch(url, { redirect: "manual" });
       expect(response.status).toBe(303);
@@ -108,9 +108,9 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
       });
       expect(invalid.status).toBe(401);
     }
-    const first = await delegation.exchange("friends", code, verifier);
-    const returning = await delegation.exchange("friends", await authorize(phone), verifier);
-    const other = await delegation.exchange("friends", await authorize("+12125550173"), verifier);
+    const first = await delegation.exchange("friendship", code, verifier);
+    const returning = await delegation.exchange("friendship", await authorize(phone), verifier);
+    const other = await delegation.exchange("friendship", await authorize("+12125550173"), verifier);
     if (!first || !returning || !other) throw new Error("Expected three signed Cloud exchanges");
     expect(returning.userId).toBe(first.userId);
     expect(returning.organizationId).toBe(first.organizationId);
@@ -118,16 +118,16 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     expect(other.userId).not.toBe(first.userId);
     expect(other.agentId).not.toBe(first.agentId);
     const { proof, ...identity } = returning;
-    expect(await delegation.validate("friends", { proof, identity })).toBe("valid");
+    expect(await delegation.validate("friendship", { proof, identity })).toBe("valid");
     const wrongSiteCode = await authorize(phone);
-    expect(Boolean(await delegation.exchange("peon", wrongSiteCode, verifier))).toBe(false);
-    expect(Boolean(await delegation.exchange("friends", wrongSiteCode, verifier))).toBe(false);
+    expect(Boolean(await delegation.exchange("career", wrongSiteCode, verifier))).toBe(false);
+    expect(Boolean(await delegation.exchange("friendship", wrongSiteCode, verifier))).toBe(false);
     const mismatch = await authorize(phone);
-    expect(Boolean(await delegation.exchange("friends", mismatch, "c".repeat(64)))).toBe(false);
-    expect(Boolean(await delegation.exchange("friends", mismatch, verifier))).toBe(false);
+    expect(Boolean(await delegation.exchange("friendship", mismatch, "c".repeat(64)))).toBe(false);
+    expect(Boolean(await delegation.exchange("friendship", mismatch, verifier))).toBe(false);
     const expired = await authorize(phone);
     clock.advance(60_000);
-    expect(Boolean(await delegation.exchange("friends", expired, verifier))).toBe(false);
+    expect(Boolean(await delegation.exchange("friendship", expired, verifier))).toBe(false);
   });
 
   test("Cloud sign-in in another namespace cannot consume a local code or validate a foreign proof", async () => {
@@ -138,7 +138,7 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
       const request = createTwinFetch({ namespace, mockBaseUrl: server.url, strict: true, env });
       const url = new URL("/network/sign-in", server.url);
       url.search = new URLSearchParams({
-        auto: "1", app: "friends", realm: "canonical", state: "b".repeat(64), challenge, phone,
+        auto: "1", app: "friendship", realm: "canonical", state: "b".repeat(64), challenge, phone,
       }).toString();
       const response = await request(url, { redirect: "manual" });
       expect(response.status).toBe(303);
@@ -155,15 +155,15 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
 
     const alpha = await signIn("alpha", "+12125550172");
     const beta = await signIn("beta", "+12125550173");
-    expect(Boolean(await beta.client.exchange("friends", alpha.code, verifier))).toBe(false);
-    const first = await alpha.client.exchange("friends", alpha.code, verifier);
-    const second = await beta.client.exchange("friends", beta.code, verifier);
+    expect(Boolean(await beta.client.exchange("friendship", alpha.code, verifier))).toBe(false);
+    const first = await alpha.client.exchange("friendship", alpha.code, verifier);
+    const second = await beta.client.exchange("friendship", beta.code, verifier);
     if (!first || !second) throw new Error("Expected both local grants to remain usable");
     expect(first.e164).toBe("+12125550172");
     expect(second.e164).toBe("+12125550173");
     const { proof, ...identity } = second;
-    expect(await beta.client.validate("friends", { proof: first.proof, identity })).toBe("invalid");
-    expect(await beta.client.validate("friends", { proof, identity })).toBe("valid");
+    expect(await beta.client.validate("friendship", { proof: first.proof, identity })).toBe("invalid");
+    expect(await beta.client.validate("friendship", { proof, identity })).toBe("valid");
   });
 
   test("Additive Layer-1 services: Venues, Workers AI, Stripe Treasury + Issuing 404, RentAHuman, Cloud Auth PKCE, Devices", async () => {
@@ -355,13 +355,13 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     const trRes = await fetch(`${server.url}/exchange/taskrabbit/v1/taskers?city=nyc`, { headers: { "x-mock-session": session } });
     expect(trRes.status).toBe(200);
 
-    // 3. Dating: Bumble 24h SimClock expiry -> 410
+    // 3. Love: Bumble 24h SimClock expiry -> 410
     await fetch(`${server.url}/_mock/clock`, {
       method: "POST",
       headers,
       body: JSON.stringify({ advanceMs: 19 * HOUR }),
     });
-    const expiredRes = await fetch(`${server.url}/dating/bumble/v1/matches/match_nyc_bumble_exp18/messages`, {
+    const expiredRes = await fetch(`${server.url}/love/bumble/v1/matches/match_nyc_bumble_exp18/messages`, {
       method: "POST",
       headers,
       body: JSON.stringify({ text: "Too late?" }),
@@ -396,7 +396,7 @@ describe("Layer-2 Digital Twins, 5 HTML5 Web Families, Zero-Egress Guard & Addit
     for (const path of [
       "/web/linkedin/jobs",
       "/web/x/search",
-      "/web/dating/hinge",
+      "/web/love/hinge",
       "/web/events/luma",
       "/web/events/parks",
       "/web/exchange/streeteasy",

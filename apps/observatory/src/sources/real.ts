@@ -185,8 +185,8 @@ async function teenRuleHeldAt(e: TeenEvidence, sql: SQL, oppId: string, ids: rea
 const TEEN_NOTICE_TYPES = new Set(["info", "cancellation"]);
 
 function teenScopeNoticeAt(e: TeenEvidence, memberId: string, body: string, t: number, others: readonly string[]): boolean {
-  if (!e.readable || !teenFriendApp(e.app) || !teenSwitchOnAt(e.switches, t) || !body.includes(copy.minorTeenFriends)) return false;
-  const rest = body.split(copy.minorTeenFriends).join(" ");
+  if (!e.readable || !teenFriendApp(e.app) || !teenSwitchOnAt(e.switches, t) || !body.includes(copy.minorTeenFriendship)) return false;
+  const rest = body.split(copy.minorTeenFriendship).join(" ");
   if (offersConnection(rest) || namesAny(rest, others)) return false;
   return teenReadyAt(e, memberId, t, true).ready && teenReadyAt(e, memberId, t, false).ready;
 }
@@ -1331,11 +1331,11 @@ export class RealSource implements DataSource {
     if (sql) {
       const rows = await (city
         ? sql`select id, city, neighborhood, name, address, lat, lon, category, price_tier, status, yelp_rating, yelp_review_count,
-                     group_score, date_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
+                     group_score, love_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
                      persona_priors, persona_stats, source, verified_open_at
               from platform.venues where city = ${city} order by group_score desc, name asc`
         : sql`select id, city, neighborhood, name, address, lat, lon, category, price_tier, status, yelp_rating, yelp_review_count,
-                     group_score, date_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
+                     group_score, love_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
                      persona_priors, persona_stats, source, verified_open_at
               from platform.venues order by city asc, group_score desc, name asc`
       ).catch(() => null);
@@ -1788,7 +1788,7 @@ export function obsVenueFromRow(r: any): ObsVenue {
     ...(r.yelp_rating != null ? { yelpRating: Number(r.yelp_rating) } : {}),
     ...(r.yelp_review_count != null ? { yelpReviewCount: Number(r.yelp_review_count) } : {}),
     groupScore: Number(r.group_score ?? 70),
-    dateScore: Number(r.date_score ?? 70),
+    loveScore: Number(r.love_score ?? 70),
     visitCount: Number(r.visit_count ?? 0),
     overallLikes: Number(r.overall_likes ?? 0),
     overallDislikes: Number(r.overall_dislikes ?? 0),
@@ -1815,7 +1815,7 @@ export function obsVenueFromSeed(v: VenueRecord): ObsVenue {
     hasArrivalLandmark: v.arrivalLandmark.trim().length > 0,
     transitScore: v.transitScore ?? 4,
   });
-  const dateScore = Math.min(100, Math.max(40, Math.round((v.yelpRating ?? 4.3) * 18 + (v.noiseLevel === "conversational" ? 12 : 4))));
+  const loveScore = Math.min(100, Math.max(40, Math.round((v.yelpRating ?? 4.3) * 18 + (v.noiseLevel === "conversational" ? 12 : 4))));
   return {
     id: v.id,
     city: v.city,
@@ -1829,7 +1829,7 @@ export function obsVenueFromSeed(v: VenueRecord): ObsVenue {
     status: v.status,
     ...(v.yelpRating != null ? { yelpRating: v.yelpRating } : {}),
     groupScore,
-    dateScore,
+    loveScore,
     visitCount: 0,
     overallLikes: 0,
     overallDislikes: 0,

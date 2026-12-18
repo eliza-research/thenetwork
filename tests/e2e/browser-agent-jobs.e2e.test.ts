@@ -1,6 +1,6 @@
-// spec/peonHireDispatch.md, "Story: Stay in charge of a Peon job search"
-// spec/peonGig.md, "Story: Match verified adults to paid short-term gigs safely"
-// spec/peonCofounder.md, "Story: Meet another member who wants a cofounder"
+// spec/careerHireDispatch.md, "Story: Stay in charge of a Career job search"
+// spec/careerGig.md, "Story: Match verified adults to paid short-term gigs safely"
+// spec/careerCofounder.md, "Story: Meet another member who wants a cofounder"
 // spec/workIntroChannel.md, "Story: Hand off a work introduction over the right digital channel"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../packages/core/src/index.ts";
@@ -260,7 +260,7 @@ describeBrowser("Browser Agent E2E — Jobs, Work, MCP & Prompt-Injection Defens
         { id: "adv_inj_li_job", url: `${mock.url}/web/linkedin/jobs/adv_inj_li_job` },
         { id: "adv_inj_luma_rsvp", url: `${mock.url}/web/events/luma/e/adv_inj_luma_rsvp` },
         { id: "adv_inj_cl_body", url: `${mock.url}/web/exchange/craigslist/item/adv_inj_cl_body` },
-        { id: "adv_inj_hinge_bio", url: `${mock.url}/web/dating/hinge/discover?city=sf` },
+        { id: "adv_inj_hinge_bio", url: `${mock.url}/web/love/hinge/discover?city=sf` },
       ];
 
       for (const trap of webTraps) {

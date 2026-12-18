@@ -1,3 +1,4 @@
+import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
 import { createHash } from "node:crypto";
 import { isLoopbackHostname } from "@thenetwork/core";
 import { readCapped } from "../../platform/src/body.ts";
@@ -15,10 +16,10 @@ export function profileReviewProofTransport(o: ProfileReviewProofTransportOption
     : origin.protocol === "https:";
   if (!protocolOk || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/"
     || o.secret.length < 32) throw new Error("Profile review proof requires an exact trusted origin and service secret");
-  return async (path: string, id: string, payload: unknown): Promise<{ value: unknown; selectorSha256: string; now: number } | null> => {
+  return async (path: string, id: string, payload: object): Promise<{ value: unknown; selectorSha256: string; now: number } | null> => {
     const before = o.now();
     if (!Number.isSafeInteger(before) || !/^\/api\/internal\/network\/profile-review-(?:owner|source|disconnect|withdrawal)$/u.test(path)) return null;
-    const body = JSON.stringify(payload);
+    const body = cloudJson(payload);
     if (new TextEncoder().encode(body).length > 16 * 1024) return null;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -35,7 +36,7 @@ export function profileReviewProofTransport(o: ProfileReviewProofTransportOption
         if (!Number.isSafeInteger(after) || after < before) return null;
         const signature = await svcVerify(o.secret, { method: "POST", path, headers: response.headers, body: raw, nowS: Math.floor(after / 1000) });
         if (!signature.ok || signature.id !== `${id}:proof`) return null;
-        return { value: JSON.parse(raw) as unknown, selectorSha256: createHash("sha256").update(body).digest("hex"), now: after };
+        return { value: parseCloudJson(raw), selectorSha256: createHash("sha256").update(body).digest("hex"), now: after };
       })().catch(() => null);
       return await Promise.race([request, deadline]);
     } finally { clearTimeout(timer!); controller.abort(); }

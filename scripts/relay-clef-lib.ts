@@ -4,7 +4,7 @@
 import { fileAt } from "../packages/core/src/runtime/files.ts";
 import { join } from "node:path";
 import { relayItem, type RelayContext, type RelayItem } from "../packages/engine/src/relay.ts";
-import { clefFeatureRow, type ClefModel, type ClefResult } from "../packages/engine/src/packs/slop/clef.ts";
+import { clefFeatureRow, type ClefModel, type ClefResult } from "../packages/engine/src/packs/love/clef.ts";
 import { RELAY_CLEF_BANK_VERSION, RELAY_CLEF_QUESTIONS, relayClefKey, type RelayClefCacheRow } from "../packages/engine/src/relayClef.ts";
 import { reasonCategories, type RelayClass, type RelayFitRow } from "../packages/engine/src/relayClefFit.ts";
 
@@ -40,7 +40,7 @@ const NOW = Date.UTC(2026, 9, 9, 18);
 export function baseCtx(over: Partial<RelayContext> = {}): RelayContext {
   return {
     now: NOW,
-    opportunity: { id: "op1", app: "slop", participants: ["a", "b"], acceptedBy: ["a", "b"], status: "mutual" },
+    opportunity: { id: "op1", app: "love", participants: ["a", "b"], acceptedBy: ["a", "b"], status: "mutual" },
     sender: { id: "a", firstName: "Sam", age: 29, photoIds: ["ph_abcdefgh"], photoConsent: true },
     recipient: { id: "b", firstName: "Riley", age: 31, photoIds: ["ph_ijklmnop"], photoConsent: true },
     blocked: false, history: [], ...over,

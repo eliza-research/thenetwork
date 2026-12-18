@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -29,7 +29,7 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
   const createService = () => new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {},
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: approval === "staff" ? holdEveryItem.judge : simulatedServiceJudge({ exceptions: false }),
     tokens: "admin@ntwrk:gathering-staff", network: { growth: false, plans: false },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: true }, { id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: true }, { id: "friendship:nyc", matchingEnabled: false }],
     adapter: (_net, rt) => {
       const made = new BlooioAdapter({ app: rt.app.id, from: "+12125550100", clock, log: () => {},
         provider: { kind: "sim", async send(request) {
@@ -45,8 +45,8 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
   try {
     await service.start();
     let sequence = 0;
-    const turn = (from: string, text: string, receivedAt = clock.now(), targetApp: "ntwrk" | "friends" = "ntwrk"): TurnRequest =>
-      ({ messageId: `gathering-followup-${++sequence}`, channel: "blooio", from, to: null, transport: "imessage", app: targetApp, text, receivedAt });
+    const turn = (from: string, text: string, receivedAt = clock.now(), targetApp: "ntwrk" | "friendship" = "ntwrk"): TurnRequest =>
+      ({ messageId: `gathering-followup-${++sequence}`, channel: "blooio", from, to: null, transport: "imessage", app: publicAppId(targetApp), text, receivedAt });
     const send = async (input: TurnRequest, signed = true) => {
       const body = JSON.stringify(input);
       const headers = signed ? await svcSign(secret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) }) : {};
@@ -124,7 +124,7 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
     expect(early.replies).toHaveLength(1);
     expect(await rows()).toEqual([]);
     expect(await send(turn(ari.e164, `GATHERING FOLLOW-UP ${event} ${beaCode} maybe`))).toMatchObject({ reason: "gathering_followup", replies: [] });
-    expect(await send(turn(ari.e164, `GATHERING ATTENDED ${event} YES`, clock.now(), "friends"))).toMatchObject({ reason: "gathering_followup", replies: [] });
+    expect(await send(turn(ari.e164, `GATHERING ATTENDED ${event} YES`, clock.now(), "friendship"))).toMatchObject({ reason: "gathering_followup", replies: [] });
     clock.advance(MINUTE);
     const yesB = makeAttendance(bea.e164);
     expect((await send(yesB)).replies?.[0]).toContain("I recorded that you attended");
@@ -149,7 +149,7 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
       attendance: { attended: true, respondedAt: new Date(endsAt).toISOString() },
       followUpChoices: [{ wanted: true, respondedAt: new Date(clock.now()).toISOString() }],
     }]);
-    expect(await service.accounts.exportApp(APPS.friends, who)).toMatchObject({ membership: null, consent: [], network: null });
+    expect(await service.accounts.exportApp(APPS.friendship, who)).toMatchObject({ membership: null, consent: [], network: null });
     expect(await service.accounts.exportApp(app, { ...who, personId: bea.personId }))
       .toMatchObject({ membership: null, consent: [], network: null });
 
@@ -239,7 +239,7 @@ test.skipIf(!pgAvailable).each(["staff", "judge"] as const)("signed gathering at
     expect(secondEpoch?.consentVersion).not.toBe(firstEpoch?.consentVersion);
     expect(await claim(secondEpoch!)).toBe(true);
     expect(await claim(firstEpoch!)).toBe(false);
-    await sql`insert into platform.person_blocks (from_person,to_person,origin_app,at) values (${ari.personId},${bea.personId},'friends',${new Date(clock.now())})`;
+    await sql`insert into platform.person_blocks (from_person,to_person,origin_app,at) values (${ari.personId},${bea.personId},'friendship',${new Date(clock.now())})`;
     expect(await mutual()).toEqual([]);
     expect(await claim(secondEpoch!)).toBe(false);
 

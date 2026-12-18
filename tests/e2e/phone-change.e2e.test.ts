@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
@@ -20,65 +21,65 @@ describe.skipIf(!pgAvailable)("spec/phoneChange.md, a member whose number change
 
   test("\"The request uses the existing account\" and \"The verified request can move only when both numbers allow it\": a fresh sign-in on the old number and a code to the new one keep the person, the membership and the connector", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b, res } = await webJoin(st, "slop", A, { age: 31, firstName: "Ana" });
+    const { b, res } = await webJoin(st, "love", A, { age: 31, firstName: "Ana" });
     expect(res.status).toBe(200);
     const personId = (await st.svc.publicApi.accounts.personFor(A))!.id;
-    const connector = await connectMcp(st, "slop", A);
+    const connector = await connectMcp(st, "love", A);
     const token = connector.token!.access_token as string;
-    const status = async () => toolData(await rpc(st, "slop", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token));
-    expect(await status()).toMatchObject({ app: "slop" });
+    const status = async () => toolData(await rpc(st, "love", "/mcp", "tools/call", { name: "check_status", arguments: {} }, token));
+    expect(await status()).toMatchObject({ app: "love" });
 
     st.clock.advance(11 * MIN);
-    const stale = await st.site("slop", "/api/me/phone/start", { browser: b, json: { phone: B } });
+    const stale = await st.site("love", "/api/me/phone/start", { browser: b, json: { phone: B } });
     expect({ status: stale.status, body: await stale.json() }).toMatchObject({ status: 403, body: { error: "reauth", message: REAUTH_TEXT } });
     expect(st.otp.last(B)).toBeUndefined();
 
-    await signIn(st, "slop", A, b);
+    await signIn(st, "love", A, b);
     const old = new Browser();
     for (const [k, v] of b.jar) old.jar.set(k, v);
-    expect((await st.site("slop", "/api/me/phone/start", { browser: b, json: { phone: B } })).status).toBe(200);
-    expect(await (await st.site("slop", "/api/me/phone/confirm", { browser: b, json: { code: "000000" } })).json()).toEqual({ ok: false, error: "invalid_code" });
-    const moved = await st.site("slop", "/api/me/phone/confirm", { browser: b, json: { code: st.otp.last(B) } });
+    expect((await st.site("love", "/api/me/phone/start", { browser: b, json: { phone: B } })).status).toBe(200);
+    expect(await (await st.site("love", "/api/me/phone/confirm", { browser: b, json: { code: "000000" } })).json()).toEqual({ ok: false, error: "invalid_code" });
+    const moved = await st.site("love", "/api/me/phone/confirm", { browser: b, json: { code: st.otp.last(B) } });
     expect({ status: moved.status, body: await moved.json() }).toMatchObject({ status: 200, body: { ok: true } });
 
-    expect((await st.site("slop", "/api/me", { browser: old })).status).toBe(401);
-    expect(await (await st.site("slop", "/api/me", { browser: b })).json()).toMatchObject({ membership: { state: expect.stringMatching(/^(active|onboarding)$/) } });
+    expect((await st.site("love", "/api/me", { browser: old })).status).toBe(401);
+    expect(await (await st.site("love", "/api/me", { browser: b })).json()).toMatchObject({ membership: { state: expect.stringMatching(/^(active|onboarding)$/) } });
     expect(await st.svc.publicApi.accounts.personFor(A)).toBeUndefined();
     expect((await st.svc.publicApi.accounts.personFor(B))!.id).toBe(personId);
-    expect(await status()).toMatchObject({ app: "slop", status: expect.stringMatching(/^(active|onboarding)$/) });
+    expect(await status()).toMatchObject({ app: "love", status: expect.stringMatching(/^(active|onboarding)$/) });
   }, T);
 
   test("\"The verified request can move only when both numbers allow it\": a banned new number refuses after its code is proved, and the person stays on the old number", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b } = await webJoin(st, "slop", A, { age: 30 });
-    expect(await (await st.site("slop", "/api/me/phone/start", { browser: b, json: { phone: B } })).json()).toEqual({ ok: true });
+    const { b } = await webJoin(st, "love", A, { age: 30 });
+    expect(await (await st.site("love", "/api/me/phone/start", { browser: b, json: { phone: B } })).json()).toEqual({ ok: true });
     const code = st.otp.last(B);
     expect(code).toMatch(/^\d{6}$/);
     await st.svc.people.ban({ id: crypto.randomUUID(), scope: "phone", personId: null, phoneHash: st.svc.publicApi.accounts.phoneHash(B),
       reason: "owned fixture", reportId: null, bannedBy: "fixture", at: st.clock.now() });
-    const refused = await st.site("slop", "/api/me/phone/confirm", { browser: b, json: { code } });
+    const refused = await st.site("love", "/api/me/phone/confirm", { browser: b, json: { code } });
     expect({ status: refused.status, body: await refused.json() }).toMatchObject({ status: 403, body: { error: "review" } });
     expect(await st.svc.publicApi.accounts.personFor(B)).toBeUndefined();
-    expect((await st.site("slop", "/api/me", { browser: b })).status).toBe(200);
+    expect((await st.site("love", "/api/me", { browser: b })).status).toBe(200);
   }, T);
 
   test("spec/otpLimits.md, \"Start keeps its public response private\": a number banned before the start gets the ordinary answer and no code, and the person stays on the old number", async () => {
     const [A, B] = [newPhone(), newPhone()];
-    const { b } = await webJoin(st, "slop", A, { age: 30 });
+    const { b } = await webJoin(st, "love", A, { age: 30 });
     await st.svc.people.ban({ id: crypto.randomUUID(), scope: "phone", personId: null, phoneHash: st.svc.publicApi.accounts.phoneHash(B),
       reason: "owned fixture", reportId: null, bannedBy: "fixture", at: st.clock.now() });
-    expect(await (await st.site("slop", "/api/me/phone/start", { browser: b, json: { phone: B } })).json()).toEqual({ ok: true });
+    expect(await (await st.site("love", "/api/me/phone/start", { browser: b, json: { phone: B } })).json()).toEqual({ ok: true });
     expect(st.otp.last(B)).toBeUndefined();
-    expect(await (await st.site("slop", "/api/me/phone/confirm", { browser: b, json: { code: "123456" } })).json()).toMatchObject({ ok: false });
+    expect(await (await st.site("love", "/api/me/phone/confirm", { browser: b, json: { code: "123456" } })).json()).toMatchObject({ ok: false });
     expect(await st.svc.publicApi.accounts.personFor(B)).toBeUndefined();
-    expect((await st.site("slop", "/api/me", { browser: b })).status).toBe(200);
+    expect((await st.site("love", "/api/me", { browser: b })).status).toBe(200);
   }, T);
 
   test("\"Change the phone on my account\": a member who texts CHANGE NUMBER gets the app's /phone link in one reply, and a person who is not a member gets no link", async () => {
     let seq = 0;
     const turn = async (phone: string, text: string) => {
       const messageId = `phone-link-${++seq}`;
-      const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "slop" };
+      const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: publicAppId("love") };
       const raw = JSON.stringify(body);
       const res = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json",
         ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) }, body: raw }));
@@ -87,7 +88,7 @@ describe.skipIf(!pgAvailable)("spec/phoneChange.md, a member whose number change
       return (await res.json()) as { outcome: string; replies?: string[] };
     };
     const A = newPhone();
-    expect((await webJoin(st, "slop", A, { age: 31, firstName: "Ana" })).res.status).toBe(200);
+    expect((await webJoin(st, "love", A, { age: 31, firstName: "Ana" })).res.status).toBe(200);
     expect(await turn(A, "CHANGE NUMBER")).toMatchObject({ outcome: "handled", replies: [
       "To change the number on your account, open https://slop.date/phone and sign in with your current number. Then enter the new number and the code that we text to it.",
     ] });
@@ -108,7 +109,7 @@ describe.skipIf(!pgAvailable)("spec/phoneChange.md, a member whose number change
     server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: async req => (await platform!.fetch(req)) ?? new Response("Not found", { status: 404 }) });
     const origin = `http://127.0.0.1:${server.port}`;
     platform = createPublicApi({
-      store, now: () => now, hostMap: { [`127.0.0.1:${server.port}`]: "slop" }, minStartMs: 0, minVerifyMs: 0, log: () => {},
+      store, now: () => now, hostMap: { [`127.0.0.1:${server.port}`]: "love" }, minStartMs: 0, minVerifyMs: 0, log: () => {},
       env: {
         PLATFORM_ENV: "dev", NETWORK_CLOUD_AUTH_MODE: "staging-local", NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: "https://cloud-staging.eliza.app",
         NETWORK_CLOUD_AUTH_API_ORIGIN: "https://api-staging.eliza.app", NETWORK_CLOUD_AUTH_SITE_ORIGIN: origin,
@@ -150,7 +151,7 @@ describe.skipIf(!pgAvailable)("spec/phoneChange.md, a member whose number change
     const [A, B] = ["+12125550231", "+12125550232"];
     const b = new Browser();
     await cloudSignIn(b, A);
-    expect((await call(b, "POST", "/api/join", { firstName: "Ana", age: 31, consent: { sms: true, version: APPS.slop.consent.version } })).status).toBe(200);
+    expect((await call(b, "POST", "/api/join", { firstName: "Ana", age: 31, consent: { sms: true, version: APPS.love.consent.version } })).status).toBe(200);
     const personId = (await store.findPhone(A))!.personId;
 
     now += 11 * MIN;

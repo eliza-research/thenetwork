@@ -57,14 +57,14 @@ describe("cityTravel travel limits and fair midpoint cost", () => {
 
   test("chooseFairMidpoint respects each launch city's travel limit and bounded relaxation", () => {
     const nyc = getCity("nyc")!;
-    const picked = chooseFairMidpoint("nyc", ["Williamsburg", "West Village"], "date");
+    const picked = chooseFairMidpoint("nyc", ["Williamsburg", "West Village"], "love");
     expect(picked).toBeDefined();
-    expect(isValidMidpoint(picked!.maxMinutes, nyc.dateMaxMinutes, picked!.relaxedBy)).toBe(true);
+    expect(isValidMidpoint(picked!.maxMinutes, nyc.loveMaxMinutes, picked!.relaxedBy)).toBe(true);
     expect(picked!.relaxedBy).toBeLessThanOrEqual(maxRelaxStepMin);
     expect(picked!.costScaled).toBeGreaterThanOrEqual(0);
     expect(picked!.costScaled).toBeLessThanOrEqual(fairMidpointCostScaled(picked!.maxMinutes, picked!.meanMinutes));
 
-    // A pair separated by an impassable barrier beyond dateMaxMinutes + 10 is refused
-    expect(chooseFairMidpoint("la", ["Santa Monica", "Highland Park"], "date")).toBeUndefined();
+    // A pair separated by an impassable barrier beyond loveMaxMinutes + 10 is refused
+    expect(chooseFairMidpoint("la", ["Santa Monica", "Highland Park"], "love")).toBeUndefined();
   });
 });

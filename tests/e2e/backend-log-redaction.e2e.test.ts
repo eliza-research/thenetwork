@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 import { expect, test } from "vitest";
 import { jsonLogger } from "../../deploy/backend/backend.ts";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../packages/core/src/svc/contract.ts";
@@ -14,37 +15,37 @@ test.skipIf(!pgAvailable)("backend JSON logs keep operation diagnostics without 
   const webhookText = "I keep my field notes in a plum-colored sketchbook.";
   const turnText = "I'd like help organizing my collection of blue pottery this weekend.";
   try {
-    const joined = await webJoin(stack, "friends", phone, { age: 30, about: profileDetail });
+    const joined = await webJoin(stack, "friendship", phone, { age: 30, about: profileDetail });
     expect(joined.res.status).toBe(200);
     expect(joined.b.jar.size).toBeGreaterThan(0);
     const cookies = [...joined.b.jar.values()];
-    expect((await stack.site("friends", "/api/me", { browser: joined.b })).status).toBe(200);
-    const oauth = await connectMcp(stack, "friends", phone, { browser: joined.b });
+    expect((await stack.site("friendship", "/api/me", { browser: joined.b })).status).toBe(200);
+    const oauth = await connectMcp(stack, "friendship", phone, { browser: joined.b });
     expect(oauth.reg.status).toBe(201);
     const accessToken = oauth.token?.access_token;
     const refreshToken = oauth.token?.refresh_token;
     const authCode = oauth.location && new URL(oauth.location).searchParams.get("code");
     const otp = stack.otp.last(phone);
     expect([accessToken, refreshToken, authCode, otp]).toEqual(Array.from({ length: 4 }, () => expect.stringMatching(/\S+/)));
-    const status = await rpc(stack, "friends", "/mcp", "tools/call", { name: "check_status", arguments: {} }, accessToken);
+    const status = await rpc(stack, "friendship", "/mcp", "tools/call", { name: "check_status", arguments: {} }, accessToken);
     expect(status.res.status).toBe(200);
     expect(toolData(status)).toMatchObject({ status: "active" });
 
     expect(await stack.text(webhookPhone, webhookText)).toBe("join_asked");
-    const turn: TurnRequest = { app: "friends", from: phone, to: null, text: turnText, channel: "blooio", transport: "imessage",
+    const turn: TurnRequest = { app: publicAppId("friendship"), from: phone, to: null, text: turnText, channel: "blooio", transport: "imessage",
       messageId: "log-redaction-signed-turn", receivedAt: stack.clock.now() };
     const body = JSON.stringify(turn);
     const signature = await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, body, id: turn.messageId, nowS: Math.floor(stack.clock.now() / 1000) });
     const response = await fetch(`${stack.backendOrigin}${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...signature }, body });
     expect(response.status).toBe(200);
     const turnResult: TurnResponse = await response.json();
-    expect(turnResult).toMatchObject({ app: "friends", memberId: expect.any(String) });
+    expect(turnResult).toMatchObject({ app: publicAppId("friendship"), memberId: expect.any(String) });
 
     const logs = lines.map(line => JSON.parse(line));
     const requests = logs.filter(row => row.msg === "http");
     expect(requests).toEqual(expect.arrayContaining([
       { svc: "backend", t: expect.any(String), level: "info", msg: "http", port: "public", method: "POST",
-        route: "/api/auth/otp", status: 200, app: "friends", ms: expect.any(Number) },
+        route: "/api/auth/otp", status: 200, app: "friendship", ms: expect.any(Number) },
       ...["/oauth/token", "/mcp", WEBHOOK_PATH, TURN_PATH].map(route => expect.objectContaining({ route, method: "POST", status: 200 })),
     ]));
     const privateValues = [phone, webhookPhone, profileDetail, webhookText, turnText, VERIFIER, accessToken, refreshToken, authCode, otp,

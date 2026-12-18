@@ -96,7 +96,7 @@ pure def lawUnreceivedBookingHasNoClock(exactBooking: bool, recipientOnRoster: b
   not(consoleBookingReceiptCurrent(exactBooking, recipientOnRoster, false, receivedAt, asOf))
 ```
 
-## Story: Open Slop photos for a verified adult
+## Story: Open Love photos for a verified adult
 
 > As an authorized staff member, I want to see photos for a verified adult after giving the logged reason.
 

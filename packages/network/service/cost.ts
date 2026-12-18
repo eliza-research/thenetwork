@@ -30,7 +30,7 @@ import {
 } from "../../core/src/generated/costLedger.ts";
 import type { Clock } from "@thenetwork/core";
 import type { ClientOptions, FallbackInfo, ResponseInfo, TrajectorySpanMeta } from "@thenetwork/core";
-import type { AppId, AppInfo } from "../../platform/src/apps.ts";
+import { isAppId, publicAppId, type AppId, type AppInfo } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { retryParts, withRetry, type PhotoRater } from "../../platform/src/photos.ts";
 import { estimateRelayClefTokens, relayClefCost, type RelayClefEvent } from "../../engine/src/relayClef.ts";
@@ -93,9 +93,13 @@ export function costRatesFromEnv(env: Env = process.env): CostRates {
 
 /** Daily budgets: COST_BUDGET_DAILY_USD for everything, COST_BUDGET_DAILY_USD_<APP> per app (optional). */
 export interface CostBudgets { daily?: number; byApp: Partial<Record<CostApp, number>> }
-export function costBudgetsFromEnv(env: Env = process.env, apps: readonly string[] = ["ntwrk", "slop", "peon", "friends", "shared"]): CostBudgets {
+export function costBudgetsFromEnv(env: Env = process.env, apps: readonly string[] = ["ntwrk", "love", "career", "friendship", "shared"]): CostBudgets {
   const byApp: Partial<Record<CostApp, number>> = {};
-  for (const a of apps) { const v = num(env, `COST_BUDGET_DAILY_USD_${a.toUpperCase()}`); if (v !== undefined) byApp[a as CostApp] = v; }
+  for (const a of apps) {
+    const v = num(env, `COST_BUDGET_DAILY_USD_${a.toUpperCase()}`)
+      ?? (isAppId(a) ? num(env, `COST_BUDGET_DAILY_USD_${publicAppId(a).toUpperCase()}`) : undefined);
+    if (v !== undefined) byApp[a as CostApp] = v;
+  }
   return { daily: num(env, "COST_BUDGET_DAILY_USD"), byApp };
 }
 
@@ -201,7 +205,7 @@ export class CostLedger {
    * three rows): the price of one photo times the photos sent (Clef: 0.0017 USD for a member's 4
    * photos). A refusal (null: not a verified adult) reached nothing and costs nothing; an error is counted.
    */
-  meterRater(r: PhotoRater, app: AppId = "slop"): PhotoRater {
+  meterRater(r: PhotoRater, app: AppId = "love"): PhotoRater {
     if (!photoRaterIsMetered(r.id)) return r;
     const parts = retryParts(r);
     if (parts) return withRetry(this.meterRater(parts.inner, app), parts.options);

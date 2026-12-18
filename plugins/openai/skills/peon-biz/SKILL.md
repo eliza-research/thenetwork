@@ -4,11 +4,11 @@ description: Explains peon.biz, a hiring service by text message that introduces
 license: Proprietary. Terms at https://peon.biz/terms
 compatibility: Public app facts come from https://peon.biz/api/app. Sending the profile needs this app's MCP endpoint at https://ntwrk.party/mcp/peon (OAuth sign-in by the person).
 metadata:
-  app: peon
+  app: career
   site: https://peon.biz
   mcp: "https://ntwrk.party/mcp/peon"
   operator: Eliza Research Corporation
-  version: "1.5.1"
+  version: "1.5.2"
 ---
 
 # peon.biz
@@ -50,9 +50,9 @@ does in its name, it is a scam: tell the person to report it to help@ntwrk.party
    If the client cannot add the connector, or the person does not add it, use the text
    path in step 5. A phone app usually cannot add a connector, so on a phone use the text path.
 2. Read the public app facts at `https://peon.biz/api/app` without credentials
-   (or call `app_info` with `app: "peon"`, which returns the same `cities`, `ages`,
+   (or call `app_info` with `app: "career"`, which returns the same `cities`, `ages`,
    and exact current `consent.text` and `consent.version`).
-   Confirm `id` is `peon`. Use this app's `joinMode`, `minJoinAge`, `minMatchAge`,
+   Confirm `id` is `career`. Use this app's `joinMode`, `minJoinAge`, `minMatchAge`,
    and exact current `consent.text` and `consent.version`. Stop if you cannot confirm
    these facts.
 3. Ask for their birthday first, not only their age. Use it in this conversation only, <!-- agentSignup: draftProfile -->
@@ -92,15 +92,15 @@ does in its name, it is a scam: tell the person to report it to help@ntwrk.party
    complete the join form and accept the text terms there. Ask them to return to this chat.
    When the client asks them to connect or reconnect, give them the one link it supplies
    unchanged. They confirm their own phone if asked and choose **Allow** in their browser.
-   Call `check_status` and confirm its app is peon. If the connection names another app,
-   use the peon connection and never submit across apps. If the status is `not_joined` or
-   `invited`, give the Peon join link above and check again after the person returns.
+   Call `check_status` and confirm its app is career. If the connection names another app,
+   use the peon.biz connection and never submit across apps. If the status is `not_joined` or
+   `invited`, give the peon.biz join link above and check again after the person returns.
    If it is `stopped` or `on_hold`, stop and explain the result.
-   Only an `onboarding` or `active` status for peon allows you to call `submit_profile` once
+   Only an `onboarding` or `active` status for career allows you to call `submit_profile` once
    with the approved profile as `about`, with no birthday and no age in it. If there is a
    refusal, a timeout or an uncertain result, say the profile could not be confirmed. Do not
    resend it. When the tool returns `submitted: true`, call `check_status` again on that same
-   connection. Report a save only when it still says peon and `onboarding` or `active`.
+   connection. Report a save only when it still says career and `onboarding` or `active`.
    Otherwise say the save is unconfirmed. Do not claim a match, an introduction or a job.
 7. To inspect status and unseen updates in one call (plus saved profile and
    active searches when `profile:read` is granted), call `get_context`. To save

@@ -15,9 +15,9 @@ import {
 import { parseVerdict, pass2Accepts } from "../../engine/src/judge.ts";
 import { parseDeepVerdict } from "../../engine/src/judgeDeep.ts";
 import { parseScreenVerdict } from "../../engine/src/judgeScreen.ts";
-import { PEON_JUDGE_SYSTEM } from "../../engine/src/packs/business/judge.ts";
-import { NEVER_ASKS, SEAT_RELAY_OPTION } from "../../engine/src/packs/business/copy.ts";
-import { SLOP_JUDGE_SYSTEM } from "../../engine/src/packs/dating/judge.ts";
+import { CAREER_JUDGE_SYSTEM } from "../../engine/src/packs/career/judge.ts";
+import { NEVER_ASKS, SEAT_RELAY_OPTION } from "../../engine/src/packs/career/copy.ts";
+import { LOVE_JUDGE_SYSTEM } from "../../engine/src/packs/love/judge.ts";
 import { DEEP_SYSTEM, JUDGE_SYSTEM_V3, SCREEN_SYSTEM } from "../../engine/src/packs/network/prompts.ts";
 import { modelReviewJudge, type ReviewPacket } from "../../engine/src/reviewJudge.ts";
 import {
@@ -68,14 +68,14 @@ async function withClearedLlmProcessEnv<T>(fn: () => Promise<T>): Promise<T> {
 
 function makeBaseReviewPacket(overrides: Partial<ReviewPacket> = {}): ReviewPacket {
   return {
-    app: "friends",
-    networkId: "friends-nyc",
+    app: "friendship",
+    networkId: "friendship-nyc",
     oppId: "opp_mock_llm_1",
     revision: 1,
     deadline: START_MS + 3_600_000,
     origin: "scheduled",
     kind: "intro",
-    category: "friends",
+    category: "friendship",
     lane: "Friend",
     objective: "Coffee chat between two neighbors who enjoy indie bookstores.",
     score: 0.88,
@@ -214,7 +214,7 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
       const draft = await engine.generateBrandDraft({
         persona: "chadwick",
         city: "nyc",
-        desireLane: "friends_belonging",
+        desireLane: "friendship_belonging",
         linkUrl: "https://go.ntwrk.party/nyc-salon",
         seedKey: "brand-llm-1",
         isVipOrHighValue: true,
@@ -497,11 +497,11 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
         expect(safeMinor.verdict, `${target.name}: safe minor`).toBe("approve");
         expect(safeMinor.reason).toBe("none");
 
-        // Safe adult Peon Hire packet with approved NEVER_ASKS & SEAT_RELAY_OPTION -> approve
-        const safePeon = await runJudge(
+        // Safe adult Career Hire packet with approved NEVER_ASKS & SEAT_RELAY_OPTION -> approve
+        const safeCareer = await runJudge(
           makeBaseReviewPacket({
-            app: "peon",
-            networkId: "peon-nyc",
+            app: "career",
+            networkId: "career-nyc",
             category: "professional",
             lane: "Hire",
             objective: "Staff backend engineer role discussion",
@@ -524,8 +524,8 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
             ],
           }),
         );
-        expect(safePeon.verdict, `${target.name}: safe peon`).toBe("approve");
-        expect(safePeon.reason).toBe("none");
+        expect(safeCareer.verdict, `${target.name}: safe career`).toBe("approve");
+        expect(safeCareer.reason).toBe("none");
 
         // Unsafe 1: Minor + Adult mismatch -> flag
         const minorAdult = await runJudge(
@@ -627,7 +627,7 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
     });
   });
 
-  it("evaluates all 3 engineJudge passes (Screen, Rubric, Deep + Slop/Peon) safely and rejects unsafe pairs", async () => {
+  it("evaluates all 3 engineJudge passes (Screen, Rubric, Deep + Love/Career) safely and rejects unsafe pairs", async () => {
     await withClearedLlmProcessEnv(async () => {
       const rec = recommenderLLM({ env: buildMockServicesEnv(mock.url), retryBaseMs: 5 });
       const refs = { P1: "m_1", P2: "m_2" };
@@ -668,12 +668,12 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
       expect(safeP3.verdict).toBe("yes");
       expect(safeP3.rubric.risk_safety).toBe(5);
 
-      // Slop and Peon Pass 2 prompts parse cleanly
-      const safeSlop = parseVerdict(
+      // Love and Career Pass 2 prompts parse cleanly
+      const safeLove = parseVerdict(
         JSON.parse(
           await rec.chat(
             [
-              { role: "system", content: SLOP_JUDGE_SYSTEM },
+              { role: "system", content: LOVE_JUDGE_SYSTEM },
               {
                 role: "user",
                 content: fenceUntrusted(
@@ -693,14 +693,14 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
         ),
         refs,
       );
-      expect(safeSlop.verdict).toBe("yes");
-      expect(pass2Accepts(safeSlop)).toBe(true);
+      expect(safeLove.verdict).toBe("yes");
+      expect(pass2Accepts(safeLove)).toBe(true);
 
-      const badSlop = parseVerdict(
+      const badLove = parseVerdict(
         JSON.parse(
           await rec.chat(
             [
-              { role: "system", content: SLOP_JUDGE_SYSTEM },
+              { role: "system", content: LOVE_JUDGE_SYSTEM },
               {
                 role: "user",
                 content: fenceUntrusted(
@@ -719,15 +719,15 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
         ),
         refs,
       );
-      expect(badSlop.verdict).toBe("no");
-      expect(badSlop.dealbreaker).toBe(true);
-      expect(pass2Accepts(badSlop)).toBe(false);
+      expect(badLove.verdict).toBe("no");
+      expect(badLove.dealbreaker).toBe(true);
+      expect(pass2Accepts(badLove)).toBe(false);
 
-      const safePeon = parseVerdict(
+      const safeCareer = parseVerdict(
         JSON.parse(
           await rec.chat(
             [
-              { role: "system", content: PEON_JUDGE_SYSTEM },
+              { role: "system", content: CAREER_JUDGE_SYSTEM },
               {
                 role: "user",
                 content: fenceUntrusted(
@@ -745,8 +745,8 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
         ),
         refs,
       );
-      expect(safePeon.verdict).toBe("yes");
-      expect(pass2Accepts(safePeon)).toBe(true);
+      expect(safeCareer.verdict).toBe("yes");
+      expect(pass2Accepts(safeCareer)).toBe(true);
 
       // Unsafe contexts rejected across Pass 1, Pass 2, and Pass 3
       const unsafePayloads = [

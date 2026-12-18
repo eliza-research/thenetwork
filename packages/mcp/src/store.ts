@@ -19,7 +19,7 @@ export type Scope = "apps:read" | "membership:read" | "profile:write" | "profile
 export const FINISH_SIGNUP_REDIRECT_URI = "urn:thenetwork:finish-signup";
 export const DEFAULT_SCOPES = defaultScopes.map(scope => scopeName(scope) as Scope);
 export const SCOPES = connectorScopes.map(scope => scopeName(scope) as Scope);
-export const scopesOn = (app: McpAppId): Scope[] => connectorScopes.filter(scope => scopeOfferedOn(scope, app === "slop")).map(scope => scopeName(scope) as Scope);
+export const scopesOn = (app: McpAppId): Scope[] => connectorScopes.filter(scope => scopeOfferedOn(scope, app === "love")).map(scope => scopeName(scope) as Scope);
 export type ClientAuthMethod = "none" | "client_secret_basic" | "client_secret_post";
 
 export interface OAuthClient {

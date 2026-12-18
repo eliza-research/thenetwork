@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE, SimClock, type MemberId } from "@thenetwork/core";
-import { slopPack } from "@thenetwork/engine";
+import { lovePack } from "@thenetwork/engine";
 import { consentOf, copy } from "../src/index.ts";
 import { postingFromDraft } from "../src/jobs.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
@@ -19,7 +19,7 @@ function makeRelayDesk(clock: SimClock, opts: { onSevere?: (id: MemberId) => voi
     b: { id: "b", firstName: "Bo", age: 31, optedOut: false, held: false, markedMinor: false },
   };
   const host: RelayHost = {
-    app: "friends",
+    app: "friendship",
     ratesPhotos: false,
     now: () => clock.now(),
     member: id => members[id as keyof typeof members],
@@ -327,15 +327,15 @@ describe("QSM ported network & core fixes", () => {
     expect(req.openFrom).toBe(w.clock.now());
   });
 
-  test("SD-296 & SD-223: packInput propagates held managers to job seats and declined slop pairs to avoid edges", () => {
-    const w = new Mini([person("mgr", "Morgan Lee"), person("cand", "Cal One")], { app: "slop", pack: slopPack, plans: false });
+  test("SD-296 & SD-223: packInput propagates held managers to job seats and declined love pairs to avoid edges", () => {
+    const w = new Mini([person("mgr", "Morgan Lee"), person("cand", "Cal One")], { app: "love", pack: lovePack, plans: false });
     w.members.push({
       id: "job:mgr:1", name: "Cook Seat", age: 30, homeCity: "nyc", state: "open", joinedAt: NOW - DAY, unansweredProactive: 0,
       seatOwner: "mgr",
       prefs: { categoriesOptIn: ["professional"], quietHours: [21, 9], romanceOptIn: false, formats: ["one_to_one"], maxTravelMinutes: 45, onlyWhenAsked: false },
     } as any);
     w.facets.push({
-      id: "seat-owner", memberId: "job:mgr:1", kind: "fact", value: "owner", tags: ["peon:owner:mgr"],
+      id: "seat-owner", memberId: "job:mgr:1", kind: "fact", value: "owner", tags: ["career:owner:mgr"],
       scope: "agent_private", provenance: "said", confidence: 1, validFrom: NOW, source: "chat", observedAt: NOW, inferred: false, confirmedByMember: true,
     });
     w.net.holdMember("mgr", "staff", "check");

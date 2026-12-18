@@ -3,17 +3,17 @@
   "timeZone": "America/New_York",
   "photos": [
     { "n": 1, "id": "photo-1", "addedAt": "2026-11-02T15:00:00Z", "batch": "a", "label": "beach", "sharedWith": [] },
-    { "n": 2, "id": "photo-2", "addedAt": "2026-11-14T23:00:00Z", "batch": "b", "label": null, "sharedWith": ["slop_maya"] },
+    { "n": 2, "id": "photo-2", "addedAt": "2026-11-14T23:00:00Z", "batch": "b", "label": null, "sharedWith": ["love_maya"] },
     { "n": 3, "id": "photo-3", "addedAt": "2026-11-18T17:00:00Z", "batch": "c", "label": "dog", "sharedWith": [] },
     { "n": 4, "id": "photo-4", "addedAt": "2026-11-22T01:05:00Z", "batch": "d", "label": "beach sunset", "sharedWith": [] },
     { "n": 5, "id": "photo-5", "addedAt": "2026-11-22T19:50:00Z", "batch": "e", "label": null, "sharedWith": [] },
     { "n": 6, "id": "photo-6", "addedAt": "2026-11-22T19:51:00Z", "batch": "e", "label": "hiking", "sharedWith": [] }
   ],
   "threads": {
-    "T1": { "threadId": "T1", "recipientMemberId": "slop_maya", "firstName": "Maya" },
-    "T2": { "threadId": "T2", "recipientMemberId": "slop_jordan", "firstName": "Jordan" },
-    "P1": { "threadId": "P1", "recipientMemberId": "slop_pat1", "firstName": "Pat" },
-    "P2": { "threadId": "P2", "recipientMemberId": "slop_pat2", "firstName": "Pat" }
+    "T1": { "threadId": "T1", "recipientMemberId": "love_maya", "firstName": "Maya" },
+    "T2": { "threadId": "T2", "recipientMemberId": "love_jordan", "firstName": "Jordan" },
+    "P1": { "threadId": "P1", "recipientMemberId": "love_pat1", "firstName": "Pat" },
+    "P2": { "threadId": "P2", "recipientMemberId": "love_pat2", "firstName": "Pat" }
   },
   "contexts": {
     "M": { "threads": ["T1", "T2"], "current": null, "draft": null },

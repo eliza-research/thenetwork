@@ -1,5 +1,5 @@
 // The clef block: P2 Clef weight fitting (docs/results/2026-10-09-clef-fitting.md), on synthetic
-// labels generated from the slop world's hidden appearance (packages/sim/src/apps/slop/clefSynth.ts).
+// labels generated from the love world's hidden appearance (packages/sim/src/apps/love/clefSynth.ts).
 // Offline and deterministic: Workers AI is only ever a fake fetch here, and the CLI is run with the
 // Cloudflare env removed.
 //
@@ -23,13 +23,13 @@ import { spawnProcessSync } from "../../packages/core/src/runtime/process.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../packages/engine/src/packs/slop/clef.ts";
-import { DEFAULT_CLEF_WEIGHTS, loadClefWeights } from "../../packages/engine/src/packs/slop/clefWeights.ts";
-import { auditRatings, type AuditMember } from "../../packages/engine/src/packs/slop/clef-fit/audit.ts";
-import { planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../../packages/engine/src/packs/slop/clef-fit/features.ts";
-import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel } from "../../packages/engine/src/packs/slop/clef-fit/fit.ts";
-import { labelCurve, synthAnswers, synthFit, synthLabels, synthPhotos } from "../../packages/sim/src/apps/slop/clefSynth.ts";
-import { applyHead } from "../../packages/engine/src/packs/slop/clef.ts";
+import { CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../packages/engine/src/packs/love/clef.ts";
+import { DEFAULT_CLEF_WEIGHTS, loadClefWeights } from "../../packages/engine/src/packs/love/clefWeights.ts";
+import { auditRatings, type AuditMember } from "../../packages/engine/src/packs/love/clef-fit/audit.ts";
+import { planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../../packages/engine/src/packs/love/clef-fit/features.ts";
+import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel } from "../../packages/engine/src/packs/love/clef-fit/fit.ts";
+import { labelCurve, synthAnswers, synthFit, synthLabels, synthPhotos } from "../../packages/sim/src/apps/love/clefSynth.ts";
+import { applyHead } from "../../packages/engine/src/packs/love/clef.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export const CLEF_PINNED = { seed: 1, perCity: 250, labels: 2000 };

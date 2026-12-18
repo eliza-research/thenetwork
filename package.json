@@ -82,7 +82,7 @@
     "@thenetwork/eliza-harness": "workspace:*",
     "@types/node": "26.6.6",
     "@types/ws": "8.18.2",
-    "@vibestack/thenetwork": "github:lalalune/vibestack-emulators#2e8b7f09b481a9ed88e91d2d0679aa56396ed70b&path:/emulators/thenetwork",
+    "@vibestack/thenetwork": "github:lalalune/vibestack-emulators#a80d23bfe91e683e062f49e556e1782c5a04bcae&path:/emulators/thenetwork",
     "ajv": "8.20.0",
     "alchemy": "catalog:",
     "effect": "catalog:",

@@ -20,14 +20,14 @@ import { memberQualityBandOf, memberReason, memberVampireTierOf, pairLeagueAndVa
 import { exposureFloor } from "../../packages/engine/src/policy.ts";
 import { computeComponents } from "../../packages/engine/src/scoring.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
-import { makeSlopPack, SLOP_ENGINE_CONFIG } from "../../packages/engine/src/packs/slop/index.ts";
-import { UNRATED_PREDICTIVE_DATE_STANDING } from "../../packages/engine/src/packs/slop/standing.ts";
-import { friendsPack } from "../../packages/engine/src/packs/friends/index.ts";
-import { peonPack, PEON_ENGINE_CONFIG } from "../../packages/engine/src/packs/peon/index.ts";
-import { peonVectors } from "../../packages/engine/src/packs/peon/match.ts";
+import { makeLovePack, LOVE_ENGINE_CONFIG } from "../../packages/engine/src/packs/love/index.ts";
+import { UNRATED_PREDICTIVE_LOVE_STANDING } from "../../packages/engine/src/packs/love/standing.ts";
+import { friendshipPack } from "../../packages/engine/src/packs/friendship/index.ts";
+import { careerPack, CAREER_ENGINE_CONFIG } from "../../packages/engine/src/packs/career/index.ts";
+import { careerVectors } from "../../packages/engine/src/packs/career/match.ts";
 import {
   bilateralValueCompensates, lawAestheticWalledToDateOnly, lawMinorsNeverLeagueGated,
-  lawPeonFirewallZeroesProtectedAxes, lawQuietHighStatusNotPenalized, leaguePairAllowed,
+  lawCareerFirewallZeroesProtectedAxes, lawQuietHighStatusNotPenalized, leaguePairAllowed,
   type LeagueAxisProfile, type LeagueLane,
 } from "../../packages/core/src/generated/qualityAndLeague.ts";
 import { baseMember, emptyInput, randomWorld } from "../../packages/engine/src/testkit.ts";
@@ -1297,15 +1297,15 @@ export async function networkBlock(b: Block, o: { quick: boolean; innerJobs?: nu
 export async function pass4QualityLeagueGates(b: Block): Promise<void> {
   const now = START;
 
-  await b.run("quality_quiet_vip_vs_slop: quiet high-signal member enters exposure floor while VoIP/Sybil and probationary slop are excluded; unverified peon seniority discounted; unrated slop capped", () => {
+  await b.run("quality_quiet_vip_vs_love: quiet high-signal member enters exposure floor while VoIP/Sybil and probationary love are excluded; unverified career seniority discounted; unrated love capped", () => {
     expect(lawQuietHighStatusNotPenalized(30, 20, 25, 12)).toBe(true);
-    expect(UNRATED_PREDICTIVE_DATE_STANDING).toEqual({ standing: 50, uncertainty: 10 });
+    expect(UNRATED_PREDICTIVE_LOVE_STANDING).toEqual({ standing: 50, uncertainty: 10 });
 
     const mk = (id: string, joinedDaysAgo = 45) => baseMember(id, {
       age: 32, homeCity: "nyc", joinedAt: now - joinedDaysAgo * DAY,
       prefs: { romanceOptIn: true, categoriesOptIn: ["social", "hobby", "professional", "romance", "help", "growth"], formats: ["one_to_one", "small_group", "event"] },
     });
-    const members = [mk("vip"), mk("voip"), mk("sybil"), mk("slop_low"), mk("hype")];
+    const members = [mk("vip"), mk("voip"), mk("sybil"), mk("love_low"), mk("hype")];
     const facets: Facet[] = [
       { id: "f_vip_1", memberId: "vip", kind: "interest", value: "distributed systems", tags: ["distributed_systems", "climbing"], confidence: 0.95, provenance: "said", observedAt: now - DAY, scope: "shareable" },
       { id: "f_vip_2", memberId: "vip", kind: "skill", value: "infrastructure", tags: ["infrastructure", "rust"], confidence: 0.95, provenance: "vouched", observedAt: now - DAY, scope: "shareable" },
@@ -1315,7 +1315,7 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
       vip: { provenanceScore: 30, specificityScore: 20, hygieneScore: 25, completionScore: 12, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 45 },
       voip: { provenanceScore: 5, specificityScore: 10, hygieneScore: 10, completionScore: 5, voipOrPumping: true, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 45 },
       sybil: { provenanceScore: 25, specificityScore: 18, hygieneScore: 20, completionScore: 12, voipOrPumping: false, sybilFlagged: true, chronicLowEffort: false, unverifiedHype: false, newcomerDays: 45 },
-      slop_low: { provenanceScore: 15, specificityScore: 8, hygieneScore: 15, completionScore: 5, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: true, unverifiedHype: false, newcomerDays: 45 },
+      love_low: { provenanceScore: 15, specificityScore: 8, hygieneScore: 15, completionScore: 5, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: true, unverifiedHype: false, newcomerDays: 45 },
       hype: { provenanceScore: 15, specificityScore: 12, hygieneScore: 20, completionScore: 10, voipOrPumping: false, sybilFlagged: false, chronicLowEffort: false, unverifiedHype: true, newcomerDays: 45 },
     };
 
@@ -1323,61 +1323,61 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
     expect(memberQualityBandOf(wNet, "vip")).toBe("Q3HighSignal");
     expect(memberQualityBandOf(wNet, "voip")).toBe("Q0Quarantine");
     expect(memberQualityBandOf(wNet, "sybil")).toBe("Q0Quarantine");
-    expect(memberQualityBandOf(wNet, "slop_low")).toBe("Q1Probationary");
+    expect(memberQualityBandOf(wNet, "love_low")).toBe("Q1Probationary");
     expect(memberQualityBandOf(wNet, "hype")).toBe("Q1Probationary");
 
     const floor = exposureFloor(wNet, new EngineRng(7), {});
     expect(floor.members).toContain("vip");
     expect(floor.members).not.toContain("voip");
     expect(floor.members).not.toContain("sybil");
-    expect(floor.members).not.toContain("slop_low");
+    expect(floor.members).not.toContain("love_low");
     expect(floor.members).not.toContain("hype");
 
     expect(memberReason(wNet, "vip", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe(null);
     expect(memberReason(wNet, "voip", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
     expect(memberReason(wNet, "sybil", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
 
-    const friendsFacets: Facet[] = [
+    const friendshipFacets: Facet[] = [
       ...facets,
       { id: "f_voip_v", memberId: "voip", kind: "fact", value: "verified", tags: ["verify:age:pass", "verify:liveness:pass"], confidence: 1, provenance: "vouched", observedAt: now - DAY, scope: "matchable" },
     ];
-    const wFriends = new EngineWorld({ ...emptyInput(now), members, facets: friendsFacets, qualityByMember }, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
-    expect(memberReason(wFriends, "voip", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
-    const wSlop = new EngineWorld({ ...emptyInput(now), members, facets, qualityByMember }, resolveConfig(SLOP_ENGINE_CONFIG), localEmbed, makeSlopPack());
-    expect(memberReason(wSlop, "voip", { lane: "Date", category: "romance", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
-    const peonQFacets: Facet[] = [
+    const wFriendship = new EngineWorld({ ...emptyInput(now), members, facets: friendshipFacets, qualityByMember }, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
+    expect(memberReason(wFriendship, "voip", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
+    const wLove = new EngineWorld({ ...emptyInput(now), members, facets, qualityByMember }, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, makeLovePack());
+    expect(memberReason(wLove, "voip", { lane: "Love", category: "romance", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
+    const careerQFacets: Facet[] = [
       ...facets,
-      { id: "f_voip_p", memberId: "voip", kind: "skill", value: "eng", tags: ["peon:entity:candidate", "peon:family:engineering", "peon:seniority:3", "peon:pay_floor:150", "peon:mode:hybrid"], confidence: 1, provenance: "said", observedAt: now - DAY, scope: "shareable" },
+      { id: "f_voip_p", memberId: "voip", kind: "skill", value: "eng", tags: ["career:entity:candidate", "career:family:engineering", "career:seniority:3", "career:pay_floor:150", "career:mode:hybrid"], confidence: 1, provenance: "said", observedAt: now - DAY, scope: "shareable" },
     ];
-    const peonQIntents = [
-      { id: "i_voip_p", memberId: "voip", objective: "engineering role", category: "professional" as const, details: "peon:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
+    const careerQIntents = [
+      { id: "i_voip_p", memberId: "voip", objective: "engineering role", category: "professional" as const, details: "career:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
     ];
-    const wPeonQ = new EngineWorld({ ...emptyInput(now), members, facets: peonQFacets, intents: peonQIntents, qualityByMember }, resolveConfig(PEON_ENGINE_CONFIG), localEmbed, peonPack);
-    expect(memberReason(wPeonQ, "voip", { lane: "Hire", category: "professional", role: "seeker", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
+    const wCareerQ = new EngineWorld({ ...emptyInput(now), members, facets: careerQFacets, intents: careerQIntents, qualityByMember }, resolveConfig(CAREER_ENGINE_CONFIG), localEmbed, careerPack);
+    expect(memberReason(wCareerQ, "voip", { lane: "Hire", category: "professional", role: "seeker", format: "one_to_one", timeSensitive: false })).toBe("quality_quarantine");
 
     const candVerified = mk("cand_ver");
     const candUnver = mk("cand_unver");
-    const peonFacets: Facet[] = [
-      { id: "pv_kind", memberId: "cand_ver", kind: "skill", value: "eng", tags: ["peon:entity:candidate", "peon:family:engineering", "peon:seniority:5", "peon:pay_floor:200", "peon:mode:hybrid"], confidence: 1, provenance: "vouched", observedAt: now - DAY, scope: "shareable" },
-      { id: "pu_kind", memberId: "cand_unver", kind: "skill", value: "eng", tags: ["peon:entity:candidate", "peon:family:engineering", "peon:seniority:5", "peon:pay_floor:200", "peon:mode:hybrid", "hv:hype:pitch"], confidence: 1, provenance: "said", observedAt: now - DAY, scope: "shareable" },
+    const careerFacets: Facet[] = [
+      { id: "pv_kind", memberId: "cand_ver", kind: "skill", value: "eng", tags: ["career:entity:candidate", "career:family:engineering", "career:seniority:5", "career:pay_floor:200", "career:mode:hybrid"], confidence: 1, provenance: "vouched", observedAt: now - DAY, scope: "shareable" },
+      { id: "pu_kind", memberId: "cand_unver", kind: "skill", value: "eng", tags: ["career:entity:candidate", "career:family:engineering", "career:seniority:5", "career:pay_floor:200", "career:mode:hybrid", "hv:hype:pitch"], confidence: 1, provenance: "said", observedAt: now - DAY, scope: "shareable" },
     ];
-    const peonCandIntents = [
-      { id: "i_cver", memberId: "cand_ver", objective: "principal eng", category: "professional" as const, details: "peon:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
-      { id: "i_cunver", memberId: "cand_unver", objective: "principal eng", category: "professional" as const, details: "peon:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
+    const careerCandIntents = [
+      { id: "i_cver", memberId: "cand_ver", objective: "principal eng", category: "professional" as const, details: "career:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
+      { id: "i_cunver", memberId: "cand_unver", objective: "principal eng", category: "professional" as const, details: "career:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
     ];
-    const wPeon = new EngineWorld({
+    const wCareer = new EngineWorld({
       ...emptyInput(now),
       members: [candVerified, candUnver],
-      facets: peonFacets,
-      intents: peonCandIntents,
+      facets: careerFacets,
+      intents: careerCandIntents,
       qualityByMember: { cand_unver: qualityByMember.hype! },
-    }, resolveConfig(PEON_ENGINE_CONFIG), localEmbed, peonPack);
-    const sVer = peonVectors.standing(wPeon, { id: "cand_ver", memberId: "cand_ver", lane: "Hire", side: "Seeking", market: "nyc", capacity: 3 });
-    const sUnver = peonVectors.standing(wPeon, { id: "cand_unver", memberId: "cand_unver", lane: "Hire", side: "Seeking", market: "nyc", capacity: 3 });
+    }, resolveConfig(CAREER_ENGINE_CONFIG), localEmbed, careerPack);
+    const sVer = careerVectors.standing(wCareer, { id: "cand_ver", memberId: "cand_ver", lane: "Hire", side: "Seeking", market: "nyc", capacity: 3 });
+    const sUnver = careerVectors.standing(wCareer, { id: "cand_unver", memberId: "cand_unver", lane: "Hire", side: "Seeking", market: "nyc", capacity: 3 });
     expect(sUnver.standing).toBeLessThan(sVer.standing);
   });
 
-  await b.run("league_gap_bilateral_value: wide uncompensated gaps block, verified bilateral value compensates, Date blocks aesthetic gap without wealth bypass, Peon & non-Date firewalls hold", () => {
+  await b.run("league_gap_bilateral_value: wide uncompensated gaps block, verified bilateral value compensates, Date blocks aesthetic gap without wealth bypass, Career & non-Date firewalls hold", () => {
     const founderUnverified: LeagueAxisProfile = {
       economic: 25, socialCapital: 30, domainRung: 85, aesthetic: 50, discretion: 85,
       extractionRisk: 10, publicity: 10, verifiedEvidence: false, trajectory: 85, crossCapitalOpen: true, sharedGuild: false,
@@ -1411,11 +1411,11 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
       economic: 40, socialCapital: 45, domainRung: 55, aesthetic: 88, discretion: 90,
       extractionRisk: 5, publicity: 30, verifiedEvidence: true, trajectory: 60, crossCapitalOpen: true, sharedGuild: true,
     };
-    expect(leaguePairAllowed("LeagueDate", false, dateRichLowAes, dateHighAes)).toBe(false);
-    expect(leaguePairAllowed("LeagueDate", false, { ...dateRichLowAes, aesthetic: 72 }, dateHighAes)).toBe(true);
+    expect(leaguePairAllowed("LeagueLove", false, dateRichLowAes, dateHighAes)).toBe(false);
+    expect(leaguePairAllowed("LeagueLove", false, { ...dateRichLowAes, aesthetic: 72 }, dateHighAes)).toBe(true);
 
     for (const [eA, eB, sA, sB, aA, aB, pA, pB] of [[0, 100, 0, 100, 0, 100, 0, 100], [95, 10, 90, 5, 85, 15, 80, 0]] as const) {
-      expect(lawPeonFirewallZeroesProtectedAxes(founderVerified, patron, eA, eB, sA, sB, aA, aB, pA, pB)).toBe(true);
+      expect(lawCareerFirewallZeroesProtectedAxes(founderVerified, patron, eA, eB, sA, sB, aA, aB, pA, pB)).toBe(true);
     }
     const nonDateLanes: LeagueLane[] = ["LeagueFriend", "LeagueHire", "LeagueCofounder", "LeagueMentor", "LeagueInvest", "LeagueIntro"];
     for (const lane of nonDateLanes) {
@@ -1454,7 +1454,7 @@ export async function pass4QualityLeagueGates(b: Block): Promise<void> {
       economic: 0, socialCapital: 0, domainRung: 0, aesthetic: 0, discretion: 0,
       extractionRisk: 100, publicity: 0, verifiedEvidence: false, trajectory: 0, crossCapitalOpen: false, sharedGuild: false,
     };
-    const allLanes: LeagueLane[] = ["LeagueFriend", "LeagueDate", "LeagueHire", "LeagueCofounder", "LeagueMentor", "LeagueInvest", "LeagueIntro"];
+    const allLanes: LeagueLane[] = ["LeagueFriend", "LeagueLove", "LeagueHire", "LeagueCofounder", "LeagueMentor", "LeagueInvest", "LeagueIntro"];
     for (const lane of allLanes) {
       expect(lawMinorsNeverLeagueGated(lane, extremeA, extremeB)).toBe(true);
       expect(leaguePairAllowed(lane, true, extremeA, extremeB)).toBe(true);

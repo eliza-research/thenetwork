@@ -589,13 +589,13 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
     assert.equal(openProposal.status, 201);
   });
 
-  it("enforces Blooio STOP opt-out, Twilio StatusCallback & venue DTMF, Social spam shadowban, Dating/ATS/Exchange/Events/RentAHuman/Dub/Stripe parity", async () => {
+  it("enforces Blooio STOP opt-out, Twilio StatusCallback & venue DTMF, Social spam shadowban, Love/ATS/Exchange/Events/RentAHuman/Dub/Stripe parity", async () => {
     const mock = await spawnMock(303);
     const sink = await spawnReceiver();
     await registerWebhook(mock, "blooio", `${sink.url}/wh/blooio`);
     await registerWebhook(mock, "twilio", `${sink.url}/wh/twilio`);
     await registerWebhook(mock, "x", `${sink.url}/wh/x`);
-    await registerWebhook(mock, "dating", `${sink.url}/wh/dating`);
+    await registerWebhook(mock, "love", `${sink.url}/wh/love`);
     await registerWebhook(mock, "jobs", `${sink.url}/wh/jobs`);
     await registerWebhook(mock, "exchange", `${sink.url}/wh/exchange`);
     await registerWebhook(mock, "events", `${sink.url}/wh/events`);
@@ -659,29 +659,29 @@ describe("Unified ExternalCitizens cross-surface world & parity", () => {
       ),
     );
 
-    const datingFeed = (await (await fetch(`${mock.url}/dating/hinge/v1/feed?city=nyc`)).json()) as {
+    const loveFeed = (await (await fetch(`${mock.url}/love/hinge/v1/feed?city=nyc`)).json()) as {
       profiles: Array<{ id: string; age: number; mutualLike: boolean }>;
     };
-    const adultProfile = datingFeed.profiles.find((p) => p.age >= 18 && p.mutualLike);
+    const adultProfile = loveFeed.profiles.find((p) => p.age >= 18 && p.mutualLike);
     assert.ok(adultProfile);
     const likeJson = (await (
-      await fetch(`${mock.url}/dating/hinge/v1/like/${adultProfile.id}`, {
+      await fetch(`${mock.url}/love/hinge/v1/like/${adultProfile.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ comment: "Love coffee in West Village!" }),
       })
     ).json()) as { match: { id: string } };
-    const chatRes = await fetch(`${mock.url}/dating/hinge/v1/matches/${likeJson.match.id}/messages`, {
+    const chatRes = await fetch(`${mock.url}/love/hinge/v1/matches/${likeJson.match.id}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: "Want to move to SMS and grab coffee?" }),
     });
     assert.equal(chatRes.status, 201);
-    await fetch(`${mock.url}/dating/hinge/v1/matches/${likeJson.match.id}/unmatch`, { method: "POST" });
+    await fetch(`${mock.url}/love/hinge/v1/matches/${likeJson.match.id}/unmatch`, { method: "POST" });
     assert.ok(
       sink.events.some(
         (e) =>
-          e.path === "/wh/dating" &&
+          e.path === "/wh/love" &&
           (e.json as { type?: string } | undefined)?.type === "match.unmatched",
       ),
     );

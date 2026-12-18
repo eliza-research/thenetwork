@@ -225,7 +225,7 @@ describe("Safety, Age Policy, Automated Review, and Teen Protection Story QA", (
         expect(tagScopeFor(true)).toBe("AgentPrivateTag");
         expect(tagScopeFor(false)).toBe("MatchableTag");
         expect(isProtectedCulturalFacet("FacetNationality")).toBe(true);
-        expect(isAdultOnlyFacet("FacetDatingPreference")).toBe(true);
+        expect(isAdultOnlyFacet("FacetLovePreference")).toBe(true);
         expect(isWorkContext("TagHire")).toBe(true);
 
         const guard = new LeakGuard({ canaries: ["canary_alpha_9912"] });

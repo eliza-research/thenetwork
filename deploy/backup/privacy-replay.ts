@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { publicAppId, toAppId } from "../../packages/core/src/types.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { hasPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { managedReplayUsesOriginalReader, replaysErasure, replaysLeave, replaysPermanentProspectSuppression, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
@@ -172,9 +173,9 @@ async function prepareProspectSuppressionTarget(target: SQL, targetUrl: string) 
   if (!schema?.ready) await migrate(targetUrl, { lockTimeout: "5s" });
 }
 
-async function replayProspectSuppressions(target: SQL, facts: PermanentProspectSuppression[]): Promise<ProspectReplayResult> {
+async function replayProspectSuppressions(target: SQL, facts: PermanentProspectSuppression[], app: string): Promise<ProspectReplayResult> {
   if (!facts.length) return { prospectSuppressions: 0, prospectsPurged: 0 };
-  await target`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+  await target`select set_config('app.current_app', ${app}, true), set_config('app.app_id', ${app}, true)`;
   await target`select pg_advisory_xact_lock(hashtextextended('network:external-prospect-retention', 0))`;
   const prior = new Map((await target<Pick<PermanentProspectSuppression, "dedupe_hash" | "phone_hash" | "permanent">[]>`
     select dedupe_hash, phone_hash, permanent from platform.external_prospect_suppressions
@@ -302,7 +303,16 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
       const prospectSuppressions = await readProspectSuppressions(src, o.expectsProspectStorage ?? false);
       if (prospectSuppressions.length) await prepareProspectSuppressionTarget(target, o.targetUrl);
       return target.begin(async tx => {
-        const consent = await copyMissing(src, tx, "consent_events", "id");
+        // A restored snapshot may predate the app rename. Use the snapshot's ids for
+        // consent scopes, membership comparisons and row-level access until it migrates.
+        const [current] = await tx`select 1 from platform.apps where id = 'love'`;
+        const restoredApp = (id: string) => {
+          const app = toAppId(id);
+          if (!app) throw new Error("Unknown app in privacy replay");
+          return current ? app : publicAppId(app);
+        };
+        const consent = await copyMissing(src, tx, "consent_events", "id", row =>
+          typeof row.app_id === "string" ? { ...row, app_id: restoredApp(row.app_id) } : row);
         if (consent.length) await tx`select setval(pg_get_serial_sequence('platform.consent_events', 'id'), (select max(id) from platform.consent_events))`;
         const banPeople = (await src`select distinct b.person_id::text as id, p.phone_hash from platform.bans b
           join platform.people p on p.id = b.person_id` as { id: string; phone_hash: string | null }[]);
@@ -331,7 +341,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
         const live = await tx<MembershipRow[]>`select person_id::text, app_id, member_id, state from platform.memberships where state <> 'removed'`;
         const before = await src<MembershipRow[]>`select person_id::text, app_id, member_id, state from platform.memberships
           where person_id = any(${[...new Set(live.map(m => m.person_id))]}::uuid[])`;
-        const sourceOf = new Map(before.map(m => [`${m.person_id}/${m.app_id}`, m]));
+        const sourceOf = new Map(before.map(m => [`${m.person_id}/${restoredApp(m.app_id)}`, m]));
         const leave = live.filter(m => {
           const was = sourceOf.get(`${m.person_id}/${m.app_id}`);
           return replaysLeave(true, !!was, was?.state !== "removed", was?.member_id === m.member_id);
@@ -378,7 +388,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
           if (analyticsTables?.has_attribution) await tx`update platform.signup_attribution set person_id = null where person_id = any(${erase}::uuid[])`;
         }
         const texts = await settleRestoredTexts(tx, src, o.queuedAt);
-        const prospects = await replayProspectSuppressions(tx, prospectSuppressions);
+        const prospects = await replayProspectSuppressions(tx, prospectSuppressions, restoredApp("love"));
         return { consentEvents: consent.length, bans: bans.length, suppressions: suppressions.length + pendingStops, erasures: erase.length, leaves: leave.length, stops: stop.length, ...texts, ...prospects };
       });
     });

@@ -131,7 +131,7 @@ export interface VenueExtraMeta {
   yelpReviewCount?: number | null;
   googlePlaceId?: string | null;
   groupScore?: number;
-  dateScore?: number;
+  loveScore?: number;
   personaStats?: Record<string, VenuePersonaPrior>;
   overallLikes?: number;
   overallDislikes?: number;
@@ -289,7 +289,7 @@ function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): 
   const googlePlaceId = extra.googlePlaceId ?? ids.googlePlaceId ?? null;
   const yelpId = extra.yelpId ?? ids.yelpId ?? null;
   const groupScore = extra.groupScore ?? computeDefaultGroupScore(venue);
-  const dateScore = extra.dateScore ?? Math.min(100, Math.max(0, Math.round((venue.yelpRating ?? 4.3) * 20)));
+  const loveScore = extra.loveScore ?? Math.min(100, Math.max(0, Math.round((venue.yelpRating ?? 4.3) * 20)));
   const priors = venue.personaPriors ?? {};
   const stats = extra.personaStats ?? priors;
 
@@ -333,7 +333,7 @@ function venueToDbRow(tx: SQL, venue: VenueRecord, extra: VenueExtraMeta = {}): 
     hobbies: tx.json(venue.hobbies ?? []),
     cuisine_tags: tx.json(venue.cuisineTags ?? []),
     group_score: groupScore,
-    date_score: dateScore,
+    love_score: loveScore,
     source: venue.source,
     yelp_id: yelpId,
     yelp_rating: venue.yelpRating ?? null,
@@ -523,7 +523,7 @@ export async function seedCuratedVenues(pool: SQL): Promise<{ seeded: number }> 
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,
-          date_score = excluded.date_score,
+          love_score = excluded.love_score,
           yelp_rating = coalesce(platform.venues.yelp_rating, excluded.yelp_rating),
           updated_at = now()
       `;
@@ -617,7 +617,7 @@ export async function upsertVenues(
           hobbies = excluded.hobbies,
           cuisine_tags = excluded.cuisine_tags,
           group_score = excluded.group_score,
-          date_score = excluded.date_score,
+          love_score = excluded.love_score,
           source = excluded.source,
           yelp_id = coalesce(excluded.yelp_id, platform.venues.yelp_id),
           yelp_rating = coalesce(excluded.yelp_rating, platform.venues.yelp_rating),

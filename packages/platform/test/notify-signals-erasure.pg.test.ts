@@ -19,13 +19,13 @@ describe.skipIf(!pgAvailable)("Notify surface signals on app erasure (PostgreSQL
 
   test("SD-341 leaving one app keeps the signals of a person whose other membership is invited", async () => {
     const person = await accounts.createPerson(phone, "inbound_message", 28);
-    await people.putMembership({ app: "slop", personId: person.id, memberId: "slop_signals_fixture", state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now, leftAt: null });
-    await people.putMembership({ app: "friends", personId: person.id, memberId: "friends_signals_fixture", state: "invited", review: null, firstName: "Synthetic", profile: {}, joinedAt: null, leftAt: null });
+    await people.putMembership({ app: "love", personId: person.id, memberId: "love_signals_fixture", state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now, leftAt: null });
+    await people.putMembership({ app: "friendship", personId: person.id, memberId: "friendship_signals_fixture", state: "invited", review: null, firstName: "Synthetic", profile: {}, joinedAt: null, leftAt: null });
     await notify.setActive(person.id, "claude", true);
     const signals = await notify.signals(person.id);
     expect(signals.map(s => [s.surface, s.active])).toEqual([["claude", true]]);
-    await accounts.leave(APPS.slop, { e164: phone, personId: person.id });
-    // The invited friends membership is pending: the insert trigger lets it write signals, so the erasure keeps them.
+    await accounts.leave(APPS.love, { e164: phone, personId: person.id });
+    // The invited friendship membership is pending: the insert trigger lets it write signals, so the erasure keeps them.
     expect(await notify.signals(person.id)).toEqual(signals);
   });
 });

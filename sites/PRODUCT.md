@@ -1,7 +1,7 @@
 # Product
 
 Status: written by a Claude agent from the founder direction of 2026-10-08 and from
-`docs/research/2026-10-08-platform-architecture.md`. The founders have not reviewed it.
+the [platform architecture plan](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/2026-10-08-platform-architecture.md). The founders have not reviewed it.
 
 ## Register
 
@@ -22,9 +22,9 @@ One backend, one admin panel and one database serve four apps. Each app has its 
 | App | Site | What it does |
 |---|---|---|
 | ntwrk | ntwrk.party | The Network: a person joins and says which they want: friends, dating, work |
-| slop | slop.date | Dating by text. 13+ may join; matching and photos are 18+ only |
-| peon | peon.biz | Hiring by text: adult candidates and verified teams (matching follows app launch state) |
-| friends | friends.help | Friends: small groups and plans at public places |
+| love | slop.date | Dating by text. 13+ may join; matching and photos are 18+ only |
+| career | peon.biz | Hiring by text: adult candidates and verified teams (matching follows app launch state) |
+| friendship | friends.help | Friends: small groups and plans at public places |
 
 Each site is its own brand (founder direction, 2026-10-10). No app site names The Network or another
 app, and ntwrk.party names no app. A site never shows or hints at another app that a phone number uses.

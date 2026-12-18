@@ -1,6 +1,7 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 // spec/tagPolicy.md, "Story: Keep tags private when sensitive and firewalled by lane"
 // spec/localExchange.md, "Story: Exchange housing, items, rentals, and local services safely among adults"
-// spec/peonGig.md, "Story: Match verified adults to paid short-term gigs safely"
+// spec/careerGig.md, "Story: Match verified adults to paid short-term gigs safely"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../packages/core/src/svc/contract.ts";
@@ -27,7 +28,7 @@ async function signedTurn(phone: string, app: AppId, text: string): Promise<{ ou
     text,
     transport: "imessage",
     receivedAt: st.clock.now(),
-    app,
+    app: publicAppId(app),
   };
   const raw = JSON.stringify(body);
   const res = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, {
@@ -82,7 +83,7 @@ async function inviteAndJoinNtwrk(phone: string, browser: Browser, body: { first
   expect(res.status).toBe(200);
 }
 
-describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes, local exchange, external fallback, and MCP Strategy A)", () => {
+describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, career work modes, local exchange, external fallback, and MCP Strategy A)", () => {
   beforeAll(async () => {
     st = await startStack({
       reviewJudge: {
@@ -104,25 +105,25 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     await st?.close();
   }, T);
 
-  test("adult Peon Jobs/Gigs/Cofounders and /lanes workModes + exchangeEnabled + public tags round-trip", async () => {
+  test("adult Career Jobs/Gigs/Cofounders and /lanes workModes + exchangeEnabled + public tags round-trip", async () => {
     const phone = newPhone();
     const browser = new Browser();
-    await signIn(st, "peon", phone, browser);
+    await signIn(st, "career", phone, browser);
 
-    const info = (await (await st.site("peon", "/api/app")).json()) as { consent: { version: string } };
-    const joined = await st.site("peon", "/api/join", {
+    const info = (await (await st.site("career", "/api/app")).json()) as { consent: { version: string } };
+    const joined = await st.site("career", "/api/join", {
       browser,
       json: {
         firstName: "Devon",
         birthdate: "1992-04-12",
         homeCity: "nyc",
         consent: { sms: true, version: info.consent.version },
-        domains: ["business", "friendship"],
+        domains: ["career", "friendship"],
       },
     });
     expect(joined.status).toBe(200);
 
-    const saveRes = await st.site("peon", "/api/me/domains", {
+    const saveRes = await st.site("career", "/api/me/domains", {
       browser,
       json: {
         workModes: {
@@ -139,8 +140,8 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     expect(saveRes.status).toBe(200);
     expect(await saveRes.json()).toEqual({
       ok: true,
-      enabledDomains: ["friendship", "business"],
-      availableDomains: ["dating", "friendship", "business"],
+      enabledDomains: ["friendship", "career"],
+      availableDomains: ["love", "friendship", "career"],
       blocked: [],
       workModes: {
         jobsSeeking: true,
@@ -153,14 +154,14 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
       tags: ["art_type:photography", "skill:backend_postgres", "interest:board_games"],
     });
 
-    const getRes = await st.site("peon", "/api/me/domains?details=1", { browser });
+    const getRes = await st.site("career", "/api/me/domains?details=1", { browser });
     expect(getRes.status).toBe(200);
     expect(await getRes.json()).toEqual({
       ok: true,
       hasAccount: true,
       held: false,
-      enabledDomains: ["friendship", "business"],
-      availableDomains: ["dating", "friendship", "business"],
+      enabledDomains: ["friendship", "career"],
+      availableDomains: ["love", "friendship", "career"],
       workModes: {
         jobsSeeking: true,
         jobsOffering: false,
@@ -187,9 +188,9 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     }]);
 
     // Sensitive tags are refused by /api/me/domains.
-    const sensitiveRes = await st.site("peon", "/api/me/domains", {
+    const sensitiveRes = await st.site("career", "/api/me/domains", {
       browser,
-      json: { tags: ["dating_preference:long_term"] },
+      json: { tags: ["love_preference:long_term"] },
     });
     expect(sensitiveRes.status).toBe(400);
   }, T);
@@ -200,7 +201,7 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     await inviteAndJoinNtwrk(teenPhone, teenBrowser, {
       firstName: "Skye",
       birthdate: "2010-03-14",
-      domains: ["dating", "business", "friendship"],
+      domains: ["love", "career", "friendship"],
     });
 
     // Work modes refused for minor
@@ -212,7 +213,7 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     expect(await tryWorkModes.json()).toMatchObject({
       ok: false,
       error: "domain_not_allowed",
-      blocked: [{ domain: "business", reason: "minor_restricted" }],
+      blocked: [{ domain: "career", reason: "minor_restricted" }],
     });
 
     // Local Exchange opt-in refused for minor
@@ -224,7 +225,7 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     expect(await tryExchange.json()).toMatchObject({
       ok: false,
       error: "domain_not_allowed",
-      blocked: [{ domain: "business", reason: "minor_restricted" }],
+      blocked: [{ domain: "career", reason: "minor_restricted" }],
     });
 
     // Adult-only tag refused; teen-safe tag accepted
@@ -255,30 +256,30 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
       message: expect.stringMatching(/adults 18\+/i),
     });
 
-    // External fallback: minor on slop/peon is blocked; on ntwrk/friends receives ONLY vetted all-ages municipal recs
-    const teenSlopRecs = await st.svc.fallback.fetchRecommendations(null, {
-      appId: "slop",
+    // External fallback: minor on love/career is blocked; on ntwrk/friendship receives ONLY vetted all-ages municipal recs
+    const teenLoveRecs = await st.svc.fallback.fetchRecommendations(null, {
+      appId: "love",
       memberId: teenMemberId as MemberId,
       memberAge: 16,
       city: "nyc",
-      domain: "dating",
-      kind: "ExtDatingSingles",
+      domain: "love",
+      kind: "ExtLoveSingles",
       candidateTags: ["art_type:photography"],
       inNetworkCount: 0,
       hoursWaited: 48,
       memberRequested: true,
     });
-    expect(teenSlopRecs.triggered).toBe(false);
-    expect(teenSlopRecs.blockedReason).toBe("app_disallowed");
-    expect(teenSlopRecs.recs).toHaveLength(0);
+    expect(teenLoveRecs.triggered).toBe(false);
+    expect(teenLoveRecs.blockedReason).toBe("app_disallowed");
+    expect(teenLoveRecs.recs).toHaveLength(0);
 
     const teenSafeRecs = await st.svc.fallback.fetchRecommendations(null, {
       appId: "ntwrk",
       memberId: teenMemberId as MemberId,
       memberAge: 16,
       city: "nyc",
-      domain: "dating",
-      kind: "ExtDatingSingles",
+      domain: "love",
+      kind: "ExtLoveSingles",
       candidateTags: ["art_type:photography"],
       inNetworkCount: 0,
       hoursWaited: 48,
@@ -392,19 +393,19 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     await inviteAndJoinNtwrk(phone, browser, {
       firstName: "Morgan",
       birthdate: "1990-11-20",
-      domains: ["friendship", "business"],
+      domains: ["friendship", "career"],
     });
 
     const ntwrkConn = await connectMcp(st, "ntwrk", phone, { browser, scope: "membership:read profile:write profile:read" });
-    const peonConn = await connectMcp(st, "peon", phone, { browser, scope: "membership:read profile:write profile:read" });
+    const careerConn = await connectMcp(st, "career", phone, { browser, scope: "membership:read profile:write profile:read" });
 
-    // manage_domains with work_modes on peon
-    const wmRes = toolData(await rpc(st, "peon", "/mcp", "tools/call", {
+    // manage_domains with work_modes on career
+    const wmRes = toolData(await rpc(st, "career", "/mcp", "tools/call", {
       name: "manage_domains",
       arguments: {
         work_modes: { gigsSeeking: true, cofounderOpen: true },
       },
-    }, peonConn.token!.access_token));
+    }, careerConn.token!.access_token));
     expect(wmRes).toMatchObject({
       updated: true,
       work_modes: {
@@ -460,9 +461,9 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
     `;
     expect(stillDraft).toEqual([{ status: "draft" }]);
 
-    // Finding #12: friends host rejects listing draft argument on submit_profile
-    const friendsConn = await connectMcp(st, "friends", phone, { browser, scope: "membership:read profile:write profile:read" });
-    const friendsListingRes = await rpc(st, "friends", "/mcp", "tools/call", {
+    // Finding #12: friendship host rejects listing draft argument on submit_profile
+    const friendshipConn = await connectMcp(st, "friendship", phone, { browser, scope: "membership:read profile:write profile:read" });
+    const friendshipListingRes = await rpc(st, "friendship", "/mcp", "tools/call", {
       name: "submit_profile",
       arguments: {
         about: "Based in Williamsburg, into board games and weekend photography walks.",
@@ -474,8 +475,8 @@ describe.skipIf(!pgAvailable)("next expansion end-to-end (tags, peon work modes,
           summary: "Catan box set in Williamsburg.",
         },
       },
-    }, friendsConn.token!.access_token);
-    expect(friendsListingRes.body?.result?.isError).toBe(true);
+    }, friendshipConn.token!.access_token);
+    expect(friendshipListingRes.body?.result?.isError).toBe(true);
 
     // Persist public tags + exchangeEnabled via /api/me/domains and inject an agent_private tag to prove read_profile filters it
     const savePrefs = await st.site("ntwrk", "/api/me/domains", {

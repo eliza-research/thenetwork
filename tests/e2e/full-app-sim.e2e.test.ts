@@ -56,9 +56,9 @@ describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (N=0 -> N=1 -> N=2..
 
   test("Phase 1 (N=1): web join + R2/Clef photo + all-4-lane external recs + teen-safe + under-13 declined", () => {
     expect(summary.phases.phase1.coldStartMembersJoined).toBe(5);
-    expect(summary.phases.phase1.datingPhotoId).toBeTruthy();
-    expect(summary.phases.phase1.datingExternalRecsCount).toBeGreaterThan(0);
-    expect(summary.phases.phase1.businessExternalRecsCount).toBeGreaterThan(0);
+    expect(summary.phases.phase1.lovePhotoId).toBeTruthy();
+    expect(summary.phases.phase1.loveExternalRecsCount).toBeGreaterThan(0);
+    expect(summary.phases.phase1.careerExternalRecsCount).toBeGreaterThan(0);
     expect(summary.phases.phase1.friendshipExternalRecsCount).toBeGreaterThan(0);
     expect(summary.phases.phase1.teenExternalRecsAllAgesOnly).toBe(true);
     expect(summary.phases.phase1.under13Declined).toBe(true);

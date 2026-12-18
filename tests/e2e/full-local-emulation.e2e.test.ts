@@ -285,8 +285,8 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
   });
 
   test("joins via real local Public Site (Turnstile + Twilio Verify OTP), converts citizen, and verifies Observatory parity", async () => {
-    const friendsOrigin = stack.sites.friends!.origin;
-    const appInfo = (await fetch(`${friendsOrigin}/api/app`).then((r) => r.json())) as {
+    const friendshipOrigin = stack.sites.friendship!.origin;
+    const appInfo = (await fetch(`${friendshipOrigin}/api/app`).then((r) => r.json())) as {
       consentVersion?: string;
       consent?: { version?: string };
     };
@@ -294,9 +294,9 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     const jar = new CookieJar();
     const phone = "+12125550142";
 
-    const startRes = await fetch(`${friendsOrigin}/api/auth/otp/start`, {
+    const startRes = await fetch(`${friendshipOrigin}/api/auth/otp/start`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: friendsOrigin },
+      headers: { "content-type": "application/json", origin: friendshipOrigin },
       body: JSON.stringify({ phone, turnstileToken: "human-tok-e2e-adult" }),
     });
     expect(startRes.status).toBe(200);
@@ -305,11 +305,11 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     const lastOtp = await stack.simMode.lastOtp(phone);
     expect(lastOtp).toBeTruthy();
 
-    const verifyRes = await fetch(`${friendsOrigin}/api/auth/otp/verify`, {
+    const verifyRes = await fetch(`${friendshipOrigin}/api/auth/otp/verify`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: friendsOrigin,
+        origin: friendshipOrigin,
         cookie: jar.header(),
       },
       body: JSON.stringify({ phone, code: lastOtp }),
@@ -317,11 +317,11 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     expect(verifyRes.status).toBe(200);
     jar.take(verifyRes);
 
-    const joinRes = await fetch(`${friendsOrigin}/api/join`, {
+    const joinRes = await fetch(`${friendshipOrigin}/api/join`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        origin: friendsOrigin,
+        origin: friendshipOrigin,
         cookie: jar.header(),
       },
       body: JSON.stringify({
@@ -336,7 +336,7 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     const joinBody = (await joinRes.json()) as { ok?: boolean; error?: string; memberId?: string; member?: { id?: string } };
     expect(joinRes.status, JSON.stringify(joinBody)).toBe(200);
     expect(joinBody.ok).toBe(true);
-    const rt = stack.svc.runtimeFor("friends");
+    const rt = stack.svc.runtimeFor("friendship");
     await rt?.identities();
     convertedMemberId = joinBody.memberId ?? joinBody.member?.id ?? rt?.memberOf(phone) ?? "m_emulate_1";
     expect(convertedMemberId).toBeTruthy();
@@ -353,24 +353,24 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
 
     const under13Jar = new CookieJar();
     const u13Phone = "+12125550188";
-    const u13Start = await fetch(`${friendsOrigin}/api/auth/otp/start`, {
+    const u13Start = await fetch(`${friendshipOrigin}/api/auth/otp/start`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: friendsOrigin },
+      headers: { "content-type": "application/json", origin: friendshipOrigin },
       body: JSON.stringify({ phone: u13Phone, turnstileToken: "human-tok-e2e-u13" }),
     });
     expect(u13Start.status).toBe(200);
     under13Jar.take(u13Start);
     const u13Otp = await stack.simMode.lastOtp(u13Phone);
-    const u13Verify = await fetch(`${friendsOrigin}/api/auth/otp/verify`, {
+    const u13Verify = await fetch(`${friendshipOrigin}/api/auth/otp/verify`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: friendsOrigin, cookie: under13Jar.header() },
+      headers: { "content-type": "application/json", origin: friendshipOrigin, cookie: under13Jar.header() },
       body: JSON.stringify({ phone: u13Phone, code: u13Otp }),
     });
     expect(u13Verify.status).toBe(200);
     under13Jar.take(u13Verify);
-    const u13Join = await fetch(`${friendsOrigin}/api/join`, {
+    const u13Join = await fetch(`${friendshipOrigin}/api/join`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: friendsOrigin, cookie: under13Jar.header() },
+      headers: { "content-type": "application/json", origin: friendshipOrigin, cookie: under13Jar.header() },
       body: JSON.stringify({
         firstName: "Leo",
         birthdate: "2016-06-01",

@@ -18,17 +18,17 @@ import { createHash as hashForNode } from "node:crypto";
 //       [--min-n 15] [--threshold 0.8] [--json audit.json]
 //   pnpm run clef synth --curve [--seeds 1-3] [--counts 125,250,500,1000,2000,4000,8000] [--json curve.json]
 //   pnpm run clef synth --write <dir> [--seed 1] [--n 2000] [--clef-bias 0] [--rater-bias 0]
-//       synthetic features, labels and members from the slop world, to rehearse fit and audit.
+//       synthetic features, labels and members from the love world, to rehearse fit and audit.
 import { fileAt, writePath } from "../packages/core/src/runtime/files.ts";
 import { spawnProcessSync } from "../packages/core/src/runtime/process.ts";
 import { appendFile, mkdir, readdir, stat } from "node:fs/promises";
 import { hash32, cloudflareAiToken } from "../packages/core/src/index.ts";
 import { join, relative, sep } from "node:path";
-import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "../packages/engine/src/packs/slop/clef.ts";
-import { loadClefWeights, type ClefWeights } from "../packages/engine/src/packs/slop/clefWeights.ts";
-import { auditRatings, formatAudit, type AuditMember } from "../packages/engine/src/packs/slop/clef-fit/audit.ts";
-import { estimateCost, planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../packages/engine/src/packs/slop/clef-fit/features.ts";
-import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResiduals, parseLabel, type LabelledPair, type PhotoFlag } from "../packages/engine/src/packs/slop/clef-fit/fit.ts";
+import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "../packages/engine/src/packs/love/clef.ts";
+import { loadClefWeights, type ClefWeights } from "../packages/engine/src/packs/love/clefWeights.ts";
+import { auditRatings, formatAudit, type AuditMember } from "../packages/engine/src/packs/love/clef-fit/audit.ts";
+import { estimateCost, planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../packages/engine/src/packs/love/clef-fit/features.ts";
+import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResiduals, parseLabel, type LabelledPair, type PhotoFlag } from "../packages/engine/src/packs/love/clef-fit/fit.ts";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -178,7 +178,7 @@ async function audit() {
 }
 
 async function synth() {
-  const { labelCurve, synthFit, synthLabels, synthPhotos } = await import("../packages/sim/src/apps/slop/clefSynth.ts");
+  const { labelCurve, synthFit, synthLabels, synthPhotos } = await import("../packages/sim/src/apps/love/clefSynth.ts");
   if (has("curve")) {
     const seeds = range(arg("seeds") ?? "1-3"), counts = list(arg("counts") ?? "125,250,500,1000,2000,4000,8000").map(Number);
     const c = labelCurve({ seeds, counts });

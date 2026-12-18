@@ -34,16 +34,16 @@ describe.skipIf(!pgAvailable)("ops alerts: the weekly bias report is late (SD-23
 
   test("a photo-app network whose newest bias report is more than 8 days old raises bias_late; a new report ends it", async () => {
     const report = (at: number) => sql`insert into network.bias_reports (app_id, id, network_id, at, members, alerts, report)
-      values ('slop', ${`bias_slop:nyc_${at}`}, 'slop:nyc', ${new Date(at)}, 40, 0, ${REPORT}::jsonb)`;
-    await sql`insert into network.network_state (id, version, state, saved_at) values ('slop:nyc', 1, ${{ reports: [] }}::jsonb, ${new Date(T0 - MIN)})`;
+      values ('love', ${`bias_love:nyc_${at}`}, 'love:nyc', ${new Date(at)}, 40, 0, ${REPORT}::jsonb)`;
+    await sql`insert into network.network_state (id, version, state, saved_at) values ('love:nyc', 1, ${{ reports: [] }}::jsonb, ${new Date(T0 - MIN)})`;
     await report(T0 - 9 * DAY);
 
     let now = T0;
     const probeSql = new SQL({ url: URL_, max: 1 });
     const probe = runtimeProbe({
-      id: "slop:nyc", app: { id: "slop" },
+      id: "love:nyc", app: { id: "love" },
       health: async () => ({ lastTick: { stored: now - MIN, savedAt: now - MIN }, backlog: { review: 0, reviewOverdue: 0, deferred: 0, outboundWaiting: 0 } }),
-      scoped: fn => probeSql.begin(async tx => { await tx`select set_config('app.app_id', 'slop', true)`; return fn(tx as unknown as SQL); }) as never,
+      scoped: fn => probeSql.begin(async tx => { await tx`select set_config('app.app_id', 'love', true)`; return fn(tx as unknown as SQL); }) as never,
     });
     const posts: Notice[][] = [];
     const ops = createOps({
@@ -53,12 +53,12 @@ describe.skipIf(!pgAvailable)("ops alerts: the weekly bias report is late (SD-23
     try {
       await ops.tick();
       const firing = posts.flat().filter(n => n.state === "firing").map(n => n.key);
-      expect(firing).toEqual(["bias_late:slop:nyc"]);
+      expect(firing).toEqual(["bias_late:love:nyc"]);
 
       now += 2 * MIN;
       await report(now - MIN);
       await ops.tick();
-      expect(posts.flat().filter(n => n.state === "resolved").map(n => n.key)).toEqual(["bias_late:slop:nyc"]);
+      expect(posts.flat().filter(n => n.state === "resolved").map(n => n.key)).toEqual(["bias_late:love:nyc"]);
     } finally { await probeSql.close(); }
   }, 120_000);
 });

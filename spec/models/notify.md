@@ -19,7 +19,7 @@ Adapted from the inbox model at `30d950e`. See the [model index](README.md) for 
 ```quint
 // quint-check: max-steps=25 max-samples=6000 verify-steps=3
 
-// The single inbox (packages/notify). One person, two apps (ntwrk, slop), two Network texts (each
+// The single inbox (packages/notify). One person, two apps (ntwrk, love), two Network texts (each
 // its own inbox subject, SD-303), two items from Notifier.add, two scheduler replicas, one assistant
 // surface (claude), the outbound queue as an oracle that can send or refuse a row.
 //
@@ -46,7 +46,7 @@ Adapted from the inbox model at `30d950e`. See the [model index](README.md) for 
 //    [schedulerRespectsCap] (packages/notify/test/wiring.test.ts "SD-150").
 module notify {
 
-  pure val APPS = Set("ntwrk", "slop")
+  pure val APPS = Set("ntwrk", "love")
   // Network texts. Model a subject by its text ID. The stored subject may also carry the exact
   // opportunity ID (SD-303, SD-430).
   pure val TEXTS = Set(1, 2)
@@ -63,8 +63,8 @@ module notify {
   pure val MAX_IGNORED_STREAK = 2
 
   // The dedupe key is person|app|event|subject (store.ts dedupeKey). One person: the subject is the
-  // key, and each subject belongs to one app (odd: ntwrk, even: slop).
-  pure def subjApp(s: int): str = if (s % 2 == 1) "ntwrk" else "slop"
+  // key, and each subject belongs to one app (odd: ntwrk, even: love).
+  pure def subjApp(s: int): str = if (s % 2 == 1) "ntwrk" else "love"
 
   // notify.inbox_items. `notified` is "" (null), "net" (a net:<message id> delivery from recordSent)
   // or "ntf" (a scheduler delivery). `text` is the Network text that created the item (0 for add).
@@ -109,7 +109,7 @@ module notify {
   // The notify recipient: the first live member, The Network first (service.ts). It does not
   // read the item's app, and proactiveAllowed is always true (service.ts).
   def recipientApp: str =
-    if (ms.get("ntwrk") == "active") "ntwrk" else if (ms.get("slop") == "active") "slop" else ""
+    if (ms.get("ntwrk") == "active") "ntwrk" else if (ms.get("love") == "active") "love" else ""
 
   // capSendsSince: deliveries that count toward the cap, net: and ntf_ alike (pg-store.ts capSendsSince).
   // The model has no time: every delivery is inside the 7-day window.
@@ -476,7 +476,7 @@ module notify {
   // ================================================================================================
   // Machine
 
-  action notifyInit(slopState: str): bool = all {
+  action notifyInit(loveState: str): bool = all {
     items' = SUBJECTS.mapBy(_ => NO_ITEM),
     net' = TEXTS.mapBy(_ => { sent: false, proactive: false, projected: false }),
     netDel' = TEXTS.mapBy(_ => false),
@@ -485,14 +485,14 @@ module notify {
     queue' = Map(),
     rep' = REPLICAS.mapBy(_ => IDLE),
     sig' = { exists: false, everCreated: false, active: false, streak: 0, usedWhileDropped: false },
-    ms' = Map("ntwrk" -> "active", "slop" -> slopState),
+    ms' = Map("ntwrk" -> "active", "love" -> loveState),
     paused' = APPS.mapBy(_ => false),
   }
 
-  // The slop membership starts active or invited (open join, eliza.app entry).
+  // The love membership starts active or invited (open join, eliza.app entry).
   action init = {
-    nondet slopState = Set("active", "invited").oneOf()
-    notifyInit(slopState)
+    nondet loveState = Set("active", "invited").oneOf()
+    notifyInit(loveState)
   }
 
   // Every non-empty set of subjects: a queue key or a delivery key.
@@ -612,13 +612,13 @@ module notify {
       .then(queueEnd(Set(3), "refused"))
       .expect(and { not(refusedNotCounted), not(refusedItemsStayPending), capCount == 1, pending == Set(), safety })
 
-  // SD-152 (skipped): a slop item goes out on the ntwrk member while slop is paused. Only through
+  // SD-152 (skipped): a love item goes out on the ntwrk member while love is paused. Only through
   // Notifier.add.
-  run pausedSlopViaNtwrkTest =
+  run pausedLoveViaNtwrkTest =
     notifyInit("active")
       .then(notifyAdd(4, false))
       .then(plan("r1", "imessage"))
-      .then(setPaused("slop", true))
+      .then(setPaused("love", true))
       .then(reread("r1", "imessage"))
       .then(recordDelivery("r1"))
       .then(enqueue("r1"))

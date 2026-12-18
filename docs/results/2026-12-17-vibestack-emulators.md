@@ -1,9 +1,9 @@
 # Agent tests with Vibestack Emulators
 
 The Network was the only place that could run this set of external services.
-The shared [provider](https://github.com/lalalune/vibestack-emulators/tree/2e8b7f09b481a9ed88e91d2d0679aa56396ed70b/emulators/thenetwork)
+The shared [provider](https://github.com/lalalune/vibestack-emulators/tree/a80d23bfe91e683e062f49e556e1782c5a04bcae/emulators/thenetwork)
 now serves the API, browser sites and synthetic people together. See the
-[run instructions](../runbook-simulation.md#run-an-agent-against-the-provider).
+[run instructions](../../test/twins/README.md#run-an-agent-against-the-provider).
 
 ## Scope and design
 
@@ -26,7 +26,8 @@ then removed eight services and renamed the messaging service in `d8014e61a`.
 Its manifest now selects 67 shared contracts. These include all 23 saved
 captures. The other 44 have no saved verification. Agents use `/mock/channels`
 for SMS, RCS, Telegram and WhatsApp. The shared provider keeps the older
-routes available for other consumers.
+routes available for other consumers. After the domain rename in `893b234ab`,
+Hinge, Bumble and Tinder use the `love` service and its website paths.
 
 ## Initial migration measurements
 

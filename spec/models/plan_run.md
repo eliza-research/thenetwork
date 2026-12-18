@@ -8,9 +8,9 @@ A member needs a plan to book only after enough eligible people accept.
 
 Check quorum, group size, deadlines, alternatives, and contact eligibility. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
 
-The [single-slot planner](../planFormation.md) checks public venue capacity and reserves invitations before review. Its weekly availability input contains windows after named day exclusions have been applied. The [Friends weekly planner](../friendsWeek.md) assigns its weekly reservations before proposal review, replies, and booking. The [plan dispatch spec](../planDispatch.md) generates invitation eligibility, deferral, and send decisions for approved plans.
+The [single-slot planner](../planFormation.md) checks public venue capacity and reserves invitations before review. Its weekly availability input contains windows after named day exclusions have been applied. The [Friendship weekly planner](../friendshipWeek.md) assigns its weekly reservations before proposal review, replies, and booking. The [plan dispatch spec](../planDispatch.md) generates invitation eligibility, deferral, and send decisions for approved plans.
 
-The [Friends partner time-choice spec](../friendsPlanTimeChoice.md) covers reviewed options and exact shared consent for weekly one-to-one plans. This model covers group quorum at a single fixed time.
+The [Friendship partner time-choice spec](../friendshipPlanTimeChoice.md) covers reviewed options and exact shared consent for weekly one-to-one plans. This model covers group quorum at a single fixed time.
 
 The [Observatory roster rules](../observatoryRoster.md) consume the recorded participant and alternate lists when this flow backfills or closes a proposal.
 
@@ -58,7 +58,7 @@ An identifying hint or menu label still makes its frame unusable.
 //  - One group plan: invited a, b, c, d; alternate e (the engine bench); quorum 3 (DEFAULT_PLANS
 //    quorum.group). The activity's smallest group (groupSize[0]) is 2 or 3, chosen at init.
 //  - The planner supplies the initial roster. plans.ts planProposals builds primary circles from its
-//    lane's search edges and admits them through groupFormation. The Friends planner checks pair values
+//    lane's search edges and admits them through groupFormation. The Friendship planner checks pair values
 //    before selecting replacement seats. A block made after formation is an actor event here. The local
 //    roster fixture has one alternate, so compatibility across alternates is covered in candidate_pool.
 //  - Partner plans are not modelled: the planner's partner path is not in any register defect of this module,

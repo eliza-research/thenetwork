@@ -33,14 +33,14 @@ describe.skipIf(!pgAvailable)("external event anchor leaves while a co-anchor re
       url: dbUrl,
       clock,
       env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       log: () => {},
     });
     await svc.start();
     try {
-      const join = (e164: string, firstName: string, age: number) => svc.accounts.join(APPS.friends, { e164, personId: null }, {
-        firstName, age, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      const join = (e164: string, firstName: string, age: number) => svc.accounts.join(APPS.friendship, { e164, personId: null }, {
+        firstName, age, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       const anchor = await join("+12125550186", "Eva", 28);
       const attendee = await join("+12125550187", "Dan", 29);
@@ -53,7 +53,7 @@ describe.skipIf(!pgAvailable)("external event anchor leaves while a co-anchor re
       await svc.meetup.upsertExternalEvent({
         id: "ev-co-anchor-1",
         city: "nyc",
-        appId: "friends",
+        appId: "friendship",
         source: "host_native",
         platform: "luma",
         title: "East Village Board Games",
@@ -68,9 +68,9 @@ describe.skipIf(!pgAvailable)("external event anchor leaves while a co-anchor re
         reviewApproved: true,
         status: "draft",
       });
-      const pub = await svc.meetup.publishExternalEvent("friends", "ev-co-anchor-1", clock.now());
+      const pub = await svc.meetup.publishExternalEvent("friendship", "ev-co-anchor-1", clock.now());
       expect(pub.ok).toBe(true);
-      await svc.meetup.upsertMeetupArrival("friends", {
+      await svc.meetup.upsertMeetupArrival("friendship", {
         opportunityId: "ev-co-anchor-1",
         memberId: attendee.membership.memberId,
         state: "en_route",
@@ -80,7 +80,7 @@ describe.skipIf(!pgAvailable)("external event anchor leaves while a co-anchor re
         select status from platform.venue_concurrent_holds where opportunity_id = 'ext_event:ev-co-anchor-1'`;
 
       const person = await svc.accounts.personFor("+12125550186");
-      expect(await svc.accounts.leave(APPS.friends, { e164: "+12125550186", personId: person!.id })).toBe(true);
+      expect(await svc.accounts.leave(APPS.friendship, { e164: "+12125550186", personId: person!.id })).toBe(true);
 
       const [event] = await sql<{ status: string; confirmed_network_anchors: number; confirmed_network_total: number }[]>`
         select status, confirmed_network_anchors, confirmed_network_total from platform.external_events where id = 'ev-co-anchor-1'`;

@@ -43,7 +43,7 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
       url,
       clock,
       instance: "prospect-retention",
-      networks: [{ id: "slop:nyc" }],
+      networks: [{ id: "love:nyc" }],
       network: { seed: 1, maxNewPerDay: 0 },
       env: { PLATFORM_ENV: "dev" },
       log: () => {},
@@ -53,7 +53,7 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
     await service.start();
 
     const upsert = (id: string, consentState: ExternalProspectConsentState, expiresAt = start + 365 * DAY, nowMs?: number) =>
-      service!.meetup.upsertExternalProspect("slop", {
+      service!.meetup.upsertExternalProspect("love", {
         id, city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f",
         dedupeHash: id, firstName: "Synthetic", statedAge: 30, consentState, expiresAt, nowMs,
       });
@@ -137,8 +137,8 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
 
     const phone = "+12025550163";
     const who = { e164: phone, personId: null };
-    const joined = await service.accounts.join(APPS.slop, who, {
-      firstName: "Synthetic", age: 30, consent: { sms: true, wording: APPS.slop.consent.text },
+    const joined = await service.accounts.join(APPS.love, who, {
+      firstName: "Synthetic", age: 30, consent: { sms: true, wording: APPS.love.consent.text },
     });
     if (!joined.ok) throw new Error(joined.error);
     const deadline = clock.now() + 14 * DAY;
@@ -148,13 +148,13 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
       ["converted", convertedHash, joined.membership.memberId],
       ["unconverted", unconvertedHash, null],
     ] as const) {
-      expect(await service.meetup.upsertExternalProspect("slop", {
+      expect(await service.meetup.upsertExternalProspect("love", {
         id, city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f", dedupeHash,
         phoneHash: convertedMemberId ? service.accounts.phoneHash(phone) : null,
         firstName: "Synthetic", statedAge: 30, facets: { interest: "coffee" }, expiresAt: deadline, convertedMemberId,
       })).toEqual({ ok: true, id });
     }
-    const memberBefore = await service.accounts.activeMembership(APPS.slop, who);
+    const memberBefore = await service.accounts.activeMembership(APPS.love, who);
     expect(memberBefore?.membership.memberId).toBe(joined.membership.memberId);
     clock.set(deadline - 1);
     await service.purge();
@@ -165,7 +165,7 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
     expect.soft(await tombstones()).toEqual(
       [convertedHash, unconvertedHash].sort().map(hash => tombstone(hash, 104)),
     );
-    expect(await service.accounts.activeMembership(APPS.slop, who)).toEqual(memberBefore);
+    expect(await service.accounts.activeMembership(APPS.love, who)).toEqual(memberBefore);
   });
 
   test.each([
@@ -180,7 +180,7 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
     const locker = new SQL({ url: raceUrl, max: 1 });
     const makeService = (instance: string) => new NetworkService({
       url: raceUrl, clock, instance,
-      networks: [{ id: "slop:nyc" }],
+      networks: [{ id: "love:nyc" }],
       network: { seed: 1, maxNewPerDay: 0 },
       env: { PLATFORM_ENV: "dev" },
       log: () => {},
@@ -201,7 +201,7 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
       await seedCity(sql, "nyc");
       await first.start();
       await second.start();
-      expect(await first.meetup.upsertExternalProspect("slop", prospect)).toEqual({ ok: true, id: prospect.id });
+      expect(await first.meetup.upsertExternalProspect("love", prospect)).toEqual({ ok: true, id: prospect.id });
       clock.set(due);
       await sql`insert into platform.external_prospect_suppressions (city, dedupe_hash, reason, permanent, suppress_until)
         values ('nyc', 'retention-lock-sentinel', 'expired', false, ${new Date(due - 1)})`;
@@ -215,7 +215,7 @@ describe.skipIf(!pgAvailable)("external prospect retention in the Network servic
         const purger = await blockedBy(sql, owner.pid, /delete from platform\.external_prospect_suppressions/i);
         if (operation === "sweep") clock.advance(DAY);
         const overlapping = operation === "retry"
-          ? track(second.meetup.upsertExternalProspect("slop", { ...prospect, expiresAt: due + 40 * DAY }))
+          ? track(second.meetup.upsertExternalProspect("love", { ...prospect, expiresAt: due + 40 * DAY }))
           : track(second.purge());
         await blockedBy(sql, purger, waitingFor);
         return { sweep, overlapping };

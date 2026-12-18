@@ -8,7 +8,7 @@ import { checkBackendHealth } from "../../packages/core/src/vibe/backendHealthSh
 import { finishBackendShutdown } from "../../packages/core/src/vibe/backendShutdownShell.js";
 import type { HealthStatus } from "../../packages/core/src/generated/backendHealth.ts";
 import { otpConfigProblems } from "../../packages/platform/src/otp-config.ts";
-import { appForHost, stagingSiteOrigins, DEFAULT_HOST_MAP, isAppId, type AppId } from "../../packages/platform/src/apps.ts";
+import { appForHost, stagingSiteOrigins, DEFAULT_HOST_MAP, toAppId, type AppId } from "../../packages/platform/src/apps.ts";
 import { isProduction, MODEL_PROVIDER_MISSING, MODEL_PROVIDER_UNKNOWN, modelProviderFacts, requirePlatformEnv, type Env, type PlatformEnv } from "../../packages/platform/src/env.ts";
 import { isProxyHeader, PROXY_HEADERS, signedPath, signProxyHeaders, verifyProxyHeaders } from "../../packages/platform/src/proxy.ts";
 import { timingSafeEqual } from "node:crypto";
@@ -151,8 +151,9 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
     hostMap[new URL(origin).host] = app as AppId;
   }
   for (const pair of (e.BACKEND_EXTRA_HOSTS ?? "").split(",").map(s => s.trim()).filter(Boolean)) {
-    const [h, a] = pair.split("=").map(s => s?.trim().toLowerCase());
-    if (!h || !a || !isAppId(a)) throw new Error(`BACKEND_EXTRA_HOSTS: "${pair}" is not host=app with a known app`);
+    const [h, value] = pair.split("=").map(s => s?.trim().toLowerCase());
+    const a = toAppId(value);
+    if (!h || !a) throw new Error(`BACKEND_EXTRA_HOSTS: "${pair}" is not host=app with a known app`);
     if (env === "production") throw new Error("BACKEND_EXTRA_HOSTS is for staging and previews, not production");
     if (stageOrigins[a] && h !== new URL(stageOrigins[a]!).host) throw new Error("BACKEND_EXTRA_HOSTS conflicts with the staging app authority");
     if (Object.entries(stageOrigins).some(([app, origin]) => new URL(origin).host === h && app !== a)) throw new Error("BACKEND_EXTRA_HOSTS conflicts with the staging app authority");
@@ -179,7 +180,7 @@ export function loadConfig(e: Env = process.env, argv: string[] = []): BackendCo
   };
   const tickMs = ms("TICK_MS", 60_000, 1);
   const ops = opsConfigFromEnv(e, { env, build, deployed, warn: line => warnings.push(line) });
-  if (deployed && !ops.webhookUrl) warnings.push("ALERT_WEBHOOK_URL is not set: alerts are log lines only (docs/deploy.md 7.2)");
+  if (deployed && !ops.webhookUrl) warnings.push("ALERT_WEBHOOK_URL is not set: alerts are log lines only");
 
   return {
     env, deployed, databaseUrl: databaseUrl!, migrationUrl: migrationUrl ?? databaseUrl!, host, port,

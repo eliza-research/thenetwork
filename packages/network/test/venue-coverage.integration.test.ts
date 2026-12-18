@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { NEIGHBORHOOD, VENUES } from "../src/geo.ts";
-import { slopVenue } from "../service/packs.ts";
+import { loveVenue } from "../service/packs.ts";
 import { Mini } from "./mini.ts";
 
 async function ideas(request: string, area = "Upper West Side") {
@@ -42,5 +42,5 @@ test.each([
 
 test("after dark the date place is a busy lit place near the members", () => {
   const at = Date.UTC(2026, 9, 10, 23);
-  expect(slopVenue([{ lat: 40.7495, lon: -73.988 }], "coffee", at)?.id).toBe("herald-square");
+  expect(loveVenue([{ lat: 40.7495, lon: -73.988 }], "coffee", at)?.id).toBe("herald-square");
 });

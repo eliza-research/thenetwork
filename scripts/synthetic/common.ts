@@ -54,7 +54,7 @@ export const NEIGHBORHOODS: Record<City, { name: string; borough?: string }[]> =
   chicago: [],
   miami: [],
 };
-export const BUSINESS_AREAS: Record<City, string[]> = {
+export const CAREER_AREAS: Record<City, string[]> = {
   sf: ["SoMa", "Financial District", "Mission Bay", "Dogpatch", "Mission", "Hayes Valley"],
   nyc: ["Midtown", "Flatiron", "Financial District", "DUMBO", "Long Island City", "Chelsea", "SoHo"],
   la: [],

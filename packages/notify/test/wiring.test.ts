@@ -38,12 +38,12 @@ async function setup(prefs: Recipient["prefs"] = { channel: "imessage" }) {
   const store = new PgNotifyStore(sql);
   const people = new PgPeopleStore(sql);
   const person = await people.createPerson({ id: randomUUID(), e164: to, method: "inbound_message", at: now(), lowestAge: 28 });
-  await people.putMembership({ app: "friends", personId: person.id, memberId: `friends_${n}`, state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now(), leftAt: null });
+  await people.putMembership({ app: "friendship", personId: person.id, memberId: `friendship_${n}`, state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now(), leftAt: null });
   const r: Recipient = { personId: person.id, to, timeZone: NY, prefs, proactiveAllowed: true };
   const notifier = new Notifier(store, { get: id => (id === r.personId ? r : undefined) }, { isQuiet: () => false });
   const queue = new OutboundQueue({
     recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"),
-    sql, clock, provider, line: "+12125550100", app: "friends",
+    sql, clock, provider, line: "+12125550100", app: "friendship",
     checks: { live: () => true, recipient: queuePolicy(notifier, clock) },
     leakAllow: Object.values(APPS).flatMap(a => [`https://${a.domain}`, a.domain]),
   });
@@ -51,7 +51,7 @@ async function setup(prefs: Recipient["prefs"] = { channel: "imessage" }) {
 }
 
 const req = (personId: string, subjectId: string, summary = "Dinner at 7 is confirmed.") =>
-  ({ personId, app: "friends", eventType: "plan", subjectId, urgency: "requested" as const, summary });
+  ({ personId, app: "friendship", eventType: "plan", subjectId, urgency: "requested" as const, summary });
 
 describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
   beforeAll(async () => {
@@ -133,7 +133,7 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
   test("a prepared link is rebuilt into one thread update when the app grant ends before enqueue", async () => {
     const { now, store, notifier, queue, sink, sent: calls, r } = await setup({ channel: "imessage", explicit: "claude" });
     let checked = 0;
-    notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friends" && ++checked === 1 ? ["claude"] : []);
+    notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friendship" && ++checked === 1 ? ["claude"] : []);
     await notifier.setActive(r.personId, "claude", true);
     const summary = "Dinner at seven is confirmed.";
     const { item } = await notifier.add(req(r.personId, "grant-ended", summary), now());
@@ -206,13 +206,13 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
     await notifier.add({ ...req(r.personId, `exp-${mode}`), expiresAt: now() + 60_000 }, now());
     if (mode === "mixed") await notifier.add(req(r.personId, "still-live", "Another update."), now());
     if (mode === "left_app") {
-      await new PgPeopleStore(sql).putMembership({ app: "slop", personId: r.personId, memberId: `slop_${n}`, state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now(), leftAt: null });
-      await notifier.add({ ...req(r.personId, "other-app", "Another update."), app: "slop" }, now());
+      await new PgPeopleStore(sql).putMembership({ app: "love", personId: r.personId, memberId: `love_${n}`, state: "active", review: null, firstName: "Synthetic", profile: {}, joinedAt: now(), leftAt: null });
+      await notifier.add({ ...req(r.personId, "other-app", "Another update."), app: "love" }, now());
     }
     const { sent } = await notifier.dispatch(now(), sink);
     expect(sent).toHaveLength(1);
     if (mode === "erased") await new PgPeopleStore(sql).deleteAll(r.personId, r.to, "synthetic-deletion-hash", now());
-    else if (mode === "left_app") await new PgPeopleStore(sql).forgetMembership(r.personId, "friends", now());
+    else if (mode === "left_app") await new PgPeopleStore(sql).forgetMembership(r.personId, "friendship", now());
     else clock.advance(60_000);
     await queue.drain();
     expect(calls).toHaveLength(0);
@@ -222,7 +222,7 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
   test.each(["imessage", "sms"] as const)("an assistant whose links went unused twice is pointed at again after use (%s)", async channel => {
     // spec/notificationDelivery.md, "An assistant link records its selected surface"
     const { clock, now, notifier, store, sink, r } = await setup({ channel, explicit: "claude" });
-    notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friends" ? ["chatgpt", "claude"] : []);
+    notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friendship" ? ["chatgpt", "claude"] : []);
     await notifier.setActive(r.personId, "chatgpt", true);
     await notifier.setActive(r.personId, "claude", true);
     const linked = channel === "imessage" ? { mode: "deeplink", assistant: "claude" }
@@ -293,7 +293,7 @@ describe.skipIf(!pgAvailable)("notify + the Postgres outbound queue", () => {
 
   test("an SMS member with a linked assistant gets the button page, not the assistant's own link", async () => {
     const { now, notifier, sink, r } = await setup({ channel: "sms", explicit: "claude" });
-    notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friends" ? ["claude"] : []);
+    notifier.setAssistantUpdatesLookup(async (personId, app) => personId === r.personId && app === "friendship" ? ["claude"] : []);
     await notifier.setActive(r.personId, "claude", true);
     await notifier.add(req(r.personId, "sms-linked"), now());
     const { sent } = await notifier.dispatch(now(), sink);

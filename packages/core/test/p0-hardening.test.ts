@@ -246,10 +246,10 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
   it("5. getAnonymizedSourcingDemand enforces k>=5 floor, excludes minors/holds, and scopes RLS per app", async () => {
     const scopesSeen: string[] = [];
     const ticketRows = [
-      // 4 tickets in LA slop -> below k=5 floor (must be suppressed!)
-      ...Array.from({ length: 4 }, (_, i) => ({ city: "la", app_id: "slop", member_id: `slop_la_${i}` })),
-      // 6 tickets in NYC friends: 5 eligible adults + 1 minor/held -> 5 eligible (must appear under 'friends' RLS!)
-      ...Array.from({ length: 6 }, (_, i) => ({ city: "nyc", app_id: "friends", member_id: `fr_nyc_${i}` })),
+      // 4 tickets in LA love -> below k=5 floor (must be suppressed!)
+      ...Array.from({ length: 4 }, (_, i) => ({ city: "la", app_id: "love", member_id: `love_la_${i}` })),
+      // 6 tickets in NYC friendship: 5 eligible adults + 1 minor/held -> 5 eligible (must appear under 'friendship' RLS!)
+      ...Array.from({ length: 6 }, (_, i) => ({ city: "nyc", app_id: "friendship", member_id: `fr_nyc_${i}` })),
       // 5 tickets in SF ntwrk: 4 eligible adults + 1 held -> drops to 4 < 5 (must be suppressed!)
       ...Array.from({ length: 5 }, (_, i) => ({ city: "sf", app_id: "ntwrk", member_id: `nt_sf_${i}` })),
     ];
@@ -263,7 +263,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
         return [];
       }
       if (q.includes("from platform.external_sourcing_tickets")) {
-        expect(currentAppScope).toBe("slop");
+        expect(currentAppScope).toBe("love");
         return ticketRows;
       }
       if (q.includes("from network.members m") && q.includes("platform.matching_ages")) {
@@ -273,7 +273,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
         expect(q).toContain("banned");
         const appId = String(values[0]);
         expect(currentAppScope).toBe(appId);
-        if (appId === "friends") {
+        if (appId === "friendship") {
           // 5 eligible adults, exclude fr_nyc_5 (minor/held)
           return Array.from({ length: 5 }, (_, i) => ({ member_id: `fr_nyc_${i}` }));
         }
@@ -285,7 +285,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       }
       if (q.includes("from network.facets f")) {
         expect(q).toContain("having count(distinct f.member_id) >=");
-        expect(currentAppScope).toBe("friends");
+        expect(currentAppScope).toBe("friendship");
         return [{ tag: "climbing" }, { tag: "coffee" }];
       }
       return [];
@@ -301,13 +301,13 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(demand).toEqual([
       {
         city: "nyc",
-        appId: "friends",
+        appId: "friendship",
         desireLane: "ideal_friends",
         openTicketCount: 5,
         topTags: ["climbing", "coffee"],
       },
     ]);
-    expect(scopesSeen).toContain("friends");
+    expect(scopesSeen).toContain("friendship");
     expect(scopesSeen).toContain("ntwrk");
   });
 
@@ -429,8 +429,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const appliedJudgments: Array<{ oppId: string; verdict: string; reason: string }> = [];
 
     const packet: ReviewPacket = {
-      app: "friends",
-      networkId: "friends:nyc",
+      app: "friendship",
+      networkId: "friendship:nyc",
       oppId: "opp-budget-recovery",
       revision: 0,
       deadline: clock.now() + 2 * DAY,
@@ -517,8 +517,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     Object.assign(fakeTx, { array: (v: unknown[]) => v });
 
     const fakeRt = {
-      id: "friends:nyc",
-      app: { id: "friends" },
+      id: "friendship:nyc",
+      app: { id: "friendship" },
       net: { judgeReviewer: REVIEW_JUDGE_REVIEWER },
       readState: async <T>(fn: (n: any) => T) => fn({
         judgePackets: () => ({
@@ -549,7 +549,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       cost,
       judgeFor: () => frontierJudge,
       minorJudgeFor: () => frontierJudge,
-      teenFacts: async () => ({ accountDays: 30, apps: ["friends"], lineType: "mobile", firstReadingExact: true }),
+      teenFacts: async () => ({ accountDays: 30, apps: ["friendship"], lineType: "mobile", firstReadingExact: true }),
       limits: { budgetMicros: 5_000_000, requestLimit: 400 },
       log: () => {},
     });
@@ -598,7 +598,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       cost,
       judgeFor: () => downgradedJudge,
       minorJudgeFor: () => downgradedJudge,
-      teenFacts: async () => ({ accountDays: 30, apps: ["friends"], lineType: "mobile", firstReadingExact: true }),
+      teenFacts: async () => ({ accountDays: 30, apps: ["friendship"], lineType: "mobile", firstReadingExact: true }),
       limits: { budgetMicros: 5_000_000, requestLimit: 400 },
       log: () => {},
     });
@@ -615,7 +615,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const ledger = new CostLedger({ sink, clock });
 
     // Concurrent calls on the same llmHooks instance: fallback on Call A must NOT bleed into Call B!
-    const hooks = ledger.llmHooks("friends", "review_judge");
+    const hooks = ledger.llmHooks("friendship", "review_judge");
     hooks.onFallback!({
       model: "gpt-6-luna",
       from: "api.surplusintelligence.ai",
@@ -714,7 +714,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(locked.cacheId).not.toContain("vllm.corp.example");
   });
 
-  it("3. work-email underage/stop webhook persists minor_signal_at, suppresses member opt-out, and cancels open peon opportunities", async () => {
+  it("3. work-email underage/stop webhook persists minor_signal_at, suppresses member opt-out, and cancels open career opportunities", async () => {
     const clock = new SimClock(Date.UTC(2026, 11, 2, 15, 0, 0));
     const insertedMinorSignals: string[] = [];
     const stoppedCalls: Array<{ appId: string; personId: string; scope: string }> = [];
@@ -727,7 +727,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const memberId = "m_cand_1" as MemberId;
     const personId = "88888888-8888-4888-8888-888888888888";
     const opp = {
-      id: "opp-peon-1",
+      id: "opp-career-1",
       stage: "review",
       participants: [memberId, "m_mgr_1" as MemberId],
       workIntro: {
@@ -757,8 +757,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
       },
     };
     const fakeRt = {
-      id: "peon:nyc",
-      app: { id: "peon" },
+      id: "career:nyc",
+      app: { id: "career" },
       unit: { minorSignals: unitMinorSignals, optOut: optedOutSet },
       emailOf: (id: string) => (id === memberId ? "teen@school.edu" : "mgr@company.com"),
       readState: async <T>(fn: (n: typeof fakeNet) => T) => fn(fakeNet),
@@ -777,8 +777,8 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     const fakeService = {
       clock,
       sql: fakeSql,
-      apps: { peon: { id: "peon" } },
-      runtimes: new Map([["peon:nyc", fakeRt]]),
+      apps: { career: { id: "career" } },
+      runtimes: new Map([["career:nyc", fakeRt]]),
       stopped: async (app: { id: string }, pid: string, scope: string) => {
         stoppedCalls.push({ appId: app.id, personId: pid, scope });
       },
@@ -786,7 +786,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
 
     const res = await NetworkService.prototype.recordWorkEmailSafetySignal.call(fakeService, {
       kind: "underage",
-      oppId: "opp-peon-1",
+      oppId: "opp-career-1",
       email: "teen@school.edu",
       reason: "I am 16 and in high school",
     });
@@ -796,12 +796,12 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(res.suppressedMembers).toBe(1);
     expect(res.cancelledOpps).toBe(1);
     expect(insertedMinorSignals).toEqual([personId]);
-    expect(stoppedCalls).toEqual([{ appId: "peon", personId, scope: "global" }]);
+    expect(stoppedCalls).toEqual([{ appId: "career", personId, scope: "global" }]);
     expect(inboundCalls).toEqual([{ memberId, keyword: "STOP" }]);
     expect(optedOutSet.get(memberId)).toBe(true);
     expect(unitMinorSignals).toHaveLength(1);
-    expect(bounceCalls).toEqual(["opp-peon-1"]);
-    expect(decideCalls).toEqual([{ oppId: "opp-peon-1", decision: "reject" }]);
+    expect(bounceCalls).toEqual(["opp-career-1"]);
+    expect(decideCalls).toEqual([{ oppId: "opp-career-1", decision: "reject" }]);
   });
 
   it("4. proactiveColdStartFallbackTick strictly excludes accounts with minor_signal_at or age_conflict", async () => {
@@ -851,9 +851,9 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     }) as unknown as SQL;
 
     const fakeRt = {
-      id: "friends:nyc",
+      id: "friendship:nyc",
       city: "nyc",
-      app: { id: "friends" },
+      app: { id: "friendship" },
       net: { opps: new Map() },
       scoped: async <T>(fn: (tx: SQL) => Promise<T>) => fn(fakeTx),
     };
@@ -1129,7 +1129,7 @@ describe("health backlog scope", () => {
     };
     (tx as any).array = (values: unknown[]) => values;
     const fakeRt = {
-      pg: { id: "slop:nyc" }, id: "slop:nyc", app: { id: "slop" }, city: "nyc", cities: ["nyc"],
+      pg: { id: "love:nyc" }, id: "love:nyc", app: { id: "love" }, city: "nyc", cities: ["nyc"],
       host: { instance: "test" }, adapter: { name: "sms" }, matchingAllowed: true,
       retry: [], net: { matchingEnabled: () => true },
       clock: new SimClock(Date.UTC(2026, 11, 2)), lastTick: null,
@@ -1195,7 +1195,7 @@ describe("safety actions resolve the member's city runtime", () => {
   it("hold on a non-default-city member applies in their runtime; reports merge runtimes", async () => {
     const held: string[] = [];
     const mkRt = (id: string, city: string, members: string[], reports: unknown[]) => ({
-      id, city, app: { id: "slop" }, unit: {},
+      id, city, app: { id: "love" }, unit: {},
       readState: async (fn: (n: any) => unknown) => fn({ safetyReports: () => reports }),
       unitOfWork: async (fn: (n: any) => unknown) => fn({
         holdMember: (memberId: string) => {
@@ -1206,20 +1206,20 @@ describe("safety actions resolve the member's city runtime", () => {
       }),
       scoped: async () => [],
     });
-    const nyc = mkRt("slop:nyc", "nyc", [], [{ id: "r-nyc", at: 1 }]);
-    const la = mkRt("slop:la", "la", ["m-la"], [{ id: "r-la", at: 2 }]);
+    const nyc = mkRt("love:nyc", "nyc", [], [{ id: "r-nyc", at: 1 }]);
+    const la = mkRt("love:la", "la", ["m-la"], [{ id: "r-la", at: 2 }]);
     const fakeService = {
-      runtimes: new Map([["slop:nyc", nyc], ["slop:la", la]]),
+      runtimes: new Map([["love:nyc", nyc], ["love:la", la]]),
       runtimeOfMember: async () => la,
       personOfMember: async () => undefined,
       membersOfPerson: NetworkService.prototype["membersOfPerson" as never],
       audited: async (_rt: unknown, _u: unknown, _t: unknown, _d: unknown, fn: () => unknown) => fn(),
       clock: new SimClock(Date.UTC(2026, 11, 2)),
     };
-    const user = { id: "staff-1", roles: ["safety@slop"], grants: [{ role: "safety", app: "slop" }], via: "token" };
+    const user = { id: "staff-1", roles: ["safety@love"], grants: [{ role: "safety", app: "love" }], via: "token" };
     const res = await (NetworkService.prototype as any).hold.call(fakeService, user, nyc, "m-la", "credible report");
     expect(res.ok).toBe(true);
-    expect(held).toEqual(["slop:la:m-la"]);
+    expect(held).toEqual(["love:la:m-la"]);
     const reports = await (NetworkService.prototype as any).safetyReports.call(fakeService, nyc);
     expect(reports.map((r: { id: string }) => r.id).sort()).toEqual(["r-la", "r-nyc"]);
   });

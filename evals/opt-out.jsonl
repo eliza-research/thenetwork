@@ -111,7 +111,7 @@
 {"text": "how do I cancel my subscription?", "label": "not_stop", "lang": "en"}
 {"text": "I might cancel my membership", "label": "not_stop", "lang": "en"}
 {"text": "cancel my subscription on instagram", "label": "not_stop", "lang": "en"}
-{"text": "cancel my peon subscription", "label": "not_stop", "lang": "en"}
+{"text": "cancel my career subscription", "label": "not_stop", "lang": "en"}
 {"text": "cancel my membership in the Friday group", "label": "not_stop", "lang": "en"}
 {"text": "She said cancel my subscription", "label": "not_stop", "lang": "en"}
 {"text": "I don't want these texts", "label": "stop", "lang": "en"}
@@ -274,8 +274,8 @@
 {"text": "take me off the list please", "label": "stop", "lang": "en"}
 {"text": "STOPP", "label": "stop", "lang": "en"}
 {"text": "stooop", "label": "stop", "lang": "en"}
-{"text": "stop slop", "label": "not_stop", "lang": "en"}
-{"text": "quit peon", "label": "not_stop", "lang": "en"}
+{"text": "stop love", "label": "not_stop", "lang": "en"}
+{"text": "quit career", "label": "not_stop", "lang": "en"}
 {"text": "remove me from the group chat with Ana?", "label": "not_stop", "lang": "en"}
 {"text": "pls stop", "label": "stop", "lang": "en"}
 {"text": "stop pls", "label": "stop", "lang": "en"}
@@ -328,7 +328,7 @@
 {"text":"my friend said stop","label":"not_stop","lang":"en"}
 {"text":"I said stop by at 7","label":"not_stop","lang":"en"}
 {"text":"I said cancel","label":"not_stop","lang":"en"}
-{"text":"stop slop stop slop","label":"not_stop","lang":"en"}
+{"text":"stop love stop love","label":"not_stop","lang":"en"}
 {"text": "Do not quit texting me", "label": "not_stop", "lang": "en"}
 {"text": "Don't cease messaging me", "label": "not_stop", "lang": "en"}
 {"text": "Quit texting me and do not cease calling me", "label": "stop", "lang": "en"}
@@ -369,7 +369,7 @@
 {"text": "She said, delete my number. I agree, delete my number", "label": "stop", "lang": "en"}
 {"text": "my wife said, unsubscribe. unsubscribe me", "label": "stop", "lang": "en"}
 {"text": "He told me, delete it. Delete my number", "label": "stop", "lang": "en"}
-{"text": "I asked to unsubscribe. Unsubscribe from slop", "label": "not_stop", "lang": "en"}
+{"text": "I asked to unsubscribe. Unsubscribe from love", "label": "not_stop", "lang": "en"}
 {"text": "how does unsubscribe work?", "label": "not_stop", "lang": "en"}
 {"text": "what does opt out mean?", "label": "not_stop", "lang": "en"}
 {"text": "what's unsubscribe?", "label": "not_stop", "lang": "en"}
@@ -552,7 +552,7 @@
 {"text": "favor de no enviarme mensajes los fines de semana", "label": "not_stop", "lang": "es"}
 {"text": "favor de no enviarme mensajes despues de las 10pm", "label": "not_stop", "lang": "es"}
 {"text": "favor de no enviarme el informe", "label": "not_stop", "lang": "es"}
-{"text": "favor de no enviarme mensajes de peon", "label": "not_stop", "lang": "es"}
+{"text": "favor de no enviarme mensajes de career", "label": "not_stop", "lang": "es"}
 {"text": "favor de enviarme la direccion", "label": "not_stop", "lang": "es"}
 {"text": "favor de llamarme el lunes", "label": "not_stop", "lang": "es"}
 {"text": "favor de no llamarme todavia", "label": "not_stop", "lang": "es"}

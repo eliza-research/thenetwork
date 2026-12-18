@@ -137,24 +137,24 @@
 {"text":"need advice about switching into ML","desire":"ai_mentor"}
 {"text":"want to learn from someone senior in ML","desire":"ai_mentor"}
 {"text":"looking for career guidance in AI","desire":"ai_mentor"}
-{"text":"I want to make new friends","desire":"new_friends"}
-{"text":"just moved here and don't know anyone in the city","desire":"new_friends"}
-{"text":"looking to make some friends","desire":"new_friends"}
-{"text":"want to meet new people and make friends","desire":"new_friends"}
-{"text":"hoping to make a few new friends","desire":"new_friends"}
-{"text":"I need more friends honestly","desire":"new_friends"}
-{"text":"want to expand my social circle","desire":"new_friends"}
-{"text":"looking for people to hang out with","desire":"new_friends"}
-{"text":"would love to find a friend group","desire":"new_friends"}
-{"text":"I'm kinda lonely here, want to meet people","desire":"new_friends"}
-{"text":"trying to make real friends in nyc","desire":"new_friends"}
-{"text":"want new friends who like the same stuff as me","desire":"new_friends"}
-{"text":"I don't know many people in new york","desire":"new_friends"}
-{"text":"make a few new friends in the city","desire":"new_friends"}
-{"text":"looking for good friends, not networking","desire":"new_friends"}
-{"text":"want to grow my circle a bit","desire":"new_friends"}
-{"text":"hoping to find buddies to do stuff with","desire":"new_friends"}
-{"text":"need some pals in the neighborhood","desire":"new_friends"}
+{"text":"I want to make new friends","desire":"new_friendship"}
+{"text":"just moved here and don't know anyone in the city","desire":"new_friendship"}
+{"text":"looking to make some friends","desire":"new_friendship"}
+{"text":"want to meet new people and make friends","desire":"new_friendship"}
+{"text":"hoping to make a few new friends","desire":"new_friendship"}
+{"text":"I need more friends honestly","desire":"new_friendship"}
+{"text":"want to expand my social circle","desire":"new_friendship"}
+{"text":"looking for people to hang out with","desire":"new_friendship"}
+{"text":"would love to find a friend group","desire":"new_friendship"}
+{"text":"I'm kinda lonely here, want to meet people","desire":"new_friendship"}
+{"text":"trying to make real friends in nyc","desire":"new_friendship"}
+{"text":"want new friends who like the same stuff as me","desire":"new_friendship"}
+{"text":"I don't know many people in new york","desire":"new_friendship"}
+{"text":"make a few new friends in the city","desire":"new_friendship"}
+{"text":"looking for good friends, not networking","desire":"new_friendship"}
+{"text":"want to grow my circle a bit","desire":"new_friendship"}
+{"text":"hoping to find buddies to do stuff with","desire":"new_friendship"}
+{"text":"need some pals in the neighborhood","desire":"new_friendship"}
 {"text":"I want to join a dinner club","desire":"dinner_club"}
 {"text":"looking for a regular dinner group","desire":"dinner_club"}
 {"text":"would love a supper club with neighbors","desire":"dinner_club"}
@@ -219,20 +219,20 @@
 {"text":"looking for pitch feedback before demo day","desire":"pitch_feedback"}
 {"text":"could use feedback on my seed deck","desire":"pitch_feedback"}
 {"text":"want someone to read my pitch deck","desire":"pitch_feedback"}
-{"text":"I want to meet someone to date","desire":"dating"}
-{"text":"looking to go on some dates","desire":"dating"}
-{"text":"I'm single and want to start dating again","desire":"dating"}
-{"text":"would love to find a girlfriend","desire":"dating"}
-{"text":"hoping to meet a boyfriend","desire":"dating"}
-{"text":"looking for something romantic","desire":"dating"}
-{"text":"want to meet someone special","desire":"dating"}
-{"text":"interested in dating, nothing casual","desire":"dating"}
-{"text":"I want a relationship","desire":"dating"}
-{"text":"looking for someone to date in brooklyn","desire":"dating"}
-{"text":"want to go on dates with people who aren't on apps","desire":"dating"}
-{"text":"open to romance","desire":"dating"}
-{"text":"looking for a partner, like a romantic partner","desire":"dating"}
-{"text":"I'd like to find a husband eventually lol","desire":"dating"}
+{"text":"I want to meet someone to date","desire":"love"}
+{"text":"looking to go on some dates","desire":"love"}
+{"text":"I'm single and want to start dating again","desire":"love"}
+{"text":"would love to find a girlfriend","desire":"love"}
+{"text":"hoping to meet a boyfriend","desire":"love"}
+{"text":"looking for something romantic","desire":"love"}
+{"text":"want to meet someone special","desire":"love"}
+{"text":"interested in dating, nothing casual","desire":"love"}
+{"text":"I want a relationship","desire":"love"}
+{"text":"looking for someone to date in brooklyn","desire":"love"}
+{"text":"want to go on dates with people who aren't on apps","desire":"love"}
+{"text":"open to romance","desire":"love"}
+{"text":"looking for a partner, like a romantic partner","desire":"love"}
+{"text":"I'd like to find a husband eventually lol","desire":"love"}
 {"text":"want to play chess over the board","desire":"chess_games"}
 {"text":"looking for chess opponents","desire":"chess_games"}
 {"text":"anyone want to play chess in Washington Square","desire":"chess_games"}
@@ -244,17 +244,17 @@
 {"text":"need a chess buddy","desire":"chess_games"}
 {"text":"anyone up for some chess games?","desire":"chess_games"}
 {"text":"looking for chess players nearby","desire":"chess_games"}
-{"text":"want to meet other parents nearby","desire":"parent_friends"}
-{"text":"looking for parent friends in the neighborhood","desire":"parent_friends"}
-{"text":"hoping to find playdates for my toddler","desire":"parent_friends"}
-{"text":"would love to meet other moms","desire":"parent_friends"}
-{"text":"looking for other dads to hang with","desire":"parent_friends"}
-{"text":"want to connect with families nearby","desire":"parent_friends"}
-{"text":"new mom, looking for mom friends","desire":"parent_friends"}
-{"text":"any parents with little kids want to meet up","desire":"parent_friends"}
-{"text":"looking for fellow parents to do stuff with","desire":"parent_friends"}
-{"text":"want playdates for my 3 year old","desire":"parent_friends"}
-{"text":"hoping to meet other families with toddlers","desire":"parent_friends"}
+{"text":"want to meet other parents nearby","desire":"parent_friendship"}
+{"text":"looking for parent friends in the neighborhood","desire":"parent_friendship"}
+{"text":"hoping to find playdates for my toddler","desire":"parent_friendship"}
+{"text":"would love to meet other moms","desire":"parent_friendship"}
+{"text":"looking for other dads to hang with","desire":"parent_friendship"}
+{"text":"want to connect with families nearby","desire":"parent_friendship"}
+{"text":"new mom, looking for mom friends","desire":"parent_friendship"}
+{"text":"any parents with little kids want to meet up","desire":"parent_friendship"}
+{"text":"looking for fellow parents to do stuff with","desire":"parent_friendship"}
+{"text":"want playdates for my 3 year old","desire":"parent_friendship"}
+{"text":"hoping to meet other families with toddlers","desire":"parent_friendship"}
 {"text":"want to find people to run with","desire":"run_club"}
 {"text":"looking for a running buddy","desire":"run_club"}
 {"text":"anyone want to join a run club","desire":"run_club"}

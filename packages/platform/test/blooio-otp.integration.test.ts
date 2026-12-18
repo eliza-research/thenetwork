@@ -81,13 +81,13 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       const sent = requests.at(-1)!;
       expect(sent.code).toMatch(/^\d{6}$/); expect(sent.from).toBe(ENV.BLOOIO_FROM); expect(sent.to).toBe(p); expect(sent.key).toMatch(/^otp:/);
       expect(await start.text()).not.toContain(sent.code);
-      const c = await store.latestChallenge("peon", p);
+      const c = await store.latestChallenge("career", p);
       expect(c).toMatchObject({ provider: "blooio", attempts: 0, expiresAt: now + 600000 });
-      expect(c!.codeHash).toBe(keyedHash(KEY, `peon:${p}:${sent.code}`));
+      expect(c!.codeHash).toBe(keyedHash(KEY, `career:${p}:${sent.code}`));
       expect(JSON.stringify(c)).not.toContain(sent.code);
-      expect(await service(provider()).verify("friends", p, sent.code)).toBe(false);
+      expect(await service(provider()).verify("friendship", p, sent.code)).toBe(false);
       const first = await post("/api/auth/otp/verify", { phone: p, code: sent.code });
-      expect(first.status).toBe(200); expect(first.headers.get("set-cookie")).toContain("sid_peon=");
+      expect(first.status).toBe(200); expect(first.headers.get("set-cookie")).toContain("sid_career=");
       expect((await post("/api/auth/otp/verify", { phone: p, code: sent.code })).status).toBe(400);
       expect(logs.join("\n")).not.toContain(sent.code);
     } finally { await http.stop(true); }
@@ -138,7 +138,7 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       expect(blocked.status).toBe(400);
       expect(await blocked.json()).toMatchObject({ error: "turnstile" });
       expect(requests.length).toBe(before);
-      expect(await store.latestChallenge("friends", p)).toBeUndefined();
+      expect(await store.latestChallenge("friendship", p)).toBeUndefined();
       expect(() => createPublicApi({ ...options, turnstile: undefined })).toThrow("Turnstile");
       expect((await call("slop.date", "/api/auth/otp/start", { phone: p })).status).toBe(400);
       const start = await call("friends.help", "/api/auth/otp/start", { phone: p, turnstileToken: "ok" });
@@ -146,9 +146,9 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
       const sent = requests.at(-1)!;
       expect(sent.to).toBe(p);
       expect(await start.text()).not.toContain(sent.code);
-      expect(await store.latestChallenge("friends", p)).toMatchObject({
+      expect(await store.latestChallenge("friendship", p)).toMatchObject({
         provider: "blooio",
-        codeHash: keyedHash(KEY, `friends:${p}:${sent.code}`),
+        codeHash: keyedHash(KEY, `friendship:${p}:${sent.code}`),
         attempts: 0,
         expiresAt: now + 600000,
       });
@@ -174,7 +174,7 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
           neighborhood: "Bay Area",
           about: "Programming and climbing.",
           interests: ["camping"],
-          consent: { sms: true, version: APPS.friends.consent.version },
+          consent: { sms: true, version: APPS.friendship.consent.version },
         },
         cookie,
       );
@@ -198,7 +198,7 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
         wrong = code === "000000" ? "999999" : "000000";
       for (let attempt = 0; attempt < 5; attempt++)
         expect((await call("friends.help", "/api/auth/otp/verify", { phone: guessed, code: wrong })).status).toBe(400);
-      expect((await store.latestChallenge("friends", guessed))!.attempts).toBe(5);
+      expect((await store.latestChallenge("friendship", guessed))!.attempts).toBe(5);
       expect((await call("friends.help", "/api/auth/otp/verify", { phone: guessed, code })).status).toBe(400);
       expect(logs.join("\n")).not.toContain(code);
     } finally {
@@ -211,7 +211,7 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
     const api = createPublicApi({ store, otp: provider(), env: { PLATFORM_ENV: "dev" }, hashKey: KEY, now: () => now, minStartMs: 0, minVerifyMs: 0, log: l => logs.push(l) });
     const response = await api.fetch(new Request("http://localhost:5103/api/auth/otp/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: p }) }));
     expect(response!.status).toBe(200);
-    const c = await new PgPeopleStore(sql).latestChallenge("peon", p);
+    const c = await new PgPeopleStore(sql).latestChallenge("career", p);
     expect(c).toHaveProperty("providerChatId", `chat_${c!.providerRef}`);
     const [row] = await sql`select provider_ref, provider_chat_id from platform.otp_challenges where id = ${c!.id}`;
     const client = new BlooioClient({ apiKey: ENV.BLOOIO_API_KEY, baseUrl: `http://127.0.0.1:${server.port}/v4` });
@@ -226,39 +226,39 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
     }
     mode = "no-chat";
     const legacy = phone();
-    await service(provider()).start(APPS.peon, legacy, legacy, false);
-    expect(await store.latestChallenge("peon", legacy)).toHaveProperty("providerChatId", null);
-    expect(await service(provider()).verify("peon", legacy, requests.at(-1)!.code, legacy)).toBe(true);
+    await service(provider()).start(APPS.career, legacy, legacy, false);
+    expect(await store.latestChallenge("career", legacy)).toHaveProperty("providerChatId", null);
+    expect(await service(provider()).verify("career", legacy, requests.at(-1)!.code, legacy)).toBe(true);
   });
 
   test("expiry, wrong attempts, rate limits and provider switches cannot consume another provider's challenge", async () => {
     mode = "queued"; const otp = service(provider());
-    let p = phone(); await otp.start(APPS.peon, p, p, false); let code = requests.at(-1)!.code;
+    let p = phone(); await otp.start(APPS.career, p, p, false); let code = requests.at(-1)!.code;
     const other = service({ name: "twilio_verify", send: async () => ({}), check: async () => true });
-    expect(await other.verify("peon", p, code)).toBe(false);
-    expect((await store.latestChallenge("peon", p))!.attempts).toBe(0);
-    expect(await otp.verify("peon", p, code)).toBe(true);
-    p = phone(); await otp.start(APPS.peon, p, p, false); code = requests.at(-1)!.code;
+    expect(await other.verify("career", p, code)).toBe(false);
+    expect((await store.latestChallenge("career", p))!.attempts).toBe(0);
+    expect(await otp.verify("career", p, code)).toBe(true);
+    p = phone(); await otp.start(APPS.career, p, p, false); code = requests.at(-1)!.code;
     const prior = requests.length;
-    expect((await otp.start(APPS.peon, p, p, false)).ok).toBe(false); expect(requests.length).toBe(prior);
-    now += 600001; expect(await otp.verify("peon", p, code)).toBe(false);
-    p = phone(); await otp.start(APPS.peon, p, p, false); code = requests.at(-1)!.code;
+    expect((await otp.start(APPS.career, p, p, false)).ok).toBe(false); expect(requests.length).toBe(prior);
+    now += 600001; expect(await otp.verify("career", p, code)).toBe(false);
+    p = phone(); await otp.start(APPS.career, p, p, false); code = requests.at(-1)!.code;
     const wrong = code === "000000" ? "999999" : "000000";
-    for (let i = 0; i < 5; i++) expect(await otp.verify("peon", p, wrong, p)).toBe(false);
-    expect(await otp.verify("peon", p, code, p)).toBe(false);
-    p = phone(); await store.putChallenge({ app: "peon", e164: p, provider: "twilio_verify", providerRef: "synthetic-verification", codeHash: null, attempts: 0, createdAt: now, expiresAt: now + 600000, consumedAt: null });
-    expect(await otp.verify("peon", p, "123456", p)).toBe(false); expect((await store.latestChallenge("peon", p))!.attempts).toBe(0);
-    expect(await other.verify("peon", p, "123456", p)).toBe(true);
+    for (let i = 0; i < 5; i++) expect(await otp.verify("career", p, wrong, p)).toBe(false);
+    expect(await otp.verify("career", p, code, p)).toBe(false);
+    p = phone(); await store.putChallenge({ app: "career", e164: p, provider: "twilio_verify", providerRef: "synthetic-verification", codeHash: null, attempts: 0, createdAt: now, expiresAt: now + 600000, consumedAt: null });
+    expect(await otp.verify("career", p, "123456", p)).toBe(false); expect((await store.latestChallenge("career", p))!.attempts).toBe(0);
+    expect(await other.verify("career", p, "123456", p)).toBe(true);
   });
 
   test("rejected, malformed and uncertain sends never create a usable challenge or try another provider", async () => {
     for (mode of ["reject", "failed", "missing-id", "missing-status", "unknown", "timeout"]) {
       const p = phone(), count = requests.length, logCount = logs.length;
-      expect(await service(provider()).start(APPS.peon, p, p, false)).toEqual({ ok: true });
+      expect(await service(provider()).start(APPS.career, p, p, false)).toEqual({ ok: true });
       expect(requests.length).toBe(count + 1);
-      expect(await store.latestChallenge("peon", p)).toBeUndefined();
+      expect(await store.latestChallenge("career", p)).toBeUndefined();
       const diagnostic = mode === "reject" ? "failure=blocked, http=403" : mode === "failed" ? "failure=unknown, http=none" : mode === "timeout" ? "failure=retryable, http=none" : mode === "missing-id" ? "failure=retryable, http=200" : "failure=retryable, http=201";
-      expect(logs.slice(logCount)).toEqual([`[otp] send failed for peon: Blooio OTP send was not confirmed; no fallback was attempted (${diagnostic})`]);
+      expect(logs.slice(logCount)).toEqual([`[otp] send failed for career: Blooio OTP send was not confirmed; no fallback was attempted (${diagnostic})`]);
       for (const secret of [requests.at(-1)!.code, p, "synthetic-key"]) expect(logs.join("\n")).not.toContain(secret);
     }
   });
@@ -269,13 +269,13 @@ describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
     const ledger = new CostLedger({ clock: { now: () => now }, rates: costRatesFromEnv({ COST_SMS_USD: "0.009" }),
       sink: { write(rows: CostRow[]) { const write = sink.write(rows); writes.push(write); return write; }, totals: day => sink.totals(day) } });
     mode = "queued";
-    await service(ledger.meterOtp(provider())).start(APPS.peon, phone(), "cost-accepted", false);
+    await service(ledger.meterOtp(provider())).start(APPS.career, phone(), "cost-accepted", false);
     mode = "reject";
-    await service(ledger.meterOtp(provider())).start(APPS.peon, phone(), "cost-rejected", false);
+    await service(ledger.meterOtp(provider())).start(APPS.career, phone(), "cost-rejected", false);
     await Promise.all(writes);
     const rows = await sql`select app_id, kind, provider, cost_usd::float8 as cost, estimated, detail from network.cost_ledger`;
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ app_id: "peon", kind: "otp_verify", provider: "blooio", cost: 0.009, estimated: true, detail: { pricing: "sms_estimate", acceptance: "provider" } });
+    expect(rows[0]).toMatchObject({ app_id: "career", kind: "otp_verify", provider: "blooio", cost: 0.009, estimated: true, detail: { pricing: "sms_estimate", acceptance: "provider" } });
     for (const sent of requests) expect(JSON.stringify(rows)).not.toContain(sent.code);
     expect(JSON.stringify(rows)).not.toContain("synthetic-key");
     expect(JSON.stringify(rows)).not.toContain("+1212");

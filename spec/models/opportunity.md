@@ -12,7 +12,7 @@ After an ambiguous answer to a timed offer, the reply slot keeps a time choice o
 
 Production uses the generated [opportunity lifecycle](../opportunityLifecycle.md), [probe dispatch](../probeDispatch.md), [review deadline rule](../reviewDeadline.md), and [meeting confirmation and attendance settlement](../meetingSettlement.md). The Network shell keeps the roster, persisted statuses, channel effects, and attendance records. The [repeat encounter rules](../repeatEncounter.md) cover a new review after two private responses to the same completed meeting.
 
-The [outreach policy](../outreachPolicy.md) counts a confirmed initial invitation at probe expiry or after 72 hours. This model covers member answers in the pair path. An assistant's profile submission leaves the outreach state in place and does not call the modeled answer action, so it never starts, confirms or closes a job posting read-back ([posting policy](../postingPolicy.md), "Only the member's own text in the thread issues a command"). Group deadlines, pre-receipt stored entries, and the one-time re-engagement are outside its bounds. A reply to an expired probe ([probe reply rules](../probeReply.md), "A late answer to an expired probe hears once that the invitation ended") gets one direct answer and changes no opportunity state, so the modeled answer action does not take it. A replacement keeps the yes of a requester and asks again each other member who heard about the earlier roster ([probe dispatch](../probeDispatch.md), "A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster"); the model takes the pair path, and the shell applies the same rule to an activity-partner plan backfill. A direct answer to a probe that the replacement voided gets one honest answer that the plan changed and changes no opportunity state ([probe reply rules](../probeReply.md), "A late answer to an expired probe hears once that the invitation ended"), so the modeled answer action does not take it either. A direct answer to a probe that was waiting when its opportunity closed gets the same one honest answer that the invitation ended and changes no opportunity state, so the modeled answer action does not take it. The model uses the 48-hour window of a generic probe for every probe; the probe dispatch rules give a Slop probe and a time question 24 hours ([probe dispatch](../probeDispatch.md), "A reply or an expired deadline settles the probe").
+The [outreach policy](../outreachPolicy.md) counts a confirmed initial invitation at probe expiry or after 72 hours. This model covers member answers in the pair path. An assistant's profile submission leaves the outreach state in place and does not call the modeled answer action, so it never starts, confirms or closes a job posting read-back ([posting policy](../postingPolicy.md), "Only the member's own text in the thread issues a command"). Group deadlines, pre-receipt stored entries, and the one-time re-engagement are outside its bounds. A reply to an expired probe ([probe reply rules](../probeReply.md), "A late answer to an expired probe hears once that the invitation ended") gets one direct answer and changes no opportunity state, so the modeled answer action does not take it. A replacement keeps the yes of a requester and asks again each other member who heard about the earlier roster ([probe dispatch](../probeDispatch.md), "A replacement keeps a requester's yes and asks again every other member who heard about the earlier roster"); the model takes the pair path, and the shell applies the same rule to an activity-partner plan backfill. A direct answer to a probe that the replacement voided gets one honest answer that the plan changed and changes no opportunity state ([probe reply rules](../probeReply.md), "A late answer to an expired probe hears once that the invitation ended"), so the modeled answer action does not take it either. A direct answer to a probe that was waiting when its opportunity closed gets the same one honest answer that the invitation ended and changes no opportunity state, so the modeled answer action does not take it. The model uses the 48-hour window of a generic probe for every probe; the probe dispatch rules give a Love probe and a time question 24 hours ([probe dispatch](../probeDispatch.md), "A reply or an expired deadline settles the probe").
 
 Review ([automated review](../automatedReview.md)). The review part of an item has a phase (`awaiting` the judge, `held` for staff, `decided`, `stopped`) and an approver (`judge` or `staff`). `judgeRecord(o, verdict, packetCurrent, env)` is `ConsentNetwork.recordJudgment`: an approval by the review judge, or a hold for staff for any other verdict, also `cannot_run` for the tick's `judge_overdue` hold, merged here into one step. A judgment for a changed packet changes nothing, and failed gates close the item as invalidated with no approval. `staffApprove(o, env)` is `decide` approve, only for a held item. `reject` takes any open item. `stopApproved` closes an approved item that is still probing. `replaceOrClose` swaps in only a roster that the approval covered (`judgedRosters`: the base roster and each single swap with an alternate; `replacement_not_judged` otherwise). A staff approval stores no rosters (`decide` sets no `judgedRosters`), so a staff-approved item closes on a replacement. `contactNeedsRecordedApproval` and `heldItemNeedsStaff` state the rule. Changed (owner decisions D15 to D17 of 2026-11-22): the review judge approves each item and staff decide only held items, because the owner removed human review.
 
@@ -26,7 +26,7 @@ Known drift (the owner has not decided which side is correct): the model's `clos
 
 The executable [rescheduling rules](../meetingReschedule.md) cover independent consent to a new start and the booked revision. The [calendar](../calendarInvite.md) and [group late arrival](../groupLateArrival.md) rules use that revision to validate a later download or send. The retained model below abstracts from revised starts and group logistics.
 
-The [probe reply rules](../probeReply.md) distinguish a direct withdrawal from a qualified use of the same words. A direct withdrawal declines the offer. A quoted or negated use and an unbound time keep its current probe open. The first member's accepted slots can narrow and renumber the next member's offer. A valid ordinal or day group acts only on that member's current offer. The reviewed Slop test checks the selected start. This standalone model abstracts the precise slots to all, none, or unresolved.
+The [probe reply rules](../probeReply.md) distinguish a direct withdrawal from a qualified use of the same words. A direct withdrawal declines the offer. A quoted or negated use and an unbound time keep its current probe open. The first member's accepted slots can narrow and renumber the next member's offer. A valid ordinal or day group acts only on that member's current offer. The reviewed Love test checks the selected start. This standalone model abstracts the precise slots to all, none, or unresolved.
 
 A complete direct list can name offered days with consecutive or joined abbreviations. A leading “either” or “both” does not break the list, and a refusal after such a list refuses the named days. Ordinals in a direct list need no joiner between them, and “are good” affirms a pair the way “is good” affirms one. A refusal after a single abbreviated day refuses that day, so a leading “either” cannot turn it into a yes for every offered time. A day with several offered times needs a precise choice. A day without an offered time keeps the list open unless the member used “or” to give an offered alternative. A word in ordinary prose does not add a day. The signed booking test checks the exact selected times before and after a clarification.
 
@@ -645,9 +645,9 @@ module opportunity {
     }
   }
 
-  // The Slop history projects only the exact named pair. The queue is the oracle for valid original
+  // The Love history projects only the exact named pair. The queue is the oracle for valid original
   // receipts, so delivered reveals are distinct from collected reveals and anonymous probes.
-  pure def observeSlopIntroductions(s: S): S =
+  pure def observeLoveIntroductions(s: S): S =
     OPPS.fold(s, (acc, o) => {
       val x = op(acc, o)
       if (x.firstIntroduction or x.parts.size() != 2 or x.review.decision != "approve"
@@ -661,7 +661,7 @@ module opportunity {
   pure def unhold(q: str): str = if (q == "held") "pending" else q
   pure def heardFrom(s: S, m: str): S = {
     val x = mm(s, m)
-    val s1 = putM(observeSlopIntroductions(s), m, { ...x, initialInvites: Set(), outbound: 0, onlyWhenAsked: false })
+    val s1 = putM(observeLoveIntroductions(s), m, { ...x, initialInvites: Set(), outbound: 0, onlyWhenAsked: false })
     OPP_ORDER.foldl(s1, (acc, o) => putO(acc, o, { ...op(acc, o),
       probeQ: op(acc, o).probeQ.set(m, unhold(op(acc, o).probeQ.get(m))),
       revealQ: op(acc, o).revealQ.set(m, unhold(op(acc, o).revealQ.get(m))) }))
@@ -742,7 +742,7 @@ module opportunity {
     val aw = mm(s, m).aw
     val yn = readYesNo(intent)
     if (intent == "job_post") {
-      // peon: postingTurn (jobs.ts) reads the post back and sets awaiting "posting" with no expect.
+      // career: postingTurn (jobs.ts) reads the post back and sets awaiting "posting" with no expect.
       putM(s, m, { ...mm(s, m), aw: { kind: "posting", opp: "", at: s.now, clarified: false, timeChoice: false } })
     } else if (aw.kind == "posting") {
       // The manager's yes or no to the read-back ends the draft. SD-043: the slot goes back to a
@@ -852,7 +852,7 @@ module opportunity {
     // a reported no-show who did not answer counts once here, and is marked counted (SD-328).
     val counted = going.select(p => not(present(p)) and not(said(p)) and reported(p))
     val nsc = counted.foldl(x.noShowCount, (acc, p) => acc.set(p, acc.get(p) + 1))
-    // Project the Friends plan's contribution per opportunity. A delivered reveal represents the
+    // Project the Friendship plan's contribution per opportunity. A delivered reveal represents the
     // exact current booking receipt here. The production member history also retains RSVP evidence.
     val learned = if (o == "o1") going.select(p => present(p) and x.revealQ.get(p) == "delivered") else List()
     val learnedAt = learned.foldl(x.learnedAttendanceAt, (acc, p) => acc.set(p, x.meetingAt))
@@ -1225,7 +1225,7 @@ module opportunity {
     if (s.toDeliver == Set()) s' = popped
     else { nondet d = s.toDeliver.oneOf() s' = deliverOne(popped, d, s.jobEnv) },
   }
-  action runRefresh = all { jobIs("refresh"), s' = refreshUnanswered(observeSlopIntroductions(popped)) }
+  action runRefresh = all { jobIs("refresh"), s' = refreshUnanswered(observeLoveIntroductions(popped)) }
   action runAdv = all { jobIs("adv"), s' = advance(popped, job.o, s.jobEnv) }
   action runExp = all { jobIs("exp"), s' = expireProbe(popped, job.o, job.m) }
   action runExpire = all { jobIs("expire"), s' = expireSlots(popped) }
@@ -1503,7 +1503,7 @@ module opportunity {
   // it counted, and a late self no-show answer does not count them again.
   val noShowOnce = OPPS.forall(o => MEMBERS.forall(m => op(s, o).noShowCount.get(m) <= 1))
 
-  // spec/meetingSettlement.md, "A settled Friends plan teaches the actual booked time".
+  // spec/meetingSettlement.md, "A settled Friendship plan teaches the actual booked time".
   val learnedAttendanceUsesBookedStart = OPPS.forall(o => {
     val x = op(s, o)
     MEMBERS.forall(p => x.learnedAttendanceAt.get(p) >= 0 implies
@@ -1564,7 +1564,7 @@ module opportunity {
     (TEEN_OPEN.contains(tOpp(s, o).stage) and tRosterHasMinor(s.teen, o)) implies
       (TEEN_FRIENDSHIP.get(o) and TEEN_ROSTER.get(o).forall(m => tAge(m, s.teen.day + 1) <= 18)))
 
-  val slopIntroductionNeedsTwoReceipts = OPPS.forall(o => {
+  val loveIntroductionNeedsTwoReceipts = OPPS.forall(o => {
     val x = op(s, o)
     x.firstIntroduction implies
       (x.parts.size() == 2 and x.review.decision == "approve" and x.parts.forall(p => x.revealQ.get(p) == "delivered"))
@@ -1581,7 +1581,7 @@ module opportunity {
     minorNever, minorEndsBooking, minorKnewMarked, stopWins, terminalStable, requestNotStuck, cancelReachesTold, partialAcceptReleased,
     noShowOnce, learnedAttendanceUsesBookedStart, bookedMembersTold, bookedSlotAlive, pauseNeedsUnansweredInvitations,
     teenFriendAgeRule, teenSwitchOffNoMinor, teenRosterIsJudgedStrictly, teenGroupSmall, teenGroupRule, teenAuditByStaffRole,
-    teenNeverNineteenOrOtherLane, slopIntroductionNeedsTwoReceipts, slotClarificationStaysOnProbe,
+    teenNeverNineteenOrOtherLane, loveIntroductionNeedsTwoReceipts, slotClarificationStaysOnProbe,
   }
 
   // ---------------------------------------------------------------- known open (not in safety)
@@ -1696,7 +1696,7 @@ module opportunity {
       .expect(op(s, "o1").stage == "scheduled" and not(op(s, "o1").firstIntroduction))
       .then(queueDecide("reveal", "o1", "b", "delivered")).then(settled)
       .then(answer("a", "cancel", ALL_OPEN)).then(settled)
-      .expect(op(s, "o1").stage == "closed" and op(s, "o1").firstIntroduction and slopIntroductionNeedsTwoReceipts)
+      .expect(op(s, "o1").stage == "closed" and op(s, "o1").firstIntroduction and loveIntroductionNeedsTwoReceipts)
 
   // A reject closes the item and nobody is contacted (decide, reject).
   run rejectTest =

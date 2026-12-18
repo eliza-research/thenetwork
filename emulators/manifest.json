@@ -76,7 +76,7 @@
         "node_modules/@vibestack/thenetwork/services/citizens.ts"
       ],
       "status": "unverified",
-      "contractHash": "03049b22163358e8795abe1dd27983ebce0d9b27212e672a3921c4e1112cb309"
+      "contractHash": "d090b84be70bdeeb1f59fcf31d7a8a2e2779584bedf132e23b152c80d3caaa2d"
     },
     {
       "service": "arxiv",
@@ -208,33 +208,6 @@
       "capturesDir": "node_modules/@vibestack/thenetwork/captures/clinicaltrials"
     },
     {
-      "service": "dating",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "MOCK_SERVICES_URL",
-      "aliases": [
-        "bumble",
-        "bumble-bff",
-        "gotinder",
-        "hinge",
-        "tinder"
-      ],
-      "docsUrl": "https://hinge.co/",
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/dating.ts",
-        "node_modules/@vibestack/thenetwork/web/dating.ts",
-        "node_modules/@vibestack/thenetwork/captures/dating/hinge-web.json"
-      ],
-      "status": "verified",
-      "contractHash": "78f99a7a3c4b2a480ea57f2b4ace39ed93a99b4dd7097a757f94c0b4287cbb34",
-      "verifiedAt": "2026-12-12T10:09:27.605Z",
-      "verifiedEndpoints": [
-        "GET /web/dating/hinge"
-      ],
-      "capturesDir": "node_modules/@vibestack/thenetwork/captures/dating",
-      "notes": "Simulation-only dating intake twin (Hinge, Bumble, Tinder, and Bumble BFF have no official public developer APIs)."
-    },
-    {
       "service": "devices",
       "kind": "custom",
       "provider": "vibestack-custom",
@@ -279,7 +252,7 @@
         "node_modules/@vibestack/thenetwork/services/beacon.ts"
       ],
       "status": "unverified",
-      "contractHash": "ea3534e227c623ca743d701a6c46e209d75b0f4baba617da2896fa3e051c6f28",
+      "contractHash": "ca61799dcad28d01c9984732377bce743f3e79708f0aa5de308c5885d67d0754",
       "notes": "Stateful Dub.co short link and attribution beacon twin."
     },
     {
@@ -295,7 +268,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "eliza-cloud",
@@ -322,7 +295,7 @@
         "node_modules/@vibestack/thenetwork/twins/services/eliza-cloud.ts"
       ],
       "status": "unverified",
-      "contractHash": "a0df9c59d86b329fd32b6f8b193b75f8eb8eb5e004b809fc1c0c65ee6d370c12"
+      "contractHash": "f8fb9672b00074a5cfb624cd30ca37e4fd36266e190c58d6365fc9992471b58a"
     },
     {
       "service": "email",
@@ -435,7 +408,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "github",
@@ -497,7 +470,7 @@
         "node_modules/@vibestack/thenetwork/services/ads.ts"
       ],
       "status": "unverified",
-      "contractHash": "c6b142a92b2e1dac2312af92d0f59a6de911a8a7b53e299a2a42bab77941f60a"
+      "contractHash": "2c3ba58b93a35f299d3699eddc65de7f9581af0f86dc19362a5a758c5b7cab95"
     },
     {
       "service": "google-places",
@@ -552,7 +525,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "heygen",
@@ -567,7 +540,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "hn-algolia",
@@ -642,7 +615,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "lever",
@@ -696,7 +669,34 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
+    },
+    {
+      "service": "love",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "MOCK_SERVICES_URL",
+      "aliases": [
+        "bumble",
+        "bumble-bff",
+        "gotinder",
+        "hinge",
+        "tinder"
+      ],
+      "docsUrl": "https://hinge.co/",
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/love.ts",
+        "node_modules/@vibestack/thenetwork/web/love.ts",
+        "node_modules/@vibestack/thenetwork/captures/love/hinge-web.json"
+      ],
+      "status": "verified",
+      "contractHash": "eb2ca99bd80b50b2bf5c35b628f0b59dfbf2500cba843e63e0a4de79cc7df571",
+      "verifiedAt": "2026-12-17T23:50:56.740Z",
+      "verifiedEndpoints": [
+        "GET /web/love/hinge"
+      ],
+      "capturesDir": "node_modules/@vibestack/thenetwork/captures/love",
+      "notes": "Simulation-only dating intake twin (Hinge, Bumble, Tinder, and Bumble BFF have no official public developer APIs)."
     },
     {
       "service": "luma",
@@ -726,7 +726,7 @@
         "node_modules/@vibestack/thenetwork/captures/luma/web-nyc.json"
       ],
       "status": "verified",
-      "contractHash": "60b15651b3566d8c70968f2c265f115814d68d535271439d3d5f38c2e811724b",
+      "contractHash": "abdf9b5889916e307ced3e217534ac3540dbfb3da0e1a6e686300ea54c4fd5fe",
       "verifiedAt": "2026-12-14T08:11:16.827Z",
       "verifiedEndpoints": [
         "GET /web/luma",
@@ -775,7 +775,7 @@
         "node_modules/@vibestack/thenetwork/services/ads.ts"
       ],
       "status": "unverified",
-      "contractHash": "c6b142a92b2e1dac2312af92d0f59a6de911a8a7b53e299a2a42bab77941f60a"
+      "contractHash": "2c3ba58b93a35f299d3699eddc65de7f9581af0f86dc19362a5a758c5b7cab95"
     },
     {
       "service": "openai",
@@ -800,7 +800,7 @@
         "node_modules/@vibestack/thenetwork/captures/openai/models.json"
       ],
       "status": "verified",
-      "contractHash": "ee3d928c215eca0760dc4641a3ac1a55891ee918de9920988b28bf134d6952ec",
+      "contractHash": "2aa06178bae49e9d91040f78ab9f2bcdde3bf15cd68dbf1ada76da33ae0743cb",
       "verifiedAt": "2026-12-14T08:11:16.978Z",
       "verifiedEndpoints": [
         "GET /llm/openai/v1/models"
@@ -890,7 +890,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "propublica",
@@ -1000,7 +1000,7 @@
         "node_modules/@vibestack/thenetwork/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "4e34d0187a7d43157713e017a95003f3491d1067c0f0355f5ec78b1a218396c3"
+      "contractHash": "2cdf5839f3f7ca4e6da775b0f2ebb8db7192a8a25086c0e870eb770bfca2bf2c"
     },
     {
       "service": "rentahuman",
@@ -1027,7 +1027,7 @@
         "node_modules/@vibestack/thenetwork/twins/services/external-recs.ts"
       ],
       "status": "unverified",
-      "contractHash": "8969371bc1df83f7eedf14c0a98f321e103a32997b901ac51cda194d127a5a77"
+      "contractHash": "5df7b416d21a60fc6d9115622d522c22460e948c058defa33c23a6253b28938e"
     },
     {
       "service": "resend",
@@ -1062,7 +1062,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "sec",
@@ -1126,7 +1126,7 @@
         "node_modules/@vibestack/thenetwork/captures/surplus/chat-completions.json"
       ],
       "status": "verified",
-      "contractHash": "9fbcaa0a011e2612c653ae9366c9b3b2ead1c6184191d03f9104221bfd5ff913",
+      "contractHash": "6c4f5713d8e1965bc4f0e27d10adb4a659e12897fbb0b1384a7df36d61b0981d",
       "verifiedAt": "2026-12-14T08:11:17.234Z",
       "verifiedEndpoints": [
         "POST /llm/surplus/v1/chat/completions"
@@ -1198,7 +1198,7 @@
         "node_modules/@vibestack/thenetwork/services/social.ts"
       ],
       "status": "unverified",
-      "contractHash": "d47d6abf500eac84675d9dc24e577f09321f2faa3761e1b981f05619efc08b7e"
+      "contractHash": "d8657ec2378af717eb4d56ed6c7e9e55581a380c8a6a759f35920412fcdbfe25"
     },
     {
       "service": "tremendous",
@@ -1220,7 +1220,7 @@
         "node_modules/@vibestack/thenetwork/services/ops.ts"
       ],
       "status": "unverified",
-      "contractHash": "f263d89133c12bcefe79cecb358b80c25ff2f686a20e49ed737ba898760520de"
+      "contractHash": "2151c9d37f33a8626931eb0487b1e29411ac3abb3a9ee907b8967df2a698aa92"
     },
     {
       "service": "turnstile",
@@ -1243,7 +1243,7 @@
         "node_modules/@vibestack/thenetwork/captures/turnstile/siteverify.json"
       ],
       "status": "verified",
-      "contractHash": "355f415dba16049bf5b9d6fb53bf1c749c08b9c48bc69b5cc82140723ac2c921",
+      "contractHash": "a0ce153ee08c253087b262ba5b6e932fce381c7a08c62d2ae6279a569bf0219a",
       "verifiedAt": "2026-12-14T08:11:17.399Z",
       "verifiedEndpoints": [
         "POST /turnstile/v0/siteverify"
@@ -1332,7 +1332,7 @@
         "node_modules/@vibestack/thenetwork/twins/services/webhooks-sink.ts"
       ],
       "status": "unverified",
-      "contractHash": "ddca073503280524637dfe075df5fde36766b3d047496859694d190193efe39c"
+      "contractHash": "c66fb6352c415e15e584c74d9dc837256f30f4913450b13d6c6f7f6941e5e94c"
     },
     {
       "service": "work-comms",
@@ -1382,7 +1382,7 @@
         "node_modules/@vibestack/thenetwork/captures/workers-ai/clef-flash.json"
       ],
       "status": "verified",
-      "contractHash": "1659e5ffff3055c0bcf9741502a10edf5940662d9e9bbd73bf309439fdfe8acf",
+      "contractHash": "96ab3c7104777938f8a0a4190faf16c650f2ec5bfc09bac3698bb290ab827fc5",
       "verifiedAt": "2026-12-06T10:31:14.117Z",
       "verifiedEndpoints": [
         "POST /cf/client/v4/accounts/:accountId/ai/run/@cf/cloudflare/clef-flash"
@@ -1412,7 +1412,7 @@
         "node_modules/@vibestack/thenetwork/web/professional.ts"
       ],
       "status": "unverified",
-      "contractHash": "7cc821ce2598d68a81c5cf3ef5eb9832bf4a0eac8a006c81c54e2ed6d15d9ac2"
+      "contractHash": "bad55e71af7bc909307c1607da205e7aa29b8407f62440d922c58da15053bb03"
     },
     {
       "service": "ycombinator",

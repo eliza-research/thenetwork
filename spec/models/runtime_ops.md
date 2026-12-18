@@ -48,7 +48,7 @@ states and the UTC boundary.
 eligibility, and aggregate outcome rules. The backend reads saved
 opportunities and rechecks eligibility under its report lock before
 inserting an aggregate report. For an app that rates photos, the weekly run
-also reads the Date standing monitor under the Network lock, from a fresh
+also reads the Lovestanding monitor under the Network lock, from a fresh
 snapshot and the newest stored state, before the report lock; the report
 carries only the monitor's counts and decision. The model abstracts this
 read into `biasInsert`, which reads committed state as the monitor does.
@@ -90,7 +90,7 @@ module runtime_ops {
   pure val REPLICAS = Set("A", "B")
   /** Units of work that each record one STOP (an inbound unit under the network lock). */
   pure val EVENTS = Set("stop1", "stop2")
-  pure val NETWORKS = Set("slop:nyc", "slop:la")
+  pure val NETWORKS = Set("love:nyc", "love:la")
   pure val MAX_T = 14
   /** 24 h: the window of the 24 h counts (ops.ts). */
   pure val DAY = 2
@@ -416,10 +416,10 @@ module runtime_ops {
   }
 
   /**
-   * network.ts sid(): an opportunity id is `slop.nw-<seed>-<oppSeq>` in slop:nyc and `slop.<city>.nw-<seed>-<oppSeq>`
+   * network.ts sid(): an opportunity id is `love.nw-<seed>-<oppSeq>` in love:nyc and `love.<city>.nw-<seed>-<oppSeq>`
    * in any other city (SD-111 fix, d351405). Every network still has seed NETWORK_SEED (server.ts).
    */
-  pure def oppId(n: str, seq: int): (str, int) = (if (n == "slop:nyc") "slop" else n, seq)
+  pure def oppId(n: str, seq: int): (str, int) = (if (n == "love:nyc") "love" else n, seq)
   /**
    * store.ts runTick, spec/runtimeUnit.md "The engine runs on a snapshot outside the store lock" (OPS23): the first
    * tick unit takes the lock, loads, reaches its engine run, records the request, ends without a save and releases
@@ -462,7 +462,7 @@ module runtime_ops {
   }
 
   action mint(n: str): bool = all {
-    s.st.twoCities or n == "slop:nyc", s.st.oppSeq.get(n) < 2,
+    s.st.twoCities or n == "love:nyc", s.st.oppSeq.get(n) < 2,
     val seq = s.st.oppSeq.get(n) + 1
     s' = { ...s, st: { ...s.st, oppSeq: s.st.oppSeq.set(n, seq), oppRows: s.st.oppRows.put(oppId(n, seq), n), minted: s.st.minted.union(Set((n, seq))) } },
   }
@@ -1022,9 +1022,9 @@ module runtime_ops {
             and WR_COMMANDS.exists(c => guardAllows(c) and c[0] == "deploy")
             and WR_COMMANDS.exists(c => wranglerDeploys(true, c) and not(guardAllows(c))))
 
-  /** SD-111 fixed: slop:nyc mints slop.nw-1-1 and slop:la mints slop.slop:la.nw-1-1: two rows. */
+  /** SD-111 fixed: love:nyc mints love.nw-1-1 and love:la mints love.love:la.nw-1-1: two rows. */
   run idCollisionTest = initWith("backend", "blooio", true, List("deploy", "--dry-run", "--dry-run"), false)
-    .then(mint("slop:nyc")).then(mint("slop:la"))
+    .then(mint("love:nyc")).then(mint("love:la"))
     .expect(oppIdsOwned and s.st.oppRows.keys().size() == 2)
 
   /**

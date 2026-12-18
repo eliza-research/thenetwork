@@ -2,7 +2,7 @@ import { createConnection } from "node:net";
 import { BACKEND_HEALTH_CASE_ID } from "./backend-health-receipt.ts";
 import { stagedCalendarTarget } from "./calendar.ts";
 import { caseTests } from "./case-evidence.ts";
-import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDS_SIGNED_PLAN_CASE, MATCHMAKER_ROUTING_CASE_ID, TEEN_POLICY_CASE_ID } from "./manifest.ts";
+import { ACCOUNT_ERASURE_CASE_ID, CORE_SHARED_LINE_CASE_ID, FRIENDSHIP_SIGNED_PLAN_CASE, MATCHMAKER_ROUTING_CASE_ID, TEEN_POLICY_CASE_ID } from "./manifest.ts";
 import { PUBLIC_PARKS_CASE_ID } from "./public-parks-receipt.ts";
 import { SIGNED_VENUE_CASE_ID } from "./signed-venue-receipt.ts";
 import {
@@ -101,7 +101,7 @@ function requiresLocalFixture(def: CaseDefinition): boolean {
     || def.probeKey === "external_event_review_acceptance"
     || def.probeKey === "venue_catalog_audit"
     || def.probeKey === "day_of_coordination_probe"
-    || def.id === FRIENDS_SIGNED_PLAN_CASE
+    || def.id === FRIENDSHIP_SIGNED_PLAN_CASE
     || def.id === TEEN_POLICY_CASE_ID
     || def.id === CORE_SHARED_LINE_CASE_ID
     || def.id === ACCOUNT_ERASURE_CASE_ID

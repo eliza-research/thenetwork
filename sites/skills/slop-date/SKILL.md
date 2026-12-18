@@ -4,10 +4,10 @@ description: "Helps a person join slop.date: draft and approve a profile in thei
 license: Proprietary. Terms at https://slop.date/terms
 compatibility: The client must support this app's native connector OAuth handoff. Public app facts come from https://slop.date/api/app.
 metadata:
-  app: slop
+  app: love
   site: https://slop.date
   operator: Eliza Research Corporation
-  version: "1.5.1"
+  version: "1.5.2"
 ---
 
 # slop.date
@@ -45,8 +45,8 @@ it does not mean introductions have started.
    add it, say “Signup isn't supported in this agent yet.” Stop before asking for a
    profile. Use the client's supported authorization flow.
 2. Read the public app facts at `https://slop.date/api/app` without credentials <!-- agentSignup: readAppFacts -->
-   (or call `app_info` with `app: "slop"`, which returns the same `cities`, `ages`,
-   and exact current `consent.text` and `consent.version`). Confirm `id` is `slop`.
+   (or call `app_info` with `app: "love"`, which returns the same `cities`, `ages`,
+   and exact current `consent.text` and `consent.version`). Confirm `id` is `love`.
    Use this app's `joinMode`, `minJoinAge`, `minMatchAge`, and exact current
    `consent.text` and `consent.version`. Stop if you cannot confirm these facts.
 3. Ask for their birthday first, not only their age. Use it in this conversation only, <!-- agentSignup: draftProfile -->
@@ -93,7 +93,7 @@ it does not mean introductions have started.
    connector. An existing membership goes to the status check below. If the
    person changed the approved details, cannot confirm signup or authorization,
    or sees a refusal, stop and report the actual result.
-7. Use the authorized connector's `check_status` (or `get_context`) and confirm its app is slop. <!-- agentSignup: checkSiteStatus -->
+7. Use the authorized connector's `check_status` (or `get_context`) and confirm its app is love. <!-- agentSignup: checkSiteStatus -->
    If the browser recognized an existing membership, report its current status.
    Do not enroll them again or replace their profile. Stop for
    `not_joined`, `invited`, `stopped`, `on_hold` or the wrong app, and tell the
@@ -123,7 +123,7 @@ it does not mean introductions have started.
     `pause_looking_for` with its ref; to turn a paused thing back on, call
     `resume_looking_for` with its ref; to close it for good they reply CLOSE to
     the text they get. Never pause or resume anything the person did not ask about.
-    To check or update enabled lanes (`dating`, `friendship`, `business`), read
+    To check or update enabled lanes (`love`, `friendship`, `career`), read
     `enabled_domains` and `available_domains` from `check_status` or `get_context`
     and call `manage_domains` with `enable` or `disable` when the person asks.
     Never enable a lane they did not ask for, and never offer dating or work to

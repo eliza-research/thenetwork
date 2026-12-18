@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 import { isDeepStrictEqual } from "node:util";
 import { CITY_TZ, MINUTE, localParts } from "../../packages/core/src/index.ts";
 import type {
@@ -8,7 +9,7 @@ import { importPublicEvents } from "../../packages/network/service/import-public
 import { serveJourney } from "./serveJourney.ts";
 import { withSignedTurnFixture, type FixtureMember } from "./signedTurnFixture.ts";
 
-type Member = FixtureMember & { friendsId: string };
+type Member = FixtureMember & { friendshipId: string };
 type SavedReply = { request: TurnRequest; response: Extract<TurnResponse, { outcome: "handled" }>; listings: PublicListing[] };
 
 const venue = "McCarren Park";
@@ -67,10 +68,10 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
   let output: ConciergeEffect[] = [];
 
   async function enroll(age: number, firstName: string): Promise<Member> {
-    const member = await createMember({}, { apps: ["friends"], age, firstName, interests: ["nature"], neighborhood: "Greenpoint" });
-    const friends = await service.accounts.store.getMembership(member.personId, "friends");
-    if (!friends) throw new Error("Solo fixture signup did not create a Friends membership");
-    return { ...member, friendsId: friends.memberId };
+    const member = await createMember({}, { apps: ["friendship"], age, firstName, interests: ["nature"], neighborhood: "Greenpoint" });
+    const friendship = await service.accounts.store.getMembership(member.personId, "friendship");
+    if (!friendship) throw new Error("Solo fixture signup did not create a Friends membership");
+    return { ...member, friendshipId: friendship.memberId };
   }
 
   async function publish(catalog: PublishedCatalog) {
@@ -87,7 +88,7 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
         and direction = 'outbound'`;
     const [row] = rows;
     if (rows.length !== 1 || row.id !== response.replyIds[0] || row.body !== response.replies[0] || row.status !== "collected"
-        || row.app_id !== "friends" || row.member_id !== member.friendsId) {
+        || row.app_id !== "friendship" || row.member_id !== member.friendshipId) {
       throw new Error("The signed answer must create one collected reply for its requesting Friends member");
     }
   }
@@ -116,9 +117,9 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
           break;
         case "askForIdeas": {
           const member = members[event.who];
-          const { request, response } = await sendTurn(member.phone, "Show me public events", { app: "friends" });
+          const { request, response } = await sendTurn(member.phone, "Show me public events", { app: "friendship" });
           if (response.outcome !== "handled" || response.reason !== "solo_events" || response.delivery !== "collected" || response.replyKind !== "reply"
-              || response.app !== "friends" || response.memberId !== member.friendsId || response.replies.length !== 1 || response.replyIds.length !== 1) {
+              || response.app !== publicAppId("friendship") || response.memberId !== member.friendshipId || response.replies.length !== 1 || response.replyIds.length !== 1) {
             throw new Error(`Signed solo request has an unexpected response: ${JSON.stringify(response)}`);
           }
           const listings = readListings(response.replies[0], data);
@@ -148,8 +149,8 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
       const [listings, [sideEffects]] = await Promise.all([
         service.sql<{ source_id: string }[]>`select source_id from network.public_events where source = 'nyc-parks' order by source_id`,
         service.sql<{ requests: number; opportunities: number }[]>`select
-          (select count(*)::int from network.requests where app_id = 'friends') as requests,
-          (select count(*)::int from network.opportunities where app_id = 'friends') as opportunities`,
+          (select count(*)::int from network.requests where app_id = 'friendship') as requests,
+          (select count(*)::int from network.opportunities where app_id = 'friendship') as opportunities`,
       ]);
       const ids = listings.map(({ source_id }) => source_id);
       const catalog = (["NoPublishedEvents", "FullCatalog", "ReducedCatalog"] satisfies PublishedCatalog[])

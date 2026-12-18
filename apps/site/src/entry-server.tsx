@@ -2,10 +2,10 @@
 import { StrictMode } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import type { BrandId } from "@thenetwork/design-system/brands";
-import friendsTokens from "@thenetwork/design-system/friends/tokens.json";
+import friendshipTokens from "@thenetwork/design-system/friendship/tokens.json";
 import networkTokens from "@thenetwork/design-system/network/tokens.json";
-import peonTokens from "@thenetwork/design-system/peon/tokens.json";
-import slopTokens from "@thenetwork/design-system/slop/tokens.json";
+import careerTokens from "@thenetwork/design-system/career/tokens.json";
+import loveTokens from "@thenetwork/design-system/love/tokens.json";
 import { BrandMark, brandIdFor, landingLinks, privacyFor, termsFor } from "@thenetwork/ui";
 import { type AppKey, type Brand, type ColorScheme, accentTokens, brandFor, colorSchemes, faviconMedia } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { isOneStepPage, type SitePage, siteHasPage } from "../../../packages/core/src/generated/sitePages.ts";
@@ -137,9 +137,9 @@ type MarkColor = "background" | "foreground" | "primary" | "primary-foreground";
 
 const brandTokens: Record<BrandId, { color: Record<"light" | "dark", Record<MarkColor, string>> }> = {
   network: networkTokens,
-  slop: slopTokens,
-  friends: friendsTokens,
-  peon: peonTokens,
+  love: loveTokens,
+  friendship: friendshipTokens,
+  career: careerTokens,
 };
 
 const schemeKey: Record<ColorScheme, "light" | "dark"> = { LightScheme: "light", DarkScheme: "dark" };

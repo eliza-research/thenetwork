@@ -1,3 +1,4 @@
+import { publicAppId, type AppId } from "../../packages/core/src/types.ts";
 import { fetchWithHost } from "../../packages/core/src/runtime/fetch.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
 import { HOUR, SimClock } from "../../packages/core/src/index.ts";
@@ -9,17 +10,17 @@ import { holdEveryItem, type ReviewJudge } from "../../packages/engine/src/revie
 import { APPS } from "../../packages/platform/src/apps.ts";
 import { withConformanceDatabaseUrl } from "./conformanceDatabase.ts";
 
-export type FixtureApp = "slop" | "friends";
+export type FixtureApp = "love" | "friendship";
 export type FixtureMember = { phone: string; personId: string };
-type FixtureTurn = Pick<TurnRequest, "app" | "receivedAt"> & { observeDryRunSideEffects?: boolean };
-type FixtureOptions = { friendsReview?: boolean; reviewJudge?: ReviewJudge; env?: Record<string, string> };
+type FixtureTurn = Pick<TurnRequest, "receivedAt"> & { app: AppId; observeDryRunSideEffects?: boolean };
+type FixtureOptions = { friendshipReview?: boolean; reviewJudge?: ReviewJudge; env?: Record<string, string> };
 type FixtureSignup = { firstName?: string; age?: number; apps?: readonly FixtureApp[]; interests?: string[]; neighborhood?: string };
 
 export type SignedTurnFixture = {
   clock: SimClock;
   service: NetworkService;
   createMember(about?: Partial<Record<FixtureApp, string>>, signup?: FixtureSignup): Promise<FixtureMember>;
-  verifyFriendsAdult(member: FixtureMember): Promise<void>;
+  verifyFriendshipAdult(member: FixtureMember): Promise<void>;
   sendTurn(phone: string, text: string, options?: Partial<FixtureTurn>): Promise<{ response: TurnResponse; receivedAt: number; messageId: string; request: TurnRequest }>;
   replayTurn(request: TurnRequest): Promise<Response>;
   sendReceipt(input: TurnReceiptRequest): Promise<Response>;
@@ -34,10 +35,10 @@ export async function withSignedTurnFixture(run: (fixture: SignedTurnFixture) =>
 
 async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Promise<void>, options: FixtureOptions) {
   const secret = "synthetic-signed-turn-journey-secret";
-  const reviewer = "synthetic-friends-review-journey-token";
-  const safety = "synthetic-friends-safety-journey-token";
+  const reviewer = "synthetic-friendship-review-journey-token";
+  const safety = "synthetic-friendship-safety-journey-token";
   const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
-  const hosts = { slop: "localhost:5102", friends: "localhost:5104" };
+  const hosts = { love: "localhost:5102", friendship: "localhost:5104" };
   let phoneCounter = 0;
   let messageCounter = 0;
   let adapterCalls = 0;
@@ -50,11 +51,11 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
     },
     networks: [
       { id: "ntwrk:nyc", matchingEnabled: false },
-      { id: "slop:nyc", matchingEnabled: false },
-      { id: "friends:nyc", matchingEnabled: options.friendsReview === true },
+      { id: "love:nyc", matchingEnabled: false },
+      { id: "friendship:nyc", matchingEnabled: options.friendshipReview === true },
     ],
-    ...(options.friendsReview ? { devMatching: ["friends:nyc"], tokens: `reviewer@friends:${reviewer},safety@friends:${safety}` } : {}),
-    network: { seed: 1, ...(options.friendsReview ? { maxNewPerDay: 0, plans: false, growth: false } : {}) },
+    ...(options.friendshipReview ? { devMatching: ["friendship:nyc"], tokens: `reviewer@friendship:${reviewer},safety@friendship:${safety}` } : {}),
+    network: { seed: 1, ...(options.friendshipReview ? { maxNewPerDay: 0, plans: false, growth: false } : {}) },
     publicApi: { minStartMs: 0, minVerifyMs: 0, otp: { name: "fixture", send: async () => ({ code: "314159" }) } },
     adapter: () => new DryRunAdapter(() => { adapterCalls++; }),
     log: () => {},
@@ -83,7 +84,7 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
     async function createMember(about: Partial<Record<FixtureApp, string>> = {}, signup: FixtureSignup = {}): Promise<FixtureMember> {
       if (phoneCounter >= 100) throw new Error("Fixture ran out of reserved fictional phone numbers");
       const phone = `+1212555${String(100 + phoneCounter++).padStart(4, "0")}`;
-      for (const appId of signup.apps ?? ["slop", "friends"]) {
+      for (const appId of signup.apps ?? ["love", "friendship"]) {
         clock.advance(HOUR); // Give each signup its own normal OTP send window.
         await call(appId, "/api/auth/otp/start", { phone });
         const login = await call(appId, "/api/auth/otp/verify", { phone, code: "314159" });
@@ -99,17 +100,17 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
       return { phone, personId: person.id };
     }
 
-    async function verifyFriendsAdult({ personId }: FixtureMember) {
-      const member = await app.people.getMembership(personId, "friends");
+    async function verifyFriendshipAdult({ personId }: FixtureMember) {
+      const member = await app.people.getMembership(personId, "friendship");
       if (!member) throw new Error("The fixture member did not join Friends");
       for (const check of ["age", "liveness"]) {
-        const response = await fetch(new URL(`/apps/friends/members/${encodeURIComponent(member.memberId)}/verify`, http.url), {
+        const response = await fetch(new URL(`/apps/friendship/members/${encodeURIComponent(member.memberId)}/verify`, http.url), {
           method: "POST", signal: AbortSignal.timeout(10_000),
           headers: { authorization: `Bearer ${safety}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "Adult Friends conformance fixture" }),
         });
         if (!response.ok || !(await response.json() as { ok: boolean }).ok) {
-          throw new Error(`Friends ${check} verification failed (${response.status})`);
+          throw new Error(`Friendship ${check} verification failed (${response.status})`);
         }
       }
     }
@@ -120,7 +121,7 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
         messageId: `journey-${++messageCounter}`, from: phone, text,
         channel: "blooio", to: null, transport: "imessage",
         receivedAt: options.receivedAt ?? clock.now(),
-        ...(options.app ? { app: options.app } : {}),
+        ...(options.app ? { app: publicAppId(options.app) } : {}),
       };
       const response = await postSigned(TURN_PATH, input.messageId, input, options.observeDryRunSideEffects);
       if (!response.ok) throw new Error(`Signed turn returned ${response.status}: ${await response.text()}`);
@@ -144,7 +145,7 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
     }
 
     function review(path: string, body?: { decision: "approve" | "reject"; reason?: string; revision: number }) {
-      return fetch(new URL(`/apps/friends/review${path}`, http.url), {
+      return fetch(new URL(`/apps/friendship/review${path}`, http.url), {
         signal: AbortSignal.timeout(10_000),
         headers: { authorization: `Bearer ${reviewer}`, "content-type": "application/json" },
         ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
@@ -152,7 +153,7 @@ async function serveFixture(url: string, run: (fixture: SignedTurnFixture) => Pr
     }
 
     await run({
-      clock, service: app, createMember, verifyFriendsAdult, sendTurn,
+      clock, service: app, createMember, verifyFriendshipAdult, sendTurn,
       replayTurn: input => postSigned(TURN_PATH, input.messageId, input),
       sendReceipt: input => postSigned(TURN_RECEIPT_PATH, `${input.messageId}:receipt`, input),
       reviewQueue: () => review(""), decideReview: ({ oppId, revision }, decision, reason) => review(`/${encodeURIComponent(oppId)}`, { decision, reason, revision }),

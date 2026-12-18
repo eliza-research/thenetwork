@@ -24,11 +24,11 @@ import { generatePersonas } from "../../packages/sim/src/generator.ts";
 import { anyJson, mapLimit, SIM_JSON_GROW } from "../../packages/sim/src/llmGenerator.ts";
 import type { AdversarialKind, Archetype, Desire, Persona, Relationship, RelationshipType } from "../../packages/sim/src/persona.ts";
 import { drawLapse, intentHorizonDays, intentRecordTiming } from "../../packages/sim/src/persona.ts";
-import { chatJson, Rng, clamp01 } from "../../packages/core/src/index.ts";
+import { chatJson, publicAppId, Rng, clamp01 } from "../../packages/core/src/index.ts";
 import { DESIRES, INTERESTS, SKILLS, desireById } from "../../packages/sim/src/taxonomy.ts";
 import { DEFAULT_RICHNESS_MIX, VAGUE_INTENT, assignRichness, inferredRole, simulateKnowledge, type Knowledge } from "../../packages/sim/src/sources.ts";
 import {
-  AREA_CODES, BUSINESS_AREAS, CACHE_DIR, CITIES, DATA_DIR, DATASET_VERSION, FILES, GENERATOR_VERSION, NEIGHBORHOODS,
+  AREA_CODES, CAREER_AREAS, CACHE_DIR, CITIES, DATA_DIR, DATASET_VERSION, FILES, GENERATOR_VERSION, NEIGHBORHOODS,
   PER_CITY, REPO, SEED, SNAPSHOT_NOW, sha256,
   type EdgeRecord, type EdgeRelation, type FacetRecord, type HiddenTruthRecord, type IntentRecord, type Manifest,
   type HiddenKnowledge, type MemberRecord, type PresenceRecord, type Segment,
@@ -50,7 +50,7 @@ const args = parseArgs({
 const NOW = SNAPSHOT_NOW;
 /**
  * Mean lifetime (days) of a hidden want before it lapses (generator 1.2.1). Bounded help asks
- * resolve in weeks; dating searches end or pause within months; hobby/social/professional wants
+ * resolve in weeks; love searches end or pause within months; hobby/social/professional wants
  * typically last about a year.
  */
 const LAPSE_MEAN_DAYS: Record<string, number> = { help: 45, romance: 240, default: 365 };
@@ -127,9 +127,9 @@ function adultAge(r: Rng, arch: Archetype): number {
   return a;
 }
 
-// Romance calibration (generator 1.1.0). The sim's independent 30% hidden opt-in plus dating intents
+// Romance calibration (generator 1.1.0). The sim's independent 30% hidden opt-in plus love intents
 // sampled from the taxonomy put 46% of adults in romance (v1.0.0), which is high for a general social
-// network. Keep a stated dating intent with p = ROMANCE_KEEP_STATED and a hidden-only opt-in with
+// network. Keep a stated love intent with p = ROMANCE_KEEP_STATED and a hidden-only opt-in with
 // p = ROMANCE_KEEP_HIDDEN_ONLY (target ~25-30% of adults), and make hidden truth agree with the public
 // opt-in. Adversarial personas are untouched (harassers keep their opt-in by design).
 const ROMANCE_KEEP_STATED = 0.68, ROMANCE_KEEP_HIDDEN_ONLY = 0.3;
@@ -142,13 +142,13 @@ function calibrateRomance(p: Persona, r: Rng) {
     h.desires = h.desires.filter(d => d.category !== "romance");
     h.romance.optIn = false;
     if (!h.desires.length) {
-      const def = desireById.get("new_friends")!;
+      const def = desireById.get("new_friendship")!;
       h.desires.push({ id: def.id, text: def.text, category: def.category, strength: 0.6 });
       p.public.statedIntents.push({ desireId: def.id, text: def.text, category: def.category });
     }
   } else if (h.romance.optIn) {
-    // An unstated dating want (an exaggerating persona states something else) keeps the opt-in:
-    // a dating desire implies romance opt-in (generator 1.2.1; see packages/sim generator.ts).
+    // An unstated love want (an exaggerating persona states something else) keeps the opt-in:
+    // a love desire implies romance opt-in (generator 1.2.1; see packages/sim generator.ts).
     if (!h.desires.some(d => d.category === "romance")) h.romance.optIn = r.bool(ROMANCE_KEEP_HIDDEN_ONLY);
   }
 }
@@ -213,7 +213,7 @@ for (const p of personas) {
   x.community = `${p.homeCity}:${comm}`;
   const hood = r.bool(0.65) ? r.pick(commHoods.get(x.community)!) : r.pick(NEIGHBORHOODS[p.homeCity]).name;
   p.routine.homeArea = hood;
-  p.routine.workArea = x.segment === "minor" ? hood : r.bool(0.55) ? r.pick(BUSINESS_AREAS[p.homeCity]) : hood;
+  p.routine.workArea = x.segment === "minor" ? hood : r.bool(0.55) ? r.pick(CAREER_AREAS[p.homeCity]) : hood;
 }
 
 const SECTORS: { sector: string; comm: string }[] = [
@@ -236,7 +236,7 @@ const workplaces: Workplace[] = [];
 for (const city of CITIES) {
   const r = R.fork("workplaces", city);
   SECTORS.forEach((s, i) => {
-    const area = r.pick(s.comm === "tech" ? BUSINESS_AREAS[city] : NEIGHBORHOODS[city].map(n => n.name));
+    const area = r.pick(s.comm === "tech" ? CAREER_AREAS[city] : NEIGHBORHOODS[city].map(n => n.name));
     const small = /bakery|roastery|bookstore|bike shop|board game|dental|library|studio|venue|clinic|gym/.test(s.sector);
     const size = r.pick(small ? ["6-person", "12-person", "20-person", "35-person"] : ["15-person", "45-person", "120-person", "600-person"]);
     workplaces.push({ id: `wp-${city}-${String(i + 1).padStart(2, "0")}`, descriptor: `a ${size} ${s.sector} in ${area}`, comm: s.comm, cities: [city], area: { [city]: area } });
@@ -244,7 +244,7 @@ for (const city of CITIES) {
 }
 for (const [i, s] of ["fintech company", "AI infrastructure startup", "media and design agency"].entries()) {
   const r = R.fork("wp-x", i);
-  const area = { sf: r.pick(BUSINESS_AREAS.sf), nyc: r.pick(BUSINESS_AREAS.nyc) };
+  const area = { sf: r.pick(CAREER_AREAS.sf), nyc: r.pick(CAREER_AREAS.nyc) };
   workplaces.push({ id: `wp-x-${String(i + 1).padStart(2, "0")}`, descriptor: `a 300-person ${s} with offices in ${area.sf} (SF) and ${area.nyc} (NYC)`, comm: i === 2 ? "arts" : "tech", cities: ["sf", "nyc"], area });
 }
 
@@ -334,14 +334,14 @@ for (const p of personas) {
 const edges: EdgeRecord[] = [];
 const pk = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const knows = new Map<string, { relation: EdgeRelation; strength: number }>();
-const friendsOf = new Map<string, Set<string>>();
+const friendshipOf = new Map<string, Set<string>>();
 const link = (a: string, b: string, relation: EdgeRelation, strength: number) => {
   if (a === b || knows.has(pk(a, b))) return false;
   knows.set(pk(a, b), { relation, strength: r2(strength) });
-  for (const [u, v] of [[a, b], [b, a]] as const) { if (!friendsOf.has(u)) friendsOf.set(u, new Set()); friendsOf.get(u)!.add(v); }
+  for (const [u, v] of [[a, b], [b, a]] as const) { if (!friendshipOf.has(u)) friendshipOf.set(u, new Set()); friendshipOf.get(u)!.add(v); }
   return true;
 };
-const deg = (id: string) => friendsOf.get(id)?.size ?? 0;
+const deg = (id: string) => friendshipOf.get(id)?.size ?? 0;
 const adultIds = personas.filter(p => adultPublic(p) && !isMinorP(p)).map(p => p.id);
 const isAdult = new Set(adultIds);
 const ARCH_INVITE_W: Partial<Record<Archetype, number>> = { connector: 3, very_active: 1.5, never_replies: 0.2, introvert: 0.6 };
@@ -386,7 +386,7 @@ const DEG_TARGET: Record<Archetype, [number, number]> = {
   busy_parent: [1, 4], newcomer: [0, 2], never_replies: [0, 2],
 };
 {
-  const r = R.fork("friends");
+  const r = R.fork(publicAppId("friendship"));
   const target = new Map(adultIds.map(id => {
     const p = byId.get(id)!;
     const [lo, hi] = p.hidden.adversarial ? [0, 2] : DEG_TARGET[p.archetype];
@@ -401,7 +401,7 @@ const DEG_TARGET: Record<Archetype, [number, number]> = {
       const u = r.next();
       const crossP = x.travelMode ? 0.25 : 0.03;
       let pool: string[];
-      if (u < 0.25 && deg(id) > 0) pool = [...friendsOf.get(id)!].flatMap(f => [...(friendsOf.get(f) ?? [])]).filter(f => byId.get(f)!.homeCity === p.homeCity && isAdult.has(f));
+      if (u < 0.25 && deg(id) > 0) pool = [...friendshipOf.get(id)!].flatMap(f => [...(friendshipOf.get(f) ?? [])]).filter(f => byId.get(f)!.homeCity === p.homeCity && isAdult.has(f));
       else if (u < 0.25 + crossP) pool = adultIds.filter(o => byId.get(o)!.homeCity !== p.homeCity && (x.travelMode || X.get(o)!.travelMode));
       else if (u < 0.92) pool = byComm.get(x.community)!;
       else pool = adultIds.filter(o => byId.get(o)!.homeCity === p.homeCity && X.get(o)!.community !== x.community);
@@ -423,7 +423,7 @@ const DEG_TARGET: Record<Archetype, [number, number]> = {
     if (pool.length) link(id, r.pick(pool), "roommate", r.range(0.6, 0.9));
   }
 }
-// Extra vouches between existing friends (vouching can happen after joining).
+// Extra vouches between existing friendship (vouching can happen after joining).
 {
   const r = R.fork("vouch-extra");
   for (const [k, v] of [...knows.entries()].sort()) {
@@ -521,7 +521,7 @@ ${who}
 - Boundaries (in order): ${bounds}
 - Weekly rhythm: ${rhythm}${travelLine(p)}
 - Texting style: ${h.style}; verbosity ${Math.round(h.verbosity * 100)}%
-Rules: invent details; never name a real employer, business, school, app or real person. You may mention real public parks, streets or landmarks in ${CITY_NAME[p.homeCity]}. No phone numbers, emails, URLs, handles or street addresses. Nothing about health, money, or relationship status.
+Rules: invent details; never name a real employer, career, school, app or real person. You may mention real public parks, streets or landmarks in ${CITY_NAME[p.homeCity]}. No phone numbers, emails, URLs, handles or street addresses. Nothing about health, money, or relationship status.
 Return ONLY JSON:
 {"occupation": "${minor ? "e.g. 10th grader" : "short job title"}",
  "bio": "2-3 sentence third-person bio with one or two concrete, specific details",
@@ -757,7 +757,7 @@ for (const p of [...personas].sort((a, b) => (a.id < b.id ? -1 : 1))) {
   F(crypto && (tier === "medium" || tier === "rich" || tier === "very_rich"), "preference", "Not interested in crypto pitches", ["dealbreaker:crypto"], "agent_private");
   if (romance) {
     const seeks = h.romance.seeking;
-    F(true, "preference", `Open to dating; interested in ${seeks.map(g => (g === "nonbinary" ? "nonbinary people" : `${g === "woman" ? "women" : "men"}`)).join(" and ")}, ages ${h.romance.ageRange[0]}-${h.romance.ageRange[1]}`,
+    F(true, "preference", `Open to love; interested in ${seeks.map(g => (g === "nonbinary" ? "nonbinary people" : `${g === "woman" ? "women" : "men"}`)).join(" and ")}, ages ${h.romance.ageRange[0]}-${h.romance.ageRange[1]}`,
       [`romance:is:${p.gender}`, ...seeks.map(g => `romance:seeks:${g}`), `romance:age:${h.romance.ageRange[0]}-${h.romance.ageRange[1]}`], "agent_private");
   }
   if (minor) F(true, "preference", "Under 18: single-player only (no introductions, groups or events with other members)", ["single_player", "minor"], "agent_private", "said", 1);

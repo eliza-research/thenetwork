@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
+import { publicAppId,
   ALL_SEED_VENUES,
   DAY,
   HOUR,
@@ -23,7 +23,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { makeClefRaterFromEnv } from "../../engine/src/packs/dating/clef.ts";
+import { makeClefRaterFromEnv } from "../../engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import type { McpHandler } from "../../mcp/src/index.ts";
@@ -56,7 +56,7 @@ export const FULL_APP_SIM_SAFETY_TOKEN = "full-app-sim-safety-token-0123456789ab
 export const FULL_APP_SIM_REVIEWER_TOKEN = "full-app-sim-reviewer-token-0123456789abcdef";
 export const FULL_APP_SIM_HASH_KEY = "full-app-sim-platform-hash-key-32bytes";
 
-export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "slop", "peon", "friends"];
+export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "love", "career", "friendship"];
 export const ALL_TWENTY_NETWORKS: readonly string[] = FULL_APP_SIM_APPS.flatMap(app =>
   LAUNCH_CITIES.map(city => `${app}:${city}`),
 );
@@ -143,7 +143,7 @@ export class SimElizaGateway {
       text: input.text,
       transport: input.transport ?? "imessage",
       receivedAt,
-      ...(input.app ? { app: input.app } : {}),
+      ...(input.app ? { app: publicAppId(input.app) } : {}),
     };
     const rawBody = JSON.stringify(payload);
     const sig = await svcSign(this.secret, {
@@ -424,14 +424,14 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       clock,
       env,
       instance: `full-app-sim-${fullAppSimSeq}`,
-      tokens: `admin:${FULL_APP_SIM_ADMIN_TOKEN},admin:${FULL_APP_SIM_CONSOLE_TOKEN},safety@slop:${FULL_APP_SIM_SAFETY_TOKEN},reviewer:${FULL_APP_SIM_REVIEWER_TOKEN}`,
+      tokens: `admin:${FULL_APP_SIM_ADMIN_TOKEN},admin:${FULL_APP_SIM_CONSOLE_TOKEN},safety@love:${FULL_APP_SIM_SAFETY_TOKEN},reviewer:${FULL_APP_SIM_REVIEWER_TOKEN}`,
       consoleToken: FULL_APP_SIM_CONSOLE_TOKEN,
       webhookSecret: fleet.blooio.webhookSecret,
       webhookSecrets: {
         ntwrk: fleet.blooio.webhookSecret,
-        slop: fleet.blooio.webhookSecret,
-        peon: fleet.blooio.webhookSecret,
-        friends: fleet.blooio.webhookSecret,
+        love: fleet.blooio.webhookSecret,
+        career: fleet.blooio.webhookSecret,
+        friendship: fleet.blooio.webhookSecret,
       },
       lumaWebhookSecret: fleet.luma.webhookSecret,
       network: { seed },
@@ -995,9 +995,9 @@ export interface FullAppLifecycleSummary {
     };
     readonly phase1: {
       readonly coldStartMembersJoined: number;
-      readonly datingPhotoId: string;
-      readonly datingExternalRecsCount: number;
-      readonly businessExternalRecsCount: number;
+      readonly lovePhotoId: string;
+      readonly loveExternalRecsCount: number;
+      readonly careerExternalRecsCount: number;
       readonly friendshipExternalRecsCount: number;
       readonly teenExternalRecsAllAgesOnly: boolean;
       readonly under13Declined: boolean;

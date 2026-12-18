@@ -45,10 +45,10 @@ export function teenPolicyReviewFixture(path: string) {
     reviewer: REVIEW_JUDGE_REVIEWER,
     async judge(packet, options) {
       const app = packet.app;
-      if ((app !== "friends" && app !== "ntwrk") || tried.has(app) || packet.rubric !== "minor" ||
+      if ((app !== "friendship" && app !== "ntwrk") || tried.has(app) || packet.rubric !== "minor" ||
         packet.roster.length !== 2 || packet.probes.length !== 2 ||
         packet.roster.map(member => member.teen?.age).toSorted().join(",") !== "16,17" ||
-        packet.roster.map(member => member.firstName).toSorted().join(",") !== (app === "friends" ? "Tess,Uma" : "Lena,Rhea")) {
+        packet.roster.map(member => member.firstName).toSorted().join(",") !== (app === "friendship" ? "Tess,Uma" : "Lena,Rhea")) {
         throw new Error("Unexpected review packet for the two signed synthetic teen pairs.");
       }
       tried.add(app);
@@ -85,11 +85,11 @@ export function teenPolicyReviewFixture(path: string) {
       const review = reviewed.get(app);
       if (!review || completed.has(app)) throw new Error("The signed booking has no distinct approved review.");
       completed.set(app, fromAttempt({ ...review, ...booking }));
-      const friends = completed.get("friends"), ntwrk = completed.get("ntwrk");
-      if (!friends || !ntwrk) return;
+      const friendship = completed.get("friendship"), ntwrk = completed.get("ntwrk");
+      if (!friendship || !ntwrk) return;
       expect(budget.requests).toBe(2);
       writeFileSync(path, JSON.stringify({
-        caseId: "LT-CORE-12", revision, delivery: "recording", attempts: [friends, ntwrk],
+        caseId: "LT-CORE-12", revision, delivery: "recording", attempts: [friendship, ntwrk],
       }, null, 2), { flag: "wx" });
     },
   };

@@ -27,13 +27,13 @@ export const LADDER_FULL = [...LADDER_QUICK, 50_000, 100_000] as const;
 const EVERY_LANE_UP_TO = 20_000;
 const SAMPLE = 200;
 const ORACLE_UP_TO = 20_000;
-const CHECK_SLOPE = 0.3, TOUCH_SLOPE = 0.6;
+const CHECK_LOVEE = 0.3, TOUCH_LOVEE = 0.6;
 const HARD_WORLDS: readonly PlantedWorld[] = ["zipf", "dense", "graded"];
 const WORST_WORLDS: readonly PlantedWorld[] = ["one-segment", "one-tag", "ties"];
-const HARD_PACKS = ["friends", "slop"] as const;
+const HARD_PACKS = ["friendship", "love"] as const;
 
 export const shippedConfig = (pack: AppPack, seed: number): EngineConfigInput => ({ ...appWiring(pack.id).engine, seed });
-export const PRIMARY_LANE: Readonly<Record<string, MatchLane>> = { ntwrk: "Intro", slop: "Date", peon: "Hire", friends: "Friend" };
+export const PRIMARY_LANE: Readonly<Record<string, MatchLane>> = { ntwrk: "Intro", love: "Love", career: "Hire", friendship: "Friend" };
 export const lanesOf = (pack: AppPack): MatchLane[] => PLANTED_LANES.filter(lane => laneOffered(pack.id, lane));
 export const packOf = (app: AppId): AppPack => appWiring(app).pack ?? networkPack;
 const flatEmbed = (): number[] => [1];
@@ -511,7 +511,7 @@ export function printLadder(rungs: readonly Rung[]): void {
     }));
   const lanes = [...new Set(rungs.map(r => r.lane))];
   console.log("");
-  markdown(["lane", "sizes", "slope touches (resid.)", "slope bounds (resid.)", "slope checks (resid.)", `checks < ${CHECK_SLOPE} and touches < ${TOUCH_SLOPE}`],
+  markdown(["lane", "sizes", "slope touches (resid.)", "slope bounds (resid.)", "slope checks (resid.)", `checks < ${CHECK_LOVEE} and touches < ${TOUCH_LOVEE}`],
     lanes.map(lane => {
       const own = rungs.filter(r => r.lane === lane), sl = laneSlopes(own);
       const cell = (x: Slope) => `${fixed(x.slope, 2)} (${fixed(x.residual, 2)})`;
@@ -519,7 +519,7 @@ export function printLadder(rungs: readonly Rung[]): void {
     }));
 }
 
-const slopePass = (sl: Record<Work, Slope>): boolean => sl.checks.slope < CHECK_SLOPE && sl.touches.slope < TOUCH_SLOPE;
+const slopePass = (sl: Record<Work, Slope>): boolean => sl.checks.slope < CHECK_LOVEE && sl.touches.slope < TOUCH_LOVEE;
 const merged = (rungs: readonly Rung[], pick: (r: Rung) => Faults): Faults => mergeFaults(rungs.map(pick));
 
 export function ladderGates(b: Block, id: string, rungs: readonly Rung[]): void {
@@ -551,7 +551,7 @@ export function ladderGates(b: Block, id: string, rungs: readonly Rung[]): void 
     const own = rungs.filter(r => r.lane === lane);
     if (own.length < 2) continue;
     const sl = laneSlopes(own);
-    b.track(`${id} ${lane}: uncapped work per profile grows slower than N^${CHECK_SLOPE} checks and N^${TOUCH_SLOPE} touches (N ${own.map(r => r.n).join("/")})`,
+    b.track(`${id} ${lane}: uncapped work per profile grows slower than N^${CHECK_LOVEE} checks and N^${TOUCH_LOVEE} touches (N ${own.map(r => r.n).join("/")})`,
       slopePass(sl), `slopes: checks ${fixed(sl.checks.slope, 2)} ± ${fixed(sl.checks.residual, 2)}, touches ${fixed(sl.touches.slope, 2)} ± ${fixed(sl.touches.residual, 2)}, bounds ${fixed(sl.bounds.slope, 2)} ± ${fixed(sl.bounds.residual, 2)}`);
   }
 }
@@ -625,7 +625,7 @@ if (import.meta.main) {
   const unknownWorld = worlds.find(x => !PLANTED_WORLDS.some(known => known === x));
   const unknownLane = lanes.find(x => !PLANTED_LANES.some(known => known === x));
   if (unknownWorld || unknownLane || apps.length !== packs.length || sizes.some(n => !Number.isSafeInteger(n) || n < 2)) {
-    console.error(`usage: scale.ts --packs ntwrk,slop,peon,friends --worlds ${PLANTED_WORLDS.join(",")} --sizes 1000,2000 [--lanes Friend]`);
+    console.error(`usage: scale.ts --packs ntwrk,love,career,friendship --worlds ${PLANTED_WORLDS.join(",")} --sizes 1000,2000 [--lanes Friend]`);
     process.exit(2);
   }
   const b = new Block("scale");

@@ -1,3 +1,4 @@
+import { publicAppId } from "../../packages/core/src/types.ts";
 // spec/photoUploadPage.md, "The server answer decides between saved, refused, closed and a retry"
 // spec/photoUploadPage.md, "Story: A used or expired link stores nothing"
 // spec/photoUploadPage.md, "Story: Reach every outcome"
@@ -69,7 +70,7 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
   let seq = 0;
   const turn = async (phone: string, text: string) => {
     const messageId = `photo-page-${++seq}`;
-    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: "slop" };
+    const body: TurnRequest = { messageId, channel: "blooio", from: phone, to: null, text, transport: "imessage", receivedAt: st.clock.now(), app: publicAppId("love") };
     const raw = JSON.stringify(body);
     const res = await st.svc.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...await svcSign(TURN_SECRET, { method: "POST", path: TURN_PATH, id: messageId, body: raw, nowS: Math.floor(st.clock.now() / 1000) }) }, body: raw }));
     expect(res.status).toBe(200);
@@ -82,7 +83,7 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
 
   const adultWithTextedLink = async () => {
     const phone = newPhone();
-    expect((await webJoin(st, "slop", phone, { age: 29 })).res.status).toBe(200);
+    expect((await webJoin(st, "love", phone, { age: 29 })).res.status).toBe(200);
     expect((await turn(phone, "ADD PHOTOS")).replies!.join(" ")).toContain("YES PHOTOS");
     const token = fragmentIn((await turn(phone, "YES PHOTOS")).replies);
     expect(token).toBeDefined();
@@ -90,8 +91,8 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
   };
   const adultWithoutConsent = async (age = 27) => {
     const phone = newPhone();
-    expect((await webJoin(st, "slop", phone, { age })).res.status).toBe(200);
-    const issued = await st.svc.photoLinks.issue(await personOf(phone), "slop", "agent");
+    expect((await webJoin(st, "love", phone, { age })).res.status).toBe(200);
+    const issued = await st.svc.photoLinks.issue(await personOf(phone), "love", "agent");
     if (!issued.ok) throw new Error(JSON.stringify(issued));
     return { phone, token: new URL(issued.url).hash.slice(1) };
   };
@@ -144,7 +145,7 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
   test("a texted link saves the chosen photos once; the same link on a new page shows the closed link and stores nothing", async () => {
     const { phone, token } = await adultWithTextedLink();
     expect(photoTokenWellFormed(token)).toBe(true);
-    pageOnSite("slop");
+    pageOnSite("love");
     const first = await PhotoPage.open(token);
     expect(photoUploadOffered(first.page)).toBe(true);
     expect(first.page.consentAsked).toBe(false);
@@ -164,7 +165,7 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
 
   test("without consent on file the answer asks for the box, the page does not resend unticked, and a ticked box sends the version", async () => {
     const { phone, token } = await adultWithoutConsent();
-    pageOnSite("slop");
+    pageOnSite("love");
     const p = await PhotoPage.open(token);
     expect([p.page.screen, p.page.consentAsked, p.consent?.version]).toEqual(["PhotoPick", true, PHOTO_CONSENT.version]);
     expect(p.consent?.text).toBe(PHOTO_CONSENT.text);
@@ -178,12 +179,12 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
     expect(p.page.error).toBe("PhotoNoError");
     await p.upload();
     expect([p.page.screen, p.page.savedCount, p.requests]).toEqual(["PhotoDone", 1, 2]);
-    expect((await st.svc.people.getMembership(await personOf(phone), "slop"))?.profile.photoConsent).toBe(PHOTO_CONSENT.version);
+    expect((await st.svc.people.getMembership(await personOf(phone), "love"))?.profile.photoConsent).toBe(PHOTO_CONSENT.version);
   }, T);
 
   test("the page refuses a batch outside the limits without a request, and the server's too-large answer keeps the link open", async () => {
     const { phone, token } = await adultWithTextedLink();
-    pageOnSite("slop");
+    pageOnSite("love");
     const p = await PhotoPage.open(token);
     p.choose([1, 2, 3, 4, 5].map(i => photo(`n${i}`)));
     expect(p.page.error).toBe("PhotoPickCount");
@@ -209,7 +210,7 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
 
   test("a refused photo shows its line: some refused saves the rest, all refused saves nothing and closes the link", async () => {
     const partly = await adultWithTextedLink();
-    pageOnSite("slop");
+    pageOnSite("love");
     const p = await PhotoPage.open(partly.token);
     const scan = deflateSync(Uint8Array.of(0, 0, 255, 0, 255));
     const empty = new Uint8Array();
@@ -238,21 +239,21 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
     pageOn("http://127.0.0.1:1");
     const p = await PhotoPage.open(token);
     expect([p.page.screen, p.page.error, p.page.linkOpen]).toEqual(["PhotoChecking", "PhotoUnreachable", false]);
-    pageOnSite("slop");
+    pageOnSite("love");
     await p.retry();
     expect([p.page.screen, p.page.linkOpen, p.statusReads]).toEqual(["PhotoPick", true, 2]);
     pageOn("http://127.0.0.1:1");
     p.choose([photo("retry")]);
     await p.upload();
     expect([p.page.screen, p.page.error, p.page.linkOpen]).toEqual(["PhotoPick", "PhotoUnreachable", true]);
-    pageOnSite("slop");
+    pageOnSite("love");
     await p.upload();
     expect([p.page.screen, p.page.savedCount, p.requests]).toEqual(["PhotoDone", 1, 2]);
     expect(await photoCount(phone)).toBe(1);
   }, T);
 
   test("a malformed token sends nothing; an unknown token, another site and an adult who is no longer 18+ close the link and store nothing", async () => {
-    pageOnSite("slop");
+    pageOnSite("love");
     const malformed = await PhotoPage.open("short");
     expect(malformed.page.screen).toBe("PhotoBadLink");
     malformed.choose([photo("never")]);
@@ -269,7 +270,7 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
     const elsewhere = await PhotoPage.open(wrongSite.token);
     expect(elsewhere.page.screen).toBe("PhotoLinkClosed");
     expect((await sendPhotos(wrongSite.token, [photo("wrong-site")], undefined)).answer.kind).toBe("UploadLinkClosed");
-    pageOnSite("slop");
+    pageOnSite("love");
     const home = await PhotoPage.open(wrongSite.token);
     home.choose([photo("after-wrong-site")]);
     await home.upload();
@@ -287,9 +288,9 @@ describe.skipIf(!pgAvailable)("photo upload page (the /photos/add shell and mach
 
   test("a minor gets no link to open", async () => {
     const teen = newPhone();
-    expect((await webJoin(st, "slop", teen, { age: 15 })).res.status).toBe(200);
+    expect((await webJoin(st, "love", teen, { age: 15 })).res.status).toBe(200);
     expect(fragmentIn((await turn(teen, "ADD PHOTOS")).replies)).toBeUndefined();
     expect(fragmentIn((await turn(teen, "YES PHOTOS")).replies)).toBeUndefined();
-    expect(await st.svc.photoLinks.issue(await personOf(teen), "slop", "agent")).toEqual({ ok: false, reason: "adults_only" });
+    expect(await st.svc.photoLinks.issue(await personOf(teen), "love", "agent")).toEqual({ ok: false, reason: "adults_only" });
   }, T);
 });

@@ -57,7 +57,7 @@ export function resolveMcpTurnstileScript(env: DevLoopbackEnv = process.env): { 
 }
 
 /**
- * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (dating, business)
+ * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (love, career)
  * when the entered birthday indicates age 13-17 (UTC-12), while leaving < 13 submittable to the server.
  */
 export const SIGNUP_LANE_AGE_SCRIPT =

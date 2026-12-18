@@ -4,8 +4,6 @@ The Network introduces people for dates, friendship, and work, and finds
 things to do. You use it by text, through the AI assistant you already use.
 Nobody is introduced until both people say yes.
 
-[![Watch the walkthrough (4 minutes)](docs/readme/walkthrough-poster.jpg)](docs/readme/walkthrough.mp4)
-
 [Product specification](spec/product/README.md) ·
 [User stories](spec/product/stories.md) ·
 [Flow models](spec/models/README.md) ·
@@ -42,24 +40,20 @@ The launch city is New York City.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/ntwrk-party.png" width="390" alt="The ntwrk.party landing page. Headline: Build your network."><br>
       <b>ntwrk.party</b><br>
       The invite-only home of The Network. Build your network through your agent.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/slop-date.png" width="390" alt="The slop.date landing page. Headline: Let your agent find you the perfect date."><br>
       <b>slop.date</b><br>
-      Dating by text. Only adults are matched.
+      Love by text. Only adults are matched.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/friends-help.png" width="390" alt="The friends.help landing page. Headline: Let your agent find your best friends."><br>
       <b>friends.help</b><br>
       Group activities near home and repeat meetups, at public places.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/peon-biz.png" width="390" alt="The peon.biz landing page. Headline: Let your agent find you the perfect job."><br>
       <b>peon.biz</b><br>
       Work introductions for adults. People make every hiring decision.
     </td>
@@ -68,12 +62,10 @@ The launch city is New York City.
 
 ## The Observatory
 
-![The Observatory in game mode: a map of a simulated New York, one introduction open in the inspector, and the event feed.](docs/readme/observatory.jpg)
-
-The [Observatory](docs/observatory.md) is one staff console for the four apps.
+The [Observatory](apps/observatory/README.md) is one staff console for the four apps.
 It shows every member, introduction, and meeting, with the review queue and
 the safety cases. On production data, the text that members write stays
-hidden by default. Game mode, shown here, runs the same console on a simulated New York.
+hidden by default. Game mode runs the same console on a simulated New York.
 
 ## Quick start
 
@@ -107,8 +99,7 @@ pnpm run observatory
 | `pnpm run observatory` | The Observatory in game mode. It prints a link with a token. | `127.0.0.1:4747` |
 
 Open the sites at `127.0.0.1`, not `localhost`. The MCP pages check the
-origin. The [platform runbook](docs/runbook-platform.md) has the full
-procedure.
+origin.
 
 ### Validate
 
@@ -123,7 +114,7 @@ pnpm run test:e2e
 
 The simulator runs offline and calls no model. The integration and e2e suites
 use real Postgres and HTTP. [CONTRIBUTING.md](CONTRIBUTING.md#6-the-validation-layer)
-lists every check, and the [test policy](docs/tests-policy.md) gives the rules.
+lists the checks and test requirements.
 
 ## Deployment
 
@@ -139,9 +130,10 @@ lists every check, and the [test policy](docs/tests-policy.md) gives the rules.
 in `alchemy.run.ts`.
 
 > [!WARNING]
-> Read the [deploy guide](docs/deploy.md) before any deploy. `pnpm run deploy`
-> stops unless `NTWRK_ALLOW_DEPLOY=1` is set. Get founder approval before you
-> set it. In production, `NETWORK_CHANNEL` makes sends real.
+> Read the [deployment restrictions](CONTRIBUTING.md#52-variables-you-must-not-set-locally)
+> before any deploy. `pnpm run deploy` stops unless `NTWRK_ALLOW_DEPLOY=1` is set.
+> Get founder approval before you set it. In production, `NETWORK_CHANNEL`
+> makes sends real.
 
 ```bash
 pnpm run test:deploy   # check the edge router offline in workerd
@@ -176,18 +168,18 @@ guaranteed or held in escrow.
 | `apps/site` | React source for the brand-specific public sites. |
 | `packages/design-system` | Shared type scales, spacing, themes, and per-brand colors. |
 | `packages/ui` | Shared application, connector, and console components and stories. |
-| `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `harness/` holds its simulations ([design](docs/network.md)) |
+| `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `harness/` holds its simulations ([service README](packages/network/service/README.md)) |
 | `packages/sim` | The simulator: personas with hidden truth, the oracle, persona agents, the per-app worlds (`src/apps`) and the judge ([README](packages/sim/README.md)) |
 | `packages/blooio` | The Blooio iMessage and SMS channel and its outbound queue ([README](packages/blooio/README.md)) |
 | `packages/notify` | The single inbox and the delivery scheduler ([README](packages/notify/README.md)) |
 | `packages/platform` | The shared backend for the four apps: people, phones, memberships, consent, blocks, login and the public API ([README](packages/platform/README.md)) |
 | `packages/mcp` | The remote MCP server and its OAuth for agent-first sign-up ([README](packages/mcp/README.md)) |
-| `apps/observatory` | The admin console, the simulator visualizer, the dev Postgres and the migrations ([design](docs/observatory.md)) |
+| `apps/observatory` | The admin console, the simulator visualizer, the dev Postgres and the migrations ([README](apps/observatory/README.md)) |
 | `packages/eliza-harness` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
 | `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
 | `sites/` | The four app sites and their `SKILL.md` files ([README](sites/README.md)) |
 | `plugins/` | The Claude and OpenAI agent plugins, generated from `sites/` ([README](plugins/README.md)) |
-| `deploy/` | The backend image, the Pages router, the backup job and the post-deploy check ([docs/deploy.md](docs/deploy.md)) |
+| `deploy/` | The backend image, the Pages router, the backup job and the post-deploy check ([deployment](#deployment)) |
 | `evals/` | Hand-written corpora, scored by `pnpm run sim` |
 | `scripts/` | `sim.ts` (the validation command), `relay-eval.ts`, `clef-fit.ts`, the dev servers and the synthetic-data scripts |
 | `data/synthetic/v1` | 500 synthetic members with hidden truth ([README](data/synthetic/README.md)) |
@@ -257,10 +249,10 @@ from The Network root.
 | | `pnpm run spec:sync` | Generate the TypeScript snapshots and compile the serving VibeLang shells. |
 | | `pnpm run spec:check-generated` | Compare checked-in TypeScript and VibeLang output with fresh generation. |
 | | `pnpm run spec:conformance <module>` | Run one spec's simulation and compare it with the app through its driver or recorded trace. |
-| | `pnpm run spec:explore` | Explore the real Peon signup page in Chromium. |
+| | `pnpm run spec:explore` | Explore the real Career signup page in Chromium. |
 | | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
-| | `pnpm run mocks:dev` | Start the [Vibestack agent sandbox](docs/runbook-simulation.md#run-an-agent-against-the-provider). Add `--json` for its loopback URLs and test environment. |
+| | `pnpm run mocks:dev` | Start the [Vibestack agent sandbox](test/twins/README.md#run-an-agent-against-the-provider). Add `--json` for its loopback URLs and test environment. |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
 | | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run test:qa`, `pnpm run test:browser-agents`, `pnpm run sim`, `pnpm run sim:full` | Check the application, QA and browser-agent suites, and simulation harnesses. |
 
@@ -277,7 +269,7 @@ Acceptance and nightly checks start with an empty cache.
 | Journey, as the `<module>` of `spec:conformance` | What it compares |
 |---|---|
 | [`sharedLineConsentJourney`](spec/sharedLineConsentJourney.md), [`savedProfileJourney`](spec/savedProfileJourney.md), [`turnReceiptJourney`](spec/turnReceiptJourney.md) | Shared-line consent, the saved profile, and the gateway turn receipt, through signed HTTP and isolated local Postgres databases on port 54339. |
-| [`reviewContactJourney`](spec/reviewContactJourney.md) | A signed Friends request, scoped staff review, and dry-run probe records against the review-to-contact rules. |
+| [`reviewContactJourney`](spec/reviewContactJourney.md) | A signed Friendship request, scoped staff review, and dry-run probe records against the review-to-contact rules. |
 | [`mutualConsentJourney`](spec/mutualConsentJourney.md) | The review-to-contact flow, extended from separate yes replies through booking and the gateway receipt. |
 | [`travelPresenceJourney`](spec/travelPresenceJourney.md) | Signed trip saves, exact expiry in the matching snapshot, and replay after app leave. |
 | [`soloConciergeJourney`](spec/soloConciergeJourney.md) | Current Parks recommendations, age eligibility, and replay after catalog changes. |

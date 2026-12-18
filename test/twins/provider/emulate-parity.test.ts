@@ -1794,9 +1794,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         expectedBody: { events: [{ id: "e1", site: "partiful", city: "nyc", title: "Supper" }] },
       },
       {
-        name: "dating",
+        name: "love",
         method: "GET",
-        path: "/dating/hinge/v1/feed",
+        path: "/love/hinge/v1/feed",
         expectedStatus: 200,
         allowExtraKeys: true,
         expectedBody: { app: "hinge", total: 1, standalonePlatonic: false, profiles: [{ id: "d1", app: "hinge", city: "nyc" }] },
@@ -2445,7 +2445,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(nsBState.state.workComms).toEqual({ emails: 0, bouncedRecipients: [], meetings: 0, dailyRooms: 0 });
   });
 
-  it("verifies Wave 2 Track 4 parity: upwork, ycombinator, hn_algolia comment_text, dating/exchange/work_comms webhooks, 5-city seeds, youtube_shorts", async () => {
+  it("verifies Wave 2 Track 4 parity: upwork, ycombinator, hn_algolia comment_text, love/exchange/work_comms webhooks, 5-city seeds, youtube_shorts", async () => {
     const upworkParity = await verifyEmulatorParity({
       realCapture: makeCanonicalCapture("GET", "https://api.upwork.com/exchange/upwork/jobs?city=nyc", 200, {
         platform: "upwork",
@@ -2480,27 +2480,27 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(hnSeeking.hits[0]!.story_id).toBe(43001001);
     expect(hnSeeking.hits[0]!.created_at_i).toBeGreaterThan(0);
 
-    const hingeProfiles = (await (await fetch(`${mock.url}/dating/hinge/v1/profiles?city=chicago`)).json()) as {
+    const hingeProfiles = (await (await fetch(`${mock.url}/love/hinge/v1/profiles?city=chicago`)).json()) as {
       profiles: Array<{ id: string; city: string }>;
     };
     expect(hingeProfiles.profiles.length).toBeGreaterThan(0);
     expect(hingeProfiles.profiles[0]!.city).toBe("chicago");
 
-    const webDatingHit = await fetch(`${mock.url}/web/dating/hinge/discover`);
-    expect(webDatingHit.status).toBe(200);
+    const webLoveHit = await fetch(`${mock.url}/web/love/hinge/discover`);
+    expect(webLoveHit.status).toBe(200);
     const webExHit = await fetch(`${mock.url}/web/exchange/craigslist/miami`);
     expect(webExHit.status).toBe(200);
-    const datingTraffic = (await (await fetch(`${mock.url}/_mock/traffic?service=dating`)).json()) as {
+    const loveTraffic = (await (await fetch(`${mock.url}/_mock/traffic?service=love`)).json()) as {
       entries: Array<{ path: string }>;
     };
-    expect(datingTraffic.entries.some((e) => e.path === "/web/dating/hinge/discover")).toBe(true);
+    expect(loveTraffic.entries.some((e) => e.path === "/web/love/hinge/discover")).toBe(true);
     const exchangeTraffic = (await (await fetch(`${mock.url}/_mock/traffic?service=exchange`)).json()) as {
       entries: Array<{ path: string }>;
     };
     expect(exchangeTraffic.entries.some((e) => e.path === "/web/exchange/craigslist/miami")).toBe(true);
 
     const sinkUrl = `${mock.url}/webhooks-sink/ops/alert`;
-    for (const svc of ["work_comms", "dating", "exchange", "upwork", "yc", "jobs"] as const) {
+    for (const svc of ["work_comms", "love", "exchange", "upwork", "yc", "jobs"] as const) {
       await fetch(`${mock.url}/_mock/webhooks/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
