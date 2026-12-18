@@ -344,8 +344,8 @@ export function parseGigPosting(body: string): GigPostingDraft {
   const roleText = roles.replace(GIG_SLOTS, hit => hit.replace(/men$/i, "man").replace(/sses$/i, "ss").replace(/(?<!s)s$/i, ""));
   const primary = REQUESTED_GIG_ROLE.exec(roleText);
   const named = primary?.[1];
-  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([a-z][a-z0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/i.exec(roles.replace(GIG_REFUSED_MODE, ","));
-  if (titleHit && titleHit[1]!.trim().length >= 2) d.title = titleHit[1]!.trim().toLowerCase();
+  const titleHit = /(?:post(?:ing)?\s+(?:a\s+)?(?:new\s+)?gig(?:\s+for)?|gig(?:\s+post(?:ing)?)?\s*:|(?:need|looking\s+for|seeking)\s+(?:a|an|\d+)\s+|hiring\s+(?:a\s+)?freelance\s+)([\p{L}][\p{L}\p{M}0-9 /&+.-]{1,48}?)(?=\s*(?:[,.;(]|$)|\s+(?:in|at|near|on|for|paying|remote|wfh|hybrid|on-?site|in[- ]person|today|tomorrow|this)\b|\$)/iu.exec(roles.replace(GIG_REFUSED_MODE, ","));
+  if (titleHit && titleHit[1]!.trim().length >= 2) d.title = titleHit[1]!.trim().normalize("NFC").toLowerCase();
   const titled = d.title
     ? CATEGORY_HINTS.map(([rx, cat]) => ({ cat, at: rx.exec(d.title!)?.index ?? -1 })).filter(hit => hit.at >= 0).sort((a, b) => a.at - b.at)[0]
     : undefined;
@@ -366,14 +366,7 @@ export function parseGigPosting(body: string): GigPostingDraft {
   if (mode) d.mode = mode;
 
   const lower = ` ${t.toLowerCase().replace(/[^a-z0-9' -]+/g, " ")} `;
-  const area = KNOWN_AREA_TERMS.flatMap(a => {
-    const hits: { a: string; at: number }[] = [];
-    for (const hit of lower.matchAll(new RegExp(` ${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s'-]|$)`, "g"))) {
-      const at = hit.index;
-      if (!/\b(?:not|no|never)(?:\s+(?:located|based|situated))?(?:\s+(?:in|at|near))?(?:\s+the)?\s*$|\b(?:not|no|never)\s+(?:in|at|near)(?:\s+the)?\s+[a-z]+(?:\s+[a-z]+){0,2}\s+(?:or|and)\s*$/.test(lower.slice(0, at + 1))) hits.push({ a, at });
-    }
-    return hits;
-  }).sort((x, y) => x.at - y.at || y.a.length - x.a.length)[0]?.a;
+  const area = KNOWN_AREA_TERMS.find(a => lower.includes(` ${a} `));
   if (area) {
     const resolved = resolveCity(area);
     if (resolved && isCity(resolved)) d.city = resolved;
