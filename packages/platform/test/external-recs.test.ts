@@ -2704,6 +2704,34 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(ycRes.candidates[0]!.priceCents).toBe(200_000);
   });
 
+  test("career search keywords drop the tag namespace instead of searching for it", async () => {
+    let requested = "";
+    const res = await new IndeedMcpJobsProvider().fetchCandidates(
+      {
+        city: "nyc",
+        domain: "business",
+        kind: "ExtJobOrGig",
+        publicTags: ["work_mode:remote", "job_type:engineering", "interest:tech", "skill:backend_postgres"],
+        audienceCeiling: "AudienceAdult18",
+        limit: 5,
+      },
+      {
+        clock: new SimClock(START_MS),
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 512 * 1024,
+        userAgent: "TestAgent/1.0",
+        env: { ADZUNA_APP_ID: "app1", ADZUNA_APP_KEY: "key1" },
+        fetchImpl: async (input) => {
+          requested = String(input);
+          return jsonResponse({ results: [] });
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(new URL(requested).searchParams.get("what")).toBe("remote engineering tech backend postgres");
+  });
+
   test("Luma owned calendars skip a dead calendar id instead of losing the live calendars' events", async () => {
     const liveEntries = {
       entries: [
