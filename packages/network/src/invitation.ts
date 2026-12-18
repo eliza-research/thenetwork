@@ -159,7 +159,7 @@ export function inviteVouchEvidence(body: string): MemberInviteEvidence | undefi
 const unusualInviteLanguage = /\b(?:strangers?|met online|underage|minors?|pay(?:ing|ment)?|paid|cash|money|deposit|investment|recruit(?:ing|ment)?|mass invit(?:e|es|ing)|promot(?:e|ion|ing)|pitch(?:ing)?)\b/i;
 
 export function inviteVouchRisk(body: string): boolean {
-  return unusualInviteLanguage.test(body.normalize("NFKC"));
+  return unusualInviteLanguage.test(body.normalize("NFKC").replace(/\p{Cf}/gu, ""));
 }
 
 export function inviteReviewReference(value: string | undefined): string | undefined {
