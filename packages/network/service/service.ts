@@ -2622,6 +2622,7 @@ export class NetworkService implements RuntimeHost {
     const signals = this.notify ? await this.notify.store.signals(personId).catch(() => []) : [];
     const localAgentActive = hasActiveLocalAgent(signals, now);
     const rts = [...this.runtimes.values()].sort((a, b) => Number(b.app.id === "ntwrk") - Number(a.app.id === "ntwrk"));
+    const candidates: { rt: NetworkRuntime; memberId: MemberId; recipient: Recipient }[] = [];
     for (const rt of rts) {
       const rows = await rt.scoped(tx => tx<{
         id: MemberId; time_zone: string | null; prefs: Record<string, unknown> | null;
@@ -2632,7 +2633,6 @@ export class NetworkService implements RuntimeHost {
       for (const r of rows) {
         const to = rt.addressOf(r.id);
         if (!to) continue;
-        this.notifyTargets.set(personId, { rt, memberId: r.id });
         const rawPrefs = r.prefs && typeof r.prefs === "object" ? r.prefs : {};
         const nested = rawPrefs.surfacePrefs && typeof rawPrefs.surfacePrefs === "object" ? rawPrefs.surfacePrefs as Record<string, unknown> : undefined;
         const rawChannel = nested?.channel ?? rawPrefs.notifyChannel ?? rawPrefs.channel;
@@ -2647,17 +2647,23 @@ export class NetworkService implements RuntimeHost {
         }, now);
         const paused = participation.state === "paused";
         const suppressProactiveForLocalAgent = explicit === "local_agent" || (localAgentActive && storedExplicit === undefined);
-        return {
+        candidates.push({ rt, memberId: r.id, recipient: {
           personId,
           to,
           timeZone: resolveTimeZone(r.time_zone ?? undefined, rt.city) ?? "America/New_York",
           quietHours: parseSavedQuietHours(rawPrefs.quietHours),
           prefs,
           proactiveAllowed: !paused && !suppressProactiveForLocalAgent,
-        };
+        } });
       }
     }
-    return undefined;
+    const [first, ...rest] = candidates;
+    if (!first) return undefined;
+    this.notifyTargets.set(personId, { rt: first.rt, memberId: first.memberId });
+    // Quiet hours are set per app, but the digest goes out on one shared line: a window from any
+    // of the person's memberships holds it, not only the first membership's window.
+    return { ...first.recipient,
+      quietWindows: rest.map(c => ({ timeZone: c.recipient.timeZone, quietHours: c.recipient.quietHours })) };
   }
 
   /**

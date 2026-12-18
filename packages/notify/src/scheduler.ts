@@ -36,6 +36,8 @@ export interface Recipient {
   to: string;
   timeZone: string;
   quietHours?: readonly [number, number] | null;
+  /** Quiet windows from the person's other app memberships: one shared line, so any of them holds the digest. */
+  quietWindows?: readonly { timeZone: string; quietHours?: readonly [number, number] | null }[];
   prefs: SurfacePrefs;
   /** Paused, safety hold, or no proactive outreach (two unanswered): only requested items go out. */
   proactiveAllowed: boolean;
@@ -88,7 +90,7 @@ export function parseSavedQuietHours(value: unknown): readonly [number, number] 
     ? [value[0] as number, value[1] as number] : undefined;
 }
 
-function quietWindowOf(r: Recipient): QuietWindow | undefined {
+function quietWindowOf(r: Pick<Recipient, "quietHours">): QuietWindow | undefined {
   const q = parseSavedQuietHours(r.quietHours);
   if (!q) return undefined;
   const [startHour, endHour] = q;
@@ -174,7 +176,10 @@ export class Notifier {
     }
     const firstDue = Math.min(...items.map(i => this.dueAt(i)));
     if (firstDue > now) { holds.push({ personId, reason: "not_due", until: firstDue }); return; }
-    if (this.cfg.isQuiet(now, r.timeZone, quietWindowOf(r))) { holds.push({ personId, reason: "quiet_hours" }); return; }
+    if (this.cfg.isQuiet(now, r.timeZone, quietWindowOf(r))
+      || (r.quietWindows ?? []).some(w => this.cfg.isQuiet(now, w.timeZone, quietWindowOf(w)))) {
+      holds.push({ personId, reason: "quiet_hours" }); return;
+    }
 
     const recent = await this.store.capSendsSince(personId, now - WEEK_MS + 1);
     const requested = items.filter(i => i.urgency === "requested");
