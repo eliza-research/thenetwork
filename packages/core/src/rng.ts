@@ -71,7 +71,8 @@ export class Rng {
   }
 }
 
-export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+// NaN clamps to 0, not NaN: Math.max/min propagate NaN, so a NaN score escaped the [0, 1] range entirely.
+export const clamp01 = (x: number) => (Number.isNaN(x) ? 0 : Math.max(0, Math.min(1, x)));
 
 /** 32-bit FNV-1a hash of a string (engine embeddings and streams). */
 export function fnv1a(str: string): number {
