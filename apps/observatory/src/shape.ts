@@ -1,4 +1,4 @@
-import { fullStaffView } from "../../../packages/core/src/generated/staffPermissions.ts";
+import { fullStaffView } from "@thenetwork/core/rules/staffPermissions";
 import type { ObsDelta, ObsFeedItem, ObsMember, ObsOpportunity, ObsState, StaffRole } from "./types.ts";
 
 export type ViewClass = "full" | "counts";

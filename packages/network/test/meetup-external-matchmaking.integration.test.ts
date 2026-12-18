@@ -25,8 +25,8 @@ import {
   type VenueRecord,
 } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
-import { seedCity } from "../../../scripts/city-seed.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../../apps/backend/backend.ts";
+import { seedCity } from "../db/city-seed.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
@@ -75,7 +75,7 @@ async function signLumaWebhook(secret: string, rawBody: string): Promise<string>
   return `sha256=${hex}`;
 }
 
-async function seedNycMembers(sql: SQL, appId: "ntwrk" | "slop", members: Array<{
+async function seedNycMembers(sql: SQL, appId: "ntwrk" | "love", members: Array<{
   id: string;
   name: string;
   phone: string;
@@ -87,7 +87,7 @@ async function seedNycMembers(sql: SQL, appId: "ntwrk" | "slop", members: Array<
   const prefs = {
     categoriesOptIn: ["social", "hobby", "professional", "events", "growth", "help"],
     quietHours: [21, 9],
-    romanceOptIn: appId === "slop",
+    romanceOptIn: appId === "love",
     formats: ["one_to_one", "small_group", "event"],
     maxTravelMinutes: 45,
     onlyWhenAsked: false,
@@ -459,7 +459,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
           },
         ],
         startMs: suggestionStart,
-        mode: "date",
+        mode: "love",
         app: "ntwrk",
       },
       suggestionStart
@@ -471,7 +471,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const rejectedIds: string[] = [];
     const seenIds = new Set<string>([flow.current!.venue.id]);
     const generatedSms: string[] = [
-      TopOneSuggestionFlow.buildTopOneCopy({ state: flow, whenLabel: "Sat 2pm", mode: "date", partnerFirstName: "Omar" }),
+      TopOneSuggestionFlow.buildTopOneCopy({ state: flow, whenLabel: "Sat 2pm", mode: "love", partnerFirstName: "Omar" }),
     ];
     for (const reason of ["too_far", "wrong_vibe", "price"] as const) {
       const venueId = flow.current!.venue.id;
@@ -483,7 +483,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         seenIds.add(flow.current.venue.id);
       }
       generatedSms.push(
-        TopOneSuggestionFlow.buildTopOneCopy({ state: flow, whenLabel: "Sat 2pm", mode: "date", partnerFirstName: "Omar" })
+        TopOneSuggestionFlow.buildTopOneCopy({ state: flow, whenLabel: "Sat 2pm", mode: "love", partnerFirstName: "Omar" })
       );
     }
     expect(flow.pivotsUsed).toBe(3);
@@ -508,7 +508,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const holdEnd = holdStart + 2 * HOUR;
     const holdOk = await svc1.meetup.reserveVenueConcurrentHold({
       venueId: holdTarget.id,
-      appId: "friends",
+      appId: "friendship",
       opportunityId: "opp-hold-1",
       headcount: Math.min(4, holdTarget.walkInGroupCapacity),
       windowStart: holdStart,
@@ -517,7 +517,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(holdOk.ok).toBe(true);
     const holdTooBig = await svc1.meetup.reserveVenueConcurrentHold({
       venueId: holdTarget.id,
-      appId: "slop",
+      appId: "love",
       opportunityId: "opp-hold-overflow",
       headcount: holdTarget.walkInGroupCapacity + 1,
       windowStart: holdStart,
@@ -533,7 +533,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     await svc2.start();
     await svc2.unitOfWork(net => {
-      const nextSuggestion = net.proposeTopOneVenueFor(["m-rl-1", "m-rl-2"], suggestionStart, { city: "nyc", mode: "date" });
+      const nextSuggestion = net.proposeTopOneVenueFor(["m-rl-1", "m-rl-2"], suggestionStart, { city: "nyc", mode: "love" });
       for (const candidate of nextSuggestion.candidates) {
         expect(rejectedIds).not.toContain(candidate.venue.id);
       }
@@ -549,7 +549,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const clock = new SimClock(WED_14_NYC);
     const consoleToken = "test-retry-console-tok";
     const svc = makeService(clock, "external-event-review-retry", {
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
       tokens: `${TOKENS},reviewer:${consoleToken}`,
       consoleToken,
       env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
@@ -566,7 +566,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const anchorMemberId = "m-anchor-retry-adult";
     await sql`
       insert into network.members (app_id, id, name, home_city, account_status, age)
-      values ('friends', ${anchorMemberId}, 'Adult Anchor', 'nyc', 'active', 29)
+      values ('friendship', ${anchorMemberId}, 'Adult Anchor', 'nyc', 'active', 29)
       on conflict (app_id, id) do update set age = 29, account_status = 'active'
     `;
     onTestFinished(async () => {
@@ -574,7 +574,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       await sql`delete from platform.external_events where id = any(${ids})`;
     });
     const event = {
-      city: "nyc", appId: "friends", source: "host_native", platform: "partiful",
+      city: "nyc", appId: "friendship", source: "host_native", platform: "partiful",
       title: "Synthetic community board game table", interest: "board_games", venueId: venue.id,
       externalUrl: "https://example.test/community-board-game-table",
       startAt: start, endAt: start + HOUR, anchorMemberId, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2,
@@ -583,21 +583,21 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await svc.meetup.upsertExternalEvent({ ...event, id: rejected, status: "draft" });
     await svc.meetup.upsertExternalEvent({ ...event, id: noQuorum, status: "pending_review" });
     await svc.meetup.upsertExternalEvent({ ...event, id: alreadyActive, status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
-    await svc.meetup.upsertExternalEvent({ ...event, id: otherAppEvent, appId: "slop", status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
+    await svc.meetup.upsertExternalEvent({ ...event, id: otherAppEvent, appId: "love", status: "active", reviewApproved: true, confirmedNetworkTotal: 3 });
     await svc.meetup.upsertExternalEvent({ ...event, id: unanchored, status: "pending_review", confirmedNetworkAnchors: 0 });
     await svc.meetup.upsertExternalEvent({ ...event, id: undisclosed, status: "pending_review", externalCrowdDisclosed: false });
     const eventRows = (ids: string[]) => sql`select id, status, review_approved, approved_external_cap, confirmed_network_total, updated_at
       from platform.external_events where id = any(${sql.array(ids, "TEXT")}) order by id`;
-    const catalog = await fetch(`http://127.0.0.1:${http.server.port}/apps/friends/external-events?city=nyc&status=active`, {
+    const catalog = await fetch(`http://127.0.0.1:${http.server.port}/apps/friendship/external-events?city=nyc&status=active`, {
       headers: { authorization: `Bearer ${consoleToken}`, "x-network-staff-id": "named-reviewer@example.test" },
     });
     expect(catalog.status).toBe(200);
-    expect(await catalog.json()).toMatchObject({ ok: true, events: [{ id: alreadyActive, appId: "friends" }] });
+    expect(await catalog.json()).toMatchObject({ ok: true, events: [{ id: alreadyActive, appId: "friendship" }] });
 
-    const slopBefore = await eventRows([otherAppEvent]);
-    expect(await svc.meetup.reviewExternalEvent("friends", otherAppEvent, false, "fixture-reviewer")).toEqual({ ok: false, reason: "not_found" });
-    expect(await svc.meetup.publishExternalEvent("friends", otherAppEvent, clock.now())).toEqual({ ok: false, reason: "not_found" });
-    expect(await eventRows([otherAppEvent])).toEqual(slopBefore);
+    const loveBefore = await eventRows([otherAppEvent]);
+    expect(await svc.meetup.reviewExternalEvent("friendship", otherAppEvent, false, "fixture-reviewer")).toEqual({ ok: false, reason: "not_found" });
+    expect(await svc.meetup.publishExternalEvent("friendship", otherAppEvent, clock.now())).toEqual({ ok: false, reason: "not_found" });
+    expect(await eventRows([otherAppEvent])).toEqual(loveBefore);
 
     const publicListings = await readPublicEvents(sql, clock.now(), "nyc");
     expect(publicListings.filter(listing => listing.id.startsWith("external:")).map(listing => listing.id)).toEqual([
@@ -606,7 +606,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     ]);
 
     const review = async (id: string, approved: boolean) => {
-      const response = await fetch(`http://127.0.0.1:${http.server.port}/apps/friends/external-events/${id}/review`, {
+      const response = await fetch(`http://127.0.0.1:${http.server.port}/apps/friendship/external-events/${id}/review`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${consoleToken}`,
@@ -617,7 +617,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       });
       return { status: response.status, body: await response.json() };
     };
-    expect(await svc.meetup.publishExternalEvent("friends", noQuorum, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    expect(await svc.meetup.publishExternalEvent("friendship", noQuorum, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
     for (const id of [unanchored, undisclosed]) {
       expect(await review(id, true)).toMatchObject({ status: 200, body: {
         ok: true, publishError: "publish_gate_rejected", event: { status: "pending_review" },
@@ -637,18 +637,18 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       ],
       events: beforeReplay,
     });
-    expect(await svc.meetup.publishExternalEvent("friends", alreadyActive, clock.now())).toMatchObject({ ok: true, event: { status: "active" } });
+    expect(await svc.meetup.publishExternalEvent("friendship", alreadyActive, clock.now())).toMatchObject({ ok: true, event: { status: "active" } });
     expect(await eventRows([alreadyActive, noQuorum])).toEqual(beforeReplay);
 
     await svc.meetup.updateVenueStatus(venue.id, "suspect_closed", "Synthetic closure");
     try {
-      expect(await svc.meetup.publishExternalEvent("friends", alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+      expect(await svc.meetup.publishExternalEvent("friendship", alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
     } finally {
       await svc.meetup.updateVenueStatus(venue.id, "active", "Synthetic reopen");
     }
     await sql`update platform.venues set walk_in_group_capacity = 6 where id = ${venue.id}`;
     try {
-      expect(await svc.meetup.publishExternalEvent("friends", alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+      expect(await svc.meetup.publishExternalEvent("friendship", alreadyActive, clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
     } finally {
       await sql`update platform.venues set walk_in_group_capacity = ${venue.walkInGroupCapacity} where id = ${venue.id}`;
     }
@@ -668,7 +668,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       { ok: false, error: "event_not_open" }, { ok: false, error: "event_not_open" },
     ]);
     for (const id of [rejected, noQuorum]) {
-      expect(await svc.meetup.publishExternalEvent("friends", id, clock.now())).toEqual({ ok: false, reason: "event_not_open" });
+      expect(await svc.meetup.publishExternalEvent("friendship", id, clock.now())).toEqual({ ok: false, reason: "event_not_open" });
     }
     expect(await sql`select ok, detail->>'reason' as reason from network.staff_audit
       where action = 'review_external_event' and target_id in (${rejected}, ${noQuorum}) and ok = false order by id`)
@@ -689,7 +689,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const anchorConsoleToken = "test-anchor-notice-console-tok";
     function startCandidate(instance: string, externalEvents = "1") {
       const adapter = new BlooioAdapter({
-        app: "friends", from: "+12125550171", clock, log: () => {}, provider: {
+        app: "friendship", from: "+12125550171", clock, log: () => {}, provider: {
           kind: "sim",
           async send(request) {
             calls.push(request);
@@ -700,7 +700,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       return {
         adapter,
         svc: makeService(clock, instance, {
-          url: serviceUrl.href, adapter, networks: [{ id: "friends:nyc" }],
+          url: serviceUrl.href, adapter, networks: [{ id: "friendship:nyc" }],
           tokens: `${TOKENS},reviewer:${anchorConsoleToken}`,
           consoleToken: anchorConsoleToken,
           env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: externalEvents },
@@ -711,7 +711,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await svc.start();
     const api = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: svc.fetch });
     openServers.push(api);
-    const app = APPS.friends;
+    const app = APPS.friendship;
     const phone = "+12125550172";
     const joined = await svc.accounts.join(app, { e164: phone, personId: null }, {
       firstName: "Ari", age: 30, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
@@ -736,7 +736,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2, approvedExternalCap: 4,
       externalCrowdDisclosed: true, reviewApproved: false, status: "pending_review",
     });
-    const published = await fetch(`http://127.0.0.1:${api.port}/apps/friends/external-events/${id}/review`, {
+    const published = await fetch(`http://127.0.0.1:${api.port}/apps/friendship/external-events/${id}/review`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${anchorConsoleToken}`,
@@ -774,7 +774,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await Promise.all([restarted.runExternalEventT24QuorumHook(), svc.runExternalEventT24QuorumHook()]);
     await restarted.runExternalEventT24QuorumHook();
     expect(await notices()).toEqual([{
-      person_id: personId, app_id: "friends", urgency: "urgent",
+      person_id: personId, app_id: "friendship", urgency: "urgent",
       summary: formatAnchorOrQuorumCancel("low_quorum", { activity: title }),
       created_at: new Date(cancelledAt), expires_at: new Date(startAt), notified_at: null,
     }]);
@@ -784,7 +784,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const deliveryId = deliveryIdFor(personId, [pending.id]);
     const outbound = () => sql`select q.id, q.status from platform.outbound q
       join network.messages m on m.app_id = q.app_id and m.id = q.id
-      where m.app_id = 'friends' and m.member_id = ${memberId} and m.type = 'notify'`;
+      where m.app_id = 'friendship' and m.member_id = ${memberId} and m.type = 'notify'`;
     await sql`alter table platform.outbound add constraint anchor_quorum_outbox_fixture check (id !~ '^ntf_')`;
     try {
       const dispatch = vi.spyOn(restarted.notify!, "dispatch");
@@ -850,11 +850,11 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(await notices()).toEqual([]);
   }, T);
 
-  test("real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep", async () => {
+  test("real HTTP staff routes (venues, external-events, matchmakers career 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "meetup-http", {
-      networks: [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }, { id: "friends:nyc" }, { id: "peon:nyc" }],
+      networks: [{ id: "ntwrk:nyc" }, { id: "love:nyc" }, { id: "friendship:nyc" }, { id: "career:nyc" }],
       tokens: TOKENS,
     });
     await svc.start();
@@ -874,7 +874,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const providerReads: Array<{ href: string; method: string | undefined; authenticated: boolean }> = [];
     const reviewLogs: string[] = [];
     const reviewSvc = makeService(clock, "meetup-luma-review", {
-      networks: [{ id: "friends:nyc" }, { id: "slop:nyc" }, { id: "peon:nyc" }],
+      networks: [{ id: "friendship:nyc" }, { id: "love:nyc" }, { id: "career:nyc" }],
       tokens: `${TOKENS},reviewer:${consoleToken}`,
       consoleToken,
       env: { PLATFORM_ENV: "dev", LUMA_API_KEY: lumaApiKey },
@@ -934,7 +934,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
-    const reviewPath = (eventId: string) => `/apps/friends/external-events/${eventId}/rsvps?city=nyc`;
+    const reviewPath = (eventId: string) => `/apps/friendship/external-events/${eventId}/rsvps?city=nyc`;
     const reviewReq = (eventId: string, body: unknown, auth = consoleToken, path = reviewPath(eventId)) =>
       fetch(`${reviewBase}${path}`, {
         method: "POST",
@@ -993,13 +993,13 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const httpAnchorId = "m-anchor-http-nyc-adult";
     await sql`
       insert into network.members (app_id, id, name, home_city, account_status, age)
-      values ('friends', ${httpAnchorId}, 'NYC Anchor Adult', 'nyc', 'active', 30)
+      values ('friendship', ${httpAnchorId}, 'NYC Anchor Adult', 'nyc', 'active', 30)
       on conflict (app_id, id) do update set age = 30, account_status = 'active'
     `;
     await svc.meetup.upsertExternalEvent({
       id: "ev-http-nyc-1",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       source: "host_native",
       platform: "luma",
       externalEventId: "evt-luma-http-1",
@@ -1018,56 +1018,56 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       status: "draft",
     });
 
-    const preReviewPub = await svc.meetup.publishExternalEvent("friends", "ev-http-nyc-1", clock.now());
+    const preReviewPub = await svc.meetup.publishExternalEvent("friendship", "ev-http-nyc-1", clock.now());
     expect(preReviewPub).toEqual({ ok: false, reason: "publish_gate_rejected" });
 
-    expect((await staffReq("ana-tok", "GET", "/apps/friends/external-events?city=nyc")).status).toBe(403);
-    const slopListRes = await staffReq("rev-tok", "GET", "/apps/slop/external-events?city=nyc");
-    expect(slopListRes.status).toBe(200);
-    expect(((await slopListRes.json()) as { events: Array<{ id: string }> }).events.some(e => e.id === "ev-http-nyc-1")).toBe(false);
-    const peonListRes = await staffReq("rev-tok", "GET", "/apps/peon/external-events?city=nyc");
-    expect(peonListRes.status).toBe(200);
-    expect(((await peonListRes.json()) as { events: Array<{ id: string }> }).events.some(e => e.id === "ev-http-nyc-1")).toBe(false);
+    expect((await staffReq("ana-tok", "GET", "/apps/friendship/external-events?city=nyc")).status).toBe(403);
+    const loveListRes = await staffReq("rev-tok", "GET", "/apps/love/external-events?city=nyc");
+    expect(loveListRes.status).toBe(200);
+    expect(((await loveListRes.json()) as { events: Array<{ id: string }> }).events.some(e => e.id === "ev-http-nyc-1")).toBe(false);
+    const careerListRes = await staffReq("rev-tok", "GET", "/apps/career/external-events?city=nyc");
+    expect(careerListRes.status).toBe(200);
+    expect(((await careerListRes.json()) as { events: Array<{ id: string }> }).events.some(e => e.id === "ev-http-nyc-1")).toBe(false);
 
-    const listEvRes = await staffReq("rev-tok", "GET", "/apps/friends/external-events?city=nyc");
+    const listEvRes = await staffReq("rev-tok", "GET", "/apps/friendship/external-events?city=nyc");
     expect(listEvRes.status).toBe(200);
     const listEvJson = (await listEvRes.json()) as { ok: boolean; events: Array<{ id: string; status: string }> };
     expect(listEvJson.events.some(e => e.id === "ev-http-nyc-1" && e.status === "draft")).toBe(true);
 
-    expect((await staffReq("ana-tok", "POST", "/apps/friends/external-events/ev-http-nyc-1/review", { approved: true, publish: true })).status).toBe(403);
-    expect((await staffReq("rev-tok", "POST", "/apps/friends/external-events/ev-http-nyc-1/review", { approved: true, publish: true })).status).toBe(403);
+    expect((await staffReq("ana-tok", "POST", "/apps/friendship/external-events/ev-http-nyc-1/review", { approved: true, publish: true })).status).toBe(403);
+    expect((await staffReq("rev-tok", "POST", "/apps/friendship/external-events/ev-http-nyc-1/review", { approved: true, publish: true })).status).toBe(403);
     const crossAppReview = (appPath: string) => fetch(`${reviewBase}/apps/${appPath}/external-events/ev-http-nyc-1/review`, {
       method: "POST",
       headers: { authorization: `Bearer ${consoleToken}`, "x-network-staff-id": reviewerId, "content-type": "application/json" },
       body: JSON.stringify({ approved: true, publish: true }),
     });
-    expect((await crossAppReview("slop")).status).toBe(404);
-    expect((await crossAppReview("peon")).status).toBe(404);
+    expect((await crossAppReview("love")).status).toBe(404);
+    expect((await crossAppReview("career")).status).toBe(404);
 
-    const revEvRes = await crossAppReview("friends");
+    const revEvRes = await crossAppReview("friendship");
     expect(revEvRes.status).toBe(200);
     const revEvJson = (await revEvRes.json()) as { ok: boolean; event: { reviewApproved: boolean; status: string } };
     expect(revEvJson.ok).toBe(true);
     expect(revEvJson.event.reviewApproved).toBe(true);
     expect(revEvJson.event.status).toBe("published");
 
-    // 3. GET /matchmakers & POST /matchmakers/:id/status: slop 200, peon 403 (strict staffPermissions + route enforcement).
-    const mmSlopRes = await staffReq("saf-tok", "GET", "/matchmakers?city=nyc&app=slop");
-    expect(mmSlopRes.status).toBe(200);
-    const mmSlopJson = (await mmSlopRes.json()) as { ok: boolean; personas: Array<{ id: string; status: string }> };
-    expect(mmSlopJson.personas.map(p => p.id).sort()).toEqual(["nyc-f", "nyc-m"]);
+    // 3. GET /matchmakers & POST /matchmakers/:id/status: love 200, career 403 (strict staffPermissions + route enforcement).
+    const mmLoveRes = await staffReq("saf-tok", "GET", "/matchmakers?city=nyc&app=love");
+    expect(mmLoveRes.status).toBe(200);
+    const mmLoveJson = (await mmLoveRes.json()) as { ok: boolean; personas: Array<{ id: string; status: string }> };
+    expect(mmLoveJson.personas.map(p => p.id).sort()).toEqual(["nyc-f", "nyc-m"]);
 
-    expect((await staffReq("saf-tok", "GET", "/matchmakers?city=nyc&app=peon")).status).toBe(403);
-    expect((await staffReq("adm-tok", "GET", "/apps/peon/matchmakers?city=nyc")).status).toBe(403);
-    expect((await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=peon", { status: "degraded" })).status).toBe(403);
+    expect((await staffReq("saf-tok", "GET", "/matchmakers?city=nyc&app=career")).status).toBe(403);
+    expect((await staffReq("adm-tok", "GET", "/apps/career/matchmakers?city=nyc")).status).toBe(403);
+    expect((await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=career", { status: "degraded" })).status).toBe(403);
 
-    const mmDegradeRes = await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=slop", {
+    const mmDegradeRes = await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=love", {
       status: "degraded",
       reason: "elevated unmatch rate",
     });
     expect(mmDegradeRes.status).toBe(200);
     expect(((await mmDegradeRes.json()) as { persona: { status: string } }).persona.status).toBe("degraded");
-    expect((await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=slop", { status: "active" })).status).toBe(200);
+    expect((await staffReq("saf-tok", "POST", "/matchmakers/nyc-f/status?app=love", { status: "active" })).status).toBe(200);
 
     // 4. GET /ops/cities: safety 403, admin 200.
     expect((await staffReq("saf-tok", "GET", "/ops/cities?city=nyc")).status).toBe(403);
@@ -1169,7 +1169,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const reconcileAdult = { action: "reconcile", guestId: adultGuestId };
     const beforeDeniedReads = providerReads.length;
     expect((await reviewReq(adultEventId, prepareAdult, "rev-tok")).status).toBe(403);
-    expect((await reviewReq(adultEventId, prepareAdult, consoleToken, `/apps/friends/external-events/${adultEventId}/rsvps`)).status).toBe(404);
+    expect((await reviewReq(adultEventId, prepareAdult, consoleToken, `/apps/friendship/external-events/${adultEventId}/rsvps`)).status).toBe(404);
     await verifyReview(await reviewReq(adultEventId, reconcileAdult), 409, { ok: false, reason: "not_reviewed" });
     expect(providerReads).toHaveLength(beforeDeniedReads);
     providerGuests.set(adultGuestId, { ...confirmedGuest, status: "approved" });
@@ -1289,7 +1289,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await svc.meetup.upsertExternalEvent({
       id: "ev-http-low-quorum",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       source: "host_native",
       platform: "luma",
       externalEventId: "evt-luma-low-q",
@@ -1308,7 +1308,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await svc.meetup.upsertExternalEvent({
       id: "ev-http-quorum-ok",
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       source: "host_native",
       platform: "luma",
       externalEventId: "evt-luma-ok-q",
@@ -1531,14 +1531,14 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const prepareFreshQuorum = async (scenario: "leave" | "erase", phone: string) => {
       const person = await reviewSvc.accounts.createPerson(phone, "otp_sms", 29);
       await reviewSvc.accounts.recordConsent({
-        app: "friends", e164: phone, state: "opted_in", source: "web_form",
-        wording: APPS.friends.consent.text, wordingVersion: APPS.friends.consent.version, at: clock.now(),
+        app: "friendship", e164: phone, state: "opted_in", source: "web_form",
+        wording: APPS.friendship.consent.text, wordingVersion: APPS.friendship.consent.version, at: clock.now(),
       }, person.id);
-      expect(await reviewSvc.accounts.optedIn("friends", phone)).toBe(true);
+      expect(await reviewSvc.accounts.optedIn("friendship", phone)).toBe(true);
       const eventId = `ev-http-quorum-${scenario}`;
       const providerId = `evt-luma-quorum-${scenario}`;
       await svc.meetup.upsertExternalEvent({
-        id: eventId, city: "nyc", appId: "friends", source: "host_native", platform: "luma",
+        id: eventId, city: "nyc", appId: "friendship", source: "host_native", platform: "luma",
         externalEventId: providerId, title: "Adult Board Game Table", interest: "board_games", venueId: lgsVenue.id,
         startAt: t20Start, endAt: t20Start + 2 * HOUR, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 2,
         approvedExternalCap: 3, externalCrowdDisclosed: true, reviewApproved: true, status: "published",
@@ -1561,8 +1561,8 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const beforePrivacyActions = await reviewSvc.runExternalEventT24QuorumHook();
     expect(beforePrivacyActions.kept).toEqual(expect.arrayContaining([revoking.eventId, erasing.eventId]));
     clock.advance(1000);
-    expect(await reviewSvc.accounts.leave(APPS.friends, revoking.owner)).toBe(true);
-    expect(await reviewSvc.accounts.optedIn("friends", revoking.owner.e164)).toBe(false);
+    expect(await reviewSvc.accounts.leave(APPS.friendship, revoking.owner)).toBe(true);
+    expect(await reviewSvc.accounts.optedIn("friendship", revoking.owner.e164)).toBe(false);
 
     const eraseHash = reviewSvc.accounts.phoneHash(erasing.owner.e164);
     const readScreening = async () => (await sql<{ first_name: string; screening_answer: string }[]>`
@@ -1592,7 +1592,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
   test("prospect metadata updates preserve used recontact and invite allowances", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
-    const svc = makeService(clock, "prospect-allowances", { networks: [{ id: "slop:nyc" }] });
+    const svc = makeService(clock, "prospect-allowances", { networks: [{ id: "love:nyc" }] });
     await svc.start();
 
     const id = "ep-used-allowances";
@@ -1608,7 +1608,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       nowMs: clock.now(),
     } satisfies Parameters<PgMeetupStore["upsertExternalProspect"]>[1];
 
-    expect(await svc.meetup.upsertExternalProspect("slop", prospect)).toEqual({ ok: true, id });
+    expect(await svc.meetup.upsertExternalProspect("love", prospect)).toEqual({ ok: true, id });
     expect(await sql`
       select recontact_count, invite_attempts from platform.external_prospects where id = ${id}
     `).toEqual([{ recontact_count: 0, invite_attempts: 0 }]);
@@ -1617,7 +1617,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     `;
 
     clock.advance(HOUR);
-    expect(await svc.meetup.upsertExternalProspect("slop", {
+    expect(await svc.meetup.upsertExternalProspect("love", {
       ...prospect, neighborhood: "Brooklyn", nowMs: clock.now(),
     })).toEqual({ ok: true, id });
     expect(await sql`
@@ -1628,7 +1628,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
   test("sourcing ticket updates cannot create or replay a warm invite around the quality gate", async () => {
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
-    const svc = makeService(clock, "prospect-invite-gate", { networks: [{ id: "slop:nyc" }] });
+    const svc = makeService(clock, "prospect-invite-gate", { networks: [{ id: "love:nyc" }] });
     await svc.start();
 
     const ticket = {
@@ -1643,12 +1643,12 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       nowMs: clock.now(),
     } satisfies Parameters<PgMeetupStore["upsertSourcingTicket"]>[1];
 
-    expect(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({ ok: true, id: ticket.id });
-    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+    expect(await svc.meetup.upsertSourcingTicket("love", ticket)).toEqual({ ok: true, id: ticket.id });
+    expect.soft(await svc.meetup.upsertSourcingTicket("love", {
       ...ticket, state: "warm_invite",
     })).toEqual({ ok: false, reason: "quality_gate_failed" });
     const newId = "tkt-prospect-invite-direct";
-    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+    expect.soft(await svc.meetup.upsertSourcingTicket("love", {
       ...ticket, id: newId, state: "warm_invite",
     })).toEqual({ ok: false, reason: "quality_gate_failed" });
     expect.soft(await sql`
@@ -1656,13 +1656,13 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     `).toEqual([{ id: ticket.id, state: "quality_gate" }]);
 
     await sql`update platform.external_sourcing_tickets set state = 'warm_invite' where id = ${ticket.id}`;
-    expect.soft(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({
+    expect.soft(await svc.meetup.upsertSourcingTicket("love", ticket)).toEqual({
       ok: false, reason: "invalid_transition",
     });
     expect.soft(await sql`select state from platform.external_sourcing_tickets where id = ${ticket.id}`).toEqual([
       { state: "warm_invite" },
     ]);
-    expect(await svc.meetup.upsertSourcingTicket("slop", {
+    expect(await svc.meetup.upsertSourcingTicket("love", {
       ...ticket, state: "closed", closedReason: "pilot_closed", assignedPersonaId: "nyc-f",
       prospectDedupeHash: "other-prospect", reviewItemId: "other-review", bookedOpportunityId: "other-booking",
     })).toEqual({ ok: true, id: ticket.id });
@@ -1677,11 +1677,11 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       updated_at: new Date(ticket.nowMs),
     };
     expect(await readClosedTicket()).toEqual([closedTicket]);
-    expect.soft(await svc.meetup.upsertSourcingTicket("slop", ticket)).toEqual({
+    expect.soft(await svc.meetup.upsertSourcingTicket("love", ticket)).toEqual({
       ok: false, reason: "invalid_transition",
     });
     clock.advance(HOUR);
-    expect(await svc.meetup.upsertSourcingTicket("slop", {
+    expect(await svc.meetup.upsertSourcingTicket("love", {
       ...ticket, state: "closed", closedReason: "late_retry", nowMs: clock.now(),
     })).toEqual({ ok: true, id: ticket.id });
     expect(await readClosedTicket()).toEqual([closedTicket]);
@@ -1692,7 +1692,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     const svc = makeService(clock, "matchmaker-routing-lock");
     await svc.start();
     const registry = new CityMatchmakerRegistry();
-    const route = { city: "nyc", app: "slop", tieBreakSeed: "prospect-routing" } as const;
+    const route = { city: "nyc", app: "love", tieBreakSeed: "prospect-routing" } as const;
     const femaleId = registry.selectPersona({ ...route, memberGender: "woman", targetProspectGender: "man" })?.id;
     const maleId = registry.selectPersona({ ...route, memberGender: "man", targetProspectGender: "woman" })?.id;
     expect(femaleId).toBe("nyc-f");
@@ -1713,11 +1713,11 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       nowMs: clock.now(),
     } as const;
     const original = { ...prospect, assignedPersonaId: "nyc-f", firstName: "Avery" };
-    expect(await svc.meetup.upsertExternalProspect("slop", { ...original, id: "persona-lock" }))
+    expect(await svc.meetup.upsertExternalProspect("love", { ...original, id: "persona-lock" }))
       .toEqual({ ok: true, id: "persona-lock" });
-    expect(await svc.meetup.upsertExternalProspect("slop", { ...original, firstName: "Avery Updated" }))
+    expect(await svc.meetup.upsertExternalProspect("love", { ...original, firstName: "Avery Updated" }))
       .toEqual({ ok: true, id: "persona-lock" });
-    expect(await svc.meetup.upsertExternalProspect("slop", { ...original, assignedPersonaId: "nyc-m", firstName: "Sibling Update" }))
+    expect(await svc.meetup.upsertExternalProspect("love", { ...original, assignedPersonaId: "nyc-m", firstName: "Sibling Update" }))
       .toEqual({ ok: false, reason: "persona_lock_conflict" });
     expect(await sql`
       select assigned_persona_id, first_name from platform.external_prospects where id = 'persona-lock'
@@ -1725,7 +1725,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
     const sharedHash = await computeProspectHmacHash(HMAC_SECRET, "hinge:prospect-persona-race");
     const competingPersonas = ["nyc-f", "nyc-m"];
-    const competing = await Promise.all(competingPersonas.map(assignedPersonaId => svc.meetup.upsertExternalProspect("slop", {
+    const competing = await Promise.all(competingPersonas.map(assignedPersonaId => svc.meetup.upsertExternalProspect("love", {
       ...prospect,
       id: `persona-race-${assignedPersonaId}`,
       assignedPersonaId,
@@ -1742,8 +1742,8 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
     clock.set(prospect.expiresAt);
     const expired = { ...original, expiresAt: clock.now() + DAY, nowMs: clock.now() };
-    expect(await svc.meetup.upsertExternalProspect("slop", expired)).toEqual({ ok: false, reason: "expired" });
-    expect(await svc.meetup.upsertExternalProspect("slop", { ...expired, assignedPersonaId: "nyc-m" }))
+    expect(await svc.meetup.upsertExternalProspect("love", expired)).toEqual({ ok: false, reason: "expired" });
+    expect(await svc.meetup.upsertExternalProspect("love", { ...expired, assignedPersonaId: "nyc-m" }))
       .toEqual({ ok: false, reason: "persona_lock_conflict" });
 
     expect(registry.effectiveOutboundCap("nyc-f")).toBe(10);
@@ -1767,7 +1767,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "meetup-prospects-relay", {
-      networks: [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }, { id: "peon:nyc" }],
+      networks: [{ id: "ntwrk:nyc" }, { id: "love:nyc" }, { id: "career:nyc" }],
     });
     await svc.start();
 
@@ -1782,13 +1782,13 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
     // 1. Firewall & minor gate in PgMeetupStore.
     expect(
-      await svc.meetup.upsertExternalProspect("peon", {
+      await svc.meetup.upsertExternalProspect("career", {
         city: "nyc",
         sourcePlatform: "hinge",
         assignedPersonaId: "nyc-f",
         dedupeHash: dedupeA,
         phoneHash: phoneHashA,
-        firstName: "BlockedPeon",
+        firstName: "BlockedCareer",
         statedAge: 30,
         expiresAt: clock.now() + 7 * DAY,
         nowMs: clock.now(),
@@ -1796,7 +1796,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     ).toEqual({ ok: false, reason: "forbidden_app" });
 
     expect(
-      await svc.meetup.upsertExternalProspect("slop", {
+      await svc.meetup.upsertExternalProspect("love", {
         city: "nyc",
         sourcePlatform: "hinge",
         assignedPersonaId: "nyc-f",
@@ -1809,7 +1809,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     ).toEqual({ ok: false, reason: "underage" });
 
     // 2. Upsert expiring prospect A & active prospect B; svc.purge() removes expired A and writes global suppression tombstone.
-    const upA = await svc.meetup.upsertExternalProspect("slop", {
+    const upA = await svc.meetup.upsertExternalProspect("love", {
       city: "nyc",
       sourcePlatform: "hinge",
       assignedPersonaId: "nyc-f",
@@ -1826,7 +1826,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     expect(upA.ok).toBe(true);
 
-    const upB = await svc.meetup.upsertExternalProspect("slop", {
+    const upB = await svc.meetup.upsertExternalProspect("love", {
       city: "nyc",
       sourcePlatform: "hinge",
       assignedPersonaId: "nyc-m",
@@ -1849,7 +1849,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(remainingA).toHaveLength(0);
 
     // Global tombstone blocks re-upserting A in ANY city (e.g., sf).
-    const retryACrossCity = await svc.meetup.upsertExternalProspect("slop", {
+    const retryACrossCity = await svc.meetup.upsertExternalProspect("love", {
       city: "sf",
       sourcePlatform: "hinge",
       assignedPersonaId: "sf-f",
@@ -1886,7 +1886,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(await svc.meetup.isPhoneHashSuppressed(phoneHashHistorical)).toBe(true);
     expect(await svc.meetup.isPhoneHashSuppressed(phoneHashClean)).toBe(false);
     expect(
-      await svc.meetup.upsertExternalProspect("slop", {
+      await svc.meetup.upsertExternalProspect("love", {
         city: "nyc",
         sourcePlatform: "hinge",
         assignedPersonaId: "nyc-f",
@@ -1900,23 +1900,23 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     ).toEqual({ ok: false, reason: "suppressed" });
     await sql`drop table marketing.humans`;
 
-    // 4. Persona kill-switch preserves off-app SMS opted-in sourcing tickets; peon ticket write refused.
+    // 4. Persona kill-switch preserves off-app SMS opted-in sourcing tickets; career ticket write refused.
     expect(
-      await svc.meetup.upsertSourcingTicket("peon", {
-        id: "tkt-peon-blocked",
+      await svc.meetup.upsertSourcingTicket("career", {
+        id: "tkt-career-blocked",
         city: "nyc",
-        memberId: "m-peon-1",
+        memberId: "m-career-1",
         assignedPersonaId: "nyc-m",
         state: "scouting",
       })
     ).toEqual({ ok: false, reason: "forbidden_app" });
 
     expect(
-      await svc.meetup.upsertSourcingTicket("slop", {
+      await svc.meetup.upsertSourcingTicket("love", {
         id: "tkt-offapp-sms-1",
         city: "nyc",
-        appId: "slop",
-        memberId: "m-slop-1",
+        appId: "love",
+        memberId: "m-love-1",
         assignedPersonaId: "nyc-m",
         state: "venue_verified_booked",
         offAppSmsOptedIn: true,
@@ -1925,11 +1925,11 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     ).toEqual({ ok: true, id: "tkt-offapp-sms-1" });
 
     expect(
-      await svc.meetup.upsertSourcingTicket("slop", {
+      await svc.meetup.upsertSourcingTicket("love", {
         id: "tkt-inapp-only-2",
         city: "nyc",
-        appId: "slop",
-        memberId: "m-slop-2",
+        appId: "love",
+        memberId: "m-love-2",
         assignedPersonaId: "nyc-m",
         state: "scouting",
         offAppSmsOptedIn: false,
@@ -1937,7 +1937,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       })
     ).toEqual({ ok: true, id: "tkt-inapp-only-2" });
 
-    const suspended = await svc.meetup.updateMatchmakerPersonaStatus("nyc-m", "suspended", "app_account_banned", "slop");
+    const suspended = await svc.meetup.updateMatchmakerPersonaStatus("nyc-m", "suspended", "app_account_banned", "love");
     expect(suspended).not.toBeNull();
     expect(suspended!.persona.status).toBe("suspended");
     expect(suspended!.preservedOffAppTickets).toBe(1);
@@ -1964,7 +1964,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       at: meetupStart,
     };
     const host: RelayHost = {
-      app: "slop",
+      app: "love",
       now: () => clock.now(),
       member: id => relayMembers[id],
       matchesOf: id => (match.participants.includes(id) ? [match] : []),
@@ -2045,11 +2045,11 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
   test("LT-EXT-13 staff suspension closes only pre-SMS sourcing and preserves off-app tickets", async () => {
     const clock = new SimClock(WED_14_NYC);
-    const svc = makeService(clock, "matchmaker-suspension", { networks: [{ id: "slop:nyc" }] });
+    const svc = makeService(clock, "matchmaker-suspension", { networks: [{ id: "love:nyc" }] });
     await svc.start();
     const http = await serveService(svc, { host: "127.0.0.1", port: 0, apiPort: 0, blooioWebhook: false, log: () => {} });
     openServers.push(http);
-    const endpoint = `http://127.0.0.1:${http.server.port}/apps/slop/matchmakers/nyc-f/status`;
+    const endpoint = `http://127.0.0.1:${http.server.port}/apps/love/matchmakers/nyc-f/status`;
     const changeStatus = (status: "active" | "suspended", reason: string, token = "saf-tok") => fetch(endpoint, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -2061,14 +2061,14 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       { id: "suspend-probed", state: "member_probed" },
       { id: "suspend-opted-in", state: "prospect_sms_optin", offAppSmsOptedIn: true },
       { id: "suspend-booked", state: "venue_verified_booked", offAppSmsOptedIn: true },
-      { id: "suspend-friends", state: "member_yes", offAppSmsOptedIn: true, appId: "friends" },
+      { id: "suspend-friendship", state: "member_yes", offAppSmsOptedIn: true, appId: "friendship" },
       { id: "suspend-legacy-booked", state: "venue_verified_booked" },
       { id: "suspend-completed", state: "completed", offAppSmsOptedIn: true },
       { id: "suspend-closed", state: "closed", closedReason: "already_closed" },
       { id: "suspend-sibling", state: "member_probed", assignedPersonaId: "nyc-m" },
     ] as const;
     for (const ticket of tickets) {
-      expect(await svc.meetup.upsertSourcingTicket("appId" in ticket ? ticket.appId : "slop", {
+      expect(await svc.meetup.upsertSourcingTicket("appId" in ticket ? ticket.appId : "love", {
         city: "nyc", memberId: `fixture-${ticket.id}`, assignedPersonaId: "nyc-f", nowMs: clock.now(), ...ticket,
       })).toEqual({ ok: true, id: ticket.id });
     }
@@ -2114,7 +2114,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "p0-p1-regressions", {
-      networks: [{ id: "friends:nyc" }, { id: "peon:nyc" }, { id: "ntwrk:nyc" }],
+      networks: [{ id: "friendship:nyc" }, { id: "career:nyc" }, { id: "ntwrk:nyc" }],
       env: { PLATFORM_ENV: "dev", NETWORK_EXTERNAL_EVENTS: "1" },
     });
     await svc.start();
@@ -2125,24 +2125,24 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await sql`
       insert into network.members (app_id, id, name, home_city, account_status, age)
       values
-        ('friends', 'm-minor-anchor', 'Teen Anchor', 'nyc', 'active', 16),
-        ('friends', 'm-adult-anchor', 'Adult Anchor', 'nyc', 'active', 28)
+        ('friendship', 'm-minor-anchor', 'Teen Anchor', 'nyc', 'active', 16),
+        ('friendship', 'm-adult-anchor', 'Adult Anchor', 'nyc', 'active', 28)
       on conflict (app_id, id) do update set age = excluded.age, account_status = 'active'
     `;
     const baseEv = {
-      city: "nyc", appId: "friends" as const, source: "host_native" as const, platform: "meetup" as const,
+      city: "nyc", appId: "friendship" as const, source: "host_native" as const, platform: "meetup" as const,
       title: "Board Game Table", interest: "board_games", venueId: venue.id,
       startAt, endAt: startAt + 2 * HOUR, confirmedNetworkAnchors: 1, confirmedNetworkTotal: 1,
       approvedExternalCap: 6, externalCrowdDisclosed: true, reviewApproved: true, status: "draft" as const,
     };
     await svc.meetup.upsertExternalEvent({ ...baseEv, id: "ev-null-anchor", anchorMemberId: null });
-    expect(await svc.meetup.publishExternalEvent("friends", "ev-null-anchor", clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    expect(await svc.meetup.publishExternalEvent("friendship", "ev-null-anchor", clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
 
     await svc.meetup.upsertExternalEvent({ ...baseEv, id: "ev-minor-anchor", anchorMemberId: "m-minor-anchor" });
-    expect(await svc.meetup.publishExternalEvent("friends", "ev-minor-anchor", clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
+    expect(await svc.meetup.publishExternalEvent("friendship", "ev-minor-anchor", clock.now())).toEqual({ ok: false, reason: "publish_gate_rejected" });
 
     await svc.meetup.upsertExternalEvent({ ...baseEv, id: "ev-nonluma-quorum", anchorMemberId: "m-adult-anchor" });
-    expect(await svc.meetup.publishExternalEvent("friends", "ev-nonluma-quorum", clock.now())).toMatchObject({ ok: true, event: { status: "published" } });
+    expect(await svc.meetup.publishExternalEvent("friendship", "ev-nonluma-quorum", clock.now())).toMatchObject({ ok: true, event: { status: "published" } });
 
     // 2. Non-Luma T-24h eligibility recheck demotes safety-flagged & prompt-injected Meetup RSVPs
     await sql`
@@ -2160,7 +2160,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
 
     const warmProspectId = "ep-warm-invite-valid";
     const warmDedupe = await computeProspectHmacHash(HMAC_SECRET, warmProspectId);
-    expect(await svc.meetup.upsertExternalProspect("slop", {
+    expect(await svc.meetup.upsertExternalProspect("love", {
       id: warmProspectId, city: "nyc", sourcePlatform: "hinge", assignedPersonaId: "nyc-f",
       dedupeHash: warmDedupe, statedAge: 28, consentState: "intro_future_optin",
       expiresAt: clock.now() + 7 * DAY,
@@ -2183,20 +2183,20 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       statedAge: 28, optedOut: false, banned: false, alreadyMember: false,
       inviteAttempts: 0, safeFollowupWindow: true,
     };
-    expect.soft(await svc.meetup.upsertSourcingTicket("slop", {
+    expect.soft(await svc.meetup.upsertSourcingTicket("love", {
       ...warmTicket, id: "tkt-warm-invite-direct", state: "warm_invite", warmInviteGate,
     })).toEqual({ ok: false, reason: "invalid_transition" });
-    expect(await svc.meetup.upsertSourcingTicket("slop", warmTicket)).toEqual({ ok: true, id: warmTicket.id });
-    expect(await svc.meetup.upsertSourcingTicket("slop", otherTicket)).toEqual({ ok: true, id: otherTicket.id });
-    expect(await svc.meetup.upsertSourcingTicket("slop", { ...warmTicket, state: "warm_invite" }))
+    expect(await svc.meetup.upsertSourcingTicket("love", warmTicket)).toEqual({ ok: true, id: warmTicket.id });
+    expect(await svc.meetup.upsertSourcingTicket("love", otherTicket)).toEqual({ ok: true, id: otherTicket.id });
+    expect(await svc.meetup.upsertSourcingTicket("love", { ...warmTicket, state: "warm_invite" }))
       .toEqual({ ok: false, reason: "quality_gate_failed" });
     const claims = await Promise.all([warmTicket, otherTicket].map(ticket =>
-      svc.meetup.upsertSourcingTicket("slop", { ...ticket, state: "warm_invite", warmInviteGate }),
+      svc.meetup.upsertSourcingTicket("love", { ...ticket, state: "warm_invite", warmInviteGate }),
     ));
     expect.soft(claims.filter(claim => claim.ok)).toHaveLength(1);
     expect.soft(claims.filter(claim => !claim.ok)).toEqual([{ ok: false, reason: "quality_gate_failed" }]);
     const warmRows = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       return tx<{ id: string; invite_attempts: number }[]>`
         select tickets.id, prospects.invite_attempts
         from platform.external_sourcing_tickets tickets
@@ -2207,7 +2207,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect.soft(warmRows).toEqual([{ id: expect.stringMatching(/^tkt-warm-invite-(valid|second)$/), invite_attempts: 1 }]);
 
     // 4. Venue concurrent hold reserved on booking and released via releaseVenueConcurrentHold on cancel/reschedule
-    const friendsRt = svc.runtimes.get("friends:nyc")!;
+    const friendshipRt = svc.runtimes.get("friendship:nyc")!;
     const holdOppId = "opp-hold-release-1";
     const holdStart = clock.now() + 4 * HOUR;
     const holdRescheduled = holdStart + 3 * HOUR;
@@ -2241,7 +2241,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       tags: [],
       origin: "engine" as const,
     };
-    await friendsRt.unitOfWork(net => {
+    await friendshipRt.unitOfWork(net => {
       const st = net.exportState();
       net.importState({ ...st, opps: [...st.opps, bookedOpp as unknown as (typeof st.opps)[number]] });
     });
@@ -2252,7 +2252,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(activeHolds1[0]!.window_start.getTime()).toBe(holdStart);
 
     // Reschedule moves window_start cleanly
-    await friendsRt.unitOfWork(net => {
+    await friendshipRt.unitOfWork(net => {
       const st = net.exportState();
       net.importState({
         ...st,
@@ -2266,7 +2266,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(activeHolds2[0]!.window_start.getTime()).toBe(holdRescheduled);
 
     // Cancel releases the hold
-    await friendsRt.unitOfWork(net => {
+    await friendshipRt.unitOfWork(net => {
       const st = net.exportState();
       net.importState({
         ...st,
@@ -2279,29 +2279,29 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     expect(activeHolds3).toHaveLength(0);
 
     const forgetOppId = "opp-hold-forget-1";
-    await friendsRt.unitOfWork(net => {
+    await friendshipRt.unitOfWork(net => {
       const st = net.exportState();
       net.importState({ ...st, opps: [...st.opps, { ...bookedOpp, id: forgetOppId } as unknown as (typeof st.opps)[number]] });
     });
     expect(await sql`select 1 from platform.venue_concurrent_holds where opportunity_id = ${forgetOppId} and status = 'active'`).toHaveLength(1);
-    await friendsRt.unitOfWork(net => {
+    await friendshipRt.unitOfWork(net => {
       net.forgetMember("m-adult-2");
-      friendsRt.unit.forget.add("m-adult-2");
+      friendshipRt.unit.forget.add("m-adult-2");
     });
-    expect(friendsRt.net.exportState().opps.some(o => o.id === forgetOppId)).toBe(false);
+    expect(friendshipRt.net.exportState().opps.some(o => o.id === forgetOppId)).toBe(false);
     expect(await sql`select 1 from platform.venue_concurrent_holds where opportunity_id = ${forgetOppId} and status = 'active'`).toHaveLength(0);
 
     // 5. network.work_intros persisted via runtime.ts upsertWorkIntro and erased on forget
-    const peonRt = svc.runtimes.get("peon:nyc")!;
+    const careerRt = svc.runtimes.get("career:nyc")!;
     await sql`
       insert into network.members (app_id, id, name, home_city, account_status, age)
       values
-        ('peon', 'm-wi-cand', 'Cand', 'nyc', 'active', 30),
-        ('peon', 'm-wi-mgr', 'Mgr', 'nyc', 'active', 35)
+        ('career', 'm-wi-cand', 'Cand', 'nyc', 'active', 30),
+        ('career', 'm-wi-mgr', 'Mgr', 'nyc', 'active', 35)
       on conflict (app_id, id) do update set account_status = 'active', age = excluded.age
     `;
     const wiOppId = "opp-wi-persist-1";
-    await peonRt.unitOfWork(net => {
+    await careerRt.unitOfWork(net => {
       const st = net.exportState();
       net.importState({
         ...st,
@@ -2316,7 +2316,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
           venue: undefined,
           workIntro: {
             introId: wiOppId,
-            app: "peon",
+            app: "career",
             candidateId: "m-wi-cand",
             managerId: "m-wi-mgr",
             candidateOptIn: true,
@@ -2329,8 +2329,8 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         } as unknown as (typeof st.opps)[number]],
       });
     });
-    const persistedWi = await peonRt.scoped(tx => tx<{ opportunity_id: string; channel: string; meet_url: string | null }[]>`
-      select opportunity_id, channel, meet_url from network.work_intros where app_id = 'peon' and opportunity_id = ${wiOppId}
+    const persistedWi = await careerRt.scoped(tx => tx<{ opportunity_id: string; channel: string; meet_url: string | null }[]>`
+      select opportunity_id, channel, meet_url from network.work_intros where app_id = 'career' and opportunity_id = ${wiOppId}
     `);
     expect(persistedWi).toEqual([{
       opportunity_id: wiOppId,
@@ -2338,57 +2338,57 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       meet_url: "https://meet.ntwrk.party/room/persist-1",
     }]);
 
-    await peonRt.unitOfWork(() => {
-      peonRt.unit.forget.add("m-wi-cand");
+    await careerRt.unitOfWork(() => {
+      careerRt.unit.forget.add("m-wi-cand");
     });
-    const afterForgetWi = await peonRt.scoped(tx => tx`select * from network.work_intros where app_id = 'peon' and opportunity_id = ${wiOppId}`);
+    const afterForgetWi = await careerRt.scoped(tx => tx`select * from network.work_intros where app_id = 'career' and opportunity_id = ${wiOppId}`);
     expect(afterForgetWi).toHaveLength(0);
 
     await sql`
       insert into network.members (app_id, id, name, home_city, account_status, age)
       values
-        ('friends', 'm-friends-forget', 'Friends Member', 'nyc', 'active', 29),
+        ('friendship', 'm-friendship-forget', 'Friendship Member', 'nyc', 'active', 29),
         ('ntwrk', 'm-ntwrk-forget', 'Ntwrk Member', 'nyc', 'active', 29)
       on conflict (app_id, id) do update set account_status = 'active', age = excluded.age
     `;
-    const friendsTicketId = "tkt-friends-forget-1";
-    const friendsProspectId = "ext-prospect-friends-forget-1";
+    const friendshipTicketId = "tkt-friendship-forget-1";
+    const friendshipProspectId = "ext-prospect-friendship-forget-1";
     await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       await tx`
         insert into platform.external_prospects
           (id, city, source_platform, assigned_persona_id, dedupe_hash, first_name, stated_age, converted_member_id, expires_at)
-        values (${friendsProspectId}, 'nyc', 'hinge', 'nyc-f', 'dedupe-friends-forget-1', 'FriendsProspect', 29, 'm-friends-forget', ${new Date(clock.now() + 7 * DAY)})
+        values (${friendshipProspectId}, 'nyc', 'hinge', 'nyc-f', 'dedupe-friendship-forget-1', 'FriendshipProspect', 29, 'm-friendship-forget', ${new Date(clock.now() + 7 * DAY)})
       `;
     });
-    const upsertFriendsTicket = await svc.meetup.upsertSourcingTicket("friends", {
-      id: friendsTicketId,
+    const upsertFriendshipTicket = await svc.meetup.upsertSourcingTicket("friendship", {
+      id: friendshipTicketId,
       city: "nyc",
-      memberId: "m-friends-forget",
+      memberId: "m-friendship-forget",
       assignedPersonaId: "nyc-f",
       state: "member_sparse",
     });
-    expect(upsertFriendsTicket).toEqual({ ok: true, id: friendsTicketId });
-    const beforeFriendsForget = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
-      return tx<{ id: string; app_id: string }[]>`select id, app_id from platform.external_sourcing_tickets where id = ${friendsTicketId}`;
+    expect(upsertFriendshipTicket).toEqual({ ok: true, id: friendshipTicketId });
+    const beforeFriendshipForget = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
+      return tx<{ id: string; app_id: string }[]>`select id, app_id from platform.external_sourcing_tickets where id = ${friendshipTicketId}`;
     });
-    expect(beforeFriendsForget).toEqual([{ id: friendsTicketId, app_id: "friends" }]);
-    await friendsRt.unitOfWork(() => {
-      friendsRt.unit.forget.add("m-friends-forget");
+    expect(beforeFriendshipForget).toEqual([{ id: friendshipTicketId, app_id: "friendship" }]);
+    await friendshipRt.unitOfWork(() => {
+      friendshipRt.unit.forget.add("m-friendship-forget");
     });
-    const afterFriendsForget = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
-      const tickets = await tx<{ id: string }[]>`select id from platform.external_sourcing_tickets where id = ${friendsTicketId}`;
-      const prospects = await tx<{ converted_member_id: string | null }[]>`select converted_member_id from platform.external_prospects where id = ${friendsProspectId}`;
+    const afterFriendshipForget = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
+      const tickets = await tx<{ id: string }[]>`select id from platform.external_sourcing_tickets where id = ${friendshipTicketId}`;
+      const prospects = await tx<{ converted_member_id: string | null }[]>`select converted_member_id from platform.external_prospects where id = ${friendshipProspectId}`;
       return { tickets, prospects };
     });
-    expect(afterFriendsForget).toEqual({ tickets: [], prospects: [{ converted_member_id: null }] });
+    expect(afterFriendshipForget).toEqual({ tickets: [], prospects: [{ converted_member_id: null }] });
 
     const ntwrkTicketId = "tkt-ntwrk-forget-1";
     const ntwrkProspectId = "ext-prospect-ntwrk-forget-1";
     await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       await tx`
         insert into platform.external_prospects
           (id, city, source_platform, assigned_persona_id, dedupe_hash, first_name, stated_age, converted_member_id, expires_at)
@@ -2405,7 +2405,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     });
     expect(upsertNtwrkTicket).toEqual({ ok: true, id: ntwrkTicketId });
     const beforeNtwrkForget = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       return tx<{ id: string; app_id: string }[]>`select id, app_id from platform.external_sourcing_tickets where id = ${ntwrkTicketId}`;
     });
     expect(beforeNtwrkForget).toEqual([{ id: ntwrkTicketId, app_id: "ntwrk" }]);
@@ -2415,7 +2415,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       ntwrkRt.unit.forget.add("m-ntwrk-forget");
     });
     const afterNtwrkTicket = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       const tickets = await tx<{ id: string }[]>`select id from platform.external_sourcing_tickets where id = ${ntwrkTicketId}`;
       const prospects = await tx<{ converted_member_id: string | null }[]>`select converted_member_id from platform.external_prospects where id = ${ntwrkProspectId}`;
       return { tickets, prospects };
@@ -2431,14 +2431,14 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await seedCity(sql, "nyc");
     const clock = new SimClock(WED_14_NYC);
     const svc = makeService(clock, "t24-recheck-and-sourcing-clock", {
-      networks: [{ id: "friends:nyc" }, { id: "slop:nyc" }],
+      networks: [{ id: "friendship:nyc" }, { id: "love:nyc" }],
     });
     await svc.start();
     const venue = seedVenuesForCity("nyc").find(v => v.category === "game_store" || v.category === "board_game_cafe")!;
     const anchorMemberId = "m-t24-anchor-met";
     await sql`
       insert into network.members (app_id, id, name, home_city, account_status, age)
-      values ('friends', ${anchorMemberId}, 'AnchorMet', 'nyc', 'active', 29)
+      values ('friendship', ${anchorMemberId}, 'AnchorMet', 'nyc', 'active', 29)
       on conflict (app_id, id) do update set account_status = 'active', age = 29
     `;
     const eventId = "ev-t24-quorum-met-recheck";
@@ -2446,7 +2446,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
     await svc.meetup.upsertExternalEvent({
       id: eventId,
       city: "nyc",
-      appId: "friends",
+      appId: "friendship",
       source: "host_native",
       platform: "partiful",
       title: "Quorum met external guest recheck",
@@ -2483,18 +2483,18 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       { id: "rsvp-quorum-met-good", status: "approved" },
     ]);
 
-    expect(await svc.meetup.upsertSourcingTicket("slop", {
+    expect(await svc.meetup.upsertSourcingTicket("love", {
       id: "tkt-mismatch-reject",
-      appId: "friends",
+      appId: "friendship",
       city: "nyc",
       memberId: "m-mismatch",
       assignedPersonaId: "nyc-f",
       state: "member_sparse",
     })).toEqual({ ok: false, reason: "forbidden_app" });
 
-    const clockProspectId = "ext-prospect-clock-slop-1";
-    const clockDedupe = "dedupe-clock-slop-1";
-    await svc.meetup.upsertExternalProspect("slop", {
+    const clockProspectId = "ext-prospect-clock-love-1";
+    const clockDedupe = "dedupe-clock-love-1";
+    await svc.meetup.upsertExternalProspect("love", {
       id: clockProspectId,
       city: "nyc",
       sourcePlatform: "hinge",
@@ -2505,16 +2505,16 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       consentState: "intro_future_optin",
       expiresAt: clock.now() + 7 * DAY,
     });
-    const friendsClockTicketId = "tkt-clock-friends-1";
-    expect(await svc.meetup.upsertSourcingTicket("friends", {
-      id: friendsClockTicketId,
+    const friendshipClockTicketId = "tkt-clock-friendship-1";
+    expect(await svc.meetup.upsertSourcingTicket("friendship", {
+      id: friendshipClockTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       assignedPersonaId: "nyc-f",
       state: "quality_gate",
-    })).toEqual({ ok: true, id: friendsClockTicketId });
-    expect(await svc.meetup.upsertSourcingTicket("friends", {
-      id: friendsClockTicketId,
+    })).toEqual({ ok: true, id: friendshipClockTicketId });
+    expect(await svc.meetup.upsertSourcingTicket("friendship", {
+      id: friendshipClockTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       prospectId: clockProspectId,
@@ -2537,42 +2537,42 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         safeFollowupWindow: true,
       },
     })).toEqual({ ok: false, reason: "forbidden_app" });
-    const [friendsTicketRow] = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+    const [friendshipTicketRow] = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       return tx<{ app_id: string; state: string; updated_at: Date }[]>`
-        select app_id, state, updated_at from platform.external_sourcing_tickets where id = ${friendsClockTicketId}
+        select app_id, state, updated_at from platform.external_sourcing_tickets where id = ${friendshipClockTicketId}
       `;
     });
-    expect(friendsTicketRow?.app_id).toBe("friends");
-    expect(friendsTicketRow?.updated_at.getTime()).toBe(clock.now());
+    expect(friendshipTicketRow?.app_id).toBe("friendship");
+    expect(friendshipTicketRow?.updated_at.getTime()).toBe(clock.now());
 
-    const slopClockTicketId = "tkt-clock-slop-1";
-    expect(await svc.meetup.upsertSourcingTicket("slop", {
-      id: slopClockTicketId,
+    const loveClockTicketId = "tkt-clock-love-1";
+    expect(await svc.meetup.upsertSourcingTicket("love", {
+      id: loveClockTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       prospectId: clockProspectId,
       prospectDedupeHash: clockDedupe,
       assignedPersonaId: "nyc-f",
       state: "quality_gate",
-    })).toEqual({ ok: true, id: slopClockTicketId });
-    // Regression (#8): another app cannot overwrite an open slop sourcing ticket by ID.
-    expect(await svc.meetup.upsertSourcingTicket("friends", {
-      id: slopClockTicketId,
+    })).toEqual({ ok: true, id: loveClockTicketId });
+    // Regression (#8): another app cannot overwrite an open love sourcing ticket by ID.
+    expect(await svc.meetup.upsertSourcingTicket("friendship", {
+      id: loveClockTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       assignedPersonaId: "nyc-f",
       state: "member_sparse",
     })).toEqual({ ok: false, reason: "invalid_transition" });
     expect(await svc.meetup.upsertSourcingTicket("ntwrk", {
-      id: slopClockTicketId,
+      id: loveClockTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       assignedPersonaId: "nyc-f",
       state: "member_sparse",
     })).toEqual({ ok: false, reason: "invalid_transition" });
-    const warmResult = await svc.meetup.upsertSourcingTicket("slop", {
-      id: slopClockTicketId,
+    const warmResult = await svc.meetup.upsertSourcingTicket("love", {
+      id: loveClockTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       prospectId: clockProspectId,
@@ -2595,28 +2595,28 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
         safeFollowupWindow: true,
       },
     });
-    expect(warmResult).toEqual({ ok: true, id: slopClockTicketId });
-    const [slopTicketRow] = await sql.begin(async tx => {
-      await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+    expect(warmResult).toEqual({ ok: true, id: loveClockTicketId });
+    const [loveTicketRow] = await sql.begin(async tx => {
+      await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
       return tx<{ app_id: string; state: string; updated_at: Date }[]>`
-        select app_id, state, updated_at from platform.external_sourcing_tickets where id = ${slopClockTicketId}
+        select app_id, state, updated_at from platform.external_sourcing_tickets where id = ${loveClockTicketId}
       `;
     });
-    expect(slopTicketRow?.app_id).toBe("slop");
-    expect(slopTicketRow?.state).toBe("warm_invite");
-    expect(slopTicketRow?.updated_at.getTime()).toBe(clock.now());
+    expect(loveTicketRow?.app_id).toBe("love");
+    expect(loveTicketRow?.state).toBe("warm_invite");
+    expect(loveTicketRow?.updated_at.getTime()).toBe(clock.now());
 
     // Cross-app / cross-member colliding ticket ID cannot overwrite an existing ticket.
     const ownTicketId = "tkt-cross-app-guard-1";
-    const createdSlop = await svc.meetup.upsertSourcingTicket("slop", {
+    const createdLove = await svc.meetup.upsertSourcingTicket("love", {
       id: ownTicketId,
       city: "nyc",
       memberId: anchorMemberId,
       assignedPersonaId: "nyc-f",
       state: "scouting",
     });
-    expect(createdSlop).toEqual({ ok: true, id: ownTicketId });
-    const hijackApp = await svc.meetup.upsertSourcingTicket("friends", {
+    expect(createdLove).toEqual({ ok: true, id: ownTicketId });
+    const hijackApp = await svc.meetup.upsertSourcingTicket("friendship", {
       id: ownTicketId,
       city: "nyc",
       memberId: anchorMemberId,
@@ -2624,7 +2624,7 @@ describe.skipIf(!pgAvailable)("Meetup Setup, External Events & Matchmakers Real 
       state: "venue_verified_booked",
     });
     expect(hijackApp).toEqual({ ok: false, reason: "invalid_transition" });
-    const hijackMember = await svc.meetup.upsertSourcingTicket("slop", {
+    const hijackMember = await svc.meetup.upsertSourcingTicket("love", {
       id: ownTicketId,
       city: "nyc",
       memberId: "other-member-999",

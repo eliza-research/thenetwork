@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 
 async function signedTurn(from: string, messageId: string, text: string) {
-  const input: TurnRequest = { messageId, app: app.id, from, to: null, text, receivedAt: clock.now(), channel: "blooio", transport: "imessage" };
+  const input: TurnRequest = { messageId, app: publicAppId(app.id), from, to: null, text, receivedAt: clock.now(), channel: "blooio", transport: "imessage" };
   const body = JSON.stringify(input);
   return service!.fetch(new Request(`http://127.0.0.1${TURN_PATH}`, { method: "POST", body, headers: {
     "content-type": "application/json",

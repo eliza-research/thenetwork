@@ -17,15 +17,15 @@ import { cosine, localEmbed } from "../src/embed.ts";
 import { computeCitySupplyDemand, runEngine } from "../src/engine.ts";
 import { exchangePackBound, exchangePackValue, exchangePairReason, exchangeStanding } from "../src/exchange.ts";
 import { memberReliabilityMultiplier, memberReliabilityTier, pairReason } from "../src/filters.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
-import { cofounderBasePackValue, cofounderMaxBasePackCap } from "../src/packs/business/cofounder.ts";
-import { gigRateOk, type GigProfile, type GigWorkerProfile } from "../src/packs/business/gig.ts";
-import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/business/rules.ts";
-import { GIG_INTENT, GIG_SEARCH_INTENT, T } from "../src/packs/business/schema.ts";
-import type { CandidateProfile, JobProfile } from "../src/packs/business/profile.ts";
-import { DATING_ENGINE_CONFIG, makeDatingPack, slopProfiles } from "../src/packs/dating/index.ts";
-import { datingTransitFrictionMultiplier, statedDealbreaker } from "../src/packs/dating/score.ts";
-import { friendsPack } from "../src/packs/friends/index.ts";
+import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
+import { cofounderBasePackValue, cofounderMaxBasePackCap } from "../src/packs/career/cofounder.ts";
+import { gigRateOk, type GigProfile, type GigWorkerProfile } from "../src/packs/career/gig.ts";
+import { ianaUtcOffsetHours, timezoneOk } from "../src/packs/career/rules.ts";
+import { GIG_INTENT, GIG_SEARCH_INTENT, T } from "../src/packs/career/schema.ts";
+import type { CandidateProfile, JobProfile } from "../src/packs/career/profile.ts";
+import { LOVE_ENGINE_CONFIG, makeLovePack, loveProfiles } from "../src/packs/love/index.ts";
+import { loveTransitFrictionMultiplier, statedDealbreaker } from "../src/packs/love/score.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
 import { networkPack } from "../src/packs/network/index.ts";
 import type { EngineInput } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -311,44 +311,44 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
   });
 
   describe("Work (Jobs, Gigs & Cofounders) P0/P1 fixes", () => {
-    it("enforces active company exclusions across Gig and Cofounder lanes (spec/peonHireDispatch.md)", async () => {
-      const m1 = baseMember("worker", { apps: ["peon"] });
-      const m2 = baseMember("gig:acme", { apps: ["peon"] });
+    it("enforces active company exclusions across Gig and Cofounder lanes (spec/careerHireDispatch.md)", async () => {
+      const m1 = baseMember("worker", { apps: ["career"] });
+      const m2 = baseMember("gig:acme", { apps: ["career"] });
       const facets: Facet[] = [
-        { id: "f1", memberId: "worker", app: "peon", kind: "fact", value: "gig worker", tags: [`${T.entity}gig_worker`], scope: "matchable", provenance: "said", confidence: 1 },
-        { id: "f2", memberId: "worker", app: "peon", kind: "preference", value: "dev", tags: [`${T.gigCategory}dev_design`, `${T.mode}remote`, `${T.gigFloor}hourly:5000`], scope: "matchable", provenance: "said", confidence: 1 },
-        { id: "f3", memberId: "worker", app: "peon", kind: "skill", value: "ts", tags: [`${T.skill}typescript:4`], scope: "shareable", provenance: "said", confidence: 1 },
-        { id: "f4", memberId: "legacy-worker", app: "peon", kind: "boundary", value: "exclude acme", tags: ["PEON:EXCLUDE: Acme_Corp "], scope: "agent_private", provenance: "said", confidence: 1, validTo: NOW },
-        { id: "f5", memberId: "gig:acme", app: "peon", kind: "fact", value: "gig", tags: [`${T.entity}gig`, `${T.company}acme_corp`, `${T.gigCategory}dev_design`, `${T.mode}remote`, `${T.gigRate}hourly:6000-8000`, `${T.openings}1`, `${T.gigPhoneVerified}`], scope: "matchable", provenance: "said", confidence: 1 },
-        { id: "f6", memberId: "gig:acme", app: "peon", kind: "skill", value: "ts", tags: [`${T.must}typescript:3`], scope: "shareable", provenance: "said", confidence: 1 },
+        { id: "f1", memberId: "worker", app: "career", kind: "fact", value: "gig worker", tags: [`${T.entity}gig_worker`], scope: "matchable", provenance: "said", confidence: 1 },
+        { id: "f2", memberId: "worker", app: "career", kind: "preference", value: "dev", tags: [`${T.gigCategory}dev_design`, `${T.mode}remote`, `${T.gigFloor}hourly:5000`], scope: "matchable", provenance: "said", confidence: 1 },
+        { id: "f3", memberId: "worker", app: "career", kind: "skill", value: "ts", tags: [`${T.skill}typescript:4`], scope: "shareable", provenance: "said", confidence: 1 },
+        { id: "f4", memberId: "legacy-worker", app: "career", kind: "boundary", value: "exclude acme", tags: ["CAREER:EXCLUDE: Acme_Corp "], scope: "agent_private", provenance: "said", confidence: 1, validTo: NOW },
+        { id: "f5", memberId: "gig:acme", app: "career", kind: "fact", value: "gig", tags: [`${T.entity}gig`, `${T.company}acme_corp`, `${T.gigCategory}dev_design`, `${T.mode}remote`, `${T.gigRate}hourly:6000-8000`, `${T.openings}1`, `${T.gigPhoneVerified}`], scope: "matchable", provenance: "said", confidence: 1 },
+        { id: "f6", memberId: "gig:acme", app: "career", kind: "skill", value: "ts", tags: [`${T.must}typescript:3`], scope: "shareable", provenance: "said", confidence: 1 },
       ];
       const intents: Intent[] = [
-        { id: "i1", memberId: "worker", app: "peon", category: "professional", objective: "Find gigs", details: GIG_SEARCH_INTENT, status: "active", createdAt: NOW - DAY, horizonDays: 30 },
-        { id: "i2", memberId: "gig:acme", app: "peon", category: "professional", objective: "Hire gig", details: GIG_INTENT, status: "active", createdAt: NOW - DAY, horizonDays: 30 },
+        { id: "i1", memberId: "worker", app: "career", category: "professional", objective: "Find gigs", details: GIG_SEARCH_INTENT, status: "active", createdAt: NOW - DAY, horizonDays: 30 },
+        { id: "i2", memberId: "gig:acme", app: "career", category: "professional", objective: "Hire gig", details: GIG_INTENT, status: "active", createdAt: NOW - DAY, horizonDays: 30 },
       ];
       const input = emptyInput({ members: [m1, m2], facets, intents, idAliases: { "legacy-worker": "worker" } });
-      const rules = resolveConfig(PEON_ENGINE_CONFIG);
-      const active = new World(input, rules, localEmbed, peonPack);
-      const expired = new World({ ...input, now: NOW + 1 }, rules, localEmbed, peonPack);
+      const rules = resolveConfig(CAREER_ENGINE_CONFIG);
+      const active = new World(input, rules, localEmbed, careerPack);
+      const expired = new World({ ...input, now: NOW + 1 }, rules, localEmbed, careerPack);
       expect(pairReason(active, m1.id, m2.id, "professional", "Gig")).toBe("excluded_company");
       expect(pairReason(expired, m1.id, m2.id, "professional", "Gig")).toBeNull();
-      const blocked = await runEngine(input, PEON_ENGINE_CONFIG, { pack: peonPack });
+      const blocked = await runEngine(input, CAREER_ENGINE_CONFIG, { pack: careerPack });
       expect(blocked.proposals).toHaveLength(0);
 
       // Cofounder exclusion check
-      const cfA = baseMember("cf1", { apps: ["peon"] });
-      const cfB = baseMember("cf2", { apps: ["peon"] });
+      const cfA = baseMember("cf1", { apps: ["career"] });
+      const cfB = baseMember("cf2", { apps: ["career"] });
       const cfFacets: Facet[] = [
-        { id: "cf1s", memberId: "cf1", app: "peon", kind: "skill", value: "design", tags: ["design"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
-        { id: "cf1x", memberId: "cf1", app: "peon", kind: "boundary", value: "exclude beta", tags: ["peon:exclude:beta_inc"], scope: "agent_private", provenance: "said", confidence: 1, confirmedByMember: true },
-        { id: "cf2s", memberId: "cf2", app: "peon", kind: "skill", value: "fundraising", tags: ["fundraising"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
-        { id: "cf2c", memberId: "cf2", app: "peon", kind: "fact", value: "beta", tags: ["peon:company:beta_inc"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
+        { id: "cf1s", memberId: "cf1", app: "career", kind: "skill", value: "design", tags: ["design"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
+        { id: "cf1x", memberId: "cf1", app: "career", kind: "boundary", value: "exclude beta", tags: ["career:exclude:beta_inc"], scope: "agent_private", provenance: "said", confidence: 1, confirmedByMember: true },
+        { id: "cf2s", memberId: "cf2", app: "career", kind: "skill", value: "fundraising", tags: ["fundraising"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
+        { id: "cf2c", memberId: "cf2", app: "career", kind: "fact", value: "beta", tags: ["career:company:beta_inc"], scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true },
       ];
       const cfIntents: Intent[] = [
-        { id: "cfi1", memberId: "cf1", app: "peon", category: "professional", objective: cofounderIntentObjective, details: cofounderIntentDetails, status: "active", createdAt: NOW - DAY, horizonDays: 60 },
-        { id: "cfi2", memberId: "cf2", app: "peon", category: "professional", objective: cofounderIntentObjective, details: cofounderIntentDetails, status: "active", createdAt: NOW - DAY, horizonDays: 60 },
+        { id: "cfi1", memberId: "cf1", app: "career", category: "professional", objective: cofounderIntentObjective, details: cofounderIntentDetails, status: "active", createdAt: NOW - DAY, horizonDays: 60 },
+        { id: "cfi2", memberId: "cf2", app: "career", category: "professional", objective: cofounderIntentObjective, details: cofounderIntentDetails, status: "active", createdAt: NOW - DAY, horizonDays: 60 },
       ];
-      const cfRes = await runEngine(emptyInput({ members: [cfA, cfB], facets: cfFacets, intents: cfIntents }), PEON_ENGINE_CONFIG, { pack: peonPack });
+      const cfRes = await runEngine(emptyInput({ members: [cfA, cfB], facets: cfFacets, intents: cfIntents }), CAREER_ENGINE_CONFIG, { pack: careerPack });
       expect(cfRes.proposals).toHaveLength(0);
     });
 
@@ -422,14 +422,14 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
 
     it("does not double-count cofounder complementarity bonus and keeps max cap >= base value", () => {
       const mkCf = (id: MemberId, extraTags: string[]): { m: Member; f: Facet; i: Intent } => ({
-        m: baseMember(id, { apps: ["peon"] }),
+        m: baseMember(id, { apps: ["career"] }),
         f: {
-          id: `f-${id}`, memberId: id, app: "peon", kind: "skill", value: "cofounder",
+          id: `f-${id}`, memberId: id, app: "career", kind: "skill", value: "cofounder",
           tags: ["cofounder:commitment:full_time_now", "cofounder:stage:prototype", "cofounder:role:technical", ...extraTags],
           scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true,
         },
         i: {
-          id: `i-${id}`, memberId: id, app: "peon", category: "professional",
+          id: `i-${id}`, memberId: id, app: "career", category: "professional",
           objective: cofounderIntentObjective, details: cofounderIntentDetails,
           status: "active", createdAt: NOW - DAY, horizonDays: 60,
         },
@@ -444,9 +444,9 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       };
       const w = new World(
         emptyInput({ members: [a.m, b.m], facets: [a.f, b.f], intents: [a.i, b.i] }),
-        resolveConfig(PEON_ENGINE_CONFIG),
+        resolveConfig(CAREER_ENGINE_CONFIG),
         localEmbed,
-        peonPack,
+        careerPack,
       );
       const pa = w.match.profiles.find(p => p.memberId === "cf_comp_a")!;
       const pb = w.match.profiles.find(p => p.memberId === "cf_comp_b")!;
@@ -458,14 +458,14 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
 
     it("blocks cofounder pairs with disjoint explicit domains or incompatible equity models", async () => {
       const mkCf = (id: MemberId, extraTags: string[]): { m: Member; f: Facet; i: Intent } => ({
-        m: baseMember(id, { apps: ["peon"] }),
+        m: baseMember(id, { apps: ["career"] }),
         f: {
-          id: `f-${id}`, memberId: id, app: "peon", kind: "skill", value: "cofounder",
+          id: `f-${id}`, memberId: id, app: "career", kind: "skill", value: "cofounder",
           tags: ["cofounder:commitment:full_time_now", "cofounder:stage:prototype", "cofounder:prefer:role", ...extraTags],
           scope: "matchable", provenance: "said", confidence: 1, confirmedByMember: true,
         },
         i: {
-          id: `i-${id}`, memberId: id, app: "peon", category: "professional",
+          id: `i-${id}`, memberId: id, app: "career", category: "professional",
           objective: cofounderIntentObjective, details: cofounderIntentDetails,
           status: "active", createdAt: NOW - DAY, horizonDays: 60,
         },
@@ -475,8 +475,8 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       const tiktok = mkCf("c2", ["cofounder:domain:consumer_social", "cofounder:role:gtm"]);
       const disjoint = await runEngine(
         emptyInput({ members: [bio.m, tiktok.m], facets: [bio.f, tiktok.f], intents: [bio.i, tiktok.i] }),
-        PEON_ENGINE_CONFIG,
-        { pack: peonPack },
+        CAREER_ENGINE_CONFIG,
+        { pack: careerPack },
       );
       expect(disjoint.proposals).toHaveLength(0);
 
@@ -484,8 +484,8 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       const leadB = mkCf("c4", ["cofounder:domain:climate", "cofounder:equity:majority_lead", "cofounder:role:gtm"]);
       const badEquity = await runEngine(
         emptyInput({ members: [leadA.m, leadB.m], facets: [leadA.f, leadB.f], intents: [leadA.i, leadB.i] }),
-        PEON_ENGINE_CONFIG,
-        { pack: peonPack },
+        CAREER_ENGINE_CONFIG,
+        { pack: careerPack },
       );
       expect(badEquity.proposals).toHaveLength(0);
 
@@ -493,19 +493,19 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
       const eqB = mkCf("c6", ["cofounder:domain:climate", "cofounder:equity:equal", "cofounder:role:gtm"]);
       const aligned = await runEngine(
         emptyInput({ members: [eqA.m, eqB.m], facets: [eqA.f, eqB.f], intents: [eqA.i, eqB.i] }),
-        PEON_ENGINE_CONFIG,
-        { pack: peonPack },
+        CAREER_ENGINE_CONFIG,
+        { pack: careerPack },
       );
       expect(aligned.proposals).toHaveLength(1);
     });
   });
 
-  describe("Dating dealbreakers, transit friction, Friends 2-hop/slots & Reliability", () => {
+  describe("Love dealbreakers, transit friction, Friendship 2-hop/slots & Reliability", () => {
     it("catches ENM, 420/drugs, pet allergies, strict-sober, and kids-timeline dealbreakers + transit friction", () => {
       const input = emptyInput({
         members: [
-          baseMember("d1", { apps: ["slop"] }),
-          baseMember("d2", { apps: ["slop"] }),
+          baseMember("d1", { apps: ["love"] }),
+          baseMember("d2", { apps: ["love"] }),
         ],
         presence: [
           { memberId: "d1", city: "nyc", type: "home", areas: ["astoria"] },
@@ -513,22 +513,22 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         ],
         facets: [
           {
-            id: "df1", memberId: "d1", app: "slop", kind: "preference", value: "prefs",
-            tags: ["dating:dealbreaker:non_monogamous", "dating:dealbreaker:cat_allergy", "dating:dealbreaker:no_420", "dating:dealbreaker:strict_sober"],
+            id: "df1", memberId: "d1", app: "love", kind: "preference", value: "prefs",
+            tags: ["love:dealbreaker:non_monogamous", "love:dealbreaker:cat_allergy", "love:dealbreaker:no_420", "love:dealbreaker:strict_sober"],
             scope: "matchable", provenance: "said", confidence: 1,
           },
           {
-            id: "df2", memberId: "d2", app: "slop", kind: "fact", value: "vals",
-            tags: ["dating:relationship_style:enm", "dating:pets:cat", "dating:420:yes", "dating:drinking:social"],
+            id: "df2", memberId: "d2", app: "love", kind: "fact", value: "vals",
+            tags: ["love:relationship_style:enm", "love:pets:cat", "love:420:yes", "love:drinking:social"],
             scope: "matchable", provenance: "said", confidence: 1,
           },
         ],
       });
-      const profiles = slopProfiles(input);
+      const profiles = loveProfiles(input);
       expect(statedDealbreaker(profiles.get("d1")!, profiles.get("d2")!)).toBeDefined();
 
-      const w = new World(input, resolveConfig(DATING_ENGINE_CONFIG), localEmbed, makeDatingPack());
-      const transit = datingTransitFrictionMultiplier(w, "d1", "d2");
+      const w = new World(input, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, makeLovePack());
+      const transit = loveTransitFrictionMultiplier(w, "d1", "d2");
       expect(transit).toBeGreaterThanOrEqual(0.85);
       expect(transit).toBeLessThanOrEqual(1);
     });
@@ -553,7 +553,7 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         }),
         resolveConfig({ cities: ["nyc"] }),
         localEmbed,
-        friendsPack,
+        friendshipPack,
       );
       expect(memberReliabilityMultiplier(w, "n1")).toBe(1);
       expect(memberReliabilityMultiplier(w, "f1")).toBeLessThan(1);
@@ -574,7 +574,7 @@ describe("Wave 1B P0/P1 Matchmaking Upgrades", () => {
         emptyInput({ members: [baseMember("t1")], reliability: { t1: reliability } }),
         resolveConfig({ cities: ["nyc"] }),
         localEmbed,
-        friendsPack,
+        friendshipPack,
       ), "t1");
       expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0, strikes: 5 })).toBe("RelCoolOff");
       expect(tierOf({ noShows: 2, completedSinceLastNoShow: 0 })).toBe("RelCoolOff");

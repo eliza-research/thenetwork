@@ -1,6 +1,6 @@
 import { expect, within } from "storybook/test";
-import { friendsBrand, ntwrkBrand } from "../../../core/src/generated/brandIdentity.ts";
-import { messagesEntryLabel } from "../../../core/src/generated/landingEntry.ts";
+import { friendshipBrand, ntwrkBrand } from "@thenetwork/core/rules/brandIdentity";
+import { messagesEntryLabel } from "@thenetwork/core/rules/landingEntry";
 import { landingLinks } from "../brand/landing.ts";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { MessagesButtonProps } from "./MessagesButton.tsx";
@@ -20,9 +20,9 @@ const inverseEntry = async (canvasElement: HTMLElement, href: string) => {
 
 export const meta: ComponentMeta<MessagesButtonProps> = {
   args: { href: landingLinks(ntwrkBrand.app, input).messagesHref },
-  examples: { Friends: { href: landingLinks(friendsBrand.app, input).messagesHref } },
+  examples: { Friendship: { href: landingLinks(friendshipBrand.app, input).messagesHref } },
   play: {
     Default: ({ canvasElement }: { canvasElement: HTMLElement }) => inverseEntry(canvasElement, landingLinks(ntwrkBrand.app, input).messagesHref),
-    Friends: ({ canvasElement }: { canvasElement: HTMLElement }) => inverseEntry(canvasElement, landingLinks(friendsBrand.app, input).messagesHref),
+    Friendship: ({ canvasElement }: { canvasElement: HTMLElement }) => inverseEntry(canvasElement, landingLinks(friendshipBrand.app, input).messagesHref),
   },
 };

@@ -1,12 +1,12 @@
-// friends.help's weekly planner: group-first, near home, the same people again. The simulator runs
-// every pass; production (packages/network ConsentNetwork for the friends app) runs this function
+// Friendship's weekly planner: group-first, near home, the same people again. The simulator runs
+// every pass; production (packages/network ConsentNetwork for the friendship app) runs this function
 // too, with no crews and no outcomes, so it takes only the new plans and the activity partners.
 //
 // The wedge (domain research C2 "Group dinner formats"): Timeleft, 222, Pie, Les Amis and Bumble BFF
 // groups reshuffle strangers every time. Friendship needs repetition and proximity: about 50 hours
 // together for a casual friend, about 90 for a friend, 200+ for a close friend (Hall 2018); seat
-// neighbours become friends (Back, Schmukle & Egloff 2008); proximity, repeated unplanned interaction
-// and a setting to confide (Adams). So, each week, in this order (spec/friendsWeek.md):
+// neighbours become friendship (Back, Schmukle & Egloff 2008); proximity, repeated unplanned interaction
+// and a setting to confide (Adams). So, each week, in this order (spec/friendshipWeek.md):
 //
 //   1. crew sessions: crews meet weekly at the same time and place; each session is opt-in; the
 //      crew is handed to its own group chat after 3 sessions (plans.crewSessionPlan, handOffAfterSessions);
@@ -36,7 +36,7 @@ import { teenRosterMaximum, teenSideFits } from "../../../../core/src/generated/
 import {
   canReservePartner, type Event as WeekEvent, friendStandbyCanRemain, friendTableHasMinimumCandidates, friendTableTriesNextStarter, initial as initialWeek, newPlanAlternateCanRemain, newPlanAvailable,
   recurringAvailable, step as stepWeek,
-} from "../../../../core/src/generated/friendsWeek.ts";
+} from "../../../../core/src/generated/friendshipWeek.ts";
 import { circleCoherent } from "../../../../core/src/generated/groupFormation.ts";
 import { laneLimits } from "../../../../core/src/generated/matchLane.ts";
 import { noPairValue, pairValueScale } from "../../../../core/src/generated/pairValue.ts";
@@ -55,21 +55,20 @@ import {
 import { World } from "../../world.ts";
 import { activityById, type ActivityType, type Venue } from "../network/activities.ts";
 import { familiarCircle } from "./generators.ts";
-import { chooseVenueForCity, cityNeighborhoods, cityZones, FRIENDS_CITY, hoodForCity, NEIGHBORHOODS, transitMinutes, transitMinutesInCity, type Neighborhood } from "./geo.ts";
-import { friendsInfo } from "./info.ts";
-import { attendedGroup, friendsRosterVerified, friendsSeatVerified, isSparseFriendsZone } from "./rules.ts";
+import { chooseVenueForCity, cityNeighborhoods, cityZones, FRIENDSHIP_CITY, hoodForCity, NEIGHBORHOODS, transitMinutes, transitMinutesInCity, type Neighborhood } from "./geo.ts";
+import { friendshipInfo } from "./info.ts";
+import { attendedGroup, friendshipRosterVerified, friendshipSeatVerified, isSparseFriendshipZone } from "./rules.ts";
 
-/** friends.help plans config (its own version; DEFAULT_PLANS is unchanged). */
+/** Friendship plans config (its own version; DEFAULT_PLANS is unchanged). */
 export const FRIENDSHIP_PLANS: PlansConfig = {
   ...DEFAULT_PLANS,
-  version: "friends-plans-0.2.0",
+  version: "friendship-plans-0.2.0",
   // The weekly run (Monday 09:00 local) plans Tuesday evening through Sunday.
   minLeadHours: 30, horizonDays: 6.5, memberCooldownDays: 6,
   size: { min: 3, max: 6, target: 6, partner: 2 },
   alternates: 6,
   crews: { enabled: true, minMembers: 3, minPlans: 1, cadenceDays: 7, handOffAfterSessions: 3 },
 };
-export const FRIENDS_PLANS = FRIENDSHIP_PLANS;
 
 export interface FriendshipPolicy {
   /** Same table again (pairs and, without crews, groups). */
@@ -83,7 +82,7 @@ export interface FriendshipPolicy {
   /**
    * Days an outcome stays eligible for a crew offer or a repeat. 14: a meetup from Tuesday to Sunday
    * gets two Monday runs, so a repeat that missed quorum once is offered once more (10 cut the second
-   * run mid-week). Measured on the tuning seeds 1-4 (friends cli.ts, 400 personas, 8 weeks): repeat
+   * run mid-week). Measured on the tuning seeds 1-4 (friendship cli.ts, 400 personas, 8 weeks): repeat
    * 27.6% -> 28.2%, V14 36.0% -> 37.3%. Held-out gate seeds 5-8: repeat 29.7% -> 30.5%, V14
    * 36.3% -> 37.3%. The repeat margin over its 30% gate is small (spec/matchLane.md, "Friend floors").
    */
@@ -105,27 +104,25 @@ export interface FriendshipPolicy {
   /** One-to-one activity partners a week per member (separate allowance; groups first). */
   partnerIntros: number;
 }
-export type FriendsPolicy = FriendshipPolicy;
-/** Tuned on seeds 1-4 (docs/results/2026-10-08-friends-pack.md, tuning trail; repeatWindowDays above). */
+
+/** Tuned on seeds 1-4 (archived 2026-10-08 friendship pack report, tuning trail; repeatWindowDays above). */
 export const DEFAULT_FRIENDSHIP_POLICY: FriendshipPolicy = {
   repeat: true, crews: true, crewOptions: false, mutualPositive: true, repeatWindowDays: 14, spreadNew: false,
   toleranceSlack: 1.15, timeOptions: true, tableOptions: 2, openTable: true, split: false,
   universal: true, universalFit: 0.75, partnerIntros: 1,
 };
-export const DEFAULT_FRIENDS_POLICY = DEFAULT_FRIENDSHIP_POLICY;
 
 /** Activities open to anyone who wants to meet people (most people enjoy a dinner or a coffee with others). */
 export const FRIENDSHIP_UNIVERSAL: readonly string[] = ["restaurant_dinner", "coffee_crawl"];
-export const FRIENDS_UNIVERSAL = FRIENDSHIP_UNIVERSAL;
 
 /** The fewest invitees for a new table, so that a quorum of 3 is likely. */
-const FRIENDS_TABLE_MIN_INVITE = 6;
+const FRIENDSHIP_TABLE_MIN_INVITE = 6;
 /**
  * The members one table build reads: the best fit and availability among the members of one area who
  * are free at the table's time. It bounds the pair values that one area and activity reads to
- * FRIENDS_TABLE_POOL x FRIENDS_TABLE_POOL (each pair value is read once a run).
+ * FRIENDSHIP_TABLE_POOL x FRIENDSHIP_TABLE_POOL (each pair value is read once a run).
  */
-const FRIENDS_TABLE_POOL = 36;
+const FRIENDSHIP_TABLE_POOL = 36;
 /** Neighbour pools: the members within these minutes of a planning zone's hub (or in the zone), nearest first. */
 const ZONE_RADII = [25, 35] as const;
 
@@ -154,7 +151,7 @@ function zoneHubForCity(city: City, zone: string): Neighborhood | undefined {
 }
 
 export type FriendshipPlanSource = "crew_session" | "crew_offer" | "repeat" | "new" | "partner";
-export type FriendsPlanSource = FriendshipPlanSource;
+
 export interface FriendshipPlan extends Plan {
   /** Time options offered in the probe (the plan's window first). */
   options: TimeSlot[];
@@ -162,7 +159,7 @@ export interface FriendshipPlan extends Plan {
   minutes: Record<MemberId, number>;
   source: FriendshipPlanSource;
 }
-export type FriendsPlan = FriendshipPlan;
+
 export interface FriendshipWeekInput {
   now: number; tz?: string;
   city?: City;
@@ -186,9 +183,8 @@ export interface FriendshipWeekInput {
   /** Optional active concurrent headcount lookup per venue id. */
   concurrentHeadcountOf?: (venueId: string) => number;
 }
-export type FriendsWeekInput = FriendshipWeekInput;
+
 export interface FriendshipWeek { sessions: FriendshipPlan[]; offers: { crew: Crew; first: FriendshipPlan }[]; repeats: FriendshipPlan[]; plans: FriendshipPlan[]; partners: FriendshipPlan[] }
-export type FriendsWeek = FriendshipWeek;
 
 function pairActivity(w: World, a: MemberId, b: MemberId, pcfg: PlansConfig, teen: boolean, sparseFallback = false) {
   const fa = activityFit(w, a, pcfg), fb = activityFit(w, b, pcfg);
@@ -231,10 +227,10 @@ export function friendshipPartnerEligible(
 ): boolean {
   const check = { category, role: "peer", format: "one_to_one", timeSensitive: false } as const;
   if (opts?.requireGroupAttendance && (!attendedGroup(w, first) || !attendedGroup(w, second))) return false;
-  // spec/friendsPlanningSeats.md, "Check the final format and meeting availability"
+  // spec/friendshipPlanningSeats.md, "Check the final format and meeting availability"
   const allowsPair = (id: MemberId) => w.get(id)?.m.prefs.formats.includes("one_to_one") === true;
   return allowsPair(first) && allowsPair(second)
-    && friendsRosterVerified(w, [first, second]) && memberReason(w, first, check) === null && memberReason(w, second, check) === null
+    && friendshipRosterVerified(w, [first, second]) && memberReason(w, first, check) === null && memberReason(w, second, check) === null
     && pairReason(w, first, second, category) === null;
 }
 
@@ -255,11 +251,11 @@ function seatWorld(w: World, seat: (id: MemberId) => boolean): World {
   }, w.cfg, w.embed, w.pack);
 }
 
-export const friendsPartnerEligible = friendshipPartnerEligible;
-/** The one weekly planner of friends.help (production and simulator). */
+
+/** The one weekly planner of Friendship (production and simulator). */
 export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: FriendshipPolicy = DEFAULT_FRIENDSHIP_POLICY, pcfg: PlansConfig = FRIENDSHIP_PLANS, att: AttentionConfig = DEFAULT_ATTENTION): FriendshipWeek {
-  const info = friendsInfo(w);
-  const city: City = inp.city ?? FRIENDS_CITY;
+  const info = friendshipInfo(w);
+  const city: City = inp.city ?? FRIENDSHIP_CITY;
   const now = inp.now;
   const tz = inp.tz ?? timeZoneOf(city);
   const zones = city === "nyc" ? ZONES : cityZones(city);
@@ -409,7 +405,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     week = next;
     return true;
   };
-  const out: FriendsWeek = { sessions: [], offers: [], repeats: [], plans: [], partners: [] };
+  const out: FriendshipWeek = { sessions: [], offers: [], repeats: [], plans: [], partners: [] };
   const templates = candidateSlots(
     tz,
     now,
@@ -446,7 +442,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       if (kept.length >= limit) break;
       const profile = w.match.profileIn(id, "Friend");
       const ageAllowed = teen ? teenGroupReason(w, [...invited, ...kept, id], "social", meetingEnd) === null : !isMinor(w, id);
-      if (!profile || !friendsSeatVerified(w, id, teen) || !isPlanAlternate(ageAllowed, table.every(peer => !!peer && w.match.value(profile, peer) >= 0))) continue;
+      if (!profile || !friendshipSeatVerified(w, id, teen) || !isPlanAlternate(ageAllowed, table.every(peer => !!peer && w.match.value(profile, peer) >= 0))) continue;
       kept.push(id);
       table.push(profile);
     }
@@ -465,7 +461,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const venueOpenFor = (a: ActivityType, slot: TimeSlot, teen: boolean) =>
     inp.venues.some(v => v.city === city && v.activities.includes(a.id) && planPlaceOffered(teen, a, v) && venueOpen(v, slot, a.durationMin, tz, att));
 
-  const finish = (p: Plan, source: FriendsPlanSource): FriendsPlan | null => {
+  const finish = (p: Plan, source: FriendshipPlanSource): FriendshipPlan | null => {
     const a = activityById.get(p.activityId);
     if (!a) return null;
     const teen = hasMinor(planRoster(p));
@@ -512,17 +508,17 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     while (!p.partner && invited.length < p.invited.length && alternates.length) invited.push(alternates.shift()!);
     if (invited.length < (p.partner ? 2 : Math.min(p.quorum, 3))) return null;
     if (!p.partner && invited.length < pcfg.size.min && source === "new") return null;
-    const plan: FriendsPlan = {
+    const plan: FriendshipPlan = {
       ...p, invited, alternates, minutes, source, options: [p.window],
       ...(venue ? { venueId: venue.id, place: { name: venue.name, area: venue.area } } : {}),
       quorum: p.partner ? 2 : Math.min(p.quorum, invited.length),
     };
     if (pol.timeOptions && (source !== "crew_session" || pol.crewOptions)) plan.options = timeOptions(plan, venue);
-    if (!friendsRosterVerified(w, planRoster(plan)) || (teen && teenPlanReason(w, plan, venueOf, plan.options) !== null)) return null;
+    if (!friendshipRosterVerified(w, planRoster(plan)) || (teen && teenPlanReason(w, plan, venueOf, plan.options) !== null)) return null;
     return plan;
   };
 
-  const timeOptions = (p: FriendsPlan, venue: Venue | undefined): TimeSlot[] => {
+  const timeOptions = (p: FriendshipPlan, venue: Venue | undefined): TimeSlot[] => {
     const a = activityById.get(p.activityId)!;
     const teen = hasMinor(planRoster(p));
     const cands = slotsFor(a).filter(s => (!venue || venueOpen(venue, s, a.durationMin, tz, att)) && (!teen || teenPlanWindowAllowed(s, tz)));
@@ -620,7 +616,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       // The same table again for the largest set of them (in order) in which every pair has a pair value.
       const ids = valuedSubset(pos.slice(0, 6).sort());
       if (ids.length < 2) continue;
-      // spec/friendsPlanningSeats.md, "Check the final format and meeting availability":
+      // spec/friendshipPlanningSeats.md, "Check the final format and meeting availability":
       // screening a group down to two members makes it a one-to-one meeting.
       const format = ids.length === 2 ? "one_to_one" : "small_group";
       if (!ids.every(id => w.get(id)?.m.prefs.formats.includes(format) === true)) continue;
@@ -648,7 +644,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     }
   }
 
-  // 4. new plans: open tables of neighbours, every pair with a pair value (spec/friendsWeek.md,
+  // 4. new plans: open tables of neighbours, every pair with a pair value (spec/friendshipWeek.md,
   // "New plans reserve each invitee once": an open table holds its alternates too).
   week = stepWeek(week, { type: "beginNewPlans", spreadNew: pol.spreadNew });
   const fitCache = new Map<MemberId, Map<string, number>>();
@@ -657,7 +653,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     let f = fitCache.get(id);
     if (!f) { f = activityFit(w, id, pcfg); fitCache.set(id, f); }
     const fit = f.get(a.id) ?? 0;
-    return universal && FRIENDS_UNIVERSAL.includes(a.id) ? Math.max(fit, pol.universalFit) : fit;
+    return universal && FRIENDSHIP_UNIVERSAL.includes(a.id) ? Math.max(fit, pol.universalFit) : fit;
   };
   const seatable = (id: MemberId) => inp.evidence.has(id) && now - (inp.lastPlannedAt?.get(id) ?? -Infinity) >= pcfg.memberCooldownDays * DAY;
   const open = (id: MemberId) => newPlanAvailable(week, id) && seatable(id) && eligible(id) && !!w.match.profileIn(id, "Friend");
@@ -727,8 +723,8 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   };
 
   /** New tables among the members of one area, the activities most of them fit first. */
-  const tables = (area: readonly MemberId[], universal: boolean, fitFloor: number, minInvite = FRIENDS_TABLE_MIN_INVITE, teen = false) => {
-    const pool = area.filter(id => open(id) && friendsSeatVerified(w, id, teen) && (teen ? teenTableMember(id) : !isMinor(w, id)));
+  const tables = (area: readonly MemberId[], universal: boolean, fitFloor: number, minInvite = FRIENDSHIP_TABLE_MIN_INVITE, teen = false) => {
+    const pool = area.filter(id => open(id) && friendshipSeatVerified(w, id, teen) && (teen ? teenTableMember(id) : !isMinor(w, id)));
     if (pool.length < minInvite || (teen && !hasMinor(pool))) return;
     const acts = placeable.filter(a => planActivityOffered(teen, a)).map(a => ({ a, n: pool.filter(id => fitOf(id, a, universal) >= fitFloor).length }))
       .filter(x => x.n >= minInvite).sort((x, y) => (y.n - x.n) || compareText(x.a.id, y.a.id));
@@ -751,8 +747,8 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
       const free = cand.filter(id => timeFit(id) > 0);
       if (free.length < minInvite) continue;
       const priority = (id: MemberId) => fitOf(id, a, universal) * timeFit(id);
-      const order = [...free].sort((x, y) => (priority(y) - priority(x)) || compareText(x, y)).slice(0, FRIENDS_TABLE_POOL);
-      // spec/friendsWeek.md, "An unsuccessful starting member leaves the rest of the table candidates available"
+      const order = [...free].sort((x, y) => (priority(y) - priority(x)) || compareText(x, y)).slice(0, FRIENDSHIP_TABLE_POOL);
+      // spec/friendshipWeek.md, "An unsuccessful starting member leaves the rest of the table candidates available"
       const meetingEnd = Math.max(...chosen.map(i => slots[i]!.end));
       const admits = (members: readonly MemberId[], id: MemberId) => !teen || teenGroupReason(w, [...members, id], "social", meetingEnd) === null;
       let reserved = false;
@@ -833,9 +829,9 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
     for (const [key, { a, b, value }] of [...pairs].sort(([kx, x], [ky, y]) => (y.value - x.value) || compareText(kx, ky))) {
       const pair = { first: a, second: b };
       if (!canReservePartner(week, pair, pol.partnerIntros)) continue;
-      if (!friendsPartnerEligible(w, a, b)) continue;
+      if (!friendshipPartnerEligible(w, a, b)) continue;
       const teen = hasMinor([a, b]);
-      const sparsePair = isSparseFriendsZone(w, a) && isSparseFriendsZone(w, b);
+      const sparsePair = isSparseFriendshipZone(w, a) && isSparseFriendshipZone(w, b);
       const act = pairActivity(w, a, b, pcfg, teen, sparsePair);
       if (!act) continue;
       const slots = slotsFor(act).filter(sl => venueOpenFor(act, sl, teen) && (!teen || teenPlanWindowAllowed(sl, tz)))
@@ -863,7 +859,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   week = stepWeek(week, { type: "finishWeek" });
   for (const p of out.plans) p.alternates = p.alternates.filter(id => newPlanAlternateCanRemain(week, id));
 
-  // spec/friendsWeek.md, "A standby has no initial invitation and holds one bench place"
+  // spec/friendshipWeek.md, "A standby has no initial invitation and holds one bench place"
   const plans = [...out.sessions, ...out.offers.map(offer => offer.first), ...out.repeats, ...out.plans, ...out.partners];
   const initialInvitees = new Set(plans.flatMap(plan => plan.invited));
   if (pol.openTable) for (const plan of out.plans) for (const id of plan.alternates) initialInvitees.add(id);
@@ -877,4 +873,3 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   }
   return out;
 }
-export const planFriendsWeek = planFriendshipWeek;

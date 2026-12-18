@@ -93,10 +93,10 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
     expect(await nanCap.get("rl:boundary-zero-ttl")).toBeUndefined();
 
     // Key edge cases (empty, trailing space, trailing slash, prototype names) and concurrent increments.
-    for (const specialKey of ["", "funnel:slop", "funnel:slop ", "funnel:slop/", "__proto__", "constructor"]) {
+    for (const specialKey of ["", "funnel:love", "funnel:love ", "funnel:love/", "__proto__", "constructor"]) {
       await nanCap.set(specialKey, `val:${specialKey}`, 60_000);
     }
-    for (const specialKey of ["", "funnel:slop", "funnel:slop ", "funnel:slop/", "__proto__", "constructor"]) {
+    for (const specialKey of ["", "funnel:love", "funnel:love ", "funnel:love/", "__proto__", "constructor"]) {
       expect(await nanCap.get(specialKey)).toBe(`val:${specialKey}`);
     }
 
@@ -121,20 +121,20 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
       eventsReceived.push(msg);
     };
 
-    const unsub1 = cache.subscribe("obs:slop", sharedHandler);
-    const unsub2 = cache.subscribe("obs:slop", sharedHandler);
-    expect(await cache.publish("obs:slop", "tick-1")).toBe(2);
+    const unsub1 = cache.subscribe("obs:love", sharedHandler);
+    const unsub2 = cache.subscribe("obs:love", sharedHandler);
+    expect(await cache.publish("obs:love", "tick-1")).toBe(2);
     expect(eventsReceived).toEqual(["tick-1", "tick-1"]);
 
     unsub1();
-    expect(await cache.publish("obs:slop", "tick-2")).toBe(1);
+    expect(await cache.publish("obs:love", "tick-2")).toBe(1);
     unsub2();
-    expect(await cache.publish("obs:slop", "tick-3")).toBe(0);
+    expect(await cache.publish("obs:love", "tick-3")).toBe(0);
 
     // Re-subscribe the same handler; calling stale unsub1() again must not cancel the new subscription.
-    const unsub3 = cache.subscribe("obs:slop", sharedHandler);
+    const unsub3 = cache.subscribe("obs:love", sharedHandler);
     unsub1();
-    expect(await cache.publish("obs:slop", "tick-4")).toBe(1);
+    expect(await cache.publish("obs:love", "tick-4")).toBe(1);
     unsub3();
 
     // Mid-publish unsubscribe must skip already-disposed sibling listener.
@@ -155,7 +155,7 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
     const events: FunnelEvent[] = Array.from({ length: 6 }, (_, i) => ({
       eventId: `ev_${i}`,
       occurredAt: start - 10 * MINUTE,
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       stage: "site_visit",
       actorKey: `adult_${i}`,
@@ -163,8 +163,8 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
     }));
     engine.ingestEvents(events);
 
-    const funnelKey = 'funnel:{"appId":"slop","city":"nyc"}';
-    const computed = engine.computeFunnel({ appId: "slop", city: "nyc" });
+    const funnelKey = 'funnel:{"appId":"love","city":"nyc"}';
+    const computed = engine.computeFunnel({ appId: "love", city: "nyc" });
     await cache.set(funnelKey, computed, 5_000);
     expect((await cache.get<FunnelResult>(funnelKey))?.steps.find(s => s.stage === "site_visit")?.count).toBe(6);
 
@@ -196,10 +196,10 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
     onTestFinished(() => obsServer.stop());
     const obsHeaders = { authorization: `Bearer ${obsToken}`, "content-type": "application/json" };
 
-    const realSrc = (await obsServer.source("real", "slop")) as RealSource;
+    const realSrc = (await obsServer.source("real", "love")) as RealSource;
     for (let i = 0; i < 6; i += 1) {
       realSrc.store.upsertMember({
-        id: `mem_slop_${i}`,
+        id: `mem_love_${i}`,
         name: `Adult ${i}`,
         city: "nyc",
         state: "open",
@@ -207,19 +207,19 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
         joinedAt: clock.now() - 20 * MINUTE,
         minor: false,
         age: 28,
-        domains: ["dating"],
-        sourceApp: "slop",
+        domains: ["love"],
+        sourceApp: "love",
         counters: emptyCounters(),
       });
     }
 
-    const obsFunnel1 = await fetch(`${obsServer.url}/api/analytics/funnel?app=slop&city=nyc`, { headers: obsHeaders });
+    const obsFunnel1 = await fetch(`${obsServer.url}/api/analytics/funnel?app=love&city=nyc`, { headers: obsHeaders });
     expect(obsFunnel1.status).toBe(200);
     expect(((await obsFunnel1.json()) as FunnelResult).steps.find(s => s.stage === "signup_verified")?.count).toBe(6);
 
-    // Mutate RealSource store within the 5,000ms MemoryHotCache window: cached "slop:analytics-bundle" continues serving 6.
+    // Mutate RealSource store within the 5,000ms MemoryHotCache window: cached "love:analytics-bundle" continues serving 6.
     realSrc.store.upsertMember({
-      id: "mem_slop_6",
+      id: "mem_love_6",
       name: "Adult 6",
       city: "nyc",
       state: "open",
@@ -227,21 +227,21 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
       joinedAt: clock.now() - 5 * MINUTE,
       minor: false,
       age: 29,
-      domains: ["dating"],
-      sourceApp: "slop",
+      domains: ["love"],
+      sourceApp: "love",
       counters: emptyCounters(),
     });
     clock.advance(2_000);
-    const obsFunnelCached = await fetch(`${obsServer.url}/api/analytics/funnel?app=slop&city=nyc`, { headers: obsHeaders });
+    const obsFunnelCached = await fetch(`${obsServer.url}/api/analytics/funnel?app=love&city=nyc`, { headers: obsHeaders });
     expect(obsFunnelCached.status).toBe(200);
     expect(((await obsFunnelCached.json()) as FunnelResult).steps.find(s => s.stage === "signup_verified")?.count).toBe(6);
 
-    const obsAnomalies = await fetch(`${obsServer.url}/api/analytics/anomalies?app=slop&city=nyc`, { headers: obsHeaders });
+    const obsAnomalies = await fetch(`${obsServer.url}/api/analytics/anomalies?app=love&city=nyc`, { headers: obsHeaders });
     expect(obsAnomalies.status).toBe(200);
 
-    // Advance past the 5,000ms MemoryHotCache TTL: RealSource expires "slop:analytics-bundle" and serves 7.
+    // Advance past the 5,000ms MemoryHotCache TTL: RealSource expires "love:analytics-bundle" and serves 7.
     clock.advance(3_500);
-    const obsFunnelRefreshed = await fetch(`${obsServer.url}/api/analytics/funnel?app=slop&city=nyc`, { headers: obsHeaders });
+    const obsFunnelRefreshed = await fetch(`${obsServer.url}/api/analytics/funnel?app=love&city=nyc`, { headers: obsHeaders });
     expect(obsFunnelRefreshed.status).toBe(200);
     expect(((await obsFunnelRefreshed.json()) as FunnelResult).steps.find(s => s.stage === "signup_verified")?.count).toBe(7);
 
@@ -253,10 +253,10 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
       onTestFinished(() => writer.close());
       for (let i = 0; i < 6; i += 1) {
         await writer`insert into analytics.site_events (app_id, city_bucket, event_type, path, visit_bucket_hash, occurred_at)
-          values ('slop', 'nyc', 'site_visit', '/', ${`pg_visitor_${i}`}, ${new Date(clock.now() - 10 * MINUTE)})`;
+          values ('love', 'nyc', 'site_visit', '/', ${`pg_visitor_${i}`}, ${new Date(clock.now() - 10 * MINUTE)})`;
       }
       const { RealSource: RealSourceCtor } = await import("../../../apps/observatory/src/sources/real.ts");
-      const pgReal = new RealSourceCtor({ url: dbUrl, app: "slop", clock, service: false, pollMs: 60_000, pushMs: 60_000 });
+      const pgReal = new RealSourceCtor({ url: dbUrl, app: "love", clock, service: false, pollMs: 60_000, pushMs: 60_000 });
       onTestFinished(() => pgReal.dispose());
       await pgReal.init();
 
@@ -264,7 +264,7 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
       expect(pgFunnel1.steps.find(s => s.stage === "site_visit")?.count).toBe(6);
 
       await writer`insert into analytics.site_events (app_id, city_bucket, event_type, path, visit_bucket_hash, occurred_at)
-        values ('slop', 'nyc', 'site_visit', '/', 'pg_visitor_6', ${new Date(clock.now() - MINUTE)})`;
+        values ('love', 'nyc', 'site_visit', '/', 'pg_visitor_6', ${new Date(clock.now() - MINUTE)})`;
 
       clock.advance(1_000);
       const pgFunnelCached = await pgReal.analyticsFunnel({ city: "nyc" });

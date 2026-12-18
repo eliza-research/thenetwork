@@ -28,7 +28,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     for (let i = 0; i < 6; i += 1) {
       records.push({
         occurredAt: day1 + i * MINUTE,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         channel: "sms",
         campaignId: "cmp_nyc",
@@ -47,7 +47,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     for (let i = 0; i < 2; i += 1) {
       records.push({
         occurredAt: day1 + (10 + i) * MINUTE,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         channel: "sms",
         campaignId: "cmp_nyc",
@@ -66,7 +66,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     for (let i = 0; i < 8; i += 1) {
       records.push({
         occurredAt: day1 + (20 + i) * MINUTE,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         channel: "sms",
         campaignId: "cmp_nyc",
@@ -85,7 +85,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     for (let i = 0; i < 2; i += 1) {
       records.push({
         occurredAt: day1 + (30 + i) * MINUTE,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         channel: "sms",
         campaignId: "cmp_nyc",
@@ -105,7 +105,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     // Day 2: pre-send blocked_stop only (0 sent, 0 delivered, 1 stopped) must not fabricate a 100% stop rate.
     records.push({
       occurredAt: day2,
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       channel: "sms",
       campaignId: "cmp_nyc",
@@ -123,7 +123,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
 
     engine.ingestOutreach(records);
 
-    const heatmap = engine.computeOutreachHeatmap({ appId: "slop", city: "nyc" });
+    const heatmap = engine.computeOutreachHeatmap({ appId: "love", city: "nyc" });
     const day1Cell = heatmap.cells.find(c => c.dayOfWeek === 0 && c.hour === 15)!;
     const day2Cell = heatmap.cells.find(c => c.dayOfWeek === 1 && c.hour === 15)!;
     expect(day1Cell.stopRate).toBe(0.3333);
@@ -132,7 +132,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     const stopSlice = engine.slice({
       metric: "stop_rate",
       granularity: "day",
-      filter: { appId: "slop", city: "nyc" },
+      filter: { appId: "love", city: "nyc" },
     });
     expect(stopSlice.rows).toEqual([
       {
@@ -163,7 +163,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       events.push({
         eventId: `teen-visit-${i}`,
         occurredAt: start + i * MINUTE,
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         stage: "site_visit",
         actorKey: "teen_singleton",
@@ -180,7 +180,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
         events.push({
           eventId: `${actorKey}-${stage}`,
           occurredAt: start + idx * MINUTE,
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           stage,
           actorKey,
@@ -197,7 +197,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       events.push({
         eventId: `adult-ok-${i}`,
         occurredAt: start + i * MINUTE,
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         stage: "site_visit",
         actorKey: `adult_ok_${i}`,
@@ -212,7 +212,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     engine.ingestOutreach([
       {
         occurredAt: start,
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         channel: "sms",
         localDayOfWeek: 1,
@@ -232,7 +232,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       metric: "site_visits",
       granularity: "day",
       groupBy: ["ageBand"],
-      filter: { appId: "friends", ageBand: "13-17", kFloor: "none" as unknown as number },
+      filter: { appId: "friendship", ageBand: "13-17", kFloor: "none" as unknown as number },
     });
     expect(minorSlice.kFloor).toBe(K_ANONYMITY_FLOOR);
     expect(minorSlice.rows).toHaveLength(1);
@@ -249,7 +249,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       metric: "spend_cents",
       granularity: "total",
       groupBy: ["channel", "desireLane"],
-      filter: { appId: "slop" },
+      filter: { appId: "love" },
     });
     const smallEmailRow = spendSlice.rows.find(r => r.dimensions.channel === "email")!;
     const okTiktokRow = spendSlice.rows.find(r => r.dimensions.channel === "tiktok")!;
@@ -273,7 +273,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       metric: "site_visits",
       granularity: "total",
       groupBy: ["channel", "desireLane"],
-      filter: { appId: "slop", kFloor: 5.2 },
+      filter: { appId: "love", kFloor: 5.2 },
     });
     expect(fractionalFloorSlice.kFloor).toBe(6);
     expect(fractionalFloorSlice.rows.find(r => r.dimensions.channel === "tiktok")?.suppressed).toBe(true);
@@ -283,7 +283,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       metric: "stop_rate",
       granularity: "total",
       groupBy: ["channel", "city"],
-      filter: { appId: "friends" },
+      filter: { appId: "friendship" },
     });
     expect(zeroSentSensitive.rows).toEqual([
       {
@@ -306,7 +306,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
         {
           eventId: `dup-dim-${i}`,
           occurredAt: start,
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           stage: "site_visit",
           actorKey: `actor_city_${i}`,
@@ -320,7 +320,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
         {
           eventId: `delim-a-${i}`,
           occurredAt: start,
-          appId: "peon",
+          appId: "career",
           city: "sf",
           stage: "site_visit",
           actorKey: `actor_delim_a_${i}`,
@@ -330,7 +330,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
         {
           eventId: `delim-b-${i}`,
           occurredAt: start,
-          appId: "peon",
+          appId: "career",
           city: "sf",
           stage: "site_visit",
           actorKey: `actor_delim_b_${i}`,
@@ -344,7 +344,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       metric: "site_visits",
       granularity: "total",
       groupBy: ["toString" as unknown as SliceDimension, "city", "city"],
-      filter: { appId: "slop" },
+      filter: { appId: "love" },
     });
     expect(deduped.groupBy).toEqual(["city"]);
     expect(deduped.rows).toEqual([
@@ -362,7 +362,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       metric: "site_visits",
       granularity: "total",
       groupBy: ["campaignId", "channel"],
-      filter: { appId: "peon" },
+      filter: { appId: "career" },
     });
     expect(delimSlice.rows).toHaveLength(2);
     expect(delimSlice.rows.map(r => r.dimensions)).toEqual(
@@ -388,9 +388,9 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       insert into analytics.outreach_hourly
         (day, local_dow, local_hour, app_id, city, channel, campaign_id, persona_id, template_id, desire_lane, sent, delivered, replied, stopped, bounced)
       values
-        ('2026-12-07', 1, 14, 'slop', 'nyc', 'sms', 'cmp_pg', 'sloane', 'tpl_delivered', 'soulmate_dating', 6, 6, 0, 0, 0),
-        ('2026-12-07', 1, 14, 'slop', 'nyc', 'sms', 'cmp_pg', 'sloane', 'tpl_bounced', 'soulmate_dating', 2, 0, 0, 0, 2),
-        ('2026-12-07', 1, 14, 'slop', 'nyc', 'sms', 'cmp_pg', 'sloane', 'tpl_inbound_stops', 'soulmate_dating', 0, 0, 5, 2, 0)
+        ('2026-12-07', 1, 14, 'love', 'nyc', 'sms', 'cmp_pg', 'sloane', 'tpl_delivered', 'soulmate_dating', 6, 6, 0, 0, 0),
+        ('2026-12-07', 1, 14, 'love', 'nyc', 'sms', 'cmp_pg', 'sloane', 'tpl_bounced', 'soulmate_dating', 2, 0, 0, 0, 2),
+        ('2026-12-07', 1, 14, 'love', 'nyc', 'sms', 'cmp_pg', 'sloane', 'tpl_inbound_stops', 'soulmate_dating', 0, 0, 5, 2, 0)
     `;
 
     // 6 repeated visits sharing ONE visit_bucket_hash on channel "qr" (<5 unique visitors) vs 6 distinct visit_bucket_hashes on channel "direct" (>=5 unique visitors).
@@ -398,8 +398,8 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       await writer`
         insert into analytics.site_events (app_id, city_bucket, event_type, path, utm_source, visit_bucket_hash, occurred_at)
         values
-          ('slop', 'nyc', 'site_visit', '/', 'qr', 'pg_repeat_visitor_singleton', ${new Date(start - (20 - i) * MINUTE)}),
-          ('slop', 'nyc', 'site_visit', '/', 'direct', ${`pg_unique_visitor_${i}`}, ${new Date(start - (10 - i) * MINUTE)})
+          ('love', 'nyc', 'site_visit', '/', 'qr', 'pg_repeat_visitor_singleton', ${new Date(start - (20 - i) * MINUTE)}),
+          ('love', 'nyc', 'site_visit', '/', 'direct', ${`pg_unique_visitor_${i}`}, ${new Date(start - (10 - i) * MINUTE)})
       `;
     }
 
@@ -426,7 +426,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
       "x-observatory-mode": "real",
     };
 
-    const obsStopRes = await fetch(`${obsServer.url}/api/analytics/slice?app=slop`, {
+    const obsStopRes = await fetch(`${obsServer.url}/api/analytics/slice?app=love`, {
       method: "POST",
       headers: obsHeaders,
       body: JSON.stringify({
@@ -440,7 +440,7 @@ describe("AnalyticsEngine.slice stop_rate aggregation, actor k-anonymity, and gr
     expect(obsStopSlice.rows[0]?.value).toBe(0.3333);
     expect(obsStopSlice.rows[0]?.sampleCount).toBe(8);
 
-    const obsVisitsRes = await fetch(`${obsServer.url}/api/analytics/slice?app=slop`, {
+    const obsVisitsRes = await fetch(`${obsServer.url}/api/analytics/slice?app=love`, {
       method: "POST",
       headers: obsHeaders,
       body: JSON.stringify({

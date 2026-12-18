@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 // A member changes their own phone number (PRD F25; accounts.ts startNumberChange / confirmNumberChange,
 // POST /api/me/phone/start and /api/me/phone/confirm) on Postgres: a fresh login on the current number,
 // a code to the new one (a fake OTP provider: no Twilio call), then the move with the rules of the staff
@@ -63,7 +64,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
       };
       return { call, login, get cookie() { return cookie; }, set cookie(v: string) { cookie = v; } };
     };
-    const join = (b: ReturnType<typeof browser>, age = 31) => b.call("POST", "/api/join", { firstName: "Ana", age, consent: { sms: true, version: APPS.slop.consent.version } });
+    const join = (b: ReturnType<typeof browser>, age = 31) => b.call("POST", "/api/join", { firstName: "Ana", age, consent: { sms: true, version: APPS.love.consent.version } });
     return { api, codes, sends, lowered, changed, browser, join, tick: (ms: number) => { now += ms; }, now: () => now };
   }
 
@@ -89,7 +90,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     // A message still waiting for the old number.
     const at = new Date(t.now());
     await sql`insert into platform.outbound (id, app_id, member_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
-      values (${`nc_${process.pid}`}, 'slop', ${"slop_m"}, '+12125550100', ${A}, 'proactive', 'a probe', 'fp', 'America/New_York', 'deferred_quiet_hours', ${at}, ${at}, ${at})`;
+      values (${`nc_${process.pid}`}, 'love', ${"love_m"}, '+12125550100', ${A}, 'proactive', 'a probe', 'fp', 'America/New_York', 'deferred_quiet_hours', ${at}, ${at}, ${at})`;
 
     expect((await b.call("POST", "/api/me/phone/start", { phone: A })).body).toEqual({ ok: false, error: "same_number" });
     expect(await b.call("POST", "/api/me/phone/start", { phone: B })).toEqual({ status: 200, body: { ok: true } });
@@ -105,8 +106,8 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     expect((await other.call("GET", "/api/me")).status).toBe(401);
     expect(await store.findPhone(A)).toBeUndefined();
     expect((await store.findPhone(B))!.personId).toBe(personId);
-    expect((await store.consentEvents(A, "slop")).length).toBe(0);
-    expect((await store.consentEvents(B, "slop")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
+    expect((await store.consentEvents(A, "love")).length).toBe(0);
+    expect((await store.consentEvents(B, "love")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
     expect((await store.findPhoneByHash(hashB))?.e164).toBe(B);
     expect(await store.findPhoneByHash(hashA)).toBeUndefined();
     expect(t.changed).toEqual([personId]);
@@ -132,16 +133,16 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     expect((await t.join(b)).status).toBe(200);
     // The member STOPs every app on the old number.
     await store.addConsent({ e164: A, app: null, state: "opted_out", source: "keyword:stop", at: t.now() });
-    expect(await t.api.accounts.optedIn("slop", A)).toBe(false);
+    expect(await t.api.accounts.optedIn("love", A)).toBe(false);
     // Before the move, the new number (no identity yet) records a stranger's START for the app.
     t.tick(MIN);
-    await store.addConsent({ e164: B, app: "slop", state: "opted_in", source: "keyword:start", at: t.now() });
+    await store.addConsent({ e164: B, app: "love", state: "opted_in", source: "keyword:start", at: t.now() });
     t.tick(MIN);
     expect((await b.call("POST", "/api/me/phone/start", { phone: B })).status).toBe(200);
     expect((await b.call("POST", "/api/me/phone/confirm", { code: t.codes.get(B) })).status).toBe(200);
     // The member's own history moved; the stranger's opt-in did not become the member's consent.
-    expect(await t.api.accounts.optedIn("slop", B)).toBe(false);
-    expect((await store.consentEvents(B, "slop")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
+    expect(await t.api.accounts.optedIn("love", B)).toBe(false);
+    expect((await store.consentEvents(B, "love")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
   }, T);
 
   // spec/carrierConsent.md, "A global STOP beats an older or simultaneous app opt-in"
@@ -151,13 +152,13 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     const b = t.browser();
     await b.login(A);
     expect((await t.join(b)).status).toBe(200);
-    expect(await t.api.accounts.optedIn("slop", A)).toBe(true);
+    expect(await t.api.accounts.optedIn("love", A)).toBe(true);
     expect((await b.call("POST", "/api/me/phone/start", { phone: B })).status).toBe(200);
     t.tick(MIN);
     await store.addConsent({ e164: B, app: null, state: "opted_out", source: "keyword:stop", at: t.now() });
     expect((await b.call("POST", "/api/me/phone/confirm", { code: t.codes.get(B) })).status).toBe(200);
-    expect(await t.api.accounts.optedIn("slop", B)).toBe(false);
-    expect((await store.consentEvents(B, "slop")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
+    expect(await t.api.accounts.optedIn("love", B)).toBe(false);
+    expect((await store.consentEvents(B, "love")).map((e: { state: string }) => e.state)).toEqual(["opted_in"]);
   }, T);
 
   // spec/accountPrivacy.md, "A leave records app consent before cleanup"
@@ -168,12 +169,12 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     await b.login(A);
     expect((await t.join(b)).status).toBe(200);
     t.tick(MIN);
-    await store.addConsent({ e164: B, app: "slop", state: "opted_out", source: "site:leave", at: t.now() });
+    await store.addConsent({ e164: B, app: "love", state: "opted_out", source: "site:leave", at: t.now() });
     t.tick(MIN);
     expect((await b.call("POST", "/api/me/phone/start", { phone: B })).status).toBe(200);
     expect((await b.call("POST", "/api/me/phone/confirm", { code: t.codes.get(B) })).status).toBe(200);
-    expect(await t.api.accounts.optedIn("slop", B)).toBe(false);
-    expect((await store.consentEvents(B, "slop")).map((e: { state: string }) => e.state)).toEqual(["opted_in", "opted_out"]);
+    expect(await t.api.accounts.optedIn("love", B)).toBe(false);
+    expect((await store.consentEvents(B, "love")).map((e: { state: string }) => e.state)).toEqual(["opted_in", "opted_out"]);
   }, T);
 
   test("a login older than 10 minutes cannot start a change; a change not confirmed in 15 minutes is gone", async () => {
@@ -281,18 +282,18 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     await browser.login(oldNumber);
     expect((await t.join(browser)).status).toBe(200);
     const owner = await store.findPhone(oldNumber);
-    const member = owner && await store.getMembership(owner.personId, "slop");
+    const member = owner && await store.getMembership(owner.personId, "love");
     if (!owner || !member) throw new Error("The moving member is missing");
-    const legacyMember = "slop_number_move_legacy";
+    const legacyMember = "love_number_move_legacy";
     await sql`insert into network.members (id,app_id,home_city,age,person_id)
-      values (${member.memberId},'slop','nyc',31,${owner.personId}::uuid),(${legacyMember},'slop','nyc',31,null)`;
+      values (${member.memberId},'love','nyc',31,${owner.personId}::uuid),(${legacyMember},'love','nyc',31,null)`;
     await sql`insert into network.channel_identities (member_id,app_id,channel,address,is_primary)
-      values (${member.memberId},'slop','sms',${oldNumber},true),(${legacyMember},'slop','sms',${legacyNumber},true)`;
-    const service = new NetworkService({ url, clock: { now: t.now }, networks: [{ id: "slop:nyc", matchingEnabled: false }],
+      values (${member.memberId},'love','sms',${oldNumber},true),(${legacyMember},'love','sms',${legacyNumber},true)`;
+    const service = new NetworkService({ url, clock: { now: t.now }, networks: [{ id: "love:nyc", matchingEnabled: false }],
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, photoStorage: null, log: () => {} });
     try {
       await service.start();
-      const runtime = service.runtimeFor("slop")!;
+      const runtime = service.runtimeFor("love")!;
       await runtime.identities();
       expect(await service.memberApps(oldNumber)).toMatchObject([{ memberId: member.memberId }]);
       expect(runtime.memberOf(oldNumber)).toBe(member.memberId);
@@ -313,18 +314,18 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
       await successor.login(oldNumber);
       expect((await t.join(successor)).status).toBe(200);
       const nextOwner = await store.findPhone(oldNumber);
-      const nextMember = nextOwner && await store.getMembership(nextOwner.personId, "slop");
+      const nextMember = nextOwner && await store.getMembership(nextOwner.personId, "love");
       if (!nextOwner || !nextMember) throw new Error("The released number did not receive a separate account");
       expect(nextOwner.personId).not.toBe(owner.personId);
-      await sql`insert into network.members (id,app_id,home_city,age,person_id) values (${nextMember.memberId},'slop','nyc',31,${nextOwner.personId}::uuid)`;
-      await sql`insert into network.channel_identities (member_id,app_id,channel,address) values (${legacyMember},'slop','imessage',${oldNumber})`;
+      await sql`insert into network.members (id,app_id,home_city,age,person_id) values (${nextMember.memberId},'love','nyc',31,${nextOwner.personId}::uuid)`;
+      await sql`insert into network.channel_identities (member_id,app_id,channel,address) values (${legacyMember},'love','imessage',${oldNumber})`;
       await runtime.identities();
       expect((await service.memberApps(oldNumber)).map(route => route.memberId)).toEqual([nextMember.memberId]);
       expect(runtime.memberOf(oldNumber)).toBe(nextMember.memberId);
 
       const signedLeave = async (messageId: string, at: number) => {
-        const input: TurnRequest = { app: "slop", channel: "blooio", messageId, from: oldNumber, to: null,
-          transport: "imessage", text: "leave slop", receivedAt: at };
+        const input: TurnRequest = { app: publicAppId("love"), channel: "blooio", messageId, from: oldNumber, to: null,
+          transport: "imessage", text: "leave love", receivedAt: at };
         const body = JSON.stringify(input);
         const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(t.now() / 1000) });
         const response = await service.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers, body }));
@@ -333,20 +334,20 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
       };
       const delayed = await signedLeave("former-owner-leave", oldOwnerLeaveAt);
       expect(delayed.consent).toBeUndefined();
-      expect(await store.getMembership(nextOwner.personId, "slop")).toMatchObject({ state: "active" });
-      expect(await service.accounts.optedIn("slop", oldNumber)).toBe(true);
-      expect(await service.accounts.leave(APPS.slop, { e164: oldNumber, personId: owner.personId })).toBe(false);
-      expect(await store.getMembership(nextOwner.personId, "slop")).toMatchObject({ state: "active" });
+      expect(await store.getMembership(nextOwner.personId, "love")).toMatchObject({ state: "active" });
+      expect(await service.accounts.optedIn("love", oldNumber)).toBe(true);
+      expect(await service.accounts.leave(APPS.love, { e164: oldNumber, personId: owner.personId })).toBe(false);
+      expect(await store.getMembership(nextOwner.personId, "love")).toMatchObject({ state: "active" });
 
       // Retry after the Network record was erased and the platform membership write did not finish.
-      await sql`delete from network.members where app_id='slop' and id=${nextMember.memberId}`;
+      await sql`delete from network.members where app_id='love' and id=${nextMember.memberId}`;
       await runtime.identities();
       expect(runtime.memberOf(oldNumber)).toBeUndefined();
       const fresh = await signedLeave("current-owner-leave", t.now());
-      expect(fresh).toMatchObject({ consent: { state: "opted_out", scope: "app", app: "slop", at: t.now() } });
-      expect(await store.getMembership(nextOwner.personId, "slop")).toMatchObject({ state: "removed" });
-      expect(await service.accounts.optedIn("slop", newNumber)).toBe(true);
-      expect(await store.getMembership(owner.personId, "slop")).toMatchObject({ state: "active" });
+      expect(fresh).toMatchObject({ consent: { state: "opted_out", scope: "app", app: publicAppId("love"), at: t.now() } });
+      expect(await store.getMembership(nextOwner.personId, "love")).toMatchObject({ state: "removed" });
+      expect(await service.accounts.optedIn("love", newNumber)).toBe(true);
+      expect(await store.getMembership(owner.personId, "love")).toMatchObject({ state: "active" });
     } finally { await service.close(); }
   }, T);
 
@@ -365,7 +366,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     const client = "client_phone_move";
     const resource = "https://friends.help/mcp";
     await sql`insert into oauth.clients (id,redirect_uris,auth_method,app_id,surface,kind,created_at)
-      values (${client},${["https://assistant.example/callback"]},'none','friends','full','dcr',${at})`;
+      values (${client},${["https://assistant.example/callback"]},'none','friendship','full','dcr',${at})`;
     const authority = { version: 1, phoneKey: oldKey };
     const rows = [
       { id: local, person: personId, authority: null, revoked: null },
@@ -375,9 +376,9 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     ];
     for (const row of rows) {
       await sql`insert into oauth.grants (id,client_id,app_id,phone_key,person_id,scopes,resource,created_at,expires_at,revoked_at,cloud_authority)
-        values (${row.id},${client},'friends',${oldKey},${row.person},${["profile:write"]},${resource},${at},${expires},${row.revoked},${row.authority}::jsonb)`;
+        values (${row.id},${client},'friendship',${oldKey},${row.person},${["profile:write"]},${resource},${at},${expires},${row.revoked},${row.authority}::jsonb)`;
       await sql`insert into oauth.tokens (hash,kind,grant_id,client_id,app_id,resource,scopes,created_at,expires_at,revoked_at)
-        values (${`${row.id}-token`},'access',${row.id},${client},'friends',${resource},${["profile:write"]},${at},${expires},${row.revoked})`;
+        values (${`${row.id}-token`},'access',${row.id},${client},'friendship',${resource},${["profile:write"]},${at},${expires},${row.revoked})`;
     }
     expect((await browser.call("POST", "/api/me/phone/start", { phone: newNumber })).status).toBe(200);
     expect(await browser.call("POST", "/api/me/phone/confirm", { code: t.codes.get(newNumber) })).toMatchObject({ status: 200, body: { ok: true } });
@@ -498,7 +499,7 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     };
 
     await cloudSignIn(A);
-    expect((await call("POST", "/api/join", { firstName: "Ana", age: 31, consent: { sms: true, version: APPS.slop.consent.version } })).status).toBe(200);
+    expect((await call("POST", "/api/join", { firstName: "Ana", age: 31, consent: { sms: true, version: APPS.love.consent.version } })).status).toBe(200);
     const personId = (await store.findPhone(A))!.personId;
     now += 11 * MIN;
     expect(await call("POST", "/api/me/phone/start", { phone: B })).toMatchObject({ status: 403, body: { ok: false, error: "reauth" } });

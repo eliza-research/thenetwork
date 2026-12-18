@@ -8,14 +8,14 @@ describe("validateUnderstood enum spellings", () => {
     expect(validateUnderstood({ consent: "unclear" }).consent).toBe("unclear");
   });
 
-  test("reads datingGoal hyphen, space and case respellings like the exact spelling", () => {
-    expect(validateUnderstood({ datingGoal: "long-term" }).datingGoal).toBe("long_term");
-    expect(validateUnderstood({ datingGoal: "Long Term" }).datingGoal).toBe("long_term");
-    expect(validateUnderstood({ datingGoal: "CASUAL" }).datingGoal).toBe("casual");
+  test("reads loveGoal hyphen, space and case respellings like the exact spelling", () => {
+    expect(validateUnderstood({ loveGoal: "long-term" }).loveGoal).toBe("long_term");
+    expect(validateUnderstood({ loveGoal: "Long Term" }).loveGoal).toBe("long_term");
+    expect(validateUnderstood({ loveGoal: "CASUAL" }).loveGoal).toBe("casual");
   });
 
   test("a genuinely different value still throws and discards the reply", () => {
     expect(() => validateUnderstood({ consent: "yess" })).toThrow("bad_consent");
-    expect(() => validateUnderstood({ datingGoal: "long-term-ish" })).toThrow("bad_dating_goal");
+    expect(() => validateUnderstood({ loveGoal: "long-term-ish" })).toThrow("bad_love_goal");
   });
 });
