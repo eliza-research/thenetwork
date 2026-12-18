@@ -253,6 +253,10 @@ const HN_MAX_RECENCY_MS = 45 * DAY;
 const HN_HIRING_STORY_RE = /\b(?:who\s+is\s+hiring|who'?s\s+hiring|freelancer|seeking\s+freelancer)\b/i;
 const HN_HIRING_COMMENT_RE = /\b(?:hiring|engineer|developer|designer|manager|remote|onsite|hybrid|full[- ]?time|salary|role|position|apply)\b/i;
 
+function listingText(raw: unknown): string {
+  return stripInlineContacts(cleanExternalSnippet(raw, 8192));
+}
+
 export function extractCareerTags(
   parts: readonly (string | undefined)[],
   fallbackTag: string,
@@ -339,6 +343,17 @@ export function parseCompensationCents(text: string): number | undefined {
   const rawCents = monthlyCompCents(midpointDollars, unit, impliedK || midpointDollars >= 30_000);
   if (!Number.isFinite(rawCents) || rawCents <= 0 || rawCents > MAX_EXTERNAL_GIG_PRICE_CENTS) return undefined;
   return rawCents;
+}
+
+const PAYOUT_AMOUNT = String.raw`\s*[\d,]+(?:\.\d+)?(?:\s*[km](?![a-z]))?${COMP_UNIT}`;
+const LABELED_PAYOUT = new RegExp(
+  String.raw`\b(?:budget|payout|reward|pay)\s*:\s*(\$${PAYOUT_AMOUNT}(?:\s*(?:-|–|—|to)\s*\$?${PAYOUT_AMOUNT})?)`,
+  "i",
+);
+
+function parseLabeledPayoutCents(text: string): number | undefined {
+  const amount = LABELED_PAYOUT.exec(text)?.[1];
+  return amount ? parseCompensationCents(amount) : undefined;
 }
 
 function parseTimestampMs(raw: unknown): number | undefined {
@@ -636,9 +651,7 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         const department = extractDepartmentName(job, categories);
         const compSummary = board.system === "ashby" ? extractAshbyCompSummary(job) : "";
         const rawDescription = job.descriptionPlain ?? job.content ?? job.description ?? "";
-        const descriptionText = stripInlineContacts(
-          cleanExternalSnippet(rawDescription, 400),
-        );
+        const descriptionText = listingText(rawDescription);
         const baseSummary = stripInlineContacts(
           cleanExternalSnippet(job.descriptionPlain ?? job.content ?? (department || `${title} at ${company}${location ? ` (${location})` : ""}`), 200),
         );
@@ -848,6 +861,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.snippet ?? row.summary ?? row.description ?? "", 220));
+      const fullDesc = listingText(row.description) || listingText(row.summary) || listingText(row.snippet);
       const comp = stripInlineContacts(cleanExternalSnippet(row.compensation ?? row.salary ?? "", 60));
       const rawUrl = typeof row.url === "string" ? validateExternalUrl(row.url.trim()) : null;
       const canonicalUrl = rawUrl ?? (rawId ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(rawId)}` : "");
@@ -855,7 +869,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const summary = comp
         ? `${desc || `${title}${company ? ` at ${company}` : ""}`} (${comp})`
         : (desc || `${title}${company ? ` at ${company}` : ""} in ${citySpec?.name ?? query.city}`);
-      const priceCents = parseCompensationCents(comp || desc);
+      const priceCents = parseCompensationCents(comp) ?? parseCompensationCents(fullDesc) ?? parseCompensationCents(desc);
       candidates.push({
         id: `indeed-mcp:${rawId}`,
         provider: this.id,
@@ -866,7 +880,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, desc, company], "indeed", "Hire"),
+        tags: extractCareerTags([title, fullDesc, desc, company], "indeed", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -937,15 +951,12 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
       const companyObj = row.company && typeof row.company === "object" ? (row.company as Record<string, unknown>) : undefined;
       const company = stripInlineContacts(cleanExternalSnippet(companyObj?.display_name ?? row.company ?? "", 80));
       const desc = stripInlineContacts(cleanExternalSnippet(row.description ?? "", 240));
+      const fullDesc = listingText(row.description);
       const redirectUrl = typeof row.redirect_url === "string" ? validateExternalUrl(row.redirect_url) : null;
       const canonicalUrl = redirectUrl ?? (rawId ? `https://www.adzuna.com/details/${encodeURIComponent(rawId)}` : "");
       if (!rawId || !title || !canonicalUrl) continue;
       const salMin = typeof row.salary_min === "number" && Number.isFinite(row.salary_min) && row.salary_min > 0 ? row.salary_min : undefined;
       const salMax = typeof row.salary_max === "number" && Number.isFinite(row.salary_max) && row.salary_max > 0 ? row.salary_max : undefined;
-      // Adzuna fills salary_min/salary_max with its own Jobsworth estimate when the advert
-      // states no pay, flagged salary_is_predicted: "1" ("0" = employer-stated). A predicted
-      // estimate must not be presented or ranked as employer pay; fall back to any pay the
-      // advert itself states in its description.
       const salaryIsPredicted = row.salary_is_predicted === "1" || row.salary_is_predicted === 1 || row.salary_is_predicted === true;
       let structuredPriceCents: number | undefined;
       if (!salaryIsPredicted && (salMin !== undefined || salMax !== undefined)) {
@@ -953,7 +964,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         const monthlyCents = Math.round((mid * 100) / 12);
         if (monthlyCents > 0 && monthlyCents <= MAX_EXTERNAL_GIG_PRICE_CENTS) structuredPriceCents = monthlyCents;
       }
-      const priceCents = structuredPriceCents ?? parseCompensationCents(desc);
+      const priceCents = structuredPriceCents ?? parseCompensationCents(fullDesc);
       candidates.push({
         id: `adzuna:${rawId}`,
         provider: "adzuna",
@@ -964,7 +975,7 @@ export class IndeedMcpJobsProvider implements ExternalRecProvider {
         url: canonicalUrl,
         ...(company ? { venue: company } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([title, desc, company], "adzuna", "Hire"),
+        tags: extractCareerTags([title, fullDesc, company], "adzuna", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1124,6 +1135,7 @@ export class HnHiringProvider implements ExternalRecProvider {
     for (const hit of hits) {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      const fullComment = listingText(hit.comment_text);
       if (!objectId || !comment) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
@@ -1136,7 +1148,7 @@ export class HnHiringProvider implements ExternalRecProvider {
         continue;
       }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
-      const priceCents = parseCompensationCents(comment);
+      const priceCents = parseCompensationCents(fullComment);
       candidates.push({
         id: `hn-hiring:${objectId}`,
         provider: this.id,
@@ -1146,7 +1158,7 @@ export class HnHiringProvider implements ExternalRecProvider {
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([firstLine, comment], "hn_hiring", "Hire"),
+        tags: extractCareerTags([firstLine, fullComment], "hn_hiring", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1528,6 +1540,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const rawId = String(row.id ?? row.bountyId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const fullDesc = listingText(row.description) || listingText(row.summary);
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1537,7 +1550,8 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
           ? Math.round(row.rewardCents)
           : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
             ? Math.round(row.priceCents)
-            : parseCompensationCents(`${title} ${desc}`);
+            : parseLabeledPayoutCents(`${title} ${fullDesc}`)
+              ?? parseCompensationCents(`${title} ${fullDesc}`) ?? parseCompensationCents(desc);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1548,7 +1562,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
         summary: desc || `Paid local task bounty in ${citySpec?.name ?? query.city} via RentAHuman.`,
         url: `https://rentahuman.ai/bounties/${rawId}`,
         ...(budgetCents !== undefined ? { priceCents: budgetCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1735,6 +1749,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
       const urlSlug = ciphertext || rawId;
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const fullDesc = listingText(row.description) || listingText(row.summary);
       const client = stripInlineContacts(cleanExternalSnippet(row.clientName ?? row.company ?? "", 80));
       if (!urlSlug || !title) continue;
       const priceCents = typeof row.budgetCents === "number" && Number.isFinite(row.budgetCents)
@@ -1744,7 +1759,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
           : parseRawMoneyCents(row.amount) ??
             parseRawMoneyCents(row.hourlyBudgetMax) ??
             parseRawMoneyCents(row.hourlyBudgetMin) ??
-            parseCompensationCents(`${title} ${desc}`);
+            parseCompensationCents(`${title} ${fullDesc}`) ?? parseCompensationCents(desc);
       const skillNames = Array.isArray(row.skills)
         ? row.skills
             .map(s => (s && typeof s === "object" && typeof (s as { name?: unknown }).name === "string" ? (s as { name: string }).name : ""))
@@ -1761,7 +1776,7 @@ export class UpworkGigProvider implements ExternalRecProvider {
         url: `https://www.upwork.com/jobs/${urlSlug}`,
         ...(client ? { venue: client } : {}),
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, desc, client, ...skillNames], "upwork", "Gig"), "gig", "freelance"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -1861,6 +1876,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
             const rawId = String(row.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
             const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.headline ?? row.role ?? "", 120));
             const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.idea ?? row.bio ?? "", 220));
+            const summaryText = listingText(row.summary ?? row.idea ?? row.bio);
+            const fullDesc = listingText(row.description);
             const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
             if (!rawId || !title) continue;
             if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1872,7 +1889,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               title,
               summary: desc || "YC Co-Founder Matching opportunity.",
               url: `https://www.ycombinator.com/cofounder-matching`,
-              tags: [...new Set([...extractCareerTags([title, desc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
+              tags: [...new Set([...extractCareerTags([title, summaryText, fullDesc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
               vettedAllAges: false,
               ttlMs: this.pacing.cacheTtlMs,
             });
@@ -1917,6 +1934,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
               const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
               const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+              const summaryText = listingText(row.summary);
+              const fullDesc = listingText(row.description);
               const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
               if (!rawId || !title) continue;
               if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1936,7 +1955,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const priceCents =
                 monthlyFromAnnual !== undefined && monthlyFromAnnual <= MAX_EXTERNAL_GIG_PRICE_CENTS
                   ? monthlyFromAnnual
-                  : parseCompensationCents(`${title} ${desc}`);
+                  : parseCompensationCents(`${title} ${fullDesc}`) ?? parseCompensationCents(summaryText);
               candidates.push({
                 id: `yc-job:${rawId}`,
                 provider: this.id,
@@ -1947,7 +1966,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
                 url: `https://www.workatastartup.com/jobs/${rawId}`,
                 ...(company ? { venue: company } : {}),
                 ...(priceCents !== undefined ? { priceCents } : {}),
-                tags: [...new Set([...extractCareerTags([title, company, desc, location], "yc_cofounder", "Hire"), "startup"])],
+                tags: [...new Set([...extractCareerTags([title, company, summaryText, fullDesc, location], "yc_cofounder", "Hire"), "startup"])],
                 vettedAllAges: false,
                 ttlMs: this.pacing.cacheTtlMs,
               });
@@ -2257,6 +2276,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
     for (const hit of hits) {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      const fullComment = listingText(hit.comment_text);
       if (!objectId || !comment) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
@@ -2277,7 +2297,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
         title: firstLine || `HN Who Wants to Be Hired (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
-        tags: [...new Set([...extractCareerTags([firstLine, comment], "hn_seeking", "Hire"), "talent", "cofounder"])],
+        tags: [...new Set([...extractCareerTags([firstLine, fullComment], "hn_seeking", "Hire"), "talent", "cofounder"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });

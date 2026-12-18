@@ -2782,11 +2782,8 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     });
     expect(res.ok).toBe(true);
     expect(res.candidates).toHaveLength(3);
-    // Predicted estimate with no employer-stated pay: no priceCents at all.
     expect(res.candidates[0]!.priceCents).toBeUndefined();
-    // Predicted estimate ignored in favour of the advert's own stated pay.
     expect(res.candidates[1]!.priceCents).toBe(500_000);
-    // Employer-stated salary keeps converting annual dollars to monthly cents.
     expect(res.candidates[2]!.priceCents).toBe(1_000_000);
   });
 
