@@ -505,6 +505,9 @@
 {"text":"I have a meeting Thursday morning, 7 o'clock works","answer":"unclear","keys":[]}
 {"text":"I work Thursday, 7 sounds good","answer":"unclear","keys":[]}
 {"text":"I have a meeting Saturday, 11 is ok","answer":"unclear","keys":[]}
+{"text":"I've got a meeting Saturday, 11 is ok","answer":"unclear","keys":[]}
+{"text":"I'll be at work Saturday, 11 is ok","answer":"unclear","keys":[]}
+{"text":"I've got a meeting Saturday, Thursday works","answer":"yes","keys":["a"]}
 {"text":"I'm at work Thursday morning, 7 works","answer":"unclear","keys":[]}
 {"text":"I work early Thursday morning, 7 works","answer":"unclear","keys":[]}
 {"text":"We work Saturday morning, 11 works for us","answer":"unclear","keys":[]}
