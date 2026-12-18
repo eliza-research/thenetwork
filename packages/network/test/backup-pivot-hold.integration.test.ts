@@ -126,9 +126,11 @@ test.runIf(pgAvailable).each([
     if (closedHours) {
       expect(backup.hours.length).toBeGreaterThan(0);
       clock.advance(closedHours * HOUR);
+      await upsertVenue(sql, { ...backup, walkInGroupCapacity: backupCapacity, hours: backup.hours.map(slot => ({ ...slot, closeMin: 13 * 60 })) });
       await runtime().tick();
       expect(pivots).toBe(1);
       expect((await runtime().pg.load())?.opps.find(o => o.id === oppId)).toMatchObject({ venueId: "inwood-hill", backupVenueId: backup.id });
+      await upsertVenue(sql, { ...backup, walkInGroupCapacity: backupCapacity });
       clock.advance(12 * HOUR);
     }
     await runtime().tick();

@@ -767,7 +767,8 @@ export class MeetupCoordinator {
   private validBackupForMeetup(meetup: MeetupCoordRecord, candidate: VenueRecord | undefined, nowMs: number, requireAllAges: boolean): candidate is VenueRecord {
     if (!candidate || candidate.status !== "active" || isNameOnlyVenueListing(candidate)) return false;
     if (requireAllAges && !isVenueAllAges(candidate)) return false;
-    if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), nowMs, 60).open) return false;
+    const meetAt = Math.max(nowMs, meetup.startMs);
+    if (candidate.hours.length > 0 && !isVenueOpenAt(candidate, tzForCity(meetup.city), meetAt, 60).open) return false;
     if (this.host.validateBackupVenue && !this.host.validateBackupVenue(meetup.meetupId, candidate, nowMs)) return false;
     return true;
   }

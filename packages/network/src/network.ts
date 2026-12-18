@@ -6651,7 +6651,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const candPicks = o.picks?.[cand] ?? [];
     const mgrPicks = o.picks?.[mgr] ?? [];
     const commonVideoSlot = candPicks.length && mgrPicks.length
-      ? candPicks.filter(t => mgrPicks.includes(t) && t >= now + MIN_NOTICE).sort((a, b) => a - b)[0]
+      ? candPicks.filter(t => mgrPicks.includes(t) && t >= now + MIN_NOTICE
+          && this.calendarAllows([cand, mgr], { start: t, end: t + 30 * MINUTE }, now)).sort((a, b) => a - b)[0]
       : undefined;
     const wantsVideo = o.tags.includes("video") || o.tags.includes("video_call") || commonVideoSlot !== undefined;
     const wantsEmail = o.tags.includes("email") || o.tags.includes("warm_email");
@@ -7071,6 +7072,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         this.projectReliability(m, "late_cancel_24h");
         m.lateCancels24h = (m.lateCancels24h ?? 0) + 1;
         m.strikes = (m.strikes ?? 0) + lateCancel24hStrikes;
+        m.completedSinceNoShow = 0;
       }
     }
     if (o.planRun) o.planRun = { ...o.planRun, answers: { ...o.planRun.answers, [m.id]: "no" } };
@@ -9740,7 +9742,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         const r = plans.checkPlanDeadline(o.planRun, now);
         if (r.action.kind === "fallback") { o.planRun = r.run; this.planFallback(o); }
       }
-      this.planLane(o, now);
+      this.planLane(o, this.now());
     }
     if (o.stage === "probing" && !o.plan) {
       for (const p of [...o.participants]) {
@@ -13338,10 +13340,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     const anyMinor = opp.teenRuleAt !== undefined || prefs.some(p => !canBeMatched(p.age));
     if (anyMinor && !isVenueAllAges(backup)) return false;
     const tz = opp.meetingTimeZone ?? this.cityTz();
-    if (backup.hours.length > 0 && !isVenueOpenAt(backup, tz, nowMs, 60).open) return false;
+    const meetAt = Math.max(nowMs, opp.meetingAt ?? nowMs);
+    if (backup.hours.length > 0 && !isVenueOpenAt(backup, tz, meetAt, 60).open) return false;
     const concurrentHeadcount = Math.max(0, (this.venueRuntimeCtx.concurrentHeadcountByVenue?.[backup.id] ?? 0) - (holdsRoster ? roster.length : 0));
     if (concurrentHeadcount + Math.max(1, roster.length) > backup.walkInGroupCapacity) return false;
-    const parts = localParts(nowMs, tz);
+    const parts = localParts(meetAt, tz);
     const isAfterDark = parts.hour >= 19 || parts.hour < 7;
     if (backup.outdoor && !backup.indoor && isAfterDark) return false;
     if (backup.liveMusicAtNight && isAfterDark) return false;
