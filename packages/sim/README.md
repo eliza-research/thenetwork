@@ -54,6 +54,18 @@ The other flags are `--mode accelerated --speed 1440` (one sim day per wall minu
 
 Each run writes `runs/<runId>/events.jsonl`, `personas.json` (which includes hidden truth, so keep it for analysis only) and `metrics.json`. The `runs/` directory is gitignored.
 
+## Parallel runs and timing
+
+`pnpm run sim --jobs 4` runs up to four independent blocks or matching packs at a time.
+After those workers exit, the runner starts `journeys` and `full-app` one at a time if selected.
+Both blocks measure wall time, so each runs without competing simulation workers.
+Other processes on the machine can still affect these measurements.
+
+The runner always executes these two blocks, even with `--cache` or `SIM_CACHE_DIR` set.
+The console and JSON reports keep the requested block order. The total elapsed time includes both phases.
+To repeat a measurement with the same workload, run `REQUIRE_PG=1 pnpm run sim --only full-app`
+with local Postgres available.
+
 ## Plugging in the real system
 
 ```ts
