@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { browserTestDirs } from "./ci-triggers.ts";
 
 const IMPORT_SPECIFIER = /(?:^|[^\w$.])(?:import|export)\s*(?:type\s+)?(?:[\w*{}\s,$]+?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
 const HASH_VERSION = "v1";
@@ -35,7 +34,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   exchange: evaluations,
   fallback: evaluations,
   meetup: evaluations,
-  clef: [...evaluations, "packages/engine/clef-fit.ts"],
+  clef: [...evaluations, "packages/sim/clef-fit.ts"],
   "five-city": evaluations,
   journeys: evaluations,
   safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", ...evaluations],
@@ -45,15 +44,6 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   audit: ["packages/db", "packages/network/db", "packages/platform/db", "packages/sim/synthetic", ...sites, "packages/design-system", ...deployment],
   "full-app": ["packages/db", "packages/network/db", "packages/platform/db", ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
 };
-
-const QUINT_SHARED_FILES = [
-  "packages/scripts/setup-vibestack.ts",
-  ".nvmrc",
-  "packages/scripts/quint-check.ts",
-  "packages/core/src/runtime/process.ts",
-  "packages/core/src/runtime/streams.ts",
-  ".github/actions/setup-quint/action.yml",
-] as const;
 
 interface WorkspacePackage {
   dir: string;
@@ -213,73 +203,4 @@ export function simBlockInputs(block: string, root = process.cwd()): Set<string>
 
 export function simBlockHash(block: string, root = process.cwd()): string {
   return hashFileSet(simBlockInputs(block, root), root, `sim:${block}`);
-}
-
-export function quintShardHash(models: readonly string[], root = process.cwd()): string {
-  const files = new Set<string>(QUINT_SHARED_FILES);
-  for (const model of models) {
-    const rel = `spec/models/${model}.md`;
-    if (existsSync(join(root, rel))) files.add(rel);
-  }
-  return hashFileSet(files, root, `quint:${[...models].sort().join(",")}`);
-}
-
-export function browserTestClosure(root = process.cwd()): Set<string> {
-  const roots: string[] = [];
-  const walk = (relDir: string) => {
-    const absDir = join(root, relDir);
-    if (!existsSync(absDir)) return;
-    for (const entry of readdirSync(absDir, { withFileTypes: true })) {
-      if (entry.name === "node_modules" || entry.name === "dist") continue;
-      const rel = `${relDir}/${entry.name}`;
-      if (entry.isDirectory()) walk(rel);
-      else if (entry.isFile() && /\.test\.tsx?$/.test(entry.name)) roots.push(rel);
-    }
-  };
-  for (const dir of browserTestDirs) walk(dir);
-  roots.push("packages/test/prototypes.test.ts");
-  return importClosure(roots, root);
-}
-
-export function allQuintShardHashes(root = process.cwd()): Record<string, string> {
-  const modelDir = join(root, "spec/models");
-  const all = existsSync(modelDir)
-    ? readdirSync(modelDir)
-        .filter((f) => /^[a-z][a-z0-9_]*\.md$/.test(f))
-        .map((f) => f.slice(0, -3))
-        .sort()
-    : [];
-  const dedicated = ["candidate_pool", "oauth_mcp", "opportunity"] as const;
-  const dedicatedSet = new Set<string>(dedicated);
-  const other = all.filter((m) => !dedicatedSet.has(m));
-  const out: Record<string, string> = {};
-  for (const name of dedicated) out[name] = quintShardHash([name], root);
-  out.other = quintShardHash(other, root);
-  return out;
-}
-
-if (import.meta.main) {
-  const [cmd, ...rest] = process.argv.slice(2);
-  const root = process.cwd();
-  if (cmd === "block" && rest[0]) {
-    process.stdout.write(`${simBlockHash(rest[0], root)}\n`);
-  } else if (cmd === "matching" || cmd === "network") {
-    process.stdout.write(`${simBlockHash(cmd, root)}\n`);
-  } else if (cmd === "quint-shard" && rest.length > 0) {
-    process.stdout.write(`${quintShardHash(rest, root)}\n`);
-  } else if (cmd === "all-quint-outputs") {
-    const hashes = allQuintShardHashes(root);
-    const lines = Object.entries(hashes).map(([k, v]) => `hash_${k}=${v}\n`).join("");
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines);
-    else process.stdout.write(lines);
-  } else if (cmd === "all-sim-outputs") {
-    const matchingHash = simBlockHash("matching", root);
-    const networkHash = simBlockHash("network", root);
-    const lines = `matching_hash=${matchingHash}\nnetwork_hash=${networkHash}\n`;
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines);
-    else process.stdout.write(lines);
-  } else {
-    console.error("Usage: node packages/scripts/ci-hash.ts <matching|network|block <name>|quint-shard <m...>|all-sim-outputs|all-quint-outputs>");
-    process.exit(2);
-  }
 }
