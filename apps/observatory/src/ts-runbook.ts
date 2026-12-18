@@ -142,7 +142,9 @@ export class TsIncidentRunbook {
     }
 
     const nowMs = this.clock.now();
-    const id = this.seq + 1;
+    // Reserve the incident number at prepare time: two escalations prepared
+    // before either commits must not share an incidentId.
+    const id = ++this.seq;
     const triggerTeenStop = input.triggerTeenStop === true;
 
     const evidenceDigestSha256 = createHash("sha256")
@@ -180,7 +182,7 @@ export class TsIncidentRunbook {
   }
 
   commitNcmecEscalation(record: NcmecEscalationRecord): NcmecEscalationRecord {
-    this.seq += 1;
+    // The incident number was reserved by prepareNcmecEscalation.
     if (record.teenStopTriggered) this.teenStopActive = true;
     this.ncmecReports.push(record);
     return record;
