@@ -170,7 +170,6 @@ guaranteed or held in escrow.
 | `packages/ui` | Shared application, connector, and console components and stories. |
 | `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `harness/` holds its simulations ([service README](packages/network/service/README.md)) |
 | `packages/sim` | The simulator: personas with hidden truth, the oracle, persona agents, the per-app worlds (`src/apps`) and the judge ([README](packages/sim/README.md)) |
-| `packages/capital` | The network-capital ledger and its simulation |
 | `packages/blooio` | The Blooio iMessage and SMS channel and its outbound queue ([README](packages/blooio/README.md)) |
 | `packages/notify` | The single inbox and the delivery scheduler ([README](packages/notify/README.md)) |
 | `packages/platform` | The shared backend for the four apps: people, phones, memberships, consent, blocks, login and the public API ([README](packages/platform/README.md)) |

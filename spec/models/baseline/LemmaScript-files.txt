@@ -27,7 +27,6 @@ packages/blooio/src/gate.ts
 packages/blooio/src/quiet-window.ts
 packages/blooio/src/blooio/client.ts
 packages/notify/src/decide.ts
-packages/capital/src/credit.ts
 apps/observatory/src/staff-roles.ts
 apps/observatory/src/console-gate.ts
 packages/db/numbers.ts

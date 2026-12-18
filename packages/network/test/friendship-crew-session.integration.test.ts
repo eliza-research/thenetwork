@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, fromLocal, type InitialInviteReceipt, type MemberId } from "@thenetwork/core";
 import { FRIENDSHIP_PLANS, friendshipPack, localEmbed, plans, resolveConfig, World, type EngineInput } from "@thenetwork/engine";
-import { CapitalLedger, ledgerReader } from "../src/capital.ts";
 import { bookingNoticeReceiptKey, meetingFeedbackKey } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { Mini, START } from "./mini.ts";
@@ -146,53 +145,6 @@ test.each(["current", "staged_booking", "old_revision", "unverified_history"] as
   w.net.importState(blocked);
   const held = w.net.reviewQueue().find(i => i.oppId === proposed!.id)!;
   expect(w.net.review(proposed!.id, "approve", { reviewer: "sim_staff", revision: held.revision })).toBe(false);
-  expect(w.sent.some(message => message.meta.type === "plan_probe")).toBe(false);
-});
-
-// spec/capitalLevers.md, "Earned organizing reach reserves the extra slots for low exposure"
-test("friends crew reach fills only compatible seats in exposure order", async () => {
-  const activity = "coffee_crawl";
-  const venue = PLAN_VENUES.find(v => v.activities.includes(activity));
-  if (!venue) throw new Error("Missing curated coffee crawl venue");
-  const crewIds = ["crew-a", "crew-b", "crew-c"];
-  const applicants = ["a-blocked", "b-weak", "c-first", "d-blocked", "e-avoided", "f-next", "g-over-cap"];
-  const ledger = new CapitalLedger();
-  for (const id of crewIds) ledger.record({ id: `join:${id}`, type: "member_joined", member: id, age: 30, t: START - 7 * DAY });
-  for (const daysAgo of [6, 5, 4]) ledger.record({
-    id: `organized:${daysAgo}`, type: "organized", organizer: "crew-a", planId: `prior:${daysAgo}`,
-    publicVenue: true, recurring: true, attendees: ["crew-b", "crew-c"], label: "Coffee crawl", t: START - daysAgo * DAY,
-  });
-  const capital = ledgerReader(ledger);
-  expect(capital.organizingReach("crew-a", START)).toEqual({ max: 10, reservedForLowExposure: 2 });
-
-  const names = ["Ari", "Ben", "Cy", "Dee", "Eli", "Fay", "Gio", "Hal", "Ira", "Jay"];
-  const w = new Mini([...crewIds, ...applicants].map((id, index) => ({
-    // b-weak lives in Riverdale, beyond the transit tolerance of every crew member: the pair gate
-    // (spec/pairValue.md) gives it no Friend pair value, so only the pair-value condition excludes it.
-    id, name: names[index]!, age: 30, area: id === "b-weak" ? "Riverdale" : venue.area,
-    interests: id === "crew-c" ? ["climbing"] : id === "b-weak" ? ["coffee"] : ["coffee", "climbing"],
-  })), { app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline, plans: true, plansConfig: FRIENDSHIP_PLANS, capital });
-  w.verify(...w.members.map(m => m.id));
-  await w.onboard(...crewIds, ...applicants);
-  const crew: plans.Crew = { id: "crew_fixture", activityId: activity, venueId: venue.id, city: "nyc", members: crewIds,
-    cadenceDays: 7, hostRotation: crewIds, sessions: [], handedOff: false, slot: { start: Date.UTC(2026, 9, 10, 16) } };
-  const state = w.net.exportState();
-  state.plans!.crews.push(crew);
-  state.blocks.push("a-blocked|crew-b", "c-first|d-blocked");
-  state.avoid.push("c-first|e-avoided");
-  w.net.importState(state);
-  // Tuesday runs the crew session without the opt-in planner's Monday or Thursday group batch.
-  w.clock.advance(DAY);
-  await w.net.tick(w.clock.now());
-
-  const session = w.net.exportState().opps.find(o => o.plan?.crewId === crew.id);
-  const invited = [...crewIds, "c-first", "f-next"];
-  expect(session).toMatchObject({ stage: "review", participants: invited, plan: {
-    invited, hostId: "crew-a", venueId: venue.id, window: { start: crew.slot.start }, size: { target: 5, max: 5 },
-  } });
-  expect(w.log("organizing_reach").map(event => event.detail)).toEqual([
-    { planId: session?.plan?.id, host: "crew-a", max: 10, reserved: 2, added: 2 },
-  ]);
   expect(w.sent.some(message => message.meta.type === "plan_probe")).toBe(false);
 });
 

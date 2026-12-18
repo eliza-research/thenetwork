@@ -96,6 +96,7 @@ it("loads emulators/manifest.json with zero stale/missing entries and catches ge
 
   // Ensure zero overlapping service vs alias collisions across the manifest
   const serviceIds = new Set(manifest.entries.map((e) => e.service));
+  expect(serviceIds.has("channels")).toBe(true);
   const aliasCollisions: string[] = [];
   for (const entry of manifest.entries) {
     for (const alias of entry.aliases ?? []) {
@@ -117,8 +118,6 @@ it("loads emulators/manifest.json with zero stale/missing entries and catches ge
   const coveredNames = new Set(repoAudit.covered.map((c) => c.service));
   for (const mustDetect of [
     "adzuna", "age-assurance", "apollo", "ashby", "blooio", "cf-access",
-    "corp-channels", "corp-compute-pool", "corp-demand-exchange", "corp-evolution",
-    "corp-gpu-github", "corp-missions", "corp-sponsorship", "corp-treasury", "corp-video-avatar",
     "eliza-cloud", "eventbrite", "github", "google-places", "greenhouse", "hn-algolia", "indeed",
     "lever", "linkedin", "luma", "meetup", "openai", "openstreetmap", "partiful", "public-events",
     "r2", "rentahuman", "rentahuman-default", "resend", "surplus", "taskrabbit", "thumbtack",
@@ -2167,9 +2166,9 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     }
   });
 
-  it("maps all 75 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
+  it("maps all manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
     const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
-    expect(manifest.entries).toHaveLength(75);
+    expect(manifest.entries).toHaveLength(67);
     const missingFaultMappings = manifest.entries
       .map((e) => e.service)
       .filter((svc) => {

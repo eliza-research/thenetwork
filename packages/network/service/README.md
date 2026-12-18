@@ -232,11 +232,11 @@ PLATFORM_ENV=dev NETWORK_DATABASE_URL=... NETWORK_SERVICE_TOKENS="admin:<t>,revi
 
 The database must have the `network` and `platform` schemas (`pnpm run db:migrate`). The service checks the tables at start and does not migrate. It reads the networks and the app policy (`platform.networks`, `platform.apps`) at start.
 
-**Upgrade to migrations 0134 and 0135**
+**Upgrade through migration 0136**
 
-1. Stop old backend, console and worker processes. Count the rows in `marketing.pending_platform_stops` if that table exists.
-2. Run [0134_concept_ids](../../db/migrations/0134_concept_ids.sql) and [0135_retire_marketing](../../db/migrations/0135_retire_marketing.sql) as the schema owner with `BYPASSRLS` and permission to manage console roles. Keep any existing `0134_retire_marketing` ledger entry. The runner uses the full migration ID.
-3. Verify that all pending opt-outs reached `platform.suppression` and the queue is empty. Retain historical tables for erasure and backup recovery. Keep retired marketing workers stopped.
+1. Stop old backend, console and worker processes. Take a backup before the upgrade. Count the rows in `marketing.pending_platform_stops` if that table exists.
+2. Run [0134_concept_ids](../../db/migrations/0134_concept_ids.sql), [0135_retire_marketing](../../db/migrations/0135_retire_marketing.sql) and [0136_retire_member_rewards](../../db/migrations/0136_retire_member_rewards.sql) as the schema owner with `BYPASSRLS` and permission to manage console roles. Keep any existing `0134_retire_marketing` ledger entry. The runner uses the full migration ID. Migration 0136 drops the corporate tables and member rewards ledger and removes retired fields from saved state.
+3. Verify that all pending opt-outs reached `platform.suppression` and the queue is empty. Retain historical marketing tables for erasure and backup recovery. Keep retired marketing workers stopped.
 4. Start the services that use `love`, `career` and `friendship`. Verify that each app login can read only its own rows.
 
 | Variable | Default | What it does |
@@ -270,7 +270,6 @@ The database must have the `network` and `platform` schemas (`pnpm run db:migrat
 | Person cap | At most 3 proactive messages a day for one person across all apps (PRD 40.3), taken when a send is handed to the adapter (`platform.person_cap_take`: one lock for every app, a counter in `platform.person_sends`). Over the cap: `refused_person_cap`. |
 | Row-level security | Every query on a network table runs in a transaction with `app.app_id` set (`NetworkRuntime.scoped`), so the service runs under a login with the `network_service` role (which inherits `platform_service`). |
 | Ages | An age a member states in chat (the Network's `onAgeStated`) lowers the person's age on every app. Under 13 removes every membership. An attested adult's under-13 claim is held by the Network and recorded as 13 here. A minor report or a minor signal (the Network's `onMinorSignal`) writes `platform.person_minor_signals` in the same save; every app's snapshot reads it (`matching_ages.minor_signal_at`) and treats the person as a minor until staff clear the member. `clearMinor` deletes the row when it cleared every membership of the person. |
-| Network capital | Every NC ledger event the Network emits is recorded in a `CapitalLedger` (packages/capital) and stored in `network.capital_events` in the unit's transaction. The levers are not read yet. |
 | Restart | Rows a stopped worker held during a provider call (`sending`, lease run out) go back to the queue and are sent again with the same provider key. Then the state loads, then the queue delivers what waits. A proactive row older than 24 h, any row older than 3 days, or a row about a closed opportunity is stored as `expired`. Inbound rows a crash left waiting are handled on the next tick. |
 | Saves | The Network state, its console rows, and what the unit produced (messages, events, blocks, engine runs, opt-outs, and with Blooio the queue rows in `platform.outbound`) are written in one transaction. Then the queue delivers. |
 | Under 13 | The decline goes out. Then the member's row keeps only the id (`account_status = 'removed'`). Their messages, facets, intents, presence, edges, phone and events are deleted (every event that names them: actor, object or payload). |
@@ -289,7 +288,7 @@ Send `Authorization: Bearer <token>`. Tokens are per app: `reviewer@love:<t>` is
 | Route | Role | Body |
 |---|---|---|
 | `GET /health` | any role for the app | Last tick, lock holder, backlog (review, overdue, deferred, waiting sends), refusals; with several networks, a `networks` summary |
-| `GET /review` | reviewer, safety | The items the review judge held for staff (exceptions: `exception` with verdict, reason, rubric and explanation) and fraud items, oldest first, with the current `revision` for each item |
+| `GET /review` | reviewer, safety | The items the review judge held for staff (exceptions: `exception` with verdict, reason, rubric and explanation), oldest first, with the current `revision` for each item |
 | `GET /review/judged?since=` | reviewer, safety | Decided judgments since `since` (default and minimum: 7 days ago), newest first, at most 200, without the explanation. Audited as `read_review_judged` |
 | `GET /review/judged/:oppId/:revision` | reviewer, safety | Every decided judgment of that revision with its explanation and packet. Audited as `read_review_judgment` |
 | `POST /review/:oppId/stop` | reviewer, safety | `{ revision }`: stop an approved item before its reveal (`not_stoppable` after it). Audited as `review_stop` |

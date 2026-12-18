@@ -1,6 +1,6 @@
 # Formal coverage at the source revision
 
-This is the historical coverage ledger from `30d950e1d6fa027a67b94cc6b03ba379dc923a63`. Its model names refer to [the imported models](../README.md). Its code and proof paths refer to that revision. The counts, verdicts, and runtime coverage have yet to be reconciled with the current branch.
+These are the retained entries in the historical coverage ledger from `30d950e1d6fa027a67b94cc6b03ba379dc923a63`. Its model names refer to [the imported models](../README.md). Its code and proof paths refer to that revision. The counts, verdicts, and runtime coverage have yet to be reconciled with the current branch.
 
 ## Verdicts
 
@@ -14,12 +14,12 @@ How the ledger was made: six agents read every file and the models on the three 
 
 | Verdict | Files |
 |---|---|
-| covered | 292 |
-| na | 416 |
+| covered | 286 |
+| na | 407 |
 | gap-quint | 0 |
 | gap-lemma | 0 |
 | gap-both | 0 |
-| total | 708 |
+| total | 693 |
 
 | File | Role | Quint | LemmaScript | Verdict | Reason |
 |---|---|---|---|---|---|
@@ -39,7 +39,7 @@ How the ledger was made: six agents read every file and the models on the three 
 | apps/site/src/site.ts | production | spec/sitePages.md | packages/core/src/generated/brandIdentity.ts, packages/core/src/generated/sitePages.ts | covered | Calls the generated decisions of brandIdentity, sitePages and does not recompute them. |
 | apps/site/test/render.tsx | harness | none | none | na | Render check of the site pages; no production decision. |
 | apps/site/vite.config.ts | devtool | none | none | na | Build, test or storybook configuration; no product state or decision. |
-| deploy/backend/backend.ts | production | auth_edge [wave2/auth_edge], runtime_ops [wave2/runtime_ops], notify_capital [wave2/notify_capital], boot_config [wave4/boot_config] | deploy/backend/route.ts [claude/lemmascript-backend] | covered | The public route allow-list is the verified publicRoute core, and edge trust, tick loop and boot are in Quint. |
+| deploy/backend/backend.ts | production | auth_edge [wave2/auth_edge], runtime_ops [wave2/runtime_ops], notify, boot_config [wave4/boot_config] | deploy/backend/route.ts [claude/lemmascript-backend] | covered | The public route allow-list is the verified publicRoute core, and edge trust, tick loop and boot are in Quint. |
 | deploy/backend/ops.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Alert dispatcher and bias alerts are modelled in runtime_ops; the backend doc rates a LemmaScript proof as model-only with no invariant. |
 | deploy/backend/route.ts | production | runtime_ops, auth_edge [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | deploy/backend/server.ts | production | runtime_ops [wave2/runtime_ops], boot_config [wave4/boot_config] | none | covered | Process boot and lifecycle are modelled in runtime_ops; boot_config models its config gate (loadConfig), the environment-row init and the service-login check. No pure decision for LemmaScript. |
@@ -64,18 +64,6 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/blooio/src/quiet-hours.ts | production | outbound_queue [claude/quint-state-machines] | packages/blooio/src/quiet-window.ts [claude/lemmascript-backend] | covered | isQuietAt and nextAllowedAt call the proved quiet-window core; outbound_queue has the quiet-hours machine as an oracle. |
 | packages/blooio/src/quiet-window.ts | production | outbound_queue [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/blooio/src/types.ts | data | none | none | na | Types and one error class. |
-| packages/capital/experiments/run.ts | harness | none | none | na | Experiment harness for the synthetic capital world, not production. |
-| packages/capital/experiments/world.ts | harness | none | none | na | Synthetic world that drives the levers in experiments only. |
-| packages/capital/src/config.ts | config | none | none | na | Object merge of amounts and limits with runtime range checks; no decision (messaging-ops.md N/A). |
-| packages/capital/src/credit.ts | production | notify_capital [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
-| packages/capital/src/detect.ts | production | none | none | na | Graph fraud detection whose output goes to a human reviewer and has no production caller (capital.md 0.1). |
-| packages/capital/src/index.ts | production | none | none | na | Re-exports only. |
-| packages/capital/src/ledger.ts | production | notify_capital [wave2/notify_capital] | packages/capital/src/credit.ts, packages/core/src/policy.ts [claude/lemmascript-backend] | covered | credit amounts and eligibility call proved cores, and notify_capital models intake, vouch, plan and reversal. |
-| packages/capital/src/levers.ts | production | notify_capital [wave2/notify_capital] | packages/capital/src/credit.ts [claude/lemmascript-backend] | covered | tierOf, capacity and reachOf are proved in credit.ts; capital-lever-locks is a notify_capital machine with actions left out because levers have no production trigger. |
-| packages/capital/src/store.ts | production | none | none | na | JSON Lines file I/O with no production caller (capital.md 0.1). |
-| packages/capital/src/types.ts | data | none | none | na | Types only. |
-| packages/capital/src/validate.ts | production | notify_capital [wave2/notify_capital] | none | covered | Event rejection is part of the capital-event-intake machine (capital.md I3); LemmaScript is not applicable to typeof narrowing over unknown. |
-| packages/capital/src/view.ts | production | none | none | na | Member-facing copy only. |
 | packages/core/src/chatJson.ts | production | chatjson_loop [claude/lemmascript-frontend] | packages/core/src/chatjson-core.ts [claude/lemmascript-frontend] | covered | Gap closed on 2026-11-08: The ask, parse, validate and retry loop is the chatjson-loop machine (core.md, P2) but no Quint module models it; LemmaScript is not applicable to its await and callbacks. |
 | packages/core/src/chatjson-core.ts | production | see its shell | self [claude/lemmascript-frontend] | covered | New import-free core with //@ contracts; the shell calls it. |
 | packages/core/src/clock.ts | production | none | none | na | Clock interface and a small SimClock class; no decision. |
@@ -226,7 +214,7 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/network/harness/paraphrase.ts | harness | none | none | na | Text rewrite for the simulation; no decision. |
 | packages/network/harness/scenarios.ts | harness | none | none | na | Scenario data and runner for the simulation. |
 | packages/network/service/bias.ts | production | runtime_ops [wave2/runtime_ops] | packages/network/service/decisions.ts biasEligible [claude/lemmascript-backend] | covered | Adult filter calls a proved core and runtime_ops models the report cadence. |
-| packages/network/service/channel.ts | production | outbound_queue [claude/quint-state-machines], notify_capital [wave2/notify_capital] | packages/network/service/decisions.ts liveAllowed [claude/lemmascript-backend] | covered | Live-send gate calls a proved core and the send queue flow is modeled. |
+| packages/network/service/channel.ts | production | outbound_queue [claude/quint-state-machines], notify | packages/network/service/decisions.ts liveAllowed [claude/lemmascript-backend] | covered | Live-send gate calls a proved core and the send queue flow is modeled. |
 | packages/network/service/cloud-channel.ts | production | outbound_queue [claude/quint-state-machines] | packages/network/service/decisions.ts classifyDeliver [claude/lemmascript-backend] | covered | Deliver response class calls a proved core and outbound_queue models the resend rule. |
 | packages/network/service/cloud-profile-review-owner.ts | production | profile_learning [wave2/profile_learning] | none | covered | Parent-turn proof flow is modeled; the rules sit in SQL and core parsers, so no local core is useful. |
 | packages/network/service/cost.ts | production | none | none | na | Float cost estimates and ledger rows; no safety invariant depends on them per network-service.md. |
@@ -253,7 +241,6 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/network/service/service.ts | production | turn_consent, join_age, identity_sagas, outbound_queue, relay, safety_trust [claude/quint-state-machines], auth_edge, runtime_ops, profile_learning [wave2/*] | packages/network/service/decisions.ts turnDecision, sendRefusal, receiptAction and others [claude/lemmascript-backend] | covered | Turn, consent and receipt decisions call proved cores and the turn flows are modeled. |
 | packages/network/service/snapshot.ts | production | safety_trust, turn_consent (participation-window) [claude/quint-state-machines] | packages/network/service/decisions.ts effectiveState, windowActive [claude/lemmascript-backend] | covered | Participation state calls proved cores and holds and windows are modeled. |
 | packages/network/src/apphooks.ts | production | matching_engine [wave2/matching_engine] | none | na | Interfaces only; no decision. |
-| packages/network/src/capital.ts | production | notify_capital [wave2/notify_capital] | none | covered | capitalWiring is modeled; it is wiring with no pure decision to prove. |
 | packages/network/src/classify.ts | production | opportunity [claude/quint-state-machines] | packages/network/src/transitions.ts probeRoute, readingOf, routeIsYes [claude/lemmascript-backend] | covered | Probe reply tail calls proved cores and opportunity models consentOf readings. |
 | packages/network/src/copy.ts | production | none | none | na | Message templates and regex style checks; no state. |
 | packages/network/src/extract.ts | production | none | packages/network/src/transitions.ts llmReading [claude/lemmascript-backend] | covered | Consent merge calls a proved core; it is a pure step with no flow for Quint. |
@@ -268,17 +255,17 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/network/src/store.ts | production | runtime_ops [wave2/runtime_ops], outbound_queue [claude/quint-state-machines], observatory_sync [claude/lemmascript-frontend] | none | covered | Backend verdict is model only; runtime_ops models the store unit of work and locks. |
 | packages/network/src/transitions.ts | production | opportunity, relay, plan_run [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/network/src/trust.ts | production | safety_trust [claude/quint-state-machines] | packages/network/src/transitions.ts nextLevel, decayedScore, reportPoints [claude/lemmascript-backend] | covered | Trust levels call proved cores and safety_trust models the levels. |
-| packages/notify/db/retention.sql | sql | notify_capital [wave2/notify_capital] | none | na | SQL triggers and forget_data; notify_capital models them and notify-retention.pg.test.ts covers them. |
+| packages/notify/db/retention.sql | sql | notify | none | na | SQL triggers and forget_data; notify models them and notify-retention.pg.test.ts covers them. |
 | packages/notify/db/schema.sql | sql | none | none | na | Table definitions only; integration tests cover the schema. |
 | packages/notify/scripts/link-test-page.ts | devtool | none | none | na | One-off page writer for link tests. |
 | packages/notify/src/compose.ts | production | none | none | na | Text assembly; no name in a link is true by construction (messaging-ops.md N/A). |
-| packages/notify/src/decide.ts | production | notify_capital [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
+| packages/notify/src/decide.ts | production | notify | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/notify/src/index.ts | production | none | none | na | Re-exports only. |
 | packages/notify/src/links.ts | production | none | none | na | URL building with a small runtime host guard; URL and regex are out of the fragment. |
-| packages/notify/src/pg-store.ts | sql | notify_capital [wave2/notify_capital] | none | covered | notify_capital models its delivery, cap-count and outcome transactions; SQL is not meaningful for LemmaScript. |
-| packages/notify/src/scheduler.ts | production | notify_capital [wave2/notify_capital] | packages/notify/src/decide.ts [claude/lemmascript-backend] | covered | plan and build call the proved capFilter and countsTowardCap, and notify_capital models the item, dispatch and weekly cap. |
-| packages/notify/src/store.ts | production | notify_capital [wave2/notify_capital] | none | na | Store interface and an in-memory test double; the dedupe key rule is in the notify_capital model. |
-| packages/notify/src/surface.ts | production | notify_capital [wave2/notify_capital] | packages/notify/src/decide.ts [claude/lemmascript-backend] | covered | The explicit route calls the proved explicitRoute, and notify_capital models the surface ignored streak. |
+| packages/notify/src/pg-store.ts | sql | notify | none | covered | notify models its delivery, cap-count and outcome transactions; SQL is not meaningful for LemmaScript. |
+| packages/notify/src/scheduler.ts | production | notify | packages/notify/src/decide.ts [claude/lemmascript-backend] | covered | plan and build call the proved capFilter and countsTowardCap, and notify models the item, dispatch and weekly cap. |
+| packages/notify/src/store.ts | production | notify | none | na | Store interface and an in-memory test double; the dedupe key rule is in the notify model. |
+| packages/notify/src/surface.ts | production | notify | packages/notify/src/decide.ts [claude/lemmascript-backend] | covered | The explicit route calls the proved explicitRoute, and notify models the surface ignored streak. |
 | packages/notify/src/tokens.ts | production | none | none | na | Token format, random generation and regex find; no state. |
 | packages/notify/src/types.ts | data | none | none | na | Types only. |
 | packages/notify/src/wiring.ts | production | none | none | na | Adapters that connect the notifier to the queue and thread hooks; no decision. |
@@ -320,7 +307,6 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/db/migrations/0049_safety_trust.sql | sql | safety_trust [claude/quint-state-machines] | none | covered | Schema for the state machine that the Quint module of the same name models; the integration tests cover the SQL. |
 | packages/db/migrations/0052_profile_learning.sql | sql | profile_learning [claude/quint-state-machines] | none | covered | Schema for the state machine that the Quint module of the same name models; the integration tests cover the SQL. |
 | packages/db/migrations/0054_runtime_ops.sql | sql | runtime_ops [claude/quint-state-machines] | none | covered | Schema for the state machine that the Quint module of the same name models; the integration tests cover the SQL. |
-| packages/db/migrations/0057_notify_capital_state_machines.sql | sql | notify_capital [claude/quint-state-machines] | none | covered | Schema for the state machine that the Quint module of the same name models; the integration tests cover the SQL. |
 | packages/db/migrations/0072_private_signup_eligibility.sql | sql | signup_age_eligibility | none | covered | The integration test verifies the private write, numeric-only staff projections and removal on account erasure. |
 | packages/db/numbers.ts | production | staff_console [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
 | packages/db/schema.sql | sql | runtime_ops [wave2/runtime_ops] | none | na | Base SQL schema; runtime_ops cites its keys and the security tests check the audit triggers. |
@@ -698,7 +684,6 @@ How the ledger was made: six agents read every file and the models on the three 
 | scripts/require-pg.ts | devtool | none | none | na | Dev tool that checks that the local Postgres is there before tests. |
 | scripts/sim.ts | harness | none | none | na | Runner for the sim gate blocks; it does not run in production. |
 | scripts/sim/audit.ts | harness | none | none | na | Sim gate block that checks production code; it does not run in production. |
-| scripts/sim/capital.ts | harness | none | none | na | Sim gate block for network capital; it does not run in production. |
 | scripts/sim/clef.ts | harness | none | none | na | Sim gate block for the Clef rater; it does not run in production. |
 | scripts/sim/conformance.ts | harness | none | none | na | Sim conformance gates for the engine; they do not run in production. |
 | scripts/sim/evals.ts | harness | none | none | na | Sim eval gates over corpora; they do not run in production. |

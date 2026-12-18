@@ -47,7 +47,6 @@ describe("CI performance tooling", () => {
     ]);
     expect(needsIsolation("apps/observatory/test/level-check-reset.test.tsx")).toBe(true);
     expect(needsIsolation("scripts/ci-perf-tooling.test.ts")).toBe(false);
-    expect(needsIsolation("packages/corporation/test/corporation.test.ts")).toBe(true);
     expect(needsIsolation("test/twins/contract.test.ts")).toBe(true);
     expect(needsIsolation("scripts/live-test/live-test.test.ts")).toBe(true);
     expect(needsIsolation("deploy/smoke.test.ts")).toBe(true);
@@ -111,7 +110,7 @@ describe("CI performance tooling", () => {
     expect(net1).toBe(net2);
     expect(match).toMatch(/^[0-9a-f]{24}$/);
     expect(match).not.toBe(net1);
-    expect(simBlockInputs("age-liar")).toContain("packages/sim/src/apps/corp/ageLiar.ts");
+    expect(simBlockInputs("age-liar")).toContain("packages/sim/src/ageLiar.ts");
     expect(() => simBlockHash("no-such-block")).toThrow("scripts/sim/no-such-block.ts");
 
     const tree = mkdtempSync(join(tmpdir(), "ci-hash-"));

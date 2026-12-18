@@ -50,8 +50,6 @@ import {
 import {
   CostLedger,
   MemoryCostSink,
-  evaluateCashflowThrottle,
-  recordPerMauCost,
 } from "../../network/service/cost.ts";
 import {
   ReviewJudgeWorker,
@@ -611,7 +609,7 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     ]);
   });
 
-  it("9. CostLedger: llmHooks has no concurrent closure race; recordPerMauCost & evaluateCashflowThrottle work across categories", async () => {
+  it("9. CostLedger keeps fallback details separate for concurrent LLM requests", async () => {
     const clock = new SimClock(Date.UTC(2026, 11, 2, 10, 0, 0));
     const sink = new MemoryCostSink();
     const ledger = new CostLedger({ sink, clock });
@@ -657,56 +655,6 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(fallbackRow?.detail.fallbackCount).toBe(1);
     expect(fallbackRow?.detail.fallbackFrom).toBe("api.surplusintelligence.ai");
     expect(fallbackRow?.detail.fallbackTo).toBe("api.openai.com");
-
-    // Per-MAU metering across LLM, review judge, video avatar, compute, and multi-channel messaging
-    for (const category of [
-      "llm",
-      "review_judge",
-      "video_avatar",
-      "compute",
-      "messaging_sms",
-      "messaging_whatsapp",
-      "messaging_imessage",
-      "messaging_email",
-      "messaging_telegram",
-    ] as const) {
-      const snap = await recordPerMauCost(ledger, {
-        app: "ntwrk",
-        city: "NYC",
-        category,
-        provider: "test-provider",
-        costUsd: 2.5,
-        activeMau: 100,
-      }, clock.now());
-      expect(snap.city).toBe("nyc");
-      expect(snap.costPerMauUsd).toBe(0.025);
-    }
-
-    // Cashflow throttling: normal -> conserve -> critical, minor safety ALWAYS exempt
-    const normal = evaluateCashflowThrottle({
-      dailySpendUsd: 20,
-      dailyRevenueUsd: 100,
-      activeMau: 1_000,
-      treasuryBalanceUsd: 10_000,
-    });
-    expect(normal.mode).toBe("normal");
-    expect(normal.throttleFactor).toBe(1);
-    expect(normal.allowVideoAvatar).toBe(true);
-    expect(normal.allowPaidCompute).toBe(true);
-    expect(normal.allowMinorSafetyReviewJudge).toBe(true);
-
-    const critical = evaluateCashflowThrottle({
-      dailySpendUsd: 500,
-      dailyRevenueUsd: 100,
-      activeMau: 1_000,
-      treasuryBalanceUsd: 1_200,
-      categorySpendUsd: { video_avatar: 200 },
-    });
-    expect(critical.mode).toBe("critical");
-    expect(critical.throttleFactor).toBe(0.15);
-    expect(critical.allowVideoAvatar).toBe(false);
-    expect(critical.allowPaidCompute).toBe(false);
-    expect(critical.allowMinorSafetyReviewJudge).toBe(true);
   });
 
   it("10. Self-hosted LLM provider requires opt-in allowlist, prices open-weight models, and never downgrades frontierJudgeLLM", () => {
@@ -936,32 +884,13 @@ describe("P0/P1 Core, Engine, Network, and DB Hardening", () => {
     expect(queries.some(q => q.includes("minor_signal_at is null") && q.includes("age_conflict"))).toBe(true);
   });
 
-  it("11. Migration 0130 defines corp schema tables, constraints, tombstone table, 0128 GUC fallback, and marketing FORCE RLS", () => {
-    const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0130_corporation_and_hardening.sql");
+  it("11. Migration 0130 defines the tombstone table, 0128 GUC fallback, and marketing FORCE RLS", () => {
+    const migrationPath = resolve(import.meta.dirname, "../../db/migrations/0130_hardening.sql");
     const sqlText = readFileSync(migrationPath, "utf8");
     const list = migrations();
-    expect(list.some(m => m.id === "0130_corporation_and_hardening")).toBe(true);
+    expect(list.some(m => m.id === "0130_hardening")).toBe(true);
 
-    for (const table of [
-      "analytics.trajectory_dek_tombstones",
-      "corp.treasury_ledger",
-      "corp.ownership_units",
-      "corp.member_assembly_votes",
-      "corp.sponsorship_deals",
-      "corp.demand_offers",
-      "corp.compute_batches",
-      "corp.missions",
-      "corp.video_sessions",
-      "corp.evolution_proposals",
-      "corp.flywheel_exports",
-      "corp.cost_per_mau_daily",
-    ]) {
-      expect(sqlText, table).toContain(table);
-    }
-    expect(sqlText).toContain("k_size >= 25");
-    expect(sqlText).toContain("epsilon_scaled <= 200");
-    expect(sqlText).toContain("tier1_payout_cents = 0");
-    expect(sqlText).toContain("minor_excluded = true");
+    expect(sqlText).toContain("analytics.trajectory_dek_tombstones");
     expect(sqlText).toContain("current_setting('app.app_id', true)");
     expect(sqlText).toContain("peon_external_referrals_peon_only");
     expect(sqlText).toContain("nspname = 'marketing'");
@@ -1196,14 +1125,13 @@ describe("health backlog scope", () => {
     const tx = async (strings: TemplateStringsArray) => {
       const q = strings.join(" ");
       if (q.includes("network.messages")) return [{ status: "queued", n: q.includes("home_city") ? 2 : 5 }];
-      if (q.includes("capital_events")) return [{ n: 0 }];
       return [{ saved_at: new Date(0) }];
     };
     (tx as any).array = (values: unknown[]) => values;
     const fakeRt = {
       pg: { id: "love:nyc" }, id: "love:nyc", app: { id: "love" }, city: "nyc", cities: ["nyc"],
       host: { instance: "test" }, adapter: { name: "sms" }, matchingAllowed: true,
-      retry: [], capital: { rejected: () => 0 }, net: { matchingEnabled: () => true },
+      retry: [], net: { matchingEnabled: () => true },
       clock: new SimClock(Date.UTC(2026, 11, 2)), lastTick: null,
       sql: async () => [],
       scoped: async (fn: (t: typeof tx) => unknown) => fn(tx),

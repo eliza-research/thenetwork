@@ -1,6 +1,6 @@
 -- Run after 0134_concept_ids, including on databases that applied the
 -- pre-merge 0134_retire_marketing. Recheck any pending opt-outs and refresh
--- the session constraint and suppression function with canonical app IDs.
+-- the suppression function with canonical app IDs.
 do $$
 begin
   if to_regclass('marketing.pending_platform_stops') is not null then
@@ -16,11 +16,6 @@ begin
     on conflict (phone_hash) do nothing;
   end if;
 end $$;
-
-alter table corp.video_sessions drop constraint if exists video_sessions_app_id_check;
--- Keep the original owners of prior sessions, including those restored from repository snapshots.
-alter table corp.video_sessions add constraint video_sessions_app_id_check
-  check (app_id in ('ntwrk', 'love', 'career', 'friendship', 'shared', 'marketing'));
 
 -- A retired queue's opt-outs must also prevent external prospect outreach.
 create or replace function platform.is_suppressed_phone_hash(p_hash text)

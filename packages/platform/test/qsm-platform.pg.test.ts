@@ -33,7 +33,7 @@ describe.skipIf(!pgAvailable)("QSM platform & DB fixes (Postgres)", () => {
     if (url) await dropDb(url);
   });
 
-  test("0072 schema additions accept compliance slots, age 0, safety outbound, ops last_failed_at, turn_id, and capital seq", async () => {
+  test("0073 schema additions accept compliance slots, age 0, safety outbound, ops last_failed_at and turn_id", async () => {
     // SD-002 + SD-496: compliance and non-compliance processing rows coexist for same sender_hash; lease_at exists.
     await sql`insert into platform.inbound (id, sender_hash, status, compliance, lease_at, received_at, arrived_at)
       values ('in_002_a', 'sh_002', 'processing', false, now(), now(), now()), ('in_002_b', 'sh_002', 'processing', true, now(), now(), now())`;
@@ -56,16 +56,6 @@ describe.skipIf(!pgAvailable)("QSM platform & DB fixes (Postgres)", () => {
     // SD-235: ops_alerts.last_failed_at column exists.
     await sql`insert into network.ops_alerts (key, level, count, text, open, first_at, last_at, last_failed_at)
       values ('alert_qsm_1', 'warn', 1, 'msg', true, now(), now(), now())`;
-
-    // SD-153: capital_events.seq preserves insertion order.
-    const t0 = new Date(clock.t);
-    const seqs = await sql.begin(async tx => {
-      await tx`select set_config('app.app_id', 'love', true)`;
-      await tx`insert into network.capital_events (app_id, id, type, member_id, t, event)
-        values ('love', 'cap_1', 'help_given', 'm_1', ${t0}, '{}'::jsonb), ('love', 'cap_2', 'help_confirmed', 'm_1', ${t0}, '{}'::jsonb)`;
-      return tx<{ id: string; seq: string }[]>`select id, seq from network.capital_events where id in ('cap_1', 'cap_2') order by seq`;
-    });
-    expect(seqs.map(r => r.id)).toEqual(["cap_1", "cap_2"]);
   });
 
   test("SD-014 & Q-join_age-3: under-13 decline deletes pending join and forgets existing memberships with join_declined", async () => {

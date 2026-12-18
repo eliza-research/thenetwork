@@ -1,6 +1,6 @@
 # Booked meeting settlement
 
-The [opportunity model](models/opportunity.md) follows a booked meeting through confirmation and cancellation. The [plan run model](models/plan_run.md) covers group plans, and the [capital model](models/notify_capital.md) records attendance and feedback events. The Network supplies delivery, time, and feedback evidence from the stored opportunity. It sends messages and writes ledger events in their existing order.
+The [opportunity model](models/opportunity.md) follows a booked meeting through confirmation and cancellation. The [plan run model](models/plan_run.md) covers group plans. The Network supplies delivery, time, and feedback evidence from the stored opportunity.
 
 ## Story: Confirm a booked meeting after the details arrive
 
@@ -254,7 +254,7 @@ pure def lawWorkIntroOutcomeClaimEndsWithAttendance(elapsedMs: int): bool =
 
 ### A feedback reply needs receipt of its exact prompt
 
-Take feedback from the participant's own text about the current completed booking. Accept one answer per participant. Require a positive receipt of that participant's exact prompt for this opportunity and schedule revision. The text must arrive at or after receipt and by the time it is handled. A late answer can enter private feedback within seven days of the meeting. Once attendance settles or its four-day period expires, a late answer cannot change attendance, reliability, capital or crew formation. A member can report a safety issue through the independent report flow at any time it permits.
+Take feedback from the participant's own text about the current completed booking. Accept one answer per participant. Require a positive receipt of that participant's exact prompt for this opportunity and schedule revision. The text must arrive at or after receipt and by the time it is handled. A late answer can enter private feedback within seven days of the meeting. Once attendance settles or its four-day period expires, a late answer cannot change attendance, reliability or crew formation. A member can report a safety issue through the independent report flow at any time it permits.
 
 ```quint
 pure val meetingFeedbackReplyMs = 7 * 86400000
@@ -362,7 +362,7 @@ pure def lawFeedbackForAnotherDateCannotPace(feedbackAt: int, meetingAt: int, is
 
 ### Classify each attendee from the available reports
 
-Only participants with an accepted invitation and a delivered booking count as booked. At settlement, use a positive receipt for the participant's exact current booking revision. A queued notice and an unresolved receipt are insufficient. A delayed positive receipt counts if available when attendance settles. A participant who said they did not come is a no-show. Otherwise the Network counts attendance when the participant said they came, a counterpart who came says nobody was missing, or the organizer's check-in counts them. Only an attendee with a reply gets a feedback entry. A booked participant in a pair who received the feedback prompt on time and is reported missing without an explicit confirmation is recorded as ghosted. If that participant explicitly confirmed, the Network records a no-show. In pairs and groups, a missing-participant report can affect an unaccounted participant's reliability only if that participant received the feedback prompt on time and did not reply. In a group, the report also identifies that participant directly or says that nobody else attended. An unnamed report and an older report without an exact attribution give no group reliability penalty. A name from a different clause or a quoted report supplies no attribution.
+Only participants with an accepted invitation and a delivered booking count as booked. At settlement, use a positive receipt for the participant's exact current booking revision. A queued notice and an unresolved receipt are insufficient. A delayed positive receipt counts if available when attendance settles. A participant who said they did not come is a no-show. Otherwise the Network counts attendance when the participant said they came, a counterpart who came says nobody was missing, or the organizer's check-in counts them. A booked participant in a pair who received the feedback prompt on time and is reported missing without an explicit confirmation is recorded as ghosted. If that participant explicitly confirmed, the Network records a no-show. In pairs and groups, a missing-participant report can affect an unaccounted participant's reliability only if that participant received the feedback prompt on time and did not reply. In a group, the report also identifies that participant directly or says that nobody else attended. An unnamed report and an older report without an exact attribution give no group reliability penalty. A name from a different clause or a quoted report supplies no attribution.
 
 ```quint
 type AttendanceMark = Attended | Absent | Ghosted | NoFinding
@@ -370,7 +370,7 @@ type AttendanceEvidence = {
   saidAttended: bool, saidAbsent: bool, hasFeedback: bool, counterpartVerified: bool,
   organizerVerified: bool, pairMeeting: bool, reportedMissing: bool, explicitReply: bool, receivedFeedbackPrompt: bool,
 }
-type AttendanceFinding = { mark: AttendanceMark, logFeedback: bool, reliabilityNoShow: bool }
+type AttendanceFinding = { mark: AttendanceMark, reliabilityNoShow: bool }
 
 pure def deliveredInvitee(accepted: bool, bookingDelivered: bool): bool = accepted and bookingDelivered
 
@@ -393,7 +393,7 @@ pure def countAttendance(evidence: AttendanceEvidence): AttendanceFinding =
     else if (evidence.saidAbsent) Absent
     else if (evidence.pairMeeting and corroboratedMissing) (if (evidence.explicitReply) Absent else Ghosted)
     else NoFinding
-  { mark: mark, logFeedback: mark == Attended and evidence.hasFeedback,
+  { mark: mark,
     reliabilityNoShow: mark != Attended and not(evidence.hasFeedback) and corroboratedMissing }
 ```
 
@@ -432,18 +432,6 @@ pure def counterpartConfirmsAttendance(came: bool, reportsMissing: bool): bool =
 
 pure def requestAttendanceSatisfied(requesterAttended: bool, anotherAttended: bool): bool =
   requesterAttended and anotherAttended
-```
-
-### Verified value needs an independent attendance confirmation
-
-A worthwhile answer records the member's own experience during the open attendance period. A standalone affirmative reply that says “we hit it off” records positive sentiment. A repeat meeting still requires [an explicit repeat request](repeatEncounter.md). At settlement, only another attendee's timely reply to their own delivered feedback prompt can corroborate that the meeting took place. The second member must explicitly confirm that the pair met or that the whole group attended. Positive sentiment by itself supplies no attendance confirmation. Count only receipt-backed attendees as confirmers and keep the existing ledger checks on vouch eligibility and relationships.
-
-```quint
-pure def verifiedMeetingValueAllowed(attended: bool, worthwhile: bool, independentConfirmers: int): bool =
-  attended and worthwhile and independentConfirmers > 0
-
-pure def lawMeetingValueCannotConfirmItself(attended: bool, worthwhile: bool): bool =
-  not(verifiedMeetingValueAllowed(attended, worthwhile, 0))
 ```
 
 ## Story: Choose a report or a block after a meeting that went wrong

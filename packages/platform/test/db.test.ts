@@ -17,7 +17,7 @@ const member = (sql: SQL, app: string, id: string) =>
   sql`insert into network.members (id, app_id, name, home_city, account_status) values (${id}, ${app}, ${id}, 'nyc', 'active')`;
 
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
-  test("retiring the legacy service preserves outstanding opt-outs, existing suppressions and session owners", async () => {
+  test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
     const url = await migratedDb("retire_queue");
     urls.push(url);
     const sql = new SQL({ url, max: 1 });
@@ -29,8 +29,6 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       await sql`insert into platform.suppression values ('first', 'existing', '2026-01-01T00:00:00Z')`;
       await sql`insert into marketing.pending_platform_stops values
         ('first', 'operator_stop', '2026-02-01T00:00:00Z'), ('second', 'operator_stop', '2026-03-01T00:00:00Z')`;
-      await sql`insert into corp.video_sessions (id, provider, city, app_id, cost_cents)
-        values ('legacy', 'daily', 'nyc', 'marketing', 17), ('member', 'daily', 'nyc', 'friendship', 9)`;
       await sql`delete from public.__migrations where id = '0135_retire_marketing'`;
       await migrate(url);
       expect(await sql`select phone_hash, reason, at from platform.suppression order by phone_hash`).toEqual([
@@ -39,11 +37,6 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       ]);
       expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
       expect(await sql`select platform.is_suppressed_phone_hash('second') as stopped`).toEqual([{ stopped: true }]);
-      await sql`insert into corp.video_sessions (id, provider, city, app_id)
-        values ('new', 'daily', 'nyc', 'shared')`;
-      expect(await sql`select app_id, cost_cents from corp.video_sessions order by id`).toEqual([
-        { app_id: "marketing", cost_cents: 17 }, { app_id: "friendship", cost_cents: 9 }, { app_id: "shared", cost_cents: 0 },
-      ]);
     } finally { await sql.close(); }
   }, T);
 
