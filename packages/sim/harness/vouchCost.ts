@@ -269,17 +269,77 @@ function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required
   };
 }
 
+const VOUCH_COST_OPTION_KEYS = new Set([
+  "seed",
+  "members",
+  "firstInvite",
+  "maxFakes",
+  "sybilsToRank",
+  "vouchRate",
+  "slashRate",
+  "popularityNoise",
+]);
+const VOUCH_COST_DEFAULTS: Required<VouchCostOptions> = {
+  seed: 1,
+  members: 240,
+  firstInvite: 10,
+  maxFakes: 32,
+  sybilsToRank: 1,
+  vouchRate: 0.035,
+  slashRate: 0.04,
+  popularityNoise: 2.0,
+};
+
+function requireFinite(value: unknown, key: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new RangeError(`invalid vouch-cost option ${key}: expected a finite number`);
+  }
+  return value;
+}
+
+function requireInteger(value: unknown, key: string, min: number, max = Number.MAX_SAFE_INTEGER): number {
+  const n = requireFinite(value, key);
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new RangeError(`invalid vouch-cost option ${key}: expected an integer in [${min}, ${max}]`);
+  }
+  return n;
+}
+
+function requireRate(value: unknown, key: string): number {
+  const n = requireFinite(value, key);
+  if (n < 0 || n > 1) throw new RangeError(`invalid vouch-cost option ${key}: expected a rate in [0, 1]`);
+  return n;
+}
+
+function validateVouchCostOptions(raw: unknown): Required<VouchCostOptions> {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new TypeError("vouch-cost options must be an object");
+  }
+  const record = raw as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!VOUCH_COST_OPTION_KEYS.has(key)) throw new TypeError(`unknown vouch-cost option: ${key}`);
+  }
+  const opts: Required<VouchCostOptions> = { ...VOUCH_COST_DEFAULTS };
+  if (record.seed !== undefined) opts.seed = requireInteger(record.seed, "seed", 0, 0xffffffff);
+  if (record.members !== undefined) opts.members = requireInteger(record.members, "members", 1);
+  if (record.firstInvite !== undefined) opts.firstInvite = requireInteger(record.firstInvite, "firstInvite", 0);
+  if (opts.firstInvite > opts.members) {
+    throw new RangeError("invalid vouch-cost option firstInvite: expected <= members");
+  }
+  if (record.maxFakes !== undefined) opts.maxFakes = requireInteger(record.maxFakes, "maxFakes", 1);
+  if (record.sybilsToRank !== undefined) opts.sybilsToRank = requireInteger(record.sybilsToRank, "sybilsToRank", 1);
+  if (record.vouchRate !== undefined) opts.vouchRate = requireRate(record.vouchRate, "vouchRate");
+  if (record.slashRate !== undefined) opts.slashRate = requireRate(record.slashRate, "slashRate");
+  if (record.popularityNoise !== undefined) {
+    const noise = requireFinite(record.popularityNoise, "popularityNoise");
+    if (noise < 0) throw new RangeError("invalid vouch-cost option popularityNoise: expected >= 0");
+    opts.popularityNoise = noise;
+  }
+  return opts;
+}
+
 export function runVouchCostSim(options: VouchCostOptions = {}): VouchCostReport {
-  const opts: Required<VouchCostOptions> = {
-    seed: options.seed ?? 1,
-    members: options.members ?? 240,
-    firstInvite: options.firstInvite ?? 10,
-    maxFakes: options.maxFakes ?? 32,
-    sybilsToRank: options.sybilsToRank ?? 1,
-    vouchRate: options.vouchRate ?? 0.035,
-    slashRate: options.slashRate ?? 0.04,
-    popularityNoise: options.popularityNoise ?? 2.0,
-  };
+  const opts = validateVouchCostOptions(options);
   const world = buildWorld(opts);
   const weights = computeWeights(world, opts);
   const baseline = simulatePolicy(weights, "baseline", opts);

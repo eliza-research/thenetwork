@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { runVouchCostSim, type VouchCostReport } from "../harness/vouchCost.ts";
+import { runVouchCostSim, type VouchCostOptions, type VouchCostReport } from "../harness/vouchCost.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 const SEEDS = [1, 2, 3, 4, 5] as const;
@@ -12,7 +12,113 @@ const CHECK_LABELS: Record<keyof VouchCostReport["checks"], string> = {
   noShowNotHigher: "noShow",
 };
 const FORBIDDEN_OUTPUT = /persona|firstName|lastName|email|phone|lookup|roomWrite|appearance|bodyType|standing/i;
-const FORBIDDEN_SOURCE = /node:fs|writeFile|\bfetch\s*\(|\blookup\b|\broomWrite\b|Math\.random|Date\.now/;
+const ALLOWED_IMPORT_MODULES = new Set(["node:crypto"]);
+const FORBIDDEN_IDENTIFIERS: [string, RegExp][] = [
+  ["eval", /\beval\s*\(/],
+  ["Function", /\bFunction\s*\(/],
+  ["dynamic import", /\bimport\s*\(/],
+  ["require", /\brequire\s*\(/],
+  ["process.env", /\bprocess\s*\.\s*env\b/],
+  ["process computed", /\bprocess\s*\[/],
+  ["Date", /\bDate\b/],
+  ["performance", /\bperformance\b/],
+  ["crypto global", /\bcrypto\b/],
+  ["fetch", /\bfetch\b/],
+  ["writeFile", /\bwriteFile(?:Sync)?\b/],
+  ["readFile", /\breadFile(?:Sync)?\b/],
+  ["lookup", /\blookup\b/],
+  ["roomWrite", /\broomWrite\b/],
+  ["Math.random", /\bMath\b\s*\.\s*random\b/],
+  ["Math computed", /\bMath\s*\[/],
+  ["globalThis", /\bglobalThis\b/],
+  ["window", /\bwindow\b/],
+  ["WebSocket", /\bWebSocket\b/],
+  ["XMLHttpRequest", /\bXMLHttpRequest\b/],
+  ["setTimeout", /\bsetTimeout\b/],
+  ["setInterval", /\bsetInterval\b/],
+];
+function stripCommentsAndStrings(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/`(?:\\[\s\S]|[^`\\])*`/g, "''")
+    .replace(/"(?:\\[\s\S]|[^"\\])*"/g, "''")
+    .replace(/'(?:\\[\s\S]|[^'\\])*'/g, "''");
+}
+function findForbiddenSource(source: string): string[] {
+  const findings: string[] = [];
+  for (const match of source.matchAll(/\bimport\s+(?:type\s+)?(?:[^"'`;]*?\s+from\s+)?["']([^"']+)["']/g)) {
+    const spec = match[1]!;
+    if (!ALLOWED_IMPORT_MODULES.has(spec)) findings.push(`import:${spec}`);
+  }
+  for (const match of source.matchAll(/\bexport\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\s+["']([^"']+)["']/g)) {
+    const spec = match[1]!;
+    if (!ALLOWED_IMPORT_MODULES.has(spec)) findings.push(`export:${spec}`);
+  }
+  const code = stripCommentsAndStrings(source);
+  for (const [label, pattern] of FORBIDDEN_IDENTIFIERS) {
+    if (pattern.test(code)) findings.push(label);
+  }
+  for (const match of code.matchAll(/\bprocess\s*\.\s*([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
+    const prop = match[1]!;
+    if (!new Set(["argv", "stdout", "exitCode"]).has(prop)) findings.push(`process.${prop}`);
+  }
+  return findings;
+}
+
+const FORBIDDEN_SOURCE_SYNTHETIC = [
+  'import fs from "fs";',
+  'import cp from "node:child_process";',
+  "const t = performance.now();",
+  "const now = new Date();",
+  "const id = crypto.randomUUID();",
+  'const now = Date["now"]();',
+  'const r = globalThis.Math["random"]();',
+  "const secret = process.env.SECRET;",
+  'const body = await fetch("https://example.com");',
+];
+const INVALID_OPTIONS: [string, unknown][] = [
+  ["options null", null],
+  ["options array", []],
+  ["options string", "seed=1"],
+  ["unknown key", { foo: 1 }],
+  ["seed NaN", { seed: NaN }],
+  ["seed Infinity", { seed: Infinity }],
+  ["seed non-integer", { seed: 1.5 }],
+  ["seed negative", { seed: -1 }],
+  ["members zero", { members: 0 }],
+  ["members negative", { members: -1 }],
+  ["members NaN", { members: NaN }],
+  ["members non-integer", { members: 1.5 }],
+  ["firstInvite negative", { firstInvite: -1 }],
+  ["firstInvite non-integer", { firstInvite: 0.5 }],
+  ["firstInvite NaN", { firstInvite: NaN }],
+  ["firstInvite above members", { firstInvite: 241 }],
+  ["maxFakes zero", { maxFakes: 0 }],
+  ["maxFakes negative", { maxFakes: -1 }],
+  ["maxFakes non-integer", { maxFakes: 1.5 }],
+  ["maxFakes Infinity", { maxFakes: Infinity }],
+  ["sybilsToRank zero", { sybilsToRank: 0 }],
+  ["sybilsToRank negative", { sybilsToRank: -1 }],
+  ["sybilsToRank non-integer", { sybilsToRank: 1.5 }],
+  ["vouchRate negative", { vouchRate: -0.1 }],
+  ["vouchRate > 1", { vouchRate: 1.1 }],
+  ["vouchRate NaN", { vouchRate: NaN }],
+  ["slashRate negative", { slashRate: -0.1 }],
+  ["slashRate > 1", { slashRate: 1.1 }],
+  ["slashRate Infinity", { slashRate: Infinity }],
+  ["popularityNoise negative", { popularityNoise: -1 }],
+  ["popularityNoise NaN", { popularityNoise: NaN }],
+  ["popularityNoise Infinity", { popularityNoise: Infinity }],
+];
+function rejectsOptions(input: unknown): boolean {
+  try {
+    runVouchCostSim(input as VouchCostOptions);
+    return false;
+  } catch {
+    return true;
+  }
+}
 const BOUNDED = ["mutualYes", "newcomerCoverage", "gini", "noShow", "topDecileFakeShare"] as const;
 const MISS_PREFIX: Record<keyof VouchCostReport["checks"], string> = {
   sybilCostHigher: "sybilCost:",
@@ -57,7 +163,19 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   const forbiddenOutput = reports.flatMap(r => (FORBIDDEN_OUTPUT.test(JSON.stringify(r)) ? [`seed ${r.seed}`] : []));
   b.gate("vouch-cost output has no names, lookup, room writes, appearance or standing fields", forbiddenOutput.length === 0, forbiddenOutput.join(",") || `seeds ${SEEDS.join(",")}`);
   const source = readFileSync(new URL("../harness/vouchCost.ts", import.meta.url), "utf8");
-  b.gate("vouch-cost harness has no I/O, lookup, room writes, wall clock or Math.random", !FORBIDDEN_SOURCE.test(source));
+  const sourceFindings = findForbiddenSource(source);
+  const syntheticSourceFindings = FORBIDDEN_SOURCE_SYNTHETIC.filter(snippet => findForbiddenSource(snippet).length === 0);
+  b.gate(
+    "vouch-cost harness rejects I/O, network, lookup, room writes, wall clock, Math.random and process.env source patterns",
+    sourceFindings.length === 0 && syntheticSourceFindings.length === 0,
+    [...sourceFindings, ...syntheticSourceFindings].join(",") || `source clean; ${FORBIDDEN_SOURCE_SYNTHETIC.length}/${FORBIDDEN_SOURCE_SYNTHETIC.length} synthetic bypasses rejected`,
+  );
+  const optionFailures = INVALID_OPTIONS.filter(([, input]) => !rejectsOptions(input)).map(([label]) => label);
+  b.gate(
+    "vouch-cost rejects invalid options up front",
+    optionFailures.length === 0,
+    optionFailures.join(",") || `${INVALID_OPTIONS.length}/${INVALID_OPTIONS.length} invalid option cases rejected`,
+  );
 
   const missFailures: string[] = [];
   for (const r of reports) {
@@ -69,11 +187,12 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   }
   b.gate("vouch-cost miss list records every failed check and ok agrees", missFailures.length === 0, missFailures.join("; ") || `seed 1: ${JSON.stringify(first.missList)}`);
 
-  await b.run("vouch-cost handles an empty world and stays bounded", () => {
-    const empty = runVouchCostSim({ members: 0 });
-    expect(empty.metrics.baseline.members).toBe(0);
-    expect(empty.metrics["pii-free"].newcomerCoverage).toBe(1);
-    expect(Number.isFinite(empty.metrics.baseline.gini)).toBe(true);
+  await b.run("vouch-cost handles a minimum one-member world and stays bounded", () => {
+    const tiny = runVouchCostSim({ members: 1, firstInvite: 1 });
+    expect(tiny.metrics.baseline.members).toBe(1);
+    expect(tiny.metrics["pii-free"].newcomerCoverage).toBeGreaterThanOrEqual(0);
+    expect(tiny.metrics["pii-free"].newcomerCoverage).toBeLessThanOrEqual(1);
+    expect(Number.isFinite(tiny.metrics.baseline.gini)).toBe(true);
   });
 
   const sweep = SWEEP_SEEDS.map(seed => runVouchCostSim({ seed }));
@@ -90,7 +209,7 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   const p1 = first.metrics["pii-free"];
   b.gate("vouch-cost: seed 1 top-decile fake share uses top-decile denominator", b1.topDecileFakeShare === 0.24 && p1.topDecileFakeShare === 0.12, `baseline ${b1.topDecileFakeShare} pii-free ${p1.topDecileFakeShare}`);
   b.gate("vouch-cost: firstInvite=0 yields zero newcomers", runVouchCostSim({ firstInvite: 0 }).metrics.baseline.newcomers === 0);
-  const inviteEdge = [0, 0.5, 1].map(firstInvite => runVouchCostSim({ firstInvite }));
+  const inviteEdge = [0, 1].map(firstInvite => runVouchCostSim({ firstInvite }));
   const inviteEdgeFailures = inviteEdge.flatMap(r => {
     const failures: string[] = [];
     const fi = r.options.firstInvite;
@@ -106,7 +225,7 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   b.gate(
     "vouch-cost: firstInvite<=1 null-caps PII-free sybil cost without a sybilCost miss",
     inviteEdgeFailures.length === 0,
-    inviteEdgeFailures.join("; ") || `firstInvite 0/0.5/1: baseline finite, PII-free null, sybilCostHigher tracked`,
+    inviteEdgeFailures.join("; ") || `firstInvite 0/1: baseline finite, PII-free null, sybilCostHigher tracked`,
   );
   b.gate("vouch-cost: seed 1 independent vouches per ranked sybil computed", first.metrics["pii-free"].independentVouchesPerRankedSybil > 0, `baseline ${b1.independentVouchesPerRankedSybil} pii-free ${p1.independentVouchesPerRankedSybil}`);
 }
