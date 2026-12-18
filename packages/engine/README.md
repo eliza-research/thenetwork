@@ -37,6 +37,8 @@ The [Clef CLI](../sim/clef-fit.ts) runs the [fitter](src/packs/love/clef-fit/ind
 
 Import each pack from `@thenetwork/engine`. Platform uses [`@thenetwork/engine/photos`](src/photos.ts) for screening and rating and owns upload validation and storage.
 
+The [Love assignment](src/packs/love/assign.ts) counts distinct eligible partners. After two or more declined proposals between the same two people in 30 days, it gives other pairs priority if both people have alternatives. It divides the positive pair score by one plus the number of distinct declined proposals. Each proposal counts once. Silence does not count. This rule keeps the existing consent checks, cooldowns and exposure limits.
+
 slop.date onboarding has one implementation: `src/packs/love/extract.ts` (`extractLoveProfile`, `loveOnboardTags`) and `src/packs/love/onboard.ts` (`applyCorrection`, `readBack`, `nextQuestion`). The service runs it as the love app's onboarding loop (`packages/network/service/packs.ts`, `AppHooks.onboarding`), and `pnpm run sim --only onboard` gates it on `packages/sim/evals/love-onboarding/`. Orientation policy (PRD 40.5): "bi", "pan", "queer", "both" and "a mix" leave who the member seeks unset, and the agent asks who they hope to meet. The founder may still pick the other policy (read those words as a seeking set); it is listed as a founder decision.
 
 slop.date private Love standing has one implementation: `src/packs/love/standing.ts` (`LoveStandings`).
