@@ -25,7 +25,7 @@ async function install() {
   try {
     execFileSync("tar", ["-xzf", "-", "-C", staging, "--strip-components=3", `thenetwork-${commit}/tools/vibestack`], { input: archive });
     writeFileSync(join(staging, ".source"), sha256);
-    if (existsSync(stamp)) rmSync(target, { recursive: true });
+    if (existsSync(target)) rmSync(target, { recursive: true, force: true });
     renameSync(staging, target);
   } finally {
     rmSync(staging, { recursive: true, force: true });
