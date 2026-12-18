@@ -188,6 +188,11 @@ describe("config", () => {
     expect(() => loadConfig({ ...DEPLOYED, PORT: "http" })).toThrow(/PORT/);
   });
 
+  test("padded off switches still read as off", () => {
+    expect(loadConfig({ ...DEPLOYED, MIGRATION_DATABASE_URL: undefined, MIGRATE_ON_BOOT: " 0 " }).migrateOnBoot).toBe(false);
+    expect(loadConfig({ ...DEPLOYED, PORT: "4848", BACKEND_STAFF: " off " }).staff).toBeUndefined();
+  });
+
   // spec/bootPolicy.md, "The configured channel alone decides whether a send is real" (owner decision 2026-11-22)
   test("the configured channel alone decides real sends for every app; a channel without its credentials does not start", () => {
     const blooio = { ...DEPLOYED, NETWORK_CHANNEL: "blooio", BLOOIO_API_KEY: "k", BLOOIO_FROM: "+15550100" };
