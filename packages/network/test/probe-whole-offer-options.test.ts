@@ -14,6 +14,10 @@ describe("whole-offer rejection spelled with options/slots", () => {
     "all options don't work",
     "yes, but those options don't work for me",
     "none of the options work",
+    "none of the days work",
+    "none of the days work for me",
+    "none of the dates work",
+    "none of the dates work for me",
     "those times don't work",
     "both times don't work",
   ])("reads %j as yes-but-none-of-those, refusing every offered key", reply => {
