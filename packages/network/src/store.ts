@@ -1,4 +1,4 @@
-// Where the ConsentNetwork keeps its state between processes (docs/network.md 11, admin-console gap 1).
+// Where the ConsentNetwork keeps its state between processes (archived network guide 11, admin-console gap 1).
 //  - MemoryStore: tests and the simulator.
 //  - PgStore: Postgres (PostgreSQL). One JSON document per network in network.network_state, plus
 //    normalized rows the console reads (opportunities, participations, review_items, requests).

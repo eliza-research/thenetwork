@@ -5,7 +5,7 @@
 // spec/consoleWorkspace.md, "Story: Work only in the panels my role and mode allow"
 // spec/consoleWorkspace.md, "Story: Read the audit log as an admin"
 // spec/consoleWorkspace.md, "Story: Reveal one member's private data with a logged reason"
-// Staff access on the server (docs/admin-console.md section 4): role tokens and the old admin token,
+// Staff access on the server (archived admin console guide section 4): role tokens and the old admin token,
 // Cloudflare Access SSO, per-command and per-route role checks, the reviewer of record, the per-member
 // PII reveal, the audit log (written before data is returned), the production switch
 // (OBSERVATORY_REAL_ONLY) and the simulation lab.

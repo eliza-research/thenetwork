@@ -72,7 +72,7 @@ class MessageFixtureNetwork extends StubNetwork {
  * Regression floors (audit P2-20), not targets: pooled over seeds 1-3 at the CI lower bound.
  * Recalibrated from 140 to 120 after OPP18 requester re-ask (spec/probeDispatch.md:44) and
  * D15-D17 single-swap automated review coverage (spec/probeDispatch.md:141) shifted the 3-seed
- * A/A baseline to 135-138 +/- 13.8 pooled SD (docs/results/2026-10-08-network-hardening.md).
+ * A/A baseline to 135-138 +/- 13.8 pooled SD (archived 2026-10-08 network hardening report).
  */
 const ALL_YES_MIN = 0.73;
 const MEETINGS_MIN = 120;

@@ -1,4 +1,4 @@
-// The backup job and the restore drill on the dev Postgres (docs/deploy.md section 8), with a local
+// The backup job and the restore drill on the dev Postgres, with a local
 // S3-compatible stub in place of R2 (no real bucket, no network): the dump is encrypted before upload,
 // a public bucket is refused before anything is uploaded, a restore decrypts, restores with
 // --no-owner --no-privileges into a new database and never changes a role of the source server.

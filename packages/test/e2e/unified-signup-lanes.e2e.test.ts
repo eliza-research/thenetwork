@@ -7,7 +7,7 @@
 // spec/sitePages.md, "Story: Old links never open a retired page"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { APP_IDS, type AppId } from "../../platform/src/apps.ts";
+import { APP_IDS } from "../../platform/src/apps.ts";
 import { Browser, connectMcp, newPhone, pgAvailable, rpc, signIn, startStack, toolData, type Stack } from "./harness.ts";
 
 const T = 180_000;
@@ -196,8 +196,8 @@ describe.skipIf(!pgAvailable)("unified signup, multi-lane enablement, and unvers
       order by nm.app_id
     `;
     expect(afterPause.map(r => [r.app_id, r.participation_state])).toEqual([
-      ["friendship", "normal"],
       ["career", "normal"],
+      ["friendship", "normal"],
       ["love", "paused"],
     ]);
   }, T);

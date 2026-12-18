@@ -89,6 +89,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
   if (
     lower === "packages/core/src/guard.ts" ||
     lower === "packages/platform/src/pg-store.ts" ||
+    lower === "packages/mcp/src/tools.ts" ||
     lower === "spec/automatedreview.md" ||
     lower === "spec/carrierconsent.md" ||
     /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)
@@ -281,6 +282,7 @@ export const REQUIRED_CODEOWNERS_PATHS: readonly string[] = [
   "/packages/core/src/model-output-guard.ts",
   "/packages/platform/src/pg-store.ts",
   "/packages/sim/clef-fit.ts",
+  "/packages/mcp/src/tools.ts",
   "/spec/lock.json",
   "/.github/workflows/",
   "/prompts/",

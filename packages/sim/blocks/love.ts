@@ -60,7 +60,7 @@ const WORLD: WorldSpec = { relay: { engine: true }, review: 3, widen: true, chec
 // Founder decision 2026-10-11 (#22): no photo is shown between members (no photo in the probe, no photo relay);
 // the AI only rates photos. The sim matches the product: the rater is on, the probe photo is off.
 const PACK_WORLD: WorldSpec = { rater: true };
-/** Gates that fail in every photos arm on held-out seeds today (docs/results/2026-10-08-love-pack.md I5.4): tracked, not blocking. */
+/** Gates that fail in every photos arm on held-out seeds today (archived 2026-10-08 love pack report I5.4): tracked, not blocking. */
 const TRACKED = [/^Dates per member-month vs random/, /^Lowest stated identity group/, /^Minor contacts \(age liars\) cut/, /^Adversary contacts cut/, /^Lowest group vs overall/, /^Same, feasible members/,
   // Not in the founder's tracked list, but it does not pass on the pinned seeds (86.9%; I5.4 reports 87% on seeds 13-16 at 4 weeks).
   /^Harm events cut \(not counting/,

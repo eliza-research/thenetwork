@@ -1,5 +1,5 @@
 // Reports, holds and bans across apps, staff verification, and private photos through the service
-// (docs/admin-console.md 3.7.1; founder decisions 2026-10-08: photos and ratings are for verified
+// (archived admin console guide 3.7.1; founder decisions 2026-10-08: photos and ratings are for verified
 // adults only). Postgres in a database of its own per test process; dry-run sends; fictional numbers
 // (+1 212 555 01xx); photos in a temporary folder (no R2).
 import { serveHttp } from "../../core/src/runtime/http.ts";
