@@ -234,6 +234,12 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  apps/backend: {}
+
+  apps/backup: {}
+
+  apps/friends.help: {}
+
   apps/marketing:
     dependencies:
       '@tailwindcss/postcss':
@@ -276,6 +282,8 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
+
+  apps/ntwrk.party: {}
 
   apps/observatory:
     dependencies:
@@ -341,6 +349,8 @@ importers:
         specifier: 20.14.0
         version: 20.14.0
 
+  apps/peon.biz: {}
+
   apps/site:
     dependencies:
       '@thenetwork/design-system':
@@ -381,6 +391,8 @@ importers:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
+  apps/slop.date: {}
+
   packages/blooio:
     dependencies:
       '@thenetwork/core':
@@ -388,6 +400,8 @@ importers:
         version: link:../core
 
   packages/capital: {}
+
+  packages/claude-plugin: {}
 
   packages/core:
     dependencies:
@@ -416,6 +430,10 @@ importers:
       '@elizaos/plugin-network':
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
+
+  packages/corporation: {}
+
+  packages/deploy: {}
 
   packages/design-system:
     dependencies:
@@ -495,6 +513,8 @@ importers:
 
   packages/notify: {}
 
+  packages/openai-plugin: {}
+
   packages/platform:
     dependencies:
       '@thenetwork/blooio':
@@ -504,6 +524,8 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/scripts: {}
+
   packages/sim:
     dependencies:
       '@thenetwork/core':
@@ -512,6 +534,8 @@ importers:
       '@thenetwork/engine':
         specifier: workspace:*
         version: link:../engine
+
+  packages/test: {}
 
   packages/ui:
     dependencies:

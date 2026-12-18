@@ -8,19 +8,17 @@ on:
       - '!spec/models/**'
       - 'packages/core/src/generated/**'
       - 'packages/core/src/vibe/**'
-      - 'scripts/spec-snapshots.ts'
-      - 'scripts/*formal-shard*'
-      - 'tools/vibestack/**'
-      - 'scripts/vibestack.ts'
+      - 'packages/scripts/spec-snapshots.ts'
+      - 'packages/scripts/*formal-shard*'
+      - 'packages/scripts/setup-vibestack.ts'
+      - 'packages/scripts/vibestack.ts'
       - 'apps/site/**'
-      - 'sites/**'
+      - 'apps/*.*/**'
       - 'packages/design-system/**'
       - 'packages/ui/**'
-      - 'deploy/router.ts'
       - 'packages/platform/src/**'
-      - 'scripts/sites-dev.ts'
-      - 'test/bombadil.ts'
-      - 'test/fixtures/browserSignup.ts'
+      - 'packages/test/bombadil.ts'
+      - 'packages/test/fixtures/browserSignup.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -31,7 +29,7 @@ on:
       - '.github/actions/setup-eliza/**'
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/actions/setup-quint/**'
-      - 'scripts/check-verdict.ts'
+      - 'packages/scripts/check-verdict.ts'
   pull_request:
   schedule:
     - cron: '41 3 * * *'
@@ -89,13 +87,13 @@ jobs:
             case "$f" in
               spec/models/*|docs/*|prototype/*)
                 ;;
-              spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|scripts/vibestack.ts|tools/vibestack/*|test/bombadil.ts|test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
+              spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|packages/scripts/vibestack.ts|packages/scripts/setup-vibestack.ts|packages/test/bombadil.ts|packages/test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
                 formal=true; browser=true
                 ;;
-              scripts/spec-snapshots.ts|scripts/*formal-shard*|scripts/check-verdict.ts|test/*|packages/*/src/*|packages/network/service/*|packages/db/*|deploy/backend/*|scripts/require-pg.ts|apps/observatory/src/*|packages/*/db/*|apps/marketing/db/*|packages/network/test/mini.ts)
+              packages/scripts/spec-snapshots.ts|packages/scripts/*formal-shard*|packages/scripts/check-verdict.ts|packages/test/*|packages/mock-services/twins/*|packages/*/src/*|packages/network/service/*|packages/db/*|apps/backend/*|packages/db/require-pg.ts|apps/observatory/src/*|packages/*/db/*|apps/marketing/db/*|packages/network/test/mini.ts)
                 formal=true
                 ;;
-              apps/site/*|sites/*|packages/design-system/*|packages/ui/*|deploy/router.ts|scripts/sites-dev.ts)
+              apps/site/*|apps/*.*/*|packages/design-system/*|packages/ui/*)
                 browser=true
                 ;;
             esac
@@ -107,9 +105,9 @@ jobs:
         if: github.job != 'changes' || github.event_name != 'schedule'
         shell: bash
         env:
-          TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}
+          TOOLS: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'packages/scripts/setup-vibestack.ts') }}
           PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || 'normal' }}
-          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'scripts/vibestack.ts', 'scripts/precompute-formal-shard.ts', 'scripts/formal-shard-weights.json', 'tools/vibestack/vibestack/**', '.github/actions/setup-quint/action.yml') }}
+          FORMAL_INPUTS: ${{ hashFiles('spec/**', 'packages/scripts/vibestack.ts', 'packages/scripts/precompute-formal-shard.ts', 'packages/scripts/formal-shard-weights.json', 'packages/scripts/setup-vibestack.ts', '.github/actions/setup-quint/action.yml') }}
           RESTORE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.cold_formal_cache) || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')) }}
         run: |
           printf '%s\n' "restore=$RESTORE" "profile=$PROFILE" "complete=formal-full-complete-v5-$TOOLS-$PROFILE-$FORMAL_INPUTS-" \
@@ -184,7 +182,7 @@ jobs:
         if: steps.shards.outputs.enabled == 'true'
       - name: Install Quint toolkit for shard
         if: steps.shards.outputs.enabled == 'true'
-        working-directory: tools/vibestack
+        working-directory: .vibestack
         run: pnpm --filter vibestack install --frozen-lockfile --ignore-scripts
       - name: Install pinned Quint Rust evaluator
         if: steps.shards.outputs.enabled == 'true'
@@ -235,14 +233,14 @@ jobs:
             find .spec-cache/formal -maxdepth 1 -type f \( -name 'action-*.json.zst' -o -name 'action-*.json.gz' \) -printf '%f\n' > "$before"
             baseline=("$before")
           fi
-          timeout --kill-after=15s 15m node scripts/precompute-formal-shard.ts "$SHARD" 4 --with-proofs || {
+          timeout --kill-after=15s 15m node packages/scripts/precompute-formal-shard.ts "$SHARD" 4 --with-proofs || {
             status=$?
             if (( status != 124 )); then
               exit "$status"
             fi
             echo '::warning::Formal shard reached its deadline. Publishing completed receipts.'
           }
-          python3 scripts/formal-shard-artifacts.py --shard "$SHARD" 4 stage "$RUNNER_TEMP/formal-shard" "${baseline[@]}"
+          python3 packages/scripts/formal-shard-artifacts.py --shard "$SHARD" 4 stage "$RUNNER_TEMP/formal-shard" "${baseline[@]}"
       - name: Upload formal shard ${{ matrix.shard }}/4 receipts
         if: steps.shard-bundle.outcome == 'success'
         continue-on-error: true
@@ -299,7 +297,7 @@ jobs:
       - name: Prepare pinned Eliza v4 checkout
         uses: ./.github/actions/setup-eliza
         timeout-minutes: 15
-      - run: pnpm --dir tools/vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir .vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
       - name: Install the pinned Quint Rust evaluator
         uses: ./.github/actions/setup-quint
       - name: Require, tune, and pre-warm synthetic Postgres
@@ -310,7 +308,7 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/pg_isready" -h localhost -p 54339 -U runner -d postgres
           "$bin/psql" -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
-          node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/require-pg.ts
           node --import tsx packages/db/dev-pg.ts up
           node --import tsx packages/db/dev-pg.ts template
       - *formal-keys
@@ -324,8 +322,8 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .spec-cache/formal
-          key: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}-${{ hashFiles('spec/**', 'scripts/spec-snapshots.ts', 'scripts/vibestack.ts', 'tools/vibestack/vibestack/**') }}
-          restore-keys: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}-
+          key: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'packages/scripts/setup-vibestack.ts') }}-${{ hashFiles('spec/**', 'packages/scripts/spec-snapshots.ts', 'packages/scripts/vibestack.ts', 'packages/scripts/setup-vibestack.ts') }}
+          restore-keys: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'packages/scripts/setup-vibestack.ts') }}-
       - name: Start the full verification deadline
         env:
           COLD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache }}
@@ -343,7 +341,7 @@ jobs:
         if: steps.shards.outputs.enabled == 'true'
         shell: bash
         run: |
-          if ! timeout --kill-after=15s 16m node scripts/precompute-formal-shard.ts 1 4 --with-proofs; then
+          if ! timeout --kill-after=15s 16m node packages/scripts/precompute-formal-shard.ts 1 4 --with-proofs; then
             echo '::warning::Local precompute did not complete. The full check will decide the verdict.'
           fi
       - name: Wait briefly for peer formal shards 2..4 (cold cache only)
@@ -385,7 +383,7 @@ jobs:
           for shard in 2 3 4; do
             dir="$RUNNER_TEMP/formal-artifacts/cold-formal-actions-${GITHUB_RUN_ATTEMPT}-shard-${shard}"
             if [[ -d "$dir" ]]; then
-              python3 scripts/formal-shard-artifacts.py --shard "$shard" 4 restore "$dir" || true
+              python3 packages/scripts/formal-shard-artifacts.py --shard "$shard" 4 restore "$dir" || true
             fi
           done
       - name: Build the connector CSS
@@ -404,7 +402,7 @@ jobs:
           if [[ "$PROFILE" == nightly ]]; then
             profile_args+=(--nightly)
           fi
-          { timeout --kill-after=15s "${remaining}s" pnpm run --silent check "${profile_args[@]}" || true; } | node scripts/check-verdict.ts
+          { timeout --kill-after=15s "${remaining}s" pnpm run --silent check "${profile_args[@]}" || true; } | node packages/scripts/check-verdict.ts
       - name: Report story QA and emulator status
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -459,15 +457,15 @@ jobs:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
       - run: pnpm --filter vibestack install --frozen-lockfile --ignore-scripts
-        working-directory: tools/vibestack
+        working-directory: .vibestack
       - name: Restore generated model actions
         if: github.event_name != 'workflow_dispatch' || !inputs.cold_formal_cache
         id: generation-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .spec-cache/formal
-          key: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}-${{ hashFiles('spec/**', 'scripts/spec-snapshots.ts', 'scripts/vibestack.ts', 'tools/vibestack/vibestack/**') }}
-          restore-keys: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'tools/vibestack/pnpm-lock.yaml') }}-
+          key: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'packages/scripts/setup-vibestack.ts') }}-${{ hashFiles('spec/**', 'packages/scripts/spec-snapshots.ts', 'packages/scripts/vibestack.ts', 'packages/scripts/setup-vibestack.ts') }}
+          restore-keys: formal-actions-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'packages/scripts/setup-vibestack.ts') }}-
       - name: Require an empty formal action cache for a cold dispatch
         if: github.event_name == 'workflow_dispatch' && inputs.cold_formal_cache
         shell: bash
@@ -498,15 +496,15 @@ jobs:
       - uses: ./.github/actions/setup-pnpm-cache
       - run: pnpm install --frozen-lockfile
       - name: Install only browser runtime dependencies
-        run: pnpm --dir tools/vibestack --filter vibestack --prod install --frozen-lockfile --ignore-scripts
+        run: pnpm --dir .vibestack --filter vibestack --prod install --frozen-lockfile --ignore-scripts
       - name: Restore Playwright Chromium for Bombadil
         id: bombadil-browser-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
-          key: vibespec-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/vibestack/pnpm-lock.yaml') }}
+          key: vibespec-playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/scripts/setup-vibestack.ts') }}
       - name: Install pinned Chromium for Bombadil
-        working-directory: tools/vibestack
+        working-directory: .vibestack
         shell: bash
         run: |
           if [ "${{ steps.bombadil-browser-cache.outputs.cache-hit }}" != "true" ]; then

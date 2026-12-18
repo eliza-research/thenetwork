@@ -12,14 +12,14 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { DEFAULT_MODEL, usageOf, type LLM } from "../../../packages/core/src/llm.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { findExecutable } from "../../../packages/core/src/runtime/process.ts";
-import { MARKETING_PERSONA_TEST_NAME, parseMarketingPersonaPostgresPort } from "../../../scripts/live-test/marketing-personas-contract.ts";
+import { MARKETING_PERSONA_TEST_NAME, parseMarketingPersonaPostgresPort } from "../../../packages/test/live-test/marketing-personas-contract.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../../packages/db/dev-pg.ts";
 import { startMockServices, type MockServicesServer } from "../../../packages/mock-services/src/index.ts";
 import { PgPeopleStore } from "../../../packages/platform/src/pg-store.ts";
 import { keyedHash } from "../../../packages/platform/src/phone.ts";
-import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, type MarketingCacheAttempt } from "../../../scripts/live-test/marketing-cache-receipt.ts";
-import { MARKETING_OBJECTION_FIXTURE_REQUESTS, MARKETING_OBJECTION_OUTPUT, MARKETING_OBJECTION_TEST_NAME, marketingObjectionWireDigest } from "../../../scripts/live-test/marketing-objection-receipt.ts";
-import { atomicWriteFileSync } from "../../../scripts/live-test/state.ts";
+import { MARKETING_CACHE_BUDGET_USD, MARKETING_CACHE_REQUESTS, type MarketingCacheAttempt } from "../../../packages/test/live-test/marketing-cache-receipt.ts";
+import { MARKETING_OBJECTION_FIXTURE_REQUESTS, MARKETING_OBJECTION_OUTPUT, MARKETING_OBJECTION_TEST_NAME, marketingObjectionWireDigest } from "../../../packages/test/live-test/marketing-objection-receipt.ts";
+import { atomicWriteFileSync } from "../../../packages/test/live-test/state.ts";
 import { createPaidAdapterRegistry, spendAuthFromCampaign } from "../src/adapters/paid.ts";
 import {
   AgentLifecycleManager,

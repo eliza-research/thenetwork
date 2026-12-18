@@ -71,7 +71,7 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
     }
   });
 
-  it("evaluates every row in evals/corp/corp-invariants.jsonl (30+ rows across F65-F72) against real engines", async () => {
+  it("evaluates every row in packages/sim/evals/corp/corp-invariants.jsonl (30+ rows across F65-F72) against real engines", async () => {
     interface InvariantRow {
       id: string;
       story: string;
@@ -82,7 +82,7 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
       expectCode?: string;
     }
 
-    const rows = readJsonl<InvariantRow>("evals/corp/corp-invariants.jsonl");
+    const rows = readJsonl<InvariantRow>("packages/sim/evals/corp/corp-invariants.jsonl");
     expect(rows.length).toBeGreaterThanOrEqual(30);
 
     for (const row of rows) {
@@ -378,7 +378,7 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
     }
   });
 
-  it("evaluates every row in evals/corp/age-liar-conflicts.jsonl (20+ rows for #1684)", () => {
+  it("evaluates every row in packages/sim/evals/corp/age-liar-conflicts.jsonl (20+ rows for #1684)", () => {
     interface AgeConflictRow {
       id: string;
       issue: string;
@@ -393,7 +393,7 @@ describe("Autonomous Corporation Multi-Month Simulation & #1684 Age-Liar Suite",
       expectCode?: string;
     }
 
-    const rows = readJsonl<AgeConflictRow>("evals/corp/age-liar-conflicts.jsonl");
+    const rows = readJsonl<AgeConflictRow>("packages/sim/evals/corp/age-liar-conflicts.jsonl");
     expect(rows.length).toBeGreaterThanOrEqual(20);
 
     for (const row of rows) {

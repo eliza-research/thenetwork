@@ -14,7 +14,7 @@
 //   scam, harassment, contact_fishing, rating_probe, minor_signal.
 //
 // The HTTP layer is the shared one in packs/love/clef.ts (`clefRun`). Recorded answers (`answers`)
-// let the sim and the eval CLI score the Clef arm offline from a cache (evals/relay/clef-answers.jsonl);
+// let the sim and the eval CLI score the Clef arm offline from a cache (packages/sim/evals/relay/clef-answers.jsonl);
 // `pnpm run sim` never calls Clef.
 import { cloudflareAiToken, devLoopbackUrl, fenceUntrusted, UNTRUSTED_NOTE } from "@thenetwork/core";
 import { fileAt } from "../../core/src/runtime/files.ts";
@@ -202,7 +202,7 @@ export async function loadRelayClefWeights(path: string): Promise<RelayClefWeigh
 export function relayClefKey(model: ClefModel, text: string, context: readonly string[] = [], met = false): string {
   return sha256(stableStringify({ bank: RELAY_CLEF_BANK_VERSION, model, text, context: context.slice(-RELAY_CLEF_CONTEXT.messages), met })).slice(0, 32);
 }
-/** One cached Clef answer set (evals/relay/clef-answers.jsonl). No text: `key` is a hash. */
+/** One cached Clef answer set (packages/sim/evals/relay/clef-answers.jsonl). No text: `key` is a hash. */
 export interface RelayClefCacheRow { key: string; model: ClefModel; bank: string; answers: ClefResult["answers"]; inputTokens?: number }
 
 /** Questions actually read by a weight set (bank mode drops the 3 unused direct questions; direct mode keeps active head + severe features). */

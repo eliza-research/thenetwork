@@ -18,13 +18,15 @@ const { proposals, runLog } = await runEngine(snapshot /* WorldSnapshot | Engine
 Commands:
 
 ```bash
-pnpm run sim                  # every pack's conformance rules and its world gates, plus the Network sims (scripts/sim.ts)
+pnpm run sim                  # every pack's conformance rules and its world gates, plus the Network sims (packages/sim/run.ts)
 pnpm run sim --only love      # one pack (network | love | career | friendship)
 ```
 
+See the [Clef input format and consent rules](src/packs/love/clef-fit/README.md) before fitting weights.
+
 ## App packs
 
-`runEngine(input, cfg, { pack })` runs one app's matching. A pack (`src/pack.ts` `AppPack`) supplies the ontology (lanes, objectives), eligibility rules, generators, geo, scoring and selection hooks, consent, attention settings, the judge prompts, explanation copy, optional plans and the match vectors (lane memberships, tags, standing); core invariants (minors in no role, blocks, consent before reveal, the leak gate, the judge cannot undo a hard filter) cannot be loosened by a pack. `pnpm run sim` checks them for every pack (scripts/sim/conformance.ts).
+`runEngine(input, cfg, { pack })` runs one app's matching. A pack (`src/pack.ts` `AppPack`) supplies the ontology (lanes, objectives), eligibility rules, generators, geo, scoring and selection hooks, consent, attention settings, the judge prompts, explanation copy, optional plans and the match vectors (lane memberships, tags, standing); core invariants (minors in no role, blocks, consent before reveal, the leak gate, the judge cannot undo a hard filter) cannot be loosened by a pack. `pnpm run sim` checks them for every pack (packages/sim/blocks/conformance.ts).
 
 | Pack | App | Code | Report |
 |---|---|---|---|
@@ -33,7 +35,7 @@ pnpm run sim --only love      # one pack (network | love | career | friendship)
 | `careerPack` | peon.biz | `src/packs/career/` | [career pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-career-pack.md) |
 | `friendshipPack` | friends.help | `src/packs/friendship/` | [friends pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md) |
 
-slop.date onboarding has one implementation: `src/packs/love/extract.ts` (`extractLoveProfile`, `loveOnboardTags`) and `src/packs/love/onboard.ts` (`applyCorrection`, `readBack`, `nextQuestion`). The service runs it as the love app's onboarding loop (`packages/network/service/packs.ts`, `AppHooks.onboarding`), and `pnpm run sim --only onboard` gates it on `evals/love-onboarding/`. Orientation policy (PRD 40.5): "bi", "pan", "queer", "both" and "a mix" leave who the member seeks unset, and the agent asks who they hope to meet. The founder may still pick the other policy (read those words as a seeking set); it is listed as a founder decision.
+slop.date onboarding has one implementation: `src/packs/love/extract.ts` (`extractLoveProfile`, `loveOnboardTags`) and `src/packs/love/onboard.ts` (`applyCorrection`, `readBack`, `nextQuestion`). The service runs it as the love app's onboarding loop (`packages/network/service/packs.ts`, `AppHooks.onboarding`), and `pnpm run sim --only onboard` gates it on `packages/sim/evals/love-onboarding/`. Orientation policy (PRD 40.5): "bi", "pan", "queer", "both" and "a mix" leave who the member seeks unset, and the agent asks who they hope to meet. The founder may still pick the other policy (read those words as a seeking set); it is listed as a founder decision.
 
 slop.date private Lovestanding has one implementation: `src/packs/love/standing.ts` (`LoveStandings`).
 
@@ -124,7 +126,7 @@ The code lines that the 2026-11 work added or changed have no comments (AGENTS.m
 | `src/explain.ts` | Explanations built only from shareable facets, event titles and "you asked about this". A leak checker rejects judge text or objectives containing vocabulary found only in non-shareable facets, and any "canary". | 17.1-17.2, ME-003 |
 | `src/policy.ts` | One global selection per run under constraints: interruption and contribution budgets, no pair reused, no overlapping fixed-time commitments, per-city cap. Order: exposure-floor pass, then a seeded exploration slice (10-15%, alternating dedicated expansion picks and a novelty-weighted pool, sized by a dry run), then greedy with an in-run load penalty and an amortized exposure-debt lift. Fairness: Gini, top-10% share, Lorenz deciles, newcomer and low-exposure coverage, viable coverage, by city and inviter cluster. Blocking-pair count is a diagnostic only. | 14.5, 15.4, 33.8, ME-002, ME-012 |
 | `src/engine.ts` | `runEngine` orchestration and run log. Seed, config hash, input hash, engine/embedding/judge model ids, funnel (member funnel, per-generator counts, rejections per filter, floors, thresholds, budget skips), every scored configuration's components, judge verdicts, empty states with the blocking reason, updated exposure debt, and `search` (the bounded-search totals from `World.match.tally()`). Pure: no `Date.now` and no `Math.random`. | 33.9-33.10, ME-004 |
-| `src/testkit.ts` | Seeded random-world generator for the conformance sim (scripts/sim/conformance.ts), independent of packages/sim. Covers canary facets, alias ids, blocks stored with aliases, minors, holds, travel, multi-home members, dealbreakers, romance prefs, risky events and intents, history and recent proposals. | 34 |
+| `src/testkit.ts` | Seeded random-world generator for the conformance sim (packages/sim/blocks/conformance.ts), independent of packages/sim. Covers canary facets, alias ids, blocks stored with aliases, minors, holds, travel, multi-home members, dealbreakers, romance prefs, risky events and intents, history and recent proposals. | 34 |
 
 ### [Matching and graph research](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/research/matching-and-graphs.md)
 

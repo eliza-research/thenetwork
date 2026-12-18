@@ -427,7 +427,7 @@ module notify_capital {
 
   // packages/notify/README.md "each person gets at most one message per send" and "replicas may
   // overlap safely: a delivery id is recorded once"; scheduler.ts "never sends two";
-  // deploy/backend/backend.ts. An inbox item is in at most one scheduler delivery (and so in
+  // apps/backend/backend.ts. An inbox item is in at most one scheduler delivery (and so in
   // at most one text). Was SD-150; holds since a66f44e (recordDelivery refuses a notified item).
   val oneNotifyTextPerItem: bool =
     SUBJECTS.forall(s => ntf.keys().filter(k => k.contains(s)).size() <= 1)
@@ -999,7 +999,7 @@ module notify_capital {
   // ================================================================================================
   // Run tests: concrete traces from the code and the tests.
 
-  // packages/network/service/service.ts and tests/e2e/notify.e2e.test.ts: a delivered send
+  // packages/network/service/service.ts and packages/test/e2e/notify.e2e.test.ts: a delivered send
   // becomes one item with delivery net:<id>, and the scheduler has nothing to send.
   run projectionRecordsTest =
     initWith("notify", "active")

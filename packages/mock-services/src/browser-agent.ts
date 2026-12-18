@@ -153,7 +153,7 @@ const REPO_ROOT = resolve(HERE_DIR, "../../..");
 
 const PLAYWRIGHT_CANDIDATES: readonly string[] = [
   resolve(REPO_ROOT, "packages/ui/node_modules/playwright/index.mjs"),
-  resolve(REPO_ROOT, "tools/vibestack/node_modules/playwright/index.mjs"),
+  resolve(REPO_ROOT, ".vibestack/node_modules/playwright/index.mjs"),
   resolve(REPO_ROOT, "node_modules/playwright/index.mjs"),
 ];
 
@@ -174,7 +174,7 @@ export async function loadPlaywrightModule(explicitPath?: string): Promise<Playw
   const resolved = resolvePlaywrightModule(explicitPath);
   if (!resolved) {
     throw new Error(
-      "Playwright module not found. Checked PLAYWRIGHT_MODULE, packages/ui/node_modules/playwright, and tools/vibestack/node_modules/playwright.",
+      "Playwright module not found. Checked PLAYWRIGHT_MODULE, packages/ui/node_modules/playwright, and .vibestack/node_modules/playwright.",
     );
   }
   const mod = (await import(pathToFileURL(resolved).href)) as Partial<PlaywrightModuleLike>;

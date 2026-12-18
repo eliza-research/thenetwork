@@ -11,7 +11,7 @@ import {
   getGlobalTrajectoryRecorder,
   setGlobalTrajectoryRecorder,
 } from "@thenetwork/core";
-import { loadConfig } from "../../../deploy/backend/backend.ts";
+import { loadConfig } from "../../../apps/backend/backend.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { loadRelayClefWeights, relayClefDecide, relayClefQuestionsFor } from "../../engine/src/relayClef.ts";
 import { relayClassifierFromEnv } from "../service/relay-endpoint.ts";
 
-const weightsPath = `${import.meta.dirname}/../../../evals/relay/clef-relay-weights.json`;
+const weightsPath = `${import.meta.dirname}/../../engine/src/clef-relay-weights.json`;
 
 test("without Workers AI credentials every environment gets a classifier that cannot run, so a text the rules pass is blocked (owner decision 2026-11-22, D18)", async () => {
   for (const env of [{ PLATFORM_ENV: "dev" }, { PLATFORM_ENV: "staging" }, { PLATFORM_ENV: "production" }, { PLATFORM_ENV: "staging", CLOUDFLARE_ACCOUNT_ID: "a" }, { PLATFORM_ENV: "dev", CLOUDFLARE_AI_TOKEN: "t" }]) {

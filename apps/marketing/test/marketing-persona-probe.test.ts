@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { marketingPersonasLiveProbe } from "../../../scripts/live-test/marketing-personas.ts";
+import { marketingPersonasLiveProbe } from "../../../packages/test/live-test/marketing-personas.ts";
 import {
   MARKETING_PERSONA_BUDGET_USD,
   MARKETING_PERSONA_CHANNELS,
@@ -14,9 +14,9 @@ import {
   MARKETING_PERSONA_MAX_REQUESTS,
   MARKETING_PERSONA_MODEL,
   MARKETING_PERSONA_TEST_NAME,
-} from "../../../scripts/live-test/marketing-personas-contract.ts";
-import { getCaseById } from "../../../scripts/live-test/manifest.ts";
-import type { ProbeContext } from "../../../scripts/live-test/probes.ts";
+} from "../../../packages/test/live-test/marketing-personas-contract.ts";
+import { getCaseById } from "../../../packages/test/live-test/manifest.ts";
+import type { ProbeContext } from "../../../packages/test/live-test/probes.ts";
 
 const child = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ spawnSync: child }));

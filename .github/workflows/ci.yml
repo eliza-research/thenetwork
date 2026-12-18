@@ -1,7 +1,7 @@
-# CI in tiers (docs/tests-policy.md). scripts/ci-plan.ts decides what each event runs:
+# packages/scripts/ci-plan.ts selects the checks for each event.
 #   pull request into develop -> nothing for documentation-only changes; otherwise fast checks and the integration, e2e and
 #                                story QA tests the change reaches (vitest --changed, balanced node + browser shards), or
-#                                all of them when a changed file is in scripts/ci-triggers.ts. A draft runs fast checks only.
+#                                all of them when a changed file is in packages/scripts/ci-triggers.ts. A draft runs fast checks only.
 #   push to develop           -> fast checks, the integration, e2e and story QA tests reached by the commits since the
 #                                last develop run that started (vitest --changed, balanced shards; all of them for the
 #                                same triggers), the simulations and the matching packs (content-addressed by transitive
@@ -110,7 +110,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BEFORE: ${{ steps.base.outputs.before }}
-        run: node scripts/ci-plan.ts
+        run: node packages/scripts/ci-plan.ts
       - name: The retired domain is gone (the hub is ntwrk.party; the old domain only redirects)
         run: |
           if git grep -n -I -E 'ntwrk[.]love' -- .; then echo "use ntwrk.party / api.ntwrk.party instead"; exit 1; fi
@@ -242,8 +242,8 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
         timeout-minutes: 5
-      - name: Install the toolkit (tools/vibestack)
-        run: pnpm --dir tools/vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
+      - name: Install the toolkit (.vibestack)
+        run: pnpm --dir .vibestack --filter vibestack install --frozen-lockfile --ignore-scripts
         timeout-minutes: 5
       - name: Prepare pinned Eliza v4 checkout
         uses: ./.github/actions/setup-eliza
@@ -259,8 +259,8 @@ jobs:
             .cache/typecheck
             .cache/eslint
             .cache/turbo
-          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
-          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'sites/tsconfig.json', 'apps/observatory/tsconfig.json', 'deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
+          key: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'apps/site/tsconfig.tools.json', 'apps/observatory/tsconfig.json', 'packages/deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: fast-cache-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'pnpm-lock.yaml', 'eliza.lock.json', 'eslint.config.js', 'turbo.json', 'tsconfig.json', 'apps/site/tsconfig.tools.json', 'apps/observatory/tsconfig.json', 'packages/deploy/tsconfig.alchemy.json', 'apps/observatory/deploy/tsconfig.json', 'apps/site/tsconfig.json', 'packages/ui/tsconfig.json', 'apps/marketing/tsconfig.json') }}-
       - name: Run typecheck, lint, UI tests, contract mirror, plugins, sites build, router, journey-eval, and emulate audit checks in parallel
         shell: bash
         env:
@@ -290,17 +290,17 @@ jobs:
           p_tc=$!
           run_task lint-ui pnpm exec eslint packages/ui apps packages/mcp/src/pages packages/mcp/src/pages.ts --max-warnings 0 --no-error-on-unmatched-pattern --cache --cache-location .cache/eslint/.eslintcache --cache-strategy content &
           p_lint=$!
-          run_task mirror-design-plugins bash -e -c 'pnpm run check:mirror && pnpm run design:check && node --import tsx plugins/build.ts --check' &
+          run_task mirror-design-plugins bash -e -c 'pnpm run check:mirror && pnpm run design:check && pnpm run plugins:check' &
           p_meta=$!
           run_task ui-test bash -e -c 'pnpm run ui:gen && pnpm --filter @thenetwork/ui run test' &
           p_ui=$!
-          run_task sites-and-router bash -e -c 'node --import tsx --env-file-if-exists=.env sites/sites.ts && pnpm exec vitest run --config deploy/vitest.config.ts' &
+          run_task sites-and-router bash -e -c 'node --import tsx --env-file-if-exists=.env apps/site/sites.ts && pnpm exec vitest run --config apps/site/deploy/vitest.config.ts' &
           p_sites=$!
           run_task journey-eval pnpm run journey-eval -- --offline &
           p_journey=$!
           run_task emulate-audit pnpm run spec:emulate audit --json &
           p_emulate=$!
-          run_task ci-tier-guard node --import tsx scripts/ci-tier-guard.ts &
+          run_task ci-tier-guard node --import tsx packages/scripts/ci-tier-guard.ts &
           p_tier=$!
           failed=0
           for entry in "typecheck:$p_tc" "lint-ui:$p_lint" "mirror-design-plugins:$p_meta" "ui-test:$p_ui" "sites-and-router:$p_sites" "journey-eval:$p_journey" "emulate-audit:$p_emulate" "ci-tier-guard:$p_tier"; do
@@ -328,8 +328,8 @@ jobs:
 
   integration:
     # The integration suite (real Postgres, real HTTP servers, several packages together, the full service; the
-    # security files are part of it), the e2e suite (tests/e2e, the browser-agent Digital Twins included) and the
-    # story QA suite (tests/qa), split into balanced node shards and a dedicated browser shard.
+    # security files are part of it), the e2e suite (packages/test/e2e, the browser-agent Digital Twins included) and the
+    # story QA suite (packages/test/qa), split into balanced node shards and a dedicated browser shard.
     # Sends are dry-run and OTP providers are fakes: nothing leaves the runner.
     name: integration (${{ matrix.label }})
     needs: plan
@@ -385,7 +385,7 @@ jobs:
         run: |
           pg_isready -h localhost -p 54339 -U runner -d postgres
           psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
-          node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/require-pg.ts
           node --import tsx packages/db/dev-pg.ts up
           node --import tsx packages/db/dev-pg.ts template
       - name: Generate design and connector CSS
@@ -440,7 +440,7 @@ jobs:
             fi
             args+=(--changed "$SINCE")
           fi
-          node --env-file-if-exists=.env scripts/vitest-shard.ts "${args[@]}"
+          node --env-file-if-exists=.env packages/scripts/vitest-shard.ts "${args[@]}"
         timeout-minutes: 45
 
   sims:
@@ -490,7 +490,7 @@ jobs:
         run: |
           pg_isready -h localhost -p 54339 -U runner -d postgres
           psql -h localhost -p 54339 -U runner -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET full_page_writes = off" -c "ALTER SYSTEM SET checkpoint_timeout = '30min'" -c "SELECT pg_reload_conf()"
-          node --import tsx scripts/require-pg.ts
+          node --import tsx packages/db/require-pg.ts
           node --import tsx packages/db/dev-pg.ts up
           node --import tsx packages/db/dev-pg.ts template
       - name: Generate design and connector CSS

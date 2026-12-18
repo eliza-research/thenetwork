@@ -13,7 +13,7 @@ import { MunicipalOpenDataProvider } from "../../platform/src/external-recs/muni
 import { MeetupEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { DeviceBridge } from "../../../apps/marketing/src/devices/bridge.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
-import { resolveBackupHeartbeatUrl } from "../../../deploy/backup/backup.ts";
+import { resolveBackupHeartbeatUrl } from "../../../apps/backup/backup.ts";
 import {
   bootSimulationMode,
   buildMockServicesEnv,
@@ -86,7 +86,7 @@ describe("Unified Simulation Mode & Split-Brain Parity", () => {
     const listed = await store.list({ prefix: "photos/" });
     expect(listed.contents.map((c) => c.key)).toContain("photos/test-key.txt");
 
-    // Unauthenticated GET must return exact Cloudflare R2 400 XML expected by deploy/backup/lib.ts
+    // Unauthenticated GET must return exact Cloudflare R2 400 XML expected by apps/backup/lib.ts
     const unauth = await fetch(`${sim.r2Endpoint}/${sim.env.R2_BUCKET}/photos/test-key.txt`);
     expect(unauth.status).toBe(400);
     const xml = await unauth.text();

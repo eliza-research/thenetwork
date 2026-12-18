@@ -646,20 +646,20 @@ describe("Pass 3 P0: Loopback CLI/IDE local_agent surface & notify routing", () 
 });
 
 describe("Pass 3 P1: 5-city skills, plugin manifests, and peon-biz version alignment", () => {
-  test("skills, manifests, and MCP README list all 5 launch cities and peon-biz is v1.5.1", () => {
-    for (const skill of ["ntwrk-party", "slop-date", "friends-help"]) {
-      const md = readFileSync(join(REPO, "sites", "skills", skill, "SKILL.md"), "utf8");
+  test("skills, manifests, and MCP README list all 5 launch cities and peon-biz is v1.5.2", () => {
+    for (const skill of ["ntwrk.party", "slop.date", "friends.help"]) {
+      const md = readFileSync(join(REPO, "apps", skill, "SKILL.md"), "utf8");
       expect(md, skill).not.toContain("Confirm the Bay Area (`sf`) or New York City (`nyc`)");
       for (const city of LAUNCH_CITIES) expect(md, `${skill} ${city}`).toContain(`\`${city}\``);
     }
-    const careerSkill = readFileSync(join(REPO, "sites", "skills", "peon-biz", "SKILL.md"), "utf8");
-    expect(careerSkill).toContain('version: "1.5.1"');
+    const careerSkill = readFileSync(join(REPO, "apps", "peon.biz", "SKILL.md"), "utf8");
+    expect(careerSkill).toContain('version: "1.5.2"');
     expect(careerSkill).toContain("list_looking_for");
     expect(careerSkill).toContain("pause_looking_for");
     expect(careerSkill).toContain("resume_looking_for");
 
-    const claudeManifest = readFileSync(join(REPO, "plugins", "claude", ".claude-plugin", "plugin.json"), "utf8");
-    const openaiManifest = readFileSync(join(REPO, "plugins", "openai", "plugin.json"), "utf8");
+    const claudeManifest = readFileSync(join(REPO, "packages", "claude-plugin", ".claude-plugin", "plugin.json"), "utf8");
+    const openaiManifest = readFileSync(join(REPO, "packages", "openai-plugin", "plugin.json"), "utf8");
     const mcpReadme = readFileSync(join(REPO, "packages", "mcp", "README.md"), "utf8");
     for (const text of [claudeManifest, openaiManifest]) {
       for (const city of ["NYC", "SF", "LA", "Chicago", "Miami"]) expect(text).toContain(city);

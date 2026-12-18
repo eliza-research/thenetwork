@@ -9,12 +9,12 @@ import {
   CANARY_ROLLBACK_SLA_MS,
   verifyBuildProvenance,
   type SlsaSigstoreProvenance,
-} from "../../../deploy/canary-controller.ts";
+} from "../../../packages/corporation/src/canary-controller.ts";
 import {
   evaluateCiTierGuard,
   extractRuntimeConfigDiffsFromPatch,
   verifyCodeownersCoverage,
-} from "../../../scripts/ci-tier-guard.ts";
+} from "../../../packages/scripts/ci-tier-guard.ts";
 import {
   assertSandboxNetworkBlocked,
   classifyAffectedPaths,
@@ -67,7 +67,7 @@ describe("Issue #1686 — Zero-Trust Self-Healing CI Spine, Path Normalization, 
       "weights/clef-weights.json",
       "apps/marketing/src/bandit.ts",
       "apps/marketing/src/constants.ts",
-      "scripts/sim.ts",
+      "packages/sim/run.ts",
       "spec/lock.json",
       ".github/CODEOWNERS",
     ];

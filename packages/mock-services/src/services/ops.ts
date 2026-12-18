@@ -1,4 +1,4 @@
-import { createWavFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
+import { createWavFixture } from "../../../../.vibestack/vibestack/emulate/fixtures.ts";
 import { jsonResponse, md5Hex, numField, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
 import type { MockServiceName, RentAHumanBountyRecord } from "../state.ts";

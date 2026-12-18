@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { EMULATOR_MANIFEST } from "../scripts/vibestack-emulate.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   assertNoSecrets,
@@ -11,7 +12,7 @@ import {
   manifestStatus,
   readManifest,
   verifyEmulatorParity,
-} from "../../../tools/vibestack/vibestack/emulate/index.ts";
+} from "../../../.vibestack/vibestack/emulate/index.ts";
 import { BlooioClient, ChannelSendError, parseBlooioWebhook, SIGNATURE_HEADER, verifyBlooioSignature } from "@thenetwork/blooio";
 import { SimClock, verifyLumaWebhookSignature } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -659,10 +660,10 @@ describe("packages/mock-services external HTTP contracts", () => {
     expect(await betaStillAlive.text()).toBe("beta-data");
   });
 
-  it("validates emulators/manifest.json mock-services coverage and passes diffShapes + assertNoSecrets parity", async () => {
+  it("validates packages/mock-services/emulators/manifest.json mock-services coverage and passes diffShapes + assertNoSecrets parity", async () => {
     const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
-    const manifest = readManifest(repoRoot);
-    const status = manifestStatus(repoRoot);
+    const manifest = readManifest(repoRoot, EMULATOR_MANIFEST);
+    const status = manifestStatus(repoRoot, EMULATOR_MANIFEST);
 
     expect(status.exists).toBe(true);
     expect(status.summary.stale).toBe(0);

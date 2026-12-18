@@ -92,7 +92,7 @@ export function defaultHostMap(apps: Record<McpAppId, McpApp>): Record<string, M
   return out;
 }
 
-/** Local dev: the site ports 5101-5104 in the order the sites use (scripts/sites-dev.ts). */
+/** Local dev: the site ports 5101-5104 in the order the sites use (apps/site/dev.ts). */
 export const devHostMap = (): Record<string, McpAppId> =>
   Object.fromEntries(MCP_APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]]));
 

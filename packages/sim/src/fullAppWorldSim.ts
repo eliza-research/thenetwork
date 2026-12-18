@@ -88,7 +88,7 @@ import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import { upsertSeedVenues } from "../../../apps/observatory/db/seed.ts";
 import type { ObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
-import { createBackend, ipOf, loadConfig } from "../../../deploy/backend/backend.ts";
+import { createBackend, ipOf, loadConfig } from "../../../apps/backend/backend.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../blooio/src/index.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -294,7 +294,7 @@ function extractManifestServicesFromTraffic(entries: readonly MockTrafficEntry[]
   for (const e of entries) {
     const p = e.path;
     const s = e.service;
-    // Granular path-to-manifest-ID mapping (matches emulators/manifest.json IDs).
+    // Granular path-to-manifest-ID mapping (matches packages/mock-services/emulators/manifest.json IDs).
     if (p.includes("/llm/surplus/")) hit.add("surplus");
     if (p.includes("/llm/openai/")) hit.add("openai");
     if (p.startsWith("/cf/")) hit.add("workers-ai");
@@ -893,7 +893,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       observatoryUrl = observatoryServer.openUrl;
     }
 
-    // Helper: signed site-router proxy request (matches deploy/router.ts -> createBackend -> publicApi / mcp).
+    // Helper: signed site-router proxy request (matches apps/site/deploy/router.ts -> createBackend -> publicApi / mcp).
     const siteCall = async (
       app: AppId,
       path: string,

@@ -35,7 +35,7 @@ test.each([undefined, 0, 73])("the scenario CLI applies a seed override of %s to
 }, 100_000);
 
 test("the simulation CLI validates all selected blocks and counts a repeated block once", async () => {
-  const script = "scripts/sim.ts";
+  const script = "packages/sim/run.ts";
   await expect(cli(script, ["--only=evals,"])).rejects.toMatchObject({ code: 2,
     stderr: expect.stringContaining("unknown block: <empty>"), stdout: "" });
   const result = await cli(script, ["--only", "evals", "--only=evals, evals"]);

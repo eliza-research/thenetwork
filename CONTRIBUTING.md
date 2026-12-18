@@ -58,10 +58,10 @@ needs approval. Link the specific story or rule when you propose a change.
   the compiled harness. Each tool runs in its own process group, and a check
   that stops also stops each tool that it started. See the
   [check stages and cache rules](SPEC.md#stages-of-pnpm-check).
-- For work on the generator, follow the [Vibestack contributor guide](tools/vibestack/CONTRIBUTING.md#changing-the-tools)
+- For work on the generator, follow the [Vibestack contributor guide](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/tools/vibestack/CONTRIBUTING.md#changing-the-tools)
   and add a fixture for each new class of error it detects.
 - For a Vibestack browser property, cite the rule and run it on a locally
-  served fixture. Keep a failed trace for replay. The vendored toolchain's
+  served fixture. Keep a failed trace for replay. The pinned toolchain's
   self-test checks its own examples. [Browser checks](SPEC.md#exploring-the-page)
 
 ## 3. What is accepted and what is not
@@ -75,7 +75,7 @@ needs approval. Link the specific story or rule when you propose a change.
 | **Measured quality improvement (hill-climbing)** | A score from section 10 goes up, and no safety gate gets worse (section 7.3). |
 | **Validation of simulations and core algorithms** | Proof that a simulation, a gate, the oracle (the simulator's hidden answer key) or a judge measures the wrong thing, and the fix. |
 | **Security** | A reproduced weakness and its fix, with a security-suite case that fails before the fix. |
-| **Tests that prove real behavior** | A sim gate, a scenario, a corpus row in `evals/`, or an integration or e2e case that fails before the fix and passes after it. |
+| **Tests that prove real behavior** | A sim gate, a scenario, a corpus row in `packages/sim/evals/`, or an integration or e2e case that fails before the fix and passes after it. |
 | **A missing MVP capability** | Link the in-scope product story and the rule the code must implement. |
 
 ### 3.2 Not accepted
@@ -129,7 +129,7 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 | `LLM_MAX_RETRIES` | Retries per LLM call. Default 4. | Optional | |
 | `LLM_DEADLINE_MS` | Limit for one call with all its retries. Default 3 times the timeout. 0 turns it off. | Optional | |
 | `CLOUDFLARE_AI_TOKEN` | Cloudflare Workers AI token for Clef: the slop.date photo rater and the relay scam classifier. | `pnpm run relay-eval --live`, `pnpm run clef features --live`, live photo rating | Cloudflare dashboard, API token with Workers AI permission |
-| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account of the Workers AI token. `scripts/wrangler.sh` also needs it. | With `CLOUDFLARE_AI_TOKEN` | Cloudflare dashboard |
+| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account of the Workers AI token. `packages/deploy/wrangler.sh` also needs it. | With `CLOUDFLARE_AI_TOKEN` | Cloudflare dashboard |
 | `CLEF_MODEL` | Photo rater model: `clef` (default) or `clef-flash`. | Optional | |
 | `RELAY_CLEF_MODEL` | Relay classifier model: `clef-flash` (default) or `clef`. | Optional | |
 | `CLEF_WEIGHTS_PATH` | A fitted Clef weights file. Unset uses the placeholder weights. A file with no version and provenance is refused, and the backend does not start. | Optional | `pnpm run clef fit` output |
@@ -150,7 +150,7 @@ Put your values in `.env` only. `.env` is in `.gitignore`. [.env.example](.env.e
 ### 5.2 Variables you must not set locally
 
 - **Live sends.** `NETWORK_CHANNEL` alone makes sends real, for every app (owner decision 2026-11-22). Without it every send is dry-run. Real texts go to real people. Only the founder approves live sends.
-- **Deploys.** `NTWRK_ALLOW_DEPLOY`. `scripts/wrangler.sh` refuses a deploy without it. Only the founder approves deploys.
+- **Deploys.** `NTWRK_ALLOW_DEPLOY`. `packages/deploy/wrangler.sh` refuses a deploy without it. Only the founder approves deploys.
 - **Production secrets and operations.** `BLOOIO_API_KEY`, `BLOOIO_WEBHOOK_SECRET`, `TWILIO_*`, `TURNSTILE_*`, `PLATFORM_HASH_KEY`, `LEAK_LABEL_KEY`, `PLATFORM_PROXY_SECRET`, `PLATFORM_SESSION_SECRET`, `SERVICE_TURN_SECRET`, `MIGRATION_DATABASE_URL`, `R2_*`, `ALERT_*`, `OPS_*`, `COST_*`, `BACKUP_*`, `OBSERVATORY_CF_ACCESS_*` and all other production-only variables. The dev scripts make safe local values where they need one.
 
 ## 6. The validation layer
@@ -169,7 +169,7 @@ integration tests, and end-to-end tests. Do not add unit or smoke tests.
 | `pnpm run quint:check` | Check the whole-flow Quint models, traces, safety, and reachability. | [Quint toolchain](spec/models/README.md#run-the-models) |
 | `pnpm run spec:check-generated` | Verify the checked-in TypeScript and VibeLang outputs against their sources. | Vibestack toolchain |
 | `pnpm run spec:explore` | Run Bombadil on the Career signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
-| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). | |
+| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/mock-services/emulators/manifest.json`). | |
 | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. | Dev Postgres |
 | `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `love`, `relay`, `career`, `career-seats`, `exchange`, `fallback`, `friendship`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, `marketing`, `journeys`, and `full-app`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, and `full-app` (they skip without it) |
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
@@ -181,10 +181,10 @@ integration tests, and end-to-end tests. Do not add unit or smoke tests.
 | `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
 | `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |
 | `pnpm run security` | The security suite alone (the file list is in AGENTS.md). | Dev Postgres |
-| `pnpm run test:e2e` | `tests/e2e`: the platform and notify through the running service. | Dev Postgres |
-| `pnpm run test:qa` | `tests/qa`: Vitest story-driven QA suite against loopback emulators and local Postgres. | Dev Postgres |
+| `pnpm run test:e2e` | `packages/test/e2e`: the platform and notify through the running service. | Dev Postgres |
+| `pnpm run test:qa` | `packages/test/qa`: Vitest story-driven QA suite against loopback emulators and local Postgres. | Dev Postgres |
 | `pnpm run test:browser-agents` | Playwright browser-agent end-to-end flows (`--install` installs Chromium). | Dev Postgres, Chromium |
-| `node --import tsx --env-file-if-exists=.env plugins/build.ts --check` | The plugin snapshots match `sites/skills`. | |
+| `pnpm run plugins:check` | The plugin snapshots match `apps/<domain>/SKILL.md`. | |
 | `pnpm run sites:build` | The production build of the four sites. | |
 
 Use `REQUIRE_PG=1` for checks that depend on Postgres. Run any other required
@@ -236,7 +236,7 @@ Use this method for every quality change:
 3. Run the same command with the same seeds. Record the result.
 4. Keep the change only if the score improves and every safety gate stays at its value. Canary leaks, invariant violations, minor contacts that break `teenFriendAgeRule` and the `teen_*` gates are always 0.
 5. Repeat from step 2. Report every attempt, also the attempts that failed.
-6. Before the PR, confirm the result on seeds and corpora that you did not tune on. Example: `evals/relay/relay-heldout-2.jsonl` is never used to tune.
+6. Before the PR, confirm the result on seeds and corpora that you did not tune on. Example: `packages/sim/evals/relay/relay-heldout-2.jsonl` is never used to tune.
 7. Give the sample size. For a small difference, give a confidence interval or a significance test.
 
 Commands to measure matching:
@@ -269,9 +269,9 @@ The integration points:
 
 | Entry | Where |
 |---|---|
-| Site skill | `sites/skills/<app>/SKILL.md`, served at `/SKILL.md` on each site |
+| Site skill | `apps/<domain>/SKILL.md`, served at `/SKILL.md` on each site |
 | MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (love), `5103` (career), `5104` (friends) |
-| Plugins | `plugins/claude` (Claude Code marketplace) and `plugins/openai` (ChatGPT and Codex) |
+| Plugins | `packages/claude-plugin` (Claude Code marketplace) and `packages/openai-plugin` (ChatGPT and Codex) |
 | elizaOS | `@elizaos/plugin-network` pinned from `elizaOS/eliza` (`eliza.lock.json`), through the signed contract in `packages/core/src/svc/` |
 
 Start the local platform. It sends nothing. The login codes are printed in the service log.
@@ -286,8 +286,8 @@ Clients to test (test as many as apply to the changed flow):
 
 | Client | How to install | How to connect |
 |---|---|---|
-| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude mcp add --transport http love http://127.0.0.1:5102/mcp`, or the plugin in `plugins/claude` |
-| OpenAI Codex CLI | `npm install -g @openai/codex` | Add the local MCP URL to the Codex config, or the plugin in `plugins/openai` |
+| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude mcp add --transport http love http://127.0.0.1:5102/mcp`, or the plugin in `packages/claude-plugin` |
+| OpenAI Codex CLI | `npm install -g @openai/codex` | Add the local MCP URL to the Codex config, or the plugin in `packages/openai-plugin` |
 | ChatGPT (web or app) | chatgpt.com | Paste "Read https://<site>/SKILL.md and follow it to sign me up for <app>." |
 | Claude (web or app) | claude.ai | The same prompt, or a custom connector to the MCP URL |
 | Hermes Agent (Nous Research) | Its install guide on GitHub (NousResearch) | Its MCP settings, or the skill prompt |

@@ -30,7 +30,7 @@ jobs:
       - name: Build balanced shards for every whole-flow model
         id: plan
         shell: bash
-        run: node scripts/quint-ci-plan.ts "" >> "$GITHUB_OUTPUT"
+        run: node packages/scripts/quint-ci-plan.ts "" >> "$GITHUB_OUTPUT"
 
   models:
     name: quint models (${{ matrix.name }})
@@ -51,7 +51,7 @@ jobs:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
       - name: Install the Quint toolchain
-        working-directory: tools/vibestack
+        working-directory: .vibestack
         run: corepack pnpm@10.24.0 --filter vibestack install --frozen-lockfile --ignore-scripts
         timeout-minutes: 5
       - name: Install the pinned Quint Rust evaluator

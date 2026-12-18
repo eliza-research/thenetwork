@@ -1,5 +1,5 @@
 // Fitting the Clef decision model (clefWeights.ts) from labelled photo pairs. Pure and offline: no
-// file system, no network, no clock (the CLI, scripts/clef-fit.ts, passes the date and file hashes).
+// file system, no network, no clock (the CLI, packages/engine/clef-fit.ts, passes the date and file hashes).
 //
 //   model      Bradley-Terry / pairwise logistic regression per dimension (face, body, overall):
 //              P(a beats b on d) = sigmoid(w_d . (x_a - x_b)), x = a photo's Clef feature row (clef.ts).
@@ -37,7 +37,7 @@ const sig = (z: number) => 1 / (1 + Math.exp(-z));
 const isDim = (x: unknown): x is Dim => x === "face" || x === "body" || x === "overall";
 
 /**
- * Parse one JSONL record from the labelling tool (or any compatible source). Accepts
+ * Parse one JSONL record from a pair label file. Accepts
  * {a, b, winner: "a"|"b"|<photo id>, dim?, rater?} and {flag: <photo id>, reason?, rater?}; skips
  * ("can't tell") and malformed lines return null.
  */

@@ -90,7 +90,7 @@ export interface PublicApiOptions extends AccountHooks {
   proxySecret?: string;
   now?: () => number;
   env?: Env;
-  /** Behind the dev site proxy (scripts/sites-dev.ts), which rewrites Host: read X-Forwarded-Host instead. Dev only (refused elsewhere). */
+  /** Behind the dev site proxy (apps/site/dev.ts), which rewrites Host: read X-Forwarded-Host instead. Dev only (refused elsewhere). */
   trustForwardedHost?: boolean;
   /** The client IP (overrides the rules above; tests). */
   ipOf?: (req: Request, peer?: string) => string;

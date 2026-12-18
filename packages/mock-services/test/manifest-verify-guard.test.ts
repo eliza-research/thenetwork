@@ -3,18 +3,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  EMULATOR_MANIFEST,
   refreshManifestHashes,
   REPO_ROOT,
   runThenetworkEmulateCli,
   VerifiedHashDriftError,
-} from "../../../scripts/vibestack-emulate.ts";
+} from "../scripts/vibestack-emulate.ts";
 import {
   computeContractHash,
-  DEFAULT_MANIFEST_PATH,
   loadManifest,
   resolveManifestStatus,
   type EmulatorEntry,
-} from "../../../tools/vibestack/vibestack/emulate/registry.ts";
+} from "../../../.vibestack/vibestack/emulate/registry.ts";
 import { handleCfAccessRequest } from "../src/services/cf-access.ts";
 import { startMockServices, type MockServicesServer } from "../src/index.ts";
 
@@ -31,22 +31,22 @@ function entry(root: string, service: string, status: EmulatorEntry["status"]): 
     status,
     contractHash: computeContractHash(root, files),
     ...(status === "verified"
-      ? { verifiedAt: VERIFIED_AT, verifiedEndpoints: [`GET /${service}`], capturesDir: `emulators/captures/${service}` }
+      ? { verifiedAt: VERIFIED_AT, verifiedEndpoints: [`GET /${service}`], capturesDir: `packages/mock-services/emulators/captures/${service}` }
       : {}),
   };
 }
 
 describe("refreshManifestHashes verified-entry guard", () => {
   let root: string;
-  const manifestFile = () => path.join(root, DEFAULT_MANIFEST_PATH);
+  const manifestFile = () => path.join(root, EMULATOR_MANIFEST);
   const readRaw = () => readFileSync(manifestFile(), "utf8");
-  const find = (service: string) => loadManifest(root).entries.find((e) => e.service === service)!;
+  const find = (service: string) => loadManifest(root, EMULATOR_MANIFEST).entries.find((e) => e.service === service)!;
   const touch = (service: string, body: string) => writeFileSync(path.join(root, "src", `${service}.ts`), body);
 
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), "manifest-guard-"));
     mkdirSync(path.join(root, "src"), { recursive: true });
-    mkdirSync(path.join(root, "emulators"), { recursive: true });
+    mkdirSync(path.dirname(manifestFile()), { recursive: true });
     for (const service of ["alpha", "beta", "gamma"]) touch(service, `export const ${service} = 1;\n`);
     writeFileSync(
       manifestFile(),
@@ -104,12 +104,12 @@ describe("refreshManifestHashes verified-entry guard", () => {
     // Atomic refusal: not even the unverified entry was restamped.
     expect(readRaw()).toBe(before);
     // The drift stays visible as `stale` instead of being papered over.
-    expect(resolveManifestStatus(root, loadManifest(root)).summary).toMatchObject({ verified: 0, stale: 2 });
+    expect(resolveManifestStatus(root, loadManifest(root, EMULATOR_MANIFEST), EMULATOR_MANIFEST).summary).toMatchObject({ verified: 0, stale: 2 });
   });
 
   it("downgrade policy restamps, marks unverified, and clears verification evidence only on drifted entries", () => {
     touch("alpha", "export const alpha = 2;\n");
-    const result = refreshManifestHashes(root, DEFAULT_MANIFEST_PATH, { verified: "downgrade" });
+    const result = refreshManifestHashes(root, EMULATOR_MANIFEST, { verified: "downgrade" });
     expect(result).toEqual({ total: 3, changed: ["alpha"], verifiedChanged: ["alpha"], downgraded: ["alpha"] });
 
     const alpha = find("alpha");
@@ -117,7 +117,7 @@ describe("refreshManifestHashes verified-entry guard", () => {
     expect(alpha.verifiedAt).toBeUndefined();
     expect(alpha.verifiedEndpoints).toBeUndefined();
     expect(alpha.contractHash).toBe(computeContractHash(root, ["src/alpha.ts"]));
-    expect(alpha.capturesDir).toBe("emulators/captures/alpha");
+    expect(alpha.capturesDir).toBe("packages/mock-services/emulators/captures/alpha");
     expect(JSON.parse(readRaw()).entries[0]).not.toHaveProperty("verifiedAt");
 
     // Untouched verified entry keeps its stamp.
@@ -125,12 +125,12 @@ describe("refreshManifestHashes verified-entry guard", () => {
     expect(beta.status).toBe("verified");
     expect(beta.verifiedAt).toBe(VERIFIED_AT);
     expect(beta.verifiedEndpoints).toEqual(["GET /beta"]);
-    expect(resolveManifestStatus(root, loadManifest(root)).summary).toMatchObject({ verified: 1, unverified: 2, stale: 0 });
+    expect(resolveManifestStatus(root, loadManifest(root, EMULATOR_MANIFEST), EMULATOR_MANIFEST).summary).toMatchObject({ verified: 1, unverified: 2, stale: 0 });
   });
 
   it("allow policy is the only way to keep verified status across a hash change", () => {
     touch("alpha", "export const alpha = 2;\n");
-    const result = refreshManifestHashes(root, DEFAULT_MANIFEST_PATH, { verified: "allow" });
+    const result = refreshManifestHashes(root, EMULATOR_MANIFEST, { verified: "allow" });
     expect(result).toEqual({ total: 3, changed: ["alpha"], verifiedChanged: ["alpha"], downgraded: [] });
     const alpha = find("alpha");
     expect(alpha.status).toBe("verified");
@@ -148,7 +148,7 @@ describe("refreshManifestHashes verified-entry guard", () => {
     touch("alpha", "export const alpha = 2;\n");
     const before = readRaw();
     expect(() =>
-      refreshManifestHashes(root, DEFAULT_MANIFEST_PATH, {
+      refreshManifestHashes(root, EMULATOR_MANIFEST, {
         verified: "deny" as unknown as "refuse",
       }),
     ).toThrow(/invalid verified refresh policy/i);
@@ -159,7 +159,7 @@ describe("refreshManifestHashes verified-entry guard", () => {
     touch("gamma", "export const gamma = 2;\n");
     const before = readRaw();
     expect(() =>
-      refreshManifestHashes(root, DEFAULT_MANIFEST_PATH, {
+      refreshManifestHashes(root, EMULATOR_MANIFEST, {
         verified: null as unknown as "refuse",
       }),
     ).toThrow(/invalid verified refresh policy/i);
@@ -236,18 +236,18 @@ describe("refreshManifestHashes verified-entry guard", () => {
   });
 });
 
-describe("committed emulators/manifest.json verification integrity", () => {
+describe("committed packages/mock-services/emulators/manifest.json verification integrity", () => {
   it("has no stale entries, so a default refresh-hashes would not be refused", () => {
-    const status = resolveManifestStatus(REPO_ROOT, loadManifest(REPO_ROOT));
+    const status = resolveManifestStatus(REPO_ROOT, loadManifest(REPO_ROOT, EMULATOR_MANIFEST), EMULATOR_MANIFEST);
     const stale = status.entries.filter((e) => e.effectiveStatus === "stale").map((e) => `${e.service}: ${e.reason}`);
     expect(stale).toEqual([]);
   });
 
   it("tracks cf-access only through its canonical owner files", () => {
-    const cfAccess = loadManifest(REPO_ROOT).entries.find((e) => e.service === "cf-access")!;
+    const cfAccess = loadManifest(REPO_ROOT, EMULATOR_MANIFEST).entries.find((e) => e.service === "cf-access")!;
     expect(cfAccess.files).toEqual([
       "packages/mock-services/src/services/cf-access.ts",
-      "test/twins/services/cf-access.ts",
+      "packages/mock-services/twins/services/cf-access.ts",
     ]);
   });
 });

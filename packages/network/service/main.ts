@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { RealClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { serviceLoginProblem } from "../../../deploy/backend/backend.ts";
+import { serviceLoginProblem } from "../../../apps/backend/backend.ts";
 import { BlooioClient } from "../../blooio/src/blooio/client.ts";
 import { BlooioAdapter as ProviderAdapter } from "../../blooio/src/adapters/blooio-adapter.ts";
 import { resolveSenderLine } from "../../blooio/src/line.ts";

@@ -264,15 +264,15 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.endsWith("/package.json") ||
     lower === "spec/lock.json" ||
     lower === "eliza.lock.json" ||
-    lower === "emulators/manifest.json" ||
-    lower === "scripts/ci-tier-guard.ts" ||
-    lower === "scripts/sim.ts" ||
-    lower.startsWith("scripts/sim/") ||
+    lower === "packages/mock-services/emulators/manifest.json" ||
+    lower === "packages/scripts/ci-tier-guard.ts" ||
+    lower === "packages/sim/run.ts" ||
+    lower.startsWith("packages/sim/blocks/") ||
     lower === "packages/sim/src/apps/corp/gates.ts" ||
-    lower === "scripts/alchemy.sh" ||
-    lower === "scripts/wrangler.sh" ||
-    lower === "alchemy.run.ts" ||
-    lower === "deploy/canary-controller.ts" ||
+    lower === "packages/deploy/alchemy.sh" ||
+    lower === "packages/deploy/wrangler.sh" ||
+    lower === "packages/deploy/alchemy.run.ts" ||
+    lower === "packages/corporation/src/canary-controller.ts" ||
     lower.endsWith(".lock") ||
     lower.endsWith("lock.json")
   ) {
@@ -291,7 +291,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.includes("corpmodelflywheel") ||
     lower === "apps/marketing/src/bandit.ts" ||
     lower === "apps/marketing/src/constants.ts" ||
-    lower === "scripts/clef-fit.ts" ||
+    lower === "packages/engine/clef-fit.ts" ||
     /(?:^|\/)[^/]*(?:prompt|rubric|weights|bandit|priors|clef|thresholds?)[^/]*\.(?:json|yaml|yml|toml|txt|ts|md)$/i.test(
       lower,
     ) ||

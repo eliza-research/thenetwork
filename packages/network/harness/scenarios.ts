@@ -8,7 +8,7 @@ import { fileAt } from "../../core/src/runtime/files.ts";
 import { DAY, earliestDayKeyOf, HOUR, MINUTE, seedVenuesForCity, UNDER_MIN_AGE_DECLINE, type AppId, type MemberId, type PrimaryBackupVenuePick, type Proposal, type VenueRecord } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import { PolicyPersonaAgent, World, desireById, type Persona, type PersonaContext, type WorldAction } from "@thenetwork/sim";
-import { DATA_DIR } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR } from "../../sim/synthetic/common.ts";
 import { nycPersonas } from "./experiment.ts";
 import { friendFactory } from "./growth.ts";
 import { plans } from "@thenetwork/engine";

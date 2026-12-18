@@ -17,9 +17,9 @@ import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
 import { RealSource } from "../../../apps/observatory/src/sources/real.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
-import { createBackend, ipOf, loadConfig, type Logger } from "../../../deploy/backend/backend.ts";
-import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../deploy/backend/ops.ts";
-import { createPublicEventRefresh } from "../../../deploy/backend/public-events.ts";
+import { createBackend, ipOf, loadConfig, type Logger } from "../../../apps/backend/backend.ts";
+import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../apps/backend/ops.ts";
+import { createPublicEventRefresh } from "../../../apps/backend/public-events.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../../blooio/src/index.ts";
 import { judgeLLM, recommenderLLM, type FallbackInfo } from "../../core/src/llm.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -44,9 +44,9 @@ import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
 import { photoStorageFromEnv } from "../../platform/src/photos.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { serveSite } from "../../../scripts/sites-dev.ts";
-import { buildSite, SITES, type Site } from "../../../sites/sites.ts";
-import { TwinFleet, type TwinServiceName } from "../../../test/twins/index.ts";
+import { serveSite } from "../../../apps/site/dev.ts";
+import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";
+import { TwinFleet, type TwinServiceName } from "../../mock-services/twins/index.ts";
 
 export { pgAvailable };
 

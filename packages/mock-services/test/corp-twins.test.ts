@@ -527,7 +527,7 @@ describe("Autonomous Corporation external-service Digital Twins (All 9 /mock/cor
       "./AGENTS.md",
       "docs/../CLAUDE.md",
       "spec//corpMissions.md",
-      "./emulators/manifest.json",
+      "./packages/mock-services/emulators/manifest.json",
       "../outside.ts",
     ];
     const obfRes = await jsonPost(`${base}/proposals`, {

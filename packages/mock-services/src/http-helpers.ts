@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CORS_HEADERS } from "../../../tools/vibestack/vibestack/emulate/server.ts";
+import { CORS_HEADERS } from "../../../.vibestack/vibestack/emulate/server.ts";
 import type { ChaosEngine } from "./chaos.ts";
 import type { MockServiceName, MockSessionState, MockStateRegistry } from "./state.ts";
 import type { WebhookDispatcher } from "./webhooks.ts";

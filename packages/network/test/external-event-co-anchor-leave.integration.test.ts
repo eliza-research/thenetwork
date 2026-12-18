@@ -4,7 +4,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { seedCity } from "../../../scripts/city-seed.ts";
+import { seedCity } from "../db/city-seed.ts";
 import { NetworkService } from "../service/service.ts";
 
 const T = 60_000;

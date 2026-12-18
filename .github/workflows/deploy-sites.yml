@@ -1,12 +1,12 @@
 # Build, verify in offline workerd, and deploy the four sites as Cloudflare Pages projects via Alchemy v2
-# (deploy/sites.alchemy.ts): ntwrk-party, slop-date, peon-biz and friends-help, production branch main.
-# Each build writes sites/<domain>/dist with the static pages, _headers, the skill files, and an
-# advanced-mode _worker.js (deploy/router.ts) with _routes.json.
+# (apps/site/deploy/sites.alchemy.ts): ntwrk-party, slop-date, peon-biz and friends-help, production branch main.
+# Each build writes apps/<domain>/dist with the static pages, _headers, the skill files, and an
+# advanced-mode _worker.js (apps/site/deploy/router.ts) with _routes.json.
 #
 #   push to main -> typecheck, build, offline workerd verification, then behind the "production"
 #                   GitHub environment (required reviewers set by founder): inspect live production
 #                   bindings and Turnstile hostname coverage, build, pre-warm Wrangler, and run a
-#                   single-pass Alchemy v2 deploy with post-deploy deploy/smoke.ts verification.
+#                   single-pass Alchemy v2 deploy with post-deploy apps/site/deploy/smoke.ts verification.
 #   pull request -> nothing here: ci.yml's fast job typechecks, builds the sites for production and verifies
 #                   the router in offline workerd. No PR previews: PR code never runs next to deploy tokens.
 #
@@ -24,9 +24,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'alchemy.run.ts'
+      - 'packages/deploy/alchemy.run.ts'
       - 'apps/site/**'
-      - 'sites/**'
+      - 'apps/*.*/**'
       - 'packages/design-system/**'
       - 'packages/ui/**'
       - 'packages/core/src/generated/**'
@@ -35,19 +35,9 @@ on:
       - 'packages/platform/src/proxy.ts'
       - 'packages/platform/src/apps.ts'
       - 'packages/platform/src/body.ts'
-      - 'deploy/alchemy-sites.ts'
-      - 'deploy/sites.alchemy.ts'
-      - 'deploy/tsconfig.alchemy.json'
-      - 'deploy/pages-worker.ts'
-      - 'deploy/router.ts'
-      - 'deploy/smoke.ts'
-      - 'deploy/vitest.config.ts'
-      - 'deploy/worker.test.ts'
-      - 'scripts/alchemy.sh'
-      - 'scripts/sites-dev.ts'
-      - 'tools/vibestack/tsconfig.base.json'
-      - 'tools/vibestack/vibestack/alchemy.ts'
-      - 'tools/vibestack/vibestack/design/**'
+      - 'packages/deploy/tsconfig.alchemy.json'
+      - 'packages/deploy/alchemy.sh'
+      - 'packages/scripts/setup-vibestack.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -70,7 +60,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Keep in step with WRANGLER_VERSION in scripts/wrangler.sh and deploy/alchemy-sites.ts.
+  # Keep in step with WRANGLER_VERSION in packages/deploy/wrangler.sh and apps/site/deploy/alchemy-sites.ts.
   WRANGLER_VERSION: "4.136.3"
   ALCHEMY_FAST_DISTILLED: "1"
   TURBO_TELEMETRY_DISABLED: "1"
@@ -96,11 +86,11 @@ jobs:
       - name: Typecheck sites, router, scripts, and Alchemy stack (parallel)
         shell: bash
         run: |
-          pnpm exec tsc --noEmit -p sites/tsconfig.json &
+          pnpm run typecheck:sites &
           p1=$!
           pnpm --filter @thenetwork/site run typecheck &
           p2=$!
-          pnpm exec tsc --noEmit -p deploy/tsconfig.alchemy.json &
+          pnpm exec tsc --noEmit -p packages/deploy/tsconfig.alchemy.json &
           p3=$!
           s1=0; s2=0; s3=0
           wait "$p1" || s1=$?
@@ -115,7 +105,7 @@ jobs:
           MCP_URL: "https://{domain}/mcp"
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
       - name: Offline edge router verification in workerd (test:deploy)
-        run: pnpm exec vitest run --config deploy/vitest.config.ts
+        run: pnpm exec vitest run --config apps/site/deploy/vitest.config.ts
         timeout-minutes: 5
 
   production:
@@ -150,7 +140,7 @@ jobs:
         run: |
           node --import tsx --input-type=module - <<'JS'
           import { createHash } from "node:crypto";
-          import { SITES } from "./sites/sites.ts";
+          import { SITES } from "./apps/site/sites.ts";
           import { toAppId } from "./packages/core/src/types.ts";
           const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, TURNSTILE_SITE_KEY: sitekey, PAGES_OPERATION: operation } = process.env;
           const inspectOnly = operation === "inspect";
@@ -250,7 +240,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           mkdir -p .alchemy/state
-          bash scripts/alchemy.sh provider check-env
+          bash packages/deploy/alchemy.sh provider check-env
       - name: Plan Pages deployment (read-only inspect)
         if: github.event_name == 'workflow_dispatch' && inputs.pages_operation == 'inspect'
         env:
@@ -264,7 +254,7 @@ jobs:
           R2_STATE_SECRET_ACCESS_KEY: ${{ secrets.R2_STATE_SECRET_ACCESS_KEY }}
           BACKEND_ORIGIN: ${{ vars.BACKEND_ORIGIN }}
           BACKEND_LIVE: ${{ vars.BACKEND_LIVE }}
-        run: bash scripts/alchemy.sh plan --config deploy/sites.alchemy.ts --stage production --no-input
+        run: bash packages/deploy/alchemy.sh plan --config apps/site/deploy/sites.alchemy.ts --stage production --no-input
       - name: Deploy and smoke-verify all four Pages sites via Alchemy v2
         id: deploy
         if: github.event_name == 'push' || inputs.pages_operation != 'inspect'
@@ -280,7 +270,7 @@ jobs:
           BACKEND_ORIGIN: ${{ vars.BACKEND_ORIGIN }}
           BACKEND_LIVE: ${{ (vars.BACKEND_LIVE == 'true' || (github.event_name == 'workflow_dispatch' && (inputs.pages_operation == 'repair-and-deploy' || inputs.pages_operation == 'repair-proxy-and-deploy'))) && 'true' || 'false' }}
           NTWRK_ALLOW_DEPLOY: "1"
-        run: bash scripts/alchemy.sh deploy --config deploy/sites.alchemy.ts --stage production --adopt --yes --no-input
+        run: bash packages/deploy/alchemy.sh deploy --config apps/site/deploy/sites.alchemy.ts --stage production --adopt --yes --no-input
       - name: Save Alchemy sites state (local fallback only)
         if: vars.ALCHEMY_ALLOW_LOCAL_STATE == '1' && (github.event_name == 'push' || inputs.pages_operation != 'inspect') && !cancelled() && steps.deploy.outcome != 'skipped'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

@@ -4,7 +4,7 @@
  * Serves valid CRC32 + zlib-deflated 256x256 PNG tiles for Observatory Leaflet maps
  * in Simulation Mode so browser sessions make zero external requests to `tile.openstreetmap.org`.
  */
-import { createPngFixture } from "../../../../tools/vibestack/vibestack/emulate/fixtures.ts";
+import { createPngFixture } from "../../../../.vibestack/vibestack/emulate/fixtures.ts";
 import { md5Hex, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 
 const MIN_ZOOM = 0;

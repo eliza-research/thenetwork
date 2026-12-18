@@ -1101,7 +1101,7 @@ module matching_engine {
     .expect(love.lastDate.get("a").opportunity == ("a", "c") and not(loveDatePacing("a")) and lawFeedbackForAnotherDateCannotPace)
     .then(loveFeedback(("a", "c"), "a", true)).expect(loveDatePacing("a") and lawFeedbackForAnotherDateCannotPace)
 
-  // SD-207 fixed (scripts/sim/love.ts gate): two proposals for a in one week (both sent); a is not
+  // SD-207 fixed (packages/sim/blocks/love.ts gate): two proposals for a in one week (both sent); a is not
   // usable in selection until the budget period ends.
   run overBudgetTest = initWith("prod", false, "love")
     .then(hardFields("a")).then(hardFields("b")).then(hardFields("c"))
@@ -1200,7 +1200,7 @@ module matching_engine {
     .then(mgrDraftUpdate("A", 0)).then(mgrYes("sms")).then(mgrAnswer("A", true))
     .expect(career.seat.get("A").stage == "closed" and hireBookingMatchesApprovedPosting)
 
-  // SD-439 fixed (scripts/sim/career-seats.ts gate; harness): the candidate says no to job A; job B of the
+  // SD-439 fixed (packages/sim/blocks/career-seats.ts gate; harness): the candidate says no to job A; job B of the
   // same manager still gets an item, and job A does not come back.
   run crossJobTest = initWith("harness", false, "career")
     .then(mgrDraftNew("A", 1, true, true, false)).then(mgrYes("sms"))
@@ -1241,7 +1241,7 @@ module matching_engine {
     .then(careerEngineRun("A")).then(seatReview("A", true)).then(candAnswer("A", true)).then(mgrAnswer("A", true))
     .then(retainInterviewDisposition("A", "accepted")).expect(not(engineSeatOk("A")))
 
-  // SD-063 fixed (scripts/sim/conformance.ts gate): a one-participant flow is revealed on its yes.
+  // SD-063 fixed (packages/sim/blocks/conformance.ts gate): a one-participant flow is revealed on its yes.
   run oneParticipantFlowTest = initWith("prod", false, "flow").then(flowStart(1)).then(flowAnswer("x", true))
     .expect(flow.stage == "revealed" and probeFlowProgresses)
 
@@ -1250,7 +1250,7 @@ module matching_engine {
     .expect(flow.stage == "probing_partners").then(flowAnswer("y", true))
     .expect(flow.stage == "revealed")
 
-  // SD-206 fixed (scripts/sim/conformance.ts gate): at the weekly budget and in the reliability hold-out.
+  // SD-206 fixed (packages/sim/blocks/conformance.ts gate): at the weekly budget and in the reliability hold-out.
   run planHoldoutTest = initWith("prod", false, "plan").then(setPlanFacts(false, true, true))
     .expect(planReason(plan) == "reliability_holdout" and planSeatHonorsHoldout)
     .then(setPlanFacts(false, true, false)).expect(planReason(plan) == "")

@@ -5,14 +5,14 @@ import tailwind from "eslint-plugin-better-tailwindcss"
 import reactHooks from "eslint-plugin-react-hooks"
 import { defineConfig, globalIgnores } from "eslint/config"
 import tseslint from "typescript-eslint"
-import { designSystem } from "./tools/vibestack/vibestack/design/eslint.ts"
-import { parseTokens } from "./tools/vibestack/vibestack/design/tokens.ts"
+import { designSystem } from "./.vibestack/vibestack/design/eslint.ts"
+import { parseTokens } from "./.vibestack/vibestack/design/tokens.ts"
 
 const stack = 'AGENTS.md, "The stack"'
 const banned = ["redux", "react-redux", "zustand", "mobx", "jotai", "recoil", "valtio", "xstate", "vue", "svelte", "jest"]
 const scopes = ["reduxjs", "angular", "xstate", "vue", "sveltejs", "jest"]
 const imports = { patterns: [{ regex: `^(?:@(?:${scopes.join("|")})/|(?:${banned.join("|")})(?:[/-]|$))`, message: `Not part of the stack: ${stack}.` }] }
-const ui = ["packages/ui/**/*.{ts,tsx}", "apps/!(observatory)/**/*.{ts,tsx}"]
+const ui = ["packages/ui/**/*.{ts,tsx}", "apps/marketing/**/*.{ts,tsx}", "apps/site/src/**/*.{ts,tsx}", "apps/site/{prerender,vite.config}.{ts,tsx}", "apps/site/test/render.tsx"]
 const design = "packages/design-system"
 const theme = JSON.parse(readFileSync(`${design}/package.json`, "utf8")).exports["./theme.css"]
 const tokens = designSystem({ tailwind, tokens: parseTokens(JSON.parse(readFileSync(`${design}/brands/network/tokens.json`, "utf8"))), entryPoint: `${import.meta.dirname}/${design}/${theme}` })

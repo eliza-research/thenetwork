@@ -1,4 +1,4 @@
-import { CORS_HEADERS } from "../../../../tools/vibestack/vibestack/emulate/server.ts";
+import { CORS_HEADERS } from "../../../../.vibestack/vibestack/emulate/server.ts";
 import { jsonResponse, parseJsonBody, sha256Hex, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { EmailDomainState, EmailMessageRecord, MockSessionState } from "../state.ts";
 import { onCitizenOutboundTouch, resolveCitizen } from "./citizens.ts";

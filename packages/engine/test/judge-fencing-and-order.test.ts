@@ -122,7 +122,7 @@ describe("nonce fencing on production LLM judge, extract, and Clef prompts", () 
 });
 
 function reviewPacketFixture(id: string): ReviewPacket {
-  const cases = readFileSync(new URL("../../../evals/review/review-packets.jsonl", import.meta.url), "utf8").trim().split("\n");
+  const cases = readFileSync(new URL("../../sim/evals/review/review-packets.jsonl", import.meta.url), "utf8").trim().split("\n");
   const fixture = cases.map(line => JSON.parse(line)).find(entry => entry.id === id);
   if (!fixture) throw new Error(`missing review fixture: ${id}`);
   return { ...fixture.packet, basePacketHash: "fixture", packetHash: "fixture" };

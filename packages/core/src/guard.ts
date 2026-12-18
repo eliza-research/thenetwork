@@ -413,7 +413,7 @@ let LABEL_KEY: string | undefined = (globalThis as { process?: { env?: Record<st
 
 /**
  * Key the leak labels (core-6). Production and staging call it at start with LEAK_LABEL_KEY (at least 32
- * bytes; deploy/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
+ * bytes; apps/backend loadConfig refuses to start without it), so a stored label cannot be reversed by
  * hashing guesses. Dev and the simulations stay unkeyed, so their labels are reproducible.
  */
 export function setLeakLabelKey(key: string | undefined): void {

@@ -14,7 +14,7 @@
  * NOTE: Zero Resy/OpenTable scraping endpoints — reservations are deep-link only!
  */
 
-import { CORS_HEADERS } from "../../../../tools/vibestack/vibestack/emulate/server.ts";
+import { CORS_HEADERS } from "../../../../.vibestack/vibestack/emulate/server.ts";
 import { jsonResponse, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import { getLayer2State } from "../seeds/index.ts";
 import type { SeedVenue } from "../seeds/types.ts";

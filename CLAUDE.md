@@ -3,7 +3,7 @@
 Read this file, [README.md](README.md), [SPEC.md](SPEC.md), and
 [CONTRIBUTING.md](CONTRIBUTING.md) before working. Keep `AGENTS.md` and `CLAUDE.md` byte-identical.
 
-This procedure applies the [Vibestack agent guide](tools/vibestack/AGENTS.md)
+This procedure applies the [Vibestack agent guide](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/tools/vibestack/AGENTS.md)
 to The Network.
 
 The Network is a [Slop](https://slop.cash) bounty repository. The monthly
@@ -89,7 +89,7 @@ accepted merges and pays after maintainer review. There is no escrow.
   Eligible Slop.cash submissions incur a Points debit under the published policy.
 - Write in ASD-STE100 Simplified Technical English (CONTRIBUTING.md section 13).
 
-**Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `deploy/backend/backend.test.ts`, `deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
+**Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `apps/backend/backend.test.ts`, `apps/site/deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
 
 **Postgres in the simulations.** The safety, ops, pipeline, pipeline-love and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. CI's sim job has a Postgres service and `REQUIRE_PG=1`, and it fails on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
 
@@ -144,10 +144,10 @@ pnpm run sim --with-capital   # adds the network-capital block (32 paired seeds;
 pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)
 pnpm run mocks:dev            # local loopback Digital Twins server (packages/mock-services)
 pnpm run typecheck
-node --import tsx --env-file-if-exists=.env plugins/build.ts --check
+pnpm run plugins:check
 pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg)
-pnpm run test:e2e             # e2e: the full service and platform through HTTP (tests/e2e; needs Postgres)
-pnpm run test:qa              # Vitest story-driven QA suite (tests/qa; needs Postgres)
+pnpm run test:e2e             # e2e: the full service and platform through HTTP (packages/test/e2e; needs Postgres)
+pnpm run test:qa              # Vitest story-driven QA suite (packages/test/qa; needs Postgres)
 pnpm run test:browser-agents  # Playwright browser-agent e2e suite (--install installs Chromium)
 pnpm run security             # the security subset of the integration suite (12 files; list below)
 pnpm run clef <fit|calibrate|features|audit|synth>   # P2 Clef weight fitting. Only `features --live` calls Workers AI
@@ -192,7 +192,7 @@ pnpm run sites:dev            # the four sites only, /api/* proxied to :8790
 - Never set `NETWORK_CHANNEL` locally. It alone makes sends real, for every app; without it every send is dry-run.
 - The local dev Postgres for the Observatory is on port **54339**. Do not touch port 54329; another tool uses it.
 - `apps/observatory/db/seed.ts` refuses non-local hosts. Do not pass `--allow-remote` unless a human asks.
-- Cloudflare deploys and local `workerd` runtime use [Alchemy v2](.agents/skills/alchemy/SKILL.md) (`alchemy.run.ts`, `scripts/alchemy.sh`, `pnpm run dev:cf`, `pnpm run deploy:plan`, `pnpm run deploy`, `pnpm run test:deploy`). Direct Wrangler invocations go through `scripts/wrangler.sh`. Both refuse mutating Cloudflare changes unless `NTWRK_ALLOW_DEPLOY=1` is set with founder approval.
+- Cloudflare deploys and local `workerd` runtime use [Alchemy v2](.agents/skills/alchemy/SKILL.md) (`packages/deploy/alchemy.run.ts`, `packages/deploy/alchemy.sh`, `pnpm run dev:cf`, `pnpm run deploy:plan`, `pnpm run deploy`, `pnpm run test:deploy`). Direct Wrangler invocations go through `packages/deploy/wrangler.sh`. Both refuse mutating Cloudflare changes unless `NTWRK_ALLOW_DEPLOY=1` is set with founder approval.
 
 ## Results
 
@@ -233,9 +233,9 @@ repository skill discovery can read these files directly.
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
 | [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibestack Studio |
-| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
+| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`packages/mock-services/emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
 | [QA testing](.agents/skills/qa-testing/SKILL.md) | Running change-scoped, cached story-driven QA (`pnpm run spec:qa`) over affected `spec/**/*.md` stories, capturing failure evidence bundles, and stamping receipts |
-| [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
+| [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `packages/deploy/alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
 | [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
 | [Remote](.agents/skills/remote/SKILL.md) | Setting up, configuring, or debugging remote boxes (`vibestack-remote`, `vibestack.json` `remote`, `[remote]` output, or cloud containers) |
 | [Bug review](.agents/skills/bug-review/SKILL.md) | Finishing an application, feature, or non-trivial PR: parallel review for bugs, leaks, state/rendering issues, inefficiencies, and code smells past `pnpm run check` |
@@ -254,14 +254,14 @@ Screen and synthesize the designs before implementing.
 
 ## The stack
 
-The application, tests, and vendored Vibestack toolchain use Node 26
+The application, tests, and pinned Vibestack toolchain use Node 26
 and pnpm. Use the Node patch version in `.nvmrc`. Pure rules, transitions and
 validation types come from Quint. Existing services consume its generated
 TypeScript at their boundaries. Backend health, shutdown, and alert
 dispatch use compiled VibeLang shells. Cloudflare edge routing, Pages projects,
 Observatory Container Worker, R2 buckets, and offline `workerd` deploy tests
 (`pnpm run test:deploy`) use [Alchemy v2](.agents/skills/alchemy/SKILL.md)
-(`alchemy.run.ts`) alongside the Railway backend. The public sites, connector authorization, and staff console use React 19
+(`packages/deploy/alchemy.run.ts`) alongside the Railway backend. The public sites, connector authorization, and staff console use React 19
 and the shared design system. Put brand tokens in `packages/design-system`
 and shared components in `packages/ui`. Each brand sets `data-brand` on
 an ancestor. Use the existing theme classes and token utilities.
@@ -463,7 +463,7 @@ indicators. Review the content and layout across two or three passes.
 - Use real local services and their reset support. Simulate an external
   provider at its boundary when it costs money, cannot be reset, or has
   irreversible effects (`vibestack/emulate` or `vercel-labs/emulate`, tracked
-  in `emulators/manifest.json` per the
+  in `packages/mock-services/emulators/manifest.json` per the
   [`external-service-testing` skill](.agents/skills/external-service-testing/SKILL.md)).
 - Assert behavior an end user can observe. Leave proved guards and
   transitions to the model except where a journey exercises them. Treat
@@ -473,7 +473,7 @@ indicators. Review the content and layout across two or three passes.
   and imports the generated machine's types only.
   [Conformance reference](SPEC.md#conformance)
 - A Vibestack page served by a package's local `start` or `dev` can use
-  Bombadil's `explore` stage. Write properties in `test/bombadil.ts` and
+  Bombadil's `explore` stage. Write properties in `packages/test/bombadil.ts` and
   cite their rules. Keep browser exploration on a local fixture with dry-run
   sends. [Exploration reference](SPEC.md#exploring-the-page)
 - Verify Cloudflare Workers and static asset bundles offline inside local
@@ -497,7 +497,7 @@ the post-development quality passes in order:
 1. [`external-service-testing`](.agents/skills/external-service-testing/SKILL.md) —
    when external services were added or changed, confirm every outbound
    service has a stateful network-boundary emulator in
-   `emulators/manifest.json`, passes offline tests, and reports any
+   `packages/mock-services/emulators/manifest.json`, passes offline tests, and reports any
    `unverified` or `stale` status.
 2. [`bug-review`](.agents/skills/bug-review/SKILL.md) — catch and resolve
    all `P0`/`P1` defects (and any `P2`s worth fixing), leaks, and

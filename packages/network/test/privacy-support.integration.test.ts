@@ -17,9 +17,9 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { createServiceMcp } from "../service/serve.ts";
 import { START } from "./mini.ts";
-import { backup } from "../../../deploy/backup/backup.ts";
-import { restore } from "../../../deploy/backup/restore.ts";
-import { backupCli, fakeBucket } from "../../../deploy/backup/test-fixture.ts";
+import { backup } from "../../../apps/backup/backup.ts";
+import { restore } from "../../../apps/backup/restore.ts";
+import { backupCli, fakeBucket } from "../../../apps/backup/test-fixture.ts";
 
 const T = 300_000;
 const RESTORED = `restore_privacy_${process.pid}`;
@@ -558,7 +558,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       SURPLUS_API_KEY: "synthetic-surplus-key", SURPLUS_BASE_URL: "http://127.0.0.1:9/v1", OPENAI_BASE_URL: "http://127.0.0.1:9/v1",
       PHOTO_STORAGE: "r2", R2_ENDPOINT: "http://127.0.0.1:9", R2_BUCKET: "fixture", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
-    const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../deploy/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../apps/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     let output = "";
     const decoder = new TextDecoder();
     const out = proc.stdout!.pipeTo(new WritableStream<Uint8Array>({

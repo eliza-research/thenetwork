@@ -68,7 +68,7 @@ Imported from `quint/auth_edge.qnt` at `30d950e`. See [model index](README.md) f
 //   packages/platform/src/pg-store.ts     hit, sessions, revokeSession, rotateSession, attachPerson (bindSessions),
 //     admitMembership, endUnboundAccess, deleteAll, purge
 //   packages/platform/src/cloud-delegation.ts and packages/core/src/svc/network-delegation.ts
-//   packages/platform/src/proxy.ts, deploy/router.ts, deploy/backend/backend.ts (normalizeEdge)
+//   packages/platform/src/proxy.ts, apps/site/deploy/router.ts, apps/backend/backend.ts (normalizeEdge)
 //   packages/core/src/svc/svc-auth.ts and the signed endpoints that use it
 //
 // Abstractions (each one is listed so that a reader can check it):
@@ -163,7 +163,7 @@ module auth_edge {
   }
   type Otp = { buckets: (str, str) -> Bucket, inflight: int -> StartReq, nextRid: int, challenge: str -> Challenge }
   type Sess = { rows: int -> Session, jar: str -> int, nextSid: int, pendingRot: Set[Rot] }
-  // One PLATFORM_PROXY_SECRET on the backend and one in the site routers (deploy/backend/backend.ts).
+  // One PLATFORM_PROXY_SECRET on the backend and one in the site routers (apps/backend/backend.ts).
   type Edge = { backendSecret: int, siteSecret: int }
   type Svc = { inflight: Set[SvcReq], seen: Set[str], effects: str -> int }
   type Ghost = {
@@ -774,7 +774,7 @@ module auth_edge {
 
   // ------------------------------------------------------------------ proxy-signature, edge-trust, proxy-secret-rotation
 
-  // deploy/router.ts signs with the site's PLATFORM_PROXY_SECRET; deploy/backend/backend.ts
+  // apps/site/deploy/router.ts signs with the site's PLATFORM_PROXY_SECRET; apps/backend/backend.ts
   // normalizeEdge verifies with the backend's secret, then with PLATFORM_PROXY_SECRET_PREVIOUS when it is
   // set (backend.ts), and the 60 s window (proxy.ts); deployed, an unverified /api or /mcp
   // request answers 421 (backend.ts). The attacker sends directly with forged headers: a

@@ -22,12 +22,12 @@ import {
   type FaultRule,
   type FaultRuleInput,
   type ParsedRequest,
-} from "../../../tools/vibestack/vibestack/emulate/server.ts";
+} from "../../../.vibestack/vibestack/emulate/server.ts";
 import {
   redactHeaders,
   redactPayload,
   redactStringSecrets,
-} from "../../../tools/vibestack/vibestack/emulate/verify.ts";
+} from "../../../.vibestack/vibestack/emulate/verify.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ChaosEngine, type ChaosRule } from "./chaos.ts";
 import { jsonResponse, numField, parseJsonBody, strField, type ServiceContext, type ServiceResult } from "./http-helpers.ts";

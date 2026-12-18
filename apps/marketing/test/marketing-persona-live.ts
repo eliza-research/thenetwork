@@ -20,7 +20,7 @@ import {
   MARKETING_PERSONA_MODEL as model,
   MARKETING_PERSONA_RESERVE_MICROS as perRequestReserveMicros,
   MARKETING_PERSONA_SURPLUS_BASE_URL as surplusBaseUrl,
-} from "../../../scripts/live-test/marketing-personas-contract.ts";
+} from "../../../packages/test/live-test/marketing-personas-contract.ts";
 
 const totalBudgetMicros = MARKETING_PERSONA_BUDGET_USD * 1_000_000;
 const expected = CANONICAL_MARKETING_AGENTS.flatMap(persona => channels.map(channel => ({

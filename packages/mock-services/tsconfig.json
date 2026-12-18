@@ -3,5 +3,5 @@
   "compilerOptions": {
     "tsBuildInfoFile": "../../.cache/typecheck/mock-services.tsbuildinfo"
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "twins/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts"]
 }

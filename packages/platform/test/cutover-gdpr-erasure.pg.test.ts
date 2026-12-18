@@ -6,7 +6,7 @@ import { APPS } from "../src/apps.ts";
 import { createPublicApi } from "../src/api.ts";
 import { Accounts, parseAttribution } from "../src/accounts.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { replayPrivacy } from "../../../deploy/backup/privacy-replay.ts";
+import { replayPrivacy } from "../../../apps/backup/privacy-replay.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const pgUrls: string[] = [];

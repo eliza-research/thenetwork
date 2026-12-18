@@ -24,9 +24,9 @@ import {
 import { NetworkService } from "../service/service.ts";
 import { planCatalogPlace } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
-import { startClimbingRequestFixture } from "../../../test/fixtures/climbingRequestFixture.ts";
-import { deferred } from "../../../test/fixtures/deferred.ts";
-import { withSignedTurnFixture } from "../../../test/fixtures/signedTurnFixture.ts";
+import { startClimbingRequestFixture } from "../../test/fixtures/climbingRequestFixture.ts";
+import { deferred } from "../../test/fixtures/deferred.ts";
+import { withSignedTurnFixture } from "../../test/fixtures/signedTurnFixture.ts";
 
 const T = 300_000;
 

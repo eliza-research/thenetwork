@@ -7,7 +7,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createPublicApi } from "../src/api.ts";
 import { PROXY_HEADERS, proxySignature, signProxyHeaders, verifyProxyHeaders } from "../src/proxy.ts";
-import { handle as routeSiteRequest } from "../../../deploy/router.ts";
+import { handle as routeSiteRequest } from "../../../apps/site/deploy/router.ts";
 import { appForHost } from "../src/apps.ts";
 import { MemoryPeopleStore } from "../src/store.ts";
 

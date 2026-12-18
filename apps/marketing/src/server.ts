@@ -5972,7 +5972,7 @@ export async function createMarketingServer(opts: MarketingServerOptions): Promi
           };
 
           if (method === "GET" && path === "/api/emulators/manifest") {
-            const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../emulators/manifest.json");
+            const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../packages/mock-services/emulators/manifest.json");
             let manifest: Record<string, unknown> = { version: "0.3.4", services: {} };
             try {
               const raw = await readFile(manifestPath, "utf8");

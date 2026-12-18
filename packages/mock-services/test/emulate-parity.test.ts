@@ -8,16 +8,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveDevLoopbackUrl, SimClock } from "@thenetwork/core";
 import { DEFAULT_CLOUD_STAGING_TOKEN } from "../src/services/cloud-auth.ts";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
-import { auditThenetworkExternalServices, REPO_ROOT } from "../../../scripts/vibestack-emulate.ts";
+import { EMULATOR_MANIFEST, auditThenetworkExternalServices, REPO_ROOT } from "../scripts/vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../platform/src/external-recs/events.ts";
 import { parseMunicipalOpenDataRows, MunicipalOpenDataProvider } from "../../platform/src/external-recs/municipal.ts";
-import { TwinFleet } from "../../../test/twins/fleet.ts";
-import { extractWavTranscriptTag } from "../../../tools/vibestack/vibestack/emulate/fixtures.ts";
+import { TwinFleet } from "../twins/fleet.ts";
+import { extractWavTranscriptTag } from "../../../.vibestack/vibestack/emulate/fixtures.ts";
 import {
-  DEFAULT_MANIFEST_PATH,
   loadManifest,
   resolveManifestStatus,
-} from "../../../tools/vibestack/vibestack/emulate/registry.ts";
+} from "../../../.vibestack/vibestack/emulate/registry.ts";
 import {
   assertNoSecrets,
   diffShapes,
@@ -27,7 +26,7 @@ import {
   validateCapturedExchange,
   verifyEmulatorParity,
   type CapturedExchange,
-} from "../../../tools/vibestack/vibestack/emulate/verify.ts";
+} from "../../../.vibestack/vibestack/emulate/verify.ts";
 import {
   buildMockServicesEnv,
   createTwinFetch,
@@ -88,8 +87,8 @@ function standaloneTarget(fleet: TwinFleet, service: string, route: string, capt
   }
 }
 
-it("loads emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
-  const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
+it("loads packages/mock-services/emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
+  const manifest = loadManifest(REPO_ROOT, EMULATOR_MANIFEST);
   expect(manifest.version).toBe(1);
   expect(manifest.entries.length).toBeGreaterThanOrEqual(50);
 
@@ -105,7 +104,7 @@ it("loads emulators/manifest.json with zero stale/missing entries and catches ge
   }
   expect(aliasCollisions).toEqual([]);
 
-  const status = resolveManifestStatus(REPO_ROOT, manifest, DEFAULT_MANIFEST_PATH);
+  const status = resolveManifestStatus(REPO_ROOT, manifest, EMULATOR_MANIFEST);
   expect(status.exists).toBe(true);
   expect(status.summary.stale).toBe(0);
   expect(status.entries.filter((e) => e.missingFiles.length > 0)).toEqual([]);
@@ -162,7 +161,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(res.status).toBe(200);
   });
 
-  const captures = loadManifest(REPO_ROOT).entries.flatMap(entry =>
+  const captures = loadManifest(REPO_ROOT, EMULATOR_MANIFEST).entries.flatMap(entry =>
     entry.capturesDir ? [{ ...entry, capturesDir: entry.capturesDir }] : [],
   );
   it.each(captures)("replays the saved $service provider contract on loopback", async entry => {
@@ -181,7 +180,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
         if (!route?.startsWith("/")) throw new Error(`Invalid saved route for ${entry.service}`);
         const targets = [
           { origin: mock.url, route: route.replace(":accountId", "test-account") },
-          ...(entry.files.some(file => file.startsWith("test/twins/services/"))
+          ...(entry.files.some(file => file.startsWith("packages/mock-services/twins/services/"))
             ? [standaloneTarget(standalone, entry.service, route, capture)] : []),
         ];
         for (const target of targets) {
@@ -797,7 +796,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(mismatch.issues.some((i) => i.kind === "type-mismatch")).toBe(true);
   });
 
-  it("supports additive /__control/* HTTP plane and composite clearTraffic aliases in test/twins", async () => {
+  it("supports additive /__control/* HTTP plane and composite clearTraffic aliases in packages/mock-services/twins", async () => {
     const fleet = await TwinFleet.start({ clock });
     try {
       // Arm a 429 fault on Turnstile via /__control/fault
@@ -2083,7 +2082,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
   });
 
   it("maps all 75 manifest services in SERVICE_FAULT_PATHS without wildcard fallback, supports Adzuna /gb/, Socrata /events/parks/:city, HTML JSON-LD Luma/Eventbrite discovery, and stateful work-comms/tiles/telemetry/hn fault parity", async () => {
-    const manifest = loadManifest(REPO_ROOT, DEFAULT_MANIFEST_PATH);
+    const manifest = loadManifest(REPO_ROOT, EMULATOR_MANIFEST);
     expect(manifest.entries).toHaveLength(75);
     const missingFaultMappings = manifest.entries
       .map((e) => e.service)

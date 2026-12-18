@@ -136,7 +136,7 @@ lists the checks and test requirements.
 | Photos and backups | Two private Cloudflare R2 buckets. A daily Railway job writes an encrypted backup. |
 
 [Alchemy v2](.agents/skills/alchemy/SKILL.md) owns the Cloudflare resources
-in `alchemy.run.ts`.
+in `packages/deploy/alchemy.run.ts`.
 
 > [!WARNING]
 > Read the [deployment restrictions](CONTRIBUTING.md#52-variables-you-must-not-set-locally)
@@ -153,6 +153,13 @@ pnpm run deploy        # apply the changes
 
 Production sites deploy from the `main` release branch through a reviewed
 GitHub environment.
+
+Build both Railway images from the repository root. In each service, set
+the config file path to [`/apps/backend/railway.toml`](apps/backend/railway.toml)
+or [`/apps/backup/railway.toml`](apps/backup/railway.toml). If the backend
+uses the fitted relay weights from the image, set `RELAY_CLEF_WEIGHTS_PATH`
+to `packages/engine/src/clef-relay-weights.json`. Leave it unset to use the
+built-in defaults.
 
 ## Contributing
 
@@ -188,12 +195,14 @@ guaranteed or held in escrow.
 | `apps/marketing` | The marketing engine and its Command Center ([campaign model](spec/models/marketing_campaign.md)) |
 | `packages/eliza-harness` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
 | `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
-| `sites/` | The four app sites and their `SKILL.md` files ([README](sites/README.md)) |
-| `plugins/` | The Claude and OpenAI agent plugins, generated from `sites/` ([README](plugins/README.md)) |
-| `deploy/` | The backend image, the Pages router, the backup job and the post-deploy check ([deployment](#deployment)) |
-| `evals/` | Hand-written corpora, scored by `pnpm run sim` |
-| `scripts/` | `sim.ts` (the validation command), `relay-eval.ts`, `clef-fit.ts`, the dev servers and the synthetic-data scripts |
-| `data/synthetic/v1` | 500 synthetic members with hidden truth ([README](data/synthetic/README.md)) |
+| `apps/ntwrk.party`, `apps/slop.date`, `apps/peon.biz`, `apps/friends.help` | Domain skills, static files, Pages settings and build output. Each app uses the [shared site builder](apps/site/README.md). |
+| `apps/backend`, `apps/backup` | Service entry points, images, Railway settings and service tests ([deployment guide](#deployment)). |
+| `packages/deploy` | Shared Alchemy stack and Cloudflare command guards. Pages code lives in `apps/site/deploy`. |
+| `packages/claude-plugin`, `packages/openai-plugin` | [Agent plugins](apps/site/PLUGINS.md) built from the same four skills. Run `pnpm run plugins:check` to check the snapshots. |
+| `packages/mock-services` | External service emulators, captures, browser agents and twin tests. |
+| `packages/test` | Shared drivers, fixtures, live tests and cross-service end-to-end and QA suites. |
+| `packages/scripts` | CI planning, sharding, type checking and spec commands. |
+| `packages/sim/evals`, `packages/sim/synthetic` | Evaluation corpora, runners and [synthetic members](packages/sim/synthetic/README.md). |
 
 The member conversation runs in Eliza v4, upstream in `elizaOS/eliza`
 (`packages/plugin-network`). `eliza.lock.json` pins the upstream `develop`
@@ -237,7 +246,7 @@ flowchart LR
 
 HTTP, SQL, text parsing, and the other I/O stay with the package that owns
 the boundary. The [spec reference](SPEC.md) gives the format. The
-[pinned Vibestack README](tools/vibestack/README.md) is the complete
+[pinned Vibestack README](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/tools/vibestack/README.md) is the complete
 standalone guide.
 
 ### Commands
@@ -255,13 +264,13 @@ from The Network root.
 | `spec watch` | `pnpm run spec:watch` | Repeat checks when the local projection changes. |
 | `pnpm new <name>` | `pnpm run new <name>` | Scaffold a child spec. |
 | `pnpm accept` | `pnpm run accept` | Product owner sign-off after a fresh check. |
-| `pnpm selftest` | `pnpm run spec:selftest` | Exercise the vendored toolchain against its fixtures and standalone examples. |
+| `pnpm selftest` | `pnpm run spec:selftest` | Exercise the pinned toolchain against its fixtures and standalone examples. |
 | `pnpm demo` | `pnpm run spec:demo` | Run the standalone order example. |
 | | `pnpm run spec:sync` | Generate the TypeScript snapshots and compile the serving VibeLang shells. |
 | | `pnpm run spec:check-generated` | Compare checked-in TypeScript and VibeLang output with fresh generation. |
 | | `pnpm run spec:conformance <module>` | Run one spec's simulation and compare it with the app through its driver or recorded trace. |
 | | `pnpm run spec:explore` | Explore the real Career signup page in Chromium. |
-| | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`emulators/manifest.json`). |
+| | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/mock-services/emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
 | | `pnpm run mocks:dev` | Start the local loopback Digital Twins server (`packages/mock-services`). |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
@@ -270,8 +279,13 @@ from The Network root.
 <details>
 <summary>Conformance journeys and browser exploration</summary>
 
+The root install downloads the pinned Vibestack source into ignored
+`.vibestack/`. [The installer](packages/scripts/setup-vibestack.ts) verifies
+the archive before extraction. This revision includes the local Dafny compiler
+fix. Run `pnpm run spec:setup` to install its locked dependencies.
+
 The spec checker uses an executable projection of `spec/` and the
-conformance inputs under `test/`. Normal checks, generation, and focused
+conformance inputs under `packages/test/`. Normal checks, generation, and focused
 conformance reuse completed Quint, LemmaScript, and Dafny actions in
 `.spec-cache/formal`, keyed by the installed tools and their inputs. Each
 projection recomputes stage results and runs the application journeys.
@@ -287,7 +301,7 @@ Acceptance and nightly checks start with an empty cache.
 | [`reviewedGroupJourney`](spec/reviewedGroupJourney.md) | A planned public hike through staff review, consent, and private cancellation in the ConsentNetwork harness. |
 | [`memberRequestJourney`](spec/memberRequestJourney.md) | The request and review flow through the dry-run ConsentNetwork harness. |
 
-The checker saves a minimal failing trace under `test/counterexamples/` and
+The checker saves a minimal failing trace under `packages/test/counterexamples/` and
 replays it on later runs. Product prose, historical sources, and action-based
 flow models stay in `spec/product/` and `spec/models/`. The review ledger,
 `spec/lock.json`, records product owner approval and goes with the spec. See
@@ -297,11 +311,11 @@ The [Bombadil browser check](SPEC.md#exploring-the-page) builds peon.biz and
 runs the actual signup page against the local platform API. A synthetic OTP
 provider opens the browser in a confirmed session without sending a text.
 Bombadil exercises consent, signup, and reloading the resulting membership.
-A failed exploration is kept in `test/__traces__/bombadil` for the next run.
+A failed exploration is kept in `packages/test/__traces__/bombadil` for the next run.
 Install Chromium first:
 
 ```bash
-pnpm --dir tools/vibestack exec playwright install chromium
+pnpm --dir .vibestack exec playwright install chromium
 ```
 
 </details>
@@ -344,10 +358,10 @@ its input is a number, then calls the generated decisions.
 
 Studio edits land in the projection under `runs/vibestack/`. Apply reviewed
 changes in the `spec/` tree and restart Studio. The
-[Studio guide](tools/vibestack/README.md#studio) describes the controls.
+[Studio guide](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/tools/vibestack/README.md#studio) describes the controls.
 
 </details>
 
-The vendored [Vibestack toolchain](tools/vibestack/) uses its upstream
-[MIT license](tools/vibestack/LICENSE). Ask a maintainer about license terms
+The [Vibestack toolchain](https://github.com/lalalune/vibestack) uses its upstream
+[MIT license](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/tools/vibestack/LICENSE). Ask a maintainer about license terms
 for The Network.

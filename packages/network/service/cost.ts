@@ -1,7 +1,7 @@
 // The cost ledger (mvp-plan item 12; docs/deploy.md section 7.3). What the backend spends, estimated
 // per event, per app and per day, in network.cost_ledger (migration 0020). The service wraps the
 // paid calls it makes with this module; the backend's ops tick adds the daily accruals and checks the
-// budgets (deploy/backend/ops.ts).
+// budgets (apps/backend/ops.ts).
 //
 //   kind           what is counted                                   price (USD, env override)
 //   otp_verify     one Twilio Verify code sent (a phone login)        0.058   COST_TWILIO_VERIFY_USD

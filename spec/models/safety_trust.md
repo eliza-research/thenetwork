@@ -66,7 +66,7 @@ Sampling note: `step` has one extra branch for an attendee of a finished meeting
 //   packages/network/src/trust.ts            add (a points event restarts the decay clock), block, report, lift,
 //                                            decay; the generated levelForScore and trustDecayPoints
 //   packages/network/src/reports.ts          report kinds, URGENT_REPORTS, reportKindOf, checkInReport (an oracle
-//                                            here; the corpus evals/network/check-in-reports.jsonl checks it)
+//                                            here; the corpus packages/sim/evals/network/check-in-reports.jsonl checks it)
 //   packages/network/src/classify.ts         classify: "block X" and "report X" are commands; other text is "other"
 //   packages/network/src/network.ts          ConsentNetwork: onTrustChange, caseEvent, liftHold, closeCase,
 //                                            fileReport, reportHeld (pendingReportHold), holdMember, decideReports,
@@ -708,7 +708,7 @@ module safety_trust {
   // The answer to the check-in after a meeting (onFeedback). `intent`: what the member means ("fine",
   // "report", "selfNoShow", "concern", "counterpartAbsence": an attendance statement about the other person of
   // the pair); `reader`: checkInReport's output (an oracle) for separately recognized safety reports. After
-  // SD-067 a happy answer reads as no report: the corpus evals/network/check-in-reports.jsonl (gate in scripts/sim/evals.ts) checks the
+  // SD-067 a happy answer reads as no report: the corpus packages/sim/evals/network/check-in-reports.jsonl (gate in packages/sim/blocks/evals.ts) checks the
   // reader on direct answers, so the model takes `checkInReaderSound` as a named assumption for this path. The
   // later free text files nothing on this branch (`freeText`); the separate immediate danger disclosure path
   // requires exact receipt and counterpart attribution (`disclose`).

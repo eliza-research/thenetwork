@@ -22,7 +22,7 @@ type Row =
   | { kind: "lookingFor"; text: string; reading: Record<string, unknown>; decision: { apps: AppId[] } };
 
 const REPO = resolve(import.meta.dirname, "../../..");
-const ROWS: Row[] = readFileSync(`${REPO}/evals/network/line-routing.jsonl`, "utf8").trim().split("\n").map(l => JSON.parse(l) as Row);
+const ROWS: Row[] = readFileSync(`${REPO}/packages/sim/evals/network/line-routing.jsonl`, "utf8").trim().split("\n").map(l => JSON.parse(l) as Row);
 const COMMAND = { stop: "LineStop", stop_all: "LineStop", help: "LineHelp", start: "LineStart" } as const;
 const APP_WORDS = Object.values(APPS).flatMap(a => [a.id, ...a.domain.split(".")]);
 const ENROLL_ORDER = ["friendship", "love", "career"];

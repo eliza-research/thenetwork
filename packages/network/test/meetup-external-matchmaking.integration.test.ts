@@ -26,8 +26,8 @@ import {
 } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { PgMarketingStore, isGloballySuppressedPhoneHash } from "../../../apps/marketing/src/store.ts";
-import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
-import { seedCity } from "../../../scripts/city-seed.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../../apps/backend/backend.ts";
+import { seedCity } from "../db/city-seed.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
