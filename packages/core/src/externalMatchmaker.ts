@@ -2175,11 +2175,15 @@ export function scoreExternalProspectForMember(
 // Pre-Outreach Prospect Priority Score (PPS) — 6-Dimension External Scorer
 // ---------------------------------------------------------------------------
 
+// The spaced-letter fold joins words (h i g h s c h o o l -> highschool),
+// so multi-word cues accept the joined spelling too. A two-letter token
+// spaced on its own (d m  f o r  c o l l a b) is not collapsed by the
+// fold, so the dm cue also accepts the spaced token.
 const PRE_CONTACT_MINOR_CUE_RE =
-  /\b(high\s+school|hs\s*'\d{2}|class\s+of\s+20(?:2[7-9]|3\d)|(?:1[3-7])\s*(?:yo|y\/o|yrs?\s*old)|prom|ap\s+(?:calc|bio|chem|lit|ush)|teenager|under\s*18)\b/i;
+  /\b(high\s*school|hs\s*'\d{2}|class\s*of\s*20(?:2[7-9]|3\d)|(?:1[3-7])\s*(?:yo|y\/o|yrs?\s*old)|prom|ap\s*(?:calc|bio|chem|lit|ush)|teenager|under\s*18)\b/i;
 
 const PRE_CONTACT_SPAM_SCAM_RE =
-  /\b(onlyfans|linktr\.ee|t\.me\/|telegram\s*@|whatsapp\s*me|crypto\s*(?:signals?|fx|trading)|guaranteed\s*returns|dm\s*for\s*collab|mlm|forex\s*mentor|sugar\s*(?:daddy|baby)|cashapp\s*flip)\b/i;
+  /\b(onlyfans|linktr\.ee|t\.me\/|telegram\s*@|whatsapp\s*me|crypto\s*(?:signals?|fx|trading)|guaranteed\s*returns|d\s*m\s*for\s*collab|mlm|forex\s*mentor|sugar\s*(?:daddy|baby)|cashapp\s*flip)\b/i;
 
 export interface ExternalProspectScoringInput {
   readonly app?: AppId;
@@ -2253,8 +2257,12 @@ export function scoreExternalProspectPps(input: ExternalProspectScoringInput): E
   }
   const bio = input.bioText?.trim() ?? "";
   if (bio.length > 0) {
-    if (PRE_CONTACT_MINOR_CUE_RE.test(bio)) blockReasons.push("minor_cue_detected");
-    if (PRE_CONTACT_SPAM_SCAM_RE.test(bio)) blockReasons.push("spam_or_scam_bio");
+    // Fold look-alikes like the other prospect screens: a fullwidth,
+    // homoglyph, spaced-letter or leet bio must not evade the fail-closed
+    // minor/scam pre-screen that the ASCII spelling hits.
+    const variants = textVariants(bio);
+    if (variants.some(v => PRE_CONTACT_MINOR_CUE_RE.test(v))) blockReasons.push("minor_cue_detected");
+    if (variants.some(v => PRE_CONTACT_SPAM_SCAM_RE.test(v))) blockReasons.push("spam_or_scam_bio");
   }
   const isInboundOrWarm = input.responsiveness?.isInboundOrWarm === true;
   if (input.accountAgeDays !== undefined && input.accountAgeDays < 14 && !isInboundOrWarm) {

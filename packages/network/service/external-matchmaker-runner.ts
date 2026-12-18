@@ -26,6 +26,7 @@ import {
   recruitingChannelToProspectPlatform,
   resolvePublicHttpsUrl,
   scoreExternalProspect,
+  textVariants,
   transitionSourcingTicket,
   validateMatchmakerOutboundScript,
   type AppId,
@@ -48,8 +49,15 @@ export type { ExternalRecruitingChannel };
 
 const DEV_PROSPECT_HMAC_FALLBACK = "dev-only-external-matchmaker-hmac-key-v1";
 
+// Multi-word cues accept the joined spelling the spaced-letter fold produces.
 const PRE_CONTACT_SCAM_EXTRA_RE =
-  /\b(?:western\s+union|wire\s+transfer|send\s+a\s+deposit|upfront\s+(?:fee|deposit)|zelle\s+before|urgent\s+cash\s+only|keys\s+mailed|usdt\s+trading|crypto\s+doubling|vip\s+crypto|move\s+off-app\s+to\s+telegram|gift\s+card|mobile\s+check|buy\s+equipment\s+upfront|whatsapp\s*\+?\d|telegram\s*@|bit\.ly\/|book\s+a\s+demo\s+on\s+my\s+calendly|guaranteed\s+10x)\b/i;
+  /\b(?:western\s*union|wire\s*transfer|send\s*a\s*deposit|upfront\s*(?:fee|deposit)|zelle\s*before|urgent\s*cash\s*only|keys\s*mailed|usdt\s*trading|crypto\s*doubling|vip\s*crypto|move\s*off-app\s*to\s*telegram|gift\s*card|mobile\s*check|buy\s*equipment\s*upfront|whatsapp\s*\+?\d|telegram\s*@|bit\.ly\/|book\s*a\s*demo\s*on\s*my\s*calendly|guaranteed\s*10x)\b/i;
+
+// Fold look-alikes like the PPS bio screen: fullwidth, homoglyph,
+// spaced-letter or leet spellings must not evade the scam pre-screen.
+function preContactScamExtra(text: string): boolean {
+  return textVariants(text).some(v => PRE_CONTACT_SCAM_EXTRA_RE.test(v));
+}
 
 const CITY_LOCATION_LABELS: Readonly<Record<string, string>> = {
   nyc: "New York",
@@ -1457,7 +1465,7 @@ export class ExternalMatchmakerRunner {
         detail: "minor_cue_in_bio",
       };
     }
-    if (PRE_CONTACT_SCAM_EXTRA_RE.test(candidate.bioText)) {
+    if (preContactScamExtra(candidate.bioText)) {
       return {
         ok: false,
         reason: "scam_or_spam_bio",
@@ -2088,7 +2096,7 @@ export class ExternalMatchmakerRunner {
       }
 
       // Hard Fence 4: Prompt injection or scam in reply -> red_flag tombstone
-      if (reading.injectionLabel || PRE_CONTACT_SCAM_EXTRA_RE.test(qualDecision.replyText)) {
+      if (reading.injectionLabel || preContactScamExtra(qualDecision.replyText)) {
         await this.writeSuppressionTombstone(selectedDedupeHash, phoneHash, req.city, "red_flag", this.clock.now());
         tombstonesCreated += 1;
         blocked.push({

@@ -28,6 +28,38 @@ describe("scoreExternalProspect (6-dimension PPS)", () => {
     expect(careerIsolated.blockReasons).toContain("app_isolation_blocked");
   });
 
+  it("folds Unicode look-alikes in the pre-contact minor and scam bio screen", () => {
+    // Fullwidth, Cyrillic homoglyph, spaced-letter and leet spellings of the
+    // same cues the ASCII screen blocks must not pass as eligible.
+    for (const bioText of [
+      "Ｃｌａｓｓ ｏｆ ２０２８ | ＡＰ Ｃａｌｃ",
+      "clаss of 2028",
+      "h i g h s c h o o l senior",
+      "ｕｎｄｅｒ １８ btw",
+    ]) {
+      const r = scoreExternalProspect({ bioText, estimatedFitProb: 0.9 });
+      expect(r.eligible, bioText).toBe(false);
+      expect(r.blockReasons, bioText).toContain("minor_cue_detected");
+    }
+    for (const bioText of [
+      "ＤＭ ｆｏｒ ｃｏｌｌａｂ",
+      // Spaced letters fold to the joined spelling dmforcollab; the
+      // per-word spaced form keeps "d m" as a two-letter token the fold
+      // does not collapse, so the cue must accept it too.
+      "d m f o r c o l l a b",
+      "d m  f o r  c o l l a b",
+      "0nlyfans link in bio",
+      "crypt0 signals",
+    ]) {
+      const r = scoreExternalProspect({ bioText, estimatedFitProb: 0.9 });
+      expect(r.eligible, bioText).toBe(false);
+      expect(r.blockReasons, bioText).toContain("spam_or_scam_bio");
+    }
+    // Controls: an adult bio and a past class year stay eligible.
+    expect(scoreExternalProspect({ bioText: "Brooklyn climber & weekly run club organizer, 29", estimatedFitProb: 0.9 }).eligible).toBe(true);
+    expect(scoreExternalProspect({ bioText: "Class of 2015 reunion organizer", estimatedFitProb: 0.9 }).eligible).toBe(true);
+  });
+
   it("ranks scarce supply-gap, high-fit, warm community hosts above liquid low-fit or high-ban-risk prospects", () => {
     const scarceWarmHost = scoreExternalProspect({
       app: "love",
