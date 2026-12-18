@@ -27,6 +27,14 @@ test("an unsuitable event does not displace an eligible repeat meetup", () => {
     return secondEncounter({ w, memberExclusions: {}, rng: new Rng(42), unmatchedIntents: new Set<string>() });
   };
   expect(generate({})).toMatchObject([{ format: "one_to_one", anchor: { type: "interaction", id: "original" } }]);
+  // Production history shape: onFeedback writes one completed record per feedback
+  // author with id `<opportunityId>:fb:<memberId>` and no opportunityId outside
+  // the dating domain. Consent answers name the opportunity, so the generator
+  // must still match them to that source meeting.
+  const production = ids.map(id => ({ id: `original:fb:${id}`, kind: "intro", category: "social",
+    at: now - 5 * DAY, participants: ids, outcome: "completed" as const }));
+  expect(generate({ interactions: production }))
+    .toMatchObject([{ format: "one_to_one", anchor: { type: "interaction", id: "original" } }]);
   expect(generate({ events: [event] })).toMatchObject([{ format: "one_to_one", anchor: { type: "interaction", id: "original" } }]);
   const eventMembers: Member[] = members.map(member => ({ ...member, prefs: { ...member.prefs, categoriesOptIn: ["social", "hobby", "events"] } }));
   expect(generate({ members: eventMembers, events: [event] })).toMatchObject([{ format: "event", anchor: { type: "event", id: event.id } }]);
