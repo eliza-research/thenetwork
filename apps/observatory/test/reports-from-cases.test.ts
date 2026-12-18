@@ -15,8 +15,8 @@ const casesAt = (at: number): Cases =>
     },
   ] as unknown as Cases;
 
-const opp = (id: string, meetingAt: number, source = "live"): Opps[number] =>
-  ({ id, participants: ["member-a", "member-b"], meetingAt, source }) as unknown as Opps[number];
+const opp = (id: string, meetingAt: number, source = "live", state = "COMPLETED"): Opps[number] =>
+  ({ id, participants: ["member-a", "member-b"], meetingAt, source, state }) as unknown as Opps[number];
 
 describe("reportsFromCases", () => {
   it("does not count a meeting that had not happened yet when the report arrived", () => {
@@ -33,6 +33,17 @@ describe("reportsFromCases", () => {
     const reports = reportsFromCases(casesAt(1000), [opp("past", 500)]);
     expect(reports).toHaveLength(1);
     expect(reports[0]?.opportunityId).toBe("past");
+  });
+
+  it("does not count a meeting that was cancelled before it could happen", () => {
+    expect(reportsFromCases(casesAt(1000), [opp("cancelled", 500, "live", "CANCELLED")])).toEqual([]);
+    expect(reportsFromCases(casesAt(1000), [opp("declined", 500, "live", "DECLINED")])).toEqual([]);
+  });
+
+  it("attaches the report to an earlier meeting that happened, not a later cancelled one", () => {
+    const reports = reportsFromCases(casesAt(1000), [opp("held", 400), opp("cancelled", 900, "live", "CANCELLED")]);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.opportunityId).toBe("held");
   });
 
   it("ignores shadow opportunities", () => {
