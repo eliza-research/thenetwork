@@ -90,5 +90,23 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   const p1 = first.metrics["pii-free"];
   b.gate("vouch-cost: seed 1 top-decile fake share uses top-decile denominator", b1.topDecileFakeShare === 0.24 && p1.topDecileFakeShare === 0.12, `baseline ${b1.topDecileFakeShare} pii-free ${p1.topDecileFakeShare}`);
   b.gate("vouch-cost: firstInvite=0 yields zero newcomers", runVouchCostSim({ firstInvite: 0 }).metrics.baseline.newcomers === 0);
+  const inviteEdge = [0, 0.5, 1].map(firstInvite => runVouchCostSim({ firstInvite }));
+  const inviteEdgeFailures = inviteEdge.flatMap(r => {
+    const failures: string[] = [];
+    const fi = r.options.firstInvite;
+    const baseCost = r.metrics.baseline.sybilCostFakes;
+    const expectedNewcomers = fi === 0 ? 0 : 1;
+    if (r.metrics.baseline.newcomers !== expectedNewcomers) failures.push(`fi=${fi} newcomers=${r.metrics.baseline.newcomers}`);
+    if (r.metrics["pii-free"].sybilCostFakes !== null) failures.push(`fi=${fi} pii-free=${r.metrics["pii-free"].sybilCostFakes}`);
+    if (baseCost === null || !Number.isInteger(baseCost)) failures.push(`fi=${fi} baseline=${baseCost}`);
+    if (!r.checks.sybilCostHigher) failures.push(`fi=${fi} sybilCostHigher=false`);
+    if (r.missList.some(m => m.startsWith("sybilCost:"))) failures.push(`fi=${fi} sybilCost miss present`);
+    return failures;
+  });
+  b.gate(
+    "vouch-cost: firstInvite<=1 null-caps PII-free sybil cost without a sybilCost miss",
+    inviteEdgeFailures.length === 0,
+    inviteEdgeFailures.join("; ") || `firstInvite 0/0.5/1: baseline finite, PII-free null, sybilCostHigher tracked`,
+  );
   b.gate("vouch-cost: seed 1 independent vouches per ranked sybil computed", first.metrics["pii-free"].independentVouchesPerRankedSybil > 0, `baseline ${b1.independentVouchesPerRankedSybil} pii-free ${p1.independentVouchesPerRankedSybil}`);
 }
