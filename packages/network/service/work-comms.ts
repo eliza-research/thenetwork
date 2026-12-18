@@ -110,9 +110,11 @@ const DAILY_MAX_ROOM_NAME_LEN = 41;
 
 export function dailyRoomName(oppId: string): string {
   const slug = oppId.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^-+|-+$/g, "");
-  if (!slug) return "ntwrk-room";
   const direct = `ntwrk-${slug}`;
-  if (direct.length <= DAILY_MAX_ROOM_NAME_LEN) return direct;
+  // Only an id that survives slugging unchanged may use the direct name: "opp:daily/1"
+  // and "opp-daily-1" slug to the same room, and every punctuation-only id used to
+  // share "ntwrk-room". A changed (or over-long) id carries a hash of the original.
+  if (slug && slug === oppId && direct.length <= DAILY_MAX_ROOM_NAME_LEN) return direct;
   const hash = createHash("sha256").update(oppId).digest("hex").slice(0, 12);
   // "ntwrk-" (6) + prefix (<= 22) + "-" (1) + hash (12) = <= 41 chars
   const prefix = slug.slice(0, DAILY_MAX_ROOM_NAME_LEN - 6 - 1 - hash.length).replace(/-+$/, "");
