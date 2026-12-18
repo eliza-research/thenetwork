@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -23,8 +23,8 @@ test.runIf(pgAvailable).each(cases)("a yes-sayer hears that the plan did not com
   const url = await migratedDb(`plan_event_fallback_${publicEvent}`);
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = "synthetic-plan-event-fallback-turn-secret";
   const people = [
     { name: "Ari", e164: "+12125550391" },
@@ -43,7 +43,7 @@ test.runIf(pgAvailable).each(cases)("a yes-sayer hears that the plan did not com
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0, plansConfig: { probeWindowHours: 6 } },
-    tokens: "reviewer@friends:event-reviewer,safety@friends:event-safety",
+    tokens: "reviewer@friendship:event-reviewer,safety@friendship:event-safety",
   });
   let loopback: HttpServer | undefined;
   const runtime = () => service.runtimes.get(networkId)!;
@@ -55,7 +55,7 @@ test.runIf(pgAvailable).each(cases)("a yes-sayer hears that the plan did not com
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const answer = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -79,7 +79,7 @@ test.runIf(pgAvailable).each(cases)("a yes-sayer hears that the plan did not com
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.name}`);
       members.push({ id: joined.membership.memberId, name: person.name, age: 30 });
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer event-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Plan event fixture" }),
       });
@@ -109,9 +109,9 @@ test.runIf(pgAvailable).each(cases)("a yes-sayer hears that the plan did not com
       net["submitPlan"](plan, now);
     });
     await service.reviewJudgeTick();
-    const [review] = ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+    const [review] = ((await (await request("/apps/friendship/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
     if (!review) throw new Error("The plan did not reach review");
-    expect((await request(`/apps/friends/review/${encodeURIComponent(review.oppId)}`, {
+    expect((await request(`/apps/friendship/review/${encodeURIComponent(review.oppId)}`, {
       method: "POST", headers: staff, body: JSON.stringify({ decision: "approve", revision: review.revision }),
     })).status).toBe(200);
     const invited = () => calls.filter(call => call.to === people[0]!.e164 && call.text.includes("Want in?"));

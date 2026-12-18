@@ -1,6 +1,6 @@
 // spec/consolePanels.md, "A deadline countdown turns amber under an hour and red under ten minutes"
 import type { ComponentProps } from "react";
-import { type CountdownMark, countdownMark, countdownText } from "../../../../core/src/generated/consolePanels.ts";
+import { type CountdownMark, countdownMark, countdownText } from "@thenetwork/core/rules/consolePanels";
 import { cn } from "../../lib/cn.ts";
 
 /** A compact duration: "45m", "4h 12m", "2d 3h". */

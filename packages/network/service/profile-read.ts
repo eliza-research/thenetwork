@@ -1,8 +1,8 @@
 import { getCity } from "@thenetwork/core";
-import { initial, step as stepProfileRead, type ProfileRead } from "../../core/src/generated/savedProfileRead.ts";
-import { savedProfileFitsReply, savedProfileLocation } from "../../core/src/generated/savedProfileJourney.ts";
-import { APPS, keywordApp, type AppId, type AppInfo } from "../../platform/src/apps.ts";
-import type { Membership } from "../../platform/src/store.ts";
+import { initial, step as stepProfileRead, type ProfileRead } from "@thenetwork/core/rules/savedProfileRead";
+import { savedProfileFitsReply, savedProfileLocation } from "@thenetwork/core/rules/savedProfileJourney";
+import { APPS, keywordApp, type AppId, type AppInfo } from "@thenetwork/platform/apps";
+import type { Membership } from "@thenetwork/platform/store";
 
 export type ProfileReadRequest = { decision: ProfileRead; app?: AppId };
 
