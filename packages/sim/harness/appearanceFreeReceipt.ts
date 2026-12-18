@@ -56,7 +56,19 @@ const RECEIPT_KEYS = new Set(["schema", "kind", "scope", "model", "model_hash", 
 const LANES = new Set(["friend", "intro", "date", "work"]);
 const OUTCOMES = new Set(["pending", "scheduled", "completed", "no_show", "declined"]);
 const FORBIDDEN_TOKENS = new Set([
-  "appearance", "appearances", "attractiveness", "bodytype", "datelane", "looks", "photos", "standing",
+  "appearance",
+  "appearances",
+  "attract",
+  "attraction",
+  "attractions",
+  "attractive",
+  "attractiveness",
+  "bodytype",
+  "datelane",
+  "looks",
+  "photos",
+  "standing",
+  "standings",
 ]);
 const FORBIDDEN_PAIRS = [
   ["body", "type"],
@@ -103,9 +115,14 @@ function tokensOf(value: string): string[] {
     .filter(Boolean);
 }
 
+function isForbiddenToken(token: string): boolean {
+  if (FORBIDDEN_TOKENS.has(token)) return true;
+  return token.endsWith("s") && FORBIDDEN_TOKENS.has(token.slice(0, -1));
+}
+
 function hasForbiddenText(value: string): boolean {
   const tokens = tokensOf(value);
-  for (const token of tokens) if (FORBIDDEN_TOKENS.has(token)) return true;
+  for (const token of tokens) if (isForbiddenToken(token)) return true;
   for (let i = 0; i + 1 < tokens.length; i++) {
     for (const [a, b] of FORBIDDEN_PAIRS) {
       if (tokens[i] === a && tokens[i + 1] === b) return true;

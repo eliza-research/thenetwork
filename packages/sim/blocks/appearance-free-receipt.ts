@@ -434,6 +434,7 @@ const BENIGN_IDENTIFIERS: [string, Partial<NonPrivateRunInput>][] = [
   ["run_camel_year_summer", { run_id: "SummerGardenRun2026" }],
   ["app_camel_year_community", { app: "communityGarden2026" }],
   ["run_community_number", { run_id: "community_garden_run_2" }],
+  ["run_outstanding", { run_id: "outstanding" }],
   ["run_summer_year", { run_id: "summer_garden_run_2026" }],
   ["run_winter_camel_year", { run_id: "WinterSolstice2026" }],
   ["match_date_suffix", { matches: [{ ...SAMPLE.matches[0]!, match_id: "match_20260115" }] }],
@@ -899,6 +900,25 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     encodedRejections.map(([label]) => label).filter(label => !encodedRejected.includes(label)).join(",") || `${encodedRejected.length}/${encodedRejections.length}`,
   );
 
+  const lexicalRejections: [string, unknown][] = [
+    ["run_id attract", { ...SAMPLE, run_id: "attract" }],
+    ["app attract", { ...SAMPLE, app: "attract" }],
+    ["run_id attract-9", { ...SAMPLE, run_id: "attract-9" }],
+    ["app attract-9", { ...SAMPLE, app: "attract-9" }],
+    ["run_id attract_9", { ...SAMPLE, run_id: "attract_9" }],
+    ["app attractive", { ...SAMPLE, app: "attractive" }],
+    ["run_id attraction", { ...SAMPLE, run_id: "attraction" }],
+    ["app standings", { ...SAMPLE, app: "standings" }],
+    ["match_id attract-9", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: "attract-9" }] }],
+    ["match_id standings", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: "standings" }] }],
+  ];
+  const lexicalRejected = lexicalRejections.filter(([, input]) => rejectsBuild(input)).map(([label]) => label);
+  b.gate(
+    "appearance-free receipt rejects formerly-missing lexical terms attract, attract-9 and standings in identifiers",
+    lexicalRejected.length === lexicalRejections.length,
+    lexicalRejections.map(([label]) => label).filter(label => !lexicalRejected.includes(label)).join(",") || `${lexicalRejected.length}/${lexicalRejections.length}`,
+  );
+
   const verifyCases = verifierRejections(base);
   const verifyPassed = verifyCases.filter(([, receipt]) => {
     const result = verifyAppearanceFreeMatchReceipt(receipt);
@@ -943,6 +963,27 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
       JSON.stringify(tamperedMiss) === JSON.stringify(tamperedVerify.errors) &&
       tamperedMiss.length === tamperedVerify.errors.length,
     `valid=${missBase.length} tampered=${tamperedMiss.length}`,
+  );
+
+  const staleFlip = structuredClone(base);
+  staleFlip.body.matches[0]!.outcome = "no_show";
+  const staleVerify = verifyAppearanceFreeMatchReceipt(staleFlip);
+  const recomputedForgery = buildAppearanceFreeMatchReceipt({
+    ...SAMPLE,
+    matches: SAMPLE.matches.map(match => (match.match_id === "m-001" ? { ...match, outcome: "no_show" } : { ...match })),
+  });
+  const recomputedVerify = verifyAppearanceFreeMatchReceipt(recomputedForgery);
+  b.gate(
+    "appearance-free receipt claim boundary: unrecomputed flips reject while recomputed-digest forgery verifies ok:true",
+    !staleVerify.ok &&
+      staleVerify.errors.includes("output_hash") &&
+      staleVerify.errors.includes("body_hash") &&
+      recomputedVerify.ok &&
+      recomputedVerify.errors.length === 0 &&
+      receiptMissList(recomputedForgery).length === 0 &&
+      recomputedForgery.body_hash !== base.body_hash &&
+      recomputedForgery.body.matches.some(match => match.match_id === "m-001" && match.outcome === "no_show"),
+    `stale=${staleVerify.errors.join(",") || "ok"}; recomputed_ok=${recomputedVerify.ok}; body_hash=${recomputedForgery.body_hash}`,
   );
 
   const source = readFileSync(new URL("../harness/appearanceFreeReceipt.ts", import.meta.url), "utf8");
