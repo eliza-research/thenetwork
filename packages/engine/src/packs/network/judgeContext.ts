@@ -232,22 +232,22 @@ function countWarm(w: World, ids: MemberId[]) {
 }
 
 function buildCompactContext(w: World, c: Candidate) {
-  const { refs } = refsFor(c.participants);
+  const { refs, scrub } = refsFor(c.participants);
   const anchor = c.anchor?.type === "intent" ? w.intentById.get(c.anchor.id) : undefined;
   const participants = c.participants.map((id, i) => {
     const mi = w.get(id)!;
     return {
       ref: `P${i + 1}`, role: c.roles[id] ?? "peer", state: mi.m.state, preferred_formats: mi.m.prefs.formats,
-      shareable: mi.share.filter(f => f.kind !== "boundary").map(f => `${f.kind}: ${f.value}`).slice(0, 8),
-      context_do_not_quote: mi.match.filter(f => f.scope === "matchable").map(f => `${f.kind}: ${f.value}`).slice(0, 6),
-      own_request: anchor?.memberId === id ? `${anchor.objective}` : undefined,
+      shareable: mi.share.filter(f => f.kind !== "boundary").map(f => scrub(`${f.kind}: ${f.value}`)).slice(0, 8),
+      context_do_not_quote: mi.match.filter(f => f.scope === "matchable").map(f => scrub(`${f.kind}: ${f.value}`)).slice(0, 6),
+      own_request: anchor?.memberId === id ? scrub(anchor.objective) : undefined,
     };
   });
   return {
     refs,
     context: {
       configuration: {
-        kind: c.kind, category: c.category, format: c.format, objective: c.objective,
+        kind: c.kind, category: c.category, format: c.format, objective: scrub(c.objective),
         window_hours: c.window ? Math.round((c.window.end - c.window.start) / 3_600_000) : undefined,
         safety_class: c.safetyClass, existing_warm_ties: c.participants.length > 1 ? countWarm(w, c.participants) : 0,
       },
