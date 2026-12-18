@@ -125,7 +125,7 @@ export function fromDbAudienceCeiling(a: DbAudienceCeiling): AudienceCeiling {
 }
 
 const CHALLENGE_MARKERS =
-  /\b(?:captcha|hcaptcha|recaptcha|cf-challenge|cloudflare\s+turnstile|please\s+enable\s+js|bot\s+detection|verify\s+you\s+are\s+human|unusual\s+traffic|access\s+denied)\b/i;
+  /\b(?:captcha|hcaptcha|recaptcha|cf-challenge|cloudflare\s+turnstile|please\s+enable\s+js|bot\s+detection|verify\s+you\s+are\s+(?:a\s+)?human|are\s+you\s+a\s+robot|checking\s+your\s+browser|performing\s+security\s+verification|unusual\s+traffic|access\s+denied)\b/i;
 
 export function looksLikeCaptchaOrBlock(status: number, bodySnippet: string): boolean {
   if (status === 403 || status === 429 || status === 451) return true;
