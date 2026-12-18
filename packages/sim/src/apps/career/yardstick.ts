@@ -119,7 +119,7 @@ export interface MarketMeasures {
   optimumOnlySeats: number; optimumOnlyCandidates: number;
   overRoom: number;
   candidateProposals: number[];
-  seatWeeks: number; seatsAtCap: number; seatsUnserved: number;
+  seatWeeks: number; seatsAtCap: number; seatsUnserved: number; candidateShortfall: number;
   candidatesAtCap: number; candidatesUnserved: number;
   popularProposalShare: number; popularRoomShare: number;
 }
@@ -127,7 +127,7 @@ export interface MarketMeasures {
 export function marketMeasures(markets: readonly CareerMarket[]): MarketMeasures {
   const out: MarketMeasures = {
     greedyValue: 0, optimumValue: 0, optimumOnlySeats: 0, optimumOnlyCandidates: 0, overRoom: 0,
-    candidateProposals: [0, 0, 0, 0, 0], seatWeeks: 0, seatsAtCap: 0, seatsUnserved: 0, candidatesAtCap: 0, candidatesUnserved: 0,
+    candidateProposals: [0, 0, 0, 0, 0], seatWeeks: 0, seatsAtCap: 0, seatsUnserved: 0, candidateShortfall: 0, candidatesAtCap: 0, candidatesUnserved: 0,
     popularProposalShare: 0, popularRoomShare: 0,
   };
   let popularProposals = 0, allProposals = 0, popularRoom = 0, allRoom = 0;
@@ -155,6 +155,12 @@ export function marketMeasures(markets: readonly CareerMarket[]): MarketMeasures
     }
     const seats = [...degree.keys()].filter(id => (m.room.get(id) ?? 0) > 0)
       .sort((a, b) => (degree.get(b)! - degree.get(a)!) || (a < b ? -1 : 1));
+    if (seats.some(id => !bySeat.has(id))) {
+      const room = new Map(m.room);
+      for (const id of seats) room.set(id, 1);
+      const pairs = m.pairs.map(p => ({ ...p, value: 1 }));
+      out.candidateShortfall += seats.length - optimumSelection({ ...m, pairs, room }).value;
+    }
     const popular = new Set(seats.slice(0, Math.ceil(seats.length / 10)));
     for (const id of seats) {
       const room = m.room.get(id)!, n = bySeat.get(id) ?? 0;
