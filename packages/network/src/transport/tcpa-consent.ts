@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { toAppId, type Clock } from "@thenetwork/core";
+import type { Clock } from "../../../core/src/clock.ts";
+import { toAppId } from "../../../core/src/types.ts";
 import { channelExpressConsentAllows } from "@thenetwork/core/rules/channelTransport";
 import { refusalStopsLine } from "@thenetwork/core/rules/carrierConsent";
 import type { SQL } from "@thenetwork/core/runtime/postgres";

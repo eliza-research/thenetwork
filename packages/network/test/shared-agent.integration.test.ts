@@ -1613,7 +1613,7 @@ test("a bare Friends answer to the pending shared-line question enrolls the curr
 }, 60_000);
 
 // spec/textEnrollment.md, "A pending join routes only a possible join answer"
-test("a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last", async () => {
+test("a signed shared-line reply to a live Friendship probe stays in Friendship when The Network wrote last", async () => {
   const phone = "+12125550172";
   expect(await (await post(turn("shared-friendship-priority-start", phone, "hello"))).json())
     .toMatchObject({ app: "ntwrk", reason: "onboarding_asked" });

@@ -70,7 +70,7 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
   async function enroll(age: number, firstName: string): Promise<Member> {
     const member = await createMember({}, { apps: ["friendship"], age, firstName, interests: ["nature"], neighborhood: "Greenpoint" });
     const friendship = await service.accounts.store.getMembership(member.personId, "friendship");
-    if (!friendship) throw new Error("Solo fixture signup did not create a Friends membership");
+    if (!friendship) throw new Error("Solo fixture signup did not create a Friendship membership");
     return { ...member, friendshipId: friendship.memberId };
   }
 
@@ -89,7 +89,7 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
     const [row] = rows;
     if (rows.length !== 1 || row.id !== response.replyIds[0] || row.body !== response.replies[0] || row.status !== "collected"
         || row.app_id !== "friendship" || row.member_id !== member.friendshipId) {
-      throw new Error("The signed answer must create one collected reply for its requesting Friends member");
+      throw new Error("The signed answer must create one collected reply for its requesting Friendship member");
     }
   }
 

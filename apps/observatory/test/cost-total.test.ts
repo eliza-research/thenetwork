@@ -13,7 +13,7 @@ import { CostLedger, PgCostSink, costRatesFromEnv } from "../../../packages/netw
 import { APPS } from "../../../packages/platform/src/apps.ts";
 import type { CostSummary } from "../src/ops.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const TOKEN = "cost-total-admin-token".padEnd(32, "-0123456789abcdef");

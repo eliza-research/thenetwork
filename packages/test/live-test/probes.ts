@@ -1854,8 +1854,8 @@ const friendshipSignedPlanProbe: ProbeHandler = async ctx => {
     return {
       status: passed ? "manual_pending" : "failed",
       summary: passed
-        ? liveReceipt ? "All three signed Friends fixtures passed. Confirm the recorded live v9 qualification."
-          : "All three signed Friends fixtures passed. The current live Review Judge qualification is missing."
+        ? liveReceipt ? "All three signed Friendship fixtures passed. Confirm the recorded live v9 qualification."
+          : "All three signed Friendship fixtures passed. The current live Review Judge qualification is missing."
         : `${verifiedTests.length}/${FRIENDSHIP_SIGNED_PLAN_TITLES.length} named signed Friendship tests passed.`,
       command: proc.commandLine,
       exitCode: proc.exitCode,

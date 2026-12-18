@@ -17,8 +17,8 @@
 //
 //   Phase 1 (Day 7, Organic Signups -> N >= 25):
 //     Adults sign up on all 4 apps through real Turnstile + Twilio Verify v2 OTP (Cloud SSO on
-//     `peon`) + `/api/join`, in daytime batches under the carrier caps, and the verified teen
-//     cohort enrolls by browser join on friends / ntwrk.
+//     `career`) + `/api/join`, in daytime batches under the carrier caps, and the verified teen
+//     cohort enrolls by browser join on friendship / ntwrk.
 //
 //   Phase 2 (Day 7–21, Multi-Turn AI Users, 4-App Completed Meetings, ElizaOS v4, MCP OAuth,
 //            External Citizens Surfaces, Teen Safety, Referrals -> N >= 60–80+ & 6 Chaos Waves):
@@ -277,7 +277,7 @@ export function trackFullAppTraffic(log: TrafficLog) {
     byService[s] = (byService[s] ?? 0) + 1;
     const bucket = `${Math.floor(status / 100)}xx`;
     byStatusBucket[bucket] = (byStatusBucket[bucket] ?? 0) + 1;
-    // Granular path-to-manifest-ID mapping (matches packages/mock-services/emulators/manifest.json IDs).
+    // Granular path-to-manifest-ID mapping (matches packages/test/emulation/emulators/manifest.json IDs).
     if (p.includes("/llm/surplus/")) {
       llmSurplusCalls += 1;
       hit.add("surplus");

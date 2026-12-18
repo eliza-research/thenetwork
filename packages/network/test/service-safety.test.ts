@@ -1106,7 +1106,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     } finally { await srv.stop(true); }
   }, T);
 
-  test("text photos on a dedicated Friends line never enter Love photo intake", async () => {
+  test("text photos on a dedicated Friendship line never enter Love photo intake", async () => {
     await fresh();
     const dir = mkdtempSync(join(tmpdir(), "dedicated-photo-line-")); dirs.push(dir);
     const clock = new SimClock(START);
@@ -1473,7 +1473,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
   }, T);
 
   // spec/travelPresence.md, "Story: Use my travel dates for matching"
-  test("friends matching uses bounded trips and drops them at the end", async () => {
+  test("friendship matching uses bounded trips and drops them at the end", async () => {
     await fresh();
     const clock = new SimClock(START);
     const { s, otp } = service(clock);

@@ -28,7 +28,7 @@ packages/sim/evals/review/judge-answers.jsonl
 /.vibestack-*/
 
 # Local captures await review before import into vibestack-emulators.
-/packages/mock-services/emulators/captures/
+/packages/test/emulation/emulators/captures/
 
 /packages/plugin-network/.vibe/
 /packages/plugin-network/gen/

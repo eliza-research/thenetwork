@@ -4,7 +4,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { publicAppId, SimClock, MINUTE } from "@thenetwork/core";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../platform/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";

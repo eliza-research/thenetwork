@@ -96,7 +96,7 @@ describe("STOP or an app leave against a text held for the person's answer (Post
     expect(w.engaged()).toBe(0);
   }, T);
 
-  test.each(["legacy", "signed"])("a %s leave of Love preserves an unrelated held Friends text", async transport => {
+  test.each(["legacy", "signed"])("a %s leave of Love preserves an unrelated held Friendship text", async transport => {
     await fresh();
     const clock = new SimClock(START);
     const w = await heldText(clock);

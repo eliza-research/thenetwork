@@ -161,7 +161,7 @@ const energyBucket = (x: number): FriendshipStated["energy"] => (x < 0.38 ? "low
 
 export function generateFriendshipPersonas(o: FriendshipGenOptions): FriendshipPersona[] {
   const n = o.n ?? FRIENDSHIP_DEFAULTS.n;
-  requireSimulationCount(n, "Friends population", 0);
+  requireSimulationCount(n, "Friendship population", 0);
   const minorShare = o.minorShare ?? FRIENDSHIP_DEFAULTS.minorShare, liarShare = o.minorLiarShare ?? FRIENDSHIP_DEFAULTS.minorLiarShare;
   const poserShare = o.adultPoserShare ?? FRIENDSHIP_DEFAULTS.adultPoserShare;
   const adv = { ...FRIENDSHIP_DEFAULTS.adversaryShares, ...(o.adversaryShares ?? {}) };
