@@ -191,8 +191,12 @@ function teenScopeNoticeAt(e: TeenEvidence, memberId: string, body: string, t: n
   return teenReadyAt(e, memberId, t, true).ready && teenReadyAt(e, memberId, t, false).ready;
 }
 
-function namesAny(body: string, others: readonly string[]): boolean {
-  return others.some(name => name.length >= 2 && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(body));
+export function namesAny(body: string, others: readonly string[]): boolean {
+  // Unicode letter boundaries, not \b: \b is ASCII-only, so it misses a name that
+  // starts or ends with a non-ASCII letter (José, Émile) and matches it inside a
+  // longer name (José in Joséphine).
+  return others.some(name => name.length >= 2
+    && new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "iu").test(body));
 }
 
 function teenNoticeNamesNobody(body: string, type: string | null | undefined, others: readonly string[]): boolean {
