@@ -19,7 +19,15 @@ export function toE164(raw: string): string | null {
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
-  const body = s.replace(/^(\+|00)(\s*(?:27|31|32|33|41|43|44|46|49|61|64|81|82|91|353|358)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
+  // Countries whose national format carries a trunk 0 that the "(0)" spelling
+  // drops internationally (ZA NL BE FR CH AT GB SE DE AU NZ JP KR TR IN IE
+  // FI UA IL). Italy (39) is absent on purpose: its leading 0 is part of the
+  // subscriber number. Poland (48) is absent too: its national digits are
+  // preserved as written. So are no-trunk countries such as Spain (34).
+  const body = s.replace(
+    /^(\+|00)(\s*(?:353|358|380|972|27|31|32|33|41|43|44|46|49|61|64|81|82|90|91)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/,
+    "$1$2",
+  );
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
