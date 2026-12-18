@@ -80,9 +80,9 @@ const chartTypeOptions: { value: SliceChartType; label: string }[] = [
   { value: "table", label: "Table" },
 ];
 
-const forbiddenSql = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|attach|pragma|merge|replace|call|set)\b/i;
+const forbiddenSql = /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|attach|pragma|merge|replace|call|set|into)\b/i;
 
-function validateReadOnlySql(raw: string): string | null {
+export function validateReadOnlySql(raw: string): string | null {
   const trimmed = raw.trim().replace(/;+\s*$/, "");
   if (!trimmed) return "Enter a read-only SELECT query.";
   if (trimmed.includes(";")) return "Only a single read-only statement is allowed.";
