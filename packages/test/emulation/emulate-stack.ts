@@ -94,6 +94,12 @@ export function parseEmulatePort(raw: string | undefined, fallback: number): num
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : fallback;
 }
 
+export function resolveEmulatePositiveIntOption(name: string, raw: number | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  if (!Number.isSafeInteger(raw) || raw <= 0) throw new Error(`Invalid ${name}: ${raw} (expected a positive integer)`);
+  return raw;
+}
+
 export function resolveAllowedDevPgPort(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.OBSERVATORY_PG_PORT?.trim();
   if (raw) {
@@ -299,16 +305,8 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const withObservatory = opts.withObservatory !== false;
   const withLivingWorld = opts.withLivingWorld !== false;
   const startTicks = opts.startTicks ?? !ephemeral;
-  const tickMs = Math.max(
-    50,
-    typeof opts.tickMs === "number" && Number.isFinite(opts.tickMs) ? Math.round(opts.tickMs) : EMULATE_DEFAULT_TICK_MS,
-  );
-  const timeScale = Math.max(
-    1,
-    typeof opts.timeScale === "number" && Number.isFinite(opts.timeScale)
-      ? Math.round(opts.timeScale)
-      : EMULATE_DEFAULT_TIME_SCALE,
-  );
+  const tickMs = Math.max(50, resolveEmulatePositiveIntOption("tickMs", opts.tickMs, EMULATE_DEFAULT_TICK_MS));
+  const timeScale = resolveEmulatePositiveIntOption("timeScale", opts.timeScale, EMULATE_DEFAULT_TIME_SCALE);
   const autonomousMatchmaker = opts.autonomousMatchmaker !== false;
   const enableAllMatching = opts.enableAllMatching !== false;
   const cities: readonly SeedCity[] = opts.cities ?? ["nyc", "sf", "la", "chicago", "miami"];
