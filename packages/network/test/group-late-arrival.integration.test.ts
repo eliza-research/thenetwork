@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -19,6 +20,14 @@ import { safetyInfo } from "../../../apps/observatory/src/health.ts";
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"],
   wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
 const pairNotice = "The person you are meeting is running late.";
+
+test("queued arrival notices retain their original app binding after the migration", () => {
+  const booking = { oppId: "group:1", meetingAt: 1000, revision: 1, from: "a", to: "b" };
+  expect(parseLateArrivalDeliveryId("group-late:friends:group%3A1:1000:1:a:b")).toEqual({ ...booking, app: "friendship" });
+  expect(parseLateArrivalDeliveryId("group-late:friendship:group%3A1:1000:1:a:b")).toEqual({ ...booking, app: "friendship" });
+  expect(parseLateArrivalDeliveryId("group-late:friends:group%3A1:1000:01:a:b")).toBeUndefined();
+  expect(parseLateArrivalDeliveryId("group-late:invalid:group%3A1:1000:1:a:b")).toBeUndefined();
+});
 
 async function booked(participants = ["a", "b", "c"]) {
   const world = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito"), climber("c", "Cy Moss"), climber("d", "Dee Park")],
@@ -506,6 +515,7 @@ test.skipIf(!pgAvailable).each([
   { size: 3, finish: "deadline" },
   { size: 3, finish: "receipt" },
   { size: 2, finish: "sent" },
+  { size: 2, finish: "migrated" },
   { size: 2, finish: "eta-context" },
   { size: 2, finish: "receipt" },
   { size: 2, finish: "panic" },
@@ -900,6 +910,30 @@ test.skipIf(!pgAvailable).each([
     expect(sentNotices()).toEqual([]);
     const cutoff = meetingAt + 30 * MINUTE;
     const lastRecipient = current(recipients.at(-1)!);
+    if (finish === "migrated") {
+      const to = recipients[0]!;
+      const legacy = `group-late:friends:${encodeURIComponent(oppId)}:${meetingAt}:0:${encodeURIComponent(from)}:${encodeURIComponent(to)}`;
+      const fingerprint = createHash("sha256").update(JSON.stringify([
+        phones[1], notice, [], "transactional", "friends", to, oppId, "America/New_York",
+      ])).digest("hex");
+      await sql.begin(async tx => {
+        await tx`update network.messages set id=${legacy} where id=${lastRecipient}`;
+        await tx`update platform.outbound set id=${legacy}, fingerprint=${fingerprint} where id=${lastRecipient}`;
+      });
+      expect((await rt.pg.load())!.opps[0]?.lateArrivalReported).toEqual({ [from]: 0 });
+      const repeated = await reportAt("synthetic-group-late-after-migration");
+      expect(repeated.status).toBe(200);
+      expect(await repeated.json()).toMatchObject({ outcome: "handled", replies: [] });
+      await sql`update platform.outbound set next_attempt_at=${new Date(clock.now())} where id=${legacy}`;
+      await adapter.queue.setLineSafety(undefined);
+      await rt.deliver();
+      await rt.deliver();
+      expect(await adapter.queue.statusOf(legacy)).toBe("sent");
+      expect(await adapter.queue.statusOf(lastRecipient)).toBeUndefined();
+      expect(calls.filter(call => call.text === notice).map(call => [call.to, call.idempotencyKey]))
+        .toEqual([[phones[1], `tn:${legacy}`]]);
+      return;
+    }
     if (finish === "panic") {
       const peerNotices = () => calls.filter(call => call.to === phones[1]);
       const before = peerNotices();

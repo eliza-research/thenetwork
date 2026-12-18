@@ -94,6 +94,7 @@
 {"kind": "lookingFor", "text": "not really into the dating scene", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionAbsent", "everything": false}, "decision": {"apps": []}}
 {"kind": "lookingFor", "text": "nothing romantic, just friends", "reading": {"friendship": "MentionWanted", "love": "MentionRefused", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}}
 {"kind": "lookingFor", "text": "anything but dating", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friendship", "career"]}}
+{"kind": "lookingFor", "text": "anything but love", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionAbsent", "everything": true}, "decision": {"apps": ["friendship", "career"]}}
 {"kind": "lookingFor", "text": "dating? no. friends yes", "reading": {"friendship": "MentionWanted", "love": "MentionRefused", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}}
 {"kind": "lookingFor", "text": "I'd love to make friends", "reading": {"friendship": "MentionWanted", "love": "MentionAbsent", "work": "MentionAbsent", "everything": false}, "decision": {"apps": ["friendship"]}}
 {"kind": "lookingFor", "text": "no dating, or work", "reading": {"friendship": "MentionAbsent", "love": "MentionRefused", "work": "MentionRefused", "everything": false}, "decision": {"apps": []}}

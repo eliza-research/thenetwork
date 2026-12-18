@@ -1,6 +1,6 @@
 # Agree on a time for a Friendship activity partner plan
 
-The [weekly Friendship planner](friendshipWeek.md) submits compatible activity partners for staff review. A reviewed partner plan can carry two or three viable windows for the same public activity and venue. The ordinary [plan dispatch](planDispatch.md) and [reply](planDecision.md) gates still apply.
+The [weekly Friendship planner](friendshipWeek.md) submits compatible activity partners to the [review judge](automatedReview.md). Staff can approve only a proposal that the judge holds. A reviewed partner plan can carry two or three viable windows for the same public activity and venue. The ordinary [plan dispatch](planDispatch.md) and [reply](planDecision.md) gates still apply.
 
 ## Story: Choose a time privately with my activity partner
 
@@ -37,6 +37,8 @@ pure def friendPlanHasWindow(windows: List[FriendshipPlanWindow], startAt: int, 
 ```
 
 ### Only explicit picks from the delivered invitation count
+
+New reviewed invitations use the `friendship-plan-probe:` prefix. An invitation queued before the app rename keeps its `friends-plan-probe:` key for every attempt. Both formats must match the opportunity, review revision, recipient and pending delivery receipt exactly.
 
 The first person sees the viable reviewed options. When they pick times, the second sees only the still-viable options they picked. Labels (A, B and C) keep their meaning even if an option disappears. Ordinals such as “the second one” use the order in the person's own delivered message. Accept explicit keys, unambiguous offered times, or an explicit choice of any offered option. Every positive key in a list must be present in the delivered invitation. When the invitation offers more than one option, an unqualified yes cannot accept any slot. When the invitation offers a single remaining option (`singleOfferedSlot`), an unqualified yes without a negative or counter accepts that single slot. An unoffered time, a counter or a reply without picks cannot accept any slot. A direct no or “none of those work” declines the invitation. Changed (2026-11-27): an unqualified yes on a single remaining offered option now accepts that slot instead of asking the person to repeat it.
 

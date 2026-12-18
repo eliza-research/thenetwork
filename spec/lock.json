@@ -98,7 +98,7 @@
         "6451d8e8cc77"
       ],
       "Story: Each site keeps its own brand / An app site keeps its own brand and names The Network only on unified signup and lanes surfaces": [
-        "f146ff3d67d1",
+        "a14ac5678c4e",
         "2b4f029fbbef",
         "9a758a823fc4"
       ],
@@ -197,7 +197,7 @@
         "a9f77c7c32c5"
       ],
       "Story: Join through my agent and confirm my own phone / The person approves the exact draft and current text consent": [
-        "073726b56885",
+        "13f861ca2607",
         "0463e9364e86",
         "799766ad0e4b"
       ],
@@ -885,7 +885,7 @@
         "42dd0a9fb957"
       ],
       "Story: Tell Career what work to look for / Read back the whole draft and accept only its exact confirmation": [
-        "363583105fbb",
+        "7abc21acaa83",
         "b57237dee8ba"
       ]
     },
@@ -897,7 +897,7 @@
         "300f6644376f"
       ],
       "Story: Reserve one opening for each candidate still in the hiring flow / Only live or successful introductions occupy an opening": [
-        "2150935e854d",
+        "023a993bd356",
         "e8bdb576526d"
       ],
       "Story: Reserve one opening for each candidate still in the hiring flow / Record the time both sides accept a job introduction": [
@@ -913,7 +913,7 @@
         "37930ba567d2"
       ],
       "Story: Reserve one opening for each candidate still in the hiring flow / Trusted postings can use their opening slate": [
-        "17043877e58a",
+        "135f01f7b700",
         "b621f1a353d8",
         "c65616aeb276"
       ]
@@ -1055,8 +1055,8 @@
         "289c588700a7"
       ],
       "Story: Block wide adult league gaps unless verified bilateral value compensates / Lane firewalls zero protected attributes before any gap or discretion check": [
-        "ee6a57e6f913",
-        "57c86caad7dc",
+        "49f85fa40a4c",
+        "14b7cde64b26",
         "e1e2c757cf60"
       ]
     },
@@ -1071,7 +1071,7 @@
         "f1fe29aefab2",
         "a6c84d225a99"
       ],
-      "Story: Match verified adults to paid short-term gigs safely / A gig window ends at least two hours in the future and spans at most fourteen days": [
+      "Story: Match verified adults to paid short-term gigs safely / A gig window ends more than two hours in the future and spans at most fourteen days": [
         "fb12a80d28c5",
         "0db4145580c0"
       ],
@@ -1151,13 +1151,13 @@
     },
     "spec/channelTransport.md": {
       "@document": [
-        "884003e858c4"
+        "b95d119e08ba"
       ],
       "## Story: Isolate brand sender pools across apps": [
-        "dd770b7bb806"
+        "773b582ac6ee"
       ],
       "Story: Isolate brand sender pools across apps / Each brand family uses only its own sender pool": [
-        "8372a022b3b1",
+        "0de640438d6d",
         "e176b42367b9"
       ],
       "## Story: Enforce channel-scoped consent and universal cross-channel STOP": [
@@ -1518,16 +1518,16 @@
         "0104578008dd"
       ],
       "Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date": [
-        "224c81c87652",
+        "ff80dca6d784",
         "1c96f1cd7a2e"
       ],
       "Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app": [
-        "64c93e9a589b",
+        "d41db2500136",
         "0ffe58361547",
         "8bcf46e1cd36"
       ],
       "Story: Use my app's connector from my agent / The member tools name the site where the person signs in": [
-        "574b11bf3888",
+        "48b595e83e60",
         "20a34eb2d232",
         "d0c4b45a2587"
       ],
@@ -1582,7 +1582,7 @@
         "3f9272a06083"
       ],
       "Story: Use my app's connector from my agent / Structured availability, red-line and domain tools save preferences for a live member within the daily limit": [
-        "3db4c067e115",
+        "e1f90f1cc058",
         "f848f93fc4a6",
         "c4468c4ef979"
       ],
@@ -2689,7 +2689,7 @@
     },
     "spec/friendshipPlanTimeChoice.md": {
       "@document": [
-        "fac3bd41b1c4"
+        "61c225dbdd0a"
       ],
       "## Story: Choose a time privately with my activity partner": [
         "ac6bc57c8dab"
@@ -2699,7 +2699,7 @@
         "8f5c398cf77f"
       ],
       "Story: Choose a time privately with my activity partner / Only explicit picks from the delivered invitation count": [
-        "d2362901ccb6",
+        "79d456bb9a9c",
         "54af9e98b6e1"
       ],
       "Story: Choose a time privately with my activity partner / Book the earliest current window both chose": [
@@ -3267,7 +3267,7 @@
         "6bf66e5f64dd"
       ],
       "Story: Join the apps I asked for from The Network / A refused app is never enrolled, even with \"all of them\"": [
-        "1fa419bb5a85",
+        "f298e8bb69aa",
         "47feb9fa62fb"
       ],
       "## Story: Report a person in the app where I met them": [
@@ -5351,7 +5351,7 @@
         "c63606126297"
       ],
       "Story: Choose a fallback for a plan that cannot proceed / Both Friendship activity partners need prior group attendance": [
-        "d2708bf7872e",
+        "c71c0de9fd38",
         "39beb13cffc8"
       ],
       "Story: Choose a fallback for a plan that cannot proceed / A group plan never books two members directly": [
@@ -6859,7 +6859,7 @@
         "cef869b4baa0"
       ],
       "Story: Text the Network to join an app / A prepared Career signup names its app on a separate first line": [
-        "17e1c0603a61",
+        "46bebb28d811",
         "fdf8694b311e"
       ],
       "Story: Text the Network to join an app / A pending join routes only a possible join answer": [

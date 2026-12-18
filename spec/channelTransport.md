@@ -1,14 +1,14 @@
 # Multi-channel transport routing and brand sender firewall
 
-This module governs outbound message transport selection across Blooio iMessage, Twilio A2P 10DLC SMS, Twilio RCS Career Messaging, WhatsApp Career API, Telegram opt-in, MCP inbox, and Web/PWA email. It enforces brand sender pool isolation (`BrandLove != BrandCareer`), channel-scoped express consent with universal cross-channel STOP suppression, mandatory LeakGuard clearance before wire send, and deterministic failover preserving single-delivery idempotency. The shell owns HTTP transport calls, LeakGuard execution, cost ledger writes, and TCPA consent proof persistence.
+This module governs outbound message transport selection across Blooio iMessage, Twilio A2P 10DLC SMS, Twilio RCS Business Messaging, WhatsApp Business API, Telegram opt-in, MCP inbox, and Web/PWA email. It enforces brand sender pool isolation (`BrandLove != BrandCareer`), channel-scoped express consent with universal cross-channel STOP suppression, mandatory LeakGuard clearance before wire send, and deterministic failover preserving single-delivery idempotency. The shell owns HTTP transport calls, LeakGuard execution, cost ledger writes, and TCPA consent proof persistence.
 
 ## Story: Isolate brand sender pools across apps
 
-> As a platform operator, I want dating (`slop.date`) and enterprise work (`peon.biz` / `ntwrk.work`) messages to use strictly separate sender pools so that no brand identity leaks across sender numbers, 10DLC campaigns, RCS agents, or WhatsApp senders.
+> As a platform operator, I want dating (`slop.date`) and work (`peon.biz`) messages to use strictly separate sender pools so that no brand identity leaks across sender numbers, 10DLC campaigns, RCS agents, or WhatsApp senders.
 
 ### Each brand family uses only its own sender pool
 
-A message for one brand family may leave only through a sender pool that belongs to that exact brand family. Distinct brand families must never share a phone number, 10DLC campaign ID, RCS agent ID, or WhatsApp Career sender ID.
+A message for one brand family may leave only through a sender pool that belongs to that exact brand family. Distinct brand families must never share a phone number, 10DLC campaign ID, RCS agent ID, or WhatsApp Business sender ID.
 
 ```quint
 type BrandFamily = BrandNtwrk | BrandLove | BrandCareer | BrandFriendship

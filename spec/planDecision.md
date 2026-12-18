@@ -113,7 +113,7 @@ pure def lawDirectFallbackRequiresGroup(yesCount: int, smallerOn: bool, minGroup
 
 ### Both Friendship activity partners need prior group attendance
 
-Each Friendship activity partner must have attended a completed group and must pass current one-to-one eligibility and pair checks for the plan's category. Check both members before asking staff to review a partner fallback, before sending either anonymous invitation, and before booking. If a partner fallback fails the check, use the ordinary solo event or next-week fallback.
+Each Friendship activity partner must have attended a completed group and must pass current one-to-one eligibility and pair checks for the plan's category. Check both members before submitting a partner fallback for review, before sending either anonymous invitation, and before booking. If a partner fallback fails the check, use the ordinary solo event or next-week fallback.
 
 ```quint
 pure def friendshipPartnerPlanFits(currentSeats: List[bool], pairEligible: bool): bool =

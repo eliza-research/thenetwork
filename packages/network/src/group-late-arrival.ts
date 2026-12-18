@@ -1,4 +1,4 @@
-import type { MemberId, OpportunityKind } from "@thenetwork/core";
+import { toAppId, type MemberId, type OpportunityKind } from "@thenetwork/core";
 import { lateArrivalDeliveryPrefix, lateArrivalIsPair } from "@thenetwork/core/rules/groupLateArrival";
 
 export interface LateArrivalDelivery {
@@ -107,7 +107,8 @@ export function parseLateArrivalDeliveryId(id: string): LateArrivalDelivery | un
     const meetingAt = Number(time), revision = Number(version);
     if (!app || !oppId || !from || !to || !Number.isSafeInteger(meetingAt) || meetingAt < 0 || !Number.isSafeInteger(revision) || revision < 0) return;
     const delivery = { app, oppId, meetingAt, revision, from, to };
-    return lateArrivalDeliveryId(delivery) === id ? delivery : undefined;
+    const appId = toAppId(app);
+    return appId && lateArrivalDeliveryId(delivery) === id ? { ...delivery, app: appId } : undefined;
   } catch {
     return;
   }

@@ -41,7 +41,7 @@ pure def lawPendingEnrollmentAnswerTakesPrecedence(appKeyword: bool): bool =
 
 ### A prepared Career signup names its app on a separate first line
 
-The Career skill's one prepared text starts with exactly `join career` on its own line, followed by the approved profile. The shared line takes this as an explicit Career choice when the text has a profile after the first line. The message still goes through normal text enrollment and consent checks. A Career mention elsewhere in a message does not select the app. Existing standalone keywords and dedicated lines keep their routing rules.
+The Career skill opens Messages with `join peon` as the whole first message. The person sends the approved profile in reply to the agent. The shared line also accepts a prepared text with a nonempty profile after the first line. For this format, the shell maps an exact `join peon` header to `join career` before it checks the header. The message still goes through normal text enrollment and consent checks. A Career mention elsewhere in a message does not select the app. Existing standalone keywords and dedicated lines keep their routing rules.
 
 ```quint
 pure val preparedCareerTextHeader = "join career"

@@ -43,7 +43,7 @@ pure def lawUnpaidGigRefused(unit: GigRateUnit, rateCents: int): bool =
   rateCents <= 0 implies not(gigRateAllowed(unit, rateCents))
 ```
 
-### A gig window ends at least two hours in the future and spans at most fourteen days
+### A gig window ends more than two hours in the future and spans at most fourteen days
 
 A gig window is valid only when `nowMs` is non-negative, `startMs` is at or after `nowMs`, `endMs` is strictly after `startMs`, `endMs` is more than two hours after `nowMs`, and the duration from `startMs` to `endMs` is at most fourteen days. An urgent gig starting within twenty-four hours uses a four-hour probe lifetime; other gigs use a twelve-hour probe lifetime.
 
