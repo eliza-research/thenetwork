@@ -30,9 +30,10 @@ describe("pacing restore deadline caps", () => {
 
   it("caps a restored breaker cooldownUntilMs at now + maxCooldownMs", () => {
     const clock = new SimClock(NOW);
-    const base = new MultiSignalCircuitBreaker({ clock }).snapshot();
+    const base = new MultiSignalCircuitBreaker({ clock, scopeKey: "test" }).snapshot();
     const restored = new MultiSignalCircuitBreaker({
       clock,
+      scopeKey: "test",
       initial: { ...base, state: "open", cooldownUntilMs: NOW + DAY },
     });
     expect(restored.snapshot().cooldownUntilMs).toBe(NOW + 900_000);
@@ -40,9 +41,10 @@ describe("pacing restore deadline caps", () => {
 
   it("drops a restored probe lease granted in the future", () => {
     const clock = new SimClock(NOW);
-    const base = new MultiSignalCircuitBreaker({ clock }).snapshot();
+    const base = new MultiSignalCircuitBreaker({ clock, scopeKey: "test" }).snapshot();
     const restored = new MultiSignalCircuitBreaker({
       clock,
+      scopeKey: "test",
       initial: {
         ...base,
         state: "half_open",
@@ -56,9 +58,10 @@ describe("pacing restore deadline caps", () => {
 
   it("keeps a restored probe lease granted in the past", () => {
     const clock = new SimClock(NOW);
-    const base = new MultiSignalCircuitBreaker({ clock }).snapshot();
+    const base = new MultiSignalCircuitBreaker({ clock, scopeKey: "test" }).snapshot();
     const restored = new MultiSignalCircuitBreaker({
       clock,
+      scopeKey: "test",
       initial: {
         ...base,
         state: "half_open",
