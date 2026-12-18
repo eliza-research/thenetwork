@@ -90,6 +90,9 @@ export const NUMBER_BLOCK_CODES = new Set([
   "inbound_only_no_prior_inbound",
 ]);
 
+const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
 export function classifyFailure(status: number, code: string | undefined, retryAfterMs?: number): FailureClass {
   if (code && CONVERSATION_WAIT_CODES.has(code)) return "await_recipient";
   if (code && NUMBER_BLOCK_CODES.has(code)) return "blocked";
@@ -187,7 +190,7 @@ export class BlooioClient {
     return { Authorization: `Bearer ${this.#apiKey}`, Accept: "application/json", ...extra };
   }
 
-  async #get<T>(path: string): Promise<T> {
+  async #getRaw(path: string): Promise<{ status: number; body: unknown }> {
     let res: Response;
     try {
       res = await this.#fetch(`${this.baseUrl}${path}`, {
@@ -201,19 +204,51 @@ export class BlooioClient {
       throw new BlooioApiError(`Blooio GET ${path} -> ${res.status}${code ? ` ${code}` : ""}${message ? `: ${message}` : ""}`, res.status, code);
     }
     try {
-      return await readResponseJson(res) as T;
+      return { status: res.status, body: await readResponseJson(res) };
     } catch {
       throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, res.status);
     }
   }
 
+  async #get<T>(path: string): Promise<T> {
+    return (await this.#getRaw(path)).body as T;
+  }
+
+  /** The `data` record of a read-only envelope; a malformed 200 body is an API error, not undefined. */
+  async #getDataRecord<T>(path: string): Promise<T> {
+    const { status, body } = await this.#getRaw(path);
+    const data = isPlainRecord(body) ? body.data : undefined;
+    if (!isPlainRecord(data)) throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, status);
+    return data as T;
+  }
+
+  async #getDataArray<T>(path: string): Promise<T[]> {
+    const { status, body } = await this.#getRaw(path);
+    const data = isPlainRecord(body) ? body.data : undefined;
+    if (!Array.isArray(data)) throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, status);
+    return data as T[];
+  }
+
+  async #getPage<T>(path: string): Promise<Page<T>> {
+    const { status, body } = await this.#getRaw(path);
+    if (
+      !isPlainRecord(body) ||
+      !Array.isArray(body.data) ||
+      (body.has_more !== undefined && typeof body.has_more !== "boolean") ||
+      (body.next_cursor !== undefined && body.next_cursor !== null && typeof body.next_cursor !== "string")
+    ) {
+      throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, status);
+    }
+    return body as unknown as Page<T>;
+  }
+
   // ---------------- Read-only endpoints (safe for verification) ----------------
-  async getMe(): Promise<BlooioMe> { return (await this.#get<{ data: BlooioMe }>("/me")).data; }
-  async listNumbers(): Promise<BlooioLine[]> { return (await this.#get<{ data: BlooioLine[] }>("/me/numbers")).data; }
-  async listChannels(): Promise<Page<BlooioChannel>> { return this.#get("/channels?limit=200"); }
+  async getMe(): Promise<BlooioMe> { return this.#getDataRecord("/me"); }
+  async listNumbers(): Promise<BlooioLine[]> { return this.#getDataArray("/me/numbers"); }
+  async listChannels(): Promise<Page<BlooioChannel>> { return this.#getPage("/channels?limit=200"); }
   async getChannelCapabilities(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/capabilities`); }
   async getChannelSettings(line: string): Promise<unknown> { return this.#get(`/channels/${encodeURIComponent(line)}/settings`); }
-  async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#get("/webhooks?limit=200"); }
+  async listWebhooks(): Promise<Page<BlooioWebhook>> { return this.#getPage("/webhooks?limit=200"); }
   async listWebhookVersions(): Promise<unknown> { return this.#get("/webhooks/versions"); }
   async getMessageStatus(chatId: string, messageId: string): Promise<unknown> {
     return this.#get(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/status`);
