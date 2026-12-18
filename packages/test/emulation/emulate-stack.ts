@@ -86,6 +86,14 @@ export const EMULATE_DEFAULT_PORTS = {
 
 export const EMULATE_DEFAULT_TICK_MS = 2_000;
 export const EMULATE_DEFAULT_TIME_SCALE = 60;
+export function resolveEmulateDbPrefix(raw: string | undefined, fallback: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  if (!/^[a-z0-9_]+$/.test(trimmed)) {
+    throw new Error(`Invalid dbPrefix: ${raw} (expected lowercase letters, digits, and underscores)`);
+  }
+  return trimmed;
+}
 
 export function parseEmulatePort(raw: string | undefined, fallback: number): number {
   const trimmed = raw?.trim();
@@ -312,6 +320,10 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const autonomousMatchmaker = opts.autonomousMatchmaker !== false;
   const enableAllMatching = opts.enableAllMatching !== false;
   const cities: readonly SeedCity[] = opts.cities ?? ["nyc", "sf", "la", "chicago", "miami"];
+  const dbPrefix =
+    ephemeral && !opts.dbUrl
+      ? resolveEmulateDbPrefix(opts.dbPrefix, `emulate_stack_${process.pid}_${++ephemeralSeq}`)
+      : undefined;
   const log = createLogger(Boolean(opts.verbose), ephemeral);
 
   const tokens: EmulateStackTokens = {
@@ -423,8 +435,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       dbUrl = opts.dbUrl;
       await ensureLocalDatabase(dbUrl);
     } else if (ephemeral) {
-      const prefix = opts.dbPrefix ?? `emulate_stack_${process.pid}_${++ephemeralSeq}`;
-      dbUrl = await migratedDb(prefix);
+      dbUrl = await migratedDb(dbPrefix!);
       ownsDb = true;
       cleanupSteps.push(() => dropDb(dbUrl));
     } else {
