@@ -10,6 +10,35 @@ import {
 } from "@thenetwork/core";
 
 export const DEFAULT_JOURNEYS_CACHE_PATH = "runs/journeys-llm-cache.jsonl";
+// One upstream completion is a small JSON object. Cap what is buffered for
+// it instead of response.text(), which holds the whole body (and then the
+// parsed copy, and the persisted cache line) however large a broken or
+// hostile upstream makes it.
+const MAX_UPSTREAM_RESPONSE_BYTES = 16 * 1024 * 1024;
+async function readUpstreamText(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const item = await reader.read();
+      if (item.done) break;
+      size += item.value.byteLength;
+      if (size > MAX_UPSTREAM_RESPONSE_BYTES || parts.length >= 65_536) {
+        await reader.cancel().catch(() => {});
+        throw new LLMError("budget", "journeys LLM upstream response exceeded the response size bound");
+      }
+      parts.push(item.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { bytes.set(part, offset); offset += part.byteLength; }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
 
 export interface JourneyLLMCacheEntry {
   readonly key: string;
@@ -191,7 +220,7 @@ export class JourneyLLMCache {
     this.cacheMisses++;
     this.liveNetworkRequests++;
     const response = await this.upstreamFetch(url, init);
-    const text = await response.text();
+    const text = await readUpstreamText(response);
     let parsed: unknown = text;
     try {
       parsed = JSON.parse(text);
