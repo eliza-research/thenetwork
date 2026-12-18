@@ -760,7 +760,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
         // hours, a daytime-only red line), so an option that fails them gives way to the next option.
         const ranked = chosen.map(i => ({ i, n: table.members.filter(id => pf.get(id)![i]! > 0).length })).sort((x, y) => (y.n - x.n) || (x.i - y.i));
         const invited = table.members.slice(0, pcfg.size.max), alternates = table.members.slice(pcfg.size.max);
-        let fp: FriendsPlan | null = null;
+        let fp: FriendshipPlan | null = null;
         for (const { i } of ranked) {
           const window = slots[i]!;
           const { start } = window;
