@@ -19,16 +19,16 @@ import { createHash as hashForNode } from "node:crypto";
 //   pnpm run clef synth --curve [--seeds 1-3] [--counts 125,250,500,1000,2000,4000,8000] [--json curve.json]
 //   pnpm run clef synth --write <dir> [--seed 1] [--n 2000] [--clef-bias 0] [--rater-bias 0]
 //       synthetic features, labels and members from the love world, to rehearse fit and audit.
-import { fileAt, writePath } from "../core/src/runtime/files.ts";
-import { spawnProcessSync } from "../core/src/runtime/process.ts";
+import { fileAt, writePath } from "@thenetwork/core/runtime/files";
+import { spawnProcessSync } from "@thenetwork/core/runtime/process";
 import { appendFile, mkdir, readdir, stat } from "node:fs/promises";
-import { hash32, cloudflareAiToken } from "../core/src/index.ts";
+import { hash32, cloudflareAiToken } from "@thenetwork/core";
 import { join, relative, sep } from "node:path";
-import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "./src/packs/love/clef.ts";
-import { loadClefWeights, type ClefWeights } from "./src/packs/love/clefWeights.ts";
-import { auditRatings, formatAudit, type AuditMember } from "./src/packs/love/clef-fit/audit.ts";
-import { estimateCost, planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "./src/packs/love/clef-fit/features.ts";
-import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResiduals, parseLabel, type LabelledPair, type PhotoFlag } from "./src/packs/love/clef-fit/fit.ts";
+import { applyHead, CLEF_MODEL_IDS, WorkersAIClefRater, type ClefModel } from "@thenetwork/engine/src/packs/love/clef.ts";
+import { loadClefWeights, type ClefWeights } from "@thenetwork/engine/src/packs/love/clefWeights.ts";
+import { auditRatings, formatAudit, type AuditMember } from "@thenetwork/engine/src/packs/love/clef-fit/audit.ts";
+import { estimateCost, planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "@thenetwork/engine/src/packs/love/clef-fit/features.ts";
+import { calibrateClefWeights, DIMS, fitClefWeights, formatFitReport, groupResiduals, parseLabel, type LabelledPair, type PhotoFlag } from "@thenetwork/engine/src/packs/love/clef-fit/fit.ts";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -60,7 +60,7 @@ async function labelsFrom(paths: string[]): Promise<(LabelledPair | PhotoFlag)[]
 
 async function fit() {
   const fp = arg("features"), pp = list(arg("pairs")), out = arg("out") ?? "clefWeights.json";
-  if (!fp || !pp.length) die("usage: pnpm run clef fit --features features.jsonl --pairs labels.jsonl[,more.jsonl] [--out clefWeights.json] (see packages/engine/clef-fit.ts)");
+  if (!fp || !pp.length) die("usage: pnpm run clef fit --features features.jsonl --pairs labels.jsonl[,more.jsonl] [--out clefWeights.json] (see packages/sim/clef-fit.ts)");
   const rows = await featureRows(fp), labels = await labelsFrom(pp);
   const l2v = arg("l2") ?? "auto";
   const split = arg("split") ?? "pair";
@@ -178,7 +178,7 @@ async function audit() {
 }
 
 async function synth() {
-  const { labelCurve, synthFit, synthLabels, synthPhotos } = await import("../sim/src/apps/love/clefSynth.ts");
+  const { labelCurve, synthFit, synthLabels, synthPhotos } = await import("./src/apps/love/clefSynth.ts");
   if (has("curve")) {
     const seeds = range(arg("seeds") ?? "1-3"), counts = list(arg("counts") ?? "125,250,500,1000,2000,4000,8000").map(Number);
     const c = labelCurve({ seeds, counts });
@@ -206,5 +206,5 @@ async function synth() {
 }
 
 const CMDS: Record<string, () => Promise<void>> = { fit, calibrate, features, audit, synth };
-if (!cmd || !CMDS[cmd]) die(`usage: pnpm run clef <${Object.keys(CMDS).join("|")}> ... (see packages/engine/clef-fit.ts)`);
+if (!cmd || !CMDS[cmd]) die(`usage: pnpm run clef <${Object.keys(CMDS).join("|")}> ... (see packages/sim/clef-fit.ts)`);
 await CMDS[cmd]!();

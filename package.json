@@ -34,7 +34,7 @@
     "sim": "node --import tsx --env-file-if-exists=.env packages/sim/run.ts",
     "sim:full-app": "node --import tsx --env-file-if-exists=.env packages/sim/full-app.ts",
     "sim:full": "node --import tsx --env-file-if-exists=.env packages/sim/full.ts",
-    "clef": "node --import tsx --env-file-if-exists=.env packages/engine/clef-fit.ts",
+    "clef": "node --import tsx --env-file-if-exists=.env packages/sim/clef-fit.ts",
     "relay-eval": "node --import tsx --env-file-if-exists=.env packages/sim/evals/relay-eval.ts",
     "review-eval": "node --import tsx --env-file-if-exists=.env packages/sim/evals/review-eval.ts",
     "journey-eval": "node --import tsx --env-file-if-exists=.env packages/sim/evals/journey-eval.ts",
