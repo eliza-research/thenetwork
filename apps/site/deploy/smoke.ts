@@ -42,9 +42,15 @@ export async function smoke(base: string, appId: string, opts: { api?: boolean; 
   const hsts = home.res?.headers.get("strict-transport-security");
   const frameOptions = home.res?.headers.get("x-frame-options");
   const contentTypeOptions = home.res?.headers.get("x-content-type-options");
+  // Header values are compared as the specs read them: directive order, spacing and
+  // keyword casing do not change what a browser enforces, so they must not fail smoke.
+  const hstsDirectives = (hsts ?? "").split(";").map(directive => directive.trim().toLowerCase());
+  const hstsOk = hstsDirectives.includes("max-age=31536000") && hstsDirectives.includes("includesubdomains");
+  const frameAncestorsOk = frameAncestors?.length === 1
+    && frameAncestors[0]!.toLowerCase().replace(/\s+/g, " ") === "frame-ancestors 'none'";
   add("/ has the security headers",
-    frameAncestors?.length === 1 && frameAncestors[0] === "frame-ancestors 'none'" && hsts === "max-age=31536000; includeSubDomains"
-      && frameOptions === "DENY" && contentTypeOptions === "nosniff",
+    frameAncestorsOk && hstsOk
+      && frameOptions?.trim().toLowerCase() === "deny" && contentTypeOptions?.trim().toLowerCase() === "nosniff",
     `CSP: ${csp ?? "missing"}, HSTS: ${hsts ?? "missing"}, XFO: ${frameOptions ?? "missing"}, nosniff: ${contentTypeOptions ?? "missing"}`);
 
   const md = await get("/SKILL.md");
