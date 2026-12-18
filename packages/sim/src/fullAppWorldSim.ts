@@ -279,7 +279,7 @@ export function trackFullAppTraffic(log: TrafficLog) {
     byService[s] = (byService[s] ?? 0) + 1;
     const bucket = `${Math.floor(status / 100)}xx`;
     byStatusBucket[bucket] = (byStatusBucket[bucket] ?? 0) + 1;
-    // Granular path-to-manifest-ID mapping (matches packages/mock-services/emulators/manifest.json IDs).
+    // Granular path-to-manifest-ID mapping (matches packages/test/emulation/emulators/manifest.json IDs).
     if (p.includes("/llm/surplus/")) {
       llmSurplusCalls += 1;
       hit.add("surplus");

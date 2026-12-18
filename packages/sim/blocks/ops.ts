@@ -333,7 +333,7 @@ export async function opsBlock(b: Block): Promise<void> {
 
   await b.run("image: the backend and the real-only console import nothing from the simulator; the Dockerfile prunes exactly those packages", async () => {
     const prunedPackages = [
-      "packages/sim/", "packages/mock-services/", "packages/scripts/", "packages/deploy/",
+      "packages/sim/", "packages/scripts/", "packages/deploy/",
       "packages/test/", "packages/claude-plugin/", "packages/openai-plugin/",
     ];
     const backend = await importGraph(`${REPO}/apps/backend/server.ts`, true);

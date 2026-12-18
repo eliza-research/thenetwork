@@ -195,7 +195,7 @@ guaranteed or held in escrow.
 | `apps/backend`, `apps/backup` | Service entry points, images, Railway settings and service tests ([deployment guide](#deployment)). |
 | `packages/deploy` | Shared Alchemy stack and Cloudflare command guards. Pages code lives in `apps/site/deploy`. |
 | `packages/claude-plugin`, `packages/openai-plugin` | [Agent plugins](apps/site/PLUGINS.md) built from the same four skills. Run `pnpm run plugins:check` to check the snapshots. |
-| [`packages/mock-services`](packages/mock-services/README.md) | Shared provider setup, service manifest, browser agents and integration tests. |
+| [`packages/test/emulation`](packages/test/emulation/README.md) | Shared provider setup, service manifest, browser agents and integration tests. |
 | `packages/test` | Shared drivers, fixtures, live tests and cross-service end-to-end and QA suites. |
 | `packages/scripts` | Type checking, simulation cache keys and spec commands. |
 | `packages/sim/evals`, `packages/sim/synthetic` | Evaluation corpora, runners and [synthetic members](packages/sim/synthetic/README.md). |
@@ -270,9 +270,9 @@ from The Network root.
 | | `pnpm run spec:check-generated` | Compare checked-in TypeScript and VibeLang output with fresh generation. |
 | | `pnpm run spec:conformance <module>` | Run one spec's simulation and compare it with the app through its driver or recorded trace. |
 | | `pnpm run spec:explore` | Explore the real Career signup page in Chromium. |
-| | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/mock-services/emulators/manifest.json`). |
+| | `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/test/emulation/emulators/manifest.json`). |
 | | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. |
-| | `pnpm run mocks:dev` | Start the [Vibestack agent sandbox](packages/mock-services/README.md#run-an-agent-against-the-provider). Add `--json` for its loopback URLs and test environment. |
+| | `pnpm run mocks:dev` | Start the [Vibestack agent sandbox](packages/test/emulation/README.md#run-an-agent-against-the-provider). Add `--json` for its loopback URLs and test environment. |
 | | `pnpm run quint:check` | Exercise the action-based flows in `spec/models/`. |
 | | `pnpm run typecheck`, `pnpm run test:integration`, `pnpm run test:e2e`, `pnpm run test:qa`, `pnpm run test:browser-agents`, `pnpm run sim`, `pnpm run sim:full` | Check the application, QA and browser-agent suites, and simulation harnesses. |
 

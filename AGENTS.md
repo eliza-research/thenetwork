@@ -232,7 +232,7 @@ repository skill discovery can read these files directly.
 | [Prove](.agents/skills/prove/SKILL.md) | Writing a proof file or a `//@` contract, or working on a failed proof |
 | [Design](.agents/skills/design/SKILL.md) | Making an approved change to anything a person sees |
 | [Make a prototype](.agents/skills/make-a-prototype/SKILL.md) | Building or updating interactive HTML prototypes in `prototype/`, synced with specs and `prototype/.notes.json` feedback in Vibestack Studio |
-| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`packages/mock-services/emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
+| [External service testing](.agents/skills/external-service-testing/SKILL.md) | Auditing outbound external services, building or registering stateful network-boundary emulators (`packages/test/emulation/emulators/manifest.json`), and verifying API shape parity with mandatory secret redaction |
 | [QA testing](.agents/skills/qa-testing/SKILL.md) | Running change-scoped, cached story-driven QA (`pnpm run spec:qa`) over affected `spec/**/*.md` stories, capturing failure evidence bundles, and stamping receipts |
 | [Alchemy](.agents/skills/alchemy/SKILL.md) | Configuring `packages/deploy/alchemy.run.ts`, running local `workerd` dev/tests (`pnpm run dev:cf`, `pnpm run test:deploy`), deploying to Cloudflare, or writing deployment CI workflows |
 | [Worktrees](.agents/skills/worktrees/SKILL.md) | Creating a worktree for parallel work, cleaning up after a PR merges or at session end, or reclaiming disk space |
@@ -462,9 +462,9 @@ indicators. Review the content and layout across two or three passes.
 - Use real local services and their reset support. Simulate an external
   provider at its boundary when it costs money, cannot be reset, or has
   irreversible effects (`vibestack/emulate` or `vercel-labs/emulate`, tracked
-  in `packages/mock-services/emulators/manifest.json` per the
+  in `packages/test/emulation/emulators/manifest.json` per the
   [`external-service-testing` skill](.agents/skills/external-service-testing/SKILL.md)).
-  Follow the [provider guide](packages/mock-services/README.md) to run the shared
+  Follow the [provider guide](packages/test/emulation/README.md) to run the shared
   emulators and verify saved captures.
 - Assert behavior an end user can observe. Leave proved guards and
   transitions to the model except where a journey exercises them. Treat
@@ -498,7 +498,7 @@ the post-development quality passes in order:
 1. [`external-service-testing`](.agents/skills/external-service-testing/SKILL.md) —
    when external services were added or changed, confirm every outbound
    service has a stateful network-boundary emulator in
-   `packages/mock-services/emulators/manifest.json`, passes offline tests, and reports any
+   `packages/test/emulation/emulators/manifest.json`, passes offline tests, and reports any
    `unverified` or `stale` status.
 2. [`bug-review`](.agents/skills/bug-review/SKILL.md) — catch and resolve
    all `P0`/`P1` defects (and any `P2`s worth fixing), leaks, and

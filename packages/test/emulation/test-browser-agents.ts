@@ -16,7 +16,7 @@ import {
 } from "@vibestack/thenetwork/browser-agent.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
-const BROWSER_AGENT_TESTS = globSync("packages/mock-services/e2e/browser-agent-*.e2e.test.ts", {
+const BROWSER_AGENT_TESTS = globSync("packages/test/e2e/browser-agent-*.e2e.test.ts", {
   cwd: REPO_ROOT,
 }).sort();
 

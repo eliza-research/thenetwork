@@ -14,7 +14,7 @@ import {
 } from "./emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
-  throw new Error("packages/mock-services/scripts/emulate-dev.test.ts needs Postgres (REQUIRE_PG=1)");
+  throw new Error("packages/test/emulation/emulate-dev.test.ts needs Postgres (REQUIRE_PG=1)");
 }
 
 describe("emulate:dev loopback Postgres guard & unified port defaults", () => {

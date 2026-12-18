@@ -169,13 +169,13 @@ integration tests, and end-to-end tests. Do not add unit or smoke tests.
 | `pnpm run quint:check` | Check the whole-flow Quint models, traces, safety, and reachability. | [Quint toolchain](spec/models/README.md#run-the-models) |
 | `pnpm run spec:check-generated` | Verify the checked-in TypeScript and VibeLang outputs against their sources. | Vibestack toolchain |
 | `pnpm run spec:explore` | Run Bombadil on the Career signup flow. | [Chromium and the local platform](SPEC.md#exploring-the-page) |
-| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/mock-services/emulators/manifest.json`). | |
+| `pnpm run spec:emulate <audit\|status\|capture\|verify>` | Audit, check status, capture, and verify stateful external-service emulators (`packages/test/emulation/emulators/manifest.json`). | |
 | `pnpm run spec:qa <plan\|run\|record\|status\|clean>` | Run change-scoped, cached story-driven QA keyed to `spec/**/*.md` stories. | Dev Postgres |
 | `pnpm run sim` | Every default simulation block on pinned seeds: `evals`, `onboard`, `network`, `matching`, `love`, `relay`, `career`, `career-seats`, `exchange`, `fallback`, `friendship`, `meetup`, `clef`, `five-city`, `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, `journeys`, `full-app`, and `age-liar`. Exits 1 when a blocking gate fails. Offline. No LLM. | Dev Postgres for `safety`, `ops`, `pipeline`, `pipeline-love`, `audit`, and `full-app` (they skip without it) |
 | `pnpm run sim --only <block>` | One block. You can repeat `--only`. Use it while you work. | |
 | `pnpm run sim --quick` | Fewer seeds and shorter runs. Quality gates become tracked. | |
 | `pnpm run sim:full` | Full-App Simulation Mode: boots the platform, network, and MCP stack against loopback Digital Twins. | Dev Postgres |
-| `pnpm run mocks:dev` | Run the [shared Vibestack emulators](packages/mock-services/README.md#run-an-agent-against-the-provider) on loopback. | |
+| `pnpm run mocks:dev` | Run the [shared Vibestack emulators](packages/test/emulation/README.md#run-an-agent-against-the-provider) on loopback. | |
 | `pnpm run check:mirror` | Check the pinned Eliza v4 checkout (`eliza.lock.json`), wire contract parity, and `@elizaos/plugin-network` exports. | `pnpm eliza` |
 | `pnpm run typecheck` | TypeScript for the packages, deploy, tests, scripts and sites. | `pnpm eliza` |
 | `pnpm run test:integration` | Real Postgres, real HTTP servers, the full service. Includes the security suite. | Dev Postgres, `pnpm eliza` |

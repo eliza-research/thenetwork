@@ -1,7 +1,7 @@
 import { createHash, X509Certificate } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { EMULATOR_MANIFEST, REPO_ROOT } from "../scripts/vibestack-emulate.ts";
+import { EMULATOR_MANIFEST, REPO_ROOT } from "./vibestack-emulate.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import {
   assertNoSecrets,
@@ -217,7 +217,7 @@ const SAMPLE_REVIEW_PACKET = (rubric: "adult" | "minor"): ReviewPacket => ({
   packetHash: "b".repeat(64),
 });
 
-test("packages/mock-services/emulators/manifest.json passes readManifest, manifestStatus, and auditExternalServices", () => {
+test("packages/test/emulation/emulators/manifest.json passes readManifest, manifestStatus, and auditExternalServices", () => {
   const manifest = readManifest(REPO_ROOT, EMULATOR_MANIFEST);
   const status = manifestStatus(REPO_ROOT, EMULATOR_MANIFEST);
 

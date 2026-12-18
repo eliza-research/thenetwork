@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EMULATOR_MANIFEST } from "../mock-services/scripts/vibestack-emulate.ts";
+import { EMULATOR_MANIFEST } from "../test/emulation/vibestack-emulate.ts";
 import { loadConfig } from "../../.vibestack/vibestack/config.ts";
 import { heading, isKind, isStd, readSpecs, specFiles, type Spec } from "../../.vibestack/vibestack/parse.ts";
 import { writeWhole } from "../../.vibestack/vibestack/run.ts";

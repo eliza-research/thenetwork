@@ -195,8 +195,8 @@ importers:
         specifier: 8.18.2
         version: 8.18.2
       '@vibestack/thenetwork':
-        specifier: github:lalalune/vibestack-emulators#3573a11f9a4d46aa1287b9b4e5f7b2829990558c&path:/emulators/thenetwork
-        version: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/3573a11f9a4d46aa1287b9b4e5f7b2829990558c#path:/emulators/thenetwork(vibestack@vibestack)
+        specifier: github:lalalune/vibestack-emulators#37250b3134e11be037369b76d60981ce2838431e&path:/emulators/thenetwork
+        version: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/37250b3134e11be037369b76d60981ce2838431e#path:/emulators/thenetwork(vibestack@vibestack)
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -2777,8 +2777,8 @@ packages:
     peerDependencies:
       valibot: ^1.5.0
 
-  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/3573a11f9a4d46aa1287b9b4e5f7b2829990558c#path:/emulators/thenetwork':
-    resolution: {path: /emulators/thenetwork, tarball: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/3573a11f9a4d46aa1287b9b4e5f7b2829990558c}
+  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/37250b3134e11be037369b76d60981ce2838431e#path:/emulators/thenetwork':
+    resolution: {path: /emulators/thenetwork, tarball: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/37250b3134e11be037369b76d60981ce2838431e}
     version: 0.1.0
     engines: {node: '>=26'}
     peerDependencies:
@@ -6258,7 +6258,7 @@ snapshots:
     dependencies:
       valibot: 1.5.0(typescript@5.9.3)
 
-  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/3573a11f9a4d46aa1287b9b4e5f7b2829990558c#path:/emulators/thenetwork(vibestack@vibestack)':
+  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/37250b3134e11be037369b76d60981ce2838431e#path:/emulators/thenetwork(vibestack@vibestack)':
     dependencies:
       vibestack: link:.vibestack
 

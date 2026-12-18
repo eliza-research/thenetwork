@@ -8,7 +8,7 @@ import {
   REPO_ROOT,
   runThenetworkEmulateCli,
   VerifiedHashDriftError,
-} from "../../scripts/vibestack-emulate.ts";
+} from "../vibestack-emulate.ts";
 import {
   computeContractHash,
   loadManifest,
@@ -31,7 +31,7 @@ function entry(root: string, service: string, status: EmulatorEntry["status"]): 
     status,
     contractHash: computeContractHash(root, files),
     ...(status === "verified"
-      ? { verifiedAt: VERIFIED_AT, verifiedEndpoints: [`GET /${service}`], capturesDir: `packages/mock-services/emulators/captures/${service}` }
+      ? { verifiedAt: VERIFIED_AT, verifiedEndpoints: [`GET /${service}`], capturesDir: `packages/test/emulation/emulators/captures/${service}` }
       : {}),
   };
 }
@@ -117,7 +117,7 @@ describe("refreshManifestHashes verified-entry guard", () => {
     expect(alpha.verifiedAt).toBeUndefined();
     expect(alpha.verifiedEndpoints).toBeUndefined();
     expect(alpha.contractHash).toBe(computeContractHash(root, ["src/alpha.ts"]));
-    expect(alpha.capturesDir).toBe("packages/mock-services/emulators/captures/alpha");
+    expect(alpha.capturesDir).toBe("packages/test/emulation/emulators/captures/alpha");
     expect(JSON.parse(readRaw()).entries[0]).not.toHaveProperty("verifiedAt");
 
     // Untouched verified entry keeps its stamp.
@@ -236,7 +236,7 @@ describe("refreshManifestHashes verified-entry guard", () => {
   });
 });
 
-describe("committed packages/mock-services/emulators/manifest.json verification integrity", () => {
+describe("committed packages/test/emulation/emulators/manifest.json verification integrity", () => {
   it("has no stale entries, so a default refresh-hashes would not be refused", () => {
     const status = resolveManifestStatus(REPO_ROOT, loadManifest(REPO_ROOT, EMULATOR_MANIFEST), EMULATOR_MANIFEST);
     const stale = status.entries.filter((e) => e.effectiveStatus === "stale").map((e) => `${e.service}: ${e.reason}`);

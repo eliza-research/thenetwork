@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resolveDevLoopbackUrl, SimClock } from "../../../core/src/index.ts";
 import { DEFAULT_CLOUD_STAGING_TOKEN } from "@vibestack/thenetwork/services/cloud-auth.ts";
 import { createServer as createObservatoryServer } from "../../../../apps/observatory/src/server.ts";
-import { EMULATOR_MANIFEST, auditThenetworkExternalServices, REPO_ROOT } from "../../scripts/vibestack-emulate.ts";
+import { EMULATOR_MANIFEST, auditThenetworkExternalServices, REPO_ROOT } from "../vibestack-emulate.ts";
 import { EventbriteEventsProvider, LumaEventsProvider } from "../../../platform/src/external-recs/events.ts";
 import { parseMunicipalOpenDataRows, MunicipalOpenDataProvider } from "../../../platform/src/external-recs/municipal.ts";
 import { YelpMcpVenueProvider } from "../../../platform/src/venue-provider.ts";
@@ -88,7 +88,7 @@ function standaloneTarget(fleet: TwinFleet, service: string, route: string, capt
   }
 }
 
-it("loads packages/mock-services/emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
+it("loads packages/test/emulation/emulators/manifest.json with zero stale/missing entries and catches genuinely uncovered services in audit", () => {
   const manifest = loadManifest(REPO_ROOT, EMULATOR_MANIFEST);
   expect(manifest.version).toBe(1);
   expect(manifest.entries.length).toBeGreaterThanOrEqual(50);
@@ -898,7 +898,7 @@ describe("vibestack/emulate control plane, namespace isolation, bug fixes, and p
     expect(mismatch.issues.some((i) => i.kind === "type-mismatch")).toBe(true);
   });
 
-  it("supports additive /__control/* HTTP plane and composite clearTraffic aliases in packages/mock-services/twins", async () => {
+  it("supports additive /__control/* HTTP plane and composite clearTraffic aliases in packages/test/emulation", async () => {
     const fleet = await TwinFleet.start({ clock });
     try {
       // Arm a 429 fault on Turnstile via /__control/fault

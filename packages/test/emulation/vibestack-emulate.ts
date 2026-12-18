@@ -15,8 +15,8 @@ import {
 } from "../../../.vibestack/vibestack/emulate/registry.ts";
 import { redactStringSecrets } from "../../../.vibestack/vibestack/emulate/verify.ts";
 
-const MOCK_PACKAGE = "packages/mock-services";
-export const EMULATOR_MANIFEST = `${MOCK_PACKAGE}/emulators/manifest.json`;
+const EMULATION_DIR = "packages/test/emulation";
+export const EMULATOR_MANIFEST = `${EMULATION_DIR}/emulators/manifest.json`;
 const EMULATE_USAGE = usage.replaceAll("emulators/manifest.json", EMULATOR_MANIFEST);
 export const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
@@ -252,7 +252,7 @@ export interface ThenetworkAuditOptions {
 /**
  * Audit outbound external services across `thenetwork` production code using upstream
  * `vibestack/emulate` scanner, filtering non-API UI/catalog false positives and collapsing
- * multi-slug aliases to canonical `packages/mock-services/emulators/manifest.json` services.
+ * multi-slug aliases to canonical `packages/test/emulation/emulators/manifest.json` services.
  */
 export function auditThenetworkExternalServices(
   root = REPO_ROOT,
@@ -372,7 +372,7 @@ export class VerifiedHashDriftError extends Error {
 }
 
 /**
- * Recompute `contractHash` for every entry in `packages/mock-services/emulators/manifest.json` from current files on disk.
+ * Recompute `contractHash` for every entry in `packages/test/emulation/emulators/manifest.json` from current files on disk.
  * Entries stamped `verified` are guarded: see `VerifiedRefreshPolicy`. Nothing is written when the refresh is refused.
  */
 export function refreshManifestHashes(
@@ -428,7 +428,7 @@ export async function runThenetworkEmulateCli(
 
   if (!subcommand || subcommand === "--help" || subcommand === "-h" || subcommand === "help") {
     out(
-      `${EMULATE_USAGE}\n\nAdditional repo command:\n  refresh-hashes [--downgrade-verified | --allow-verified] [--manifest <path>] [--json]\n      Recompute contractHash for every entry in packages/mock-services/emulators/manifest.json from disk.\n      Refuses (exit 1, nothing written) when a verified entry's files changed since verification.\n      --downgrade-verified  restamp and mark those entries unverified (clears verifiedAt + verifiedEndpoints).\n      --allow-verified      restamp and keep verified status without re-verification (explicit override).`,
+      `${EMULATE_USAGE}\n\nAdditional repo command:\n  refresh-hashes [--downgrade-verified | --allow-verified] [--manifest <path>] [--json]\n      Recompute contractHash for every entry in packages/test/emulation/emulators/manifest.json from disk.\n      Refuses (exit 1, nothing written) when a verified entry's files changed since verification.\n      --downgrade-verified  restamp and mark those entries unverified (clears verifiedAt + verifiedEndpoints).\n      --allow-verified      restamp and keep verified status without re-verification (explicit override).`,
     );
     return 0;
   }
@@ -511,9 +511,9 @@ export async function runThenetworkEmulateCli(
     if (subcommand === "capture" && !rest.some(arg => arg === "--out" || arg.startsWith("--out="))) {
       // The printed path must also work as --capture from the repository root.
       const write = io?.stdout ?? ((chunk: string) => process.stdout.write(chunk));
-      return await runEmulateCommand(cleanedArgs, path.join(root, MOCK_PACKAGE), {
+      return await runEmulateCommand(cleanedArgs, path.join(root, EMULATION_DIR), {
         ...io,
-        stdout: chunk => write(chunk.replace("emulators/captures/", `${MOCK_PACKAGE}/emulators/captures/`)),
+        stdout: chunk => write(chunk.replace("emulators/captures/", `${EMULATION_DIR}/emulators/captures/`)),
       });
     }
     const argsWithManifest = requestedManifest === undefined

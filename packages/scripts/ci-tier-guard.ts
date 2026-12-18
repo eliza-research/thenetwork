@@ -117,7 +117,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower.endsWith("/package.json") ||
     lower === "spec/lock.json" ||
     lower === "eliza.lock.json" ||
-    lower === "packages/mock-services/emulators/manifest.json" ||
+    lower === "packages/test/emulation/emulators/manifest.json" ||
     lower === "packages/scripts/ci-tier-guard.ts" ||
     lower === "packages/sim/run.ts" ||
     lower.startsWith("packages/sim/blocks/") ||
