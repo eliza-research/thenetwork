@@ -26,7 +26,7 @@ export function requirePlatformEnv(env: Env = process.env): PlatformEnv {
 export const MIN_SECRET_LENGTH = minimumSecretLength;
 
 export function modelProviderFacts(env: Env): { modelProvider: boolean; unknown: boolean } {
-  const keys = [providerKeyPresent(env, env.JUDGE_PROVIDER || "surplus"), providerKeyPresent(env, env.RECOMMENDER_PROVIDER || "surplus")];
+  const keys = [providerKeyPresent(env, env.JUDGE_PROVIDER?.trim() || "surplus"), providerKeyPresent(env, env.RECOMMENDER_PROVIDER?.trim() || "surplus")];
   return { modelProvider: keys.every(k => k === "present"), unknown: keys.includes("unknown") };
 }
 
