@@ -204,6 +204,9 @@ describe("LeakGuard stem() -ies/-ied and -y unification", () => {
     ["carry", ["carries", "carried", "carrying"]],
     ["try", ["tries", "tried", "trying"]],
     ["miscarry", ["miscarries", "miscarried", "miscarrying"]],
+    ["die", ["dies", "died", "dying"]],
+    ["lie", ["lies", "lied", "lying"]],
+    ["tie", ["ties", "tied", "tying"]],
   ])("maps %s and its inflections to the same stem", (base, forms) => {
     for (const form of forms) {
       expect(stem(form)).toBe(stem(base));
