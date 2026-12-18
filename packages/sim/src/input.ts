@@ -13,6 +13,9 @@ const SEED_RANGE = new RegExp("^(" + RANGE_BOUND + ")\\s*-\\s*(" + RANGE_BOUND +
 
 export function simulationSeeds(value: string | undefined, commaList = false): number[] {
   const selections = commaList ? (value ?? "").split(",").filter(part => part.trim()) : [value ?? ""];
+  if (selections.length === 0) {
+    throw new RangeError("--seeds must select finite numbers or ascending ranges, up to 10,000 seeds.");
+  }
   const seeds: number[] = [];
   const seen = new Set<number>();
   for (const selection of selections) {
