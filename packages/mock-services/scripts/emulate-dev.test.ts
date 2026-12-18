@@ -113,6 +113,12 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
   });
+
+  test("rejects equal nonzero API and staff ports before booting", async () => {
+    await expect(bootEmulateStack({ ephemeral: true, apiPort: 8790, staffPort: 8790 })).rejects.toThrow(
+      /staff port must differ from API port/i,
+    );
+  });
 });
 
 describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, autonomous matchmaker, engineJudge)", () => {
