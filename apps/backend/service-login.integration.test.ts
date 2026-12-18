@@ -2,7 +2,7 @@
 // boot check serviceLoginProblem) on the dev Postgres (:54339), in a database of its own. A crash in the
 // middle of the first deploy must not leave a login that passes the boot check but cannot use the
 // network_service grants (every later boot would fail the same way). SD-163. Skipped without Postgres.
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../packages/db/test/pg.ts";
 import { ensureServiceLogin, serviceLoginProblem } from "./backend.ts";
@@ -18,6 +18,10 @@ const bootCheck = async (role: string) => { const sql = new SQL({ url: loginUrl(
 const isMember = (role: string) => asOwner(async sql => (await sql`select pg_has_role(${role}, 'network_service', 'MEMBER') as m`)[0].m as boolean);
 
 describe.skipIf(!pgAvailable)("service login on the first deploy (SD-163)", () => {
+  beforeAll(async () => {
+    url = await migratedDb("svc_login");
+  });
+
   afterAll(async () => {
     if (!url) return;
     await asOwner(async sql => { for (const r of [crashed, manual]) await sql.unsafe(`drop role if exists ${r}`).catch(() => {}); }).catch(() => {});
@@ -25,7 +29,6 @@ describe.skipIf(!pgAvailable)("service login on the first deploy (SD-163)", () =
   });
 
   test("a crash after create role leaves no half-made login; the next boot makes a complete one", async () => {
-    url = await migratedDb("svc_login");
     const first = new SQL({ url, max: 1 });
     await expect(ensureServiceLogin(async q => {
       if (q.startsWith("grant network_service")) { await first.close(); throw new Error("process killed"); }
