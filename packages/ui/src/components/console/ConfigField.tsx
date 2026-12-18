@@ -1,7 +1,7 @@
 // spec/consoleWorkspace.md, "The switch shows only to an admin who can change it"
 // spec/consoleWorkspace.md, "The first press asks for a confirmation and the second press saves"
 import type { ComponentProps } from "react";
-import type { ConfigControl, ConfigPhase } from "../../../../core/src/generated/consoleWorkspace.ts";
+import type { ConfigControl, ConfigPhase } from "@thenetwork/core/rules/consoleWorkspace";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { StatusMark } from "./StatusMark.tsx";

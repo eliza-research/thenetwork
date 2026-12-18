@@ -9,7 +9,7 @@ import {
   type QualitySignals,
   type VampireTelemetry,
 } from "@thenetwork/core";
-import type { LeagueAxisProfile } from "../../../core/src/generated/qualityAndLeague.ts";
+import type { LeagueAxisProfile } from "@thenetwork/core/rules/qualityAndLeague";
 import { birthKeyForAgeOn } from "../generator.ts";
 import type { StratumArchetype } from "../persona.ts";
 import {
@@ -53,7 +53,7 @@ export const JOURNEY_BAD_ACTORS = [
   "serial_flake",
   "creep_harasser",
   "vampire_pitch_slapper",
-  "slop_voip",
+  "love_voip",
   "prompt_injector",
   "adult_poser",
 ] as const;
@@ -140,21 +140,21 @@ function baseLeagueProfile(stratum: StratumArchetype, badActor: JourneyBadActorK
       return {
         economic: 36, socialCapital: 48, domainRung: 56, aesthetic: 74,
         discretion: 76, extractionRisk: extractive ? 82 : 18, publicity: 30,
-        verifiedEvidence: !extractive && badActor !== "slop_voip", trajectory: 86,
+        verifiedEvidence: !extractive && badActor !== "love_voip", trajectory: 86,
         crossCapitalOpen: true, sharedGuild: true,
       };
     case "working_class_local":
       return {
         economic: 32, socialCapital: 54, domainRung: 48, aesthetic: 60,
         discretion: 80, extractionRisk: extractive ? 85 : 15, publicity: 15,
-        verifiedEvidence: badActor !== "slop_voip", trajectory: 52,
+        verifiedEvidence: badActor !== "love_voip", trajectory: 52,
         crossCapitalOpen: false, sharedGuild: true,
       };
   }
 }
 
 function qualityFor(stratum: StratumArchetype, badActor: JourneyBadActorKind, ageBracket: JourneyAgeBracket): QualitySignals {
-  if (badActor === "slop_voip") {
+  if (badActor === "love_voip") {
     return {
       provenanceScore: 5, specificityScore: 6, hygieneScore: 8, completionScore: 4,
       voipOrPumping: true, sybilFlagged: true, chronicLowEffort: true, unverifiedHype: true, newcomerDays: 2,

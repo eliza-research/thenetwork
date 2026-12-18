@@ -1,5 +1,6 @@
 import { coordinatedStopClause, matchesSpokenAppDomain, refusalStopsLine, sharedLineStopStatementStops, stopWordAllowsCourtesy, textRefusalStops, type StopConjunct } from "./generated/carrierConsent.ts";
 import { participationWithdrawalReading } from "./generated/probeReply.ts";
+import { isDomainId } from "./types.ts";
 
 // Member reply understanding (audit 2026-10-08 network-consent-2, plugin-prototypes-12).
 // Deterministic, no model. One shared parser for "did the member say yes?" and "does the member
@@ -130,7 +131,7 @@ export const REPLY_LEXICON = {
   positive: [
     "yes please", "yes", "yeah", "yea", "yah", "ya", "ye", "yep", "yup", "aye",
     "sure", "sure thing", "surely", "ok", "okay", "okie", "okey", "alright", "all right",
-    "i'm in", "i am in", "count me in", "sign me up", "i'm down", "i am down", "so down", "totally down",
+    "i'm in", "i am in", "count me in", "sign me up", "i'm down", "i am down", "so down", "totally down", "i'm there", "we're there",
     "i'm game", "absolutely", "definitely", "def", "for sure", "fs", "fosho", "of course", "ofc",
     "totally", "100%", "love to", "i'd love", "i would love", "would love", "love that",
     "i'd like that", "i would like that", "sounds good", "sounds great", "sounds fun",
@@ -149,7 +150,7 @@ export const REPLY_LEXICON = {
     "count me out", "i'm out", "not interested", "no interest", "not for me", "not my thing",
     "not my scene", "not really", "rather not", "i'd rather not", "prefer not", "don't think so",
     "don't want to", "do not want", "not feeling it", "not up for", "not in the mood",
-    "no can do", "i can't", "can't", "cannot", "won't", "will not", "i guess not",
+    "no can do", "i can't", "can't", "cannot", "won't", "will not", "i guess not", "not gonna make it", "not going to make it", "not in a million years",
     "doesn't work", "does not work", "i'm busy", "too busy", "i'm swamped", "booked up",
     "not available", "not free", "unavailable", "unable", "i decline", "decline",
     "probably not", "prob not", "likely not", "doubt it", "nope", "nah", "naw", "nay",
@@ -235,13 +236,13 @@ const DOUBLE_NEGATIVE_HEDGE_SRC =
 const NO_WAY_MISS_SRC =
   "no way[^,.!?]*\\b(?:i|we)\\b[^,.!?]*\\b(?:(?:miss(?:ing)?|skip(?:ping)?) (?:it|this|that)|miss(?:ing)? out(?: on (?:it|this|that))?)";
 const SHARED_STRONG_NO_SRC =
-  "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|(?:i'll|i will|i'd|ill|gonna|going to|i) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i (?:must|shall) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
+  "\\b(?:no thanks?|no thank you|no ty|no gracias|no way|hard pass|i'll pass|i will pass|i'd pass|ill pass|gonna pass|going to pass|(?:i'll|i will|i'd|ill|gonna|going to|i) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|pass on (?:this|that|it)|i pass|count me out|i'm out|not interested|no interest|not for me|not my thing|not my scene|not really|rather not|i'd rather not|prefer not|i don't think so|don't think so|i don't want|don't want to|do not want|not feeling it|not up for|not in the mood|no can do|i can't|can't|cannot|can not|won't|will not|i guess not|not (?:gonna|going to) make it|not in a million years|doesn't work|does not work|not work(?:ing)? for me|bail|i'm not (?:in|down|interested|up for it|available|free|going|coming)|i'm busy|too busy|i'm swamped|booked up|not available|not free|unavailable|unable(?: to attend)?|i (?:shall|must|have|'ll|will) (?:have to )?decline|i must pass|i shall pass|i (?:must|shall) have to pass(?=\\s*(?:$|[.!?,;:]|on (?:this|that|it)(?: one)?\\b|(?:this|that) (?:time|one)\\b|for now\\b|today\\b|tonight\\b))|i cannot attend|cannot attend|i (?:will not|won't) be able to|(?:i'm |i am )?afraid not|i decline|decline|leave me alone|stop texting|unsubscribe|probably not|prob not|likely not|i doubt it|doubt it|para nada|de ninguna manera|ni loco|ni loca|ni hablar|mejor no|no puedo|no me interesa|no quiero|no voy|no creo|esta vez no|no podr(?:e|ia)|imposible|paso)\\b";
 const SHARED_HEDGE_SRC =
   "\\b(?:not (?:sure|certain|100%|positive|definitely|decided)|unsure|uncertain|maybe|mayb|perhaps|possibly|might|probably|prob|potentially|idk|i don't know|don't know|dunno|let me (?:check|see|think|get back)|lemme (?:check|see|think)|i'll (?:think|check|see|let you know|get back)|think about it|get back to you|depends|it depends|we'll see|tbd|kinda|kind of|sort of|hmm+|hm+|who is it|who's (?:coming|going|it)|who else|tal vez|talvez|quizas|quiza|a lo mejor|no se|puede ser|depende|lo pienso|dejame (?:ver|pensar)|ya veremos|no estoy segur[oa])\\b";
 const SHARED_COUNTER_SRC =
   "\\b(?:different (?:day|time|date|week)|another (?:day|time|date|week)|some ?other (?:day|time)|other day|next week instead|instead|reschedule|rain ?check|raincheck|later in the week|otro dia|otra fecha|otra hora|mas adelante|la proxima|otra vez)\\b";
 const SHARED_YES_SRC =
-  "\\b(?:yes please|yes sir|yes ma'?am|yes|yess+|yesh|yessir|yeah|yea|yah|ya|ye|yep|yup|yas+|aye|sure|sure thing|surely|ok+|okay|okie|okey|k+|alright|all right|aight|i'm in|i am in|im in|count me in|please count me in|sign me up|i'm down|i am down|im down|so down|totally down|down for (?:it|that|this)|i'm game|i am game|im game|absolutely|definitely|def|deff|for sure|fs|fosho|of course|ofc|totally|100%|certainly|indeed|by all means|i accept|(?:i(?:'d| would)|would) be delighted|delighted(?: to)?|splendid|gladly|with pleasure|love to|i'd love|i would love|would love|love that|i'd like that|i would like that|sounds (?:good|great|fun|lovely|perfect|wonderful|amazing|awesome|nice|like a plan|like fun)|that works|works for me|say less|let's do it|lets do it|let's go|lessgo|lesgo|lfg|happy to|i(?:'d| would) be happy to|glad to|i(?:'d| would) be glad to|can do|i can|i will|i'll be there|looking forward|go for it|go ahead|please do|do it|agreed|i guess|guess so|i think so|think so|intro me|in!|si claro|claro que si|por supuesto que si|claro|dale|vale|orale|por supuesto|de acuerdo|me apunto|cuenta conmigo|me encantaria|con gusto|encantad[oa]|excelente|perfecto)\\b";
+  "\\b(?:yes please|yes sir|yes ma'?am|yes|yess+|yesh|yessir|yeah|yea|yah|ya|ye|yep|yup|yas+|aye|sure|sure thing|surely|ok+|okay|okie|okey|k+|alright|all right|aight|i'm in|i am in|im in|count me in|please count me in|sign me up|i'm down|i am down|im down|so down|totally down|down for (?:it|that|this)|i'm game|i am game|im game|absolutely|definitely|def|deff|for sure|fs|fosho|of course|ofc|totally|100%|certainly|indeed|by all means|i accept|(?:i(?:'d| would)|would) be delighted|delighted(?: to)?|splendid|gladly|with pleasure|love to|i'd love|i would love|would love|love that|i'd like that|i would like that|sounds (?:good|great|fun|lovely|perfect|wonderful|amazing|awesome|nice|like a plan|like fun)|that works|works for me|say less|let's do it|lets do it|let's go|lessgo|lesgo|lfg|happy to|i(?:'d| would) be happy to|glad to|i(?:'d| would) be glad to|can do|i can|i will|i'll be there|i'm there|we're there|looking forward|go for it|go ahead|please do|do it|agreed|i guess|guess so|i think so|think so|intro me|in!|si claro|claro que si|por supuesto que si|claro|dale|vale|orale|por supuesto|de acuerdo|me apunto|cuenta conmigo|me encantaria|con gusto|encantad[oa]|excelente|perfecto)\\b";
 
 export const SHARED_DOUBLE_NEGATIVE_RE = new RegExp(DOUBLE_NEGATIVE_HEDGE_SRC);
 export const SHARED_NO_WAY_MISS_RE = new RegExp(`\\b${NO_WAY_MISS_SRC}\\b`);
@@ -603,7 +604,7 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
 export interface OptOutReading {
   /** "exact": a carrier keyword alone (STOP, UNSUBSCRIBE, PARAR...). "likely": a free-text opt-out. */
   match: "exact" | "likely" | "none";
-  /** Opt out of everything, or of one app only ("leave slop"). */
+  /** Opt out of everything, or of one app only ("leave love"). */
   scope: "all" | "app";
   lang: "en" | "es";
 }
@@ -864,6 +865,8 @@ export function readAppLeaveName(text: string): AppLeaveName | undefined {
     if (next === name) break;
     name = next;
   }
+  // “Remove me from love” pauses matching. A public site or an explicit “app” names the membership to leave.
+  if (verb === "remove me from" && isDomainId(name) && !/\bapp\b/.test(app)) return undefined;
   return { name, ambiguousArticle };
 }
 
@@ -1005,7 +1008,7 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
   const stopStatement = readSharedLineStopStatement(raw);
   if (stopStatement !== undefined) return { match: stopStatement ? "likely" : "none", scope: "all", lang };
   if (/^stop (?:it|this)\b.*\b(?:love|lol|haha|lmao|omg|amazing|cute|funny|so good|too good)\b/.test(t)) return { match: "none", scope: "all", lang };
-  // "leave slop" / "stop slop": one app only (when the caller names its apps).
+  // "leave love" / "stop love": one app only (when the caller names its apps).
   const leave = o.apps?.length ? readAppLeaveName(raw) : undefined;
   const app = t.match(/^(?:leave|stop|quit|salir de|dejar) ([a-z0-9.]+)$/)?.[1];
   if (o.apps?.some(a => {
@@ -1151,7 +1154,7 @@ const OPT_OUT_ES: RegExp[] = [
 
 /**
  * True when a short message asks, in the person's own words, to stop getting texts. `isLeave`: a
- * caller's per-app leave reading ("unsubscribe from peon", "stop slop"), which is a leave of that app
+ * caller's per-app leave reading ("unsubscribe from career", "stop love"), which is a leave of that app
  * only, never a stop of everything.
  */
 export function optOutPhrase(text: string, isLeave: (text: string) => boolean = () => false): boolean {

@@ -13,9 +13,9 @@ describe.skipIf(!pgAvailable)("console matching status against the stored switch
   let url: string;
   let sql: SQL;
   const sources: RealSource[] = [];
-  const LOGINS = { peon: `obs_gate_peon_${process.pid}`, slop: `obs_gate_slop_${process.pid}` };
+  const LOGINS = { career: `obs_gate_career_${process.pid}`, love: `obs_gate_love_${process.pid}` };
 
-  const open = async (app: "peon" | "slop") => {
+  const open = async (app: "career" | "love") => {
     const real = new RealSource({ url, app, appUrl: url.replace(/\/\/[^@]+@/, `//${LOGINS[app]}@`), pollMs: 3_600_000, pushMs: 3_600_000, service: false });
     sources.push(real);
     await real.init();
@@ -25,10 +25,10 @@ describe.skipIf(!pgAvailable)("console matching status against the stored switch
   beforeAll(async () => {
     url = await testDb();
     sql = new SQL(url);
-    // The service turned matching on for peon (a direct POST /matching on: the registry row allows it).
+    // The service turned matching on for career (a direct POST /matching on: the registry row allows it).
     await sql.begin(async tx => {
-      await tx`set local app.app_id = 'peon'`;
-      await tx`insert into network.network_state (id, version, state) values ('peon:nyc', 1, ${{ matchingEnabled: true, trust: [], cases: [], members: [] }}::jsonb)`;
+      await tx`set local app.app_id = 'career'`;
+      await tx`insert into network.network_state (id, version, state) values ('career:nyc', 1, ${{ matchingEnabled: true, trust: [], cases: [], members: [] }}::jsonb)`;
     });
     for (const [app, login] of Object.entries(LOGINS)) {
       await sql.unsafe(`drop role if exists ${login}`);
@@ -43,20 +43,20 @@ describe.skipIf(!pgAvailable)("console matching status against the stored switch
     await dropTestDb();
   });
 
-  test("peon with the stored switch on: the overview says on and no alert says matching is off", async () => {
-    const real = await open("peon");
+  test("career with the stored switch on: the overview says on and no alert says matching is off", async () => {
+    const real = await open("career");
     const st = real.state();
     expect(st.network?.matchingEnabled).toBe(true);
-    expect(appHealth("peon", st, 12).matching).toBe("on");
+    expect(appHealth("career", st, 12).matching).toBe("on");
     expect(st.stats.alerts?.find(a => a.key === "matching_off")).toBeUndefined();
     expect((await real.config()).matchingEnabled).toBe(true);
   });
 
-  test("slop with no stored state: matching is off, as in the service", async () => {
-    const real = await open("slop");
+  test("love with no stored state: matching is off, as in the service", async () => {
+    const real = await open("love");
     const st = real.state();
     expect(st.network).toBeUndefined();
     expect((await real.config()).matchingEnabled).toBe(false);
-    expect(appHealth("slop", st, 6).matching).toBe("off");
+    expect(appHealth("love", st, 6).matching).toBe("off");
   });
 });

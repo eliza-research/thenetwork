@@ -8,7 +8,7 @@ import {
   helpOffersShow,
   helpWaiting,
   homeHelpAddressMax,
-} from "../../../core/src/generated/homeHelpPage.ts";
+} from "@thenetwork/core/rules/homeHelpPage";
 import { apiMessages } from "../api/client.ts";
 import type { HomeHelpController } from "../hooks/useHomeHelpPage.ts";
 import { Button } from "./Button.tsx";

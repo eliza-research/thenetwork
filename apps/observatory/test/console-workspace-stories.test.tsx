@@ -162,9 +162,9 @@ describe("console workspace stories: panel gates, safety cases/reports, matching
     const btn = (re: RegExp) => [...box.querySelectorAll("button")].find(b => re.test(b.textContent ?? "")) as HTMLButtonElement | undefined;
     try {
       store.mode = "real";
-      store.app = "slop";
+      store.app = "love";
       store.me = { id: "saf1", roles: ["safety"], grants: [{ role: "safety", app: "*" }], via: "token" } as typeof store.me;
-      store.env = { mode: "real", app: "slop", label: "REAL", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: false, staffActions: true } };
+      store.env = { mode: "real", app: "love", label: "REAL", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: false, staffActions: true } };
       (store as unknown as { clock: unknown }).clock = { now: NOW, start: NOW - DAY, day: 1, playing: false, speed: 0, waitingForPlayer: false };
 
       await act(async () => { root.render(createElement(SafetyCases)); });

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { readCappedText } from "@thenetwork/platform/src/body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 
 export const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
 export const randomToken = (prefix = "") => prefix + randomBytes(32).toString("base64url");

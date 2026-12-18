@@ -1,0 +1,10 @@
+{
+  "name": "@thenetwork/slop.date",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -w run sites:build slop.date",
+    "dev": "pnpm -w run sites:dev slop.date"
+  }
+}

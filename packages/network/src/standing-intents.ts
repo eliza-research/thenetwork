@@ -1,3 +1,4 @@
+import { publicAppId, type AppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 
 const referenceAlphabet = "ABCDEFGHIJKLMNOP";
@@ -50,6 +51,24 @@ const CHANGE_VERBS = { pause: "PauseIntent", close: "CloseIntent", resume: "Resu
 const POLITE_HEAD = /^(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)[, ]+/i;
 const POLITE_TAIL = /[, ]+(?:please|(?:thanks|thank you)(?: (?:so much|very much|a lot))?)([.!?]?)$/i;
 
+const ORDINAL_WORDS: Record<string, number> = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6,
+  seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12,
+};
+const ORDINAL_TOKEN = "(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|[1-9]\\d{0,2}(?:st|nd|rd|th))";
+
+/** An ordinal position ("second", "2nd"); a wrong suffix ("2th") is not a position. */
+function ordinalPosition(token: string): number | undefined {
+  const word = ORDINAL_WORDS[token.toLowerCase()];
+  if (word !== undefined) return word;
+  const numeric = /^([1-9]\d{0,2})(st|nd|rd|th)$/i.exec(token);
+  if (!numeric) return undefined;
+  const position = Number(numeric[1]);
+  const suffix = position % 100 >= 11 && position % 100 <= 13 ? "th"
+    : position % 10 === 1 ? "st" : position % 10 === 2 ? "nd" : position % 10 === 3 ? "rd" : "th";
+  return numeric[2]!.toLowerCase() === suffix ? position : undefined;
+}
+
 export function standingIntentCommand(text: string): StandingIntentCommand | undefined {
   const body = text.trim().replace(/[‘’ʼ`´]/g, "'").replace(/\s+/g, " ")
     .replace(POLITE_HEAD, "")
@@ -57,6 +76,11 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     .replace(/\b(INT|I)\s*-\s*([A-P0-9](?: ?[A-P0-9]){11})\b/gi, (_whole, prefix: string, code: string) => `${prefix}-${code.replace(/ /g, "")}`);
   const list = /^(?:list|show) (?:my )?(?:standing )?intents(?: (?:page )?([1-9]\d{0,2}))?[.!?]?$/i.exec(body);
   if (list) return { kind: "ListIntents", page: Number(list[1] ?? "1") };
+  const listOrdinal = new RegExp(`^(?:list|show) (?:my )?(?:standing )?intents (?:page )?(${ORDINAL_TOKEN})[.!?]?$`, "i").exec(body);
+  if (listOrdinal) {
+    const page = ordinalPosition(listOrdinal[1]!);
+    if (page !== undefined) return { kind: "ListIntents", page };
+  }
   if (/^(?:what am i looking for|what'?s active)[.!?]?$/i.test(body)) return { kind: "ListIntents", page: 1 };
   const change = /^(pause|close|resume|unpause|keep) (?:my )?(?:standing )?(?:intent )?(INT-[a-p]{12}|I-[a-f\d]{12}|[1-9]\d{0,2})[.!]?$/i.exec(body);
   if (change) {
@@ -64,13 +88,21 @@ export function standingIntentCommand(text: string): StandingIntentCommand | und
     const named = change[2]!;
     return { kind, target: /^I(?:NT)?-/i.test(named) ? { kind: "reference", reference: canonicalStandingReference(named) } : { kind: "position", position: Number(named) } };
   }
+  const ordinalChange = new RegExp(`^(pause|close|resume|keep) (?:the )?(${ORDINAL_TOKEN})(?: one| intent)?[.!]?$`, "i").exec(body);
+  if (ordinalChange) {
+    const position = ordinalPosition(ordinalChange[2]!);
+    if (position !== undefined) {
+      const kind = CHANGE_VERBS[ordinalChange[1]!.toLowerCase() as keyof typeof CHANGE_VERBS];
+      return { kind, target: { kind: "position", position } };
+    }
+  }
   if (/^close(?: it| that)?[.!]?$/i.test(body)) return { kind: "CloseIntent", target: { kind: "pending" } };
   if (/^keep(?: it| looking)?[.!]?$/i.test(body)) return { kind: "KeepIntent", target: { kind: "pending" } };
   if (/^undo(?: it| that)?[.!]?$/i.test(body)) return { kind: "UndoIntent" };
 }
 
-export function standingIntentReference(app: string, member: string, key: string): string {
-  const digest = createHash("sha256").update(JSON.stringify([app, member, key])).digest("hex");
+export function standingIntentReference(app: AppId, member: string, key: string): string {
+  const digest = createHash("sha256").update(JSON.stringify([publicAppId(app), member, key])).digest("hex");
   return encodeReference(digest.slice(0, 12));
 }
 
