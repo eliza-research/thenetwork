@@ -124,7 +124,10 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "packages/deploy/wrangler.sh" ||
     lower === "packages/deploy/alchemy.run.ts" ||
     lower.endsWith(".lock") ||
-    lower.endsWith("lock.json")
+    lower.endsWith("lock.json") ||
+    // Build/test/lint configuration: a vitest or vite config can drop suites, a tsconfig can
+    // relax strictness, an eslint config can silence rules, turbo.json rewires the pipeline.
+    /(?:^|\/)(?:vitest\.config\.[^/]+|vite\.config\.[^/]+|turbo\.json|tsconfig(?:\.[^/]+)?\.json|eslint\.config\.[^/]+|\.nvmrc)$/.test(lower)
   ) {
     return { normalized, pathClass: "CiOrLockfile" };
   }
