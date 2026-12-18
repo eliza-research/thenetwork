@@ -440,6 +440,27 @@ test("a trip cancellation text removes the saved trip", async () => {
   expect(await tripsOf(otherId)).toEqual([{ city: "chicago" }]);
 }, 60_000);
 
+// spec/travelPresence.md, "Story: Tell the Network my travel dates": exact calendar dates written month/day
+test("a travel text with month/day dates saves the trip", async () => {
+  const phone = "+12125550214", app = APPS.friendship;
+  await service.accounts.invite(app, phone);
+  const person = (await service.accounts.personFor(phone))!;
+  const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
+    firstName: "Ari", age: 29, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+  });
+  if (!joined.ok) throw new Error(joined.error);
+  const day = (offset: number) => new Date(clock.now() + offset * DAY).toISOString().slice(0, 10);
+  const monthDay = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+  const trips = () => sql`select city from network.presence where app_id=${app.id}
+    and member_id=${joined.membership.memberId} and type='temporary'`;
+  const saved = await post(turn("travel-month-day", phone, `I'll be in Chicago ${monthDay(day(20))}-${monthDay(day(22))}`, "friendship"));
+  expect(saved.status).toBe(200);
+  const reply = (await saved.json()).replies[0];
+  expect(reply).toContain("Saved in friends.help");
+  expect(reply).toContain(`from ${day(20)} until ${day(23)}`);
+  expect(await trips()).toEqual([{ city: "chicago" }]);
+}, 60_000);
+
 // spec/product/stories.md F20, "Text controls change permission before later sends"
 test("a quiet hours text updates the saved quiet hours", async () => {
   const phone = "+12125550199", app = APPS.friendship;
