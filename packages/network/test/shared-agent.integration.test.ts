@@ -442,7 +442,7 @@ test("a trip cancellation text removes the saved trip", async () => {
 
 // spec/travelPresence.md, "Story: Tell the Network my travel dates": dates followed by why the member travels
 test("a travel text with dates and a for clause saves the trip", async () => {
-  const phone = "+12125550218", app = APPS.friends;
+  const phone = "+12125550218", app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -454,7 +454,7 @@ test("a travel text with dates and a for clause saves the trip", async () => {
   const named = (iso: string) => `${MONTH[Number(iso.slice(5, 7)) - 1]} ${Number(iso.slice(8, 10))}`;
   const trips = () => sql`select city from network.presence where app_id=${app.id}
     and member_id=${joined.membership.memberId} and type='temporary'`;
-  const saved = await post(turn("travel-for-work", phone, `I'll be in Chicago from ${named(day(20))} to ${named(day(22))} for work`, "friends"));
+  const saved = await post(turn("travel-for-work", phone, `I'll be in Chicago from ${named(day(20))} to ${named(day(22))} for work`, "friendship"));
   expect(saved.status).toBe(200);
   const reply = (await saved.json()).replies[0];
   expect(reply).toContain("Saved in friends.help");
