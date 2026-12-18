@@ -27,7 +27,7 @@ test("only the authorized member's current anonymous observation changes slot se
   expect(ev).toEqual({ observedAt: START, expiresAt: source.grant.expiresAt, coverage: source.observation.coverage, busy: source.observation.busy });
   expect(read({ ...source.observation, busy: [{ ...source.observation.busy[0]!, summary: "private" }] })).toBeUndefined();
   expect(read({ ...source.observation, ownerEmail: "private@example.test" })).toBeUndefined();
-  expect(read({ ...source.observation, app: "friends" })).toBeUndefined();
+  expect(read({ ...source.observation, app: "friendship" })).toBeUndefined();
   expect(read({ ...source.observation, memberId: "b" })).toBeUndefined();
   expect(read({ ...source.observation, purpose: "profile-learning" })).toBeUndefined();
   expect(read({ ...source.observation, connectionId: "other" })).toBeUndefined();

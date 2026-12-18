@@ -24,8 +24,8 @@ test.skipIf(!pgAvailable).each([
   "a queued waiting notice rechecks partner check-in, met status, and arrival phase on real Postgres ($name)", async scenario => {
     const url = await migratedDb("meetup_waiting_notice_claim");
     const clock = new SimClock(START_MS - 60 * MINUTE);
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550961" },
       { name: "Bren", e164: "+12125550962" },

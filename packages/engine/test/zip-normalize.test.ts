@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isKnownZip, normalizeZip } from "../src/packs/dating/zips.ts";
+import { isKnownZip, normalizeZip } from "../src/packs/love/zips.ts";
 
 describe("normalizeZip ZIP+4 boundary", () => {
   test.each([

@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 
 /**
  * The client of the four public sites. Every file goes to the root of the build, never inlined, so that the
- * content security policy of the sites (`default-src 'self'`, no `data:` font) holds. sites/sites.ts builds it
+ * content security policy of the sites (`default-src 'self'`, no `data:` font) holds. apps/site/sites.ts builds it
  * and prerenders each page.
  */
 export default defineConfig({

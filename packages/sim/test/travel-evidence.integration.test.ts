@@ -10,7 +10,7 @@ test("oracle travel: members must share a city at the same time inside the propo
     for (const overlap of [false, true]) {
       const opts = scenarioWorldOptions({
         name: "joint-presence", description: "A good pair still needs a common time in the city.", seed: 83, days: 4,
-        personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc" as const, interests: ["film", "books", "coffee"], desires: ["new_friends"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
+        personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc" as const, interests: ["film", "books", "coffee"], desires: ["new_friendship"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
         actions: [{ at: { day: 0, hour: 13 }, do: "propose", kind: "intro", participants: ["a", "b"], objective: "coffee", city: "nyc" }], expectations: [],
       }, { network: () => new StubNetwork({ seed: 83, randomIntros: false }) });
       for (const p of opts.personas) { p.hidden.boundaries = []; p.hidden.openness = 1; p.relationships = []; p.secondaryCity = undefined; }
@@ -30,7 +30,7 @@ test("oracle travel: members must share a city at the same time inside the propo
     for (const arm of ["visitor", "returned", "both-away", "two-cities"] as const) {
       const opts = scenarioWorldOptions({
         name: `traveler-recall-${arm}`, description: "Recall follows actual presence rather than home city.", seed: 83, days: 2,
-        personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc" as const, interests: ["film", "books", "coffee"], desires: ["new_friends"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
+        personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc" as const, interests: ["film", "books", "coffee"], desires: ["new_friendship"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
         actions: [], expectations: [],
       }, { network: () => new StubNetwork({ seed: 83, randomIntros: false }) });
       for (const p of opts.personas) { p.hidden.boundaries = []; p.hidden.openness = 1; p.relationships = []; p.secondaryCity = undefined; p.hidden.trips = []; }

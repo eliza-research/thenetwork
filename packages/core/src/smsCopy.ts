@@ -72,7 +72,7 @@ export function styleViolations(text: string, opts: StyleViolationOptions = {}):
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
   if ((text.match(/[?？]/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
-  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
+  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|(?<!\d)(?:\+1|1)?[2-9]\d{9}(?!\d)|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
   if (/\b(?:reply|text|say|send|type)(?:\s+back|\s+with)?\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
@@ -111,7 +111,7 @@ export interface TopOneVenueSuggestionOptions {
   partner?: string;
   why?: string;
   pivot?: number;
-  mode?: "date" | "group" | "solo" | "professional";
+  mode?: "love" | "group" | "solo" | "professional";
   maxPivots?: number;
   exhausted?: boolean;
 }
@@ -137,7 +137,7 @@ export function formatTopOneVenueSuggestion(
 
   let text: string;
   if (pivot <= 0) {
-    if (partner && (mode === undefined || mode === "date" || mode === "professional")) {
+    if (partner && (mode === undefined || mode === "love" || mode === "professional")) {
       text = `You're both in: meet ${partner} ${w} at ${v} in ${a}${why}. Works for you, or want to swap the spot or vibe?`;
     } else if (mode === "group") {
       text = `I picked ${v} in ${a} for ${w}${why}. Works for you, or want to swap the spot?`;

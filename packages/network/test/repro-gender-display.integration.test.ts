@@ -17,7 +17,7 @@ let sql: SQL;
 let svc: NetworkService | undefined;
 let evt = 0;
 
-describe.skipIf(!pgAvailable)("dating: profile display after a gender correction (NetworkService, Postgres)", () => {
+describe.skipIf(!pgAvailable)("love: profile display after a gender correction (NetworkService, Postgres)", () => {
   beforeAll(async () => {
     url = await migratedDb("gender_display");
     sql = new SQL({ url, max: 2 });
@@ -32,7 +32,7 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     await svc?.close();
     const clock = new SimClock(START);
     const s = svc = new NetworkService({
-      url, clock, instance, log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "slop:nyc" }],
+      url, clock, instance, log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "love:nyc" }],
       webhookSecret: SECRET, network: { seed: 1 }, photoStorage: null, notify: false,
       adapter: () => new DryRunAdapter(() => {}), reviewJudge: simulatedServiceJudge({ exceptions: false }),
     });
@@ -47,13 +47,13 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     };
     const lastOutbound = async (e164: string): Promise<string> => {
       const [m] = await sql`select x.body from network.messages x join network.members m on m.id = x.member_id and m.app_id = x.app_id
-        join platform.phone_identities p on p.person_id = m.person_id where x.app_id = 'slop' and p.e164 = ${e164}
+        join platform.phone_identities p on p.person_id = m.person_id where x.app_id = 'love' and p.e164 = ${e164}
         and x.direction = 'outbound' order by x.ts desc, x.id desc limit 1`;
       return (m?.body as string | undefined) ?? "";
     };
-    const runtime = s.runtimes.get("slop:nyc")!;
+    const runtime = s.runtimes.get("love:nyc")!;
     const memberIdOf = async (e164: string) => {
-      const [row] = await sql<{ id: string }[]>`select m.id from network.members m join platform.phone_identities p on p.person_id = m.person_id where m.app_id = 'slop' and p.e164 = ${e164}`;
+      const [row] = await sql<{ id: string }[]>`select m.id from network.members m join platform.phone_identities p on p.person_id = m.person_id where m.app_id = 'love' and p.e164 = ${e164}`;
       return row!.id;
     };
     const stored = async (id: string) => {
@@ -77,7 +77,7 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
       return answered;
     };
 
-    for (const line of ["slop", "Kai, 30", "I'm a woman looking for men, 27 to 38, within 5 miles of 11222"]) await text(KAI, line);
+    for (const line of ["love", "Kai, 30", "I'm a woman looking for men, 27 to 38, within 5 miles of 11222"]) await text(KAI, line);
     expect(await lastOutbound(KAI)).toContain("you're a woman");
     await text(KAI, "Yes, but something casual instead.");
     await text(KAI, "Yes");
@@ -96,7 +96,7 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     expect(k.onboarding.confirmed).toBe(true);
     expect(k.onboarding.matchable).toBe(true);
 
-    for (const line of ["slop", "Sam, 31", "I'm a straight woman, ages 25-35, within 5 miles of 11211"]) await text(SAM, line);
+    for (const line of ["love", "Sam, 31", "I'm a straight woman, ages 25-35, within 5 miles of 11211"]) await text(SAM, line);
     expect(await lastOutbound(SAM)).toContain("you're a woman looking for men");
     await text(SAM, "Yes, but something casual instead.");
     await text(SAM, "Yes");
@@ -123,7 +123,7 @@ describe.skipIf(!pgAvailable)("dating: profile display after a gender correction
     ["34M seeking someone 28F", "+12125550198", 34, "man", "woman", "Women"],
   ] as const)("the age and letter after a seeking phrase: %s names the match, not the member", async (shorthand, phone, age, own, other, seeks) => {
     const { text, lastOutbound, memberIdOf, stored } = await serve(`seeking-shorthand-${phone}`);
-    for (const line of ["slop", `Ana, ${age}`, shorthand, seeks, "25-35", "10 miles", "Williamsburg"]) await text(phone, line);
+    for (const line of ["love", `Ana, ${age}`, shorthand, seeks, "25-35", "10 miles", "Williamsburg"]) await text(phone, line);
     const readBack = await lastOutbound(phone);
     expect(readBack).toContain(`you're a ${own}`);
     expect(readBack).not.toContain(`you're a ${other}`);

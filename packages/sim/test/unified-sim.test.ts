@@ -3,21 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  BufferedTrajectoryWriter,
   DAY,
   HOUR,
   LLMBudget,
   LeakGuard,
   MINUTE,
-  MemoryTrajectoryKeyRing,
-  MemoryTrajectoryManifestStore,
-  R2TrajectoryBlobStore,
   SimClock,
   canJoin,
   type ChatMessage,
   type LLM,
 } from "@thenetwork/core";
-import { startMockServices } from "../../mock-services/src/index.ts";
+import { BufferedTrajectoryWriter, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore, R2TrajectoryBlobStore } from "@thenetwork/core/trajectory";
+import { startMockServices } from "@vibestack/thenetwork";
 import {
   DualResponseEngine,
   SimClockController,
@@ -55,7 +52,7 @@ describe("marketingTemplates", () => {
         role: "social_user",
         sentiment: "warm",
         city: "sf",
-        desireLane: "friends_belonging",
+        desireLane: "friendship_belonging",
         seedKey: `plat-${platform}`,
       });
       expect(res.text.length).toBeGreaterThan(5);
@@ -115,7 +112,7 @@ describe("marketingTemplates", () => {
     const text = renderBrandOutreachTemplate({
       persona: "chadwick",
       city: "nyc",
-      desireLane: "friends_belonging",
+      desireLane: "friendship_belonging",
       linkUrl: "https://go.ntwrk.party/nyc-1",
       seedKey: "brand-1",
     });
@@ -230,7 +227,7 @@ describe("DualResponseEngine", () => {
       const leakyBrand = await engine.generateBrandDraft({
         persona: "chadwick",
         city: "nyc",
-        desireLane: "friends_belonging",
+        desireLane: "friendship_belonging",
         linkUrl: "https://go.ntwrk.party/clean",
         seedKey: "leak-test",
         isVipOrHighValue: true,
