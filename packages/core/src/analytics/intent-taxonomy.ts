@@ -246,6 +246,26 @@ function keywordPattern(keyword: string): RegExp {
   return pattern;
 }
 
+const NEGATIONS = new Set([
+  "no", "not", "never", "without", "dont", "don't", "isnt", "isn't", "arent", "aren't",
+  "wont", "won't", "cant", "can't", "cannot", "neither", "nor",
+]);
+
+function hasUnnegatedKeyword(text: string, keyword: string): boolean {
+  const pattern = new RegExp(keywordPattern(keyword).source, "g");
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const prefix = text.slice(Math.max(0, match.index - 48), match.index);
+    const clause = prefix.split(/[.;!?]/).pop() ?? "";
+    const words = clause.match(/[a-z']+/g) ?? [];
+    const recent = words.slice(-4);
+    // "not only dating" affirms dating; other nearby negations refuse the keyword
+    // ("not dating", "no job search", "neither dating nor friends").
+    const negated = recent.some((word, i) => NEGATIONS.has(word) && !(word === "not" && recent[i + 1] === "only"));
+    if (!negated) return true;
+  }
+  return false;
+}
+
 export function resolveDesireLane(input: {
   appId?: AppId;
   category?: Category | string;
@@ -261,7 +281,7 @@ export function resolveDesireLane(input: {
     for (const entry of INTENT_TAXONOMY) {
       let score = 0;
       for (const kw of entry.keywords) {
-        if (keywordPattern(kw).test(text)) score += kw.includes(" ") ? 3 : 2;
+        if (hasUnnegatedKeyword(text, kw)) score += kw.includes(" ") ? 3 : 2;
       }
       if (input.appId && entry.compatibleApps.includes(input.appId)) score += 0.5;
       if (score >= 2 && (!best || score > best.score)) {
