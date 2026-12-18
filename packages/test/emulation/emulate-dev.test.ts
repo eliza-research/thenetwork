@@ -7,8 +7,10 @@ import {
   assertLocalDevPostgresUrl,
   bootEmulateStack,
   EMULATE_DEFAULT_PORTS,
+  EMULATE_DEFAULT_SEED,
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
+  normalizeEmulateSeed,
   parseEmulatePort,
   resolveAllowedDevPgPort,
 } from "./emulate-stack.ts";
@@ -112,6 +114,14 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+  test("falls back to the default seed when a programmatic seed is not a positive integer", () => {
+    expect(normalizeEmulateSeed(undefined)).toBe(EMULATE_DEFAULT_SEED);
+    expect(normalizeEmulateSeed(Number.NaN)).toBe(EMULATE_DEFAULT_SEED);
+    expect(normalizeEmulateSeed(0)).toBe(EMULATE_DEFAULT_SEED);
+    expect(normalizeEmulateSeed(-3)).toBe(EMULATE_DEFAULT_SEED);
+    expect(normalizeEmulateSeed(2.9)).toBe(2);
+    expect(normalizeEmulateSeed(9)).toBe(9);
   });
 });
 
