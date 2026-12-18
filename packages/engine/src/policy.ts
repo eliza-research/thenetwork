@@ -366,6 +366,11 @@ export function marketContextFor(w: World, scored: readonly Scored[], opts: Sele
     values.set(x, v);
   }
 
+  const priority = w.pack.selection.priority?.(w, values, opts);
+  if (priority) for (const [x, bonus] of priority) {
+    const base = values.get(x);
+    if (base !== undefined) values.set(x, base + bonus);
+  }
   const ctx: MarketContext = { world: w, optsKey, eq, eqByCity, values };
   marketCache.set(scored, ctx);
   return ctx;
