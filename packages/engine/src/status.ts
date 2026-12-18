@@ -183,6 +183,10 @@ export function solveSpringRank(
   for (let i = 0; i < n; i++) idxOf.set(sorted[i]!, i);
 
   const reg = Number.isFinite(lambdaReg) ? Math.max(1e-3, lambdaReg) : 1.0;
+  // NaN maxIters/tol made the CG loop run zero iterations (ranks = raw priors); Infinity
+  // maxIters with a zero/NaN tol could spin past convergence. Fall back to the defaults.
+  const iterCap = Number.isFinite(maxIters) ? Math.max(0, Math.min(200, Math.floor(maxIters))) : 25;
+  const tolCap = Number.isFinite(tol) && tol > 0 ? tol : 1e-7;
   const outRaw = new Float64Array(n);
   const validEdges: { u: number; v: number; w: number }[] = [];
   const seenEdges = new Set<string>();
@@ -262,7 +266,7 @@ export function solveSpringRank(
   const Ap = new Float64Array(n);
   let iters = 0;
   let resNorm = Math.sqrt(resSq);
-  while (iters < maxIters && resNorm > tol) {
+  while (iters < iterCap && resNorm > tolCap) {
     iters++;
     applyM(p, Ap);
     let pAp = 0;
@@ -277,7 +281,7 @@ export function solveSpringRank(
       resSq += ri * ri;
     }
     resNorm = Math.sqrt(resSq);
-    if (resNorm <= tol) break;
+    if (resNorm <= tolCap) break;
     let rzNext = 0;
     for (let i = 0; i < n; i++) {
       const zi = invDiag[i]! * res[i]!;
@@ -346,7 +350,9 @@ export function solveEigenTrust(
   let t = new Float64Array(pSeed);
   let next = new Float64Array(n);
   const damp = Number.isFinite(alphaSeed) ? Math.max(0.05, Math.min(0.95, alphaSeed)) : 0.20;
-  for (let it = 0; it < iters; it++) {
+  // NaN iters returned the raw seed distribution; Infinity iters never returned at all.
+  const iterCap = Number.isFinite(iters) ? Math.max(0, Math.min(200, Math.floor(iters))) : 20;
+  for (let it = 0; it < iterCap; it++) {
     let danglingMass = 0;
     for (let i = 0; i < n; i++) {
       next[i] = damp * pSeed[i]!;
