@@ -293,6 +293,11 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   assertNonDeployedEnvironment(process.env);
 
   const ephemeral = Boolean(opts.ephemeral);
+  const apiPort = opts.apiPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.PLATFORM_API_PORT, EMULATE_DEFAULT_PORTS.api));
+  const staffPort = opts.staffPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff));
+  if (apiPort !== 0 && apiPort === staffPort) {
+    throw new Error(`Emulate staff port must differ from API port (${apiPort}): the staff API never shares the public port`);
+  }
   const seed = opts.seed ?? 1;
   const clock: Clock = opts.clock ?? new RealClock();
   const withSites = opts.withSites !== false;
@@ -525,13 +530,11 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     });
     await svc.start();
 
-    const apiPort = opts.apiPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.PLATFORM_API_PORT, EMULATE_DEFAULT_PORTS.api));
-    const staffPort = opts.staffPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff));
     const backendConfig = loadConfig({
       ...stackEnv,
       DATABASE_URL: dbUrl,
       PORT: String(apiPort),
-      ...(staffPort === apiPort ? { BACKEND_STAFF: "off" } : { STAFF_PORT: String(staffPort) }),
+      STAFF_PORT: String(staffPort),
       MIGRATE_ON_BOOT: "0",
       TICK_MS: "60000",
     });
