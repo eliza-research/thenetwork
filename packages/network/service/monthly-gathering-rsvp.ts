@@ -189,9 +189,11 @@ export interface GatheringPriorityEvidence {
   memberId: string; eligible: boolean; newcomer: boolean; isolated: boolean; pendingSecondEncounter: boolean;
 }
 export function rankGatheringInvitees(candidates: readonly GatheringPriorityEvidence[]): string[] {
-  return candidates.map(candidate => ({ memberId: candidate.memberId, score: gatheringInvitationPriority(candidate.eligible, candidate.newcomer,
+  const ranked = candidates.map(candidate => ({ memberId: candidate.memberId, score: gatheringInvitationPriority(candidate.eligible, candidate.newcomer,
     candidate.isolated, candidate.pendingSecondEncounter) }))
     .filter(candidate => candidate.score >= 0)
-    .sort((a, b) => b.score - a.score || (a.memberId < b.memberId ? -1 : a.memberId === b.memberId ? 0 : 1))
-    .map(candidate => candidate.memberId);
+    .sort((a, b) => b.score - a.score || (a.memberId < b.memberId ? -1 : a.memberId === b.memberId ? 0 : 1));
+  // One seat per member: a second evidence row for the same member must not take
+  // another invite slot (the highest-scoring row, first after the sort, wins).
+  return [...new Set(ranked.map(candidate => candidate.memberId))];
 }
