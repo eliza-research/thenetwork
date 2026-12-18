@@ -6,6 +6,7 @@ import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
   bootEmulateStack,
+  claimEmulateStackBoot,
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
@@ -112,6 +113,16 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("claims the process for one emulate stack at a time", () => {
+    const release = claimEmulateStackBoot();
+    expect(() => claimEmulateStackBoot()).toThrow(/already booting or running/);
+    release();
+    const releaseAgain = claimEmulateStackBoot();
+    release();
+    expect(() => claimEmulateStackBoot()).toThrow(/already booting or running/);
+    releaseAgain();
   });
 });
 
