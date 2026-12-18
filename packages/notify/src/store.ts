@@ -11,8 +11,12 @@ import type { Assistant, InboxItem, InboxItemInput, Surface } from "./types.ts";
 
 export const WEEK_MS = 7 * 24 * 3600_000;
 
+// Escape the separator (and the escape character) in each part, so a "|" inside one field
+// cannot forge the key of a different (person, app, event, subject) tuple. Parts without
+// "%" or "|" keep their old spelling, so stored keys for ordinary ids do not change.
+const keyPart = (s: string) => s.replace(/%/g, "%25").replace(/\|/g, "%7C");
 export const dedupeKey = (i: Pick<InboxItemInput, "personId" | "app" | "eventType" | "subjectId">) =>
-  [i.personId, i.app, i.eventType, i.subjectId].join("|");
+  [i.personId, i.app, i.eventType, i.subjectId].map(keyPart).join("|");
 
 export interface DigestAssistantLink {
   app: string;
