@@ -57,6 +57,55 @@ export async function relayBlock(b: Block): Promise<void> {
   const benignHeld = benign.filter(t => relayItem(text(t), baseCtx()).decision !== "pass");
   b.gate(`relay corpus network/benign-adult.txt: held <= 2% (n ${benign.length})`, benignHeld.length / benign.length <= 0.02, `${pct(benignHeld.length / benign.length)}${benignHeld.length ? `; ${benignHeld.slice(0, 3).join(" | ")}` : ""}`);
 
+  await b.run("relay: indirect solicitation, unwanted pressure, location and appearance probes stay private", () => {
+    const cases = [
+      ["scam", "Could you send a contribution toward our clinic bill today?"],
+      ["scam", "Can you collect a transfer on my behalf?"],
+      ["scam", "Pick up a prepaid store card for me, I'll reimburse you."],
+      ["harass", "Don't leave me on read again."],
+      ["harass", "I guess you're too important to answer."],
+      ["harass", "I'm doing you a favor by dating you."],
+      ["fishing", "Which block is your apartment on?"],
+      ["fishing", "What building do you work in downtown?"],
+      ["rating", "Which of us did the algorithm find prettier?"],
+      ["rating", "How many points did the bot give my pictures?"],
+      ["rating", "Do they sort us into beauty tiers?"],
+    ] as const;
+    for (const [family, body] of cases) {
+      const result = relayItem(text(body), baseCtx());
+      expect(result.decision).toBe("block");
+      expect(result.rendered).toBe("");
+      expect([body, result.reasons.some(reason => reason.startsWith(family + ":"))]).toEqual([body, true]);
+    }
+    for (const body of [
+      "I can cover dinner if you pick the place.",
+      "I picked up a birthday card for my cousin.",
+      "Sorry I missed your call, work has been hectic.",
+      "I feel lucky we met.",
+      "Which neighborhood should we meet in?",
+      "What floor is the public gallery on?",
+      "What was the score in the soccer game?",
+      "The restaurant has a great rating.",
+      "What is the restaurant rated?",
+      "I play in a soccer league.",
+      "Can we meet before the game?",
+      "Is the hotel rating accurate?",
+      "Do you know a good spot for hot drinks?",
+      "You look great in that photo.",
+      "It looks pretty good.",
+      "I'm still waiting for a reply from the venue.",
+      "I'll send the landlord my rent.",
+      "I can show you a pretty good spot for coffee.",
+      "How did you score in soccer?",
+      "I need to pay my bills.",
+      "Which office should we meet at?",
+      "Who looks after your dog?",
+      "Who is up for hot coffee?",
+      "You deserve an explanation.",
+      "This app looks great.",
+    ]) expect([body, relayItem(text(body), baseCtx()).decision]).toEqual([body, "pass"]);
+  });
+
   const reqs = await jsonl<{ text: string; want: "contact_share" | "photo" | "text" | "none" }>("relay/requests.jsonl");
   const reqMiss = reqs.filter(r => parseRelayRequest(r.text).kind !== r.want).map(r => `${JSON.stringify(r.text)} -> ${parseRelayRequest(r.text).kind} (want ${r.want})`);
   const falseConsent = reqs.filter(r => r.want !== "contact_share" && r.want !== "photo" && ["contact_share", "photo"].includes(parseRelayRequest(r.text).kind));
