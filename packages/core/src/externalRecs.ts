@@ -811,6 +811,7 @@ export function rankExternalRecs(
     if (rec.city !== memberCtx.city) continue;
     if (!memberCtx.allowExpired && rec.expiresAt <= nowMs) continue;
     if (dedup.has(rec.id)) continue;
+    dedup.add(rec.id);
     if (isEventRecKind(rec.kind) || rec.startsAt !== undefined) {
       if (rec.startsAt === undefined) {
         if (!memberCtx.allowNoStartTimeEvents || (rec.startsBefore !== undefined && rec.startsBefore <= nowMs)) continue;
