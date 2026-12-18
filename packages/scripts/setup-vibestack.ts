@@ -11,8 +11,15 @@ const root = resolve(import.meta.dirname, "../..");
 const target = join(root, ".vibestack");
 const stamp = join(target, ".source");
 
+/** The stamp alone does not prove the payload is still there: a partial delete leaves it behind. */
+export function installCurrent(dir: string = target, expected: string = sha256): boolean {
+  const stampFile = join(dir, ".source");
+  return existsSync(stampFile) && readFileSync(stampFile, "utf8") === expected
+    && existsSync(join(dir, "vibestack", "design", "project.ts"));
+}
+
 async function install() {
-  if (existsSync(stamp) && readFileSync(stamp, "utf8") === sha256) return;
+  if (installCurrent()) return;
   const response = await fetch(`https://codeload.github.com/eliza-research/thenetwork/tar.gz/${commit}`, {
     signal: AbortSignal.timeout(120_000),
   });
@@ -32,4 +39,4 @@ async function install() {
   }
 }
 
-await install();
+if (import.meta.main) await install();
