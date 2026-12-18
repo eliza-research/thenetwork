@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { existsSync } from "node:fs";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { publicAppId, DAY, DEFAULT_MODEL, endpointsFor, HOUR, judgeLLM, LLMBudget, MINUTE, recommenderLLM, SimClock } from "@thenetwork/core";
-import { localEmbed, LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack, loveProfiles, World } from "@thenetwork/engine";
+import { localEmbed, LOVE_ENGINE_DEFAULTS, lovePack, loveProfiles, World } from "@thenetwork/engine";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
