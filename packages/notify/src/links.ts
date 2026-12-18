@@ -47,9 +47,12 @@ export function assertSendableUrl(url: string, extraHosts: string[] = []): strin
   if (u.protocol !== "https:") throw new Error(`not https: ${url}`);
   if (u.username || u.password) throw new Error(`userinfo not allowed: ${url}`);
   if (u.port !== "") throw new Error(`non-default port not allowed: ${url}`);
-  if (SHORTENERS.test(u.hostname)) throw new Error(`public shortener: ${u.hostname}`);
-  const allowedExtra = extraHosts.some(h => h.toLowerCase() === u.hostname);
-  if (!ALLOWED_HOSTS.has(u.hostname) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
+  // A trailing dot is the DNS root: chatgpt.com. is the host chatgpt.com names, and bit.ly. is
+  // still the shortener. Compare the host without it, on both sides of the extra-host list.
+  const host = u.hostname.replace(/\.$/, "");
+  if (SHORTENERS.test(host)) throw new Error(`public shortener: ${u.hostname}`);
+  const allowedExtra = extraHosts.some(h => h.trim().toLowerCase().replace(/\.$/, "") === host);
+  if (!ALLOWED_HOSTS.has(host) && !allowedExtra) throw new Error(`host not allowed: ${u.hostname}`);
   if (url.length > MAX_URL_CHARS) throw new Error(`url longer than ${MAX_URL_CHARS}: ${url.length}`);
   return url;
 }
