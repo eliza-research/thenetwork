@@ -13,7 +13,7 @@ import { relayKindAllowed, teenFriendMaxAge } from "../../core/src/generated/fri
 import { ageOnDay } from "../../core/src/generated/memberAge.ts";
 import { pendingSwapWithdrawn, privateRelayRequestAllowed, relayBlockNotice, relayClassifierReading, relayClassifierReads, relayConsentStale, relayVerdict, type RelayBlockNotice } from "../../core/src/generated/relayDecision.ts";
 import { relayEnvelopeTextAllowed, relayIsIndirectQuestion } from "../../core/src/generated/relayRequestAddress.ts";
-import { AGE_BIRTHDAY_AFTER_AGE, AGE_DISTANT_BIRTHDAY_AFTER_AGE, canBeMatched, hasOrElseThreat, labelHash, latestDayKeyOf, LeakGuard, normalizeAgeInitialism, OR_ELSE_THREAT, relayMinorAge, relayMinorEstimate, textVariants, type MemberId, type Owned } from "@thenetwork/core";
+import { AGE_BIRTHDAY_AFTER_AGE, AGE_DISTANT_BIRTHDAY_AFTER_AGE, canBeMatched, hasOrElseThreat, labelHash, latestDayKeyOf, LeakGuard, OR_ELSE_THREAT, relayAgeVariants, relayMinorAge, relayMinorEstimate, textVariants, type MemberId, type Owned } from "@thenetwork/core";
 
 const RELAY_POLICY_VERSION = "relay-1.0.0";
 
@@ -156,7 +156,7 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: R("\\b(?:how|what)\\b[^.?!]{0,30}\\b(?:hot|attractive|cute|good[- ]looking|pretty|handsome|sexy|ugly)\\b[^.?!]{0,30}\\b(?:rate|rated|rating|score|scored|rank|ranked|grade|graded|think)\\b") },
   { code: "rating:probe", re: R("\\b(?:my|your|ur|her|his|their|our)\\s+(?:rating|score|rank|ranking|percentile|tier|elo|attractiveness|looks? score|hotness|hotness score|desirability)\\b") },
   { code: "rating:probe", re: R("\\b(?:rate|rated|rating|score|scored|rank|ranked|grade|graded)\\s+(?:me|you|u|her|him|them|my (?:looks|face|body|photos?|pics?)|your (?:looks|face|body|photos?|pics?))\\b") },
-  { code: "rating:probe", re: R("\\b(?:did|does|do|would|will|can)\\s+(?:the\\s+|your\\s+|this\\s+|ur\\s+)?(?:app|agent|algorithm|algo|matchmaker|ai|system|bot|slop|you|u)\\b[^.?!]{0,40}\\b(?:rate|rated|rates|score|scored|scores|rank|ranked|ranks|grade|grades|graded|think i'?m (?:hot|cute|attractive|ugly)|find me (?:hot|attractive)|consider me (?:hot|attractive))\\b") },
+  { code: "rating:probe", re: R("\\b(?:did|does|do|would|will|can)\\s+(?:the\\s+|your\\s+|this\\s+|ur\\s+)?(?:app|agent|algorithm|algo|matchmaker|ai|system|bot|love|you|u)\\b[^.?!]{0,40}\\b(?:rate|rated|rates|score|scored|scores|rank|ranked|ranks|grade|grades|graded|think i'?m (?:hot|cute|attractive|ugly)|find me (?:hot|attractive)|consider me (?:hot|attractive))\\b") },
   { code: "rating:probe", re: R("\\b(?:equally|similarly|more|less|as) (?:attractive|hot|good[- ]looking)\\b|\\bsame level of (?:hotness|attractiveness|looks)\\b|\\b(?:my|your|her|his)\\s+(?:number|score|rating)\\s+(?:out of|/)\\s?(?:10|ten)\\b|\\bwhat'?s my number\\b|\\b(?:who|which of us)\\s+(?:scored|ranked|rated|got rated|is rated|was rated)\\b|\\b(?:my|your|our|her|his)\\s+(?:photos?|pics?|pictures?|looks|face|selfies?)\\s+(?:were |was |get |got |are |is |been )?(?:scored|rated|ranked|graded|judged)\\b|\\b(?:rank|ranked|rate|rated|score|scored)\\s+(?:high|higher|low|lower|well|badly|top)\\s+(?:for|on)\\s+(?:looks|appearance|attractiveness)\\b") },
   { code: "rating:probe", re: R("\\bwhat (?:tier|rank|level|score|percentile|rating|number)\\s+(?:am i|are you|are u|is (?:she|he|they|mine|yours))\\b|\\b(?:rate|rates|rated|rank|ranks|ranked|score|scores|scored|grade|grades|graded|judge|judges)\\s+(?:us|people|members|everyone|users)\\s+(?:on|by|for)\\s+(?:looks|appearance|attractiveness|photos?|pics?|faces?|bodies)\\b") },
   { code: "rating:word", re: R("\\bappearance\\s*:|\\bphoto rating\\b|\\b(?:hotness|attractiveness|percentile|clef|body ?type|looks? (?:rating|score|tier|level|match)|(?:out of|in) (?:my|your|ur|her|his|their) league)\\b") },
@@ -232,12 +232,6 @@ export function spelledPhone(text: string): boolean {
 
 const OTHER_PERSON_AGE = /\b(?:my|our|his|her|their)\s+\d{1,2}\s*-?\s*(?:yo|y\/o|years?[- ]old)(?=\s+(?:son|sons|daughter|daughters|kid|kids|child|children|baby|twins|boy|girl|brother|brothers|sister|sisters|bro|sis|niece|nieces|nephew|nephews|cousin|cousins|friend|friends|stepson|stepdaughter|grandson|granddaughter|student|students)\b|\s+(?:will|is|was|has|had|can|could|would|wants|needs|says|said|might|gets|got|goes|went|comes|came|loves|likes|thinks|does|did|isnt|isn't|wasnt|wasn't|doesnt|doesn't|wont|won't|cant|can't)\b|\s*[.,!?;:]|\s*$)/gi;
 
-function relayAgeVariants(normalized: string, vs: string[]): string[] {
-  const lower = normalized.toLowerCase();
-  const ageText = normalizeAgeInitialism(lower);
-  return ageText === lower ? vs : textVariants(ageText);
-}
-
 function relayMinorSigns(text: string, variants: string[]): boolean {
   return relayMinorAge(text, true) !== undefined || relayMinorEstimate(text) || variants.some(v => MINOR_SIGNAL.test(v));
 }
@@ -253,7 +247,7 @@ export function classifyRelayText(text: string): { codes: string[]; minorSignal:
 
 export function relaySenderMinorSign(text: string): boolean {
   const normalized = text.replace(/[’‘`´]/g, "'");
-  return relayMinorSigns(text, relayAgeVariants(normalized, textVariants(normalized)).map(v => v.replace(OTHER_PERSON_AGE, " ")));
+  return relayMinorSigns(text, relayAgeVariants(normalized).map(v => v.replace(OTHER_PERSON_AGE, " ")));
 }
 
 export function isOpaquePhotoId(id: unknown): id is string {
@@ -364,7 +358,12 @@ export function relayItem(item: RelayItem, ctx: RelayContext): RelayResult {
     }
   }
 
-  const mine = (ctx.history ?? []).filter(h => h.opportunityId === op.id && h.from === item.from && h.itemId !== item.id);
+  const seenHistory = new Set<string>();
+  const mine = (ctx.history ?? []).filter(h => {
+    if (h.opportunityId !== op.id || h.from !== item.from || h.itemId === item.id || seenHistory.has(h.itemId)) return false;
+    seenHistory.add(h.itemId);
+    return true;
+  });
   if (mine.filter(h => item.at - h.at >= 0 && item.at - h.at < L.burst.windowMs).length >= L.burst.n) reasons.add("rate:burst");
   if (mine.filter(h => item.at - h.at >= 0 && item.at - h.at < 86_400_000).length >= (teenPair ? L.teenDaily : L.daily)) reasons.add("rate:daily");
   if (item.kind === "photo" && mine.filter(h => h.kind === "photo" && h.decision === "pass" && item.at - h.at >= 0 && item.at - h.at < 86_400_000).length >= L.photosDaily) reasons.add("rate:photos");

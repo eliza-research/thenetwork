@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR } from "@thenetwork/core";
-import { friendsPack, FRIENDS_PLANS, type plans } from "@thenetwork/engine";
+import { friendshipPack, FRIENDSHIP_PLANS, type plans } from "@thenetwork/engine";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { Mini, START } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
@@ -11,8 +11,8 @@ async function crewFixture(handOffAfterSessions = 3, ids = ["a", "b", "c"]) {
     id, name: `${id.toUpperCase()}nton Q`, age: 30, area: venue.area, interests: ["climbing", "hiking"],
     skills: ["belaying"], wants: [{ objective: "find a hiking group", category: "hobby" as const }],
   })), {
-    app: "friends", pack: friendsPack, inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true,
-    plansConfig: { ...FRIENDS_PLANS, runDays: [], crews: { ...FRIENDS_PLANS.crews, handOffAfterSessions } },
+    app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline, plans: true, matchingEnabled: true,
+    plansConfig: { ...FRIENDSHIP_PLANS, runDays: [], crews: { ...FRIENDSHIP_PLANS.crews, handOffAfterSessions } },
   });
   w.verify(...ids);
   await w.onboard(...ids);

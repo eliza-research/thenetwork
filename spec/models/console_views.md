@@ -10,7 +10,7 @@ Check asynchronous reads, access to photos, visible tabs, and proposal eligibili
 
 Imported from `quint/console_views.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
-The browser calls [Observatory detail and photo reads](../consoleMemberView.md) for the inspector detail responses and Slop photo panel. The standalone model also covers search, drawer tabs, game proposals and counts.
+The browser calls [Observatory detail and photo reads](../consoleMemberView.md) for the inspector detail responses and Love photo panel. The standalone model also covers search, drawer tabs, game proposals and counts.
 
 The convention of [staff_console](staff_console.md) applies: the intended `propose` in `step` uses `canPropose`, which blocks a pick that the store does not know, and `canPropose_noMinor` is in `safety`. `proposeCode` and `canProposeCode` (one `canProposeBy(code, ...)` body) follow the code and are outside `step`; `unknownPickTest` shows both gates.
 
@@ -27,7 +27,7 @@ Fixed in the code (VIEWS-TRAY): the propose tray in `apps/observatory/web/main.t
 //   - Detail reads (useLive in panels.tsx, Search in main.tsx). A read starts, the server answers
 //     late, out of order, more than once, or never. A dependency change cancels the reads that started.
 //     A credential change (authEpoch) also takes the data off the screen.
-//   - The photo gate (SlopPanel in panels.tsx). The rule comes from the last detail read that landed.
+//   - The photo gate (LovePanel in panels.tsx). The rule comes from the last detail read that landed.
 //     The minor flag is the live store flag. A stated age can drop to a minor between two reads.
 //   - The drawer tab (shownTab in drawer.tsx). The saved tab and the viewer caps change.
 //   - Game proposals (ProposeTray in main.tsx). Picks, store age changes, a person that the store
@@ -37,13 +37,13 @@ Fixed in the code (VIEWS-TRAY): the propose tray in `apps/observatory/web/main.t
 //   Each pure def here keeps the decision of the code that replaced it:
 //     readNew/readStart/readCancel/canLand/readLand = generated consoleMemberView initial, beginDetail,
 //       cancelDetails, canFinishDetail, finishDetail (useDetailGate in panels.tsx);
-//     photoAllowed/photoView = generated staffPhotoAllowed, staffPhotoView (SlopPanel);
+//     photoAllowed/photoView = generated staffPhotoAllowed, staffPhotoView (LovePanel);
 //     tabVisible/effectiveTab = generated consoleNavigation tabVisible, shownTab (drawer.tsx);
 //     canPropose = generated consoleWorkspace proposeAllowed with the tray's `minor` (main.tsx Tray);
 //     isRevealed/saidYes/yesCounts = REVEALED, SAID_YES and the counts in panels.tsx Overview.
 //   useLive keys its data by a scope (app, mode, authEpoch, the reveal grant, the truth lens): any change
 //   of scope takes the data off the screen at once (`d?.scope === scope ? d.value : undefined`), so
-//   depChange and authChange both unmount the member panel. SlopPanel keys its photos by a scope that
+//   depChange and authChange both unmount the member panel. LovePanel keys its photos by a scope that
 //   holds `allowed`: a change of `allowed` clears the photos and cancels the photo requests in flight.
 //   The game server (GameSource.propose) refuses an unknown or under-18 pick.
 //
@@ -60,7 +60,7 @@ Fixed in the code (VIEWS-TRAY): the propose tray in `apps/observatory/web/main.t
 //   Each witness_<name> must be VIOLATED (the state is reachable).
 //
 // OUTSIDE THE MODEL
-//   - React timing. ASSUMPTION: after each store change React renders, and the SlopPanel effect that
+//   - React timing. ASSUMPTION: after each store change React renders, and the LovePanel effect that
 //     drops photos (photoHeld) runs, before the next event. useSyncExternalStore renders a store change
 //     on the sync lane, and React flushes passive effects before the next discrete event. So each
 //     action here includes its render and its effect. Two store changes that React batches into one
@@ -71,7 +71,7 @@ Fixed in the code (VIEWS-TRAY): the propose tray in `apps/observatory/web/main.t
 //     gap (a key-change timer is one more read start), Search (it uses the same three functions as
 //     useLive; this model has one read gate).
 //   - durParts, rate, planCloses and planView: no browser state machine. LemmaScript proves them.
-//   - A photo answer for a SlopPanel that unmounted (authChange): React drops its setPhotos. The
+//   - A photo answer for a LovePanel that unmounted (authChange): React drops its setPhotos. The
 //     model drops the photo requests in flight at the unmount.
 //   - Strings in canPropose are person ids 1..3. Map<string, boolean> is a Quint Map.
 module console_views {
@@ -195,7 +195,7 @@ module console_views {
   var members: int -> bool
   // The viewer holds the safety role (s.can("safety")).
   var canSafety: bool
-  // SlopPanel: photos loaded, photo requests in flight, and a ghost `trail`: every gate since the
+  // LovePanel: photos loaded, photo requests in flight, and a ghost `trail`: every gate since the
   // photos loaded allowed them.
   var photos: { loaded: bool, reqs: int, trail: bool }
 
@@ -213,7 +213,7 @@ module console_views {
   var opps: List[List[str]]
 
   // ---------------------------------------------------------------- derived (what React renders)
-  // panels.tsx SlopPanel: `minor: !m || m.minor`. An unknown member counts as a minor.
+  // panels.tsx LovePanel: `minor: !m || m.minor`. An unknown member counts as a minor.
   pure def focusMinor(m: int -> bool): bool = not(m.keys().contains(FOCUS)) or m.get(FOCUS)
 
   pure def gateOf(a: Answer, safety: bool, m: int -> bool): PhotoGate =
@@ -221,7 +221,7 @@ module console_views {
 
   val curGate: PhotoGate = gateOf(shown, canSafety, members)
 
-  // SlopPanel exists only after the first detail read lands.
+  // LovePanel exists only after the first detail read lands.
   val view: PhotoView = if (hasData) photoView(curGate, photos.loaded) else Hide
 
   val shownTab: ViewTab = effectiveTab(want, caps)
@@ -233,7 +233,7 @@ module console_views {
   val ready: bool = canPropose(picks, known, game.has, game.sparks, game.over)
   val readyCode: bool = canProposeCode(picks, known, game.has, game.sparks, game.over)
 
-  // SlopPanel effect: `if (photos && !held) setPhotos(null)`. It runs in the same action as the
+  // LovePanel effect: `if (photos && !held) setPhotos(null)`. It runs in the same action as the
   // change of gate (see the assumption in the header).
   // A gate that no longer allows photos also cancels the photo requests in flight (the scope holds `allowed`).
   pure def settle(p: { loaded: bool, reqs: int, trail: bool }, g: PhotoGate): { loaded: bool, reqs: int, trail: bool } =
@@ -281,7 +281,7 @@ module console_views {
   }
 
   // panels.tsx useLive, a dependency change (mode, app, reveal grant, truth lens): the data of the old
-  // scope leaves the screen at once (the panel and its SlopPanel unmount), the cleanup cancels, then
+  // scope leaves the screen at once (the panel and its LovePanel unmount), the cleanup cancels, then
   // `run()` starts a read.
   action depChange = all {
     gate.last < MAX_TICKET,
@@ -300,7 +300,7 @@ module console_views {
 
   // panels.tsx useLive, a credential change (store.authEpoch: another staff member, a 401): the view
   // shaped for the old credential leaves the screen (`setD(undefined)`), so the member panel and its
-  // SlopPanel unmount (the photos go). authEpoch is also a dependency: the reads cancel and one starts.
+  // LovePanel unmount (the photos go). authEpoch is also a dependency: the reads cancel and one starts.
   action authChange = all {
     gate.last < MAX_TICKET,
     nondet r = RULES.oneOf()
@@ -375,7 +375,7 @@ module console_views {
   }
 
   // ---------------------------------------------------------------- shell events: photos
-  // SlopPanel form submit: only while the form shows.
+  // LovePanel form submit: only while the form shows.
   action photoAsk = all {
     view == Form,
     photos.reqs < MAX_PHOTO_REQS,
@@ -385,7 +385,7 @@ module console_views {
   }
 
   // The server answers a photo request (late; the gate may have changed). `served` false is a
-  // refusal or an error. SlopPanel `show()`: `if (r.data?.photos) setPhotos(...)`, then the effect.
+  // refusal or an error. LovePanel `show()`: `if (r.data?.photos) setPhotos(...)`, then the effect.
   action photoAnswer = all {
     photos.reqs > 0,
     nondet served = Set(true, false).oneOf()

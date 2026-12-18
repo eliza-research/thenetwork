@@ -17,19 +17,19 @@ The MCP server (`packages/mcp/src/tools.ts` and `packages/mcp/src/handler.ts`) c
 
 There are two surfaces. The full surface, at the app endpoint (`/mcp` or `/mcp/<app>`), offers every app. The OpenAI surface, at the same endpoint with `/openai` added (for example `/mcp/openai` or `/mcp/slop/openai`), serves ChatGPT and Codex clients. It serves the endpoint of every app, slop.date included, so that a person can sign up for each app in ChatGPT. The ntwrk.party host serves the OpenAI surface of each app. The slop.date site keeps no OpenAI surface of its own (see the next rule).
 
-The OpenAI plugin is for people aged 13 to 17 too, and its one MCP server is the OpenAI endpoint of The Network ([agent entry](agentEntry.md)). So on the OpenAI surface, a connection to the endpoint of another app never lists slop.date as an app choice: the app list, the app argument of each tool, the public facts and their text do not name slop.date or dating. A public tool that names slop.date there answers that the app is not available. Only a connection to the slop.date endpoint of the OpenAI surface, `/mcp/slop/openai`, lists slop.date. The person adds that endpoint as a connector from the slop.date skill. Every host that a surface serves lists the public tools, the Join draft tool and the member tools, including `manage_domains` (whose available domains are surface-gated on OpenAI endpoints so non-slop.date OpenAI connections never expose dating). Only the slop.date app endpoints (`slop.date/mcp` and `ntwrk.party/mcp/slop`) list the two photo tools, `my_photos` and `photo_request`, and both are only on the full surface. Initialization and discovery name the photo tools only when this host and surface list them. Changed (owner decision 2026-11-22): the photo tools are new, and only slop.date keeps photos. Changed (owner decision 2026-11-23): `ntwrk.party/mcp/slop/openai` serves slop.date signup in ChatGPT, while photo tools stay on the full surface only.
+The OpenAI plugin is for people aged 13 to 17 too, and its one MCP server is the OpenAI endpoint of The Network ([agent entry](agentEntry.md)). So on the OpenAI surface, a connection to the endpoint of another app never lists slop.date as an app choice: the app list, the app argument of each tool, the public facts and their text do not name slop.date or love. A public tool that names slop.date there answers that the app is not available. Only a connection to the slop.date endpoint of the OpenAI surface, `/mcp/slop/openai`, lists slop.date. The person adds that endpoint as a connector from the slop.date skill. Every host that a surface serves lists the public tools, the Join draft tool and the member tools, including `manage_domains` (whose available domains are surface-gated on OpenAI endpoints so non-slop.date OpenAI connections never expose dating). Only the slop.date app endpoints (`slop.date/mcp` and `ntwrk.party/mcp/slop`) list the two photo tools, `my_photos` and `photo_request`, and both are only on the full surface. Initialization and discovery name the photo tools only when this host and surface list them. Changed (owner decision 2026-11-22): the photo tools are new, and only slop.date keeps photos. Changed (owner decision 2026-11-23): `ntwrk.party/mcp/slop/openai` serves slop.date signup in ChatGPT, while photo tools stay on the full surface only.
 
-The app registry can disable an otherwise available OpenAI host. Check this setting on every request bound to the OpenAI surface, including when that surface is served at `/mcp`. A connection to a disabled OpenAI host is not available. The full surface applies the ordinary host rule. The shell refuses a request to a host that is not available before it lists or calls a tool, so the tool list of an available host uses the ordinary host rule. A ChatGPT connector that a person adds at `https://slop.date/mcp` (a registered client whose redirects all go to chatgpt.com or chat.openai.com) is a full-surface connection of the slop.date host, for every person, with the same tools and checks as every other full-surface connection, with one exception: its connection page does not offer browser signup, so a person who is not yet a slop.date member joins slop.date first and then connects. The slop.date site still has no OpenAI surface, and an OpenAI client of another kind stays unavailable on slop.date. Changed (owner decision 2026-11-22, "the connector opens to everyone"): before, only allowlisted adults (`MCP_CUSTOM_CHATGPT_SLOP`) could use this connector, with onboarding tools only; the allowlist and its extra checks are removed.
+The app registry can disable an otherwise available OpenAI host. Check this setting on every request bound to the OpenAI surface, including when that surface is served at `/mcp`. A connection to a disabled OpenAI host is not available. The full surface applies the ordinary host rule. The shell refuses a request to a host that is not available before it lists or calls a tool, so the tool list of an available host uses the ordinary host rule. A ChatGPT connector that a person adds at `https://slop.date/mcp` (a registered client whose redirects all go to chatgpt.com or chat.openai.com) is a full-surface connection of the slop.date host, for every person, with the same tools and checks as every other full-surface connection, with one exception: its connection page does not offer browser signup, so a person who is not yet a slop.date member joins slop.date first and then connects. The slop.date site still has no OpenAI surface, and an OpenAI client of another kind stays unavailable on slop.date. Changed (owner decision 2026-11-22, "the connector opens to everyone"): before, only allowlisted adults (`MCP_CUSTOM_CHATGPT_LOVE`) could use this connector, with onboarding tools only; the allowlist and its extra checks are removed.
 
 ```quint
-type AppId = Ntwrk | Slop | Peon | Friends
+type AppId = Ntwrk | Love | Career | Friendship
 type Surface = FullSurface | OpenAiSurface
 type ToolName = AppInfoTool | StartSignupTool | PrepareSignupTool | CheckStatusTool | ReadProfileTool | SubmitProfileTool | GetUpdatesTool |
   GetContextTool | SetAvailabilityTool | SetRedLinesTool | ManageDomainsTool |
   ListLookingForTool | PauseLookingForTool | ResumeLookingForTool | MyPhotosTool | PhotoRequestTool
 
 pure def appOffered(surface: Surface, app: AppId): bool =
-  (surface == FullSurface or surface == OpenAiSurface) and (app == Ntwrk or app == Slop or app == Peon or app == Friends)
+  (surface == FullSurface or surface == OpenAiSurface) and (app == Ntwrk or app == Love or app == Career or app == Friendship)
 
 pure def hostServes(surface: Surface, host: AppId): bool = appOffered(surface, host)
 
@@ -45,10 +45,10 @@ pure def preferenceTool(tool: ToolName): bool =
   tool == SetAvailabilityTool or tool == SetRedLinesTool or tool == ManageDomainsTool
 
 pure def toolListed(host: AppId, surface: Surface, tool: ToolName): bool =
-  hostServes(surface, host) and (not(photoTool(tool)) or (host == Slop and surface == FullSurface))
+  hostServes(surface, host) and (not(photoTool(tool)) or (host == Love and surface == FullSurface))
 
-pure def lawPhotoToolsOnlyOnSlop(host: AppId, surface: Surface, tool: ToolName): bool =
-  (photoTool(tool) and toolListed(host, surface, tool)) implies (host == Slop and surface == FullSurface)
+pure def lawPhotoToolsOnlyOnLove(host: AppId, surface: Surface, tool: ToolName): bool =
+  (photoTool(tool) and toolListed(host, surface, tool)) implies (host == Love and surface == FullSurface)
 
 pure def lawDraftOnEveryServedHost(host: AppId, surface: Surface): bool =
   toolListed(host, surface, PrepareSignupTool) iff hostServes(surface, host)
@@ -60,10 +60,10 @@ pure def lawOpenAiOffersEveryApp(app: AppId): bool =
   appOffered(OpenAiSurface, app) and hostServes(OpenAiSurface, app) and toolListed(app, OpenAiSurface, AppInfoTool)
 
 pure def appListed(surface: Surface, host: AppId, app: AppId): bool =
-  appOffered(surface, app) and (surface == FullSurface or app != Slop or host == Slop)
+  appOffered(surface, app) and (surface == FullSurface or app != Love or host == Love)
 
-pure def lawOpenAiListsSlopOnlyAtItsOwnEndpoint(host: AppId): bool =
-  appListed(OpenAiSurface, host, Slop) iff host == Slop
+pure def lawOpenAiListsLoveOnlyAtItsOwnEndpoint(host: AppId): bool =
+  appListed(OpenAiSurface, host, Love) iff host == Love
 
 pure def lawFullSurfaceListsEveryApp(host: AppId, app: AppId): bool = appListed(FullSurface, host, app)
 
@@ -72,7 +72,7 @@ pure def lawFullSurfaceOffersEveryApp(app: AppId): bool = appOffered(FullSurface
 
 ### The ntwrk.party host serves every app at its own path, and a grant covers only its own app
 
-All app connectors are on one server. The skill of each app tells the agent to connect the ntwrk.party endpoint of that app: `https://ntwrk.party/mcp` for The Network, and `https://ntwrk.party/mcp/<app>` for slop, peon and friends. For ChatGPT, the agent adds `/openai` to that path. The ntwrk.party host serves each app at its own path. Each other site host serves only its own app, at `/mcp`. The path of the endpoint is the OAuth resource. The client sends this resource when authorization starts, so the authorization request, the consent page, the grant and each token are for the app of that path. The ntwrk.party host serves the OpenAI surface of every app, slop.date included (`https://ntwrk.party/mcp/slop/openai`; owner decision 2026-11-23). The slop.date site keeps its earlier rule: its own endpoint has no OpenAI surface, so ChatGPT reaches slop.date signup at the ntwrk.party endpoint, while a ChatGPT connector added at the full `https://slop.date/mcp` endpoint is open to everyone with full-surface rules and no allowlist (owner decision 2026-11-22). The consent page names that app. A grant covers only its own app: a token for one app is refused at the endpoint of another app, a public tool included. The rules of each app stay with the app: the join mode (The Network is invite-only on the web), bans, ages, the text consent and the profile limit.
+All app connectors are on one server. The skill of each app tells the agent to connect the ntwrk.party endpoint of that app: `https://ntwrk.party/mcp` for The Network, and `https://ntwrk.party/mcp/<app>` for love, career and friendship. For ChatGPT, the agent adds `/openai` to that path. The ntwrk.party host serves each app at its own path. Each other site host serves only its own app, at `/mcp`. The path of the endpoint is the OAuth resource. The client sends this resource when authorization starts, so the authorization request, the consent page, the grant and each token are for the app of that path. The ntwrk.party host serves the OpenAI surface of every app, slop.date included (`https://ntwrk.party/mcp/slop/openai`; owner decision 2026-11-23). The slop.date site keeps its earlier rule: its own endpoint has no OpenAI surface, so ChatGPT reaches slop.date signup at the ntwrk.party endpoint, while a ChatGPT connector added at the full `https://slop.date/mcp` endpoint is open to everyone with full-surface rules and no allowlist (owner decision 2026-11-22). The consent page names that app. A grant covers only its own app: a token for one app is refused at the endpoint of another app, a public tool included. The rules of each app stay with the app: the join mode (The Network is invite-only on the web), bans, ages, the text consent and the profile limit.
 
 ```quint
 pure val hubHost: AppId = Ntwrk
@@ -80,7 +80,7 @@ pure val hubHost: AppId = Ntwrk
 pure def hostBindsApp(host: AppId, app: AppId): bool = host == app or host == hubHost
 
 pure def siteOffersOpenAi(site: AppId, app: AppId): bool =
-  hostBindsApp(site, app) and (site == hubHost or app != Slop)
+  hostBindsApp(site, app) and (site == hubHost or app != Love)
 
 pure def grantServesApp(grantApp: AppId, requestApp: AppId): bool = grantApp == requestApp
 
@@ -91,7 +91,7 @@ pure def lawAppSiteServesOnlyItsApp(host: AppId, app: AppId): bool =
 
 pure def lawHubOffersOpenAiForEveryApp(app: AppId): bool = siteOffersOpenAi(hubHost, app)
 
-pure def lawSlopSiteKeepsNoOpenAiSurface(app: AppId): bool = not(siteOffersOpenAi(Slop, app))
+pure def lawLoveSiteKeepsNoOpenAiSurface(app: AppId): bool = not(siteOffersOpenAi(Love, app))
 
 pure def lawGrantNeverCrossesApps(grantApp: AppId, requestApp: AppId): bool =
   grantApp != requestApp implies not(grantServesApp(grantApp, requestApp))
@@ -99,7 +99,7 @@ pure def lawGrantNeverCrossesApps(grantApp: AppId, requestApp: AppId): bool =
 
 ### The member tools name the site where the person signs in
 
-The person confirms the phone and allows access on the site that serves the endpoint. This is the OAuth issuer of that endpoint. For each path on the ntwrk.party host, the sign-in site is ntwrk.party, also for slop, peon and friends. For the `/mcp` endpoint of an app site, the sign-in site is that app site. The descriptions of `check_status`, `get_updates` and `prepare_signup` name the sign-in site. The server instructions name `app_info`, `start_signup`, `check_status`, `read_profile`, `submit_profile`, `get_updates` and `prepare_signup`, and give the privacy rules in the first 512 characters. On the OpenAI surface of an app other than slop.date, the descriptions and the instructions do not name slop.date or dating.
+The person confirms the phone and allows access on the site that serves the endpoint. This is the OAuth issuer of that endpoint. For each path on the ntwrk.party host, the sign-in site is ntwrk.party, also for love, career and friendship. For the `/mcp` endpoint of an app site, the sign-in site is that app site. The descriptions of `check_status`, `get_updates` and `prepare_signup` name the sign-in site. The server instructions name `app_info`, `start_signup`, `check_status`, `read_profile`, `submit_profile`, `get_updates` and `prepare_signup`, and give the privacy rules in the first 512 characters. On the OpenAI surface of an app other than slop.date, the descriptions and the instructions do not name slop.date or love.
 
 ```quint
 pure def signInSite(site: AppId, app: AppId): AppId = if (site == hubHost) hubHost else app
@@ -267,8 +267,8 @@ pure def callPublicTool(c: Connection, tool: ToolName, app: AppId, appRegistered
 pure def lawUnregisteredAppIsNotAvailable(c: Connection, tool: ToolName, app: AppId): bool =
   callPublicTool(c, tool, app, false).lastResult == AppNotAvailable
 
-pure def lawOpenAiPluginServerNeverNamesSlop(c: Connection, tool: ToolName): bool =
-  (c.surface == OpenAiSurface and c.host != Slop) implies callPublicTool(c, tool, Slop, true).lastResult == AppNotAvailable
+pure def lawOpenAiPluginServerNeverNamesLove(c: Connection, tool: ToolName): bool =
+  (c.surface == OpenAiSurface and c.host != Love) implies callPublicTool(c, tool, Love, true).lastResult == AppNotAvailable
 
 pure def canCallWithoutAccess(c: Connection, tool: ToolName): bool =
   bound(c) and toolListed(c.host, c.surface, tool) and
@@ -434,7 +434,7 @@ pure def callPhotoTool(c: Connection, tool: ToolName, currentMembership: bool, a
 
 pure def stepPhotoToolNeedsPhotosScopeAndActive(before: Connection, via: str, after: Connection): bool =
   ((after.lastResult == PhotoListShown or after.lastResult == PhotoRequestAnswered) and after.lastResult != before.lastResult) implies
-    (via == "callPhotoTool" and before.phase == Connected and before.hasPhotos and before.status == Active and before.host == Slop)
+    (via == "callPhotoTool" and before.phase == Connected and before.hasPhotos and before.status == Active and before.host == Love)
 
 pure def sometimesPhotoListShown(c: Connection): bool = c.lastResult == PhotoListShown
 pure def sometimesPhotoRequestAnswered(c: Connection): bool = c.lastResult == PhotoRequestAnswered
@@ -486,7 +486,7 @@ pure def stepNothingSentAtTheLimit(before: Connection, via: str, after: Connecti
 
 ### Structured availability, red-line and domain tools save preferences for a live member within the daily limit
 
-`set_availability`, `set_red_lines` and `manage_domains` save structured scheduling windows, venue red-line constraints and enabled relationship domains that the person approved for their account. All three tools need the profile write scope, act only for an onboarding or active member, and share the grant's daily profile write limit. At the daily limit, nothing is saved and the call answers that the limit is reached. For a status that is not a live member, or when the platform refuses the write, nothing is saved and the call still counts against the daily limit. On OpenAI endpoints other than slop.date, `manage_domains` filters available domains through the surface gate and never exposes dating.
+`set_availability`, `set_red_lines` and `manage_domains` save structured scheduling windows, venue red-line constraints and enabled relationship domains that the person approved for their account. All three tools need the profile write scope, act only for an onboarding or active member, and share the grant's daily profile write limit. At the daily limit, nothing is saved and the call answers that the limit is reached. For a status that is not a live member, or when the platform refuses the write, nothing is saved and the call still counts against the daily limit. On OpenAI endpoints other than slop.date, `manage_domains` filters available domains through the surface gate and never exposes love.
 
 ```quint
 pure def canCallPreferenceTool(c: Connection, tool: ToolName): bool =

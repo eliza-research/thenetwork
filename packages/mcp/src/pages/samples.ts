@@ -30,9 +30,9 @@ export const samplePages: SamplePage[] = [
     consent: { text: "I agree to receive recurring text messages. Reply STOP to stop and HELP for help.", version: "preview" },
     requiresInvitation: app.joinMode === "invite", signupView: "preview", minorOnly: true,
   }) },
-  { name: "Signup: OpenAI non-dating", render: app => signupPage(app, "preview", {
+  { name: "Signup: OpenAI non-love", render: app => signupPage(app, "preview", {
     consent: { text: "I agree to receive recurring text messages. Reply STOP to stop and HELP for help.", version: "preview" },
-    requiresInvitation: app.joinMode === "invite", signupView: "preview", availableLanes: ["friendship", "business"],
+    requiresInvitation: app.joinMode === "invite", signupView: "preview", availableLanes: ["friendship", "career"],
   }) },
   { name: "Signup complete", render: app => signupCompletePage(app) },
   { name: "Consent: signup confirmed", render: app => consentPage(app, "preview", "Your assistant", "assistant.example", "https://assistant.example", [...SCOPES], { signupSaved: true, signupApproval: "preview" }) },
