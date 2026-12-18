@@ -35,6 +35,17 @@ describe("signing", () => {
     const want = createHmac("sha256", SECRET).update(["v1", "POST", facts.path, "slop.date", facts.ip, String(t)].join("\n")).digest("base64url");
     expect(await proxySignature(SECRET, { ...facts, ts: t })).toBe(want);
   });
+
+  test("signing floors a fractional ts to the whole second the verifier reads", async () => {
+    const facts = { method: "GET", path: "/api/app", host: "slop.date", ip: "203.0.113.5" };
+    const t = nowS();
+    const headers = await signProxyHeaders(SECRET, { ...facts, ts: t + 0.9 });
+    expect(headers[PROXY_HEADERS.ts]).toBe(String(t));
+    const req = new Request(`http://127.0.0.1:8790${facts.path}`, { headers });
+    expect(await verifyProxyHeaders(req, SECRET, t)).toEqual({ ip: facts.ip, host: facts.host });
+    await expect(signProxyHeaders(SECRET, { ...facts, ts: -1 })).rejects.toThrow(RangeError);
+    await expect(signProxyHeaders(SECRET, { ...facts, ts: Number.NaN })).rejects.toThrow(RangeError);
+  });
 });
 
 describe("app host map", () => {
