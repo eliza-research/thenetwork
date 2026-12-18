@@ -507,15 +507,48 @@ function approachCapExcluded(s: string, at: number): boolean {
   const parts = s.slice(0, at).split(/,|\bbut\b|\bhowever\b|\bthough\b/);
   const seg = parts.pop() ?? "";
   if (/\b(?:i'?m|i am|we'?re|we are|i'?ve|we'?ve|i|we)(?:\s+(?:have|has))?(?:\s+still)?\s*$/.test(seg)) return true;
+  // A possessive person phrase is the approach subject only when it
+  // states the ages itself; it does not swallow a wanted cap when it
+  // names the wanted person hypothetically ("her ideal partner
+  // counting down to 25"), is a comparison object ("men like my
+  // brother just short of turning 30"), or is the seeker whose
+  // wanted frame follows it ("my sister is looking for men just
+  // short of turning 30").
+  const strongWanted = /\b(?:looking|seeking|want|wants|prefer|prefers|dating|date|meet|into)\b/;
+  const wantedNoun = /\b(?:men|women|woman|man|girls?|guys?|ladies|someone|anyone|somebody|partner|people|folks)\b/;
+  const personMention = /\b(?:my|our|his|her|their)\s+((?:[a-z][a-z-]*\s+){0,2})(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/;
+  const hypothetical = (between: string): boolean => between.trim().split(/\s+/).some((word) => word === "ideal" || word === "dream" || word === "perfect" || word === "future" || word === "type" || word === "kind" || word === "sort");
+  const personRescued = (text: string): boolean => {
+    if (/\b(?:ideal|dream|perfect|future)\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(text)) return true;
+    const pm = personMention.exec(text);
+    if (pm) {
+      if (hypothetical(pm[1] ?? "")) return true;
+      if (/\blike\s*$/.test(text.slice(0, pm.index)) && (strongWanted.test(text.slice(0, pm.index)) || wantedNoun.test(text.slice(0, pm.index)))) return true;
+      const after = text.slice(pm.index + pm[0].length);
+      const sw = strongWanted.exec(after);
+      if (sw && wantedNoun.test(after.slice(sw.index))) return true;
+    }
+    const gm = /\b(?:my|our|his|her|their)\s+(?:[a-z][a-z-]*\s+){0,3}?(?:looking|seeking|want|wants|prefer|prefers|dating|date|meet|into)\b/.exec(text);
+    return gm !== null && wantedNoun.test(text.slice(gm.index + gm[0].length));
+  };
+  const prevRescued = (text: string): boolean => {
+    if (/\b(?:will|would|shall|'ll)\b/.test(text) || /\b(?:nobody|no one|noone|none)\b/.test(text) || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(text)) return false;
+    const sw = strongWanted.exec(text);
+    if (!sw || !wantedNoun.test(text.slice(sw.index))) return false;
+    const pm = personMention.exec(text);
+    if (!pm || pm.index < sw.index) return true;
+    return hypothetical(pm[1] ?? "") || /\blike\s*$/.test(text.slice(0, pm.index));
+  };
+  const rescued = personRescued(seg);
   // A possessive subject names a specific third party whatever the
   // noun ("my coworker is just short of 30"), so the subject itself
   // excludes; a possessive inside a wanted description ("someone
   // my age just short of 30") is no subject and keeps the phrase.
   // Person nouns exclude anywhere in the segment and as bare
   // subjects.
-  if (/(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
-  if (/\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
-  if (/\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
+  if (!rescued && /(?<!\b(?:in|from|near|around|at|to|for|with|of|by|within|like)\s)\b(?:my|our|his|her|their)\s+(?!(?:age|type|area|city|town|hometown|neighborhood|neighbourhood|kind|sort|match|ideal|dream|perfect|future|life|who)\b)[a-z][a-z-]*(?:\s+(?!who\b)[a-z][a-z-]*){0,2}(?:\s+who)?\s*$/.test(seg)) return true;
+  if (!rescued && /\b(?:my|our|his|her|their)(?:\s+[a-z][a-z-]*){0,2}\s+(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?\b/.test(seg)) return true;
+  if (!rescued && /\b(?:brother|sister|friend|son|daughter|mother|father|mom|dad|roommate|husband|wife|partner|cousin|uncle|aunt|nephew|niece|kid|child|ex|coworker|co-worker|colleague|neighbor|neighbour|boss|manager|teammate|classmate|landlord|tenant|client|customer|patient|doctor|teacher|student|grandmother|grandfather|grandma|grandpa|grandson|granddaughter|boyfriend|girlfriend|fiance|fiancee|spouse|buddy)s?(?:\s+who)?\s*$/.test(seg)) return true;
   if (/\b(?:before|will|would|shall|'ll)\s+(?:(?:they|she|he|they're|she's|he's|have|has|be|is|are)\s+)?$/.test(seg)) return true;
   if (/\b(?:has|have|had|needs?|needed|ought)\s+to\s+(?:have\s+)?$/.test(seg)) return true;
   if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(seg)) return false;
@@ -532,7 +565,7 @@ function approachCapExcluded(s: string, at: number): boolean {
     || /\b(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|not|never)\s+(?:want|date|dating|be with|go out with|meet|be into|into)\b/.test(prev);
   for (let i = parts.length - 1; i >= 0 && i >= parts.length - 3; i--) {
     const prev = parts[i] ?? "";
-    if (subjectExcluded(prev)) return true;
+    if (subjectExcluded(prev) && !prevRescued(prev)) return true;
     if (/\b(?:under|over|younger than|older than|at least|at most|below|above)\s+\d{2}\s*$/.test(prev)) return false;
     if (wantedFrame.test(prev)) return false;
     if (/^\s*(?:\d{1,2}\s*)?$/.test(prev)) continue;

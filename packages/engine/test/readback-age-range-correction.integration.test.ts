@@ -162,4 +162,45 @@ describe("dating onboarding pre-birthday approach age ranges", () => {
     expect(extractLoveProfile(["I'm 29, counting down to 30, looking for men, within 10 miles, something casual."]).ageRange?.value).toBeUndefined();
     expect(extractLoveProfile(["I'm 29, looking for men counting down to 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
   });
+
+  it("reads a wanted approach cap beside a possessive that does not state the ages itself", () => {
+    expect(extractLoveProfile([base + "someone my age just short of turning 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile([base + "men my age counting down to 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractLoveProfile([base + "someone in my area just short of 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile([base + "my type of man just short of turning 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile([base + "his type of woman counting down to 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractLoveProfile([base + "her ideal partner counting down to 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractLoveProfile([base + "my dream husband counting down to 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractLoveProfile([base + "men like my brother just short of turning 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile([base + "someone like her sister counting down to 25" + tail]).ageRange?.value).toEqual([18, 24]);
+    expect(extractLoveProfile([base + "over 25, someone my age just short of 30" + tail]).ageRange?.value).toEqual([26, 29]);
+    expect(extractLoveProfile([base + "a man my age, weeks until they turn 30" + tail]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile(["My sister is looking for men just short of turning 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile(["My brother wants men just short of turning 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile(["I'm 29, looking for men like my brother, just short of turning 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile(["I'm looking for men, just short of turning 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+    expect(extractLoveProfile(["I'm 29, someone my age just short of 30, within 10 miles, something casual."]).ageRange?.value).toEqual([18, 29]);
+  });
+
+  it("keeps a possessive subject that states the ages itself reading as no wanted cap", () => {
+    expect(extractLoveProfile([base + "my sister is short of turning 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "her brother is counting down to 25" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "my coworker is just short of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "my older brother is counting down to 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "my brother from college is just short of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "my brother wants to be just short of 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "looking for men my brother is counting down to 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "looking for men, my sister is counting down to 25" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile(["I'm 29, my brother is just short of 30, looking for men, within 10 miles, something casual."]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile(["I'm just short of turning 30, looking for men my age, within 10 miles, something casual."]).ageRange?.value).toBeUndefined();
+  });
+
+  it("keeps waived and future approach phrases with possessives reading as no wanted cap", () => {
+    expect(extractLoveProfile([base + "someone my age doesn't have to be short of turning 30" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "men my age will be counting down to 25" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "her ideal partner will be counting down to 25" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "nobody my age has to be short of thirty" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "my type of man doesn't have to be counting down to 25" + tail]).ageRange?.value).toBeUndefined();
+    expect(extractLoveProfile([base + "men like my brother will be just short of turning 30" + tail]).ageRange?.value).toBeUndefined();
+  });
 });
