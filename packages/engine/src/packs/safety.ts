@@ -15,3 +15,9 @@ export function safetyReviewCleared(facets: readonly Facet[], now: number): bool
   }
   return clearedAt !== undefined && !personMinorSignalOpen(signalAt !== undefined, signalAt ?? 0, true, clearedAt);
 }
+
+export function verificationPassed(tags: readonly string[], check: "age" | "liveness"): boolean {
+  const prefix = `verify:${check}:`;
+  const pass = prefix + "pass";
+  return tags.includes(pass) && !tags.some(tag => tag.startsWith(prefix) && tag !== pass);
+}

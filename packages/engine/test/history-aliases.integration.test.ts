@@ -162,6 +162,7 @@ test("a review clearance cannot turn contradictory checks across merged Love rec
     const failure = { ...facet("previous", 103, "fact", "check", [`verify:${check}:fail`], "agent_private"), observedAt: input.now - DAY };
     const data = { ...verified, idAliases: { ...input.idAliases, previous: first }, facets: [...verified.facets, failure, clearance] };
     expect(plan(data)).toBeNull();
+    expect(plan({ ...data, facets: [...verified.facets, { ...failure, tags: [`verify:${check}:pending`] }, clearance] })).toBeNull();
     expect(plan({ ...data, facets: data.facets.toReversed() })).toBeNull();
     expect(loveProfiles(data).get(first)!.ageVerified).toBe(check !== "age");
     const rerun = await runEngine(data, config, { pack });

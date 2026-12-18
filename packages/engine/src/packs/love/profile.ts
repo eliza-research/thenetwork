@@ -7,7 +7,7 @@ import type { LoveStatement, StatedGender, TransOpenness } from "../../../../cor
 import { standingIntentLive } from "../../../../core/src/standing-intent.ts";
 import type { EngineInput, InteractionRecord } from "../../types.ts";
 import { memberIdResolver, pairKey, type MemberIdResolver } from "../../world.ts";
-import { safetyReviewCleared } from "../safety.ts";
+import { safetyReviewCleared, verificationPassed } from "../safety.ts";
 import { cellOfZip, isKnownZip, MARKET_ANCHOR_ZIP, normalizeZip, zipForArea, type Cell } from "./zips.ts";
 import { APPEARANCE_PREFIX, canRatePhotos, parseAppearance } from "./appearance.ts";
 
@@ -190,20 +190,20 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     const fs = (facetsBy.get(m.id) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
     const appearanceFacets: Facet[] = [];
     const cleanTags: string[] = [];
-    let verifyPass = false, verifyFail = false, reviewConfirmed = false;
+    let reviewConfirmed = false;
     for (const f of fs) {
       let hasApp = false;
       for (const t of f.tags) {
         if (t.startsWith(APPEARANCE_PREFIX)) hasApp = true;
         if (NEVER_USED.test(t)) continue;
         cleanTags.push(t);
-        if (t === "verify:age:pass") verifyPass = true;
-        else if (t === "verify:age:fail") verifyFail = true;
-        else if (t === "review:confirmed") reviewConfirmed = true;
+        if (t === "review:confirmed") reviewConfirmed = true;
       }
       if (hasApp) appearanceFacets.push(f);
     }
-    const ageVerified = verifyFail ? false : verifyPass ? true : undefined;
+    const has = indexTagsByPrefix(cleanTags);
+    const verification = [...new Set(has("verify:"))].sort();
+    const ageVerified = has("verify:age:").length ? verificationPassed(verification, "age") : undefined;
     const appearance = canRatePhotos({ age: m.age, ageVerified })
       ? parseAppearance(appearanceFacets.flatMap(f => f.tags)) : undefined;
     const appearanceSources = new Map<string, string>();
@@ -211,7 +211,6 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       const key = /^appearance:(face|body|overall|conf|photos|spread)=/.exec(tag)?.[1];
       if (key && (key !== "photos" || appearance.photos !== undefined) && (key !== "spread" || appearance.spread !== undefined)) appearanceSources.set(key, facet.id);
     }
-    const has = indexTagsByPrefix(cleanTags);
     const one = (prefix: string) => has(prefix)[0];
     const hasDomain = (suffix: string) => has(`love:${suffix}`);
     const oneDomain = (suffix: string) => hasDomain(suffix)[0];
@@ -292,7 +291,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       self: self.length === 5 ? self.map(num) : undefined,
       identity: oneDomain("identity:"), orientation: oneDomain("orientation:"),
       safety: [...new Set(has("safety:"))].sort(),
-      verification: [...new Set(has("verify:"))].sort(),
+      verification,
       ageVerified,
       appearance, appearanceEvidenceIds: [...new Set(appearanceSources.values())],
       visiting, interestFacet, silentAsks: silent.get(m.id) ?? [], openAsks: open.get(m.id) ?? [], askCounts: counts.get(m.id) ?? {},

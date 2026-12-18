@@ -1,4 +1,4 @@
-import type { AgeSide } from "./generated/friendIntroAge.ts";
+import { teenReady, type AgeSide } from "./generated/friendIntroAge.ts";
 import { adultAge, ageConjunctionAllowed, ageInRange, ageQualifierFollows, fractionalAgeEvidence, joinableAge, matchableAge, maxAge, minMemberAge, ownAgeEvidenceAllowed, ownYouthCueAllowed, precedingBirthdayAge } from "./generated/memberAge.ts";
 import { asciiDigits, textVariants } from "./guard.ts";
 import type { Member } from "./types.ts";
@@ -17,9 +17,12 @@ export const isMinor = (age: unknown): boolean => !canBeMatched(age);
 
 export const canBeMatched = (age: unknown): boolean => typeof age === "number" && matchableAge(age);
 
-export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey">): AgeSide => ({
+// Compact rosters attest to an exact date and no open signal or report
+// through teenReady. Recheck any newer restrictions in a full snapshot.
+export const ageSideOf = (m: Pick<Member, "age" | "teenReady" | "birthKey" | "birthExact" | "ageConflict" | "teenHeld" | "teenBarred">): AgeSide => ({
   adult: canBeMatched(m.age),
-  ready: m.teenReady === true,
+  ready: m.teenReady === true && teenReady(m.birthExact !== false, m.ageConflict === true, false, false, false,
+    m.teenHeld === true || m.teenBarred === true),
   birthKey: m.birthKey ?? 0,
 });
 
