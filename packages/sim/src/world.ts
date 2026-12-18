@@ -179,10 +179,10 @@ export class World {
         return m;
       },
       snapshot: () => {
-        const slopOnly = this.opts.app === "slop" || /slop/i.test(this.opts.network.name);
+        const loveOnly = this.opts.app === "love" || /love/i.test(this.opts.network.name);
         const features = {
           ...(this.opts.plans ? { planAgainEdges: true } : {}),
-          ...(slopOnly ? { strataProjections: false } : {}),
+          ...(loveOnly ? { strataProjections: false } : {}),
         };
         return buildSnapshot([...this.personas.values()], {
           now: this.clock.now(), worldStart: this.start, joined: this.joined, optedOut: this.optedOut,

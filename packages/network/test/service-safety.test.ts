@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
@@ -31,7 +31,7 @@ import type { TimeOption } from "../src/classify.ts";
 import { WATCH } from "../src/trust.ts";
 import { resolveConfig } from "../../engine/src/config.ts";
 import { localEmbed } from "../../engine/src/embed.ts";
-import { friendsInfo, friendsPack } from "../../engine/src/packs/friendship/index.ts";
+import { friendshipInfo, friendshipPack } from "../../engine/src/packs/friendship/index.ts";
 import { World } from "../../engine/src/world.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 
@@ -44,10 +44,10 @@ const URL_ = `postgres://${USER}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 
 const SECRET = "whsec_shared";
-const NETS = [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }, { id: "peon:nyc" }, { id: "friends:nyc" }];
+const NETS = [{ id: "ntwrk:nyc" }, { id: "love:nyc" }, { id: "career:nyc" }, { id: "friendship:nyc" }];
 let phoneSeq = 0;
 const newPhone = () => `+121255501${String(++phoneSeq).padStart(2, "0")}`;
-const HOSTS: Record<AppId, string> = { ntwrk: "localhost:5101", slop: "localhost:5102", peon: "localhost:5103", friends: "localhost:5104" };
+const HOSTS: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 const dirs: string[] = [];
 
 class FakeOtp implements OtpProvider {
@@ -85,10 +85,10 @@ async function text(s: NetworkService, clock: SimClock, from: string, body: stri
 }
 const staff = (s: NetworkService, token: string, method: string, path: string, b?: unknown, headers: Record<string, string> = {}) =>
   s.fetch(new Request(`http://127.0.0.1:4848${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(b ? { "content-type": "application/json" } : {}), ...headers }, ...(b ? { body: JSON.stringify(b) } : {}) }));
-async function verifyFriendsAdults(s: NetworkService, ...memberIds: string[]) {
+async function verifyFriendshipAdults(s: NetworkService, ...memberIds: string[]) {
   for (const memberId of memberIds) {
     for (const check of ["age", "liveness"]) {
-      const res = await staff(s, "saf-tok", "POST", `/apps/friends/members/${memberId}/verify`, {
+      const res = await staff(s, "saf-tok", "POST", `/apps/friendship/members/${memberId}/verify`, {
         check, result: "pass", note: "adult booking fixture",
       });
       expect(await res.json()).toEqual({ ok: true });
@@ -161,11 +161,11 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const phone = newPhone();
-    expect(await text(s, clock, phone, "slop")).toBe("join_asked");
+    expect(await text(s, clock, phone, "love")).toBe("join_asked");
     expect(await text(s, clock, phone, "Ari, 32")).toBe("joined");
-    const primary = (await memberOf("slop", phone))!;
+    const primary = (await memberOf("love", phone))!;
     const person = (await s.accounts.personFor(phone))!;
-    await web.login("friends", phone);
+    await web.login("friendship", phone);
 
     let entered!: () => void, release!: () => void;
     const atPersist = new Promise<void>(resolve => { entered = resolve; });
@@ -176,23 +176,23 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       entered();
       await allowPersist;
       await persistBan(ban, options);
-      const rt = s.runtimeFor("friends")!;
-      const member = (await memberOf("friends", phone))!;
-      const snapshot = await rt.scoped(tx => loadSnapshot(tx, clock.now(), { app: "friends" }));
+      const rt = s.runtimeFor("friendship")!;
+      const member = (await memberOf("friendship", phone))!;
+      const snapshot = await rt.scoped(tx => loadSnapshot(tx, clock.now(), { app: "friendship" }));
       snapshotStatus = (snapshot.members.find(candidate => candidate.id === member.id) as { accountStatus?: string } | undefined)?.accountStatus;
     };
-    const banning = staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: primary.id, by: "person", note: "confirmed by staff" });
+    const banning = staff(s, "saf-tok", "POST", "/apps/love/safety/ban", { memberId: primary.id, by: "person", note: "confirmed by staff" });
     try {
       await Promise.race([atPersist, banning.then(() => { throw new Error("Ban ended before persistence"); })]);
-      expect((await web.join("friends", 32, "Ari")).status).toBe(200);
-      expect(await memberOf("friends", phone)).toMatchObject({ account_status: "active" });
+      expect((await web.join("friendship", 32, "Ari")).status).toBe(200);
+      expect(await memberOf("friendship", phone)).toMatchObject({ account_status: "active" });
       release();
       expect(await (await banning).json()).toEqual({ ok: true });
-      const member = (await memberOf("friends", phone))!;
-      expect(await s.people.getMembership(person.id, "friends")).toMatchObject({ state: "restricted" });
+      const member = (await memberOf("friendship", phone))!;
+      expect(await s.people.getMembership(person.id, "friendship")).toMatchObject({ state: "restricted" });
       expect(member.account_status).toBe("restricted");
       expect(snapshotStatus).toBe("restricted");
-      const rt = s.runtimeFor("friends")!;
+      const rt = s.runtimeFor("friendship")!;
       expect(await rt.readState(n => n.trust.level(member.id))).toBe("hold");
     } finally {
       release();
@@ -206,28 +206,28 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const phone = newPhone();
-    expect(await text(s, clock, phone, "slop")).toBe("join_asked");
+    expect(await text(s, clock, phone, "love")).toBe("join_asked");
     expect(await text(s, clock, phone, "Nila, 32")).toBe("joined");
-    const primary = (await memberOf("slop", phone))!;
+    const primary = (await memberOf("love", phone))!;
     const person = (await s.accounts.personFor(phone))!;
-    await web.login("friends", phone);
+    await web.login("friendship", phone);
 
     let entered!: () => void, release!: () => void;
     const atProjection = new Promise<void>(resolve => { entered = resolve; });
     const allowProjection = new Promise<void>(resolve => { release = resolve; });
     const createMember = s.createMember.bind(s);
     s.createMember = async (...args) => { entered(); await allowProjection; return createMember(...args); };
-    const joining = web.join("friends", 32, "Nila");
+    const joining = web.join("friendship", 32, "Nila");
     try {
       await Promise.race([atProjection, joining.then(() => { throw new Error("Enrollment ended before projection"); })]);
-      expect(await s.people.getMembership(person.id, "friends")).toMatchObject({ state: "active" });
-      const banned = await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: primary.id, by: "phone", note: "confirmed by staff" });
+      expect(await s.people.getMembership(person.id, "friendship")).toMatchObject({ state: "active" });
+      const banned = await staff(s, "saf-tok", "POST", "/apps/love/safety/ban", { memberId: primary.id, by: "phone", note: "confirmed by staff" });
       expect(await banned.json()).toEqual({ ok: true });
       release();
       expect((await joining).body).toMatchObject({ ok: false, error: "review" });
-      expect(await s.people.getMembership(person.id, "friends")).toMatchObject({ state: "removed" });
-      expect(await s.accounts.optedIn("friends", phone)).toBe(false);
-      expect(await memberOf("friends", phone)).toBeUndefined();
+      expect(await s.people.getMembership(person.id, "friendship")).toMatchObject({ state: "removed" });
+      expect(await s.accounts.optedIn("friendship", phone)).toBe(false);
+      expect(await memberOf("friendship", phone)).toBeUndefined();
     } finally {
       release();
       await joining;
@@ -240,37 +240,37 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const phone = newPhone();
-    expect(await text(s, clock, phone, "slop")).toBe("join_asked");
+    expect(await text(s, clock, phone, "love")).toBe("join_asked");
     expect(await text(s, clock, phone, "Mara, 32")).toBe("joined");
-    const primary = (await memberOf("slop", phone))!;
+    const primary = (await memberOf("love", phone))!;
     const reporter = newPhone();
-    expect(await text(s, clock, reporter, "slop")).toBe("join_asked");
+    expect(await text(s, clock, reporter, "love")).toBe("join_asked");
     expect(await text(s, clock, reporter, "Ana, 30")).toBe("joined");
     expect(await text(s, clock, reporter, "report Mara, she was rude and kept texting me")).toBe("handled");
-    const [report] = await s.runtimeFor("slop")!.readState(n => n.safetyReports());
+    const [report] = await s.runtimeFor("love")!.readState(n => n.safetyReports());
     expect(report).toMatchObject({ subjectId: primary.id, status: "open" });
     const web = site(s, clock, otp);
-    await web.login("friends", phone);
-    expect((await web.join("friends", 32, "Mara")).status).toBe(200);
-    const peer = (await memberOf("friends", phone))!;
+    await web.login("friendship", phone);
+    expect((await web.join("friendship", 32, "Mara")).status).toBe(200);
+    const peer = (await memberOf("friendship", phone))!;
     s.people.suppress = async () => { throw new Error("fixture: process ended after saving the ban"); };
-    const path = "/apps/slop/safety/ban";
+    const path = "/apps/love/safety/ban";
     const body = { memberId: primary.id, by: "phone", note: "original confirmed case", reportId: report!.id };
     expect((await staff(s, "saf-tok", "POST", path, body)).status).toBe(503);
     expect(await sql`select reason,report_id,projection_completed_at from platform.bans`).toEqual([{ reason: body.note, report_id: report!.id, projection_completed_at: null }]);
-    expect(await memberOf("friends", phone)).toMatchObject({ account_status: "active" });
+    expect(await memberOf("friendship", phone)).toMatchObject({ account_status: "active" });
     await s.close();
 
     const { s: restarted } = service(clock);
-    const retry = await staff(restarted, "saf-tok", "POST", "/apps/friends/safety/ban", { ...body, memberId: peer.id, note: "retry after restart", reportId: "friends.rp999" });
+    const retry = await staff(restarted, "saf-tok", "POST", "/apps/friendship/safety/ban", { ...body, memberId: peer.id, note: "retry after restart", reportId: "friendship.rp999" });
     expect(await retry.json()).toEqual({ ok: true });
-    expect(await memberOf("slop", phone)).toMatchObject({ account_status: "restricted" });
-    expect(await memberOf("friends", phone)).toMatchObject({ account_status: "restricted" });
-    expect(await restarted.runtimeFor("friends")!.readState(n => n.trust.level(peer.id))).toBe("hold");
-    expect(await restarted.runtimeFor("slop")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ id: report!.id, status: "banned" })]);
+    expect(await memberOf("love", phone)).toMatchObject({ account_status: "restricted" });
+    expect(await memberOf("friendship", phone)).toMatchObject({ account_status: "restricted" });
+    expect(await restarted.runtimeFor("friendship")!.readState(n => n.trust.level(peer.id))).toBe("hold");
+    expect(await restarted.runtimeFor("love")!.readState(n => n.safetyReports())).toEqual([expect.objectContaining({ id: report!.id, status: "banned" })]);
     expect(await sql`select app_id, payload->>'reportId' as report_id from network.events
       where type='safety_action' and payload->>'action'='ban' order by app_id`).toEqual([
-      { app_id: "friends", report_id: null }, { app_id: "slop", report_id: report!.id },
+      { app_id: "friendship", report_id: null }, { app_id: "love", report_id: report!.id },
     ]);
     expect(await sql`select reason,projection_completed_at from platform.bans`).toEqual([{ reason: body.note, projection_completed_at: new Date(clock.now()) }]);
     const duplicate = await staff(restarted, "saf-tok", "POST", path, body);
@@ -284,29 +284,29 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s: other, otp } = service(clock);
     const web = site(other, clock, otp);
     const previous = newPhone(), current = newPhone();
-    expect(await text(s, clock, previous, "slop")).toBe("join_asked");
+    expect(await text(s, clock, previous, "love")).toBe("join_asked");
     expect(await text(s, clock, previous, "Ari, 32")).toBe("joined");
-    const member = (await memberOf("slop", previous))!;
+    const member = (await memberOf("love", previous))!;
     const previousHash = s.accounts.phoneHash(previous), currentHash = s.accounts.phoneHash(current);
-    await web.login("slop", previous);
-    expect((await web.json("slop", "POST", "/api/me/phone/start", { phone: current })).body).toEqual({ ok: true });
+    await web.login("love", previous);
+    expect((await web.json("love", "POST", "/api/me/phone/start", { phone: current })).body).toEqual({ ok: true });
 
     const persistBan = s.people.ban.bind(s.people);
     s.people.ban = async (ban, options) => {
-      const move = await web.json("slop", "POST", "/api/me/phone/confirm", { code: otp.codes.get(current) });
+      const move = await web.json("love", "POST", "/api/me/phone/confirm", { code: otp.codes.get(current) });
       expect(move.body).toMatchObject({ ok: true });
       await persistBan(ban, options);
     };
     s.people.suppress = async () => { throw new Error("fixture: process ended after saving the ban"); };
-    const path = "/apps/slop/safety/ban";
+    const path = "/apps/love/safety/ban";
     const body = { memberId: member.id, by: "phone", note: "confirmed by staff" };
     expect((await staff(s, "saf-tok", "POST", path, body)).status).toBe(503);
-    expect(await memberOf("slop", current)).toMatchObject({ id: member.id });
+    expect(await memberOf("love", current)).toMatchObject({ id: member.id });
     expect(await other.people.isBanned(previousHash)).toBe(true);
     expect(await other.people.isBanned(currentHash)).toBe(true);
 
     expect(await (await staff(other, "saf-tok", "POST", path, { ...body, note: "retried by staff" })).json()).toEqual({ ok: true });
-    expect(await memberOf("slop", current)).toMatchObject({ id: member.id, account_status: "restricted" });
+    expect(await memberOf("love", current)).toMatchObject({ id: member.id, account_status: "restricted" });
     expect(await other.people.isSuppressed(previousHash)).toBe(true);
     expect(await other.people.isSuppressed(currentHash)).toBe(true);
     const rows = await sql`select phone_hash, reason, projection_completed_at from platform.bans`;
@@ -322,23 +322,23 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s: other, otp } = service(clock);
     const web = site(other, clock, otp);
     const current = newPhone(), proposed = newPhone();
-    expect(await text(s, clock, current, "slop")).toBe("join_asked");
+    expect(await text(s, clock, current, "love")).toBe("join_asked");
     expect(await text(s, clock, current, "Ari, 32")).toBe("joined");
-    const member = (await memberOf("slop", current))!;
-    await web.login("slop", current);
-    expect((await web.json("slop", "POST", "/api/me/phone/start", { phone: proposed })).body).toEqual({ ok: true });
+    const member = (await memberOf("love", current))!;
+    await web.login("love", current);
+    expect((await web.json("love", "POST", "/api/me/phone/start", { phone: proposed })).body).toEqual({ ok: true });
 
     const movePhone = other.people.movePhone.bind(other.people);
     other.people.movePhone = async move => {
-      const response = await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", {
+      const response = await staff(s, "saf-tok", "POST", "/apps/love/safety/ban", {
         memberId: member.id, by: "phone", note: "confirmed by staff",
       });
       expect(await response.json()).toEqual({ ok: true });
       return movePhone(move);
     };
-    const confirmation = await web.json("slop", "POST", "/api/me/phone/confirm", { code: otp.codes.get(proposed) });
+    const confirmation = await web.json("love", "POST", "/api/me/phone/confirm", { code: otp.codes.get(proposed) });
     expect(confirmation.body).toMatchObject({ ok: false, error: "review" });
-    expect(await memberOf("slop", current)).toMatchObject({ id: member.id, account_status: "restricted" });
+    expect(await memberOf("love", current)).toMatchObject({ id: member.id, account_status: "restricted" });
     expect(await other.people.findPhone(proposed)).toBeUndefined();
     expect(await other.people.isBanned(other.accounts.phoneHash(proposed))).toBe(false);
   });
@@ -351,8 +351,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     await s.start();
     const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: request => s.fetch(request) });
     onTestFinished(() => server.stop(true));
-    const ari = newPhone(), ben = newPhone(), peonContact = newPhone();
-    const contacts = [["slop", ben, 32, otherNames?.[0]], ["peon", peonContact, 31, otherNames?.[1]]] as const;
+    const ari = newPhone(), ben = newPhone(), careerContact = newPhone();
+    const contacts = [["love", ben, 32, otherNames?.[0]], ["career", careerContact, 31, otherNames?.[1]]] as const;
     for (const [app, contact, age, name] of contacts) {
       expect(await text(s, clock, ari, app)).toBe("join_asked");
       expect(await text(s, clock, ari, "Ari, 30")).toBe("joined");
@@ -365,14 +365,14 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
         expect(await text(s, clock, contact, `Ben, ${age}`)).toBe("joined");
       }
     }
-    const slopAri = (await memberOf("slop", ari))!.id;
-    const slopBen = (await memberOf("slop", ben))!.id;
-    const peonAri = (await memberOf("peon", ari))!.id;
-    const peonBen = (await memberOf("peon", peonContact))!.id;
-    const recordMeeting = (app: "slop" | "peon", pair: string[]) => s.runtimeFor(app)!.unitOfWork(net => {
+    const loveAri = (await memberOf("love", ari))!.id;
+    const loveBen = (await memberOf("love", ben))!.id;
+    const careerAri = (await memberOf("career", ari))!.id;
+    const careerBen = (await memberOf("career", careerContact))!.id;
+    const recordMeeting = (app: "love" | "career", pair: string[]) => s.runtimeFor(app)!.unitOfWork(net => {
       const state = net.exportState(), now = clock.now();
       state.opps.push({
-        id: `${app}.clarification-meeting.${pair[1]}`, origin: "engine", kind: "intro", category: app === "slop" ? "romance" : "professional",
+        id: `${app}.clarification-meeting.${pair[1]}`, origin: "engine", kind: "intro", category: app === "love" ? "romance" : "professional",
         objective: "coffee", detail: "coffee", stage: "done", participants: pair, alternates: [],
         primed: [], status: pair.map(id => [id, "yes"]), explanations: {}, bookedTold: pair,
         createdAt: now - 24 * HOUR, deadline: now - 3 * HOUR, meetingAt: now - 4 * HOUR,
@@ -382,289 +382,289 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       });
       net.importState(state);
     });
-    await recordMeeting("slop", [slopAri, slopBen]);
-    await recordMeeting("peon", [peonAri, peonBen]);
+    await recordMeeting("love", [loveAri, loveBen]);
+    await recordMeeting("career", [careerAri, careerBen]);
     const signed = async (messageId: string, text: string, app?: AppId, receivedAt = clock.now(), to: string | null = null) => {
       const input: TurnRequest = { channel: "blooio", transport: "imessage", from: ari, to, messageId,
-        text, receivedAt, ...(app ? { app } : {}) };
+        text, receivedAt, ...(app ? { app: publicAppId(app) } : {}) };
       const body = JSON.stringify(input);
       const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(clock.now() / 1000) });
       const response = await fetch(new URL(TURN_PATH, server.url), { method: "POST", body, headers });
       expect(response.status).toBe(200);
       return await response.json() as TurnResponse;
     };
-    const reports = async (app: "slop" | "peon") => (await s.runtimeFor(app)!.pg.load())?.reports;
-    const pending = async (app: "slop" | "peon") => (await s.runtimeFor(app)!.pg.load())?.members
-      .find(member => member.id === (app === "slop" ? slopAri : peonAri))?.pendingSafety;
-    const slopReplySlot = async () => (await s.runtimeFor("slop")!.pg.load())?.members
-      .find(member => member.id === slopAri)?.awaiting;
-    const clearSlopReplySlot = () => s.runtimeFor("slop")!.unitOfWork(net => { net.member(slopAri).awaiting = undefined; });
-    const askSlop = async (id: string) => {
+    const reports = async (app: "love" | "career") => (await s.runtimeFor(app)!.pg.load())?.reports;
+    const pending = async (app: "love" | "career") => (await s.runtimeFor(app)!.pg.load())?.members
+      .find(member => member.id === (app === "love" ? loveAri : careerAri))?.pendingSafety;
+    const loveReplySlot = async () => (await s.runtimeFor("love")!.pg.load())?.members
+      .find(member => member.id === loveAri)?.awaiting;
+    const clearLoveReplySlot = () => s.runtimeFor("love")!.unitOfWork(net => { net.member(loveAri).awaiting = undefined; });
+    const askLove = async (id: string) => {
       const at = clock.now();
-      expect(await signed(id, "Report him, he harassed me.", "slop")).toMatchObject({
-        outcome: "handled", app: "slop", replies: [expect.stringContaining(`Who do you mean: ${otherNames?.[0].split(" ", 1)[0] ?? "Ben"}?`)],
+      expect(await signed(id, "Report him, he harassed me.", "love")).toMatchObject({
+        outcome: "handled", app: "love", replies: [expect.stringContaining(`Who do you mean: ${otherNames?.[0].split(" ", 1)[0] ?? "Ben"}?`)],
       });
-      expect(await pending("slop")).toMatchObject({ at, targets: [slopBen] });
+      expect(await pending("love")).toMatchObject({ at, targets: [loveBen] });
       clock.advance(MINUTE);
       return at;
     };
-    const probeStatus = (id: string) => s.runtimeFor("slop")!.readState(net =>
-      net.exportState().opps.find(opp => opp.id === id)?.status.find(([member]) => member === slopAri)?.[1]);
-    const competingSlopProbe = async (id: string, counterpart = slopBen, options?: TimeOption[]) => {
+    const probeStatus = (id: string) => s.runtimeFor("love")!.readState(net =>
+      net.exportState().opps.find(opp => opp.id === id)?.status.find(([member]) => member === loveAri)?.[1]);
+    const competingLoveProbe = async (id: string, counterpart = loveBen, options?: TimeOption[]) => {
       const now = clock.now();
       const deliveryId = `${id}.probe`;
       const body = options ? "Which times work: " + options.map(option => `${option.key}) ${option.label}`).join(", ") + "?" : "Are you open to a date?";
-      await s.runtimeFor("slop")!.unitOfWork(net => {
+      await s.runtimeFor("love")!.unitOfWork(net => {
         const state = net.exportState();
-        const meeting = state.opps.find(opp => opp.id === `slop.clarification-meeting.${slopBen}`)!;
-        const reporter = state.members.find(member => member.id === slopAri)!;
+        const meeting = state.opps.find(opp => opp.id === `love.clarification-meeting.${loveBen}`)!;
+        const reporter = state.members.find(member => member.id === loveAri)!;
         state.opps.push({ ...meeting, id, stage: "probing", meetingAt: undefined, bookedTold: undefined,
-          participants: [slopAri, counterpart], status: [[slopAri, "probing"], [counterpart, "probing"]], createdAt: now,
-          deadline: now + HOUR, contacted: [slopAri, counterpart], ...(options ? { offered: { [slopAri]: options } } : {}) });
+          participants: [loveAri, counterpart], status: [[loveAri, "probing"], [counterpart, "probing"]], createdAt: now,
+          deadline: now + HOUR, contacted: [loveAri, counterpart], ...(options ? { offered: { [loveAri]: options } } : {}) });
         reporter.awaiting = { kind: "probe", oppId: id, at: now, probeReceiptId: deliveryId, probeInboundCount: reporter.msgsIn };
         reporter.lastSent = { body, at: now, consentProbe: id };
         net.importState(state);
       });
       await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, type, status, opportunity_id, proactive, system, ts)
-        values ('slop', ${deliveryId}, ${slopAri}, 'outbound', 'imessage', ${body}, 'probe',
+        values ('love', ${deliveryId}, ${loveAri}, 'outbound', 'imessage', ${body}, 'probe',
           'dry_run', ${id}, true, false, ${new Date(now)})`;
       clock.advance(MINUTE);
     };
 
-    return { s, otp, ari, slopAri, slopBen, peonAri, recordMeeting, signed, reports, pending, slopReplySlot, clearSlopReplySlot,
-      askSlop, probeStatus, competingSlopProbe, clock };
+    return { s, otp, ari, loveAri, loveBen, careerAri, recordMeeting, signed, reports, pending, loveReplySlot, clearLoveReplySlot,
+      askLove, probeStatus, competingLoveProbe, clock };
   };
 
   test("a shared signed safety clarification returns to its exact pending report", async ({ onTestFinished }) => {
-    const { s, otp, ari, slopAri, slopBen, peonAri, recordMeeting, signed, reports, pending, clock } = await signedSafetyFixture(onTestFinished);
+    const { s, otp, ari, loveAri, loveBen, careerAri, recordMeeting, signed, reports, pending, clock } = await signedSafetyFixture(onTestFinished);
     const askedAt = clock.now();
-    const ask = await signed("pending-safety-ask", "Report him, he harassed me.", "slop");
-    expect(ask).toMatchObject({ outcome: "handled", app: "slop", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)] });
+    const ask = await signed("pending-safety-ask", "Report him, he harassed me.", "love");
+    expect(ask).toMatchObject({ outcome: "handled", app: publicAppId("love"), replies: [expect.stringMatching(/^Who do you mean: Ben\?/)] });
     let probeNo = 0;
-    const competingPeonItem = async () => {
+    const competingCareerItem = async () => {
       clock.advance(MINUTE);
       await sql`insert into network.opportunities (app_id, id, kind, state, city, objective, created_at, updated_at)
-        values ('peon', 'peon.competing-opportunity', 'intro', 'PROPOSED', 'nyc', 'A meeting',
+        values ('career', 'career.competing-opportunity', 'intro', 'PROPOSED', 'nyc', 'A meeting',
           ${new Date(clock.now())}, ${new Date(clock.now())}) on conflict (app_id, id) do nothing`;
       await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, opportunity_id, proactive, system, ts)
-        values ('peon', ${"competing-peon-probe-" + ++probeNo}, ${peonAri}, 'outbound', 'imessage', 'A Peon opportunity is ready.',
-          'dry_run', 'peon.competing-opportunity', true, false, ${new Date(clock.now())})`;
-      expect((await s.memberApps(ari)).find(row => row.app === "peon")?.lastItem).toBe(clock.now());
+        values ('career', ${"competing-career-probe-" + ++probeNo}, ${careerAri}, 'outbound', 'imessage', 'A Career opportunity is ready.',
+          'dry_run', 'career.competing-opportunity', true, false, ${new Date(clock.now())})`;
+      expect((await s.memberApps(ari)).find(row => row.app === "career")?.lastItem).toBe(clock.now());
       clock.advance(MINUTE);
     };
-    await competingPeonItem();
-    const slopBefore = await pending("slop");
-    expect(await signed("unqualified-cross-app-exclusion", safetyExclusion)).toMatchObject({ app: "peon" });
-    expect(await pending("slop")).toEqual(slopBefore);
-    expect(await reports("slop")).toEqual([]);
-    expect(await signed("unrelated-reply", "Thanks")).toMatchObject({ app: "peon" });
-    expect(await signed("forced-peon-reply", "Ben", "peon")).toMatchObject({ app: "peon" });
-    await competingPeonItem();
-    expect(await signed("earlier-signed-reply", "Ben", undefined, askedAt - MINUTE)).toMatchObject({ app: "peon" });
-    expect(await reports("slop")).toEqual([]);
+    await competingCareerItem();
+    const loveBefore = await pending("love");
+    expect(await signed("unqualified-cross-app-exclusion", safetyExclusion)).toMatchObject({ app: publicAppId("career") });
+    expect(await pending("love")).toEqual(loveBefore);
+    expect(await reports("love")).toEqual([]);
+    expect(await signed("unrelated-reply", "Thanks")).toMatchObject({ app: publicAppId("career") });
+    expect(await signed("forced-career-reply", "Ben", "career")).toMatchObject({ app: publicAppId("career") });
+    await competingCareerItem();
+    expect(await signed("earlier-signed-reply", "Ben", undefined, askedAt - MINUTE)).toMatchObject({ app: publicAppId("career") });
+    expect(await reports("love")).toEqual([]);
 
     clock.advance(MINUTE);
-    expect(await signed("pending-peon-report", "Report him, he harassed me.", "peon")).toMatchObject({
-      outcome: "handled", app: "peon", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
+    expect(await signed("pending-career-report", "Report him, he harassed me.", "career")).toMatchObject({
+      outcome: "handled", app: "career", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
     });
-    await competingPeonItem();
-    const peonBefore = await pending("peon");
+    await competingCareerItem();
+    const careerBefore = await pending("career");
     expect(await signed("ambiguous-app-reply", "Ben")).toMatchObject({ outcome: "handled", replies: [] });
-    expect(await pending("slop")).toEqual(slopBefore);
-    expect(await pending("peon")).toEqual(peonBefore);
-    expect(await reports("slop")).toEqual([]);
-    expect(await reports("peon")).toEqual([]);
-    expect(await signed("drop-peon-report", "Never mind", "peon")).toMatchObject({ app: "peon" });
+    expect(await pending("love")).toEqual(loveBefore);
+    expect(await pending("career")).toEqual(careerBefore);
+    expect(await reports("love")).toEqual([]);
+    expect(await reports("career")).toEqual([]);
+    expect(await signed("drop-career-report", "Never mind", "career")).toMatchObject({ app: publicAppId("career") });
 
-    await competingPeonItem();
+    await competingCareerItem();
     const answer = await signed("pending-safety-answer", "I mean Ben.");
-    expect(answer).toMatchObject({ outcome: "handled", app: "slop", memberId: slopAri });
+    expect(answer).toMatchObject({ outcome: "handled", app: publicAppId("love"), memberId: loveAri });
     expect(await signed("pending-safety-answer", "I mean Ben.")).toEqual(answer);
-    expect(await reports("slop")).toMatchObject([
-      { reporterId: slopAri, subjectId: slopBen, met: true, kind: "harassment", status: "open" },
+    expect(await reports("love")).toMatchObject([
+      { reporterId: loveAri, subjectId: loveBen, met: true, kind: "harassment", status: "open" },
     ]);
 
     const mary = newPhone();
     const web = site(s, clock, otp);
-    await web.login("slop", mary);
-    expect((await web.join("slop", 32, "Mary\tJane")).status).toBe(200);
-    const slopMary = (await memberOf("slop", mary))!.id;
-    await recordMeeting("slop", [slopAri, slopMary]);
-    expect(await signed("pending-multiword-name-ask", "Report her, she harassed me.", "slop")).toMatchObject({
-      app: "slop", replies: [expect.stringMatching(/^Who do you mean: Mary\s+Jane\?/)],
+    await web.login("love", mary);
+    expect((await web.join("love", 32, "Mary\tJane")).status).toBe(200);
+    const loveMary = (await memberOf("love", mary))!.id;
+    await recordMeeting("love", [loveAri, loveMary]);
+    expect(await signed("pending-multiword-name-ask", "Report her, she harassed me.", "love")).toMatchObject({
+      app: "love", replies: [expect.stringMatching(/^Who do you mean: Mary\s+Jane\?/)],
     });
-    await competingPeonItem();
-    expect(await signed("pending-multiword-name-answer", "Mary Jane")).toMatchObject({ outcome: "handled", app: "slop" });
-    expect(await reports("slop")).toHaveLength(2);
-    expect(await reports("slop")).toEqual(expect.arrayContaining([expect.objectContaining({ subjectId: slopMary })]));
+    await competingCareerItem();
+    expect(await signed("pending-multiword-name-answer", "Mary Jane")).toMatchObject({ outcome: "handled", app: publicAppId("love") });
+    expect(await reports("love")).toHaveLength(2);
+    expect(await reports("love")).toEqual(expect.arrayContaining([expect.objectContaining({ subjectId: loveMary })]));
   }, T);
 
   const safetyExclusion = "No, not Ben. He wasn't there last week.";
   const dedicatedLine = "+12125550999";
   const addDedicatedLine = () => sql`insert into platform.app_lines (line_e164, app_id, city, provider, env)
-    values (${dedicatedLine}, 'slop', 'nyc', 'blooio', 'dev')`;
+    values (${dedicatedLine}, 'love', 'nyc', 'blooio', 'dev')`;
 
-  for (const [route, app, to] of [["named app", "slop", null], ["dedicated line", undefined, dedicatedLine]] as const) {
+  for (const [route, app, to] of [["named app", "love", null], ["dedicated line", undefined, dedicatedLine]] as const) {
     test(`an explicit safety exclusion via the ${route} clears the question and answers the competing probe`, async ({ onTestFinished }) => {
-      const { askSlop, competingSlopProbe, pending, probeStatus, reports, s, signed, clock } = await signedSafetyFixture(onTestFinished);
+      const { askLove, competingLoveProbe, pending, probeStatus, reports, s, signed, clock } = await signedSafetyFixture(onTestFinished);
       if (to) await addDedicatedLine();
-      await askSlop("pending-local-safety-ask");
-      const probe = "slop.competing-safety-probe";
-      await competingSlopProbe(probe);
+      await askLove("pending-local-safety-ask");
+      const probe = "love.competing-safety-probe";
+      await competingLoveProbe(probe);
       expect(await probeStatus(probe)).toBe("probing");
-      expect(await signed("exclude-local-safety", safetyExclusion, app, clock.now(), to)).toMatchObject({ app: "slop" });
-      expect.soft(await pending("slop")).toBeUndefined();
+      expect(await signed("exclude-local-safety", safetyExclusion, app, clock.now(), to)).toMatchObject({ app: publicAppId("love") });
+      expect.soft(await pending("love")).toBeUndefined();
       expect(await probeStatus(probe)).toBe("unavailable");
-      expect(await reports("slop")).toEqual([]);
-      expect(await s.runtimeFor("slop")!.readState(net => net.exportState().blocks)).toEqual([]);
+      expect(await reports("love")).toEqual([]);
+      expect(await s.runtimeFor("love")!.readState(net => net.exportState().blocks)).toEqual([]);
       clock.advance(MINUTE);
-      expect(await signed("excluded-local-safety-replayed-name", "Ben", app, clock.now(), to)).toMatchObject({ app: "slop" });
-      expect(await reports("slop")).toEqual([]);
+      expect(await signed("excluded-local-safety-replayed-name", "Ben", app, clock.now(), to)).toMatchObject({ app: publicAppId("love") });
+      expect(await reports("love")).toEqual([]);
     }, T);
   }
 
   // spec/safetyCase.md, "A complete name or confirmation identifies one safety target"
   test("a qualified name answers a signed safety question without taking a competing probe", async ({ onTestFinished }) => {
-    const { s, askSlop, competingSlopProbe, pending, probeStatus, reports, signed, clock, slopBen } = await signedSafetyFixture(onTestFinished);
+    const { s, askLove, competingLoveProbe, pending, probeStatus, reports, signed, clock, loveBen } = await signedSafetyFixture(onTestFinished);
     const cy = newPhone();
-    expect(await text(s, clock, cy, "slop")).toBe("join_asked");
+    expect(await text(s, clock, cy, "love")).toBe("join_asked");
     expect(await text(s, clock, cy, "Cy, 31")).toBe("joined");
-    const cyId = (await memberOf("slop", cy))!.id;
-    await askSlop("ask-qualified-local");
-    const probe = "slop.competing-qualified-safety-probe";
-    await competingSlopProbe(probe, cyId);
+    const cyId = (await memberOf("love", cy))!.id;
+    await askLove("ask-qualified-local");
+    const probe = "love.competing-qualified-safety-probe";
+    await competingLoveProbe(probe, cyId);
 
-    expect(await signed("pending-local-pronoun", "him please", "slop")).toMatchObject({ app: "slop" });
-    expect(await pending("slop")).toMatchObject({ targets: [slopBen] });
-    expect(await reports("slop")).toEqual([]);
+    expect(await signed("pending-local-pronoun", "him please", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await pending("love")).toMatchObject({ targets: [loveBen] });
+    expect(await reports("love")).toEqual([]);
     expect(await probeStatus(probe)).toBe("probing");
 
-    expect(await signed("answer-qualified-local", "Yes, Ben please", "slop")).toMatchObject({ app: "slop" });
-    expect(await pending("slop")).toBeUndefined();
-    expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
+    expect(await signed("answer-qualified-local", "Yes, Ben please", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await pending("love")).toBeUndefined();
+    expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
     expect(await probeStatus(probe)).toBe("probing");
   });
 
   test("only one matching app can take a qualified shared safety answer", async ({ onTestFinished }) => {
-    const { askSlop, pending, reports, signed, clock, slopBen, peonAri } = await signedSafetyFixture(onTestFinished);
-    await askSlop("ask-qualified-shared-slop");
-    expect(await signed("ask-qualified-shared-peon", "Report him, he harassed me.", "peon")).toMatchObject({
-      outcome: "handled", app: "peon", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
+    const { askLove, pending, reports, signed, clock, loveBen, careerAri } = await signedSafetyFixture(onTestFinished);
+    await askLove("ask-qualified-shared-love");
+    expect(await signed("ask-qualified-shared-career", "Report him, he harassed me.", "career")).toMatchObject({
+      outcome: "handled", app: "career", replies: [expect.stringMatching(/^Who do you mean: Ben\?/)],
     });
     clock.advance(MINUTE);
-    const competingPeon = async (id: string) => {
+    const competingCareer = async (id: string) => {
       await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, type, status, opportunity_id, proactive, system, ts)
-        values ('peon', ${id}, ${peonAri}, 'outbound', 'imessage', 'A Peon opportunity is ready.', 'probe',
-          'dry_run', 'peon.competing-qualified-safety-probe', true, false, ${new Date(clock.now())})`;
+        values ('career', ${id}, ${careerAri}, 'outbound', 'imessage', 'A Career opportunity is ready.', 'probe',
+          'dry_run', 'career.competing-qualified-safety-probe', true, false, ${new Date(clock.now())})`;
       clock.advance(MINUTE);
     };
 
-    await competingPeon("qualified-shared-probe-ambiguous");
+    await competingCareer("qualified-shared-probe-ambiguous");
     expect(await signed("answer-qualified-shared-ambiguous", "Yes, Ben please")).toMatchObject({ outcome: "handled", replies: [] });
-    expect(await pending("slop")).toMatchObject({ targets: [slopBen] });
-    expect(await pending("peon")).toBeDefined();
-    expect(await reports("slop")).toEqual([]);
-    expect(await reports("peon")).toEqual([]);
+    expect(await pending("love")).toMatchObject({ targets: [loveBen] });
+    expect(await pending("career")).toBeDefined();
+    expect(await reports("love")).toEqual([]);
+    expect(await reports("career")).toEqual([]);
 
-    expect(await signed("cancel-qualified-shared-peon", "Never mind", "peon")).toMatchObject({ app: "peon" });
-    await competingPeon("qualified-shared-probe-unique");
-    expect(await signed("answer-shared-pronoun", "him please")).toMatchObject({ app: "peon" });
-    expect(await pending("slop")).toMatchObject({ targets: [slopBen] });
-    expect(await signed("answer-qualified-shared-unique", "Yes, Ben please")).toMatchObject({ outcome: "handled", app: "slop" });
-    expect(await pending("slop")).toBeUndefined();
-    expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
-    expect(await reports("peon")).toEqual([]);
+    expect(await signed("cancel-qualified-shared-career", "Never mind", "career")).toMatchObject({ app: publicAppId("career") });
+    await competingCareer("qualified-shared-probe-unique");
+    expect(await signed("answer-shared-pronoun", "him please")).toMatchObject({ app: publicAppId("career") });
+    expect(await pending("love")).toMatchObject({ targets: [loveBen] });
+    expect(await signed("answer-qualified-shared-unique", "Yes, Ben please")).toMatchObject({ outcome: "handled", app: publicAppId("love") });
+    expect(await pending("love")).toBeUndefined();
+    expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
+    expect(await reports("career")).toEqual([]);
   });
 
   test("an affirmative-looking alternate name still makes a signed shared reply ambiguous", async ({ onTestFinished }) => {
-    const { competingSlopProbe, pending, reports, signed, clock } = await signedSafetyFixture(onTestFinished, ["Yeah\tYes", "Yes"]);
-    expect(await signed("ask-literal-app", "Report him, he harassed me.", "slop")).toMatchObject({
-      app: "slop", replies: [expect.stringMatching(/^Who do you mean: Yeah\s+Yes\?/)],
+    const { competingLoveProbe, pending, reports, signed, clock } = await signedSafetyFixture(onTestFinished, ["Yeah\tYes", "Yes"]);
+    expect(await signed("ask-literal-app", "Report him, he harassed me.", "love")).toMatchObject({
+      app: "love", replies: [expect.stringMatching(/^Who do you mean: Yeah\s+Yes\?/)],
     });
     clock.advance(MINUTE);
-    expect(await signed("ask-qualified-app", "Report him, he harassed me.", "peon")).toMatchObject({
-      app: "peon", replies: [expect.stringMatching(/^Who do you mean: Yes\?/)],
+    expect(await signed("ask-qualified-app", "Report him, he harassed me.", "career")).toMatchObject({
+      app: "career", replies: [expect.stringMatching(/^Who do you mean: Yes\?/)],
     });
     clock.advance(MINUTE);
-    const slopQuestion = await pending("slop");
-    const peonQuestion = await pending("peon");
+    const loveQuestion = await pending("love");
+    const careerQuestion = await pending("career");
 
     expect(await signed("ambiguous-literal-and-qualified", "Yeah Yes")).toMatchObject({ outcome: "handled", replies: [] });
-    expect(await reports("slop")).toEqual([]);
-    expect(await reports("peon")).toEqual([]);
-    expect(await pending("slop")).toEqual(slopQuestion);
-    expect(await pending("peon")).toEqual(peonQuestion);
+    expect(await reports("love")).toEqual([]);
+    expect(await reports("career")).toEqual([]);
+    expect(await pending("love")).toEqual(loveQuestion);
+    expect(await pending("career")).toEqual(careerQuestion);
 
-    await competingSlopProbe("slop.competing-bare-safety-affirmative");
-    expect(await signed("bare-affirmative", "Yes")).toMatchObject({ app: "slop" });
-    expect(await reports("slop")).toEqual([]);
-    expect(await reports("peon")).toEqual([]);
-    expect(await pending("slop")).toEqual(slopQuestion);
-    expect(await pending("peon")).toEqual(peonQuestion);
+    await competingLoveProbe("love.competing-bare-safety-affirmative");
+    expect(await signed("bare-affirmative", "Yes")).toMatchObject({ app: publicAppId("love") });
+    expect(await reports("love")).toEqual([]);
+    expect(await reports("career")).toEqual([]);
+    expect(await pending("love")).toEqual(loveQuestion);
+    expect(await pending("career")).toEqual(careerQuestion);
   }, T);
 
   test("a signed cancellation received before a dedicated app question cannot clear it", async ({ onTestFinished }) => {
-    const { askSlop, pending, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished);
+    const { askLove, pending, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished);
     await addDedicatedLine();
-    const askedAt = await askSlop("pending-current-safety");
+    const askedAt = await askLove("pending-current-safety");
     expect(await signed("stale-dedicated-cancellation", "Never mind", undefined, askedAt - MINUTE, dedicatedLine))
-      .toMatchObject({ app: "slop" });
-    expect(await pending("slop")).toMatchObject({ at: askedAt, targets: [slopBen] });
-    expect(await reports("slop")).toEqual([]);
+      .toMatchObject({ app: publicAppId("love") });
+    expect(await pending("love")).toMatchObject({ at: askedAt, targets: [loveBen] });
+    expect(await reports("love")).toEqual([]);
   }, T);
 
   // spec/safetyCase.md, "A complete name or confirmation identifies one safety target"
   test("an unmatched explicitly named safety reply cannot confirm a different offered person", async ({ onTestFinished }) => {
-    const { askSlop, reports, signed } = await signedSafetyFixture(onTestFinished);
-    await askSlop("unmatched-explicit-safety-name");
-    expect(await signed("answer-unmatched-safety-name", "I mean Yes", "slop")).toMatchObject({ app: "slop" });
-    expect(await reports("slop")).toEqual([]);
+    const { askLove, reports, signed } = await signedSafetyFixture(onTestFinished);
+    await askLove("unmatched-explicit-safety-name");
+    expect(await signed("answer-unmatched-safety-name", "I mean Yes", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await reports("love")).toEqual([]);
   }, T);
 
   test("an explicit pronoun can still confirm the sole offered safety target", async ({ onTestFinished }) => {
-    const { askSlop, reports, signed, slopBen, slopReplySlot, clearSlopReplySlot } = await signedSafetyFixture(onTestFinished);
+    const { askLove, reports, signed, loveBen, loveReplySlot, clearLoveReplySlot } = await signedSafetyFixture(onTestFinished);
     // The fixture joined the member before restoring a past meeting. Finish the setup prompt.
-    await clearSlopReplySlot();
-    await askSlop("explicit-safety-pronoun");
-    expect(await slopReplySlot()).toBeUndefined();
-    expect(await signed("answer-explicit-safety-pronoun", "I mean him", "slop")).toMatchObject({ app: "slop" });
-    expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
+    await clearLoveReplySlot();
+    await askLove("explicit-safety-pronoun");
+    expect(await loveReplySlot()).toBeUndefined();
+    expect(await signed("answer-explicit-safety-pronoun", "I mean him", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
   }, T);
 
   test("an explicit pronoun cannot file a safety report while an interview waits", async ({ onTestFinished }) => {
-    const { askSlop, pending, reports, signed, slopBen, slopReplySlot } = await signedSafetyFixture(onTestFinished);
-    const at = await askSlop("safety-pronoun-during-interview");
-    expect(await slopReplySlot()).toMatchObject({ kind: "interview" });
-    expect(await signed("answer-safety-pronoun-during-interview", "I mean him", "slop")).toMatchObject({ app: "slop" });
-    expect(await reports("slop")).toEqual([]);
-    expect(await pending("slop")).toMatchObject({ at, targets: [slopBen] });
+    const { askLove, pending, reports, signed, loveBen, loveReplySlot } = await signedSafetyFixture(onTestFinished);
+    const at = await askLove("safety-pronoun-during-interview");
+    expect(await loveReplySlot()).toMatchObject({ kind: "interview" });
+    expect(await signed("answer-safety-pronoun-during-interview", "I mean him", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await reports("love")).toEqual([]);
+    expect(await pending("love")).toMatchObject({ at, targets: [loveBen] });
   }, T);
 
   for (const name of ["Mara Sure", "Joey Pass", "Francis No"]) {
     test(`the exact full name ${name} still names the safety target`, async ({ onTestFinished }) => {
-      const { askSlop, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished, [name, "Ben"]);
-      await askSlop("full-name-with-control-word");
-      expect(await signed("answer-full-name-with-control-word", name, "slop")).toMatchObject({ app: "slop" });
-      expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
+      const { askLove, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished, [name, "Ben"]);
+      await askLove("full-name-with-control-word");
+      expect(await signed("answer-full-name-with-control-word", name, "love")).toMatchObject({ app: publicAppId("love") });
+      expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
     }, T);
   }
 
   test("a complete explicit pronoun with courtesy confirms the sole offered safety target", async ({ onTestFinished }) => {
-    const { askSlop, reports, signed, slopBen, slopReplySlot, clearSlopReplySlot } = await signedSafetyFixture(onTestFinished);
-    await clearSlopReplySlot();
-    await askSlop("courtesy-with-explicit-safety-pronoun");
-    expect(await slopReplySlot()).toBeUndefined();
-    expect(await signed("answer-courtesy-with-explicit-safety-pronoun", "I mean him please", "slop")).toMatchObject({ app: "slop" });
-    expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
+    const { askLove, reports, signed, loveBen, loveReplySlot, clearLoveReplySlot } = await signedSafetyFixture(onTestFinished);
+    await clearLoveReplySlot();
+    await askLove("courtesy-with-explicit-safety-pronoun");
+    expect(await loveReplySlot()).toBeUndefined();
+    expect(await signed("answer-courtesy-with-explicit-safety-pronoun", "I mean him please", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
   }, T);
 
   test("#626 a signed semicolon qualifier keeps a lone safety question open", async ({ onTestFinished }) => {
-    const { askSlop, clearSlopReplySlot, pending, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished);
-    await clearSlopReplySlot();
-    const askedAt = await askSlop("626-lone-safety-ask");
-    expect(await signed("626-lone-safety-qualifier", "It was someone else; I think.", "slop")).toMatchObject({ app: "slop" });
-    expect(await pending("slop")).toMatchObject({ at: askedAt, targets: [slopBen] });
-    expect(await reports("slop")).toEqual([]);
+    const { askLove, clearLoveReplySlot, pending, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished);
+    await clearLoveReplySlot();
+    const askedAt = await askLove("626-lone-safety-ask");
+    expect(await signed("626-lone-safety-qualifier", "It was someone else; I think.", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await pending("love")).toMatchObject({ at: askedAt, targets: [loveBen] });
+    expect(await reports("love")).toEqual([]);
   }, T);
 
   for (const { choice, picksFriday } of [
@@ -674,23 +674,23 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     { choice: "Maybe it was Friday 7pm that worked.", picksFriday: false },
   ]) {
     test(`#626 a semicolon can separate the offered reply "${choice}" from a safety correction`, async ({ onTestFinished }) => {
-      const { s, askSlop, clock, competingSlopProbe, pending, reports, signed, slopAri, slopBen } = await signedSafetyFixture(onTestFinished);
-      const offer = "slop.626-semicolon-time-probe";
+      const { s, askLove, clock, competingLoveProbe, pending, reports, signed, loveAri, loveBen } = await signedSafetyFixture(onTestFinished);
+      const offer = "love.626-semicolon-time-probe";
       const friday = Date.UTC(2026, 9, 16, 23);
       const saturday = Date.UTC(2026, 9, 17, 15);
-      await askSlop("626-semicolon-time-safety-ask");
-      await competingSlopProbe(offer, slopBen, [
+      await askLove("626-semicolon-time-safety-ask");
+      await competingLoveProbe(offer, loveBen, [
         { key: "a", label: "Friday 7pm", start: friday, end: friday + HOUR },
         { key: "b", label: "Saturday 11am", start: saturday, end: saturday + HOUR },
       ]);
-      await signed("626-semicolon-time-reply", `It was someone else; ${choice}`, "slop");
-      const safetyPending = Boolean(await pending("slop"));
-      const picked = await s.runtimeFor("slop")!.readState(net => net.exportState().opps.find(opp => opp.id === offer)?.picks?.[slopAri]);
+      await signed("626-semicolon-time-reply", `It was someone else; ${choice}`, "love");
+      const safetyPending = Boolean(await pending("love"));
+      const picked = await s.runtimeFor("love")!.readState(net => net.exportState().opps.find(opp => opp.id === offer)?.picks?.[loveAri]);
       for (const i of [0, 1]) {
         clock.advance(MINUTE);
-        await signed(`626-semicolon-time-later-yes-${i}`, "Yes.", "slop");
+        await signed(`626-semicolon-time-later-yes-${i}`, "Yes.", "love");
       }
-      const reportOnExcludedMember = (await reports("slop"))?.some(report => report.subjectId === slopBen);
+      const reportOnExcludedMember = (await reports("love"))?.some(report => report.subjectId === loveBen);
       expect({ safetyPending, picked, reportOnExcludedMember }).toEqual({
         safetyPending: false, picked: picksFriday ? [friday] : undefined, reportOnExcludedMember: false,
       });
@@ -722,21 +722,21 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
   for (const { scenario, reply, keepsQuestion, expectedProbe } of replacementReplies) {
     // spec/safetyCase.md, "An unrelated reply keeps a current safety question"
     test(`#626 signed replacement attribution handles ${scenario}`, async ({ onTestFinished }) => {
-      const { askSlop, clock, competingSlopProbe, pending, probeStatus, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished);
-      const askedAt = await askSlop("replacement-safety-ask");
-      await competingSlopProbe("slop.replacement-competing-probe");
-      expect(await signed("replacement-safety-answer", reply, "slop")).toMatchObject({ app: "slop" });
-      expect(await reports("slop")).toEqual([]);
-      if (expectedProbe) expect(await probeStatus("slop.replacement-competing-probe")).toBe(expectedProbe);
+      const { askLove, clock, competingLoveProbe, pending, probeStatus, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished);
+      const askedAt = await askLove("replacement-safety-ask");
+      await competingLoveProbe("love.replacement-competing-probe");
+      expect(await signed("replacement-safety-answer", reply, "love")).toMatchObject({ app: publicAppId("love") });
+      expect(await reports("love")).toEqual([]);
+      if (expectedProbe) expect(await probeStatus("love.replacement-competing-probe")).toBe(expectedProbe);
       if (keepsQuestion) {
-        expect(await pending("slop")).toMatchObject({ at: askedAt, targets: [slopBen] });
+        expect(await pending("love")).toMatchObject({ at: askedAt, targets: [loveBen] });
       } else {
-        expect(await pending("slop")).toBeUndefined();
+        expect(await pending("love")).toBeUndefined();
         clock.advance(MINUTE);
-        await signed("replacement-first-yes", "yes", "slop");
+        await signed("replacement-first-yes", "yes", "love");
         clock.advance(MINUTE);
-        await signed("replacement-later-yes", "yes", "slop");
-        expect(await reports("slop")).toEqual([]);
+        await signed("replacement-later-yes", "yes", "love");
+        expect(await reports("love")).toEqual([]);
       }
     }, T);
   }
@@ -766,21 +766,21 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
   for (const { name, reply, probeReply } of safetyControlCases) {
     // spec/safetyCase.md, "An unrelated reply keeps a current safety question"
     test(`a signed ${reply} does not name ${name} with ${probeReply ? "a competing probe" : "only a safety question"}`, async ({ onTestFinished }) => {
-      const { askSlop, clearSlopReplySlot, competingSlopProbe, pending, probeStatus, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished, [name, "Ben"]);
-      const askedAt = await askSlop("controls-safety-ask");
-      const probe = "slop.control-reply-competing-probe";
-      if (probeReply) await competingSlopProbe(probe);
-      else await clearSlopReplySlot();
+      const { askLove, clearLoveReplySlot, competingLoveProbe, pending, probeStatus, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished, [name, "Ben"]);
+      const askedAt = await askLove("controls-safety-ask");
+      const probe = "love.control-reply-competing-probe";
+      if (probeReply) await competingLoveProbe(probe);
+      else await clearLoveReplySlot();
 
-      expect(await signed("controls-safety-reply", reply, "slop")).toMatchObject({ app: "slop" });
-      expect.soft(await reports("slop")).toEqual([]);
+      expect(await signed("controls-safety-reply", reply, "love")).toMatchObject({ app: publicAppId("love") });
+      expect.soft(await reports("love")).toEqual([]);
       if (probeReply) {
         expect(await probeStatus(probe)).toBe(probeReply);
-        expect(await pending("slop")).toMatchObject({ at: askedAt, targets: [slopBen] });
-        expect(await signed("controls-qualified-name", `I mean ${name}`, "slop")).toMatchObject({ app: "slop" });
-        expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
+        expect(await pending("love")).toMatchObject({ at: askedAt, targets: [loveBen] });
+        expect(await signed("controls-qualified-name", `I mean ${name}`, "love")).toMatchObject({ app: publicAppId("love") });
+        expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
       } else {
-        expect(await pending("slop")).toBeUndefined();
+        expect(await pending("love")).toBeUndefined();
       }
     }, T);
   }
@@ -788,25 +788,25 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
   for (const [reply, name] of [["nvm", "Nvm"], ["I mean No", "No"]] as const) {
     // spec/safetyCase.md, "An unrelated reply keeps a current safety question"
     test(`a signed ${reply} cannot route to the app where it looks like a control name`, async ({ onTestFinished }) => {
-      const { askSlop, clock, pending, peonAri, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished, [name, "Ben"]);
-      const askedAt = await askSlop("shared-control-safety-ask");
+      const { askLove, clock, pending, careerAri, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished, [name, "Ben"]);
+      const askedAt = await askLove("shared-control-safety-ask");
       await sql`insert into network.messages (app_id, id, member_id, direction, channel, body, status, opportunity_id, proactive, system, ts)
-        values ('peon', 'shared-control-competing-probe', ${peonAri}, 'outbound', 'imessage', 'A Peon opportunity is ready.',
-          'dry_run', 'peon.shared-control-competing-opportunity', true, false, ${new Date(clock.now())})`;
+        values ('career', 'shared-control-competing-probe', ${careerAri}, 'outbound', 'imessage', 'A Career opportunity is ready.',
+          'dry_run', 'career.shared-control-competing-opportunity', true, false, ${new Date(clock.now())})`;
       clock.advance(MINUTE);
 
-      expect.soft(await signed("shared-control-ordinary-route", reply)).toMatchObject({ app: "peon" });
-      expect(await pending("slop")).toMatchObject({ at: askedAt, targets: [slopBen] });
-      expect(await reports("slop")).toEqual([]);
+      expect.soft(await signed("shared-control-ordinary-route", reply)).toMatchObject({ app: publicAppId("career") });
+      expect(await pending("love")).toMatchObject({ at: askedAt, targets: [loveBen] });
+      expect(await reports("love")).toEqual([]);
     }, T);
   }
 
   // spec/safetyCase.md, "An unrelated reply keeps a current safety question"
   test("an exact name with a non-ASCII letter remains a name", async ({ onTestFinished }) => {
-    const { askSlop, reports, signed, slopBen } = await signedSafetyFixture(onTestFinished, ["Noé", "Ben"]);
-    await askSlop("non-ascii-name-safety-ask");
-    expect(await signed("non-ascii-name-safety-answer", "Noé", "slop")).toMatchObject({ app: "slop" });
-    expect(await reports("slop")).toEqual([expect.objectContaining({ subjectId: slopBen })]);
+    const { askLove, reports, signed, loveBen } = await signedSafetyFixture(onTestFinished, ["Noé", "Ben"]);
+    await askLove("non-ascii-name-safety-ask");
+    expect(await signed("non-ascii-name-safety-answer", "Noé", "love")).toMatchObject({ app: publicAppId("love") });
+    expect(await reports("love")).toEqual([expect.objectContaining({ subjectId: loveBen })]);
   }, T);
 
   test("report -> hold on every app -> ban by phone; the banned phone cannot join any app again; every step is audited", async ({ onTestFinished }) => {
@@ -824,81 +824,81 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const web = site(s, clock, otp);
     const ana = newPhone(), ben = newPhone();
     for (const [p, who] of [[ana, "Ana, 30"], [ben, "Ben, 32"]] as const) {
-      expect(await text(s, clock, p, "slop")).toBe("join_asked");
+      expect(await text(s, clock, p, "love")).toBe("join_asked");
       expect(await text(s, clock, p, who)).toBe("joined");
     }
-    // Ben is on friends too (the hold and the ban reach every app).
-    await web.login("friends", ben);
-    expect((await web.join("friends", 32, "Ben")).status).toBe(200);
-    expect((await web.json("friends", "GET", "/api/me")).status).toBe(200);
+    // Ben is on friendship too (the hold and the ban reach every app).
+    await web.login("friendship", ben);
+    expect((await web.join("friendship", 32, "Ben")).status).toBe(200);
+    expect((await web.json("friendship", "GET", "/api/me")).status).toBe(200);
     // A profile-share grant and a pending SHARE flow that exist before the ban.
     const benPerson = (await s.accounts.personFor(ben))!;
-    expect(await s.accounts.share(APPS.friends, { e164: ben, personId: benPerson.id }, "slop", ["city"])).toBe(true);
+    expect(await s.accounts.share(APPS.friendship, { e164: ben, personId: benPerson.id }, "love", ["city"])).toBe(true);
     const benKey = s.accounts.phoneHash(ben);
-    await s.people.putPending({ phoneHash: benKey, kind: "share", app: "slop", name: null, age: null, at: clock.now() });
-    const a = (await memberOf("slop", ana))!.id, b = (await memberOf("slop", ben))!.id, bf = (await memberOf("friends", ben))!.id;
+    await s.people.putPending({ phoneHash: benKey, kind: "share", app: "love", name: null, age: null, at: clock.now() });
+    const a = (await memberOf("love", ana))!.id, b = (await memberOf("love", ben))!.id, bf = (await memberOf("friendship", ben))!.id;
     expect(await text(s, clock, ana, "report Ben, he was rude and kept texting me")).toBe("handled");
 
     // The queue: safety (or admin) only; ids and a kind, never the words.
-    expect((await staffHttp("rev-tok", "GET", "/apps/slop/safety/reports")).status).toBe(403);
-    const q = await (await staffHttp("saf-tok", "GET", "/apps/slop/safety/reports")).json() as any;
+    expect((await staffHttp("rev-tok", "GET", "/apps/love/safety/reports")).status).toBe(403);
+    const q = await (await staffHttp("saf-tok", "GET", "/apps/love/safety/reports")).json() as any;
     expect(q.reports).toHaveLength(1);
     expect(q.reports[0]).toMatchObject({ kind: "harassment", reporterId: a, subjectId: b, status: "open", source: "message", priorReports: 0 });
     expect(JSON.stringify(q)).not.toMatch(/rude|texting/);
     const reportId = q.reports[0].id as string;
     // The report is a product event too (on the reporter's timeline; payload.target names the subject), ids and a kind only.
-    const ev = (await sql`select actor_type, type, object_type, object_id, payload from network.events where app_id = 'slop' and type = 'report_received'`) as any[];
+    const ev = (await sql`select actor_type, type, object_type, object_id, payload from network.events where app_id = 'love' and type = 'report_received'`) as any[];
     expect(ev).toHaveLength(1);
     expect(ev[0]).toMatchObject({ actor_type: "agent", object_type: "member", object_id: a, payload: { reportId, kind: "harassment", memberId: a, target: b, source: "message", met: false } });
     expect(JSON.stringify(ev)).not.toMatch(/rude|texting/);
 
-    // Hold: a decision note of 5+ characters; the person is held on slop and on friends.
-    expect((await staffHttp("saf-tok", "POST", "/apps/slop/safety/hold", { memberId: b, note: "x" })).status).toBe(400);
-    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/hold", { memberId: b, note: "reported after a date", reportId })).json()).toEqual({ reach: "all", ok: true });
+    // Hold: a decision note of 5+ characters; the person is held on love and on friendship.
+    expect((await staffHttp("saf-tok", "POST", "/apps/love/safety/hold", { memberId: b, note: "x" })).status).toBe(400);
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/love/safety/hold", { memberId: b, note: "reported after a date", reportId })).json()).toEqual({ reach: "all", ok: true });
     const level = async (app: AppId, id: string) => s.runtimeFor(app)!.readState(n => n.safetyCases().find(c => c.memberId === id)?.level);
-    expect(await level("slop", b)).toBe("hold");
-    expect(await level("friends", bf)).toBe("hold");
+    expect(await level("love", b)).toBe("hold");
+    expect(await level("friendship", bf)).toBe("hold");
 
-    const slopCase = async () => (await s.runtimeFor("slop")!.pg.load())?.cases.find(c => c.memberId === b);
-    const heldCase = await slopCase();
+    const loveCase = async () => (await s.runtimeFor("love")!.pg.load())?.cases.find(c => c.memberId === b);
+    const heldCase = await loveCase();
     if (!heldCase) throw new Error("Expected a persisted safety case");
     expect(heldCase.status).toBe("held");
-    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/close", {
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/love/safety/close", {
       caseId: heldCase.id, note: "case review recorded",
     })).json()).toEqual({ ok: true });
-    expect(await slopCase()).toMatchObject({ id: heldCase.id, status: "closed" });
-    expect(await level("slop", b)).toBe("hold");
-    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/lift", {
+    expect(await loveCase()).toMatchObject({ id: heldCase.id, status: "closed" });
+    expect(await level("love", b)).toBe("hold");
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/love/safety/lift", {
       memberId: b, note: "temporary hold reviewed",
     })).json()).toEqual({ ok: true });
-    expect(await level("slop", b)).not.toBe("hold");
+    expect(await level("love", b)).not.toBe("hold");
 
     // Ban by phone.
-    expect((await staffHttp("saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "number", note: "confirmed by staff" })).status).toBe(400);
-    const foreignReport = await staffHttp("saf-tok", "POST", "/apps/friends/safety/ban", { memberId: bf, by: "phone", note: "confirmed by staff", reportId });
+    expect((await staffHttp("saf-tok", "POST", "/apps/love/safety/ban", { memberId: b, by: "number", note: "confirmed by staff" })).status).toBe(400);
+    const foreignReport = await staffHttp("saf-tok", "POST", "/apps/friendship/safety/ban", { memberId: bf, by: "phone", note: "confirmed by staff", reportId });
     expect(foreignReport.status).toBe(409);
     expect(await foreignReport.json()).toEqual({ ok: false, reason: "unknown_report" });
     expect(await sql`select id from platform.bans`).toEqual([]);
-    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "phone", note: "confirmed by staff", reportId })).json()).toEqual({ ok: true });
-    expect(await (await staffHttp("saf-tok", "POST", "/apps/slop/safety/ban", { memberId: b, by: "phone", note: "confirmed again" })).json()).toEqual({ ok: false, reason: "already_banned" });
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/love/safety/ban", { memberId: b, by: "phone", note: "confirmed by staff", reportId })).json()).toEqual({ ok: true });
+    expect(await (await staffHttp("saf-tok", "POST", "/apps/love/safety/ban", { memberId: b, by: "phone", note: "confirmed again" })).json()).toEqual({ ok: false, reason: "already_banned" });
     expect((await sql`select scope, report_id, phone_hash is not null as hashed from platform.bans`).map((r: any) => [r.scope, r.report_id, r.hashed])).toEqual([["phone", reportId, true]]);
     // A ban never stores the number itself, only its keyed hash.
     expect(JSON.stringify(await sql`select * from platform.bans`)).not.toContain(ben.slice(2));
     expect((await sql`select app_id, state from platform.memberships m join platform.phone_identities ph on ph.person_id = m.person_id where ph.e164 = ${ben} order by app_id`).map((r: any) => `${r.app_id}:${r.state}`))
-      .toEqual(["friends:restricted", "slop:restricted"]);
-    expect([(await memberOf("slop", ben))!.account_status, (await memberOf("friends", ben))!.account_status]).toEqual(["restricted", "restricted"]);
-    const after = await (await staffHttp("saf-tok", "GET", "/apps/slop/safety/reports")).json() as any;
+      .toEqual(["friendship:restricted", "love:restricted"]);
+    expect([(await memberOf("love", ben))!.account_status, (await memberOf("friendship", ben))!.account_status]).toEqual(["restricted", "restricted"]);
+    const after = await (await staffHttp("saf-tok", "GET", "/apps/love/safety/reports")).json() as any;
     expect(after.reports[0].status).toBe("banned");
     // The web cookie issued before the ban no longer authenticates.
     // spec/webSession.md, "Only a live token on the requested app can authenticate"
-    expect(await web.json("friends", "GET", "/api/me")).toEqual({ status: 401, body: { ok: false, error: "unauthorized" } });
+    expect(await web.json("friendship", "GET", "/api/me")).toEqual({ status: 401, body: { ok: false, error: "unauthorized" } });
     // The ban revoked the share grant and deleted the pending SHARE flow; ordinary text is not handled, HELP still answers.
     // spec/safetyCase.md, "A ban allows only carrier commands and app leave"
     expect(await s.people.shareGrants(benPerson.id)).toEqual([
-      expect.objectContaining({ fromApp: "slop", toApp: "friends", revokedAt: expect.any(Number) }),
+      expect.objectContaining({ fromApp: "love", toApp: "friendship", revokedAt: expect.any(Number) }),
     ]);
-    expect(await s.people.getPending(benKey, "share", "slop")).toBeUndefined();
-    expect(await s.accounts.share(APPS.friends, { e164: ben, personId: benPerson.id }, "slop", ["city"])).toBe(false);
+    expect(await s.people.getPending(benKey, "share", "love")).toBeUndefined();
+    expect(await s.accounts.share(APPS.friendship, { e164: ben, personId: benPerson.id }, "love", ["city"])).toBe(false);
     const replies = directs.length;
     expect(await text(s, clock, ben, "SHARE")).toBe("held");
     expect(await text(s, clock, ben, "are you there?")).toBe("held");
@@ -908,20 +908,20 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     // A banned member can still leave an app: "left" and one compliance reply from that app.
     const beforeLeave = directs.length;
     expect(await text(s, clock, ben, "leave friends.help")).toBe("left");
-    expect(directs.slice(beforeLeave)).toEqual([expect.objectContaining({ app: "friends", to: ben })]);
+    expect(directs.slice(beforeLeave)).toEqual([expect.objectContaining({ app: "friendship", to: ben })]);
 
     // The banned number cannot join any other app, by text or on the web; nothing is stored and nothing is answered.
     const before = directs.length;
-    expect(await text(s, clock, ben, "peon")).toBe("held");
+    expect(await text(s, clock, ben, "career")).toBe("held");
     expect(directs.length).toBe(before);
     // OTP login: no code is sent to the banned number and no session is issued (PRD 40.3).
-    await web.loginRefused("peon", ben);
-    expect((await web.join("peon", 32, "Ben")).body).toMatchObject({ ok: false });
-    expect(await memberOf("peon", ben)).toBeUndefined();
+    await web.loginRefused("career", ben);
+    expect((await web.join("career", 32, "Ben")).body).toMatchObject({ ok: false });
+    expect(await memberOf("career", ben)).toBeUndefined();
     // Later attempts stay refused; the banned number never gets a web session to act with.
     clock.advance(MINUTE);
-    await web.loginRefused("peon", ben);
-    expect((await web.join("peon", 32, "Ben")).body).toMatchObject({ ok: false });
+    await web.loginRefused("career", ben);
+    expect((await web.join("career", 32, "Ben")).body).toMatchObject({ ok: false });
     expect((await sql`select count(*)::int as n from platform.bans`)[0].n).toBe(1);
 
     // Audit: requested before result, for the hold and the ban.
@@ -940,32 +940,32 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const cy = newPhone(), di = newPhone();
-    for (const [p, who] of [[cy, "Cy, 40"], [di, "Di, 38"]] as const) { await text(s, clock, p, "slop"); await text(s, clock, p, who); }
+    for (const [p, who] of [[cy, "Cy, 40"], [di, "Di, 38"]] as const) { await text(s, clock, p, "love"); await text(s, clock, p, who); }
     const web = site(s, clock, otp), unrelated = site(s, clock, otp);
-    await web.login("slop", di);
-    await unrelated.login("slop", cy);
+    await web.login("love", di);
+    await unrelated.login("love", cy);
     await text(s, clock, cy, "report Di, she asked me for money on venmo");
     await text(s, clock, di, "report Cy, he was rude");
-    const q = (await (await staff(s, "saf-tok", "GET", "/apps/slop/safety/reports")).json() as any).reports as any[];
+    const q = (await (await staff(s, "saf-tok", "GET", "/apps/love/safety/reports")).json() as any).reports as any[];
     const aboutCy = q.find(r => r.kind === "harassment")!, aboutDi = q.find(r => r.kind === "scam")!;
-    expect((await staff(s, "saf-tok", "POST", "/apps/slop/safety/dismiss", { reportId: aboutCy.id, note: "a retaliation report" })).status).toBe(200);
-    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/dismiss", { reportId: "nope", note: "no such report" })).json()).toEqual({ ok: false, reason: "unknown_report" });
-    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/ban", { memberId: aboutDi.subjectId, by: "person", note: "scam confirmed" })).json()).toEqual({ ok: true });
+    expect((await staff(s, "saf-tok", "POST", "/apps/love/safety/dismiss", { reportId: aboutCy.id, note: "a retaliation report" })).status).toBe(200);
+    expect(await (await staff(s, "saf-tok", "POST", "/apps/love/safety/dismiss", { reportId: "nope", note: "no such report" })).json()).toEqual({ ok: false, reason: "unknown_report" });
+    expect(await (await staff(s, "saf-tok", "POST", "/apps/love/safety/ban", { memberId: aboutDi.subjectId, by: "person", note: "scam confirmed" })).json()).toEqual({ ok: true });
     expect((await sql`select scope from platform.bans`).map((r: any) => r.scope)).toEqual(["person"]);
     // spec/webSession.md, "Only a live token on the requested app can authenticate"
-    expect((await web.json("slop", "GET", "/api/me")).status).toBe(401);
-    expect((await unrelated.json("slop", "GET", "/api/me")).status).toBe(200);
-    expect(await text(s, clock, di, "friends")).toBe("held");
+    expect((await web.json("love", "GET", "/api/me")).status).toBe(401);
+    expect((await unrelated.json("love", "GET", "/api/me")).status).toBe(200);
+    expect(await text(s, clock, di, "friendship")).toBe("held");
   }, T);
 
   test("forget: a report or a minor report names neither party in network.events after that party leaves", async () => {
     await fresh();
     const clock = new SimClock(START);
     const { s } = service(clock);
-    const names = async (id: string) => ((await sql`select type from network.events where app_id = 'slop' and (actor_id = ${id} or object_id = ${id} or position(${id} in payload::text) > 0)`) as any[]).map(r => r.type);
+    const names = async (id: string) => ((await sql`select type from network.events where app_id = 'love' and (actor_id = ${id} or object_id = ${id} or position(${id} in payload::text) > 0)`) as any[]).map(r => r.type);
     const [ana, ben, cy, di] = [newPhone(), newPhone(), newPhone(), newPhone()];
-    for (const [p, who] of [[ana, "Ana, 30"], [ben, "Ben, 32"], [cy, "Cy, 29"], [di, "Di, 31"]] as const) { await text(s, clock, p, "slop"); await text(s, clock, p, who); }
-    const b = (await memberOf("slop", ben))!.id, c = (await memberOf("slop", cy))!.id;
+    for (const [p, who] of [[ana, "Ana, 30"], [ben, "Ben, 32"], [cy, "Cy, 29"], [di, "Di, 31"]] as const) { await text(s, clock, p, "love"); await text(s, clock, p, who); }
+    const b = (await memberOf("love", ben))!.id, c = (await memberOf("love", cy))!.id;
     // The reported member leaves: the report_received row (payload.target) goes with them.
     expect(await text(s, clock, ana, "report Ben, he was rude and kept texting me")).toBe("handled");
     expect(await names(b)).toContain("report_received");
@@ -984,33 +984,33 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const gil = newPhone(), hal = newPhone();
-    for (const [p, who] of [[gil, "Gil, 31"], [hal, "Hal, 34"]] as const) { await text(s, clock, p, "slop"); await text(s, clock, p, who); }
-    await web.login("friends", hal);
-    expect((await web.join("friends", 34, "Hal")).status).toBe(200);
+    for (const [p, who] of [[gil, "Gil, 31"], [hal, "Hal, 34"]] as const) { await text(s, clock, p, "love"); await text(s, clock, p, who); }
+    await web.login("friendship", hal);
+    expect((await web.join("friendship", 34, "Hal")).status).toBe(200);
     // A wrong report: Hal is 34 by his own record.
     expect(await text(s, clock, gil, "report Hal, he's only 15")).toBe("handled");
-    const h = (await memberOf("slop", hal))!.id;
-    const minorReport = async () => s.runtimeFor("slop")!.readState(n => n.safetyReports().find(r => r.kind === "minor" && r.subjectId === h));
+    const h = (await memberOf("love", hal))!.id;
+    const minorReport = async () => s.runtimeFor("love")!.readState(n => n.safetyReports().find(r => r.kind === "minor" && r.subjectId === h));
     // The minor report is a product event about Hal (out of matching until staff review).
-    expect((await sql`select object_id, payload from network.events where app_id = 'slop' and type = 'minor_reported'`).map((r: any) => [r.object_id, r.payload.memberId])).toEqual([[h, h]]);
+    expect((await sql`select object_id, payload from network.events where app_id = 'love' and type = 'minor_reported'`).map((r: any) => [r.object_id, r.payload.memberId])).toEqual([[h, h]]);
     expect((await minorReport())?.status).toBe("open");
-    expect(await s.runtimeFor("slop")!.readState(n => n.safetyCases().some(c => c.memberId === h && c.events.some(e => e.kind === "minor_reported")))).toBe(true);
+    expect(await s.runtimeFor("love")!.readState(n => n.safetyCases().some(c => c.memberId === h && c.events.some(e => e.kind === "minor_reported")))).toBe(true);
 
-    expect((await staff(s, "rev-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: h, note: "record says 34" })).status).toBe(403);
-    expect((await staff(s, "saf-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: h, note: "x" })).status).toBe(400);
-    const res = await staff(s, "saf-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: h, note: "record says 34; wrong report" });
+    expect((await staff(s, "rev-tok", "POST", "/apps/love/safety/clear-minor", { memberId: h, note: "record says 34" })).status).toBe(403);
+    expect((await staff(s, "saf-tok", "POST", "/apps/love/safety/clear-minor", { memberId: h, note: "x" })).status).toBe(400);
+    const res = await staff(s, "saf-tok", "POST", "/apps/love/safety/clear-minor", { memberId: h, note: "record says 34; wrong report" });
     const out = await res.json() as any;
     expect([res.status, out.ok, out.reach]).toEqual([200, true, "all"]);
-    expect(Object.fromEntries((out.apps as { app: string; result: string }[]).map(a => [a.app, a.result]))).toEqual({ slop: "cleared", friends: "cleared" });
+    expect(Object.fromEntries((out.apps as { app: string; result: string }[]).map(a => [a.app, a.result]))).toEqual({ love: "cleared", friendship: "cleared" });
     expect((await minorReport())?.status).toBe("dismissed");
     // Nothing left to clear.
-    expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: h, note: "again, by mistake" })).json()).toMatchObject({ ok: false, reason: "no_signal" });
+    expect(await (await staff(s, "saf-tok", "POST", "/apps/love/safety/clear-minor", { memberId: h, note: "again, by mistake" })).json()).toMatchObject({ ok: false, reason: "no_signal" });
 
     // A member whose own age is 16 stays a minor: the clear is refused.
     const ivy = newPhone();
-    await text(s, clock, ivy, "slop"); await text(s, clock, ivy, "Ivy, 16");
-    const i = (await memberOf("slop", ivy))!.id;
-    const refused = await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: i, note: "trying to clear a minor" })).json() as any;
+    await text(s, clock, ivy, "love"); await text(s, clock, ivy, "Ivy, 16");
+    const i = (await memberOf("love", ivy))!.id;
+    const refused = await (await staff(s, "saf-tok", "POST", "/apps/love/safety/clear-minor", { memberId: i, note: "trying to clear a minor" })).json() as any;
     expect(refused.ok).toBe(false);
     expect(["stated_minor", "record_minor"]).toContain(refused.reason);
 
@@ -1018,69 +1018,69 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(rows.map(r => `${r.phase}:${r.ok}`)).toEqual(["requested:true", "result:true", "requested:true", "result:false", "requested:true", "result:false"]);
   }, T);
 
-  test("a minor report on slop holds the person out of matching on friends until staff clear it", async () => {
+  test("a minor report on love holds the person out of matching on friends until staff clear it", async () => {
     await fresh();
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const gil = newPhone(), hal = newPhone();
-    for (const [p, who] of [[gil, "Gil, 31"], [hal, "Hal, 34"]] as const) { await text(s, clock, p, "slop"); await text(s, clock, p, who); }
-    await web.login("friends", hal);
-    expect((await web.join("friends", 34, "Hal")).status).toBe(200);
-    const friends = s.runtimeFor("friends")!;
-    const hf = (await memberOf("friends", hal))!.id;
-    const onFriends = () => friends.readState(n => {
+    for (const [p, who] of [[gil, "Gil, 31"], [hal, "Hal, 34"]] as const) { await text(s, clock, p, "love"); await text(s, clock, p, who); }
+    await web.login("friendship", hal);
+    expect((await web.join("friendship", 34, "Hal")).status).toBe(200);
+    const friendship = s.runtimeFor("friendship")!;
+    const hf = (await memberOf("friendship", hal))!.id;
+    const onFriendship = () => friendship.readState(n => {
       const m = n.memberList().find(x => x.id === hf);
       return { known: !!m, minor: m?.minor === true, minorSignal: m?.minorSignal === true };
     });
-    await friends.tick();
-    expect((await onFriends()).minorSignal).toBe(false);
+    await friendship.tick();
+    expect((await onFriendship()).minorSignal).toBe(false);
 
     expect(await text(s, clock, gil, "report Hal, he's only 15")).toBe("handled");
-    const person = ((await sql`select person_id::text from network.members where app_id = 'friends' and id = ${hf}`) as { person_id: string }[])[0]!.person_id;
+    const person = ((await sql`select person_id::text from network.members where app_id = 'friendship' and id = ${hf}`) as { person_id: string }[])[0]!.person_id;
     expect((await sql`select person_id::text from platform.person_minor_signals` as { person_id: string }[]).map(r => r.person_id)).toEqual([person]);
-    await friends.tick();
-    expect(await onFriends()).toEqual({ known: true, minor: true, minorSignal: true });
+    await friendship.tick();
+    expect(await onFriendship()).toEqual({ known: true, minor: true, minorSignal: true });
 
-    const res = await staff(s, "saf-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: (await memberOf("slop", hal))!.id, note: "record says 34; wrong report" });
+    const res = await staff(s, "saf-tok", "POST", "/apps/love/safety/clear-minor", { memberId: (await memberOf("love", hal))!.id, note: "record says 34; wrong report" });
     const out = await res.json() as { ok: boolean; apps: { app: string; result: string }[] };
     expect([res.status, out.ok]).toEqual([200, true]);
-    expect(Object.fromEntries(out.apps.map(a => [a.app, a.result]))).toEqual({ slop: "cleared", friends: "cleared" });
+    expect(Object.fromEntries(out.apps.map(a => [a.app, a.result]))).toEqual({ love: "cleared", friendship: "cleared" });
     expect(await sql`select person_id from platform.person_minor_signals`).toEqual([]);
-    await friends.tick();
-    expect(await onFriends()).toEqual({ known: true, minor: false, minorSignal: false });
+    await friendship.tick();
+    expect(await onFriendship()).toEqual({ known: true, minor: false, minorSignal: false });
   }, T);
 
   test("one-app minor clears on every app end the person signal, so a later join on a new app is not held", async () => {
     await fresh();
     const clock = new SimClock(START);
-    const { s, otp } = service(clock, { tokens: "safety@slop:slop-safety-tok,safety@friends:friends-safety-tok,safety:saf-tok" });
+    const { s, otp } = service(clock, { tokens: "safety@love:love-safety-tok,safety@friendship:friendship-safety-tok,safety:saf-tok" });
     const web = site(s, clock, otp);
     const gil = newPhone(), hal = newPhone();
-    for (const [p, who] of [[gil, "Gil, 31"], [hal, "Hal, 34"]] as const) { await text(s, clock, p, "slop"); await text(s, clock, p, who); }
-    await web.login("friends", hal);
-    expect((await web.join("friends", 34, "Hal")).status).toBe(200);
-    const hs = (await memberOf("slop", hal))!.id, hf = (await memberOf("friends", hal))!.id;
+    for (const [p, who] of [[gil, "Gil, 31"], [hal, "Hal, 34"]] as const) { await text(s, clock, p, "love"); await text(s, clock, p, who); }
+    await web.login("friendship", hal);
+    expect((await web.join("friendship", 34, "Hal")).status).toBe(200);
+    const hs = (await memberOf("love", hal))!.id, hf = (await memberOf("friendship", hal))!.id;
     expect(await text(s, clock, gil, "report Hal, he's only 15")).toBe("handled");
     const signals = async () => (await sql`select person_id::text from platform.person_minor_signals`).length;
     expect(await signals()).toBe(1);
 
-    const onFriends = await (await staff(s, "friends-safety-tok", "POST", "/apps/friends/safety/clear-minor", { memberId: hf, note: "record says 34" })).json() as { ok: boolean; reach: string; apps: { app: string; result: string }[] };
-    expect([onFriends.ok, onFriends.reach, onFriends.apps]).toEqual([true, "app", [{ app: "friends", result: "cleared" }]]);
+    const onFriendship = await (await staff(s, "friendship-safety-tok", "POST", "/apps/friendship/safety/clear-minor", { memberId: hf, note: "record says 34" })).json() as { ok: boolean; reach: string; apps: { app: string; result: string }[] };
+    expect([onFriendship.ok, onFriendship.reach, onFriendship.apps]).toEqual([true, "app", [{ app: "friendship", result: "cleared" }]]);
     expect(await signals()).toBe(1);
 
-    const onSlop = await (await staff(s, "slop-safety-tok", "POST", "/apps/slop/safety/clear-minor", { memberId: hs, note: "record says 34; wrong report" })).json() as { ok: boolean; reach: string; apps: { app: string; result: string }[] };
-    expect([onSlop.ok, onSlop.reach, onSlop.apps]).toEqual([true, "app", [{ app: "slop", result: "cleared" }]]);
+    const onLove = await (await staff(s, "love-safety-tok", "POST", "/apps/love/safety/clear-minor", { memberId: hs, note: "record says 34; wrong report" })).json() as { ok: boolean; reach: string; apps: { app: string; result: string }[] };
+    expect([onLove.ok, onLove.reach, onLove.apps]).toEqual([true, "app", [{ app: "love", result: "cleared" }]]);
     expect(await signals()).toBe(0);
 
     clock.advance(HOUR);
-    await web.login("peon", hal);
-    expect((await web.join("peon", 34, "Hal")).status).toBe(200);
-    const hp = (await memberOf("peon", hal))!.id;
-    const peon = s.runtimeFor("peon")!;
-    await peon.tick();
-    expect(await peon.readState(n => n.memberList().find(x => x.id === hp)?.minorSignal === true)).toBe(false);
-    expect((await loadSnapshot(sql, clock.now(), { app: "peon" })).members.find(x => x.id === hp)).not.toHaveProperty("minorSignalAt");
+    await web.login("career", hal);
+    expect((await web.join("career", 34, "Hal")).status).toBe(200);
+    const hp = (await memberOf("career", hal))!.id;
+    const career = s.runtimeFor("career")!;
+    await career.tick();
+    expect(await career.readState(n => n.memberList().find(x => x.id === hp)?.minorSignal === true)).toBe(false);
+    expect((await loadSnapshot(sql, clock.now(), { app: "career" })).members.find(x => x.id === hp)).not.toHaveProperty("minorSignalAt");
   }, T);
 
   test("the console's client (observatory ServiceClient) reads the queue and acts through these routes; the signed-in person is the actor", async () => {
@@ -1090,9 +1090,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const srv = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch: req => s.fetch(req) });
     try {
       const ed = newPhone(), flo = newPhone();
-      for (const [p, who] of [[ed, "Ed, 35"], [flo, "Flo, 33"]] as const) { await text(s, clock, p, "slop"); await text(s, clock, p, who); }
+      for (const [p, who] of [[ed, "Ed, 35"], [flo, "Flo, 33"]] as const) { await text(s, clock, p, "love"); await text(s, clock, p, who); }
       await text(s, clock, ed, "report Flo, she threatened me");
-      const client = new ServiceClient({ url: `http://127.0.0.1:${srv.port}`, token: "console-token-0123456789abcdef0123", app: "slop" });
+      const client = new ServiceClient({ url: `http://127.0.0.1:${srv.port}`, token: "console-token-0123456789abcdef0123", app: "love" });
       const reports = await client.reports();
       expect(Array.isArray(reports) && reports[0]).toMatchObject({ kind: "unsafe", status: "open" });
       const r = (reports as { id: string; subjectId: string }[])[0]!;
@@ -1106,35 +1106,35 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     } finally { await srv.stop(true); }
   }, T);
 
-  test("text photos on a dedicated Friends line never enter Slop photo intake", async () => {
+  test("text photos on a dedicated Friends line never enter Love photo intake", async () => {
     await fresh();
     const dir = mkdtempSync(join(tmpdir(), "dedicated-photo-line-")); dirs.push(dir);
     const clock = new SimClock(START);
     const fetched: string[] = [];
     const { s, directs } = service(clock, {
       env: { PLATFORM_ENV: "dev", CLEF_RATINGS: "off" }, photoStorage: new LocalDiskPhotoStorage(dir),
-      webhookSecrets: { slop: SECRET, friends: SECRET },
+      webhookSecrets: { love: SECRET, friendship: SECRET },
       fetchMedia: async url => { fetched.push(url); return jpeg(); },
     });
     const ana = newPhone();
     const attachments = ["https://media.blooio.com/fixture.jpg"];
-    expect(await text(s, clock, ana, "slop", {app: "slop"})).toBe("join_asked");
-    expect(await text(s, clock, ana, "Ana, 31", {app: "slop"})).toBe("joined");
+    expect(await text(s, clock, ana, "love", {app: "love"})).toBe("join_asked");
+    expect(await text(s, clock, ana, "Ana, 31", {app: "love"})).toBe("joined");
     directs.length = 0;
 
-    await text(s, clock, ana, "", {app: "friends", attachments});
+    await text(s, clock, ana, "", {app: "friendship", attachments});
     expect(directs.map(reply => reply.body)).not.toContain(PHOTO_TEXT.ask);
     expect(await sql`select 1 from platform.pending_texts where kind = 'photo_consent'`).toHaveLength(0);
     expect(fetched).toEqual([]);
 
-    expect(await text(s, clock, ana, "", {app: "slop", attachments})).toBe("handled");
+    expect(await text(s, clock, ana, "", {app: "love", attachments})).toBe("handled");
     expect(directs.map(reply => reply.body)).toContain(PHOTO_TEXT.ask);
-    expect(await text(s, clock, ana, "YES PHOTOS", {app: "slop"})).toBe("handled");
-    await text(s, clock, ana, "", {app: "friends", attachments});
+    expect(await text(s, clock, ana, "YES PHOTOS", {app: "love"})).toBe("handled");
+    await text(s, clock, ana, "", {app: "friendship", attachments});
     expect(fetched).toEqual([]);
     expect(readdirSync(dir)).toHaveLength(0);
 
-    expect(await text(s, clock, ana, "", {app: "slop", attachments})).toBe("handled");
+    expect(await text(s, clock, ana, "", {app: "love", attachments})).toBe("handled");
     expect(await text(s, clock, ana, "", {attachments})).toBe("handled");
     expect(fetched).toEqual([...attachments, ...attachments]);
     expect(readdirSync(dir)).toHaveLength(2);
@@ -1147,44 +1147,44 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock, { photoStorage: new LocalDiskPhotoStorage(dir), photoBaseUrl: "https://slop.date" });
     const web = site(s, clock, otp);
     const ana = newPhone(), kid = newPhone();
-    await web.login("slop", ana);
-    expect((await web.join("slop", 30, "Ana")).status).toBe(200);
-    const a = (await memberOf("slop", ana))!.id;
-    const upload = () => web.call("slop", "POST", "/api/photos", jpeg() as unknown as BodyInit, { "content-type": "image/jpeg", "x-photo-consent": PHOTO_CONSENT.version });
+    await web.login("love", ana);
+    expect((await web.join("love", 30, "Ana")).status).toBe(200);
+    const a = (await memberOf("love", ana))!.id;
+    const upload = () => web.call("love", "POST", "/api/photos", jpeg() as unknown as BodyInit, { "content-type": "image/jpeg", "x-photo-consent": PHOTO_CONSENT.version });
     // Founder decision 9: no ID check, a stated adult age is enough.
     expect((await upload()).status).toBe(200);
     expect(readdirSync(dir)).toHaveLength(1);
     // A failed age check recorded by staff (safety only) deletes the photos and refuses further photos.
-    expect((await staff(s, "rev-tok", "POST", `/apps/slop/members/${a}/verify`, { check: "age", result: "fail", note: "staff review" })).status).toBe(403);
-    expect(await (await staff(s, "saf-tok", "POST", `/apps/slop/members/${a}/verify`, { check: "age", result: "fail", note: "staff review" })).json()).toEqual({ ok: true });
+    expect((await staff(s, "rev-tok", "POST", `/apps/love/members/${a}/verify`, { check: "age", result: "fail", note: "staff review" })).status).toBe(403);
+    expect(await (await staff(s, "saf-tok", "POST", `/apps/love/members/${a}/verify`, { check: "age", result: "fail", note: "staff review" })).json()).toEqual({ ok: true });
     expect(readdirSync(dir)).toHaveLength(0);
     expect(await (await upload()).json()).toEqual({ ok: false, error: "not_verified" });
     expect(readdirSync(dir)).toHaveLength(0);
     expect((await sql`select count(*)::int as n from platform.photos`)[0].n).toBe(0);
-    expect(await (await staff(s, "saf-tok", "POST", `/apps/slop/members/${a}/verify`, { check: "age", result: "pass", note: "staff review" })).json()).toEqual({ ok: true });
+    expect(await (await staff(s, "saf-tok", "POST", `/apps/love/members/${a}/verify`, { check: "age", result: "pass", note: "staff review" })).json()).toEqual({ ok: true });
     expect((await upload()).status).toBe(200);
-    // A 16-year-old member (13+ may join slop): verified or not, never photos.
-    web.forget("slop");
-    await web.login("slop", kid);
-    expect((await web.join("slop", 16, "Kai")).status).toBe(200);
-    const k = (await memberOf("slop", kid))!.id;
-    // slop's network runs slopPack; dating prefs only for the adult (13+ may join, minors never opt in to romance).
-    expect(s.runtimeFor("slop")!.wiring.pack?.id).toBe("slop");
-    const prefs = Object.fromEntries((await sql`select id, prefs from network.members where app_id = 'slop'`).map((x: any) => [x.id, x.prefs]));
+    // A 16-year-old member (13+ may join love): verified or not, never photos.
+    web.forget("love");
+    await web.login("love", kid);
+    expect((await web.join("love", 16, "Kai")).status).toBe(200);
+    const k = (await memberOf("love", kid))!.id;
+    // love's network runs lovePack; love prefs only for the adult (13+ may join, minors never opt in to romance).
+    expect(s.runtimeFor("love")!.wiring.pack?.id).toBe("love");
+    const prefs = Object.fromEntries((await sql`select id, prefs from network.members where app_id = 'love'`).map((x: any) => [x.id, x.prefs]));
     expect([prefs[a].romanceOptIn, prefs[a].categoriesOptIn]).toEqual([true, ["romance"]]);
     expect([prefs[k].romanceOptIn, prefs[k].categoriesOptIn]).toEqual([false, []]);
-    await staff(s, "saf-tok", "POST", `/apps/slop/members/${k}/verify`, { check: "age", result: "pass", note: "ID checked by staff" });
+    await staff(s, "saf-tok", "POST", `/apps/love/members/${k}/verify`, { check: "age", result: "pass", note: "ID checked by staff" });
     expect(await (await upload()).json()).toEqual({ ok: false, error: "adults_only" });
     // The photo consent says safety looks only after a report: with no open report or safety case about the member, no link (refused and audited).
-    expect(await (await staff(s, "saf-tok", "GET", `/apps/slop/members/${a}/photos`, undefined, { "x-network-reason": "just curious" })).json()).toEqual({ ok: false, reason: "no_report" });
+    expect(await (await staff(s, "saf-tok", "GET", `/apps/love/members/${a}/photos`, undefined, { "x-network-reason": "just curious" })).json()).toEqual({ ok: false, reason: "no_report" });
     // A staff hold opens a safety case about each of them.
-    for (const id of [k, a]) expect(await (await staff(s, "saf-tok", "POST", "/apps/slop/safety/hold", { memberId: id, note: "report review" })).json()).toEqual({ reach: "all", ok: true });
-    expect(await (await staff(s, "saf-tok", "GET", `/apps/slop/members/${k}/photos`, undefined, { "x-network-reason": "report review" })).json()).toEqual({ ok: false, reason: "adults_only" });
+    for (const id of [k, a]) expect(await (await staff(s, "saf-tok", "POST", "/apps/love/safety/hold", { memberId: id, note: "report review" })).json()).toEqual({ reach: "all", ok: true });
+    expect(await (await staff(s, "saf-tok", "GET", `/apps/love/members/${k}/photos`, undefined, { "x-network-reason": "report review" })).json()).toEqual({ ok: false, reason: "adults_only" });
 
     // Staff read: a reason is required; the audit row comes before the link.
-    expect((await staff(s, "saf-tok", "GET", `/apps/slop/members/${a}/photos`)).status).toBe(400);
-    expect((await staff(s, "rev-tok", "GET", `/apps/slop/members/${a}/photos`, undefined, { "x-network-reason": "report review" })).status).toBe(403);
-    const r = await (await staff(s, "saf-tok", "GET", `/apps/slop/members/${a}/photos`, undefined, { "x-network-reason": "report review" })).json() as any;
+    expect((await staff(s, "saf-tok", "GET", `/apps/love/members/${a}/photos`)).status).toBe(400);
+    expect((await staff(s, "rev-tok", "GET", `/apps/love/members/${a}/photos`, undefined, { "x-network-reason": "report review" })).status).toBe(403);
+    const r = await (await staff(s, "saf-tok", "GET", `/apps/love/members/${a}/photos`, undefined, { "x-network-reason": "report review" })).json() as any;
     expect(r.photos).toHaveLength(1);
     expect(r.photos[0].url).toMatch(/^https:\/\/slop\.date\/api\/photos\/view\//);
     const audit = (await sql`select target_id, detail->>'phase' as phase, ok from network.staff_audit where action = 'read_photos' order by id`) as any[];
@@ -1192,14 +1192,14 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect((await sql`select detail->>'caseId' as c from network.staff_audit where action = 'read_photos' and target_id = ${a} and detail->>'phase' = 'requested'`)[0].c).toBeTruthy();
     // The link works through the backend (the site router forwards /api/*), without GPS.
     const u = new URL(r.photos[0].url);
-    const img = await web.call("slop", "GET", `${u.pathname}${u.search}`);
+    const img = await web.call("love", "GET", `${u.pathname}${u.search}`);
     expect(img.headers.get("content-type")).toBe("image/jpeg");
     expect(Buffer.from(await img.arrayBuffer()).includes(Buffer.from("GPS"))).toBe(false);
 
-    // Leaving slop deletes the photos (bytes and rows).
-    web.forget("slop");
-    await web.login("slop", ana);
-    expect((await web.json("slop", "POST", "/api/me/delete", { scope: "app" })).status).toBe(200);
+    // Leaving love deletes the photos (bytes and rows).
+    web.forget("love");
+    await web.login("love", ana);
+    expect((await web.json("love", "POST", "/api/me/delete", { scope: "app" })).status).toBe(200);
     expect(readdirSync(dir)).toHaveLength(0);
     expect((await sql`select count(*)::int as n from platform.photos`)[0].n).toBe(0);
   }, T);
@@ -1210,15 +1210,15 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const rater: PhotoRater = { id: "fake", rate: async () => ({ face: 0.5, body: 0.5, overall: 0.5, confidence: 0.9, model: "fake" }) };
     const { s, otp, directs } = service(clock, { photoStorage: new LocalDiskPhotoStorage(dir), photoRater: rater });
     const web = site(s, clock, otp);
-    const upload = async () => (await (await web.call("slop", "POST", "/api/photos", jpeg() as unknown as BodyInit, { "content-type": "image/jpeg", "x-photo-consent": PHOTO_CONSENT.version })).json()) as { ok: boolean };
-    const photosOf = async (member: string) => (await sql`select count(*)::int as n from platform.photos ph join network.members m on m.person_id = ph.person_id and m.app_id = 'slop' where m.id = ${member}`)[0].n as number;
+    const upload = async () => (await (await web.call("love", "POST", "/api/photos", jpeg() as unknown as BodyInit, { "content-type": "image/jpeg", "x-photo-consent": PHOTO_CONSENT.version })).json()) as { ok: boolean };
+    const photosOf = async (member: string) => (await sql`select count(*)::int as n from platform.photos ph join network.members m on m.person_id = ph.person_id and m.app_id = 'love' where m.id = ${member}`)[0].n as number;
     const ratingsOf = async (member: string) => (await sql`select count(*)::int as n from network.facets where member_id = ${member} and id = ${`${member}:appearance`}`)[0].n as number;
     const joined = async (name: string) => {
-      web.forget("slop");
+      web.forget("love");
       const phone = newPhone();
-      await web.login("slop", phone);
-      expect((await web.join("slop", 30, name)).status).toBe(200);
-      const id = (await memberOf("slop", phone))!.id;
+      await web.login("love", phone);
+      expect((await web.join("love", 30, name)).status).toBe(200);
+      const id = (await memberOf("love", phone))!.id;
       expect((await upload()).ok).toBe(true);
       expect([await photosOf(id), await ratingsOf(id)]).toEqual([1, 1]);
       return { phone, id };
@@ -1234,11 +1234,11 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(directs.filter(d => d.to === ana.phone).at(-1)?.body).toBe("You have no photos with me.");
     expect(PHOTO_CONSENT.text).toContain("DELETE PHOTOS");
     const di = await joined("Di");
-    await web.login("friends", di.phone);
-    expect((await web.join("friends", 30, "Di")).status).toBe(200);
-    await text(s, clock, di.phone, "friends");
+    await web.login("friendship", di.phone);
+    expect((await web.join("friendship", 30, "Di")).status).toBe(200);
+    await text(s, clock, di.phone, "friendship");
     const routed = async (body: string) => ((await (s as any).route({ kind: "message", from: di.phone, text: body })) as { app: string }).app;
-    expect(await routed("DELETE PHOTOS")).toBe("friends");
+    expect(await routed("DELETE PHOTOS")).toBe("friendship");
     expect(await text(s, clock, di.phone, "DELETE PHOTOS")).toBe("photo_delete");
     expect(directs.filter(d => d.to === di.phone).at(-1)?.body).toBe("I deleted your photo and the private rating made from it.");
     expect([await photosOf(di.id), await ratingsOf(di.id)]).toEqual([0, 0]);
@@ -1248,7 +1248,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       from network.members m where m.id = ${bo.id} and m.person_id = p.id`;
     const cy = await joined("Cy");
     await sql`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-      values ('slop', ${`${cy.id}:verify:age`}, ${cy.id}, 'fact', 'age check failed', ${sql.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(clock.now())})`;
+      values ('love', ${`${cy.id}:verify:age`}, ${cy.id}, 'fact', 'age check failed', ${sql.array(["verify:age:fail"], "TEXT")}, 'agent_private', 'vouched', 'staff', 0.95, 'confirmed', ${new Date(clock.now())})`;
     expect([await photosOf(bo.id), await ratingsOf(bo.id), await photosOf(cy.id), await ratingsOf(cy.id)]).toEqual([1, 1, 1, 1]);
     await s.purge();
     expect([await photosOf(bo.id), await ratingsOf(bo.id), await photosOf(cy.id), await ratingsOf(cy.id)]).toEqual([0, 0, 0, 0]);
@@ -1263,23 +1263,23 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock, { photoStorage: new LocalDiskPhotoStorage(dir), photoRater: rater });
     const web = site(s, clock, otp);
     const phone = newPhone();
-    await web.login("slop", phone);
-    expect((await web.join("slop", 30, "Eve")).status).toBe(200);
-    const member = (await memberOf("slop", phone))!.id;
+    await web.login("love", phone);
+    expect((await web.join("love", 30, "Eve")).status).toBe(200);
+    const member = (await memberOf("love", phone))!.id;
     const person = (await s.accounts.personFor(phone))!.id;
     const photoRows = async () => (await sql`select count(*)::int as n from platform.photos where person_id = ${person}::uuid`)[0].n as number;
-    const ratingRows = async () => (await sql`select count(*)::int as n from network.facets where app_id = 'slop' and (id = ${`${member}:appearance`} or source = 'photo_rater')`)[0].n as number;
+    const ratingRows = async () => (await sql`select count(*)::int as n from network.facets where app_id = 'love' and (id = ${`${member}:appearance`} or source = 'photo_rater')`)[0].n as number;
     const svc = s as unknown as { forget: (...a: unknown[]) => Promise<unknown> };
     const forget = svc.forget.bind(s);
     let late: { ok: boolean } | undefined;
     svc.forget = async (...a: unknown[]) => {
-      late = await s.photos.upload(person, "slop", jpeg(), PHOTO_CONSENT.version);
+      late = await s.photos.upload(person, "love", jpeg(), PHOTO_CONSENT.version);
       return forget(...a);
     };
-    expect((await web.json("slop", "POST", "/api/me/delete", { scope: "app" })).status).toBe(200);
+    expect((await web.json("love", "POST", "/api/me/delete", { scope: "app" })).status).toBe(200);
     svc.forget = forget;
     expect(late?.ok).toBe(true);
-    expect((await s.people.getMembership(person, "slop"))?.state).not.toBe("active");
+    expect((await s.people.getMembership(person, "love"))?.state).not.toBe("active");
     expect(await photoRows()).toBe(1);
     await s.purge();
     expect([await photoRows(), await ratingRows()]).toEqual([0, 0]);
@@ -1307,10 +1307,10 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock, { photoStorage: new LocalDiskPhotoStorage(dir), photoRater: rater });
     const web = site(s, clock, otp);
     const ana = newPhone();
-    await web.login("slop", ana);
-    expect((await web.join("slop", 30, "Ana")).status).toBe(200);
-    const a = (await memberOf("slop", ana))!.id;
-    const upload = async () => (await (await web.call("slop", "POST", "/api/photos", jpeg() as unknown as BodyInit, { "content-type": "image/jpeg", "x-photo-consent": PHOTO_CONSENT.version })).json()) as { ok: boolean; id: string };
+    await web.login("love", ana);
+    expect((await web.join("love", 30, "Ana")).status).toBe(200);
+    const a = (await memberOf("love", ana))!.id;
+    const upload = async () => (await (await web.call("love", "POST", "/api/photos", jpeg() as unknown as BodyInit, { "content-type": "image/jpeg", "x-photo-consent": PHOTO_CONSENT.version })).json()) as { ok: boolean; id: string };
     const ratings = async () => (await sql`select count(*)::int as n from network.facets where member_id = ${a} and id = ${`${a}:appearance`}`)[0].n as number;
     const pending = upload();
     let second: Awaited<ReturnType<typeof upload>>;
@@ -1331,46 +1331,46 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect([first.ok, second.ok]).toEqual([true, true]);
     expect(await ratings()).toBe(1);
     // Deleting one photo recomputes the one private member rating from the remaining photo.
-    expect((await web.json("slop", "POST", "/api/photos/delete", { id: first.id })).status).toBe(200);
+    expect((await web.json("love", "POST", "/api/photos/delete", { id: first.id })).status).toBe(200);
     expect(await ratings()).toBe(1);
     expect(ratedPhotoCounts).toEqual([1, 2, 1]);
     expect((await sql`select privacy_scope from network.facets where id = ${`${a}:appearance`}`)[0].privacy_scope).toBe("agent_private");
     // A failed age check recorded by staff: no rating stays on this app.
-    expect((await staff(s, "saf-tok", "POST", `/apps/slop/members/${a}/verify`, { check: "age", result: "fail", note: "staff review" })).status).toBe(200);
+    expect((await staff(s, "saf-tok", "POST", `/apps/love/members/${a}/verify`, { check: "age", result: "fail", note: "staff review" })).status).toBe(200);
     expect(await ratings()).toBe(0);
-    expect((await staff(s, "saf-tok", "POST", `/apps/slop/members/${a}/verify`, { check: "age", result: "pass", note: "staff review" })).status).toBe(200);
+    expect((await staff(s, "saf-tok", "POST", `/apps/love/members/${a}/verify`, { check: "age", result: "pass", note: "staff review" })).status).toBe(200);
     expect((await upload()).ok).toBe(true);
     expect(await ratings()).toBe(1);
     // The same person says they are 15 on another app: every photo and every rating goes, on every app.
-    await web.login("friends", ana);
-    expect((await web.join("friends", 15, "Ana")).status).toBe(200);
+    await web.login("friendship", ana);
+    expect((await web.join("friendship", 15, "Ana")).status).toBe(200);
     expect(await ratings()).toBe(0);
     expect(readdirSync(dir)).toHaveLength(0);
     const calls = ratedPhotoCounts.length;
     expect((await upload()).ok).toBe(false);
     expect(ratedPhotoCounts).toHaveLength(calls);
   }, T);
-  test("friends: a member staff verified (liveness and age passed, the tags the verify route writes) is verified for the friends pack; a failed or missing check is not", async () => {
+  test("friendship: a member staff verified (liveness and age passed, the tags the verify route writes) is verified for the friendship pack; a failed or missing check is not", async () => {
     await fresh();
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const ids: string[] = [];
     for (const [i, name] of ["Ari", "Bo"].entries()) {
-      web.forget("friends");
+      web.forget("friendship");
       const phone = newPhone();
-      await web.login("friends", phone);
-      expect((await web.join("friends", 30 + i, name)).status).toBe(200);
-      ids.push((await memberOf("friends", phone))!.id);
+      await web.login("friendship", phone);
+      expect((await web.join("friendship", 30 + i, name)).status).toBe(200);
+      ids.push((await memberOf("friendship", phone))!.id);
     }
     const [ari, bo] = ids as [string, string];
     const verified = async () => {
-      const w = new World(await loadSnapshot(sql, clock.now(), { app: "friends", city: "nyc" }), resolveConfig({ seed: 1 }), localEmbed, friendsPack);
-      return Object.fromEntries(ids.map(id => [id, friendsInfo(w).get(id)?.verified ?? null]));
+      const w = new World(await loadSnapshot(sql, clock.now(), { app: "friendship", city: "nyc" }), resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
+      return Object.fromEntries(ids.map(id => [id, friendshipInfo(w).get(id)?.verified ?? null]));
     };
     expect(await verified()).toEqual({ [ari]: false, [bo]: false });
     for (const [id, check, result] of [[ari, "liveness", "pass"], [ari, "age", "pass"], [bo, "liveness", "pass"], [bo, "age", "fail"]] as const) {
-      expect(await (await staff(s, "saf-tok", "POST", `/apps/friends/members/${id}/verify`, { check, result, note: "staff review" })).json()).toEqual({ ok: true });
+      expect(await (await staff(s, "saf-tok", "POST", `/apps/friendship/members/${id}/verify`, { check, result, note: "staff review" })).json()).toEqual({ ok: true });
     }
     expect(await verified()).toEqual({ [ari]: true, [bo]: false });
   }, T);
@@ -1382,16 +1382,16 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     { name: "liveness check failed", age: "pass", liveness: "fail", teen: false, delivered: false },
     { name: "both staff checks passed", age: "pass", liveness: "pass", teen: false, delivered: true },
     { name: "eligible teen and 18-year-old", age: undefined, liveness: undefined, teen: true, delivered: true },
-  ] as const)("Friends booking delivery checks the current roster: $name", async fixture => {
+  ] as const)("Friendship booking delivery checks the current roster: $name", async fixture => {
     await fresh();
     const clock = new SimClock(START);
     const delivered: SendRequest[] = [];
     const { s, otp } = service(clock, {
-      adapter: (_net, runtime) => runtime.app.id !== "friends" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
-        app: "friends", city: "nyc", from: "+12125550199", clock, log: () => {},
+      adapter: (_net, runtime) => runtime.app.id !== "friendship" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
+        app: "friendship", city: "nyc", from: "+12125550199", clock, log: () => {},
         provider: { kind: "sim", send: async request => {
           delivered.push(request);
-          return { providerMessageId: `friends-fixture:${request.idempotencyKey}`, status: "sent" };
+          return { providerMessageId: `friendship-fixture:${request.idempotencyKey}`, status: "sent" };
         } },
       }),
     });
@@ -1402,15 +1402,15 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     for (const [phone, firstName, ageFields] of [
       [recipientPhone, "Ari", recipientAge], [peerPhone, "Blair", { birthdate: peerBirthdate }],
     ] as const) {
-      await web.login("friends", phone);
-      expect((await web.json("friends", "POST", "/api/join", {
-        firstName, ...ageFields, consent: { sms: true, wording: APPS.friends.consent.text },
+      await web.login("friendship", phone);
+      expect((await web.json("friendship", "POST", "/api/join", {
+        firstName, ...ageFields, consent: { sms: true, wording: APPS.friendship.consent.text },
       })).status).toBe(200);
     }
-    const recipient = (await memberOf("friends", recipientPhone))!.id;
-    const peer = (await memberOf("friends", peerPhone))!.id;
+    const recipient = (await memberOf("friendship", recipientPhone))!.id;
+    const peer = (await memberOf("friendship", peerPhone))!.id;
     const roster = [recipient, peer];
-    const snapshot = await loadSnapshot(sql, clock.now(), { app: "friends", city: "nyc" });
+    const snapshot = await loadSnapshot(sql, clock.now(), { app: "friendship", city: "nyc" });
     expect(snapshot.members.find(member => member.id === peer)).toMatchObject({
       age: fixture.teen ? 17 : 18, birthExact: true, ageConflict: false,
     });
@@ -1418,7 +1418,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       expect(snapshot.members.find(member => member.id === recipient)).toMatchObject({ age: 18, birthExact: true, ageConflict: false });
     }
     const verify = async (memberId: string, check: "age" | "liveness", result: "pass" | "fail") => {
-      expect(await (await staff(s, "saf-tok", "POST", `/apps/friends/members/${memberId}/verify`, {
+      expect(await (await staff(s, "saf-tok", "POST", `/apps/friendship/members/${memberId}/verify`, {
         check, result, note: "staff verification fixture",
       })).json()).toEqual({ ok: true });
     };
@@ -1431,7 +1431,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const world = new Mini([
       { id: recipient, name: "Ari", age: fixture.teen ? 18 : 30, area: "Greenpoint", interests: ["climbing"] },
       { id: peer, name: "Blair", age: fixture.teen ? 17 : 18, area: "Greenpoint", interests: ["climbing"] },
-    ], { app: "friends", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
+    ], { app: "friendship", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
     world.clock.set(clock.now());
     Object.assign(world.members[1]!, { birthKey: Number(peerBirthdate.replaceAll("-", "")), birthExact: true });
     if (fixture.teen) Object.assign(world.members[0]!, { birthKey: 20080601, birthExact: true });
@@ -1446,12 +1446,12 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     expect(booked?.participants.toSorted()).toEqual(roster.toSorted());
     expect(booked?.teenRuleAt !== undefined).toBe(fixture.teen);
     clock.set(booked!.meetingAt! - 2 * HOUR);
-    const rt = s.runtimeFor("friends")!;
+    const rt = s.runtimeFor("friendship")!;
     const adapter = rt.adapter as BlooioAdapter;
-    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friends'`;
+    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friendship'`;
     await adapter.engaged(recipientPhone);
     await adapter.lineSafety("review");
-    const id = "friends-staff-verification-booking-fixture";
+    const id = "friendship-staff-verification-booking-fixture";
     await rt.unitOfWork(net => {
       net.importState({ ...net.exportState(), members: ready.members, opps: ready.opps });
       rt.unit.sends.push({ id, memberId: recipient, to: recipientPhone, kind: "transactional", type: "proposal",
@@ -1479,116 +1479,116 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock);
     const web = site(s, clock, otp);
     const phone = newPhone();
-    await web.login("friends", phone);
-    expect((await web.join("friends", 30, "Ari")).status).toBe(200);
-    const id = (await memberOf("friends", phone))!.id;
+    await web.login("friendship", phone);
+    expect((await web.join("friendship", 30, "Ari")).status).toBe(200);
+    const id = (await memberOf("friendship", phone))!.id;
     const now = clock.now(), from = now + HOUR, to = now + 2 * HOUR, end = now + 3 * HOUR;
     await sql`insert into network.presence (app_id, member_id, city, type, from_at, to_at) values
-      ('friends', ${id}, 'sf', 'temporary', ${new Date(from)}, ${new Date(to)}),
-      ('friends', ${id}, 'la', 'temporary', ${new Date(now - HOUR)}, ${new Date(now)}),
-      ('friends', ${id}, 'la', 'temporary', null, null),
-      ('friends', ${id}, 'la', 'temporary', ${new Date(to)}, ${new Date(from)})`;
+      ('friendship', ${id}, 'sf', 'temporary', ${new Date(from)}, ${new Date(to)}),
+      ('friendship', ${id}, 'la', 'temporary', ${new Date(now - HOUR)}, ${new Date(now)}),
+      ('friendship', ${id}, 'la', 'temporary', null, null),
+      ('friendship', ${id}, 'la', 'temporary', ${new Date(to)}, ${new Date(from)})`;
 
-    const snapshot = await loadSnapshot(sql, now, { app: "friends", city: "sf" });
+    const snapshot = await loadSnapshot(sql, now, { app: "friendship", city: "sf" });
     expect(snapshot.members.map(m => m.id)).toEqual([id]);
     expect(snapshot.presence.filter(p => p.type === "temporary").map(p => [p.city, p.from, p.to])).toEqual([["sf", from, to]]);
-    const world = new World(snapshot, resolveConfig({ seed: 1 }), localEmbed, friendsPack);
+    const world = new World(snapshot, resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
     expect([...world.location(id, now, end)]).toEqual([["nyc", [[now, from], [to, end]]], ["sf", [[from, to]]]]);
     expect(presentInNyc(snapshot, id, now, from)).toBe(true);
     expect(presentInNyc(snapshot, id, from, to)).toBe(false);
     expect(presentInNyc(snapshot, id, to, end)).toBe(true);
-    expect((await loadSnapshot(sql, to, { app: "friends", city: "sf" })).members).toEqual([]);
-    expect((await loadSnapshot(sql, to, { app: "friends", city: "sf", homeCities: ["nyc"] })).members.map(m => m.id)).toEqual([id]);
+    expect((await loadSnapshot(sql, to, { app: "friendship", city: "sf" })).members).toEqual([]);
+    expect((await loadSnapshot(sql, to, { app: "friendship", city: "sf", homeCities: ["nyc"] })).members.map(m => m.id)).toEqual([id]);
   }, T);
 
   test("staff with safety on one app hold on that app only and cannot ban; the audit never counts the person's apps", async () => {
     await fresh();
     const clock = new SimClock(START);
-    const { s, otp } = service(clock, { tokens: "safety@peon:peon-safety-tok,safety:saf-tok" });
+    const { s, otp } = service(clock, { tokens: "safety@career:career-safety-tok,safety:saf-tok" });
     const web = site(s, clock, otp);
     const ana = newPhone();
-    await web.login("slop", ana);
-    expect((await web.join("slop", 30, "Ana")).status).toBe(200);
-    await web.login("peon", ana);
-    expect((await web.join("peon", 30, "Ana")).status).toBe(200);
-    const peon = (await memberOf("peon", ana))!.id, slop = (await memberOf("slop", ana))!.id;
+    await web.login("love", ana);
+    expect((await web.join("love", 30, "Ana")).status).toBe(200);
+    await web.login("career", ana);
+    expect((await web.join("career", 30, "Ana")).status).toBe(200);
+    const career = (await memberOf("career", ana))!.id, love = (await memberOf("love", ana))!.id;
     const held = async (app: AppId, id: string) => {
       const st = (await sql`select state from network.network_state where id = ${`${app}:nyc`}`)[0]?.state;
       const x = typeof st === "string" ? JSON.parse(st) : st;
       return (x?.trust ?? []).some((t: any) => t.id === id && t.level === "hold");
     };
-    // Before the fix a peon-only reviewer held the person on slop.date too, and the audit row said "apps: 2".
-    const localHold = await staff(s, "peon-safety-tok", "POST", "/apps/peon/safety/hold", { memberId: peon, note: "report after an interview" });
+    // Before the fix a career-only reviewer held the person on slop.date too, and the audit row said "apps: 2".
+    const localHold = await staff(s, "career-safety-tok", "POST", "/apps/career/safety/hold", { memberId: career, note: "report after an interview" });
     expect([localHold.status, await localHold.json()]).toEqual([200, { reach: "app", ok: true }]);
-    expect([await held("peon", peon), await held("slop", slop)]).toEqual([true, false]);
-    expect(await (await staff(s, "peon-safety-tok", "POST", "/apps/peon/safety/ban", { memberId: peon, by: "phone", note: "repeated reports" })).json()).toEqual({ ok: false, reason: "needs_safety_everywhere" });
+    expect([await held("career", career), await held("love", love)]).toEqual([true, false]);
+    expect(await (await staff(s, "career-safety-tok", "POST", "/apps/career/safety/ban", { memberId: career, by: "phone", note: "repeated reports" })).json()).toEqual({ ok: false, reason: "needs_safety_everywhere" });
     expect((await sql`select count(*)::int as n from platform.bans`)[0].n).toBe(0);
     const details = (await sql`select detail from network.staff_audit where action = 'safety'`).map((r: any) => (typeof r.detail === "string" ? JSON.parse(r.detail) : r.detail));
     for (const d of details) expect("apps" in d).toBe(false);
     // Safety on every app: the hold reaches every app.
-    expect((await staff(s, "saf-tok", "POST", "/apps/peon/safety/hold", { memberId: peon, note: "cross-app review" })).status).toBe(200);
-    expect(await held("slop", slop)).toBe(true);
+    expect((await staff(s, "saf-tok", "POST", "/apps/career/safety/hold", { memberId: career, note: "cross-app review" })).status).toBe(200);
+    expect(await held("love", love)).toBe(true);
   }, T);
 
   test("scoped staff holds survive leave, restart and rejoin until an authorized app lift", async () => {
     // spec/staffSafetyService.md, "A staff hold survives ordinary app membership changes"
     await fresh();
     const clock = new SimClock(START);
-    const tokens = "safety@peon:peon-safety-tok,safety@slop:slop-safety-tok,safety:saf-tok";
+    const tokens = "safety@career:career-safety-tok,safety@love:love-safety-tok,safety:saf-tok";
     const initial = service(clock, { tokens });
     const phone = newPhone();
     let web = site(initial.s, clock, initial.otp);
-    await web.login("slop", phone);
-    expect((await web.join("slop", 30, "Ari")).status).toBe(200);
-    await web.login("peon", phone);
-    expect((await web.join("peon", 30, "Ari")).status).toBe(200);
-    const former = (await memberOf("peon", phone))!.id;
-    const slopId = (await memberOf("slop", phone))!.id;
+    await web.login("love", phone);
+    expect((await web.join("love", 30, "Ari")).status).toBe(200);
+    await web.login("career", phone);
+    expect((await web.join("career", 30, "Ari")).status).toBe(200);
+    const former = (await memberOf("career", phone))!.id;
+    const loveId = (await memberOf("love", phone))!.id;
     const status = async (app: AppId, id: string) => {
       const snapshot = await loadSnapshot(sql, clock.now(), { app });
       return (snapshot.members.find(member => member.id === id) as { accountStatus: string } | undefined)?.accountStatus;
     };
-    expect(await (await staff(initial.s, "peon-safety-tok", "POST", "/apps/peon/safety/hold", { memberId: former, note: "local safety review" })).json()).toEqual({ reach: "app", ok: true });
-    expect(await status("peon", former)).toBe("restricted");
-    expect(await status("slop", slopId)).toBe("active");
+    expect(await (await staff(initial.s, "career-safety-tok", "POST", "/apps/career/safety/hold", { memberId: former, note: "local safety review" })).json()).toEqual({ reach: "app", ok: true });
+    expect(await status("career", former)).toBe("restricted");
+    expect(await status("love", loveId)).toBe("active");
     expect(await text(initial.s, clock, phone, "leave peon.biz")).toBe("left");
-    expect(await memberOf("peon", phone)).toBeUndefined();
+    expect(await memberOf("career", phone)).toBeUndefined();
     await initial.s.close();
 
     const restarted = service(clock, { tokens });
     await restarted.s.start();
     web = site(restarted.s, clock, restarted.otp);
-    await web.login("peon", phone);
-    expect((await web.join("peon", 30, "Ari")).status).toBe(200);
-    const current = (await memberOf("peon", phone))!.id;
+    await web.login("career", phone);
+    expect((await web.join("career", 30, "Ari")).status).toBe(200);
+    const current = (await memberOf("career", phone))!.id;
     expect(current).not.toBe(former);
-    expect(await status("peon", current)).toBe("restricted");
+    expect(await status("career", current)).toBe("restricted");
     const [serviceProjection] = await sql.begin(async tx => {
       await tx`set local role network_service`;
-      await tx`select set_config('app.app_id','peon',true)`;
-      return tx`select staff_held from platform.matching_ages where app_id='peon' and member_id=${current}`;
+      await tx`select set_config('app.app_id','career',true)`;
+      return tx`select staff_held from platform.matching_ages where app_id='career' and member_id=${current}`;
     });
     expect(serviceProjection).toEqual({ staff_held: true });
     const lift = (app: AppId, token: string, memberId: string) => staff(restarted.s, token, "POST", `/apps/${app}/safety/lift`, { memberId, note: "staff resolved review" });
-    expect(await (await lift("peon", "peon-safety-tok", current)).json()).toEqual({ ok: true });
-    expect(await status("peon", current)).toBe("active");
+    expect(await (await lift("career", "career-safety-tok", current)).json()).toEqual({ ok: true });
+    expect(await status("career", current)).toBe("active");
 
-    expect(await (await staff(restarted.s, "saf-tok", "POST", "/apps/peon/safety/hold", { memberId: current, note: "global safety review" })).json()).toEqual({ reach: "all", ok: true });
-    expect(await (await lift("peon", "peon-safety-tok", current)).json()).toEqual({ ok: false, reason: "needs_safety_everywhere" });
-    expect(await status("peon", current)).toBe("restricted");
-    expect(await (await lift("peon", "saf-tok", current)).json()).toEqual({ ok: true });
-    expect(await status("peon", current)).toBe("active");
-    expect(await status("slop", slopId)).toBe("restricted");
-    expect(await (await lift("slop", "slop-safety-tok", slopId)).json()).toEqual({ ok: false, reason: "needs_safety_everywhere" });
+    expect(await (await staff(restarted.s, "saf-tok", "POST", "/apps/career/safety/hold", { memberId: current, note: "global safety review" })).json()).toEqual({ reach: "all", ok: true });
+    expect(await (await lift("career", "career-safety-tok", current)).json()).toEqual({ ok: false, reason: "needs_safety_everywhere" });
+    expect(await status("career", current)).toBe("restricted");
+    expect(await (await lift("career", "saf-tok", current)).json()).toEqual({ ok: true });
+    expect(await status("career", current)).toBe("active");
+    expect(await status("love", loveId)).toBe("restricted");
+    expect(await (await lift("love", "love-safety-tok", loveId)).json()).toEqual({ ok: false, reason: "needs_safety_everywhere" });
 
     clock.advance(HOUR);
-    await web.login("friends", phone);
-    expect((await web.join("friends", 30, "Ari")).status).toBe(200);
-    const friendsId = (await memberOf("friends", phone))!.id;
-    expect(await status("friends", friendsId)).toBe("restricted");
-    expect(await (await lift("friends", "saf-tok", friendsId)).json()).toEqual({ ok: true });
-    expect(await status("friends", friendsId)).toBe("active");
-    expect(await status("slop", slopId)).toBe("restricted");
+    await web.login("friendship", phone);
+    expect((await web.join("friendship", 30, "Ari")).status).toBe(200);
+    const friendshipId = (await memberOf("friendship", phone))!.id;
+    expect(await status("friendship", friendshipId)).toBe("restricted");
+    expect(await (await lift("friendship", "saf-tok", friendshipId)).json()).toEqual({ ok: true });
+    expect(await status("friendship", friendshipId)).toBe("active");
+    expect(await status("love", loveId)).toBe("restricted");
 
     const person = (await restarted.s.accounts.personFor(phone))!;
     expect(await sql`select app_id from platform.staff_safety_holds where person_id=${person.id}`).toEqual([{ app_id: null }]);
@@ -1600,19 +1600,19 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     // spec/staffSafetyService.md, "A committed trust hold follows the person through ordinary app leave"
     await fresh();
     const clock = new SimClock(START);
-    const { s, otp } = service(clock, { tokens: "safety@peon:peon-safety-tok" });
+    const { s, otp } = service(clock, { tokens: "safety@career:career-safety-tok" });
     const web = site(s, clock, otp);
     const phone = newPhone(), watchPhone = newPhone();
-    for (const [app, e164, name] of [["slop", phone, "Ari"], ["peon", phone, "Ari"], ["peon", watchPhone, "Blair"]] as const) {
+    for (const [app, e164, name] of [["love", phone, "Ari"], ["career", phone, "Ari"], ["career", watchPhone, "Blair"]] as const) {
       await web.login(app, e164);
       expect((await web.join(app, 30, name)).status).toBe(200);
     }
     const person = (await s.accounts.personFor(phone))!;
     const watchPerson = (await s.accounts.personFor(watchPhone))!;
-    const former = (await memberOf("peon", phone))!.id;
-    const watchId = (await memberOf("peon", watchPhone))!.id;
-    const slop = (await memberOf("slop", phone))!.id;
-    const rt = s.runtimeFor("peon")!;
+    const former = (await memberOf("career", phone))!.id;
+    const watchId = (await memberOf("career", watchPhone))!.id;
+    const love = (await memberOf("love", phone))!.id;
+    const rt = s.runtimeFor("career")!;
     await rt.unitOfWork(n => {
       for (const id of [former, watchId]) n.trust.add(id, clock.now(), "block_abuse", WATCH);
     });
@@ -1633,32 +1633,32 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       s.people.beginAppLeave = beginAppLeave;
     }
     expect(await text(s, clock, watchPhone, "leave peon.biz")).toBe("left");
-    expect(await sql`select app_id from platform.staff_safety_holds where person_id=${person.id}`).toEqual([{ app_id: "peon" }]);
+    expect(await sql`select app_id from platform.staff_safety_holds where person_id=${person.id}`).toEqual([{ app_id: "career" }]);
     expect(await sql`select origin from platform.staff_safety_holds where person_id=${person.id}`).toEqual([{ origin: "automatic_carryover" }]);
     expect(await sql`select app_id from platform.staff_safety_holds where person_id=${watchPerson.id}`).toEqual([]);
-    expect(await memberOf("peon", phone)).toBeUndefined();
+    expect(await memberOf("career", phone)).toBeUndefined();
 
-    await web.login("peon", phone);
-    expect((await web.join("peon", 30, "Ari")).status).toBe(200);
-    const current = (await memberOf("peon", phone))!.id;
+    await web.login("career", phone);
+    expect((await web.join("career", 30, "Ari")).status).toBe(200);
+    const current = (await memberOf("career", phone))!.id;
     expect(current).not.toBe(former);
-    expect(await sql`select app_id,staff_held from platform.matching_ages where member_id in (${current},${slop}) order by app_id`)
-      .toEqual([{ app_id: "peon", staff_held: true }, { app_id: "slop", staff_held: false }]);
-    const lifted = await staff(s, "peon-safety-tok", "POST", "/apps/peon/safety/lift", { memberId: current, note: "staff resolved review" });
+    expect(await sql`select app_id,staff_held from platform.matching_ages where member_id in (${current},${love}) order by app_id`)
+      .toEqual([{ app_id: "career", staff_held: true }, { app_id: "love", staff_held: false }]);
+    const lifted = await staff(s, "career-safety-tok", "POST", "/apps/career/safety/lift", { memberId: current, note: "staff resolved review" });
     expect(await lifted.json()).toEqual({ ok: true });
     expect(await sql`select app_id from platform.staff_safety_holds where person_id=${person.id}`).toEqual([]);
-    expect(await sql`select staff_held from platform.matching_ages where app_id='peon' and member_id=${current}`).toEqual([{ staff_held: false }]);
+    expect(await sql`select staff_held from platform.matching_ages where app_id='career' and member_id=${current}`).toEqual([{ staff_held: false }]);
   }, T);
 
   test.each(["staff review", "account erasure"] as const)("an open report follows ordinary app leave until %s", async disposition => {
     // spec/safetyCase.md, "The exact open report follows its subject through ordinary app leave"
     await fresh();
     const clock = new SimClock(START);
-    const tokens = "safety:saf-tok,safety@friends:friends-safety-tok";
+    const tokens = "safety:saf-tok,safety@friendship:friendship-safety-tok";
     const delivered: SendRequest[] = [];
     const options: Partial<ServiceOptions> = { tokens,
-      adapter: (_net, runtime) => runtime.app.id !== "friends" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
-        app: "friends", city: "nyc", from: "+12125550199", clock, log: () => {},
+      adapter: (_net, runtime) => runtime.app.id !== "friendship" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
+        app: "friendship", city: "nyc", from: "+12125550199", clock, log: () => {},
         provider: { kind: "sim", send: async request => {
           delivered.push(request);
           return { providerMessageId: `report-carryover:${request.idempotencyKey}`, status: "sent" };
@@ -1668,20 +1668,20 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const { s, otp } = service(clock, options);
     const web = site(s, clock, otp);
     const subjectPhone = newPhone(), reporterPhone = newPhone(), peerPhone = newPhone();
-    for (const [app, phone, name] of [["friends", subjectPhone, "Ari"], ["slop", subjectPhone, "Ari"],
-      ["friends", reporterPhone, "Blair"], ["friends", peerPhone, "Casey"]] as const) {
+    for (const [app, phone, name] of [["friendship", subjectPhone, "Ari"], ["love", subjectPhone, "Ari"],
+      ["friendship", reporterPhone, "Blair"], ["friendship", peerPhone, "Casey"]] as const) {
       await web.login(app, phone);
       expect((await web.join(app, 30, name)).status).toBe(200);
     }
     const person = (await s.accounts.personFor(subjectPhone))!;
-    const former = (await memberOf("friends", subjectPhone))!.id;
-    const reporter = (await memberOf("friends", reporterPhone))!.id;
-    const otherApp = (await memberOf("slop", subjectPhone))!.id;
-    const rt = s.runtimeFor("friends")!;
+    const former = (await memberOf("friendship", subjectPhone))!.id;
+    const reporter = (await memberOf("friendship", reporterPhone))!.id;
+    const otherApp = (await memberOf("love", subjectPhone))!.id;
+    const rt = s.runtimeFor("friendship")!;
     const bookedPair = async (first: string, second: string, otherName: string) => {
       const world = new Mini([{ id: first, name: "Ari", age: 30, area: "Greenpoint", interests: ["hiking"] },
         { id: second, name: otherName, age: 30, area: "Greenpoint", interests: ["hiking"] }],
-        { app: "friends", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
+        { app: "friendship", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
       world.clock.set(clock.now());
       world.verify(first, second);
       await world.onboard(first, second);
@@ -1692,7 +1692,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       expect(opportunity.stage).toBe("scheduled");
       return { state, opportunity };
     };
-    await verifyFriendsAdults(s, former, reporter);
+    await verifyFriendshipAdults(s, former, reporter);
     const booked = await bookedPair(former, reporter, "Blair");
     await rt.unitOfWork(net => net.importState({ ...net.exportState(), members: booked.state.members, opps: booked.state.opps }));
     expect(await text(s, clock, reporterPhone, "report Ari, he was rude and kept texting me")).toBe("handled");
@@ -1714,9 +1714,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const harassment = reports[0]!.id, scam = reports[2]!.id;
     const carryovers = () => sql`select app_id,origin_runtime_id,report_id from platform.report_safety_carryovers
       where person_id=${person.id} order by report_id`;
-    expect(await carryovers()).toEqual([harassment, scam].map(report_id => ({ app_id: "friends", origin_runtime_id: "friends:nyc", report_id })));
+    expect(await carryovers()).toEqual([harassment, scam].map(report_id => ({ app_id: "friendship", origin_runtime_id: "friendship:nyc", report_id })));
     expect(await sql`select origin from platform.staff_safety_holds where person_id=${person.id}`).toEqual([]);
-    expect(await memberOf("friends", subjectPhone)).toBeUndefined();
+    expect(await memberOf("friendship", subjectPhone)).toBeUndefined();
     await s.close();
 
     const restarted = service(clock, options);
@@ -1727,18 +1727,18 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       return;
     }
     const browser = site(restarted.s, clock, restarted.otp);
-    await browser.login("friends", subjectPhone);
-    expect((await browser.join("friends", 30, "Ari")).status).toBe(200);
-    const current = (await memberOf("friends", subjectPhone))!.id;
+    await browser.login("friendship", subjectPhone);
+    expect((await browser.join("friendship", 30, "Ari")).status).toBe(200);
+    const current = (await memberOf("friendship", subjectPhone))!.id;
     expect(current).not.toBe(former);
     const status = () => sql`select app_id,staff_held,report_held from platform.matching_ages
       where member_id in (${current},${otherApp}) order by app_id`;
-    const other = { app_id: "slop", staff_held: false, report_held: false };
-    expect(await status()).toEqual([{ app_id: "friends", staff_held: false, report_held: true }, other]);
-    const active = restarted.s.runtimeFor("friends")!, adapter = active.adapter as BlooioAdapter;
-    const peer = (await memberOf("friends", peerPhone))!.id;
-    await verifyFriendsAdults(restarted.s, current, peer);
-    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friends'`;
+    const other = { app_id: "love", staff_held: false, report_held: false };
+    expect(await status()).toEqual([{ app_id: "friendship", staff_held: false, report_held: true }, other]);
+    const active = restarted.s.runtimeFor("friendship")!, adapter = active.adapter as BlooioAdapter;
+    const peer = (await memberOf("friendship", peerPhone))!.id;
+    await verifyFriendshipAdults(restarted.s, current, peer);
+    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friendship'`;
     const queueBookingReply = async (id: string) => {
       const next = await bookedPair(current, peer, "Casey");
       clock.set(next.opportunity.meetingAt! - 2 * HOUR);
@@ -1762,21 +1762,21 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       .toEqual([{ status: "suppressed_ineligible", note: "opportunity_roster_blocked", attempts: 0 }]);
     expect(delivered.some(request => request.idempotencyKey === `tn:${messageId}`)).toBe(false);
 
-    const decide = async (action: string, body: object, app: AppId = "friends", token = "friends-safety-tok") =>
+    const decide = async (action: string, body: object, app: AppId = "friendship", token = "friendship-safety-tok") =>
       (await staff(restarted.s, token, "POST", `/apps/${app}/safety/${action}`, { ...body, note: "staff reviewed the report" })).json();
-    expect(await decide("dismiss", { reportId: harassment }, "slop", "saf-tok")).toEqual({ ok: false, reason: "unknown_report" });
+    expect(await decide("dismiss", { reportId: harassment }, "love", "saf-tok")).toEqual({ ok: false, reason: "unknown_report" });
     expect(await decide("hold", { memberId: former })).toEqual({ reach: "app", ok: false, reason: "unknown_member" });
-    expect(await decide("ban", { memberId: former, reportId: harassment, by: "person" }, "friends", "saf-tok"))
+    expect(await decide("ban", { memberId: former, reportId: harassment, by: "person" }, "friendship", "saf-tok"))
       .toEqual({ ok: false, reason: "no_person" });
     expect(await decide("hold", { memberId: current, reportId: harassment })).toEqual({ reach: "app", ok: false, reason: "unknown_report" });
     expect(await decide("hold", { memberId: former, reportId: scam })).toEqual({ reach: "app", ok: true });
-    expect(await status()).toEqual([{ app_id: "friends", staff_held: true, report_held: true }, other]);
+    expect(await status()).toEqual([{ app_id: "friendship", staff_held: true, report_held: true }, other]);
     expect(await decide("lift", { memberId: current })).toEqual({ ok: true });
-    expect(await status()).toEqual([{ app_id: "friends", staff_held: false, report_held: true }, other]);
+    expect(await status()).toEqual([{ app_id: "friendship", staff_held: false, report_held: true }, other]);
     expect(await decide("dismiss", { reportId: harassment })).toEqual({ ok: true });
     expect(await decide("dismiss", { reportId: harassment })).toEqual({ ok: false, reason: "already_dismissed" });
     expect(await carryovers()).toEqual([]);
-    expect(await status()).toEqual([{ app_id: "friends", staff_held: false, report_held: false }, other]);
+    expect(await status()).toEqual([{ app_id: "friendship", staff_held: false, report_held: false }, other]);
     const clearedId = "report-carryover-cleared-booking-fixture";
     await queueBookingReply(clearedId);
     expect(await adapter.queue.statusOf(clearedId)).toBe("sent");
@@ -1792,18 +1792,18 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     await s.start();
     const web = site(s, clock, otp);
     const subjectPhone = newPhone(), reporterPhone = newPhone();
-    for (const [app, phone, name] of [["friends", subjectPhone, "Ari"], ["peon", subjectPhone, "Ari"],
-      ["friends", reporterPhone, "Blair"]] as const) {
+    for (const [app, phone, name] of [["friendship", subjectPhone, "Ari"], ["career", subjectPhone, "Ari"],
+      ["friendship", reporterPhone, "Blair"]] as const) {
       await web.login(app, phone);
       expect((await web.join(app, 30, name)).status).toBe(200);
     }
     const person = (await s.accounts.personFor(subjectPhone))!;
-    const former = (await memberOf("friends", subjectPhone))!.id;
-    const other = (await memberOf("peon", subjectPhone))!.id;
-    const reporter = (await memberOf("friends", reporterPhone))!.id;
+    const former = (await memberOf("friendship", subjectPhone))!.id;
+    const other = (await memberOf("career", subjectPhone))!.id;
+    const reporter = (await memberOf("friendship", reporterPhone))!.id;
     const signed = async (from: string, messageId: string, text: string) => {
       clock.advance(MINUTE);
-      const input: TurnRequest = { app: "friends", channel: "blooio", transport: "imessage", from, to: null,
+      const input: TurnRequest = { app: publicAppId("friendship"), channel: "blooio", transport: "imessage", from, to: null,
         messageId, text, receivedAt: clock.now() };
       const body = JSON.stringify(input);
       const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(clock.now() / 1000) });
@@ -1812,9 +1812,9 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       return await response.json() as TurnResponse;
     };
     expect(await signed(reporterPhone, "stranger-minor-report", "report Ari, he's only 15")).toMatchObject({
-      outcome: "handled", app: "friends",
+      outcome: "handled", app: "friendship",
     });
-    const initial = s.runtimeFor("friends")!;
+    const initial = s.runtimeFor("friendship")!;
     const state = await initial.pg.load();
     expect(state?.members.find(member => member.id === former)).toMatchObject({ minor: true, minorReported: true });
     const report = state?.reports?.find(item => item.subjectId === former);
@@ -1823,37 +1823,37 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const reportId = report!.id;
 
     expect(await signed(subjectPhone, "minor-report-subject-leave", "leave friends.help")).toMatchObject({
-      outcome: "handled", app: "friends", replies: [expect.any(String)],
-      consent: { state: "opted_out", scope: "app", app: "friends" },
+      outcome: "handled", app: "friendship", replies: [expect.any(String)],
+      consent: { state: "opted_out", scope: "app", app: "friendship" },
     });
-    expect(await memberOf("friends", subjectPhone)).toBeUndefined();
+    expect(await memberOf("friendship", subjectPhone)).toBeUndefined();
     await s.close();
 
     const restarted = service(clock, options);
     await restarted.s.start();
     const browser = site(restarted.s, clock, restarted.otp);
-    await browser.login("friends", subjectPhone);
-    expect((await browser.join("friends", 30, "Ari")).status).toBe(200);
-    const current = (await memberOf("friends", subjectPhone))!.id;
+    await browser.login("friendship", subjectPhone);
+    expect((await browser.join("friendship", 30, "Ari")).status).toBe(200);
+    const current = (await memberOf("friendship", subjectPhone))!.id;
     expect(current).not.toBe(former);
     expect((await restarted.s.accounts.personFor(subjectPhone))?.id).toBe(person.id);
     const matching = () => sql`select app_id,staff_held,report_held from platform.matching_ages
       where member_id in (${current},${other}) order by app_id`;
-    const unaffected = { app_id: "peon", staff_held: false, report_held: false };
-    const restricted = [{ app_id: "friends", staff_held: false, report_held: true }, unaffected];
+    const unaffected = { app_id: "career", staff_held: false, report_held: false };
+    const restricted = [unaffected, { app_id: "friendship", staff_held: false, report_held: true }];
     expect(await matching()).toEqual(restricted);
     const carryovers = () => sql`select app_id,origin_runtime_id,report_id from platform.report_safety_carryovers
       where person_id=${person.id}`;
-    expect(await carryovers()).toEqual([{ app_id: "friends", origin_runtime_id: "friends:nyc", report_id: reportId }]);
+    expect(await carryovers()).toEqual([{ app_id: "friendship", origin_runtime_id: "friendship:nyc", report_id: reportId }]);
 
     const dismiss = async (app: AppId) => (await staff(restarted.s, "saf-tok", "POST", `/apps/${app}/safety/dismiss`, {
       reportId, note: "staff reviewed the age report",
     })).json();
-    expect(await dismiss("peon")).toEqual({ ok: false, reason: "unknown_report" });
+    expect(await dismiss("career")).toEqual({ ok: false, reason: "unknown_report" });
     expect(await matching()).toEqual(restricted);
-    expect(await dismiss("friends")).toEqual({ ok: true });
+    expect(await dismiss("friendship")).toEqual({ ok: true });
     expect(await carryovers()).toEqual([]);
-    expect(await matching()).toEqual([{ app_id: "friends", staff_held: false, report_held: false }, unaffected]);
+    expect(await matching()).toEqual([unaffected, { app_id: "friendship", staff_held: false, report_held: false }]);
   }, T);
 
   test.each(["hold", "ban"] as const)("a committed global %s stops queued peer delivery while a related runtime is still waiting", async decision => {
@@ -1862,8 +1862,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const clock = new SimClock(START);
     const delivered: SendRequest[] = [];
     const { s, otp } = service(clock, {
-      adapter: (_net, runtime) => runtime.app.id !== "friends" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
-        app: "friends", city: "nyc", from: "+12125550199", clock, log: () => {},
+      adapter: (_net, runtime) => runtime.app.id !== "friendship" ? new DryRunAdapter(() => {}) : new BlooioAdapter({
+        app: "friendship", city: "nyc", from: "+12125550199", clock, log: () => {},
         provider: { kind: "sim", send: async request => {
           delivered.push(request);
           return { providerMessageId: `safety-fixture:${request.idempotencyKey}`, status: "sent" };
@@ -1872,18 +1872,18 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     });
     const phone = newPhone(), recipientPhone = newPhone();
     const web = site(s, clock, otp);
-    for (const [app, e164, name] of [["slop", phone, "Ari"], ["friends", phone, "Ari"], ["friends", recipientPhone, "Blair"]] as const) {
+    for (const [app, e164, name] of [["love", phone, "Ari"], ["friendship", phone, "Ari"], ["friendship", recipientPhone, "Blair"]] as const) {
       await web.login(app, e164);
       expect((await web.join(app, 30, name)).status).toBe(200);
     }
-    const slopId = (await memberOf("slop", phone))!.id;
-    const peerId = (await memberOf("friends", phone))!.id, recipient = (await memberOf("friends", recipientPhone))!.id;
-    await verifyFriendsAdults(s, peerId, recipient);
-    const rt = s.runtimeFor("friends")!;
+    const loveId = (await memberOf("love", phone))!.id;
+    const peerId = (await memberOf("friendship", phone))!.id, recipient = (await memberOf("friendship", recipientPhone))!.id;
+    await verifyFriendshipAdults(s, peerId, recipient);
+    const rt = s.runtimeFor("friendship")!;
     const adapter = rt.adapter as BlooioAdapter;
     const world = new Mini([{ id: peerId, name: "Ari", age: 30, area: "Greenpoint", interests: ["hiking"] },
       { id: recipient, name: "Blair", age: 30, area: "Greenpoint", interests: ["hiking"] }],
-      { app: "friends", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
+      { app: "friendship", inlineJudge: simulatedReviewJudge({ exceptions: false }), plans: false, growth: false });
     world.clock.set(clock.now());
     world.verify(peerId, recipient);
     await world.onboard(peerId, recipient);
@@ -1893,7 +1893,7 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
     const booked = ready.opps.find(opportunity => opportunity.id === opportunityId)!;
     expect(booked.stage).toBe("scheduled");
     clock.set(booked.meetingAt! - 2 * HOUR);
-    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friends'`;
+    await sql`update network.members set prefs=prefs || ${{ quietHours: [0, 0] }}::jsonb where app_id='friendship'`;
     await adapter.engaged(recipientPhone);
     await adapter.lineSafety("review");
     const notice = "staff-restriction-queued-booking-fixture";
@@ -1913,8 +1913,8 @@ describe.skipIf(!pgAvailable)("reports, holds, bans and photos through the servi
       await allowProjection;
       return unit(fn, scheduling);
     };
-    const applying = staff(s, "saf-tok", "POST", `/apps/slop/safety/${decision}`, {
-      memberId: slopId, note: "reviewed global restriction", ...(decision === "ban" ? { by: "person" } : {}),
+    const applying = staff(s, "saf-tok", "POST", `/apps/love/safety/${decision}`, {
+      memberId: loveId, note: "reviewed global restriction", ...(decision === "ban" ? { by: "person" } : {}),
     });
     try {
       await Promise.race([pendingProjection, applying.then(() => { throw new Error("The restriction did not reach the related runtime"); })]);

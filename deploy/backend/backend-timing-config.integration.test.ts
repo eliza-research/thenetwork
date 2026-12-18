@@ -56,7 +56,7 @@ describe.skipIf(!pgAvailable)("deployed backend timing numbers (SD-370)", () => 
   test("health uses completed ticks when a peer holds the runtime lock", async () => {
     // spec/backendHealth.md, "Read tick lateness only after a successful database ping"
     const clock = new SimClock(START);
-    const appCity = "friends:nyc";
+    const appCity = "friendship:nyc";
     const makeService = (instance: string) => new NetworkService({
       url: URL_, clock, instance, env: { PLATFORM_ENV: "dev" },
       networks: [{ id: appCity, matchingEnabled: false }], notify: false, log: () => {},

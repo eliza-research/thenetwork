@@ -1,4 +1,4 @@
-import { JOB_INTENT } from "@thenetwork/engine/src/packs/business/schema.ts";
+import { JOB_INTENT } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { reconcileLegacyIntent, type IntentControl } from "@thenetwork/core/rules/standingIntentManagement";
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { standingIntentDeadline } from "../../core/src/standing-intent.ts";

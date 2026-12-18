@@ -51,14 +51,14 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const person = async (age: number) => {
       const n = k++;
       const p = await people.createPerson({ id: crypto.randomUUID(), e164: `+1212555${String(3000 + n).padStart(4, "0")}`, method: "otp_sms", at: now, lowestAge: age });
-      await people.putMembership({ app: "slop", personId: p.id, memberId: `slop_pages_${process.pid}_${n}`, state: "active", review: null, firstName: `P${n}`, profile: {}, joinedAt: now, leftAt: null });
+      await people.putMembership({ app: "love", personId: p.id, memberId: `love_pages_${process.pid}_${n}`, state: "active", review: null, firstName: `P${n}`, profile: {}, joinedAt: now, leftAt: null });
       return p.id;
     };
     const sender = await person(29), recipient = await person(31);
     const ids: string[] = [];
-    for (const tag of [1, 2, 3]) { const r = await photos.upload(sender, "slop", jpeg(tag), PHOTO_CONSENT.version); if (!r.ok) throw new Error(r.reason); ids.push(r.value.id); }
+    for (const tag of [1, 2, 3]) { const r = await photos.upload(sender, "love", jpeg(tag), PHOTO_CONSENT.version); if (!r.ok) throw new Error(r.reason); ids.push(r.value.id); }
     const binding = { senderPersonId: sender, recipientPersonId: recipient, senderMemberId: "member_sender", recipientMemberId: "member_recipient" };
-    const shaById = new Map((await photos.rows(sender, "slop")).map(r => [r.id, r.sha256]));
+    const shaById = new Map((await photos.rows(sender, "love")).map(r => [r.id, r.sha256]));
     const numberOf = (image: PhotoScreenImage) => ids.findIndex(id => shaById.get(id) === createHash("sha256").update(image.bytes).digest("hex")) + 1;
     let allowed = true;
     let nextAuthorize: (() => void) | undefined;
@@ -86,7 +86,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
       },
     });
     const draft = (proposed: number[]) => sql.begin(tx => relay.saveDraft(tx, {
-      personId: sender, app: "slop", purpose: "send", threadId: "thread_pages", recipientMemberId: "member_recipient",
+      personId: sender, app: "love", purpose: "send", threadId: "thread_pages", recipientMemberId: "member_recipient",
       shownIds: ids, proposedIds: proposed.map(n => ids[n - 1]!), wantsSet: proposed.length > 1, listed: false, prompt: { via: "send" },
     }));
     const linkPurposes = new Map<string, string>();
@@ -96,7 +96,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
       linkPurposes.set(value, url.pathname.split("/").at(-1)!);
       return value;
     };
-    const call = async (action: string, body: Record<string, unknown>, cookie?: string, app: AppId = "slop", purpose?: string | null) => {
+    const call = async (action: string, body: Record<string, unknown>, cookie?: string, app: AppId = "love", purpose?: string | null) => {
       const requestedPurpose = purpose === undefined ? linkPurposes.get(String(body.token)) ?? "check" : purpose;
       const res = (await pages.route(new Request(`https://${APPS[app].domain}/api/photos/page/${action}`, {
         method: "POST", headers: { "content-type": "application/json", ...(cookie ? { cookie: `${PHOTO_PAGE_COOKIE}=${cookie}` } : {}),
@@ -110,21 +110,21 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     };
     const ask = async (proposed: number[]) => {
       const d = await draft(proposed);
-      return sql.begin(async tx => (await relay.prepareOffer(sender, "slop", d.draftId, d.revision, now))!.commit(tx));
+      return sql.begin(async tx => (await relay.prepareOffer(sender, "love", d.draftId, d.revision, now))!.commit(tx));
     };
     const ready = async (proposed: number[]) => {
       const offer = await ask(proposed);
       expect(offer.phase).toBe("asking");
       expect((await sql.begin(tx => relay.answer(tx, offer.offerId!, recipient, "yes"))).outcome).toBe("taken");
-      for (const d of await relay.screensDue("slop", offer.offerId)) expect(await relay.screen(d.itemId)).toBe("ReleasePhoto");
+      for (const d of await relay.screensDue("love", offer.offerId)) expect(await relay.screen(d.itemId)).toBe("ReleasePhoto");
       const settled = await sql.begin(tx => relay.settle(tx, offer.offerId!));
       expect(settled?.phase).toBe("ready");
       return { offerId: offer.offerId!, link: settled!.viewLink! };
     };
-    const access = async () => (await relay.holdings(sender, "slop")).map(h => h.access.map(({ firstName, state }) => ({ firstName, state })));
-    const sharedWith = async () => (await relay.slots(sender, "slop")).map(s => s.sharedWith);
-    const noticesOf = async (offerId: string) => (await relay.notices("slop")).filter(n => n.offerId === offerId).map(n => n.notice);
-    const withdraw = (photoIds: string[] | null) => sql.begin(tx => relay.withdraw(tx, "slop", sender, "thread_pages", photoIds));
+    const access = async () => (await relay.holdings(sender, "love")).map(h => h.access.map(({ firstName, state }) => ({ firstName, state })));
+    const sharedWith = async () => (await relay.slots(sender, "love")).map(s => s.sharedWith);
+    const noticesOf = async (offerId: string) => (await relay.notices("love")).filter(n => n.offerId === offerId).map(n => n.notice);
+    const withdraw = (photoIds: string[] | null) => sql.begin(tx => relay.withdraw(tx, "love", sender, "thread_pages", photoIds));
     const yes = async (offerId: string) => expect((await sql.begin(tx => relay.answer(tx, offerId, recipient, "yes"))).outcome).toBe("taken");
     const settle = (offerId: string) => sql.begin(tx => relay.settle(tx, offerId));
     const itemsOf = async (offerId: string) => (await sql`select id, state, screen_attempts, reviewer_id from platform.photo_relay_items where offer_id = ${offerId} order by array_position(${ids}::text[], photo_id)`)
@@ -135,8 +135,8 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
       beforeAuthorize: (notify: () => void) => { nextAuthorize = notify; },
       beforeObjectRead: (notify: () => Promise<void>) => { nextObjectRead = notify; },
       pauseRecipient: async () => {
-        const membership = await people.getMembership(recipient, "slop");
-        if (!membership) throw new Error("No Slop membership for the recipient");
+        const membership = await people.getMembership(recipient, "love");
+        if (!membership) throw new Error("No Love membership for the recipient");
         await people.putMembership({ ...membership, state: "paused" });
       },
       screenAs: (decide: (image: PhotoScreenImage) => PhotoScreenResult) => { verdict = decide; }, cut: () => { allowed = false; }, tick: (ms: number) => { now += ms; },
@@ -148,24 +148,24 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const w = await world();
     const draft = await w.draft([1]);
     const token = w.token(draft.link!);
-    const before = await w.relay.draftOf(w.sender, "slop");
+    const before = await w.relay.draftOf(w.sender, "love");
     const unavailable = { status: 404, body: { ok: false, error: "link_unavailable" }, setCookie: null, bytes: undefined };
 
     expect((await w.relay.pageLink(token))?.deviceHash).toBeNull();
-    expect(await w.call("open", { token }, undefined, "slop", "mine")).toMatchObject(unavailable);
-    expect(await w.call("open", { token }, undefined, "slop", null)).toMatchObject(unavailable);
-    expect(await w.call("open", { token }, undefined, "slop", "check, mine")).toMatchObject(unavailable);
+    expect(await w.call("open", { token }, undefined, "love", "mine")).toMatchObject(unavailable);
+    expect(await w.call("open", { token }, undefined, "love", null)).toMatchObject(unavailable);
+    expect(await w.call("open", { token }, undefined, "love", "check, mine")).toMatchObject(unavailable);
     expect(await w.call("open", { token }, undefined, "ntwrk", "check")).toMatchObject(unavailable);
     expect((await w.relay.pageLink(token))?.deviceHash).toBeNull();
-    expect(await w.relay.draftOf(w.sender, "slop")).toEqual(before);
+    expect(await w.relay.draftOf(w.sender, "love")).toEqual(before);
 
-    const right = await w.call("open", { token }, undefined, "slop", "check");
+    const right = await w.call("open", { token }, undefined, "love", "check");
     expect(right).toMatchObject({ status: 200, body: { purpose: "check", revision: draft.revision }, cookie: expect.any(String) });
     const phone = right.cookie!;
-    expect(await w.call("image", { token, n: 1 }, phone, "slop", "view")).toMatchObject(unavailable);
-    expect(await w.call("answer", { token, revision: draft.revision, answer: "pick", numbers: [2] }, phone, "slop", "mine")).toMatchObject(unavailable);
-    expect(await w.relay.draftOf(w.sender, "slop")).toEqual(before);
-    expect(await w.call("image", { token, n: 1 }, phone, "slop", "check")).toMatchObject({ status: 200, type: "image/jpeg" });
+    expect(await w.call("image", { token, n: 1 }, phone, "love", "view")).toMatchObject(unavailable);
+    expect(await w.call("answer", { token, revision: draft.revision, answer: "pick", numbers: [2] }, phone, "love", "mine")).toMatchObject(unavailable);
+    expect(await w.relay.draftOf(w.sender, "love")).toEqual(before);
+    expect(await w.call("image", { token, n: 1 }, phone, "love", "check")).toMatchObject({ status: 200, type: "image/jpeg" });
   });
 
   test("a check link binds to the first phone; a second phone gets other_device; an old revision answers changed and never consents", async () => {
@@ -193,7 +193,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect((await w.call("open", { token: w.token(second.link!) }, phone)).body).toMatchObject({ revision: 2, proposed: [2] });
     const picked = await w.call("answer", { token: w.token(second.link!), revision: 2, answer: "pick", numbers: [3, 1] }, phone);
     expect(picked).toMatchObject({ status: 200, body: { state: "proposed", proposed: [1, 3], revision: 3 } });
-    expect((await w.relay.draftOf(w.sender, "slop"))?.promptKey).toMatch(/^photo-page:/);
+    expect((await w.relay.draftOf(w.sender, "love"))?.promptKey).toMatch(/^photo-page:/);
     expect(await w.call("answer", { token: w.token(second.link!), revision: 2, answer: "send" }, phone)).toMatchObject({ body: { state: "changed" } });
     expect(await w.call("answer", { token: w.token(second.link!), revision: 3, answer: "send" }, phone)).toMatchObject({ status: 200, body: { state: "offered" } });
     expect(w.consents).toEqual([[second.draftId, 3]]);
@@ -231,10 +231,10 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await w.access()).toEqual([[{ firstName: "Your match", state: "ready" }], [{ firstName: "Your match", state: "taken_back" }], []]);
     expect(await w.sharedWith()).toEqual([["member_recipient"], [], []]);
 
-    const renewed = await w.relay.renewViewLinks(w.recipient, "slop");
+    const renewed = await w.relay.renewViewLinks(w.recipient, "love");
     expect(renewed.map(r => [r.offerId, r.count])).toEqual([[offerId, 1]]);
     expect(renewed[0]!.link).toMatch(/^https:\/\/slop\.date\/photos\/view#[A-Za-z0-9_-]{43}$/);
-    expect(await w.relay.renewViewLinks(w.sender, "slop")).toEqual([]);
+    expect(await w.relay.renewViewLinks(w.sender, "love")).toEqual([]);
     expect(await w.call("open", { token: w.token(link) }, phone)).toMatchObject({ status: 404, body: { error: "link_unavailable" } });
     const next = renewed[0]!.link;
     expect(await w.call("open", { token: w.token(next) }, phone)).toMatchObject({ status: 200, body: { purpose: "view", count: 1 } });
@@ -248,7 +248,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await w.access()).toEqual([takenBack, takenBack, []]);
     expect(await w.sharedWith()).toEqual([[], [], []]);
     expect(await w.withdraw(null)).toEqual({ revoked: 0, viewing: false });
-    expect(await w.relay.renewViewLinks(w.recipient, "slop")).toEqual([]);
+    expect(await w.relay.renewViewLinks(w.recipient, "love")).toEqual([]);
 
     const r = await world();
     const reported = await r.ready([3]);
@@ -257,7 +257,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await r.relay.offer(reported.offerId)).toMatchObject({ phase: "reported" });
     expect(await r.call("image", { token: r.token(reported.link), n: 1 }, rp)).toMatchObject({ status: 410, body: { error: "link_expired" } });
     expect(await r.call("open", { token: r.token(reported.link) }, rp)).toMatchObject({ status: 410, body: { error: "link_expired" } });
-    expect(await r.relay.renewViewLinks(r.recipient, "slop")).toEqual([]);
+    expect(await r.relay.renewViewLinks(r.recipient, "love")).toEqual([]);
   }, T);
 
   test("a recipient STOP during the first open refuses metadata and binds no browser", async () => {
@@ -309,8 +309,8 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const c = await world();
     const clean = await c.ask([1]);
     await c.yes(clean.offerId!);
-    expect(await c.relay.held("slop").then(h => h.filter(i => i.offerId === clean.offerId))).toEqual([]);
-    const [due] = await c.relay.screensDue("slop", clean.offerId);
+    expect(await c.relay.held("love").then(h => h.filter(i => i.offerId === clean.offerId))).toEqual([]);
+    const [due] = await c.relay.screensDue("love", clean.offerId);
     expect(await c.relay.screen(due!.itemId)).toBe("ReleasePhoto");
     expect(await c.itemsOf(clean.offerId!)).toEqual([{ id: due!.itemId, state: "approved", attempts: 0, reviewer: "screen:simulated" }]);
     const released = await c.settle(clean.offerId!);
@@ -324,12 +324,12 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     f.screenAs(image => f.numberOf(image) === 2 ? FLAGGED : CLEAN);
     const mixed = await f.ask([1, 2]);
     await f.yes(mixed.offerId!);
-    for (const d of await f.relay.screensDue("slop", mixed.offerId)) await f.relay.screen(d.itemId);
+    for (const d of await f.relay.screensDue("love", mixed.offerId)) await f.relay.screen(d.itemId);
     const [first, second] = await f.itemsOf(mixed.offerId!);
     expect([first!.state, second!.state]).toEqual(["approved", "pending"]);
     const partly = await f.settle(mixed.offerId!);
     expect(partly).toMatchObject({ phase: "ready", count: 1 });
-    expect((await f.relay.held("slop")).filter(h => h.offerId === mixed.offerId).map(h => h.id)).toEqual([second!.id]);
+    expect((await f.relay.held("love")).filter(h => h.offerId === mixed.offerId).map(h => h.id)).toEqual([second!.id]);
     const view = await f.call("open", { token: f.token(partly!.viewLink!) });
     expect(view).toMatchObject({ status: 200, body: { count: 1 } });
     expect(JSON.stringify(view.body)).not.toMatch(/flag|review|safety|pending/);
@@ -343,14 +343,14 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     g.screenAs(() => FLAGGED);
     const flagged = await g.ask([3]);
     await g.yes(flagged.offerId!);
-    for (const d of await g.relay.screensDue("slop", flagged.offerId)) expect(await g.relay.screen(d.itemId)).toBe("HoldForStaff");
+    for (const d of await g.relay.screensDue("love", flagged.offerId)) expect(await g.relay.screen(d.itemId)).toBe("HoldForStaff");
     const [held] = await g.itemsOf(flagged.offerId!);
     expect(held).toMatchObject({ state: "pending", reviewer: null });
     expect(await g.settle(flagged.offerId!)).toMatchObject({ phase: "reviewing", changed: false });
     expect(await g.relay.offer(flagged.offerId!)).toMatchObject({ phase: "reviewing" });
-    expect(await g.relay.renewViewLinks(g.recipient, "slop")).toEqual([]);
+    expect(await g.relay.renewViewLinks(g.recipient, "love")).toEqual([]);
     expect(Number((await sql`select count(*)::int as n from platform.photo_page_links where offer_id = ${flagged.offerId!}`)[0].n)).toBe(0);
-    expect((await g.relay.held("slop")).filter(h => h.offerId === flagged.offerId).map(h => h.id)).toEqual([held!.id]);
+    expect((await g.relay.held("love")).filter(h => h.offerId === flagged.offerId).map(h => h.id)).toEqual([held!.id]);
     expect(await g.relay.review(held!.id, { id: "staff_safety", roles: ["safety"] }, "unsafe")).toBe(true);
     expect(await g.settle(flagged.offerId!)).toMatchObject({ phase: "rejected", notice: "TellNotApproved" });
 
@@ -358,18 +358,18 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     o.screenAs(() => DOWN);
     const outage = await o.ask([1]);
     await o.yes(outage.offerId!);
-    const [down] = await o.relay.screensDue("slop", outage.offerId);
+    const [down] = await o.relay.screensDue("love", outage.offerId);
     expect(await o.relay.screen(down!.itemId)).toBe("RetryScreen");
     expect(await o.relay.screen(down!.itemId)).toBeUndefined();
     for (const [wait, outcome] of [[60_000, "RetryScreen"], [300_000, "RetryScreen"], [900_000, "RetryScreen"], [3_600_000, "HoldForStaff"]] as const) {
-      expect(await o.relay.held("slop").then(h => h.filter(i => i.offerId === outage.offerId))).toEqual([]);
+      expect(await o.relay.held("love").then(h => h.filter(i => i.offerId === outage.offerId))).toEqual([]);
       expect(await o.settle(outage.offerId!)).toMatchObject({ phase: "reviewing", changed: false });
       o.tick(wait);
       expect(await o.relay.screen(down!.itemId)).toBe(outcome);
     }
     expect(await o.itemsOf(outage.offerId!)).toEqual([{ id: down!.itemId, state: "pending", attempts: 5, reviewer: null }]);
     expect(await o.settle(outage.offerId!)).toMatchObject({ phase: "reviewing", changed: false });
-    expect((await o.relay.held("slop")).filter(h => h.offerId === outage.offerId).map(h => h.id)).toEqual([down!.itemId]);
+    expect((await o.relay.held("love")).filter(h => h.offerId === outage.offerId).map(h => h.id)).toEqual([down!.itemId]);
     expect(Number((await sql`select count(*)::int as n from platform.photo_page_links where offer_id = ${outage.offerId!}`)[0].n)).toBe(0);
 
     const u = await world();
@@ -377,7 +377,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const late = await u.ask([2]);
     await u.yes(late.offerId!);
     u.tick(12 * HOUR);
-    const [stale] = await u.relay.screensDue("slop", late.offerId);
+    const [stale] = await u.relay.screensDue("love", late.offerId);
     u.screenAs(() => CLEAN);
     expect(await u.relay.screen(stale!.itemId)).toBeUndefined();
     expect(await u.settle(late.offerId!)).toMatchObject({ phase: "check_timed_out", notice: "TellCheckTimedOut" });
@@ -396,26 +396,26 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const second = await w.ask([3]);
     expect(second).toMatchObject({ admission: "OfferAsk", phase: "asking" });
     const third = await w.draft([3]);
-    expect((await w.relay.prepareOffer(w.sender, "slop", third.draftId, third.revision, w.at()))?.admission).toBe("OfferWaitForAnswer");
+    expect((await w.relay.prepareOffer(w.sender, "love", third.draftId, third.revision, w.at()))?.admission).toBe("OfferWaitForAnswer");
     const thirdCheck = await w.call("open", { token: w.token(third.link!) });
     expect(thirdCheck.body!.photos!.map(p => [p.n, p.shared])).toEqual([[1, true], [2, true], [3, false]]);
     expect(await w.call("answer", { token: w.token(third.link!), revision: third.revision, answer: "pick", numbers: [1] }, thirdCheck.cookie)).toMatchObject({ status: 200, body: { state: "refused" } });
     expect((await w.relay.offer(first.offerId))?.phase).toBe("ready");
 
-    expect(await w.photos.remove(w.sender, "slop", w.ids[0]!)).toBe(true);
+    expect(await w.photos.remove(w.sender, "love", w.ids[0]!)).toBe(true);
     expect(await w.call("open", { token: w.token(first.link) }, phone)).toMatchObject({ status: 200, body: { purpose: "view", count: 1 } });
     const kept = await w.call("image", { token: w.token(first.link), n: 1 }, phone);
     expect(kept.status).toBe(200);
     expect(w.numberOf({ bytes: kept.bytes!, contentType: "image/jpeg" })).toBe(2);
     expect(await w.call("image", { token: w.token(first.link), n: 2 }, phone)).toMatchObject({ status: 404, body: { error: "not_found" } });
     expect(await w.settle(first.offerId)).toMatchObject({ phase: "ready", changed: false });
-    expect(await w.photos.remove(w.sender, "slop", w.ids[1]!)).toBe(true);
+    expect(await w.photos.remove(w.sender, "love", w.ids[1]!)).toBe(true);
     expect(await w.call("open", { token: w.token(first.link) }, phone)).toMatchObject({ status: 410, body: { error: "link_expired" } });
 
     const c = await world();
     const asked = await c.ask([1]);
     await c.yes(asked.offerId!);
-    const [due] = await c.relay.screensDue("slop", asked.offerId);
+    const [due] = await c.relay.screensDue("love", asked.offerId);
     const outcomes = await Promise.all([c.relay.screen(due!.itemId), c.relay.screen(due!.itemId)]);
     expect(outcomes.filter(o => o === "ReleasePhoto")).toHaveLength(1);
     expect(outcomes.filter(o => o === undefined)).toHaveLength(1);
@@ -428,7 +428,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const checkingLine = [{ firstName: "Your match", state: "checking" }];
     const readyLine = [{ firstName: "Your match", state: "ready" }];
     const mineAccess = async (w: Awaited<ReturnType<typeof world>>) => {
-      const mine = await w.call("open", { token: w.token((await w.relay.mineLink(w.sender, "slop"))!) });
+      const mine = await w.call("open", { token: w.token((await w.relay.mineLink(w.sender, "love"))!) });
       expect(mine).toMatchObject({ status: 200, body: { purpose: "mine" } });
       return mine.body!.photos!.map(p => [p.n, p.access?.map(({ firstName, state }) => ({ firstName, state }))]);
     };
@@ -436,11 +436,11 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const a = await world();
     const asked = await a.ask([1, 2]);
     expect(asked.phase).toBe("asking");
-    expect(await a.photos.remove(a.sender, "slop", a.ids[0]!)).toBe(true);
+    expect(await a.photos.remove(a.sender, "love", a.ids[0]!)).toBe(true);
     expect(await a.access()).toEqual([askedLine, []]);
     expect(await mineAccess(a)).toEqual([[1, askedLine], [2, []]]);
     await a.yes(asked.offerId!);
-    for (const d of await a.relay.screensDue("slop", asked.offerId)) await a.relay.screen(d.itemId);
+    for (const d of await a.relay.screensDue("love", asked.offerId)) await a.relay.screen(d.itemId);
     expect(await a.settle(asked.offerId!)).toMatchObject({ phase: "ready", count: 1 });
     expect(await a.access()).toEqual([readyLine, []]);
     expect(await mineAccess(a)).toEqual([[1, readyLine], [2, []]]);
@@ -449,11 +449,11 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     c.screenAs(() => FLAGGED);
     const checking = await c.ask([1, 2]);
     await c.yes(checking.offerId!);
-    for (const d of await c.relay.screensDue("slop", checking.offerId)) expect(await c.relay.screen(d.itemId)).toBe("HoldForStaff");
+    for (const d of await c.relay.screensDue("love", checking.offerId)) expect(await c.relay.screen(d.itemId)).toBe("HoldForStaff");
     expect(await c.settle(checking.offerId!)).toMatchObject({ phase: "reviewing" });
     expect(await c.access()).toEqual([checkingLine, checkingLine, []]);
     const items = await c.itemsOf(checking.offerId!);
-    expect(await c.photos.remove(c.sender, "slop", c.ids[0]!)).toBe(true);
+    expect(await c.photos.remove(c.sender, "love", c.ids[0]!)).toBe(true);
     expect(await c.access()).toEqual([checkingLine, []]);
     expect(await mineAccess(c)).toEqual([[1, checkingLine], [2, []]]);
     expect(await c.relay.review(items[1]!.id, { id: "staff_safety", roles: ["safety"] }, "safe")).toBe(true);
@@ -462,21 +462,21 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
 
     const r = await world();
     const ready = await r.ready([1, 2]);
-    expect(await r.photos.remove(r.sender, "slop", r.ids[0]!)).toBe(true);
+    expect(await r.photos.remove(r.sender, "love", r.ids[0]!)).toBe(true);
     expect(await r.access()).toEqual([readyLine, []]);
     expect(await mineAccess(r)).toEqual([[1, readyLine], [2, []]]);
-    expect(await r.photos.remove(r.sender, "slop", r.ids[1]!)).toBe(true);
+    expect(await r.photos.remove(r.sender, "love", r.ids[1]!)).toBe(true);
     expect(await r.access()).toEqual([[]]);
     expect(await r.call("open", { token: r.token(ready.link) })).toMatchObject({ status: 410, body: { error: "link_expired" } });
-    expect(await r.photos.remove(r.sender, "slop", r.ids[2]!)).toBe(true);
-    expect(await r.relay.holdings(r.sender, "slop")).toEqual([]);
+    expect(await r.photos.remove(r.sender, "love", r.ids[2]!)).toBe(true);
+    expect(await r.relay.holdings(r.sender, "love")).toEqual([]);
     expect(await mineAccess(r)).toEqual([]);
 
     const e = await world();
     const ended = await e.ask([1, 2]);
     expect(ended.phase).toBe("asking");
-    expect(await e.photos.remove(e.sender, "slop", e.ids[0]!)).toBe(true);
-    expect(await e.photos.remove(e.sender, "slop", e.ids[1]!)).toBe(true);
+    expect(await e.photos.remove(e.sender, "love", e.ids[0]!)).toBe(true);
+    expect(await e.photos.remove(e.sender, "love", e.ids[1]!)).toBe(true);
     expect((await sql.begin(tx => e.relay.answer(tx, ended.offerId!, e.recipient, "yes"))).outcome).toBe("ended");
     expect(await e.itemsOf(ended.offerId!)).toEqual([]);
   }, T);
@@ -484,13 +484,13 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
   test("the photo list shows numbers, names, days and who has each, never ids or links; names are checked for format and are unique", async () => {
     const w = await world();
     await w.ready([1]);
-    expect(await w.relay.label(w.sender, "slop", 1, "beach")).toBe("ok");
-    expect(await w.relay.label(w.sender, "slop", 2, "Beach")).toBe("taken");
-    for (const bad of ["beach!!", "a b c d", "a".repeat(25), " beach", "beach--day"]) expect([bad, await w.relay.label(w.sender, "slop", 2, bad)]).toEqual([bad, "invalid"]);
-    expect(await w.relay.label(w.sender, "slop", 2, "beach day")).toBe("ok");
-    expect(await w.relay.label(w.sender, "slop", 9, "gym")).toBe("not_found");
+    expect(await w.relay.label(w.sender, "love", 1, "beach")).toBe("ok");
+    expect(await w.relay.label(w.sender, "love", 2, "Beach")).toBe("taken");
+    for (const bad of ["beach!!", "a b c d", "a".repeat(25), " beach", "beach--day"]) expect([bad, await w.relay.label(w.sender, "love", 2, bad)]).toEqual([bad, "invalid"]);
+    expect(await w.relay.label(w.sender, "love", 2, "beach day")).toBe("ok");
+    expect(await w.relay.label(w.sender, "love", 9, "gym")).toBe("not_found");
     expect(await sql`update platform.photos set label = 'Bad Label' where id = ${w.ids[2]!}`.then(() => "ok", e => String(e.message))).toContain("check");
-    const link = await w.relay.mineLink(w.sender, "slop");
+    const link = await w.relay.mineLink(w.sender, "love");
     expect(link).toMatch(/^https:\/\/slop\.date\/photos\/mine#[A-Za-z0-9_-]{43}$/);
     const mine = await w.call("open", { token: w.token(link!) });
     expect(mine).toMatchObject({ status: 200, body: { purpose: "mine" } });
@@ -513,7 +513,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const askedLine = [{ firstName: "Your match", state: "asked" }];
     expect(await w.access()).toEqual([askedLine, [], []]);
     expect(await w.sharedWith()).toEqual([["member_recipient"], [], []]);
-    const mine = await w.call("open", { token: w.token((await w.relay.mineLink(w.sender, "slop"))!) });
+    const mine = await w.call("open", { token: w.token((await w.relay.mineLink(w.sender, "love"))!) });
     expect(mine.body!.photos!.map(p => p.access?.map(({ firstName, state }) => ({ firstName, state })))).toEqual([askedLine, [], []]);
     expect(await w.noticesOf(asked.offerId!)).toEqual([]);
     const again = await w.draft([2]);
@@ -527,7 +527,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(await w.noticesOf(asked.offerId!)).toEqual(["TellNotTaken"]);
 
     const s = await world();
-    await sql.begin(tx => s.relay.setNever(tx, s.recipient, "slop", true));
+    await sql.begin(tx => s.relay.setNever(tx, s.recipient, "love", true));
     const silent = await s.ask([2]);
     expect(silent).toMatchObject({ admission: "OfferSilentDecline", phase: "declined" });
     expect(await s.access()).toEqual([[], askedLine, []]);
@@ -567,7 +567,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     const checked = await r.ask([1, 2]);
     await r.yes(checked.offerId!);
     expect(await r.withdraw([r.ids[0]!])).toEqual({ revoked: 1, viewing: false });
-    const [due] = await r.relay.screensDue("slop", checked.offerId);
+    const [due] = await r.relay.screensDue("love", checked.offerId);
     expect(await r.relay.screen(due!.itemId)).toBe("HoldForStaff");
     expect(await r.relay.review(due!.itemId, { id: "staff_safety", roles: ["safety"] }, "unsafe")).toBe(true);
     expect(await r.settle(checked.offerId!)).toMatchObject({ phase: "rejected", notice: "TellNotApproved" });
@@ -621,11 +621,11 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
     expect(second).toMatchObject({ admission: "OfferAsk", phase: "asking" });
     expect(await w.withdraw(null)).toEqual({ revoked: 1, viewing: false });
     const d = await w.draft([1]);
-    expect((await w.relay.prepareOffer(w.sender, "slop", d.draftId, d.revision, Date.UTC(2026, 10, 22, 20)))?.admission).toBe("OfferDailyLimit");
+    expect((await w.relay.prepareOffer(w.sender, "love", d.draftId, d.revision, Date.UTC(2026, 10, 22, 20)))?.admission).toBe("OfferDailyLimit");
 
     const a = await world(), b = await world();
     const ao = (await a.ask([1])).offerId!, bo = (await b.ask([1])).offerId!;
-    const order = async () => { const due = await a.relay.due("slop", 1000); return [due.indexOf(ao), due.indexOf(bo)]; };
+    const order = async () => { const due = await a.relay.due("love", 1000); return [due.indexOf(ao), due.indexOf(bo)]; };
     a.tick(HOUR);
     await sql.begin(tx => a.relay.settle(tx, ao));
     const [a1, b1] = await order();
@@ -651,10 +651,10 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
 
     const f = await world();
     const d = await f.draft([2]);
-    expect(await f.call("open", { token: f.token(d.link!) }, undefined, "friends")).toMatchObject({ status: 404, body: { error: "link_unavailable" } });
-    expect(await f.relay.prepareOffer(f.sender, "friends", d.draftId, d.revision, Date.UTC(2026, 10, 22, 20))).toBeUndefined();
-    expect(await f.relay.mineLink(f.sender, "friends")).toBeUndefined();
-    const prepared = (await f.relay.prepareOffer(f.sender, "slop", d.draftId, d.revision, Date.UTC(2026, 10, 22, 20)))!;
+    expect(await f.call("open", { token: f.token(d.link!) }, undefined, "friendship")).toMatchObject({ status: 404, body: { error: "link_unavailable" } });
+    expect(await f.relay.prepareOffer(f.sender, "friendship", d.draftId, d.revision, Date.UTC(2026, 10, 22, 20))).toBeUndefined();
+    expect(await f.relay.mineLink(f.sender, "friendship")).toBeUndefined();
+    const prepared = (await f.relay.prepareOffer(f.sender, "love", d.draftId, d.revision, Date.UTC(2026, 10, 22, 20)))!;
     const both = await Promise.all([sql.begin(tx => prepared.commit(tx)), sql.begin(tx => prepared.commit(tx))]);
     expect(new Set(both.map(c => c.offerId)).size).toBe(1);
     expect(both.map(c => c.replayed).sort()).toEqual([false, true]);
@@ -662,10 +662,10 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
 
     const offerId = both[0]!.offerId!;
     await sql`insert into platform.photo_relay_requests (sender_person_id, app_id, request_id, request_hash, item_id)
-      values (${f.sender}::uuid, 'slop', ${`${offerId}_${f.ids[1]!}`}, ${"a".repeat(64)}, ${`pri_${"b".repeat(32)}`})`;
+      values (${f.sender}::uuid, 'love', ${`${offerId}_${f.ids[1]!}`}, ${"a".repeat(64)}, ${`pri_${"b".repeat(32)}`})`;
     await expect(sql.begin(tx => f.relay.answer(tx, offerId, f.recipient, "yes"))).rejects.toThrow("photo_selection_conflict");
     expect(await f.relay.offer(offerId)).toMatchObject({ phase: "asking" });
-    expect((await f.relay.held("slop")).filter(h => h.offerId === offerId)).toEqual([]);
+    expect((await f.relay.held("love")).filter(h => h.offerId === offerId)).toEqual([]);
   }, T);
 
   test("a STOP that commits while a view-link renewal waits for the offer lock issues no new link", async () => {
@@ -684,7 +684,7 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
       return w.relay.endFor(w.recipient, tx);
     });
     await holding;
-    const renewal = w.relay.renewViewLinks(w.recipient, "slop");
+    const renewal = w.relay.renewViewLinks(w.recipient, "love");
     let waiting = 0;
     for (let i = 0; i < 200 && waiting === 0; i++) {
       waiting = Number((await watcher`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)[0].n);

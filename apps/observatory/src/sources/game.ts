@@ -53,7 +53,7 @@ export interface GameOptions {
   /**
    * The app this world plays (default ntwrk). Each app runs the network pack on the NYC world with the
    * app's join age (APPS[app].minJoinAge): personas under it never join, as the platform refuses them
-   * at join. slop and peon run with matching off until their packs ship ("matching off until pack"):
+   * at join. love and career run with matching off until their packs ship ("matching off until pack"):
    * joins, onboarding and safety still run.
    */
   app?: AppId;
@@ -64,7 +64,7 @@ export interface GameOptions {
   /** The Network under test: "consent" (packages/network, default) or the old "stub". */
   network?: "consent" | "stub";
   city?: City | "all";
-  /** NYC scenario id (@thenetwork/sim/harness/index.ts SCENARIOS) to play as a level. */
+  /** NYC scenario id (@thenetwork/sim/harness SCENARIOS) to play as a level. */
   scenario?: string | null;
   /** 0 (default) = the 500-member synthetic dataset v1; N > 0 = a generated world of N personas. */
   personas?: number;

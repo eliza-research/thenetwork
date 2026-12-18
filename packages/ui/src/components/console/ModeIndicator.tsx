@@ -7,7 +7,7 @@ import { StatusMark } from "./StatusMark.tsx";
 export type ModeIndicatorProps = Omit<ComponentProps<"div">, "children"> & {
   /** The world that the console shows. */
   mode: ConsoleMode;
-  /** The short name of the app and the data, such as "SLOP · SIM · seed 1". */
+  /** The short name of the app and the data, such as "LOVE · SIM · seed 1". */
   label: string;
   /** The full description of the data source, shown on hover. */
   details?: string;

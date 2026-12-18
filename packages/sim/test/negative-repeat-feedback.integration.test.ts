@@ -4,7 +4,7 @@ import { nycPersonas } from "../harness/experiment.ts";
 import type { PersonaAgent } from "../src/agent/types.ts";
 import { World } from "../src/world.ts";
 
-// spec/friendsWeek.md, "A Friends repeat uses its own completed table and a fresh review"
+// spec/friendshipWeek.md, "A Friends repeat uses its own completed table and a fresh review"
 test("a delivered plan refusal creates no repeat-interest edge in the simulated snapshot", async () => {
   const personas = (await nycPersonas()).filter(p => p.id === "ny-0033" || p.id === "ny-0093").map(p => ({ ...p, joinDay: 0 }));
   expect(personas).toHaveLength(2);

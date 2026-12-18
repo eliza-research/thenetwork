@@ -4,12 +4,12 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { overlap, paired, pairedLine, saltSeed, idsSalted } from "../../packages/sim/src/paired.ts";
 
-type Block = "friends" | "slop" | "network";
+type Block = "friendship" | "love" | "network";
 interface SeedResult { seed: number; values: Record<string, number>; events: string[] }
 
 const ARMS = {
-  friends: { n: 400, weeks: 8 },
-  slop: { weeks: 4, perCity: 300, world: { catfish: 0.005, bodyTypes: true, verification: true, relay: { engine: true }, review: 3, widen: true, checkin: true, rater: true } },
+  friendship: { n: 400, weeks: 8 },
+  love: { weeks: 4, perCity: 300, world: { catfish: 0.005, bodyTypes: true, verification: true, relay: { engine: true }, review: 3, widen: true, checkin: true, rater: true } },
   network: { days: 21 },
 };
 
@@ -19,29 +19,29 @@ async function child(block: Block, seeds: number[], salt: number, opts: Record<s
   const tree = process.cwd();
   const load = async (path: string) => import(pathToFileURL(join(tree, path)).href);
   const out: SeedResult[] = [];
-  if (block === "friends") {
-    const { runFriendsWorld } = await load("packages/sim/src/apps/friends/world.ts");
-    const { friendsPackMatcher } = await load("packages/sim/src/apps/friends/packMatcher.ts");
-    const { friendsMetrics } = await load("packages/sim/src/apps/friends/metrics.ts");
+  if (block === "friendship") {
+    const { runFriendshipWorld } = await load("packages/sim/src/apps/friendship/world.ts");
+    const { friendshipPackMatcher } = await load("packages/sim/src/apps/friendship/packMatcher.ts");
+    const { friendshipMetrics } = await load("packages/sim/src/apps/friendship/metrics.ts");
     for (const seed of seeds) {
-      const res = runFriendsWorld({ seed, n: ARMS.friends.n, weeks: ARMS.friends.weeks, matcher: idsSalted(friendsPackMatcher(opts), salt) });
-      const m = friendsMetrics(res);
+      const res = runFriendshipWorld({ seed, n: ARMS.friendship.n, weeks: ARMS.friendship.weeks, matcher: idsSalted(friendshipPackMatcher(opts), salt) });
+      const m = friendshipMetrics(res);
       out.push({ seed, values: { meetups: m.meetups, v14: m.v14, repeatRate: m.repeatRate, evPerProposal: num(m.expected?.perProposal), evPerMember: num(m.expected?.perMember) },
         events: res.meetups.map((x: { activity: string; attendees: string[] }) => `${x.activity}:${[...x.attendees].sort().join(",")}`) });
-      process.stderr.write(`  friends seed ${seed} done\n`);
+      process.stderr.write(`  friendship seed ${seed} done\n`);
     }
-  } else if (block === "slop") {
-    const { runSlopWorldAsync } = await load("packages/sim/src/apps/slop/world.ts");
-    const { slopEngineMatcher } = await load("packages/sim/src/apps/slop/enginePack.ts");
-    const { slopMetrics } = await load("packages/sim/src/apps/slop/metrics.ts");
-    const { worldOptions } = await load("packages/sim/src/apps/slop/packEval.ts");
-    const { world, weeks, perCity } = ARMS.slop;
+  } else if (block === "love") {
+    const { runLoveWorldAsync } = await load("packages/sim/src/apps/love/world.ts");
+    const { loveEngineMatcher } = await load("packages/sim/src/apps/love/enginePack.ts");
+    const { loveMetrics } = await load("packages/sim/src/apps/love/metrics.ts");
+    const { worldOptions } = await load("packages/sim/src/apps/love/packEval.ts");
+    const { world, weeks, perCity } = ARMS.love;
     for (const seed of seeds) {
-      const res = await runSlopWorldAsync({ seed, perCity, weeks, matcher: slopEngineMatcher({ name: "slop", options: opts, seed: saltSeed(seed, salt) }), ...worldOptions(world) });
-      const m = slopMetrics(res);
+      const res = await runLoveWorldAsync({ seed, perCity, weeks, matcher: loveEngineMatcher({ name: "love", options: opts, seed: saltSeed(seed, salt) }), ...worldOptions(world) });
+      const m = loveMetrics(res);
       out.push({ seed, values: { dates: m.dates, secondDates: Math.round(m.secondDateRate * m.dates), goodDates: Math.round(m.goodDateRate * m.dates), evGoodPerProposal: num(m.expected?.goodPerProposal), evSecondPerProposal: num(m.expected?.secondPerProposal), evGoodPerMember: num(m.expected?.goodPerMember) },
         events: res.flows.filter((f: { stage: string }) => f.stage === "date").map((f: { first: string; partner: string }) => [f.first, f.partner].sort().join("|")) });
-      process.stderr.write(`  slop seed ${seed} done\n`);
+      process.stderr.write(`  love seed ${seed} done\n`);
     }
   } else {
     const { runArm } = await load("packages/sim/harness/experiment.ts");
@@ -80,7 +80,7 @@ function runChild(tree: string, block: Block, seeds: number[], salt: number, opt
   return parseResults(line.slice(7), tree);
 }
 
-const BLOCKS: readonly Block[] = ["friends", "slop", "network"];
+const BLOCKS: readonly Block[] = ["friendship", "love", "network"];
 
 function parseBlock(s: string | undefined): Block {
   const block = BLOCKS.find(b => b === s);

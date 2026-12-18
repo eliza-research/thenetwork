@@ -246,9 +246,9 @@ export class TwilioSmsRcsAdapter implements OutboundTransport {
 /**
  * WhatsApp Business Cloud API adapter targeting `/mock/channels/whatsapp/messages`.
  */
-export class WhatsAppBusinessAdapter implements OutboundTransport {
+export class WhatsAppCareerAdapter implements OutboundTransport {
   readonly channel: TransportChannelId = "whatsapp";
-  readonly provider = "whatsapp_business";
+  readonly provider = "whatsapp_career";
   readonly costChannelTag = "whatsapp";
   readonly defaultUnitCostUsd: number;
   private readonly opts: HttpAdapterOptions & { unitCostUsd?: number };

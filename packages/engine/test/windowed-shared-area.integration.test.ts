@@ -2,14 +2,14 @@ import { expect, test } from "vitest";
 import { DAY, HOUR, type City, type Presence } from "@thenetwork/core";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
-import { friendsPack } from "../src/packs/friendship/index.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
 import { networkPack } from "../src/packs/network/index.ts";
 import { computeComponents } from "../src/scoring.ts";
 import { randomWorld } from "../src/testkit.ts";
 import type { Candidate } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
-test.each([networkPack, friendsPack])("$id scores a shared area during the meeting window", pack => {
+test.each([networkPack, friendshipPack])("$id scores a shared area during the meeting window", pack => {
   // spec/travelPresence.md, "Shared areas lower cost only during the meeting window"
   const input = randomWorld({ members: 2, seed: 83, minors: false, aliases: false });
   const [a, b] = input.members.map(member => member.id) as [string, string];

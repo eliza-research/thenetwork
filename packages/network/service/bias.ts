@@ -11,9 +11,9 @@ import {
   biasDateHeld, biasEveryMs, biasMemberEligible, biasOpportunityInWindow, biasOpportunityReached,
   biasPairMetAgain, biasProductionGroupMinimum, biasSinglePair, biasWindowMs,
 } from "@thenetwork/core/rules/weeklyBias";
-import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/dating/biasMonitor.ts";
-import { parseAppearance } from "../../engine/src/packs/dating/appearance.ts";
-import type { DateStandingValidity } from "../../engine/src/packs/dating/standing.ts";
+import { biasMonitor, DEFAULT_BIAS_THRESHOLD, ratingQuintiles, type BiasReport, type MemberOutcome } from "../../engine/src/packs/love/biasMonitor.ts";
+import { parseAppearance } from "../../engine/src/packs/love/appearance.ts";
+import type { LoveStandingValidity } from "../../engine/src/packs/love/standing.ts";
 
 export const BIAS_WINDOW_MS = biasWindowMs;
 export const BIAS_EVERY_MS = biasEveryMs;
@@ -52,15 +52,15 @@ export function biasRows(members: readonly BiasMember[], opps: readonly BiasOpp[
 export interface StoredBiasReport { network: string; app: string; at: number; members: number; report: BiasReport }
 
 export function biasReport(network: string, app: string, members: readonly BiasMember[], opps: readonly BiasOpp[], now: number,
-  o: { minN?: number; threshold?: number; dateStanding?: DateStandingValidity } = {}): StoredBiasReport {
+  o: { minN?: number; threshold?: number; loveStanding?: LoveStandingValidity } = {}): StoredBiasReport {
   const rows = biasRows(members, opps, now);
   const report = biasMonitor(rows, { minN: o.minN ?? BIAS_MIN_N, threshold: o.threshold ?? BIAS_THRESHOLD });
-  return { network, app, at: now, members: rows.length, report: o.dateStanding ? { ...report, dateStanding: o.dateStanding } : report };
+  return { network, app, at: now, members: rows.length, report: o.loveStanding ? { ...report, loveStanding: o.loveStanding } : report };
 }
 
 export function biasAlerts(r: StoredBiasReport): string[] {
   const lines = r.report.alerts.map(a => `[alert] bias ${r.network}: group ${a.group} ${a.metric} at ${a.ratio.toFixed(2)}x the overall rate (under ${BIAS_THRESHOLD}x)`);
-  const d = r.report.dateStanding;
-  if (d && !d.predicts) lines.push(`[alert] bias ${r.network}: the Date lane does not use photo standing (the standing gap does not predict mutual yes; ${d.positives} positive, ${d.negatives} negative outcomes)`);
+  const d = r.report.loveStanding;
+  if (d && !d.predicts) lines.push(`[alert] bias ${r.network}: the Lovelane does not use photo standing (the standing gap does not predict mutual yes; ${d.positives} positive, ${d.negatives} negative outcomes)`);
   return lines;
 }

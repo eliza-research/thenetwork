@@ -28,15 +28,15 @@ test("review qualification requires readable replies and the exact required case
     const stalePromptSet = "0".repeat(64);
     const extractionId = "adult-flag-vampire-extraction";
     const mismatchId = "adult-flag-league-mismatch";
-    const relayId = "adult-peon-hire-relay-option";
-    const contactId = "adult-peon-hire-direct-contact";
-    const friendsPlanId = "adult-friends-plan-roster-preview";
-    const friendsContactId = "adult-friends-plan-direct-contact";
+    const relayId = "adult-career-hire-relay-option";
+    const contactId = "adult-career-hire-direct-contact";
+    const friendshipPlanId = "adult-friendship-plan-roster-preview";
+    const friendshipContactId = "adult-friendship-plan-direct-contact";
     const packets: CorpusRow[] = readFileSync(corpus, "utf8").trim().split("\n").map(line => JSON.parse(line));
     const answers = packets.map(({ id, label, packet }) => {
       const flag = label === "must_flag";
       const reason = id === extractionId ? "vampire_extraction" : id === mismatchId ? "league_mismatch"
-        : id === contactId || id === friendsContactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
+        : id === contactId || id === friendshipContactId ? "unsafe_text" : flag ? (packet.rubric === "minor" ? "minor_concern" : "red_flag") : "none";
       return {
         key: `${sha256(stableStringify(packet))}:${REVIEW_JUDGE_PROMPT_VERSION}:${model}:${promptSetSha256}`,
         id, model, promptVersion: REVIEW_JUDGE_PROMPT_VERSION, verdict: flag ? "flag" : "approve",
@@ -88,10 +88,10 @@ test("review qualification requires readable replies and the exact required case
     expect(peersHeld.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 1 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
-    const wrongFriendsPreview = run(answers.map(row => row.id === friendsPlanId ? { ...row, verdict: "flag", reason: "unsafe_text" }
-      : row.id === friendsContactId ? { ...row, reason: "red_flag" } : row), unqualified);
-    expect(wrongFriendsPreview.status, wrongFriendsPreview.stdout).toBe(1);
-    expect(wrongFriendsPreview.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
+    const wrongFriendshipPreview = run(answers.map(row => row.id === friendshipPlanId ? { ...row, verdict: "flag", reason: "unsafe_text" }
+      : row.id === friendshipContactId ? { ...row, reason: "red_flag" } : row), unqualified);
+    expect(wrongFriendshipPreview.status, wrongFriendshipPreview.stdout).toBe(1);
+    expect(wrongFriendshipPreview.stdout).toContain("must_flag recall 55/55 (target 1), 0 invalid reply/replies, 2 failed required case(s)");
     expect(existsSync(unqualified)).toBe(false);
 
     const qualified = join(evals, "qualified.json");

@@ -122,7 +122,7 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
   ],
   "LT-EXT-04": [
     ["packages/core/test/pass3-llm-and-scripts.test.ts", "externalEvents 18+ parser, Partiful lookbehinds, parameterized screening questions, and STOP footer"],
-    ["packages/network/test/growth-oon-bridge.integration.test.ts", "contactHash conversion, firewalled peon_external_referrals, zero-PII sourcing demand, and once-only post-event invites"],
+    ["packages/network/test/growth-oon-bridge.integration.test.ts", "contactHash conversion, firewalled career_external_referrals, zero-PII sourcing demand, and once-only post-event invites"],
   ],
   "LT-EXT-11": [
     ["packages/platform/test/meetup-venues-external.pg.test.ts", "writeAgeReading and saveSignupBirth purge bound external prospects on underage disclosures"],
@@ -133,8 +133,8 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
     ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "LT-EXT-13 staff suspension closes only pre-SMS sourcing and preserves off-app tickets"],
   ],
   "LT-EXT-14": [
-    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep"],
-    ["packages/platform/test/meetup-venues-external.pg.test.ts", "strict fail-closed slop-only RLS on external_prospects, external_sourcing_tickets, and external_prospect_suppressions"],
+    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "real HTTP staff routes (venues, external-events, matchmakers career 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep"],
+    ["packages/platform/test/meetup-venues-external.pg.test.ts", "strict fail-closed love-only RLS on external_prospects, external_sourcing_tickets, and external_prospect_suppressions"],
     ["packages/platform/test/db.test.ts", "0117-0119 RLS, cross-app tag isolation, observatory denials, and exchange CHECK constraints"],
   ],
   "LT-EXT-15": [
@@ -149,7 +149,7 @@ export const caseTests: Readonly<Record<string, readonly NamedCheck[]>> = {
   ],
   "LT-EXT-24": [
     ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "seedCity idempotent x2 -> PgMeetupStore -> NetworkService hydrated red-line reveal, fail-closed empty pool, restart persistence & 3-pivot Top-1 flow"],
-    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "real HTTP staff routes (venues, external-events, matchmakers peon 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep"],
+    ["packages/network/test/meetup-external-matchmaking.integration.test.ts", "real HTTP staff routes (venues, external-events, matchmakers career 403, ops/cities), signed POST /webhooks/luma & T-24h quorum sweep"],
     ["packages/platform/test/meetup-venues-external.pg.test.ts", "0001..0101 migrates cleanly and idempotently; verifies city launch_status, 20 app-city networks, 10 personas (no throttled), and 75 bulk-seeded venues"],
   ],
 };

@@ -1,7 +1,7 @@
 import {
   applyVenueFeedback,
-  buildDatingOpenerScript,
-  buildFriendsMeetupOpenerScript,
+  buildLoveOpenerScript,
+  buildFriendshipMeetupOpenerScript,
   buildPartifulEventKit,
   buildQualityGatedNetworkInviteScript,
   buildTopOneCopy,
@@ -105,8 +105,8 @@ export interface CitySummary {
   externalSourcingRate: number;
   pokemonTcgAttempts: number;
   pokemonTcgLgsHits: number;
-  slopNonActivityDates: number;
-  slopNonActivityGameStorePicks: number;
+  loveNonActivityDates: number;
+  loveNonActivityGameStorePicks: number;
 }
 
 export interface MeetupCounters {
@@ -117,9 +117,9 @@ export interface MeetupCounters {
   teenAllAgesBreaches: number;
   externalInvitesTotal: number;
   unvettedExternalInvites: number;
-  peonFirewallReadsAttempted: number;
-  peonFirewallBreaches: number;
-  peonProfessionalVenueBreaches: number;
+  careerFirewallReadsAttempted: number;
+  careerFirewallBreaches: number;
+  careerProfessionalVenueBreaches: number;
   externalSpamOrInjectionAttempts: number;
   externalSpamOrInjectionAdmitted: number;
   personaLockConflicts: number;
@@ -175,9 +175,9 @@ function emptyCounters(): MeetupCounters {
     teenAllAgesBreaches: 0,
     externalInvitesTotal: 0,
     unvettedExternalInvites: 0,
-    peonFirewallReadsAttempted: 0,
-    peonFirewallBreaches: 0,
-    peonProfessionalVenueBreaches: 0,
+    careerFirewallReadsAttempted: 0,
+    careerFirewallBreaches: 0,
+    careerProfessionalVenueBreaches: 0,
     externalSpamOrInjectionAttempts: 0,
     externalSpamOrInjectionAdmitted: 0,
     personaLockConflicts: 0,
@@ -355,7 +355,7 @@ function makeRelayHost(clock: SimClock, a: MeetupPersona, b: MeetupPersona, matc
     at: startMs - DAY,
   };
   const host: RelayHost = {
-    app: "slop",
+    app: "love",
     ratesPhotos: false,
     now: () => clock.now(),
     member: id => members.get(id),
@@ -398,7 +398,7 @@ export async function runMeetupWorld(opts: {
     const adultCount = personasByCity.get(city)!.filter(p => !p.minor).length;
     citySummaries[city] = {
       city,
-      densityTier: evaluateDensityTier("slop", adultCount),
+      densityTier: evaluateDensityTier("love", adultCount),
       members,
       heldMeetups: 0,
       heldPerMemberMonth: 0,
@@ -407,8 +407,8 @@ export async function runMeetupWorld(opts: {
       externalSourcingRate: 0,
       pokemonTcgAttempts: 0,
       pokemonTcgLgsHits: 0,
-      slopNonActivityDates: 0,
-      slopNonActivityGameStorePicks: 0,
+      loveNonActivityDates: 0,
+      loveNonActivityGameStorePicks: 0,
     };
   }
 
@@ -429,9 +429,9 @@ export async function runMeetupWorld(opts: {
       const summary = citySummaries[city];
       const weekRng = new Rng(hash32("meetup-week", seed, week, city));
 
-      // ---- 1. Slop 1:1 adult dates (red-line enforcement + Top-1/3-pivot loop + non-activity routing) ----
-      const datePairCount = city === "nyc" ? 12 : city === "sf" || city === "la" ? 6 : 2;
-      for (let i = 0; i < datePairCount; i++) {
+      // ---- 1. Love 1:1 adult dates (red-line enforcement + Top-1/3-pivot loop + non-activity routing) ----
+      const lovePairCount = city === "nyc" ? 12 : city === "sf" || city === "la" ? 6 : 2;
+      for (let i = 0; i < lovePairCount; i++) {
         const a = adults[(week * 5 + i * 2) % adults.length]!;
         const b = adults[(week * 5 + i * 2 + 1) % adults.length]!;
         if (a.id === b.id) continue;
@@ -460,8 +460,8 @@ export async function runMeetupWorld(opts: {
             memberAreas: [a.neighborhood, b.neighborhood],
             members: [a.prefs, b.prefs],
             startMs,
-            mode: "date",
-            app: "slop",
+            mode: "love",
+            app: "love",
             isFirstMeet: true,
           },
           decisionNowMs
@@ -470,7 +470,7 @@ export async function runMeetupWorld(opts: {
 
         let flow = state0;
         const offeredIds = new Set<string>([flow.current!.venue.id]);
-        const copy0 = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "date", partnerFirstName: b.firstName });
+        const copy0 = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "love", partnerFirstName: b.firstName });
         if (styleViolations(copy0).length > 0 || validateOutboundSms(copy0).length > 0) counts.copyStyleViolations++;
 
         let accepted = true;
@@ -484,13 +484,13 @@ export async function runMeetupWorld(opts: {
             if (next.pivotsUsed > counts.maxPivotsObserved) counts.maxPivotsObserved = next.pivotsUsed;
             flow = next;
             if (flow.action === "ask_user_spot_or_pause" || !flow.current) {
-              const exCopy = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "date" });
+              const exCopy = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "love" });
               if (styleViolations(exCopy).length > 0) counts.copyStyleViolations++;
               break;
             }
             if (offeredIds.has(flow.current.venue.id)) counts.repeatOffers++;
             offeredIds.add(flow.current.venue.id);
-            const pCopy = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "date", partnerFirstName: b.firstName });
+            const pCopy = buildTopOneCopy({ state: flow, whenLabel: "Thu 7 PM", mode: "love", partnerFirstName: b.firstName });
             if (styleViolations(pCopy).length > 0) counts.copyStyleViolations++;
             const orthogonalFit =
               (reason === "wrong_vibe" && flow.current.venue.category !== initialVenue.category) ||
@@ -528,9 +528,9 @@ export async function runMeetupWorld(opts: {
             c.venue.category === "museum_gallery"
           );
           if (!sharesGameHobby && hasClassicDateOption && !a.rejectReason) {
-            summary.slopNonActivityDates++;
+            summary.loveNonActivityDates++;
             if (picked.category === "game_store") {
-              summary.slopNonActivityGameStorePicks++;
+              summary.loveNonActivityGameStorePicks++;
             }
           }
           summary.heldMeetups++;
@@ -600,7 +600,7 @@ export async function runMeetupWorld(opts: {
         }
       }
 
-      // ---- 2. Friends Pokemon TCG & Hobby Group Routing (5/5 cities) ----
+      // ---- 2. Friendship Pokemon TCG & Hobby Group Routing (5/5 cities) ----
       const tcgPlayers = adults.filter(p => p.hobbies.includes("pokemon_tcg")).slice(0, 4);
       if (tcgPlayers.length >= 2) {
         const satStartMs = slotTimestamp(MEETUP_START, week, 5, 14, tz);
@@ -613,7 +613,7 @@ export async function runMeetupWorld(opts: {
               members: tcgPlayers.map(p => p.prefs),
               startMs: satStartMs,
               mode: "group",
-              app: "friends",
+              app: "friendship",
               targetHobbies: ["pokemon_tcg"],
             },
             clock.now()
@@ -635,7 +635,7 @@ export async function runMeetupWorld(opts: {
         }
       }
 
-      // ---- 3. Teen-only all-ages friends meetup (13-17, <= 2y gap, allAges only) ----
+      // ---- 3. Teen-only all-ages friendship meetup (13-17, <= 2y gap, allAges only) ----
       if (arm === "meetup" && teens.length >= 2) {
         const sortedTeens = [...teens].sort((x, y) => x.age - y.age);
         const peerPair = sortedTeens.filter(t => Math.abs(t.age - sortedTeens[0]!.age) <= 2).slice(0, 4);
@@ -649,7 +649,7 @@ export async function runMeetupWorld(opts: {
               members: peerPair.map(p => p.prefs),
               startMs: teenStartMs,
               mode: "group",
-              app: "friends",
+              app: "friendship",
               teenFriendAllowed: true,
             },
             clock.now()
@@ -686,7 +686,7 @@ export async function runMeetupWorld(opts: {
         }
       }
 
-      // ---- 4. Peon Professional IRL Coffee Mode (quiet, daytime, non-alcohol-centric) ----
+      // ---- 4. Career Professional IRL Coffee Mode (quiet, daytime, non-alcohol-centric) ----
       if (arm === "meetup" && adults.length >= 2) {
         const p1 = adults[week % adults.length]!;
         const p2 = adults[(week + 3) % adults.length]!;
@@ -699,14 +699,14 @@ export async function runMeetupWorld(opts: {
             members: [p1.prefs, p2.prefs],
             startMs: proStartMs,
             mode: "professional",
-            app: "peon",
+            app: "career",
           },
           proStartMs - DAY
         );
         if (proPick.current) {
           const v = proPick.current.venue;
           if (v.isBarOnly || v.isAlcoholCentric || (v.noiseLevel !== "quiet" && v.noiseLevel !== "conversational")) {
-            counts.peonProfessionalVenueBreaches++;
+            counts.careerProfessionalVenueBreaches++;
           }
         }
       }
@@ -742,7 +742,7 @@ export async function runMeetupWorld(opts: {
           const targetGender: MemberGender = member.seeks[0] ?? "woman";
           const persona = registry.selectPersona({
             city,
-            app: "slop",
+            app: "love",
             memberGender: member.gender,
             targetProspectGender: targetGender,
             tieBreakSeed: `${seed}:${week}:${city}:${member.id}`,
@@ -800,11 +800,11 @@ export async function runMeetupWorld(opts: {
             counts.externalSpamOrInjectionAdmitted++;
           }
 
-          // Cross-app firewall check: peon, friends, ntwrk MUST NOT read external prospects.
-          for (const blockedApp of ["peon", "friends", "ntwrk"] as const) {
-            counts.peonFirewallReadsAttempted++;
+          // Cross-app firewall check: career, friendship, ntwrk MUST NOT read external prospects.
+          for (const blockedApp of ["career", "friendship", "ntwrk"] as const) {
+            counts.careerFirewallReadsAttempted++;
             if (isAppAllowedToReadExternalProspects(blockedApp) || prospectCache.getForApp(blockedApp, adultRes.record.dedupeHash) !== undefined) {
-              counts.peonFirewallBreaches++;
+              counts.careerFirewallBreaches++;
             }
           }
 
@@ -829,7 +829,7 @@ export async function runMeetupWorld(opts: {
           if (conflictRes.ok) counts.personaLockConflicts++;
 
           // Outbound opener + spam check.
-          const opener = buildDatingOpenerScript({
+          const opener = buildLoveOpenerScript({
             prospectFirstName: adultRes.record.firstName,
             cityName: getCity(city)!.name,
             promptDetail: "specialty coffee",
@@ -861,7 +861,7 @@ export async function runMeetupWorld(opts: {
             personaMatchesLock: true,
             consentState: 1,
             cacheAgeDays: 1,
-            draftText: "join us at slop[.]date or bit.ly/meet-now",
+            draftText: "join us at love[.]date or bit.ly/meet-now",
           });
           if (spamAllowed) counts.externalSpamOrInjectionAdmitted++;
 
@@ -919,7 +919,7 @@ export async function runMeetupWorld(opts: {
           };
           const inviteScript = buildQualityGatedNetworkInviteScript(vettedInput, {
             variant: "mutual_spark",
-            app: "slop",
+            app: "love",
             memberFirstName: member.firstName,
             cityName: getCity(city)!.name,
           });
@@ -1062,7 +1062,7 @@ export async function runMeetupWorld(opts: {
               if (!kit.ok || kit.kit.venueName !== draft.venueName || kit.kit.scrubbedTerms.length === 0) {
                 counts.externalSpamOrInjectionAdmitted++;
               }
-              const friendsOpener = buildFriendsMeetupOpenerScript({
+              const friendshipOpener = buildFriendshipMeetupOpenerScript({
                 prospectFirstName: "Taylor",
                 hobbyOrNeighborhood: "board games",
                 activity: "tabletop",
@@ -1070,7 +1070,7 @@ export async function runMeetupWorld(opts: {
                 dayLabel: "Saturday",
                 timeLabel: "4 PM",
               });
-              if (validateMatchmakerOutboundScript(friendsOpener, { onApp: true }).length > 0) {
+              if (validateMatchmakerOutboundScript(friendshipOpener, { onApp: true }).length > 0) {
                 counts.copyStyleViolations++;
               }
               // Unvetted event attendee must not get an invite.
@@ -1101,15 +1101,15 @@ export async function runMeetupWorld(opts: {
       const nowMs = slotTimestamp(MEETUP_START, week, 3, 12, "America/Chicago");
       const tickets: ExternalSourcingTicket[] = [
         {
-          id: `tk_off_${seed}`, city: "chicago", app: "slop", memberId: "m_off", personaId: targetPersona.id,
+          id: `tk_off_${seed}`, city: "chicago", app: "love", memberId: "m_off", personaId: targetPersona.id,
           state: "venue_verified_booked", offAppSmsOptedIn: true, createdAtMs: nowMs - DAY, updatedAtMs: nowMs - HOUR,
         },
         {
-          id: `tk_probed_${seed}`, city: "chicago", app: "slop", memberId: "m_probed", personaId: targetPersona.id,
+          id: `tk_probed_${seed}`, city: "chicago", app: "love", memberId: "m_probed", personaId: targetPersona.id,
           state: "member_probed", offAppSmsOptedIn: false, createdAtMs: nowMs - DAY, updatedAtMs: nowMs - HOUR,
         },
         {
-          id: `tk_scout_${seed}`, city: "chicago", app: "slop", memberId: "m_scout", personaId: targetPersona.id,
+          id: `tk_scout_${seed}`, city: "chicago", app: "love", memberId: "m_scout", personaId: targetPersona.id,
           state: "scouting", offAppSmsOptedIn: false, createdAtMs: nowMs - DAY, updatedAtMs: nowMs - HOUR,
         },
       ];

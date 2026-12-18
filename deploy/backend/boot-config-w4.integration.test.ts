@@ -86,11 +86,11 @@ describe.skipIf(!pgAvailable)("boot gates of the process entries", () => {
     try {
       // The registry checks the concatenation, but a colon in a city would split differently at boot and on save.
       await sql`insert into platform.cities (id, name, tz) values ('nyc:extra', 'Test city', 'America/New_York')`;
-      await sql`insert into platform.networks (id, app_id, city) values ('slop:nyc:extra', 'slop', 'nyc:extra')`;
+      await sql`insert into platform.networks (id, app_id, city) values ('love:nyc:extra', 'love', 'nyc:extra')`;
       const result = await run(["packages/network/service/main.ts", "--once", "--dry-run"], { PLATFORM_ENV: "dev", DATABASE_URL: url });
       expect(result.code).toBe(1);
-      expect(result.logs).toContain('Invalid network id "slop:nyc:extra"');
-      expect(await sql`select id from network.network_state where id = 'slop:nyc:extra'`).toHaveLength(0);
+      expect(result.logs).toContain('Invalid network id "love:nyc:extra"');
+      expect(await sql`select id from network.network_state where id = 'love:nyc:extra'`).toHaveLength(0);
     } finally { await sql.close(); }
   }, 120_000);
 

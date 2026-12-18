@@ -124,8 +124,8 @@ export function LanesPageView({
   const loading = lanesBusy(page);
   const error = errors[page.error];
   const disabledDomains = DOMAIN_IDS.filter((domain) => !availableDomains.includes(domain));
-  const isMinor = explicitIsMinor ?? (!availableDomains.includes("business") && !availableDomains.includes("dating"));
-  const showWorkModes = !isMinor && selectedDomains.includes("business");
+  const isMinor = explicitIsMinor ?? (!availableDomains.includes("career") && !availableDomains.includes("love"));
+  const showWorkModes = !isMinor && selectedDomains.includes("career");
   const modes = workModes ?? DEFAULT_MEMBER_WORK_MODES;
   const activeTags = (selectedTags ?? []).filter((tagId) => isTagVisibleForAge(tagId, isMinor));
   const activeTagSet = new Set(activeTags);

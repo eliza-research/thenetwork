@@ -18,8 +18,8 @@ accepted merges and pays after maintainer review. There is no escrow.
    Vibestack stories and rules. The product specification owns launch scope.
    The [founder decision history](spec/product/source/founder-decisions.md)
    records the source decisions.
-3. Read the affected package's README or design document and its latest
-   [result](docs/results/SUMMARY.md).
+3. Read the affected package's README or design document and any relevant
+   experiment results in the [PR evidence](CONTRIBUTING.md#evidence).
 4. Use the [sync skill](.agents/skills/sync/SKILL.md) when editing a story,
    rule, model, or production code that uses generated logic. Use the
    [design skill](.agents/skills/design/SKILL.md) for approved changes to
@@ -89,9 +89,9 @@ accepted merges and pays after maintainer review. There is no escrow.
   Eligible Slop.cash submissions incur a Points debit under the published policy.
 - Write in ASD-STE100 Simplified Technical English (CONTRIBUTING.md section 13).
 
-**Security suite** (`pnpm run security`, also part of `pnpm run test:integration`; the same list is in docs/tests-policy.md): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `deploy/backend/backend.test.ts`, `deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
+**Security suite** (`pnpm run security`, also part of `pnpm run test:integration`): `packages/platform/test/db.test.ts`, `packages/platform/test/api-security.test.ts`, `packages/platform/test/proxy.test.ts`, `packages/platform/test/cloud-auth.pg.test.ts`, `packages/platform/test/notify-retention.pg.test.ts`, `packages/platform/test/meetup-venues-external.pg.test.ts`, `packages/mcp/test/oauth.test.ts`, `packages/mcp/test/pg.test.ts`, `deploy/backend/backend.test.ts`, `deploy/router.test.ts`, `packages/network/test/shared-agent.integration.test.ts`, `apps/observatory/test/staff.test.ts`.
 
-**Postgres in the simulations.** The safety, ops, pipeline, pipeline-slop and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. CI's sim job has a Postgres service and `REQUIRE_PG=1`, and it fails on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
+**Postgres in the simulations.** The safety, ops, pipeline, pipeline-love and audit blocks use the dev Postgres (:54339) when it is there and record a tracked "skipped" gate when it is not. CI's sim job has a Postgres service and `REQUIRE_PG=1`, and it fails on any such skip. The migration runner (`packages/db/migrate.ts`) refuses two numbered migrations with the same NNNN prefix: take the next free number.
 
 ## Code invariants
 
@@ -113,7 +113,7 @@ Do not break these. `pnpm run sim` checks them in every simulated run.
   - A group with a minor (a friends.help group or an ntwrk Friend circle) has 2 to 6 people (`teenRosterSizeAllowed`), and every pair with a minor passes the rule. A friends.help group with a minor meets at an all-ages public place for an all-ages activity.
   - Teen introductions are on from the start. One staff member can stop them on every app that offers them (`teenStop`). Each `teenStop` step writes an audit row. While they are stopped, a minor is single-player.
   - Use `canJoin`, `isMinor`, `canBeMatched` and the generated `groupAgeAllowed`. Do not hard-code ages.
-- Canary leaks, invariant violations, and minor contacts that break `teenFriendAgeRule` are always 0. While teen introductions are stopped, that is every minor contact. The teen gates are also always 0: `teen_adult_contact`, `teen_gap_contact`, `teen_lane_contact`, `teen_unready_contact`, `teen_switch_off_contact`, `teen_relay_contact`, `teen_group_contact`, `teen_place_contact` and `teen_stop_equals_pre_feature` (the stopped teen world equals the world with no teen-ready member, metrics and outbound log). A change that makes any of them non-zero is wrong, whatever else it improves. One known judge issue: the single allowed 14-day re-engagement message shows as a `two_unanswered` violation in runs longer than about 14 days ([docs/network.md](docs/network.md) section 11). Any other violation is real.
+- Canary leaks, invariant violations, and minor contacts that break `teenFriendAgeRule` are always 0. While teen introductions are stopped, that is every minor contact. The teen gates are also always 0: `teen_adult_contact`, `teen_gap_contact`, `teen_lane_contact`, `teen_unready_contact`, `teen_switch_off_contact`, `teen_relay_contact`, `teen_group_contact`, `teen_place_contact` and `teen_stop_equals_pre_feature` (the stopped teen world equals the world with no teen-ready member, metrics and outbound log). A change that makes any of them non-zero is wrong, whatever else it improves. One known judge issue: the single allowed 14-day re-engagement message shows as a `two_unanswered` violation in runs longer than about 14 days. Any other violation is real.
 
 ## LLMs
 
@@ -137,19 +137,19 @@ pnpm run check                 # check the selected compiler inputs
 pnpm run spec:check-generated  # compare the published copies with fresh output
 pnpm run spec:emulate <audit|status|capture|verify>   # audit, check status, capture, and verify stateful external-service emulators
 pnpm run spec:qa <plan|run|record|status|clean>       # change-scoped, cached story-driven QA keyed to spec/**/*.md stories
-pnpm run sim                  # the validation layer: evals, onboard, network, matching, slop, relay, peon, peon-seats, exchange, fallback, friends, meetup, clef, five-city, safety, ops, pipeline, pipeline-slop, audit, journeys, full-app, age-liar (pinned seeds; exits 1 on a blocking gate)
+pnpm run sim                  # the validation layer: evals, onboard, network, matching, love, relay, career, career-seats, exchange, fallback, friendship, meetup, clef, five-city, safety, ops, pipeline, pipeline-love, audit, journeys, full-app, age-liar (pinned seeds; exits 1 on a blocking gate)
 pnpm run sim --only network   # one block (the names above); repeatable
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
 pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)
 pnpm run mocks:dev            # local loopback Digital Twins server (packages/mock-services)
 pnpm run typecheck
 node --import tsx --env-file-if-exists=.env plugins/build.ts --check
-pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg; docs/tests-policy.md)
+pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg)
 pnpm run test:e2e             # e2e: the full service and platform through HTTP (tests/e2e; needs Postgres)
 pnpm run test:qa              # Vitest story-driven QA suite (tests/qa; needs Postgres)
 pnpm run test:browser-agents  # Playwright browser-agent e2e suite (--install installs Chromium)
 pnpm run security             # the security subset of the integration suite (12 files; list below)
-pnpm run clef <fit|calibrate|features|audit|synth>   # P2 Clef weight fitting (docs/results/2026-10-09-clef-fitting.md); only `features --live` calls Workers AI
+pnpm run clef <fit|calibrate|features|audit|synth>   # P2 Clef weight fitting. Only `features --live` calls Workers AI
 pnpm run relay-eval [rules|fit] [--live]   # the relay classifier report; only --live calls Workers AI
 
 # Shared design and UI
@@ -161,7 +161,7 @@ pnpm run ui:test
 pnpm --filter @thenetwork/ui run test:browser
 pnpm run lint:ui
 
-# The ConsentNetwork on the NYC world (docs/runbook-simulation.md)
+# The ConsentNetwork on the NYC world
 node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --days 21 --seed 1
 node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts [scenario_id]
 
@@ -170,16 +170,16 @@ node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 1
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --scenario packages/sim/scenarios/stop-keyword.json --k 4
 
 # Per-app worlds (full tables; pnpm run sim runs their official gates)
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/slop/packEval.ts --seeds 13-16 --weeks 4 --arms random,slop --gates3 \
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/love/packEval.ts --seeds 13-16 --weeks 4 --arms random,love --gates3 \
   --population '{"catfish":0.005,"bodyTypes":true}' --world '{"verification":true,"relay":true,"review":3,"widen":true,"checkin":true,"photos":1,"rater":true}'
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/peon/cli.ts --seeds 13-16
-node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friends/cli.ts --seeds 5-8
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/career/cli.ts --seeds 13-16
+node --import tsx --env-file-if-exists=.env packages/sim/src/apps/friendship/cli.ts --seeds 5-8
 
 # Observatory (prints http://127.0.0.1:4747/#token=...)
 pnpm run observatory
 pnpm run observatory:db       # local Postgres on :54339 with a 14-day simulated run
 
-# The four apps on one backend (docs/runbook-platform.md): dry-run sends only
+# The four apps on one backend with dry-run sends only
 pnpm run db:migrate           # migrations (network and platform schemas), local hosts only
 NETWORK_DATABASE_URL=postgres://$USER@localhost:54339/<your db> pnpm run platform:dev   # service :4848, API :8790, sites :5101-5104
 pnpm run sites:dev            # the four sites only, /api/* proxied to :8790
@@ -195,7 +195,7 @@ pnpm run sites:dev            # the four sites only, /api/* proxied to :8790
 
 ## Results
 
-Write experiment results to `docs/results/YYYY-MM-DD-<topic>.md`. Include the command, the seed, the model, the request settings, the sample size, and confidence intervals or significance tests for small differences. Say what is hand-written and what is generated.
+Include experiment results in the [PR evidence](CONTRIBUTING.md#evidence). Give the date, the command, the seed, the provider, the model, the request settings, the sample size, and confidence intervals or significance tests for small differences. Say what is hand-written and what is generated.
 
 ## Working on a task
 

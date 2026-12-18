@@ -3,7 +3,7 @@
 //    Safari instead of opening the app.
 //  - Fill-only parameters: ChatGPT ?prompt= (its ?q= auto-sends on the web), Claude /new?q=, Grok ?q=
 //    (Grok asks "Send this message?"). We never rely on auto-send.
-//  - The prompt carries only the task token: no names, no match details, no app brand (a dating
+//  - The prompt carries only the task token: no names, no match details, no app brand (a love
 //    update reads "The Network"), never a login code.
 //  - Our own domain only; public shorteners are filtered by carriers.
 

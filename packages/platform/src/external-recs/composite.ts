@@ -66,7 +66,7 @@ const CACHE_POOL_LIMIT = 20;
 const EVENT_REC_KINDS: ReadonlySet<ExternalRecKind> = new Set([
   "ExtPublicEvent",
   "ExtPublicMunicipalEvent",
-  "ExtDatingSingles",
+  "ExtLoveSingles",
 ]);
 
 function toCanonicalRankContext(opts: ExternalRecQueryOptions, limit?: number, allowExpired = false): ExternalRecRankContext {

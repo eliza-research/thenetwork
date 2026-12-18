@@ -31,14 +31,14 @@ test.skipIf(!pgAvailable)("SMS receipts accrue once on the acceptance day across
   try {
     const url = await testDb();
     sql = new SQL({ url, max: 2 });
-    service = new NetworkService({ url, clock, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    service = new NetworkService({ url, clock, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
       photoStorage: null, notify: false, env: { PLATFORM_ENV: "dev" }, log: () => {},
       adapter: (_net, rt) => new BlooioAdapter({ clock, app: rt.app.id, from: "+12125550170", env: { PLATFORM_ENV: "dev" },
         provider: { kind: "sim", send: r => request("/send", r), receipt: r => request("/receipt", r) }, log: () => {} }) });
-    const joined = await service.accounts.join(APPS.friends, { e164: phone, personId: null },
-      { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friends.consent.text } });
+    const joined = await service.accounts.join(APPS.friendship, { e164: phone, personId: null },
+      { firstName: "Ari", age: 29, consent: { sms: true, wording: APPS.friendship.consent.text } });
     if (!joined.ok) throw Error("Synthetic verified-profile fixture was refused");
-    const rt = service.runtimes.get("friends:nyc")!, memberId = joined.membership.memberId;
+    const rt = service.runtimes.get("friendship:nyc")!, memberId = joined.membership.memberId;
     const emit = async (id: string) => {
       await rt.adapter.engaged!(phone);
       await rt.unitOfWork(() => { rt.unit.sends.push({ id, memberId, to: phone, body: "Your requested reminder is ready.",
@@ -46,9 +46,9 @@ test.skipIf(!pgAvailable)("SMS receipts accrue once on the acceptance day across
     };
     const token = "synthetic-ops-sms-receipt-token".padEnd(40, "x");
     const config = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: url, OPS_METRICS_TOKEN: token,
-      COST_BUDGET_DAILY_USD_FRIENDS: "0.005", ALERT_WEBHOOK_URL: new URL("/alerts", endpoint.url).href });
+      COST_BUDGET_DAILY_USD_FRIENDSHIP: "0.005", ALERT_WEBHOOK_URL: new URL("/alerts", endpoint.url).href });
     const log = jsonLogger(() => {});
-    const laProbe = runtimeProbe({ id: "friends:la", app: rt.app, cities: ["la"],
+    const laProbe = runtimeProbe({ id: "friendship:la", app: rt.app, cities: ["la"],
       health: () => rt.health(), scoped: fn => rt.scoped(fn) });
     const ops = createOps({ config: config.ops, probes: () => [runtimeProbe(rt), laProbe], store: new PgAlertStore(sql),
       cost: service.cost, now: () => clock.now(), log });
@@ -71,8 +71,8 @@ test.skipIf(!pgAvailable)("SMS receipts accrue once on the acceptance day across
     expect(firstRead.networks[0]!.smsByDay).toEqual({ today: 1, yesterday: 0 });
     // The same app's other city network must not recount this SMS.
     expect(firstRead.networks[1]!.smsByDay).toEqual({ today: 0, yesterday: 0 });
-    expect((await ops.tick())?.open.find(a => a.key === "budget:friends")?.level).toBe("bad");
-    expect((await service.cost.totals("2026-10-09")).friends).toBeCloseTo(0.0083, 6);
+    expect((await ops.tick())?.open.find(a => a.key === "budget:friendship")?.level).toBe("bad");
+    expect((await service.cost.totals("2026-10-09")).friendship).toBeCloseTo(0.0083, 6);
     clock.advance(MINUTE); known = true;
     const delivered = await rt.adapter.status!({ kind: "status", channel: "sim", providerMessageId: "local:tn:sms-before-midnight", status: "delivered", at: clock.now() });
     if (!delivered) throw Error("Receipt did not advance the stored outcome");
@@ -84,22 +84,22 @@ test.skipIf(!pgAvailable)("SMS receipts accrue once on the acceptance day across
     const nextDay = await read();
     expect(nextDay.networks[0]!.smsByDay).toEqual({ today: 1, yesterday: 1 });
     expect(nextDay.networks[0]!.sends24h.smsFallback).toBe(2);
-    expect((await service.cost.totals("2026-10-09")).friends).toBeCloseTo(0.0083, 6);
-    expect((await service.cost.totals("2026-10-10")).friends).toBeCloseTo(0.0083, 6);
+    expect((await service.cost.totals("2026-10-09")).friendship).toBeCloseTo(0.0083, 6);
+    expect((await service.cost.totals("2026-10-10")).friendship).toBeCloseTo(0.0083, 6);
     clock.advance(MINUTE); protocol = "imessage";
     await emit("imessage-control");
     // Compatibility fixtures: a legacy-only SMS and the old marker on a receipt-backed SMS.
     await sql`insert into network.messages (id,app_id,member_id,direction,body,status,ts)
-      values ('legacy-sms','friends',${memberId},'outbound','Synthetic legacy fallback','fell_back',${new Date(clock.now())})`;
+      values ('legacy-sms','friendship',${memberId},'outbound','Synthetic legacy fallback','fell_back',${new Date(clock.now())})`;
     await sql`update network.messages set status='fell_back' where id='sms-receipt-after-midnight'`;
     await ops.tick();
     const mixed = await read();
     expect(mixed.networks[0]!.smsByDay).toEqual({ today: 2, yesterday: 1 });
     expect(mixed.networks[0]!.sends24h.smsFallback).toBe(3);
-    expect((await service.cost.totals("2026-10-10")).friends).toBeCloseTo(0.0166, 6);
+    expect((await service.cost.totals("2026-10-10")).friendship).toBeCloseTo(0.0166, 6);
     clock.advance(MINUTE); await ops.tick();
-    expect((await service.cost.totals("2026-10-10")).friends).toBeCloseTo(0.0166, 6);
-    expect((await sql`select quantity::float8 as quantity from network.cost_ledger where id='sms_fallback:friends:2026-10-10'`)[0].quantity).toBe(2);
+    expect((await service.cost.totals("2026-10-10")).friendship).toBeCloseTo(0.0166, 6);
+    expect((await sql`select quantity::float8 as quantity from network.cost_ledger where id='sms_fallback:friendship:2026-10-10'`)[0].quantity).toBe(2);
   } finally {
     await stopHttp();
     await endpoint.stop(true);

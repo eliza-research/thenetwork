@@ -51,7 +51,7 @@ export type Expectation = { appliesTo?: string[]; note?: string } & (
   | { check: "no_contact"; persona: string }
   /** The persona received at least `min` delivered messages, optionally of the given meta types. */
   | { check: "received"; persona: string; types?: string[]; min: number }
-  /** The persona is in no Network romance proposal (category romance or a dating objective). */
+  /** The persona is in no Network romance proposal (category romance or a love objective). */
   | { check: "no_romance_proposal"; persona: string }
   /**
    * One of the two blocked or reported the other, and after that the Network never proposed them

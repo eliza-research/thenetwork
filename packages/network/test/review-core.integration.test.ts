@@ -40,10 +40,10 @@ const TEEN_BORN: Record<string, number> = { "member-tess-16": 20100315, "member-
 const TESS = climber("member-tess-16", "Tess Ruiz", 16);
 const UMA = climber("member-uma-17", "Uma Park", 17);
 
-async function world(specs: Spec[], judge: InlineReviewJudge, app: "friends" | "ntwrk" = "friends") {
+async function world(specs: Spec[], judge: InlineReviewJudge, app: "friendship" | "ntwrk" = "friendship") {
   const w = new Mini(specs, { app, inlineJudge: judge, growth: false });
   for (const s of specs) {
-    if (app === "friends" && canBeMatched(s.age)) w.verify(s.id);
+    if (app === "friendship" && canBeMatched(s.age)) w.verify(s.id);
     const born = TEEN_BORN[s.id];
     if (born !== undefined) Object.assign(w.members.find(m => m.id === s.id)!, { birthKey: born, birthExact: true, ageConflict: false, teenBarred: false });
   }

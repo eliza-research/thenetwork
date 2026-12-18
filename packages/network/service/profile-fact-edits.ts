@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createCipheriv, createDecipheriv, createSecretKey, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import {
   profileFactEditClearsDerived, profileFactEditDisablesSourceReplay, profileFactEditDraftCurrent, profileFactEditMayApply,
@@ -64,7 +65,7 @@ export class ProfileFactEdits {
   }
 
   private reference(owner: ProfileFactOwner, row: FacetRow): string {
-    const identity = ["profile-fact-reference-v1", owner.app, owner.memberId, row.id, row.kind, row.value, row.tags,
+    const identity = ["profile-fact-reference-v1", publicAppId(owner.app), owner.memberId, row.id, row.kind, row.value, row.tags,
       row.privacy_scope, row.provenance, row.source, row.confidence, row.revision, row.valid_from, row.valid_to, row.observed_at];
     return `pfr_${letters(keyedHash(this.secret, JSON.stringify(identity)).slice(0, 32))}`;
   }
@@ -81,7 +82,7 @@ export class ProfileFactEdits {
       and f.kind in ('interest','skill','goal','desire','availability_pattern','preference','resource','trait','fact')
       and coalesce(f.source,'') not in ('staff','photo_rater','home_help_command')
       and not exists (select 1 from unnest(f.tags) tag(value) where tag.value like any(array[
-        'signal:%','verify:%','appearance:%','photo:%','peon:posting:%','peon:verified%','peon:company:%','slop:zip:%','safety:%'
+        'signal:%','verify:%','appearance:%','photo:%','career:posting:%','career:verified%','career:company:%','love:zip:%','safety:%'
       ]::text[]))
       and (f.provenance in ('said','connected_source') or (f.provenance='inferred' and f.source in ('gmail','google_calendar')
         and exists (select 1 from platform.profile_suggestions s join platform.profile_suggestion_batches b
@@ -103,11 +104,11 @@ export class ProfileFactEdits {
   }
 
   private challengeHash(owner: ProfileFactOwner, code: string): string {
-    return keyedHash(this.secret, JSON.stringify(["profile-fact-confirmation-v1", owner.app, owner.memberId, code]));
+    return keyedHash(this.secret, JSON.stringify(["profile-fact-confirmation-v1", publicAppId(owner.app), owner.memberId, code]));
   }
 
   private context(owner: ProfileFactOwner, reference: string, hash: string, expiry: number): Buffer {
-    return Buffer.from(JSON.stringify(["profile-fact-edit-draft-v1", owner.app, owner.memberId, reference, hash, expiry]));
+    return Buffer.from(JSON.stringify(["profile-fact-edit-draft-v1", publicAppId(owner.app), owner.memberId, reference, hash, expiry]));
   }
 
   private seal(change: ProfileFactChange, aad: Buffer): Sealed {

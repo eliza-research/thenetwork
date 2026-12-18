@@ -26,18 +26,18 @@ import { DEFAULT_MODEL, DEFAULT_SURPLUS_BASE_URL } from "../../packages/core/src
 import { teenPolicyPromptSha256 } from "./teen-policy-receipt.ts";
 import { DAY_OF_COORDINATION_TESTS, hasDayOfCoordinationTests, verifiedDayOfCoordinationTests } from "./day-of-coordination-receipt.ts";
 import {
-  FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
-  FRIENDS_SIGNED_PLAN_PROMPT_SHA256,
-  hasRecordedFriendsPlanQualification,
-} from "./friends-plan-receipt.ts";
+  FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256,
+  FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256,
+  hasRecordedFriendshipPlanQualification,
+} from "./friendship-plan-receipt.ts";
 import {
   ACCOUNT_ERASURE_CASE_ID,
   ACCOUNT_ERASURE_TESTS,
   EXTERNAL_EVENT_REVIEW_TEST_TITLES,
-  FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
+  FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT,
   CORE_SHARED_LINE_TEST_TITLES,
   TEEN_POLICY_TEST_TITLES,
-  FRIENDS_SIGNED_PLAN_TITLES,
+  FRIENDSHIP_SIGNED_PLAN_TITLES,
   LIVE_TEST_MANIFEST,
   MATCHMAKER_ROUTING_CASE_ID,
   MATCHMAKER_ROUTING_TEST,
@@ -114,8 +114,8 @@ describe("LT-DEPLOY-02 proxy rotation qualification", () => {
       environment: "staging",
       privateReceiptSha256: "a".repeat(64),
       overlap: {
-        previousPages: ["ntwrk", "peon"],
-        currentPages: ["slop", "friends"],
+        previousPages: ["ntwrk", "career"],
+        currentPages: ["love", "friendship"],
         apiAndMcpReachedAllSites: true,
         edgeRequiredResponses: 0,
       },
@@ -145,8 +145,8 @@ describe("LT-DEPLOY-02 proxy rotation qualification", () => {
     expect(selectRunnableCases([def], state).skipped).toEqual([def]);
     const incompleteNotes = [
       { ...receipt, environment: "production" },
-      { ...receipt, overlap: { ...receipt.overlap, previousPages: [], currentPages: ["ntwrk", "slop", "peon", "friends"] } },
-      { ...receipt, overlap: { ...receipt.overlap, currentPages: ["slop", "peon"] } },
+      { ...receipt, overlap: { ...receipt.overlap, previousPages: [], currentPages: ["ntwrk", "love", "career", "friendship"] } },
+      { ...receipt, overlap: { ...receipt.overlap, currentPages: ["love", "career"] } },
       { ...receipt, overlap: { ...receipt.overlap, edgeRequiredResponses: 1 } },
       { ...receipt, afterRetirement: { ...receipt.afterRetirement, previousBindingRemoved: false } },
       { ...receipt, unrecognizedField: "redaction fixture" },
@@ -605,11 +605,11 @@ describe("Partiful live-test operator kit", () => {
 
 describe("staged calendar qualification", () => {
   it("keeps both cases pending after successful unsigned checks", async () => {
-    const origin = "https://friends-stage.example.test";
+    const origin = "https://friendship-stage.example.test";
     const env = {
       LIVE_TEST_SITE_URL: origin,
       PLATFORM_ENV: "staging",
-      STAGING_SITE_ORIGINS: JSON.stringify({ friends: origin }),
+      STAGING_SITE_ORIGINS: JSON.stringify({ friendship: origin }),
     };
     const probeFetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const path = new URL(String(input)).pathname;
@@ -648,7 +648,7 @@ describe("staged calendar qualification", () => {
     const dir = makeTempDir();
     const statePath = join(dir, "state.json");
     const receipt = {
-      app: "friends", verificationPhase: id === "LT-CORE-16" ? 1 : 5,
+      app: "friendship", verificationPhase: id === "LT-CORE-16" ? 1 : 5,
       pagesRevision: "a".repeat(40), backendRevision: "b".repeat(40), privateReceiptSha256: "c".repeat(64),
       revealStatus: 200, requestStatus: 200, revealPostStatus: 405, requestExpiryStatus: 404, revealExpiryStatus: 404,
       invalidation, invalidationStatus: 404, privateCalendarHeaders: true, foldedVevent: true, noParticipantDetails: true,
@@ -663,10 +663,10 @@ describe("staged calendar qualification", () => {
       startedAt: "2026-12-01T00:00:00Z", finishedAt: "2026-12-01T00:00:01Z", durationMs: 1000,
       summary: "Calendar negative controls fixture", status: "manual_pending",
       safety: { allowlistChecks: 0, canaryLeaks: 0, minorContacts: 0, liveSendBlocked: 0 },
-      details: { app: "friends", invalidRevealStatus: 404, unsignedRequestStatus: 404, unsignedPrivateNoStore: true },
+      details: { app: "friendship", invalidRevealStatus: 404, unsignedRequestStatus: 404, unsignedPrivateNoStore: true },
     };
     recordCaseResult(state, def, { status: "manual_pending", logFile: writeCaseLog(dir, negativeLog) });
-    expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, app: "peon" }))).toThrow("redacted positive staged receipt");
+    expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, app: "career" }))).toThrow("redacted positive staged receipt");
     expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, requestStatus: 404 }))).toThrow("redacted positive staged receipt");
     if (id === "LT-SITE-10") {
       expect(() => markManualCase(state, def, "pass", JSON.stringify({ ...receipt, verificationPhase: 1 }))).toThrow("redacted positive staged receipt");
@@ -676,7 +676,7 @@ describe("staged calendar qualification", () => {
 
     saveState(statePath, state);
     const lines: string[] = [];
-    const notes = JSON.stringify(receipt).replace('"app":"friends"', '"app":"SyntheticPrivateValue","app":"friends"');
+    const notes = JSON.stringify(receipt).replace('"app":"friendship"', '"app":"SyntheticPrivateValue","app":"friendship"');
     expect(await runCli({
       argv: ["mark-manual", id, "--pass", "--notes", notes, "--state", statePath],
       cwd: dir, env: {}, stdout: line => lines.push(line),
@@ -1119,8 +1119,8 @@ describe("LT-OBS-06 Cost panel acceptance", () => {
   });
 });
 
-describe("LT-CORE-17 signed Friends qualification", () => {
-  const beforePeonPromptSet = "5b19e36000f3910dc23f9b508d3da2cd28c54640fe16dc67004002989c9d2e1b";
+describe("LT-CORE-17 signed Friendship qualification", () => {
+  const beforeCareerPromptSet = "5b19e36000f3910dc23f9b508d3da2cd28c54640fe16dc67004002989c9d2e1b";
 
   it("requires the qualified ledger row and the exact set of served prompts", () => {
     const cwd = makeTempDir();
@@ -1129,22 +1129,22 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     const row = {
       model: "gpt-6-luna", promptVersion: "review-judge-v9", n: 97, mustFlagRecall: 1,
       modelMustFlagN: 40, modelMustFlagRecall: 1, codeHeld: 15, codeHeldMayApproveRate: 0,
-      mayApproveRate: 1, minorMayApproveRate: 1, reviewPromptSetSha256: FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
+      mayApproveRate: 1, minorMayApproveRate: 1, reviewPromptSetSha256: FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256,
     };
     const legacy = { ...row, modelMustFlagN: 41, codeHeld: 14, reviewPromptSetSha256: undefined };
-    const hasCurrent = () => hasRecordedFriendsPlanQualification(
-      cwd, FRIENDS_SIGNED_PLAN_PROMPT_SHA256, FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
+    const hasCurrent = () => hasRecordedFriendshipPlanQualification(
+      cwd, FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256, FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256,
     );
     expect(hasCurrent()).toBe(false);
     const ledger = join(path, "qualified.json");
     writeFileSync(ledger, JSON.stringify([legacy, { ...row, reviewPromptSetSha256: undefined }]));
     expect(hasCurrent()).toBe(false);
-    writeFileSync(ledger, JSON.stringify([legacy, { ...row, reviewPromptSetSha256: beforePeonPromptSet }]));
+    writeFileSync(ledger, JSON.stringify([legacy, { ...row, reviewPromptSetSha256: beforeCareerPromptSet }]));
     expect(hasCurrent()).toBe(false);
     writeFileSync(ledger, JSON.stringify([legacy, row]));
     expect(hasCurrent()).toBe(true);
-    expect(hasRecordedFriendsPlanQualification(cwd, FRIENDS_SIGNED_PLAN_PROMPT_SHA256, beforePeonPromptSet)).toBe(false);
-    expect(hasRecordedFriendsPlanQualification(cwd, "0".repeat(64), FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256)).toBe(false);
+    expect(hasRecordedFriendshipPlanQualification(cwd, FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256, beforeCareerPromptSet)).toBe(false);
+    expect(hasRecordedFriendshipPlanQualification(cwd, "0".repeat(64), FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256)).toBe(false);
   });
 
   it("reports the bound qualification in service health only for the captured prompt set", () => {
@@ -1152,12 +1152,12 @@ describe("LT-CORE-17 signed Friends qualification", () => {
     const bound = qualifications.at(-1);
     const legacy = qualifications.at(-2);
     if (!bound || !legacy) throw new Error("Missing qualification records");
-    expect(bound.reviewPromptSetSha256).toBe(FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256);
-    const prompts = vi.spyOn(reviewJudge, "reviewJudgePromptSetSha256").mockReturnValue(FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256);
+    expect(bound.reviewPromptSetSha256).toBe(FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
+    const prompts = vi.spyOn(reviewJudge, "reviewJudgePromptSetSha256").mockReturnValue(FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
     try {
       expect(qualifiedJudge(qualifications, "gpt-6-luna")).toEqual(bound);
       expect(qualifiedJudge([legacy], "gpt-6-luna")).toEqual(legacy);
-      prompts.mockReturnValue(beforePeonPromptSet);
+      prompts.mockReturnValue(beforeCareerPromptSet);
       expect(qualifiedJudge(qualifications, "gpt-6-luna")).toBeNull();
       expect(qualifiedJudge([legacy], "gpt-6-luna")).toEqual(legacy);
     } finally {
@@ -1167,13 +1167,13 @@ describe("LT-CORE-17 signed Friends qualification", () => {
 
   it("reopens a generic journey pass and requires all three named local results and the recorded live receipt", () => {
     const def = getCaseById("LT-CORE-17")!;
-    expect(def).toMatchObject({ phase: 0, mode: "AUTO-LIVE", probeKey: "friends_signed_plan_acceptance", requiresPostgres: true });
+    expect(def).toMatchObject({ phase: 0, mode: "AUTO-LIVE", probeKey: "friendship_signed_plan_acceptance", requiresPostgres: true });
     expect(isMemoizableProbeKey(def.probeKey)).toBe(false);
     const state = createEmptyState();
     recordCaseResult(state, { ...def, phase: 1, probeKey: "journey_eval_live" }, { status: "passed" });
     expect(selectRunnableCases([def], state).run).toEqual([def]);
     expect(buildReportSummary([def], state, "state.json").totals.passed).toBe(0);
-    expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
+    expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
 
     const dir = makeTempDir();
     const log: CaseLog = {
@@ -1186,36 +1186,36 @@ describe("LT-CORE-17 signed Friends qualification", () => {
       status: "manual_pending",
       logFile: writeCaseLog(dir, { ...log, details }),
     });
-    const prompt = vi.spyOn(reviewJudge, "friendsPlanReviewPromptSha256").mockReturnValue(FRIENDS_SIGNED_PLAN_PROMPT_SHA256);
-    const promptSet = vi.spyOn(reviewJudge, "reviewJudgePromptSetSha256").mockReturnValue(FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256);
+    const prompt = vi.spyOn(reviewJudge, "friendshipPlanReviewPromptSha256").mockReturnValue(FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256);
+    const promptSet = vi.spyOn(reviewJudge, "reviewJudgePromptSetSha256").mockReturnValue(FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
     const receipt = {
-      verifiedTests: FRIENDS_SIGNED_PLAN_TITLES,
-      liveReceipt: FRIENDS_SIGNED_PLAN_LIVE_RECEIPT,
-      reviewPromptSha256: FRIENDS_SIGNED_PLAN_PROMPT_SHA256,
-      reviewPromptSetSha256: FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256,
+      verifiedTests: FRIENDSHIP_SIGNED_PLAN_TITLES,
+      liveReceipt: FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT,
+      reviewPromptSha256: FRIENDSHIP_SIGNED_PLAN_PROMPT_SHA256,
+      reviewPromptSetSha256: FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256,
     };
     try {
-      withDetails({ ...receipt, verifiedTests: FRIENDS_SIGNED_PLAN_TITLES.slice(1) });
-      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
-      withDetails({ verifiedTests: FRIENDS_SIGNED_PLAN_TITLES });
-      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      withDetails({ ...receipt, verifiedTests: FRIENDSHIP_SIGNED_PLAN_TITLES.slice(1) });
+      expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("requires its three signed local test receipts");
+      withDetails({ verifiedTests: FRIENDSHIP_SIGNED_PLAN_TITLES });
+      expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
       withDetails({ ...receipt, reviewPromptSha256: undefined });
-      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
       withDetails({ ...receipt, reviewPromptSetSha256: undefined });
-      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
-      withDetails({ ...receipt, reviewPromptSetSha256: beforePeonPromptSet });
-      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      withDetails({ ...receipt, reviewPromptSetSha256: beforeCareerPromptSet });
+      expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
       withDetails(receipt);
       expect(() => markManualCase(state, def, "pass", "An unlinked assertion")).toThrow("requires the recorded live signed evidence URL");
-      expect(markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT).status).toBe("manual_passed");
+      expect(markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT).status).toBe("manual_passed");
       expect(selectRunnableCases([def], state).skipped).toEqual([def]);
       expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(1);
 
-      promptSet.mockReturnValue(beforePeonPromptSet);
-      expect(() => markManualCase(state, def, "pass", FRIENDS_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
+      promptSet.mockReturnValue(beforeCareerPromptSet);
+      expect(() => markManualCase(state, def, "pass", FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT)).toThrow("current live Review Judge qualification");
       expect(selectRunnableCases([def], state).run).toEqual([def]);
       expect(buildReportSummary([def], state, "state.json").totals.manual_passed).toBe(0);
-      promptSet.mockReturnValue(FRIENDS_SIGNED_PLAN_PROMPT_SET_SHA256);
+      promptSet.mockReturnValue(FRIENDSHIP_SIGNED_PLAN_PROMPT_SET_SHA256);
       prompt.mockReturnValue("0".repeat(64));
       expect(selectRunnableCases([def], state).run).toEqual([def]);
     } finally {
@@ -1236,7 +1236,7 @@ describe("LT-CORE-17 signed Friends qualification", () => {
   });
 
   it("checks local Friends and named fixtures independently of a database URL", async () => {
-    const friends = getCaseById("LT-CORE-17")!;
+    const friendship = getCaseById("LT-CORE-17")!;
     const generic = getCaseById("LT-CORE-07")!;
     const listener = createServer();
     await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
@@ -1247,21 +1247,21 @@ describe("LT-CORE-17 signed Friends qualification", () => {
       YELP_API_KEY: "fixture", GOOGLE_PLACES_API_KEY: "fixture", SURPLUS_API_KEY: "fixture",
     };
     try {
-      const open = await runPreflight([friends, generic], { env });
+      const open = await runPreflight([friendship, generic], { env });
       expect(open.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
     } finally {
       await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     }
-    const closed = await runPreflight([friends, generic], { env });
+    const closed = await runPreflight([friendship, generic], { env });
     expect(closed.cases.map(c => c.classification)).toEqual(["blocked", "ready"]);
     for (const id of ["LT-CORE-11", "LT-CORE-14", "LT-CORE-23", "LT-MCP-02", "LT-MCP-10", "LT-OBS-10"]) {
       const isolated = await runPreflight([getCaseById(id)!], { env });
       expect(isolated.cases[0]).toMatchObject({ id, classification: "blocked", reasons: [expect.stringContaining("127.0.0.1")] });
       expect(isolated.infrastructure.postgresReachable).toBe(false);
     }
-    const override = await runPreflight([friends, generic], { env, postgresReachableOverride: true });
+    const override = await runPreflight([friendship, generic], { env, postgresReachableOverride: true });
     expect(override.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
-    const skipped = await runPreflight([friends, generic], { env, skipNetworkChecks: true });
+    const skipped = await runPreflight([friendship, generic], { env, skipNetworkChecks: true });
     expect(skipped.cases.map(c => c.classification)).toEqual(["ready", "ready"]);
   });
 });
@@ -2118,7 +2118,7 @@ describe("live-test checkpointing, resume, retry-failed, reset, mark-manual, and
     const origin = "https://preview.ntwrk-party.pages.dev";
     const stageEnv = {
       PLATFORM_ENV: "staging",
-      STAGING_SITE_ORIGINS: JSON.stringify({ ntwrk: origin, slop: "https://preview.slop-date.pages.dev" }),
+      STAGING_SITE_ORIGINS: JSON.stringify({ ntwrk: origin, love: "https://preview.slop-date.pages.dev" }),
     };
     const backendOnly = await runPreflight([candidate], {
       skipNetworkChecks: true,
@@ -2320,9 +2320,9 @@ describe("LT-EXT-17 venue audit checkpoint", () => {
 describe("LT-MCP-01 protocol matrix", () => {
   const origins = {
     ntwrk: "https://network-preview.example",
-    slop: "https://slop-preview.example",
-    peon: "https://peon-preview.example",
-    friends: "https://friends-preview.example",
+    love: "https://love-preview.example",
+    career: "https://career-preview.example",
+    friendship: "https://friendship-preview.example",
   };
   const stageEnv = { PLATFORM_ENV: "staging", STAGING_SITE_ORIGINS: JSON.stringify(origins) };
   const caseDef = getCaseById("LT-MCP-01")!;
@@ -2335,11 +2335,11 @@ describe("LT-MCP-01 protocol matrix", () => {
     try {
       for (const sites of [
         { ntwrk: origins.ntwrk },
-        { ...origins, slop: origins.ntwrk },
-        { ...origins, slop: "https://slop-date.pages.dev" },
-        { ...origins, slop: "https://127.0.0.1" },
-        { ...origins, slop: "https://[::1]" },
-        { ...origins, slop: "https://fixture.localhost" },
+        { ...origins, love: origins.ntwrk },
+        { ...origins, love: "https://slop-date.pages.dev" },
+        { ...origins, love: "https://127.0.0.1" },
+        { ...origins, love: "https://[::1]" },
+        { ...origins, love: "https://fixture.localhost" },
       ]) {
         const env = { ...stageEnv, STAGING_SITE_ORIGINS: JSON.stringify(sites) };
         const preflight = await runPreflight([caseDef], { env, skipNetworkChecks: true });
@@ -2388,8 +2388,8 @@ describe("LT-MCP-01 protocol matrix", () => {
       recordCaseResult(state, chatgpt, { status });
       expect(state.cases[chatgpt.id]).toEqual(legacyManual);
     }
-    const reviewed = markManualCase(state, chatgpt, "pass", "Hub generic, Hub Slop and direct Slop DCR verified");
-    expect(reviewed.manualNotes).toBe("Hub generic, Hub Slop and direct Slop DCR verified");
+    const reviewed = markManualCase(state, chatgpt, "pass", "Hub generic, Hub Love and direct Love DCR verified");
+    expect(reviewed.manualNotes).toBe("Hub generic, Hub Love and direct Love DCR verified");
     expect(buildReportSummary([chatgpt], state, "state.json").totals).toMatchObject({ manual_pending: 0, manual_passed: 1 });
     expect(selectRunnableCases([chatgpt], state).skipped).toEqual([chatgpt]);
   });
@@ -2398,9 +2398,9 @@ describe("LT-MCP-01 protocol matrix", () => {
     const fixture = setupMcp({
       hostMap: {
         [new URL(origins.ntwrk).host]: "ntwrk",
-        [new URL(origins.slop).host]: "slop",
-        [new URL(origins.peon).host]: "peon",
-        [new URL(origins.friends).host]: "friends",
+        [new URL(origins.love).host]: "love",
+        [new URL(origins.career).host]: "career",
+        [new URL(origins.friendship).host]: "friendship",
       },
       issuer: app => origins[app.id],
     });
@@ -2412,9 +2412,9 @@ describe("LT-MCP-01 protocol matrix", () => {
       { expected: "Modern MCP discovery", fault: "generic 200" },
       { expected: "Current connector tool list", fault: "historical tools" },
       { expected: "Wrong Mcp-Name rejected", fault: "ignore mismatch" },
-      { expected: "Slop site /mcp/openai rejected", fault: "Slop alternate POST" },
+      { expected: "Love site /mcp/openai rejected", fault: "Love alternate POST" },
       { expected: "OpenAI instructions fit within 512 characters", fault: "generic OpenAI instructions" },
-      { expected: "OpenAI app info excludes Slop and dating", fault: "generic OpenAI copy" },
+      { expected: "OpenAI app info excludes Love and dating", fault: "generic OpenAI copy" },
       { expected: "Foreign app /mcp/peon rejected", fault: "foreign path" },
     ];
     let fault = "";
@@ -2432,20 +2432,20 @@ describe("LT-MCP-01 protocol matrix", () => {
       if (fault === "ignore mismatch" && headers.get("mcp-name") === "read_profile") {
         headers.set("mcp-name", "app_info");
       }
-      const exposed = req.method === "POST" && origin === origins.slop &&
-        ((fault === "Slop alternate POST" && path === "/mcp/openai") || (fault === "foreign path" && path === "/mcp/peon"));
+      const exposed = req.method === "POST" && origin === origins.love &&
+        ((fault === "Love alternate POST" && path === "/mcp/openai") || (fault === "foreign path" && path === "/mcp/peon"));
       const served = await fixture.handler.fetch(new Request(`${origin}${exposed ? "/mcp" : path}`, {
         method: req.method, headers, ...(body ? { body } : {}),
       }));
       const status = served?.status ?? 404;
       let text = await served?.text() ?? "";
-      if (status === 200 && origin === origins.slop) {
+      if (status === 200 && origin === origins.love) {
         const payload = JSON.parse(text);
         if (path === "/.well-known/oauth-authorization-server") {
           if (fault === "missing DCR") delete payload.registration_endpoint;
           if (fault === "missing S256") payload.code_challenge_methods_supported = ["plain"];
         }
-        if (path === "/.well-known/oauth-protected-resource/mcp" && fault === "wrong resource") payload.resource = `${origins.peon}/mcp`;
+        if (path === "/.well-known/oauth-protected-resource/mcp" && fault === "wrong resource") payload.resource = `${origins.career}/mcp`;
         if (headers.get("mcp-method") === "server/discover" && fault === "generic 200") payload.result = { ok: true };
         if (headers.get("mcp-method") === "tools/list" && fault === "historical tools") payload.result.tools = [{ name: "app_info" }];
         text = JSON.stringify(payload);
@@ -2454,7 +2454,7 @@ describe("LT-MCP-01 protocol matrix", () => {
         const payload = JSON.parse(text);
         if (fault === "generic OpenAI instructions") payload.result.instructions = "a".repeat(513);
         if (fault === "generic OpenAI copy" && payload.result.structuredContent?.apps) {
-          payload.result.structuredContent.apps.push({ id: "slop" });
+          payload.result.structuredContent.apps.push({ id: "love" });
         }
         text = JSON.stringify(payload);
       }
@@ -3244,7 +3244,7 @@ describe("LT-CORE-12 teen policy qualification", () => {
     expect(local.memoizedFromCaseId).toBeUndefined();
     expect(selectRunnableCases([def], state).skipped).toEqual([def]);
     const first = {
-      app: "friends", model: DEFAULT_MODEL, promptVersion: reviewJudge.REVIEW_JUDGE_PROMPT_VERSION,
+      app: "friendship", model: DEFAULT_MODEL, promptVersion: reviewJudge.REVIEW_JUDGE_PROMPT_VERSION,
       providerEndpoint: DEFAULT_SURPLUS_BASE_URL, systemPromptSha256,
       requestSha256: "1".repeat(64), responseSha256: "2".repeat(64), status: 200,
       firstAttempt: true, costMicro: 70, verdict: "approve", reason: "none",
@@ -3256,7 +3256,7 @@ describe("LT-CORE-12 teen policy qualification", () => {
       "Historical review-judge-v8 receipt",
       JSON.stringify({ ...evidence, revision: "b".repeat(40) }),
       JSON.stringify({ ...evidence, attempts: [first] }),
-      JSON.stringify({ ...evidence, attempts: [first, { ...second, app: "friends" }] }),
+      JSON.stringify({ ...evidence, attempts: [first, { ...second, app: "friendship" }] }),
       JSON.stringify({ ...evidence, attempts: [first, { ...second, systemPromptSha256: "5".repeat(64) }] }),
       JSON.stringify({ ...evidence, attempts: [first, { ...second, providerEndpoint: "http://127.0.0.1:3456/v1" }] }),
     ];

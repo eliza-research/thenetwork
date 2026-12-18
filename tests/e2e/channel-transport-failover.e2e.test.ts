@@ -18,7 +18,7 @@ import {
   TelegramOptInAdapter,
   TwilioSmsRcsAdapter,
   WebPwaEmailAdapter,
-  WhatsAppBusinessAdapter,
+  WhatsAppCareerAdapter,
 } from "../../packages/network/src/transport/index.ts";
 
 const START_MS = Date.UTC(2026, 10, 5, 16, 0, 0);
@@ -71,7 +71,7 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
         new BlooioAdapter({ baseUrl: `${baseUrl}/blooio` }),
         new TwilioSmsRcsAdapter({ baseUrl, mode: "rcs" }),
         new TwilioSmsRcsAdapter({ baseUrl, mode: "sms" }),
-        new WhatsAppBusinessAdapter({ baseUrl }),
+        new WhatsAppCareerAdapter({ baseUrl }),
         new TelegramOptInAdapter({ baseUrl }),
         mcpAdapter,
         webAdapter,
@@ -172,7 +172,7 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
     expect(costSink.rows.size).toBe(4);
   });
 
-  test("BrandSlop != BrandPeon wire isolation, universal STOP across twin, and 0 canary leaks", async () => {
+  test("BrandLove != BrandCareer wire isolation, universal STOP across twin, and 0 canary leaks", async () => {
     const clock = new SimClock(START_MS);
     const consent = new MemoryTcpaConsentStore(clock);
     const baseUrl = mockServer.url;
@@ -182,7 +182,7 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
       personId: "person_e2e_2",
       phone,
       channelType: "twilio_sms",
-      brandFamily: "slop",
+      brandFamily: "love",
       source: "web_double_opt_in",
       optInText: "slop.date SMS consent",
     });
@@ -190,7 +190,7 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
       personId: "person_e2e_2",
       phone,
       channelType: "twilio_sms",
-      brandFamily: "peon",
+      brandFamily: "career",
       source: "web_double_opt_in",
       optInText: "peon.biz SMS consent",
     });
@@ -198,7 +198,7 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
       personId: "person_e2e_2",
       phone,
       channelType: "whatsapp",
-      brandFamily: "peon",
+      brandFamily: "career",
       source: "web_double_opt_in",
       optInText: "peon.biz WhatsApp consent",
     });
@@ -213,40 +213,40 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
       }),
       adapters: [
         new TwilioSmsRcsAdapter({ baseUrl, mode: "sms" }),
-        new WhatsAppBusinessAdapter({ baseUrl }),
+        new WhatsAppCareerAdapter({ baseUrl }),
       ],
       env: { BLOOIO_DISABLED: "1" },
       channelsTwinBaseUrl: baseUrl,
     });
 
-    const slopSend = await router.send({
-      idempotencyKey: "e2e-slop-1",
+    const loveSend = await router.send({
+      idempotencyKey: "e2e-love-1",
       personId: "person_e2e_2",
-      brand: "slop",
+      brand: "love",
       recipient: phone,
       text: "A dating match is free for coffee on Friday.",
       preferredChannel: "twilio_sms",
     });
-    const peonSend = await router.send({
-      idempotencyKey: "e2e-peon-1",
+    const careerSend = await router.send({
+      idempotencyKey: "e2e-career-1",
       personId: "person_e2e_2",
-      brand: "peon",
+      brand: "career",
       recipient: phone,
       text: "A founder intro for work is ready for Tuesday.",
       preferredChannel: "twilio_sms",
     });
-    expect(slopSend.ok).toBe(true);
-    expect(peonSend.ok).toBe(true);
-    expect(slopSend.senderPool?.phoneNumber).toBe(DEFAULT_BRAND_SENDER_POOLS.slop.phoneNumber);
-    expect(peonSend.senderPool?.phoneNumber).toBe(DEFAULT_BRAND_SENDER_POOLS.peon.phoneNumber);
-    expect(slopSend.senderPool?.phoneNumber).not.toBe(peonSend.senderPool?.phoneNumber);
-    expect(slopSend.senderPool?.campaignId).not.toBe(peonSend.senderPool?.campaignId);
+    expect(loveSend.ok).toBe(true);
+    expect(careerSend.ok).toBe(true);
+    expect(loveSend.senderPool?.phoneNumber).toBe(DEFAULT_BRAND_SENDER_POOLS.love.phoneNumber);
+    expect(careerSend.senderPool?.phoneNumber).toBe(DEFAULT_BRAND_SENDER_POOLS.career.phoneNumber);
+    expect(loveSend.senderPool?.phoneNumber).not.toBe(careerSend.senderPool?.phoneNumber);
+    expect(loveSend.senderPool?.campaignId).not.toBe(careerSend.senderPool?.campaignId);
 
     // Canary text must be blocked by LeakGuard before hitting the twin.
     const canarySend = await router.send({
       idempotencyKey: "e2e-canary-blocked",
       personId: "person_e2e_2",
-      brand: "peon",
+      brand: "career",
       recipient: phone,
       text: "Secret leak CANARY_E2E_7711_TULIP",
       preferredChannel: "twilio_sms",
@@ -259,22 +259,22 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
       personId: "person_e2e_2",
       phone,
       channelType: "twilio_sms",
-      brandFamily: "slop",
+      brandFamily: "love",
       text: "STOP",
     });
     expect(stopRes.stopped).toBe(true);
 
-    const blockedPeonWa = await router.send({
-      idempotencyKey: "e2e-post-stop-peon-wa",
+    const blockedCareerWa = await router.send({
+      idempotencyKey: "e2e-post-stop-career-wa",
       personId: "person_e2e_2",
-      brand: "peon",
+      brand: "career",
       recipient: phone,
       text: "Follow up on your work intro",
       preferredChannel: "whatsapp",
       within24hWindow: true,
     });
-    expect(blockedPeonWa.ok).toBe(false);
-    expect(blockedPeonWa.suppressedReason).toBe("universal_stop");
+    expect(blockedCareerWa.ok).toBe(false);
+    expect(blockedCareerWa.suppressedReason).toBe("universal_stop");
 
     // Twin opt-outs endpoint confirms global STOP recorded on wire twin too.
     const optOutsRes = await fetch(`${baseUrl}/mock/channels/opt-outs`);
@@ -297,13 +297,13 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
       leakGuard: new LeakGuard(),
       channelsTwinBaseUrl: baseUrl,
     });
-    const recipient = { phone, channelType: "twilio_sms", brandFamily: "peon" } as const;
+    const recipient = { phone, channelType: "twilio_sms", brandFamily: "career" } as const;
     const optIn = { ...recipient, source: "web_double_opt_in", optInText: "Send me work introductions" };
     const stop = { ...recipient, text: "STOP", idempotencyKey: key };
     const send = (step: string) => router.send({
       idempotencyKey: `sms-${phone}-${step}`,
       personId: "person_stop",
-      brand: "peon",
+      brand: "career",
       recipient: phone,
       text: "A work introduction is ready.",
       preferredChannel: "twilio_sms",
@@ -343,15 +343,15 @@ describe("Multi-Channel Transport E2E Failover against loopback channels twin (I
     const consent = new MemoryTcpaConsentStore(clock);
     const phone = "+12125550205";
     const options = { clock, consentStore: consent, adapters: [], leakGuard: new LeakGuard() };
-    const stop = { phone, channelType: "twilio_sms", brandFamily: "slop", idempotencyKey: "old-sms", text: "STOP" } as const;
+    const stop = { phone, channelType: "twilio_sms", brandFamily: "love", idempotencyKey: "old-sms", text: "STOP" } as const;
     await new MultiChannelTransportRouter(options).handleInboundText(stop);
     clock.advance(1000);
-    await consent.recordOptIn({ phone, channelType: "twilio_sms", brandFamily: "peon", source: "web_double_opt_in", optInText: "Send me work introductions" });
+    await consent.recordOptIn({ phone, channelType: "twilio_sms", brandFamily: "career", source: "web_double_opt_in", optInText: "Send me work introductions" });
     const connected = new MultiChannelTransportRouter({ ...options, channelsTwinBaseUrl: mockServer.url });
     await connected.handleInboundText(stop);
     const response = await fetch(`${mockServer.url}/mock/channels/opt-outs`);
     expect((await response.json() as { optOuts: string[] }).optOuts).not.toContain(phone);
-    expect((await consent.evaluateConsent(phone, "twilio_sms", "slop")).allowed).toBe(false);
-    expect((await consent.evaluateConsent(phone, "twilio_sms", "peon")).allowed).toBe(true);
+    expect((await consent.evaluateConsent(phone, "twilio_sms", "love")).allowed).toBe(false);
+    expect((await consent.evaluateConsent(phone, "twilio_sms", "career")).allowed).toBe(true);
   });
 });

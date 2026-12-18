@@ -81,7 +81,7 @@ Imported from `quint/auth_edge.qnt` at `30d950e`. See [model index](README.md) f
 //    they only refuse more checks, and no invariant here needs a refused check.
 //    The OTP verify route and the Cloud callback are one action each: their internal awaits do not
 //    change any value that the invariants below read (noted at each action).
-//  - One app (slop, joins at 13; matching at 18 is outside this model), two phones, two humans. A carrier can give a number to another human
+//  - One app (love, joins at 13; matching at 18 is outside this model), two phones, two humans. A carrier can give a number to another human
 //    (number recycling); the 12-month hold (accounts.seen) cannot be reached in these bounds.
 //    Assumption: a number ages 45 days before a carrier gives it to another human, so a 10-minute OTP
 //    code of the earlier holder is never live then (web sessions, 30 to 90 days, can be).
@@ -118,7 +118,7 @@ module auth_edge {
   // proxy.ts PROXY_MAX_SKEW_S and svc-auth.ts SVC_MAX_SKEW_S
   pure val PROXY_SKEW = 60
   pure val SVC_SKEW = 60
-  // packages/platform/src/apps.ts: slop minJoinAge 13 (founder 2026-10-09: open to 13+; slop.date never
+  // packages/platform/src/apps.ts: love minJoinAge 13 (founder 2026-10-09: open to 13+; slop.date never
   // matches a minor, and a teen friendship item under teenFriendAgeRule exists only on friends.help and ntwrk;
   // neither is in this model); policy.ts: under 13 cannot join at all.
   pure val APP_MIN_AGE = 13
@@ -154,7 +154,7 @@ module auth_edge {
     bornAt: int -> int,
     bornBy: int -> int,
     alive: Set[int],             // people with deleted_at null
-    member: Set[int],            // a live slop membership
+    member: Set[int],            // a live love membership
     nextPerson: int,
     banned: Set[str],            // platform.bans by phone hash (service.ts)
     suppressed: Set[str],        // platform.suppression (delete everything, ban)

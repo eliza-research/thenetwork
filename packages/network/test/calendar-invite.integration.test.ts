@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
+import { publicAppId, ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
 import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
 import { serveSite } from "../../../scripts/sites-dev.ts";
 import { site } from "../../../sites/sites.ts";
@@ -105,19 +105,19 @@ async function runCalendarScenario(
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, scenario === expiredBookingNotice ? 19 : 16, 16));
   const secret = "a-synthetic-calendar-invite-fixture-secret";
-  const safetyToken = "calendar-invite-friends-safety-fixture";
+  const safetyToken = "calendar-invite-friendship-safety-fixture";
   const testsAbsence = scenario === provisionalAbsenceCountsOnce || scenario === reportedAbsenceCountsOnce || scenario === heldBeforeAbsenceSave;
   const phones = ["+12125550288", "+12125550289"];
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const city = scenario === negativeSeedVenue ? "sf" : "nyc";
-  const runtimeId = `friends:${city}`;
+  const runtimeId = `friendship:${city}`;
   const testsRepeat = scenario === bilateralRepeat || scenario === unilateralRepeat;
   const delivered: SendRequest[] = [];
   const listeners: HttpServer[] = [];
   let siteFiles: string | undefined;
   const service = new NetworkService({
     url, clock, log: () => {}, photoStorage: null,
-    tokens: `safety@friends:${safetyToken}`,
+    tokens: `safety@friendship:${safetyToken}`,
     adapter: (_net, runtime) => new BlooioAdapter({ app: runtime.app.id, city: runtime.city, clock, from: "+12125550160",
       env: {}, log: () => {}, provider: { kind: "sim", send: async request => {
         delivered.push(request);
@@ -126,12 +126,12 @@ async function runCalendarScenario(
     }),
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
     calendarLinks: scenario === calendarJourney || scenario === calendarRevealExpiry,
-    networks: [{ id: runtimeId, matchingEnabled: testsRepeat }, { id: "peon:nyc", matchingEnabled: false }],
+    networks: [{ id: runtimeId, matchingEnabled: testsRepeat }, { id: "career:nyc", matchingEnabled: false }],
     ...(testsRepeat ? { devMatching: [runtimeId], reviewJudge: simulatedServiceJudge({ exceptions: false }),
       network: { maxNewPerDay: 0, plans: false, growth: false } } : {}),
   });
   let http: HttpServer | undefined;
-  const turn = (id: string, text = "calendar invite", from = phones[0]!): TurnRequest => ({ app: "friends", from, messageId: id,
+  const turn = (id: string, text = "calendar invite", from = phones[0]!): TurnRequest => ({ app: publicAppId("friendship"), from, messageId: id,
     text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null });
   const send = async (input: TurnRequest) => {
     const body = JSON.stringify(input);
@@ -166,7 +166,7 @@ async function runCalendarScenario(
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       const id = joined.membership.memberId;
       for (const check of ["age", "liveness"]) {
-        const verified = await service.fetch(new Request(`http://localhost/apps/friends/members/${id}/verify`, {
+        const verified = await service.fetch(new Request(`http://localhost/apps/friendship/members/${id}/verify`, {
           method: "POST",
           headers: { authorization: `Bearer ${safetyToken}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "adult booking fixture" }),
@@ -176,7 +176,7 @@ async function runCalendarScenario(
       members.push({ id, name, age: 30, area: city === "sf" ? "Mission District" : "Greenpoint", interests: ["hiking", "climbing"], skills: ["belaying"] });
     }
     const rt = service.runtimes.get(runtimeId)!;
-    const world = new Mini(members, { app: "friends", city, plans: false, growth: false });
+    const world = new Mini(members, { app: "friendship", city, plans: false, growth: false });
     world.clock.set(clock.now());
     const ids = members.map(member => member.id);
     world.verify(...ids);
@@ -244,7 +244,7 @@ async function runCalendarScenario(
       await rt.deliver();
       expect(await sql`select message.member_id from network.messages message
         join platform.outbound notice on notice.id=message.id and notice.app_id=message.app_id
-        where message.app_id='friends' and message.opportunity_id=${id} and message.type='feedback_request' and notice.status='accepted'
+        where message.app_id='friendship' and message.opportunity_id=${id} and message.type='feedback_request' and notice.status='accepted'
         order by message.member_id`).toEqual([...ids].sort().map(member_id => ({ member_id })));
       if (scenario === negativeSeedVenue) {
         expect(booked.venueId).toBe("sf-dogpatch-boulders");
@@ -282,9 +282,9 @@ async function runCalendarScenario(
       }
       expect(queued).toMatchObject([{ stage: "review" }]);
       const repeatId = queued[0]!.id;
-      expect(await sql`select member_id from network.messages where app_id='friends' and opportunity_id=${repeatId} and direction='outbound'`).toEqual([]);
+      expect(await sql`select member_id from network.messages where app_id='friendship' and opportunity_id=${repeatId} and direction='outbound'`).toEqual([]);
       await service.reviewJudgeTick();
-      expect(await sql`select verdict, reviewer, rubric from network.review_judgments where app_id='friends' and opportunity_id=${repeatId}`)
+      expect(await sql`select verdict, reviewer, rubric from network.review_judgments where app_id='friendship' and opportunity_id=${repeatId}`)
         .toEqual([{ verdict: "approve", reviewer: SIM_REVIEW_JUDGE, rubric: "adult" }]);
       const accepted = new Set<string>();
       for (let i = 0; i < 132 && (await repeats())[0]?.stage !== "scheduled"; i++) {
@@ -367,26 +367,26 @@ async function runCalendarScenario(
       expect(await member()).toMatchObject({ noShows: 1, strikes: 2 });
       expect(await savedReliability()).toMatchObject({ personId: person.id, strikes: 2 });
       expect(await sql`select status from network.participations
-        where app_id='friends' and opportunity_id=${id} and member_id=${ids[1]!} and role='participant'`)
+        where app_id='friendship' and opportunity_id=${id} and member_id=${ids[1]!} and role='participant'`)
         .toEqual([{ status: "no_show" }]);
-      const peon = await service.accounts.join(APPS.peon, { e164: phones[1]!, personId: person.id }, {
-        firstName: "Blair", age: 30, consent: { sms: true, wording: APPS.peon.consent.text },
+      const career = await service.accounts.join(APPS.career, { e164: phones[1]!, personId: person.id }, {
+        firstName: "Blair", age: 30, consent: { sms: true, wording: APPS.career.consent.text },
       });
-      if (!peon.ok) throw new Error(`Fixture Peon join refused: ${peon.error}`);
-      expect(peon.membership.memberId).not.toBe(ids[1]);
-      const peonRuntime = service.runtimes.get("peon:nyc")!;
-      expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+      if (!career.ok) throw new Error(`Fixture Career join refused: ${career.error}`);
+      expect(career.membership.memberId).not.toBe(ids[1]);
+      const careerRuntime = service.runtimes.get("career:nyc")!;
+      expect(await careerRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[career.membership.memberId]))
         .toMatchObject({ strikes: 2 });
       if (scenario === reportedAbsenceCountsOnce) {
-        await peonRuntime.unitOfWork(n => {
+        await careerRuntime.unitOfWork(n => {
           const saved = n.exportState();
-          const legacy = saved.members.find(member => member.id === peon.membership.memberId);
-          if (!legacy) throw new Error("Fixture has no saved Peon member");
+          const legacy = saved.members.find(member => member.id === career.membership.memberId);
+          if (!legacy) throw new Error("Fixture has no saved Career member");
           legacy.noShows = 2;
           legacy.strikes = 5;
           n.importState(saved);
         });
-        expect(await peonRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[peon.membership.memberId]))
+        expect(await careerRuntime.unitOfWork(n => n.engineInput(clock.now()).reliability?.[career.membership.memberId]))
           .toMatchObject({ strikes: 5 });
       }
       return;
@@ -434,7 +434,7 @@ async function runCalendarScenario(
       await rt.unitOfWork(n => n.tick(clock.now()));
       expect(await sql`select state from network.opportunities where id=${id}`).toEqual([{ state: "COMPLETED" }]);
       expect(await sql`select member_id,status from network.participations
-        where app_id='friends' and opportunity_id=${id} and role='participant' order by member_id`)
+        where app_id='friendship' and opportunity_id=${id} and role='participant' order by member_id`)
         .toEqual([...ids].sort().map(member_id => ({ member_id, status: "accepted" })));
       await rt.deliver();
       const feedbackState = async () => await sql<{id: string; member_id: string; status: string; attempts: number}[]>`select
@@ -509,7 +509,7 @@ async function runCalendarScenario(
         expect(await attendance()).toEqual({ [ids[0]!]: "Attended", [ids[1]!]: "Attended" });
         if (bothAnswered) {
           await rt.unitOfWork(n => n.tick(clock.now()));
-          expect(await sql`select type from network.edges where app_id='friends' and type='met'
+          expect(await sql`select type from network.edges where app_id='friendship' and type='met'
             and from_id=${ids[0]!} and to_id=${ids[1]!}`).toEqual([{ type: "met" }]);
           return;
         }
@@ -660,13 +660,13 @@ async function runCalendarScenario(
     const apiOrigin = `http://127.0.0.1:${api.port}`;
     siteFiles = mkdtempSync(join(tmpdir(), "calendar-approval-edge-"));
     const options = { port: 0, apiOrigin, outdir: siteFiles, proxySecret, now: () => clock.now() };
-    const friendsSite = await serveSite(site("friends"), options);
-    listeners.push(friendsSite);
-    const peonSite = await serveSite(site("peon"), options);
-    listeners.push(peonSite);
+    const friendshipSite = await serveSite(site("friendship"), options);
+    listeners.push(friendshipSite);
+    const careerSite = await serveSite(site("career"), options);
+    listeners.push(careerSite);
     const download = (href: string | URL, method = "GET") => {
       const { pathname, search, hostname } = new URL(href);
-      const target = hostname === APPS.peon.domain ? peonSite : friendsSite;
+      const target = hostname === APPS.career.domain ? careerSite : friendshipSite;
       return fetch(`http://127.0.0.1:${target.port}${pathname}${search}`, { method, redirect: "manual" });
     };
 
@@ -821,7 +821,7 @@ async function runCalendarScenario(
   }
 }
 
-test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF) and allow 13-17 teens on legitimate friends bookings while blocking adult-only/slop bookings", async () => {
+test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF) and allow 13-17 teens on legitimate friendship bookings while blocking adult-only/love bookings", async () => {
   const url = await migratedDb("calendar_invite_city_teen");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 18)); // 10:00 AM SF (PST = UTC-8)
@@ -832,21 +832,21 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
     log: () => {},
     photoStorage: null,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:sf", matchingEnabled: false }, { id: "slop:sf", matchingEnabled: false }],
+    networks: [{ id: "friendship:sf", matchingEnabled: false }, { id: "love:sf", matchingEnabled: false }],
   });
-  const sendTurn = async (appId: "friends" | "slop", from: string, messageId: string, text: string) => {
+  const sendTurn = async (appId: "friendship" | "love", from: string, messageId: string, text: string) => {
     const body = JSON.stringify({ app: appId, from, messageId, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null });
     const auth = await svcSign(secret, { method: "POST", path: TURN_PATH, id: messageId, body, nowS: Math.floor(clock.now() / 1000) });
     return sfService.fetch(new Request(`http://localhost${TURN_PATH}`, { method: "POST", headers: { "content-type": "application/json", ...auth }, body }));
   };
   try {
     await sfService.start();
-    const sfRt = sfService.runtimes.get("friends:sf")!;
+    const sfRt = sfService.runtimes.get("friendship:sf")!;
     const teenPhone = "+14155550116";
     const peerPhone = "+14155550117";
     const adultPhone = "+14155550128";
 
-    const joinMember = async (appId: "friends" | "slop", phone: string, name: string, age: number) => {
+    const joinMember = async (appId: "friendship" | "love", phone: string, name: string, age: number) => {
       const appInfo = APPS[appId];
       const joined = await sfService.accounts.join(appInfo, { e164: phone, personId: null }, {
         firstName: name,
@@ -858,10 +858,10 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
       return joined.membership.memberId;
     };
 
-    const teenId = await joinMember("friends", teenPhone, "Riley", 16);
-    const peerId = await joinMember("friends", peerPhone, "Jordan", 17);
-    const adultId = await joinMember("friends", adultPhone, "Casey", 28);
-    const slopTeenId = await joinMember("slop", teenPhone, "Riley", 16);
+    const teenId = await joinMember("friendship", teenPhone, "Riley", 16);
+    const peerId = await joinMember("friendship", peerPhone, "Jordan", 17);
+    const adultId = await joinMember("friendship", adultPhone, "Casey", 28);
+    const loveTeenId = await joinMember("love", teenPhone, "Riley", 16);
 
     const slot1 = Date.UTC(2026, 10, 18, 22, 0); // 2026-11-18 14:00 SF (17:00 NYC)
     const slot2 = Date.UTC(2026, 10, 19, 23, 0); // 2026-11-19 15:00 SF (18:00 NYC)
@@ -914,37 +914,37 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
     });
 
     // Disambiguation MUST name San Francisco (not New York!)
-    const ambigRes = await sendTurn("friends", teenPhone, "cal-sf-ambig", "calendar invite");
+    const ambigRes = await sendTurn("friendship", teenPhone, "cal-sf-ambig", "calendar invite");
     expect(ambigRes.status).toBe(200);
     const ambigJson = await ambigRes.json() as { replies: string[] };
     expect(ambigJson.replies[0]).toContain("San Francisco date and 24-hour time");
     expect(ambigJson.replies[0]).not.toContain("New York");
 
     // Selecting by SF local time (14:00, NOT NYC 17:00) issues a valid downloadable .ics link for the 16yo teen!
-    const nycWrong = await (await sendTurn("friends", teenPhone, "cal-sf-wrong-tz", "calendar invite on 2026-11-18 at 17:00")).json() as { replies: string[] };
+    const nycWrong = await (await sendTurn("friendship", teenPhone, "cal-sf-wrong-tz", "calendar invite on 2026-11-18 at 17:00")).json() as { replies: string[] };
     expect(nycWrong.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
 
-    const sfExact = await (await sendTurn("friends", teenPhone, "cal-sf-exact-tz", "calendar invite on 2026-11-18 at 14:00")).json() as { replies: string[] };
+    const sfExact = await (await sendTurn("friendship", teenPhone, "cal-sf-exact-tz", "calendar invite on 2026-11-18 at 14:00")).json() as { replies: string[] };
     expect(sfExact.replies[0]).toContain("https://friends.help/api/calendar/invite?code=");
     const code = sfExact.replies[0]!.match(/code=([A-Za-z0-9_-]{43})/)?.[1];
     expect(code).toBeDefined();
 
-    // Teen can download the .ics file for their legitimate teen friends booking
+    // Teen can download the .ics file for their legitimate teen friendship booking
     const icsRes = await sfRt.scoped(tx => import("../service/calendar-invite.ts").then(m =>
-      m.requestedCalendarFile(tx, sfService.accountsFor(tx), APPS.friends, code!, () => clock.now())
+      m.requestedCalendarFile(tx, sfService.accountsFor(tx), APPS.friendship, code!, () => clock.now())
     ));
     expect(icsRes.status).toBe(200);
     expect(await icsRes.text()).toContain("Gamescape SF");
 
     // Teen CANNOT get a calendar invite for an adult-only booking (no teenRuleAt)
-    const adultSlotRes = await (await sendTurn("friends", teenPhone, "cal-sf-adult-blocked", "calendar invite on 2026-11-19 at 16:00")).json() as { replies: string[] };
+    const adultSlotRes = await (await sendTurn("friendship", teenPhone, "cal-sf-adult-blocked", "calendar invite on 2026-11-19 at 16:00")).json() as { replies: string[] };
     expect(adultSlotRes.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
 
-    // Teen CANNOT get a calendar invite on slop
-    expect(slopTeenId).toBeTruthy();
-    const slopRes = await sendTurn("slop", teenPhone, "cal-sf-slop-teen", "calendar invite");
-    const slopJson = await slopRes.json() as { reason?: string; replies: string[] };
-    expect(slopJson.replies.join(" ")).not.toContain("/api/calendar/invite?code=");
+    // Teen CANNOT get a calendar invite on love
+    expect(loveTeenId).toBeTruthy();
+    const loveRes = await sendTurn("love", teenPhone, "cal-sf-love-teen", "calendar invite");
+    const loveJson = await loveRes.json() as { reason?: string; replies: string[] };
+    expect(loveJson.replies.join(" ")).not.toContain("/api/calendar/invite?code=");
   } finally {
     await sfService.close();
     await sql.close();

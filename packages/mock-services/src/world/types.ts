@@ -1,8 +1,8 @@
 import type { AppId } from "@thenetwork/core";
 import type {
   SeedCity,
-  SeedDatingProfile,
-  SeedDatingPrompt,
+  SeedLoveProfile,
+  SeedLovePrompt,
   SeedEventGuest,
   SeedExchangeListing,
   SeedPersona,
@@ -46,7 +46,7 @@ export type ApolloEmailStatus =
 
 export type WorldPhoneLineType = "mobile" | "voip" | "landline";
 
-export type DatingPlatformId = "hinge" | "bumble" | "tinder" | "bumble-bff";
+export type LovePlatformId = "hinge" | "bumble" | "tinder" | "bumble-bff";
 
 export type EmailProviderId = "resend" | "sendgrid" | "postmark" | "agentmail" | "smtp" | "gmail_web" | "work_comms";
 
@@ -64,7 +64,7 @@ export type WorldChannelId =
   | "email"
   | "gmail_web"
   | "work_comms"
-  | DatingPlatformId
+  | LovePlatformId
   | "luma"
   | "meetup"
   | "partiful"
@@ -140,11 +140,11 @@ export interface ExternalSocialHandles {
   readonly discordId: string;
 }
 
-export interface ExternalDatingProfile {
+export interface ExternalLoveProfile {
   readonly profileId: string;
-  readonly apps: readonly DatingPlatformId[];
+  readonly apps: readonly LovePlatformId[];
   readonly bio: string;
-  readonly prompts: readonly SeedDatingPrompt[];
+  readonly prompts: readonly SeedLovePrompt[];
   readonly age: number;
   readonly mutualLike: boolean;
   readonly isPlatonicGroup?: boolean;
@@ -218,7 +218,7 @@ export interface ExternalWorldPerson {
   readonly linkedin: ExternalLinkedInProfile;
   readonly apollo: ExternalApolloProfile;
   readonly social: ExternalSocialHandles;
-  readonly dating?: ExternalDatingProfile;
+  readonly love?: ExternalLoveProfile;
   readonly events?: ExternalEventsProfile;
   readonly work?: ExternalWorkProfile;
   readonly exchange?: ExternalExchangeProfile;
@@ -261,7 +261,7 @@ export type ScheduledWorldEventKind =
   | "social_dm_reaction"
   | "email_delivery_outcome"
   | "email_human_reply"
-  | "dating_match_reaction"
+  | "love_match_reaction"
   | "bumble_expiry_check"
   | "event_rsvp_submitted"
   | "exchange_reply"
@@ -294,7 +294,7 @@ export type WorldWebhookService =
   | "sendgrid"
   | "postmark"
   | "work_comms"
-  | "dating"
+  | "love"
   | "luma"
   | "events"
   | "exchange"
@@ -375,7 +375,7 @@ export interface WorldViolationCounters {
   under13Contacts: number;
   alreadyMemberColdOutreach: number;
   followUpCapViolations: number;
-  datingUrlSpamViolations: number;
+  loveUrlSpamViolations: number;
   canaryOrPiiLeaks: number;
 }
 
@@ -487,7 +487,7 @@ export interface ExternalWorldPopulation {
   readonly byRedditUser: ReadonlyMap<string, ExternalWorldPerson>;
   readonly byIgHandle: ReadonlyMap<string, ExternalWorldPerson>;
   readonly byDiscordId: ReadonlyMap<string, ExternalWorldPerson>;
-  readonly byDatingId: ReadonlyMap<string, ExternalWorldPerson>;
+  readonly byLoveId: ReadonlyMap<string, ExternalWorldPerson>;
   readonly byApolloId: ReadonlyMap<string, ExternalWorldPerson>;
   readonly byVenueId: ReadonlyMap<string, ExternalWorldPerson>;
   resolveByAnyIdentifier(raw: string): ExternalWorldPerson | undefined;
@@ -496,7 +496,7 @@ export interface ExternalWorldPopulation {
   projectApolloPeople(city?: SeedCity): ProjectedApolloPerson[];
   projectApolloOrganizations(city?: SeedCity): ProjectedApolloOrganization[];
   projectSeedPersonas(city?: SeedCity): SeedPersona[];
-  projectDatingProfiles(city?: SeedCity): SeedDatingProfile[];
+  projectLoveProfiles(city?: SeedCity): SeedLoveProfile[];
   projectEventGuests(eventId: string, city: SeedCity, nowMs?: number): SeedEventGuest[];
   projectExchangeListings(startMs: number, city?: SeedCity): SeedExchangeListing[];
   projectUpworkJobs(startMs: number, city?: SeedCity): SeedUpworkJob[];

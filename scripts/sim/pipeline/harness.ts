@@ -121,7 +121,7 @@ export function pipelineService(url: string, clock: SimClock, fake: FakeBlooio, 
   return new NetworkService({
     url, clock, instance, tokens: TOKENS, webhookSecret: SECRET, log,
     env: { PLATFORM_ENV: "dev", ...env },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: true }, { id: "slop:nyc", matchingEnabled: true }, { id: "peon:nyc", matchingEnabled: true }, { id: "friends:nyc", matchingEnabled: true }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: true }, { id: "love:nyc", matchingEnabled: true }, { id: "career:nyc", matchingEnabled: true }, { id: "friendship:nyc", matchingEnabled: true }],
     network: { seed: 1 }, photoStorage: null, notify: false, relayClassifier: simulatedRelayClassifier, reviewJudge: holdEveryItem.judge,
     adapter: (_net, rt) => new BlooioAdapter({ provider: fake, clock, from: LINE, app: rt.app.id, city: rt.city, log, limits: { baseBackoffMs: 30_000 } }),
   });

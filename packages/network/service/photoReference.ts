@@ -1,5 +1,5 @@
 import { classifyYesNo, DAY } from "@thenetwork/core";
-import { appearanceLeak } from "../../engine/src/packs/dating/appearance.ts";
+import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { parseRelayRequest, relayAffirmsIt, relayPhotoReferenceAllowed, relayStatedDestination } from "../../engine/src/relay.ts";
 import { photoPickFor, photoSlotsMax, type PhotoPickResult } from "@thenetwork/core/rules/photoRelayItem";
 import { relayNameCollisionRefuses } from "@thenetwork/core/rules/relayRequestAddress";

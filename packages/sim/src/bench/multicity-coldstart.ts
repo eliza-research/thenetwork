@@ -34,8 +34,8 @@ export interface CitySummary {
   city: string;
   tz: string;
   members: number;
-  densityFriends: string;
-  densitySlop: string;
+  densityFriendship: string;
+  densityLove: string;
   seedVenues: number;
   midpointArea: string;
   midpointMaxTravelMin: number;
@@ -97,7 +97,7 @@ function registerDynamicCities(): string[] {
       anchorZip: "W1D",
       aliases: ["london", "ldn"],
       center: { lat: 51.5074, lng: -0.1278 },
-      dateMaxMinutes: 30,
+      loveMaxMinutes: 30,
       groupMaxMinutes: 40,
       kmPerMinute: 0.28,
       baseMinutes: 10,
@@ -124,7 +124,7 @@ function registerDynamicCities(): string[] {
       anchorZip: "78701",
       aliases: ["austin", "atx"],
       center: { lat: 30.2672, lng: -97.7431 },
-      dateMaxMinutes: 25,
+      loveMaxMinutes: 25,
       groupMaxMinutes: 35,
       kmPerMinute: 0.52,
       baseMinutes: 8,
@@ -151,7 +151,7 @@ function registerDynamicCities(): string[] {
       anchorZip: "80202",
       aliases: ["sparse", "sparse_launch"],
       center: { lat: 39.7392, lng: -104.9903 },
-      dateMaxMinutes: 25,
+      loveMaxMinutes: 25,
       groupMaxMinutes: 35,
       kmPerMinute: 0.45,
       baseMinutes: 8,
@@ -527,7 +527,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
         }
       } else {
         const res = await orchestrator.fetchRecommendations(null, {
-          appId: "friends",
+          appId: "friendship",
           memberId: a.id,
           memberAge: a.hidden.trueAge,
           city,
@@ -589,7 +589,7 @@ export async function simulateSinglePlayerFallbackColdStart(seed: number): Promi
 }
 
 export interface MultiVerticalRampVerticalResult {
-  readonly vertical: "ntwrk" | "slop" | "peon" | "friends" | "exchange";
+  readonly vertical: "ntwrk" | "love" | "career" | "friendship" | "exchange";
   readonly ttfvAtN1P90Hours: number;
   readonly oonShareAtN1: number;
   readonly oonShareAtN100: number;
@@ -619,9 +619,9 @@ export function simulateMultiVerticalColdStartRamp(seed = 1): MultiVerticalColdS
     baseInNetN100: number;
   }> = [
     { vertical: "ntwrk", baseTtfvHours: 6, baseOonConvertProb: 0.28, baseFillN25: 0.82, baseInNetN100: 0.78 },
-    { vertical: "slop", baseTtfvHours: 10, baseOonConvertProb: 0.24, baseFillN25: 0.76, baseInNetN100: 0.80 },
-    { vertical: "peon", baseTtfvHours: 8, baseOonConvertProb: 0.30, baseFillN25: 0.84, baseInNetN100: 0.82 },
-    { vertical: "friends", baseTtfvHours: 5, baseOonConvertProb: 0.34, baseFillN25: 0.88, baseInNetN100: 0.85 },
+    { vertical: "love", baseTtfvHours: 10, baseOonConvertProb: 0.24, baseFillN25: 0.76, baseInNetN100: 0.80 },
+    { vertical: "career", baseTtfvHours: 8, baseOonConvertProb: 0.30, baseFillN25: 0.84, baseInNetN100: 0.82 },
+    { vertical: "friendship", baseTtfvHours: 5, baseOonConvertProb: 0.34, baseFillN25: 0.88, baseInNetN100: 0.85 },
     { vertical: "exchange", baseTtfvHours: 4, baseOonConvertProb: 0.26, baseFillN25: 0.86, baseInNetN100: 0.68 },
   ];
 
@@ -751,8 +751,8 @@ export function runMulticityColdStartBenchmark(seed = 1): MulticityColdStartRepo
         city,
         tz: timeZoneOf(city),
         members: locals.length,
-        densityFriends: evaluateDensityTier("friends", locals.length),
-        densitySlop: evaluateDensityTier("slop", locals.length),
+        densityFriendship: evaluateDensityTier("friendship", locals.length),
+        densityLove: evaluateDensityTier("love", locals.length),
         seedVenues: spec ? spec.seedVenues.length : 0,
         midpointArea: midpoint?.neighborhood.name ?? spec?.neighborhoods[0]?.name ?? "unknown",
         midpointMaxTravelMin: midpoint?.maxMinutes ?? sampleTravel,
@@ -805,7 +805,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const c of report.cities) {
       console.log(
         `  ${c.city.padEnd(14)} tz=${c.tz.padEnd(20)} n=${String(c.members).padStart(2)} `
-        + `friends=${c.densityFriends.padEnd(6)} slop=${c.densitySlop.padEnd(6)} `
+        + `friendship=${c.densityFriendship.padEnd(6)} love=${c.densityLove.padEnd(6)} `
         + `venues=${String(c.seedVenues).padStart(2)} mid=${c.midpointArea} (${c.midpointMaxTravelMin}m)`,
       );
     }

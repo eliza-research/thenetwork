@@ -5,7 +5,7 @@
 // network.channel_identities (phones and emails).
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
-  ADULT_AGE, DAY, isAppId, isBusinessDomain, isCity, temporaryPresenceWindow,
+  ADULT_AGE, DAY, isAppId, isCareerDomain, isCity, temporaryPresenceWindow,
   type City, type Edge, type EdgeType, type ExchangeCategory, type ExchangeItem, type ExchangeItemStatus, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory, type Facet, type Intent, type Member, type MemberId, type MemberWorkModes, type ParticipationState,
   type Presence, type Proposal, type QualitySignals, type ReliabilityEvidence, type StructuredTagRecord, type TagFacetSlug, type TagFilterMode, type TagPolarity, type TagPrivacyScope, type TagProvenance, type VampireTelemetry, type WorldSnapshot,
 } from "@thenetwork/core";
@@ -15,7 +15,7 @@ import { participationOverride, participationWindowModeKnown, validWindow, windo
 import { presenceWindowCurrentOrFuture } from "@thenetwork/core/rules/travelPresence";
 import { durableStaffHoldSnapshotStatus, staffBanSnapshotStatus } from "@thenetwork/core/rules/staffSafetyService";
 import type { SetStateRequest } from "@thenetwork/core/svc/contract";
-import { businessSeats } from "@thenetwork/engine";
+import { careerSeats } from "@thenetwork/engine";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { birthDateExact, effectiveAge, effectiveBirthKey, readingsConflict, type BirthReadings } from "@thenetwork/core/rules/memberAge";
 import { mergeAgeReadings } from "@thenetwork/core/rules/siteEnrollment";
@@ -396,7 +396,7 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
           from network.entity_tags t
           where t.app_id = ${app} and t.entity_type = 'member'
           order by t.member_id, t.tag_id, t.polarity`),
-    scope.console || (!isBusinessDomain(app) && app !== "ntwrk") ? [] : optionalQuery(() => scoped
+    scope.console || (!isCareerDomain(app) && app !== "ntwrk") ? [] : optionalQuery(() => scoped
       ? sql<{
           member_id: string; jobs_seeking: boolean; jobs_offering: boolean;
           gigs_seeking: boolean; gigs_offering: boolean; cofounder_open: boolean;
@@ -625,8 +625,8 @@ export async function loadSnapshot(sql: SQL, now: number, scope: SnapshotScope =
       explanations: o.explanations ?? {}, generator: o.generator ?? o.source, createdAt: ms(o.created_at) ?? 0,
     })),
   };
-  // peon: each job posting (a hiring manager's intent "peon:job ...") is a job seat with capacity =
-  // openings (engine peonSeats). Read from the same rows, never stored twice. The pack hook keeps the
+  // career: each job posting (a hiring manager's intent "career:job ...") is a job seat with capacity =
+  // openings (engine careerSeats). Read from the same rows, never stored twice. The pack hook keeps the
   // capacity left (packs.ts). Only adult managers get seats; nothing else changes for other apps.
-  return isBusinessDomain(app) ? businessSeats(snap) : snap;
+  return isCareerDomain(app) ? careerSeats(snap) : snap;
 }

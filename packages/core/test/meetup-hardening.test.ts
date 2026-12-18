@@ -70,8 +70,8 @@ import {
 } from "../src/index.ts";
 import { resolveTimeZone } from "../../blooio/src/quiet-hours.ts";
 import { CONNECTION_ONTOLOGY_SPECS } from "../../engine/src/packs/network/ontology.ts";
-import { dateActivity, slopRedLinesOf } from "../../engine/src/packs/dating/score.ts";
-import type { SlopProfile } from "../../engine/src/packs/dating/profile.ts";
+import { loveActivity, loveRedLinesOf } from "../../engine/src/packs/love/score.ts";
+import type { LoveProfile } from "../../engine/src/packs/love/profile.ts";
 
 const HMAC_SECRET = "synthetic-unit-test-hmac-secret-2026";
 
@@ -91,7 +91,7 @@ function adultPrefs(overrides: Partial<MemberVenuePrefs> = {}): MemberVenuePrefs
   };
 }
 
-function makeSlopProfile(overrides: Partial<SlopProfile> & { id: string }): SlopProfile {
+function makeLoveProfile(overrides: Partial<LoveProfile> & { id: string }): LoveProfile {
   return {
     age: 29,
     adult: true,
@@ -179,7 +179,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(estimateTravelMinutes("nyc", "Astoria", "Bay Ridge")).toBeGreaterThan(35);
     expect(estimateTravelMinutes("nyc", "UnknownPlaceA", "UnknownPlaceB")).toBe(25);
 
-    const mp = chooseFairMidpoint("nyc", ["Williamsburg", "West Village"], "date");
+    const mp = chooseFairMidpoint("nyc", ["Williamsburg", "West Village"], "love");
     expect(mp).toBeDefined();
 
     const beforeCount = getAllSeedVenues().length;
@@ -203,7 +203,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
         anchorZip: "78702",
         aliases: ["austin", "atx"],
         center: { lat: 30.2672, lng: -97.7431 },
-        dateMaxMinutes: 30,
+        loveMaxMinutes: 30,
         groupMaxMinutes: 40,
         kmPerMinute: 0.45,
         baseMinutes: 8,
@@ -270,7 +270,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
         members: [adultPrefs({ memberId: "p1" }), adultPrefs({ memberId: "p2" })],
         startMs: dayStart,
         mode: "professional",
-        app: "peon",
+        app: "career",
       },
       dayStart
     );
@@ -288,7 +288,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
         members: [adultPrefs({ memberId: "p1" }), adultPrefs({ memberId: "p2" })],
         startMs: nightStart,
         mode: "professional",
-        app: "peon",
+        app: "career",
       },
       nightStart
     );
@@ -302,8 +302,8 @@ describe("Pass 2 Core Meetup Hardening", () => {
         memberAreas: ["Flatiron", "West Village"],
         members: [adultPrefs({ memberId: "a" }), adultPrefs({ memberId: "b" })],
         startMs: dayStart,
-        mode: "date",
-        app: "slop",
+        mode: "love",
+        app: "love",
       },
       dayStart
     );
@@ -316,26 +316,26 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(state.action).toBe("ask_user_spot_or_pause");
     const afterExtra = rejectAndPivot(state, "bare_no");
     expect(afterExtra.pivotsUsed).toBe(3);
-    expect(buildTopOneCopy({ state: afterExtra, whenLabel: "Thu 6pm", mode: "date" })).toContain("public spot");
+    expect(buildTopOneCopy({ state: afterExtra, whenLabel: "Thu 6pm", mode: "love" })).toContain("public spot");
 
-    // Ontology policy mapping across peon, slop, friends, ntwrk
-    const peonWork = mapOntologyToOutcomePolicy("peon", CONNECTION_ONTOLOGY_SPECS.work_hiring);
-    expect(peonWork.modality).toBe("async_or_video");
-    expect(peonWork.aestheticReadAllowed).toBe(false);
-    expect(peonWork.externalProspectReadAllowed).toBe(false);
-    expect(peonWork.teenFriendEligible).toBe(false);
-    expect(peonWork.peonCapitalAllowed).toBe(true);
+    // Ontology policy mapping across career, love, friendship, ntwrk
+    const careerWork = mapOntologyToOutcomePolicy("career", CONNECTION_ONTOLOGY_SPECS.work_hiring);
+    expect(careerWork.modality).toBe("async_or_video");
+    expect(careerWork.aestheticReadAllowed).toBe(false);
+    expect(careerWork.externalProspectReadAllowed).toBe(false);
+    expect(careerWork.teenFriendEligible).toBe(false);
+    expect(careerWork.careerCapitalAllowed).toBe(true);
 
-    const teenFriends = mapOntologyToOutcomePolicy("friends", CONNECTION_ONTOLOGY_SPECS.friendship, { hasMinor: true });
-    expect(teenFriends.teenFriendEligible).toBe(true);
-    expect(teenFriends.externalEventsAllowed).toBe(false);
-    expect(teenFriends.alcoholExcluded).toBe(true);
-    expect(teenFriends.maxGroupSize).toBeLessThanOrEqual(6);
+    const teenFriendship = mapOntologyToOutcomePolicy("friendship", CONNECTION_ONTOLOGY_SPECS.friendship, { hasMinor: true });
+    expect(teenFriendship.teenFriendEligible).toBe(true);
+    expect(teenFriendship.externalEventsAllowed).toBe(false);
+    expect(teenFriendship.alcoholExcluded).toBe(true);
+    expect(teenFriendship.maxGroupSize).toBeLessThanOrEqual(6);
 
-    const slopDating = mapOntologyToOutcomePolicy("slop", CONNECTION_ONTOLOGY_SPECS.dating);
-    expect(slopDating.aestheticReadAllowed).toBe(true);
-    expect(slopDating.externalProspectReadAllowed).toBe(true);
-    expect(slopDating.teenFriendEligible).toBe(false);
+    const lovePolicy = mapOntologyToOutcomePolicy("love", CONNECTION_ONTOLOGY_SPECS.love);
+    expect(lovePolicy.aestheticReadAllowed).toBe(true);
+    expect(lovePolicy.externalProspectReadAllowed).toBe(true);
+    expect(lovePolicy.teenFriendEligible).toBe(false);
 
     // Stage-2 bounded Top-5 LLM rerank: valid pick, hallucinated ID fail-open, appearance leak fail-open
     const topCandidates = profDay.slice(0, 5);
@@ -357,7 +357,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
     const leakyLlm: LLM = {
       chat: async () => JSON.stringify({ reasoning: "Matches looks", picked_id: secondId, why: "Great spot for two attractive people" }),
     };
-    const leakyRes = await rerankTopVenuesWithLLM({ llm: leakyLlm, candidates: topCandidates, mode: "date" });
+    const leakyRes = await rerankTopVenuesWithLLM({ llm: leakyLlm, candidates: topCandidates, mode: "love" });
     expect(leakyRes.usedLLM).toBe(false);
     expect(leakyRes.picked?.venue.id).toBe(topCandidates[0]!.venue.id);
   });
@@ -532,7 +532,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
   });
 
   test("externalMatchmaker.ts catches obfuscated spam, fixes ExternalProspectCache & degraded cap, and produces clean scripts", async () => {
-    for (const spam of ["slop[.]date", "slop dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle", "see my bio for details", "see our link below"]) {
+    for (const spam of ["love[.]date", "love dot date", "ntwrk . party", "the n3twork", "bit.ly/abc123", "t.me/mygroup", "@myhandle", "see my bio for details", "see our link below"]) {
       expect(containsUrlOrBrandSpam(spam), `must flag spam: ${spam}`).toBe(true);
     }
 
@@ -633,10 +633,10 @@ describe("Pass 2 Core Meetup Hardening", () => {
         ...snapshot,
         prospects: snapshot.prospects.map(prospect => ({ ...prospect, expiresAtMs: t0 + 28 * DAY })),
       };
-      expect(ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET).getForApp("slop", up.record.dedupeHash))
+      expect(ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET).getForApp("love", up.record.dedupeHash))
         .toMatchObject({ expiresAtMs });
       const restored = ExternalProspectCache.fromSnapshot(lateSnapshot, HMAC_SECRET, { nowMs: expiresAtMs });
-      expect(restored.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+      expect(restored.getForApp("love", up.record.dedupeHash)).toBeUndefined();
       expect(await restored.upsertProspect({ ...uncontacted, nowMs: expiresAtMs }))
         .toEqual({ ok: false, reason: "suppressed", dedupeHash: up.record.dedupeHash });
       expect(restored.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
@@ -646,7 +646,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
         const retryCache = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET);
         expect(await retryCache.upsertProspect({ ...uncontacted, consentState, nowMs: expiresAtMs }))
           .toEqual({ ok: false, reason: "expired", dedupeHash: up.record.dedupeHash });
-        expect(retryCache.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+        expect(retryCache.getForApp("love", up.record.dedupeHash)).toBeUndefined();
         expect(retryCache.exportSnapshot().tombstones).toContainEqual(expect.objectContaining({
           dedupeHash: up.record.dedupeHash, reason: "expired", permanent: false, suppressUntilMs: expiresAtMs + 30 * DAY,
         }));
@@ -662,7 +662,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
       expect(declinedCache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 31 * DAY)).toBe(true);
       const purged = cache.sweepExpired(expiresAtMs);
       expect(purged).toContain(up.record.dedupeHash);
-      expect(cache.getForApp("slop", up.record.dedupeHash)).toBeUndefined();
+      expect(cache.getForApp("love", up.record.dedupeHash)).toBeUndefined();
       expect(cache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 30 * DAY - 1)).toBe(true);
       expect(cache.isSuppressed(up.record.dedupeHash, undefined, expiresAtMs + 30 * DAY)).toBe(false);
     }
@@ -672,7 +672,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
       {
         id: "t1",
         city: "sf",
-        app: "slop",
+        app: "love",
         memberId: "m1",
         personaId: "sf-f",
         state: "member_probed",
@@ -685,7 +685,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
     expect(tickets[0]!.state).toBe("member_probed");
     expect(ks.updatedTickets[0]!.state).toBe("closed");
 
-    // Scripts pass styleViolations, LeakGuard, length <= 360, no literal slop.date, and platonic friends variant
+    // Scripts pass styleViolations, LeakGuard, length <= 360, no literal slop.date, and platonic friendship variant
     const probe = buildMemberExternalProbeScript({
       activity: "specialty_coffee",
       neighborhood: "west_village",
@@ -734,17 +734,17 @@ describe("Pass 2 Core Meetup Hardening", () => {
       inviteAttempts: 0,
       safeFollowupWindow: true,
     };
-    const datingInvite = buildQualityGatedNetworkInviteScript(gate, { variant: "mutual_spark", memberFirstName: "Elena", cityName: "SF" });
-    expect(datingInvite.ok).toBe(true);
-    if (datingInvite.ok) {
-      expect(datingInvite.text.toLowerCase()).not.toContain("slop.date");
-      expect(validateOutboundSms(datingInvite.text)).toEqual([]);
+    const loveInvite = buildQualityGatedNetworkInviteScript(gate, { variant: "mutual_spark", memberFirstName: "Elena", cityName: "SF" });
+    expect(loveInvite.ok).toBe(true);
+    if (loveInvite.ok) {
+      expect(loveInvite.text.toLowerCase()).not.toContain("slop.date");
+      expect(validateOutboundSms(loveInvite.text)).toEqual([]);
     }
-    const friendsInvite = buildQualityGatedNetworkInviteScript(gate, { variant: "mutual_spark", app: "friends", memberFirstName: "Elena", cityName: "SF" });
-    expect(friendsInvite.ok).toBe(true);
-    if (friendsInvite.ok) {
-      expect(friendsInvite.text.toLowerCase()).not.toMatch(/\b(date|dates|dating|romantic|slop)\b/);
-      expect(validateOutboundSms(friendsInvite.text)).toEqual([]);
+    const friendshipInvite = buildQualityGatedNetworkInviteScript(gate, { variant: "mutual_spark", app: "friendship", memberFirstName: "Elena", cityName: "SF" });
+    expect(friendshipInvite.ok).toBe(true);
+    if (friendshipInvite.ok) {
+      expect(friendshipInvite.text.toLowerCase()).not.toMatch(/\b(date|dates|dating|romantic|slop)\b/);
+      expect(validateOutboundSms(friendshipInvite.text)).toEqual([]);
     }
 
     const isWellFormedUtf16 = (s: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
@@ -793,7 +793,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
       });
       expect.soft(cache.sweepExpired(cutoff - 1)).toEqual([]);
       expect.soft(cache.sweepExpired(cutoff)).toEqual([dedupeHash]);
-      expect.soft(cache.getForApp("slop", dedupeHash)).toBeUndefined();
+      expect.soft(cache.getForApp("love", dedupeHash)).toBeUndefined();
       expect(cache.exportSnapshot().tombstones).toMatchObject([
         { dedupeHash, reason: "expired", permanent: false, suppressUntilMs: cutoff + 30 * DAY },
       ]);
@@ -814,7 +814,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
       expect.soft(await retryAtExpiry.upsertProspect({ ...optedIn, nowMs: cutoff })).toMatchObject({ ok: false });
       const restoredAtExpiry = ExternalProspectCache.fromSnapshot(snapshot, HMAC_SECRET, { nowMs: cutoff });
       for (const expired of [retryAtExpiry, restoredAtExpiry]) {
-        expect.soft(expired.getForApp("slop", uncontacted.record.dedupeHash)).toBeUndefined();
+        expect.soft(expired.getForApp("love", uncontacted.record.dedupeHash)).toBeUndefined();
         expect(expired.exportSnapshot().tombstones).toMatchObject([
           { reason: "expired", permanent: false, suppressUntilMs: cutoff + 30 * DAY },
         ]);
@@ -829,7 +829,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
       const disclosedAt = prospect.nowMs + HOUR;
 
       expect(await cache.upsertProspect({ ...prospect, statedAge: 17, nowMs: disclosedAt })).toMatchObject({ ok: false });
-      expect.soft(cache.getForApp("slop", dedupeHash)).toBeUndefined();
+      expect.soft(cache.getForApp("love", dedupeHash)).toBeUndefined();
       const { prospects, tombstones } = cache.exportSnapshot();
       expect.soft(prospects).toEqual([]);
       expect.soft(tombstones).toMatchObject([
@@ -839,34 +839,34 @@ describe("Pass 2 Core Meetup Hardening", () => {
     });
   });
 
-  test("slop/score.ts does not treat heavy_drinker as non-drinker and never lets overrides silence sobriety", () => {
-    const socialDrinkerWithDealbreaker = makeSlopProfile({
+  test("love/score.ts does not treat heavy_drinker as non-drinker and never lets overrides silence sobriety", () => {
+    const socialDrinkerWithDealbreaker = makeLoveProfile({
       id: "a",
       values: { drinking: "occasional" },
       dealbreakers: ["heavy_drinker"],
       activities: ["drinks"],
     });
-    const partner = makeSlopProfile({
+    const partner = makeLoveProfile({
       id: "b",
       values: { drinking: "occasional" },
       dealbreakers: [],
       activities: ["drinks"],
     });
-    const rl = slopRedLinesOf(socialDrinkerWithDealbreaker, partner);
+    const rl = loveRedLinesOf(socialDrinkerWithDealbreaker, partner);
     expect(rl.anyNonDrinker).toBe(false);
     expect(rl.anyStrictSober).toBe(false);
-    expect(dateActivity(socialDrinkerWithDealbreaker, partner)).toBe("drinks");
+    expect(loveActivity(socialDrinkerWithDealbreaker, partner)).toBe("drinks");
 
-    const sober = makeSlopProfile({
+    const sober = makeLoveProfile({
       id: "s",
       values: { drinking: "never" },
       dealbreakers: ["strict_sober"],
       activities: ["drinks", "coffee"],
     });
-    const overridden = slopRedLinesOf(sober, partner, { anyStrictSober: false, anyNonDrinker: false });
+    const overridden = loveRedLinesOf(sober, partner, { anyStrictSober: false, anyNonDrinker: false });
     expect(overridden.anyStrictSober).toBe(true);
     expect(overridden.anyNonDrinker).toBe(true);
-    expect(dateActivity(sober, partner, { anyStrictSober: false })).toBe("coffee");
+    expect(loveActivity(sober, partner, { anyStrictSober: false })).toBe("coffee");
   });
 
   test("teen safety: alcohol-centric venues are never all-ages, minors force strictSober, externalMatchmaker enforces 14d no-consent TTL, and noShowDecision pings late before notifying waiter", () => {
@@ -897,7 +897,7 @@ describe("Pass 2 Core Meetup Hardening", () => {
       members: teenPrefs,
       startMs,
       mode: "group",
-      app: "friends",
+      app: "friendship",
       teenFriendAllowed: true,
     }, startMs);
     expect(ranked.some(r => r.venue.id === deceptiveBrewery.id)).toBe(false);

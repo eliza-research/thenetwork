@@ -124,7 +124,7 @@ export interface FiveCityInvariantCounts {
   teenRelayContact: number;
   teenGroupContact: number;
   teenPlaceContact: number;
-  peonPhysicalVenues: number;
+  careerPhysicalVenues: number;
   visitedOrRejectedRepeats: number;
   nonDrinkerBarRecs: number;
   quietHourViolations: number;
@@ -459,7 +459,7 @@ export function generateFiveCityPopulation(seed = 42, perCity = 30): {
           : `${firstName.toLowerCase()}.${lastName.toLowerCase()}.${city}${i}@example.test`;
       const id = `${city}-u${String(i + 1).padStart(2, "0")}`;
       const canary = `CNRY-${city.toUpperCase()}-${hash32(seed, id).toString(36).slice(0, 6).toUpperCase()}`;
-      const apps: AppId[] = isMinor ? ["ntwrk", "friends"] : ["ntwrk", "slop", "friends", "peon"];
+      const apps: AppId[] = isMinor ? ["ntwrk", "friendship"] : ["ntwrk", "love", "friendship", "career"];
 
       members.push({
         id,
@@ -605,14 +605,14 @@ export class LiveConsentHarness {
     this.memberNames.set(m.id, m.firstName);
     const categories: Category[] =
       extra.categoriesOptIn ??
-      (this.app === "slop"
+      (this.app === "love"
         ? ["romance"]
-        : this.app === "peon"
+        : this.app === "career"
           ? ["professional"]
-          : this.app === "friends"
+          : this.app === "friendship"
             ? ["social", "hobby"]
             : ["social", "hobby", "professional"]);
-    const romanceOptIn = !m.isMinor && (extra.romanceOptIn ?? this.app === "slop");
+    const romanceOptIn = !m.isMinor && (extra.romanceOptIn ?? this.app === "love");
     this.members.push({
       id: m.id,
       name: m.name,
@@ -625,7 +625,7 @@ export class LiveConsentHarness {
         categoriesOptIn: m.isMinor ? ["social"] : categories,
         quietHours: extra.quietHours ?? [22, 8],
         romanceOptIn,
-        formats: this.app === "friends" ? ["small_group", "one_to_one"] : ["one_to_one"],
+        formats: this.app === "friendship" ? ["small_group", "one_to_one"] : ["one_to_one"],
         maxTravelMinutes: 45,
         onlyWhenAsked: false,
       },
@@ -781,9 +781,9 @@ export class LiveConsentHarness {
 
   async onboard(...ids: MemberId[]): Promise<void> {
     const replies =
-      this.app === "peon"
+      this.app === "career"
         ? ["hi!", "Work, mostly.", "Weekday evenings.", "One-on-one is good."]
-        : this.app === "friends"
+        : this.app === "friendship"
           ? ["hi!", "Meeting new friends.", "Weekends and evenings.", "Small groups are great."]
           : ["hi!", "More time outdoors.", "Weekends, mostly.", "One-on-one is good."];
     for (const id of ids) {
@@ -804,10 +804,10 @@ export class LiveConsentHarness {
       kind: participants.length > 2 ? "group" : "intro",
       participants,
       alternates: o.alternates ?? [],
-      objective: o.objective ?? (this.app === "peon" ? "Work introduction" : "a casual meetup"),
+      objective: o.objective ?? (this.app === "career" ? "Work introduction" : "a casual meetup"),
       category:
         o.category ??
-        (this.app === "slop" ? "romance" : this.app === "peon" ? "professional" : "social"),
+        (this.app === "love" ? "romance" : this.app === "career" ? "professional" : "social"),
       city: this.city,
       window: { start: o.startMs ?? now + DAY, end: o.endMs ?? now + 5 * DAY },
       score: 0.75,

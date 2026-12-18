@@ -28,24 +28,24 @@ describe("bumble re-like after match expiry", () => {
   });
 
   it("creates a fresh match instead of returning the expired one", async () => {
-    const first = await jsonPost(`${mock.url}/dating/bumble/v1/like`, { profileId: "date_nyc_bumble_01" });
+    const first = await jsonPost(`${mock.url}/love/bumble/v1/like`, { profileId: "date_nyc_bumble_01" });
     expect(first.status).toBe(201);
     expect(first.json.matched).toBe(true);
     const firstMatchId = first.json.match.id as string;
     expect(first.json.match.expired).toBe(false);
 
-    const relikeLive = await jsonPost(`${mock.url}/dating/bumble/v1/like`, { profileId: "date_nyc_bumble_01" });
+    const relikeLive = await jsonPost(`${mock.url}/love/bumble/v1/like`, { profileId: "date_nyc_bumble_01" });
     expect(relikeLive.json.match.id).toBe(firstMatchId);
 
     await jsonPost(`${mock.url}/_mock/clock`, { advanceMs: 25 * 3_600_000 });
 
-    const relikeExpired = await jsonPost(`${mock.url}/dating/bumble/v1/like`, { profileId: "date_nyc_bumble_01" });
+    const relikeExpired = await jsonPost(`${mock.url}/love/bumble/v1/like`, { profileId: "date_nyc_bumble_01" });
     expect(relikeExpired.status).toBe(201);
     expect(relikeExpired.json.matched).toBe(true);
     expect(relikeExpired.json.match.id).not.toBe(firstMatchId);
     expect(relikeExpired.json.match.expired).toBe(false);
 
-    const listRes = await fetch(`${mock.url}/dating/bumble/v1/matches`);
+    const listRes = await fetch(`${mock.url}/love/bumble/v1/matches`);
     expect(listRes.status).toBe(200);
     const list = (await listRes.json()) as Record<string, any>;
     const forProfile = (list.matches as Array<Record<string, any>>).filter(
@@ -57,7 +57,7 @@ describe("bumble re-like after match expiry", () => {
     expect(forProfile[0]!.unmatched).toBe(false);
 
     const messaged = await jsonPost(
-      `${mock.url}/dating/bumble/v1/matches/${relikeExpired.json.match.id}/messages`,
+      `${mock.url}/love/bumble/v1/matches/${relikeExpired.json.match.id}/messages`,
       { text: "Hi again" },
     );
     expect(messaged.status).not.toBe(410);

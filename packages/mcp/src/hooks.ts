@@ -323,7 +323,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
         ? await p.memberDomains(personId, id, e164)
         : await p.accounts.memberDomains(personId, e164);
       if (!base) return undefined;
-      const isAdult = base.availableDomains.includes("business") && base.availableDomains.includes("dating");
+      const isAdult = base.availableDomains.includes("career") && base.availableDomains.includes("love");
       const workModes = isAdult ? (base.workModes ?? await p.accounts.getWorkModes(personId)) : undefined;
       let exchangeEnabled = isAdult ? base.exchangeEnabled : undefined;
       if (isAdult && exchangeEnabled === undefined) {
@@ -457,7 +457,7 @@ export function platformHooks(p: PlatformParts): PlatformHooks {
           if (tagId && tagVisibleForAge(tagId) && !seenTagIds.has(tagId)) { seenTagIds.add(tagId); filteredTags.push(item); }
         }
       }
-      const workModes = isAdult && (id === "peon" || id === "ntwrk")
+      const workModes = isAdult && (id === "career" || id === "ntwrk")
         ? ((profile.workModes && typeof profile.workModes === "object" && !Array.isArray(profile.workModes)
           ? profile.workModes as MemberWorkModes
           : undefined) ?? await p.accounts.getWorkModes(personId))

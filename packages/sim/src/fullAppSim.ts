@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  publicAppId,
+  judgeLLM,
+  recommenderLLM,
+  type FallbackInfo,
   ALL_SEED_VENUES,
   DAY,
   HOUR,
@@ -18,12 +22,11 @@ import { createBackend, ipOf, loadConfig, type Logger } from "../../../deploy/ba
 import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../deploy/backend/ops.ts";
 import { createPublicEventRefresh } from "../../../deploy/backend/public-events.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "@thenetwork/blooio";
-import { judgeLLM, recommenderLLM, type FallbackInfo } from "../../core/src/llm.ts";
 import { serveHttp, type HttpServer } from "@thenetwork/core/runtime/http";
 import { SQL } from "@thenetwork/core/runtime/postgres";
 import { TURN_PATH, type TurnRequest, type TurnResponse } from "@thenetwork/core/svc/contract";
 import { svcSign } from "@thenetwork/core/svc/svc-auth";
-import { makeClefRaterFromEnv } from "../../engine/src/packs/dating/clef.ts";
+import { makeClefRaterFromEnv } from "../../engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../engine/src/relayClef.ts";
 import { modelReviewJudge, type ReviewJudge } from "../../engine/src/reviewJudge.ts";
 import type { McpHandler } from "@thenetwork/mcp";
@@ -56,7 +59,7 @@ export const FULL_APP_SIM_SAFETY_TOKEN = "full-app-sim-safety-token-0123456789ab
 export const FULL_APP_SIM_REVIEWER_TOKEN = "full-app-sim-reviewer-token-0123456789abcdef";
 export const FULL_APP_SIM_HASH_KEY = "full-app-sim-platform-hash-key-32bytes";
 
-export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "slop", "peon", "friends"];
+export const FULL_APP_SIM_APPS: readonly AppId[] = ["ntwrk", "love", "career", "friendship"];
 export const ALL_TWENTY_NETWORKS: readonly string[] = FULL_APP_SIM_APPS.flatMap(app =>
   LAUNCH_CITIES.map(city => `${app}:${city}`),
 );
@@ -143,7 +146,7 @@ export class SimElizaGateway {
       text: input.text,
       transport: input.transport ?? "imessage",
       receivedAt,
-      ...(input.app ? { app: input.app } : {}),
+      ...(input.app ? { app: publicAppId(input.app) } : {}),
     };
     const rawBody = JSON.stringify(payload);
     const sig = await svcSign(this.secret, {
@@ -424,14 +427,14 @@ export async function startFullAppSim(opts: FullAppLifecycleStackOptions = {}): 
       clock,
       env,
       instance: `full-app-sim-${fullAppSimSeq}`,
-      tokens: `admin:${FULL_APP_SIM_ADMIN_TOKEN},admin:${FULL_APP_SIM_CONSOLE_TOKEN},safety@slop:${FULL_APP_SIM_SAFETY_TOKEN},reviewer:${FULL_APP_SIM_REVIEWER_TOKEN}`,
+      tokens: `admin:${FULL_APP_SIM_ADMIN_TOKEN},admin:${FULL_APP_SIM_CONSOLE_TOKEN},safety@love:${FULL_APP_SIM_SAFETY_TOKEN},reviewer:${FULL_APP_SIM_REVIEWER_TOKEN}`,
       consoleToken: FULL_APP_SIM_CONSOLE_TOKEN,
       webhookSecret: fleet.blooio.webhookSecret,
       webhookSecrets: {
         ntwrk: fleet.blooio.webhookSecret,
-        slop: fleet.blooio.webhookSecret,
-        peon: fleet.blooio.webhookSecret,
-        friends: fleet.blooio.webhookSecret,
+        love: fleet.blooio.webhookSecret,
+        career: fleet.blooio.webhookSecret,
+        friendship: fleet.blooio.webhookSecret,
       },
       lumaWebhookSecret: fleet.luma.webhookSecret,
       network: { seed },
@@ -995,9 +998,9 @@ export interface FullAppLifecycleSummary {
     };
     readonly phase1: {
       readonly coldStartMembersJoined: number;
-      readonly datingPhotoId: string;
-      readonly datingExternalRecsCount: number;
-      readonly businessExternalRecsCount: number;
+      readonly lovePhotoId: string;
+      readonly loveExternalRecsCount: number;
+      readonly careerExternalRecsCount: number;
       readonly friendshipExternalRecsCount: number;
       readonly teenExternalRecsAllAgesOnly: boolean;
       readonly under13Declined: boolean;

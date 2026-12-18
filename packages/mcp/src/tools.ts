@@ -1,3 +1,4 @@
+import { toAppId } from "../../core/src/types.ts";
 // The tools. app_info and start_signup need no sign-in and return public facts only.
 // check_status and get_updates need membership:read and return only the signed-in person's own state
 // or updates in the one app the client is bound to. No tool takes a phone number, a code or an age, and every
@@ -15,7 +16,7 @@ import { publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
 import { minorNoticeFor, type MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 import { photoSlotsMax } from "@thenetwork/core/rules/photoRelayItem";
 import { profileSubmissionAccepted } from "@thenetwork/core/rules/mcpProfileSubmission";
-import { appsOn, connectorApp, connectorSurface, DATING_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
+import { appsOn, connectorApp, connectorSurface, LOVE_AGE_RULE, domainsOn, isDomainId, type DomainId, type McpApp, type McpAppId, type Surface, WORK_AGE_RULE } from "./apps.ts";
 import type { AssistantKind, ExternalFeedbackInput, LeakContext, ListingDraftInput, LookingForEntry, LookingForResult, LookingForView, ManageDomainsInput, PhotoHoldingsView, PhotoRequestStatus, PlatformHooks, PublicStatus, PublicUpdate, SavedProfileFields, SetAvailabilityInput, SetRedLinesInput, SubmitProfileExtras } from "./hooks.ts";
 import type { Grant, Scope, OAuthStore, SignupDraftFields } from "./store.ts";
 import { checkChildcareOrRideshareBoundary, exchangeCategoryMatchesSubCategory, type ExchangeCategory, type ExchangeMode, type ExchangeSide, type ExchangeSubCategory } from "../../core/src/exchange.ts";
@@ -151,7 +152,7 @@ export function toolDefs(apps: Record<McpAppId, McpApp>, surface: Surface, host:
   const updateItem = { type: "object", properties: { summary: text, at: text, kind: text }, required: ["summary", "at", "kind"] };
   const changeAnnotations = (title: string) => ({ title, readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   const supportsListing = host.id === "ntwrk";
-  const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
+  const supportsWorkModes = host.id === "career" || host.id === "ntwrk";
   return [
     {
       name: "app_info",
@@ -502,10 +503,12 @@ function formatAvailabilitySummary(input: SetAvailabilityInput): string {
 export function checkArgs(name: ToolName, args: unknown, enumIds: string[], host: McpApp): { ok: true; app?: string; about?: string; profileExtras?: SubmitProfileExtras; token?: string; feedback?: ExternalFeedbackInput; ref?: string; words?: string; draft?: SignupDraftFields; include?: ContextInclude[]; availability?: SetAvailabilityInput; redLines?: SetRedLinesInput; domains?: ManageDomainsInput } | { ok: false; message: string } {
   if (args === undefined || args === null) args = {};
   if (typeof args !== "object" || Array.isArray(args)) return { ok: false, message: "Arguments must be an object." };
-  const a = args as Record<string, unknown>;
+  const fields = args as Record<string, unknown>;
+  const app = toAppId(fields.app);
+  const a: Record<string, unknown> = app ? { ...fields, app } : fields;
   const changesLookingFor = name === "pause_looking_for" || name === "resume_looking_for";
   const supportsListing = host.id === "ntwrk";
-  const supportsWorkModes = host.id === "peon" || host.id === "ntwrk";
+  const supportsWorkModes = host.id === "career" || host.id === "ntwrk";
   const extra = Object.keys(a).filter(k =>
     k !== "app"
     && !(name === "submit_profile" && (k === "about" || k === "tags" || k === "remove_tags" || (supportsListing && k === "listing")))
@@ -813,7 +816,7 @@ function invitationGuidance(a: McpApp): string {
     `Already a member? Confirm your phone during connector authorization, then return to your agent.`;
 }
 
-function publicInfo(a: McpApp, dating: boolean) {
+function publicInfo(a: McpApp, love: boolean) {
   return {
     id: a.id, name: a.name, site: a.links.site, what: a.what,
     powered_by: "All of these apps are powered by The Network (https://ntwrk.party).",
@@ -826,10 +829,10 @@ function publicInfo(a: McpApp, dating: boolean) {
       how: a.joinMode === "invite" ? invitationGuidance(a) : a.keyword
         ? `The person texts "${a.keyword}" as their first message to The Network's line. ` + (publicSignupUsesBrowser(a.id)
           ? `They can also open ${publicSignupUrl(a)} and verify their own phone there.` : skillSignup(a))
-        : `The person texts The Network's line with no keyword. The agent asks what they are looking for (${dating ? "friends, dating or work" : "friends or work"}) and adds the right apps. For a person aged 13 to 17, the agent never adds ${dating ? "dating or work" : "work"}, and the only introductions for people under 18 are friendship introductions on friends.help and ntwrk.party. ${skillSignup(a)}`,
+        : `The person texts The Network's line with no keyword. The agent asks what they are looking for (${love ? "friendship, love or work" : "friendship or work"}) and adds the right apps. For a person aged 13 to 17, the agent never adds ${love ? "love or work" : "work"}, and the only introductions for people under 18 are friendship introductions on friends.help and ntwrk.party. ${skillSignup(a)}`,
     },
     ages: { join: a.ages.join, matching: a.ages.match },
-    adults_only: dating ? a.adultsOnly : a.adultsOnly.map(rule => rule === DATING_AGE_RULE ? WORK_AGE_RULE : rule),
+    adults_only: love ? a.adultsOnly : a.adultsOnly.map(rule => rule === LOVE_AGE_RULE ? WORK_AGE_RULE : rule),
     stop: `Texting STOP on the shared line stops every app. To stop this app only, text "leave ${a.domain}".`,
     consent_rules: [
       "Nobody is introduced unless both people say yes.",
@@ -850,10 +853,10 @@ const MINOR_SINGLE_PLAYER = "You are signed up. Since you're under 18, I won't i
 
 const MINOR_SIGNED_UP: Record<MinorNotice, string> = {
   MinorTeenFriendNotice: "You are signed up. People under 18 are introduced only for friendship, to people close to their age.",
-  MinorBirthdayNotice: `${MINOR_SINGLE_PLAYER} If you tell me your birthday (month, day and year), I can look for friends close to your age.`,
+  MinorBirthdayNotice: `${MINOR_SINGLE_PLAYER} If you tell me your birthday (month, day and year), I can look for friendship close to your age.`,
   MinorSinglePlayerNotice: MINOR_SINGLE_PLAYER,
-  MinorSlopNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
-  MinorPeonNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
+  MinorLoveNotice: "You are signed up. slop.date doesn't match anyone under 18 for dates. Matching is 18+ only, except friendship for ages 13–17.",
+  MinorCareerNotice: "You are signed up. peon.biz doesn't match anyone under 18 for work. I can still help you myself. Matching is 18+ only, except friendship for ages 13–17.",
 };
 
 const NEXT_TEXT: Record<NextStep, (a: McpApp, minor: MinorNotice | undefined) => string> = {
@@ -1057,13 +1060,13 @@ const LOOKING_FOR_REFUSED: Record<LookingForRefusal, (a: McpApp) => string> = {
 export async function callTool(name: ToolName, args: unknown, c: CallContext): Promise<ToolOutcome> {
   const listed = appsOn(c.apps, c.surface, c.host.id);
   const enumIds = listed.map(a => a.id);
-  const dating = enumIds.includes("slop");
+  const love = enumIds.includes("love");
   const chk = checkArgs(name, args, enumIds, c.host);
   if (!chk.ok) return { kind: "error", message: chk.message };
   switch (name) {
     case "app_info": {
-      if (chk.app) return { kind: "ok", data: publicInfo(c.apps[chk.app as McpAppId], dating) };
-      return { kind: "ok", data: { apps: listed.map(a => publicInfo(a, dating)) } };
+      if (chk.app) return { kind: "ok", data: publicInfo(c.apps[chk.app as McpAppId], love) };
+      return { kind: "ok", data: { apps: listed.map(a => publicInfo(a, love)) } };
     }
     case "start_signup": {
       const a = c.apps[chk.app as McpAppId];
@@ -1215,7 +1218,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         : undefined;
       const enabled_domains = domains?.enabledDomains.filter(d => surfaceDomains.includes(d));
       const available_domains = domains?.availableDomains.filter(d => surfaceDomains.includes(d));
-      const showWorkModes = !isMinor && (g.app === "peon" || g.app === "ntwrk") && domains?.workModes !== undefined;
+      const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && domains?.workModes !== undefined;
       const showExchangeEnabled = !isMinor && g.app === "ntwrk" && typeof domains?.exchangeEnabled === "boolean";
       return {
         kind: "ok",
@@ -1434,7 +1437,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
       const minorBlocked = isMinor
         ? [
             ...reqEnable.filter(d => d !== "friendship").map(domain => ({ domain, reason: "minor_restricted" as const })),
-            ...(reqWorkModes && !reqEnable.includes("business") ? [{ domain: "business" as const, reason: "minor_restricted" as const }] : []),
+            ...(reqWorkModes && !reqEnable.includes("career") ? [{ domain: "career" as const, reason: "minor_restricted" as const }] : []),
           ]
         : [];
       const safeEnable = isMinor ? reqEnable.filter(d => d === "friendship") : reqEnable;
@@ -1468,7 +1471,7 @@ export async function callTool(name: ToolName, args: unknown, c: CallContext): P
         const blocked = [...minorBlocked, ...res.blocked.filter(b => !minorBlocked.some(m => m.domain === b.domain))];
         const enabled_domains = res.enabledDomains.filter(d => surfaceDomains.includes(d));
         const available_domains = res.availableDomains.filter(d => surfaceDomains.includes(d));
-        const showWorkModes = !isMinor && (g.app === "peon" || g.app === "ntwrk") && res.workModes !== undefined;
+        const showWorkModes = !isMinor && (g.app === "career" || g.app === "ntwrk") && res.workModes !== undefined;
         return {
           kind: "ok",
           data: {

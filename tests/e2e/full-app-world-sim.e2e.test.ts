@@ -40,7 +40,7 @@ describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (Real Stack + Postgr
       expect(res.phases.phase0.supplyGapSignalsEmitted).toBeGreaterThan(0);
 
       // Phase 1: adults sign up on all 4 apps and the teen cohort enrolls -> N>=16.
-      for (const app of ["ntwrk", "slop", "peon", "friends"] as const) {
+      for (const app of ["ntwrk", "love", "career", "friendship"] as const) {
         expect(res.phases.phase1.organicSignupsByApp[app], `phase 1 signups on ${app}`).toBeGreaterThanOrEqual(3);
       }
       expect(res.phases.phase1.teenCohortEnrolled).toBeGreaterThanOrEqual(1);

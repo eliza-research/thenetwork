@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createHash } from "node:crypto";
 import {
   gatheringFollowupCanChoose, gatheringFollowupMayReplace, gatheringFollowupMutual, gatheringFollowupOpen,
@@ -84,7 +85,7 @@ async function approvedGroup(tx: SQL, ctx: FollowupContext, memberId: string): P
 
 function memberReference(ctx: FollowupContext, group: Group, memberId: string, hashKey: string): string {
   const { app, key } = ctx;
-  const digest = keyedHash(hashKey, `gathering-followup:${app.id}:${key.id}:${key.revision}:${group.review_id}:${memberId}`);
+  const digest = keyedHash(hashKey, `gathering-followup:${publicAppId(app.id)}:${key.id}:${key.revision}:${group.review_id}:${memberId}`);
   return digest.slice(0, 32).replace(/[0-9a-f]/g, hex => "abcdefghijklmnop"[Number.parseInt(hex, 16)]!);
 }
 
@@ -247,7 +248,7 @@ export async function gatheringRepeatSourcesForEvent(tx: SQL, accounts: Followup
       || firstChoiceAt > now || secondChoiceAt > now
       || !gatheringFollowupCanChoose(true, ownAt, peerAt, firstChoiceAt) || !gatheringFollowupCanChoose(true, ownAt, peerAt, secondChoiceAt)) continue;
     const members: [string, string] = [choice.member_id, choice.peer_id];
-    const consentVersion = createHash("sha256").update(JSON.stringify(["gathering-repeat", app.id, key.id, key.revision, group.review_id, members,
+    const consentVersion = createHash("sha256").update(JSON.stringify(["gathering-repeat", publicAppId(app.id), key.id, key.revision, group.review_id, members,
       [pair.own.response_id, ownAt], [pair.peer.response_id, peerAt], [choice.one_id, firstChoiceAt], [choice.two_id, secondChoiceAt]])).digest("hex");
     result.push({ gatheringId: key.id, revision: key.revision, groupReviewId: group.review_id, members, consentVersion });
   }

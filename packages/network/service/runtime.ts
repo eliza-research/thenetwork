@@ -17,7 +17,7 @@
 //    network-service-2).
 //  - Nothing here reads another app's rows; the person cap across apps (service.ts) goes through a
 //    SECURITY DEFINER function that returns ids only.
-import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isBusinessDomain, isCity, isDatingDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
+import { canonicalizeLegacyTag, canonicalizeTagInput, CITY_TZ, DAY, HOUR, isCareerDomain, isCity, isLoveDomain, LeakGuard, timeZoneOf } from "@thenetwork/core";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { calendarBridgeOwnerAllowed, calendarSchedulingPurpose } from "@thenetwork/core/rules/calendarFreeBusy";
@@ -31,9 +31,9 @@ import { matchingDisabledByRegistry, startupPlan, tickRepairsProjection, tickRun
 import { legacyIntentReconciliationDue } from "@thenetwork/core/rules/standingIntentManagement";
 import { relayConsentStale, relayRecordMayDispatch } from "@thenetwork/core/rules/relayDecision";
 import { cofounderBoundIntentCurrent, cofounderDeliveryAllowed, cofounderDeliveryIdPrefix, cofounderIntentEligible, cofounderPairCurrent } from "@thenetwork/core/rules/cofounderDispatch";
-import { hireContactAllowed, managerQuestionDeadline, managerQuestionDeliveryCurrent } from "@thenetwork/core/rules/peonHireDispatch";
+import { hireContactAllowed, managerQuestionDeadline, managerQuestionDeliveryCurrent } from "@thenetwork/core/rules/careerHireDispatch";
 import { probeResponseMs } from "@thenetwork/core/rules/probeDispatch";
-import { slopPairContactAllowed } from "@thenetwork/core/rules/datingRadius";
+import { lovePairContactAllowed } from "@thenetwork/core/rules/loveRadius";
 import { cofounderIntentObjective } from "@thenetwork/core/rules/cofounderIntent";
 import { lateArrivalRosterReady, lateArrivalText, lateArrivalWindow } from "@thenetwork/core/rules/groupLateArrival";
 import { bookingNoticeReceived, canResolveAttendance, feedbackDelayMs, meetingFeedbackCandidate, restoreAttendance, settlementDelayDays, settlementDelayMs } from "@thenetwork/core/rules/meetingSettlement";
@@ -42,18 +42,18 @@ import { bookedUpdateKey, rescheduleOfferKey, RESCHEDULE_QUEUE_PREFIX } from "..
 import { standingIntentLive } from "../../core/src/standing-intent.ts";
 import { standingEvidenceKey } from "@thenetwork/engine/src/match/standing.ts";
 import { buildWorld, localEmbed, resolveConfig, type EngineConfigInput } from "@thenetwork/engine";
-import type { DateStandingValidity } from "@thenetwork/engine/src/packs/dating/standing.ts";
+import type { LoveStandingValidity } from "@thenetwork/engine/src/packs/love/standing.ts";
 import { inviteJoinNoticeLifetimeMs } from "@thenetwork/core/rules/outreachPolicy";
 import {
   contextActiveItemCount, contextFacetEligible, contextFacetKept, contextFacetSizeLimit, contextItemLabel, contextMatchItemShown, contextMode, contextSinglePlayer,
   initial as initialContext, step as stepContext, type ContextMode,
 } from "@thenetwork/core/rules/sharedContext";
-import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingSlopIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
+import { bookedReminderKey, bookingNoticeReceiptKey, ConsentNetwork, gatheringRepeatOppPrefix, gatheringRepeatProbeKey, meetingFeedbackKey, pendingLoveIntroductions, presentInCity, presentInNyc, relayDispatchCheck, replacementProbeKey, reviewApproved, reviewStateOf, storedTeenStop, storedCalendarOwnerOptedIn, storedInviteNoticePartyCurrent, storedLateArrivalCurrent, type ActionResult, type NetworkOptions, type NetworkState, type StoredStandingIntentChange } from "../src/network.ts";
 import { interruptionFeedbackKey } from "../src/interruption-feedback.ts";
 import { recordReliabilityChange, reliabilityEvidenceMoreRestrictive, type MemberReliabilityChange } from "../src/member-reliability.ts";
 import { planProbeReceiptSlot, probeReplyReceiptKey } from "../src/network.ts";
 import { appTagFacet } from "../src/apphooks.ts";
-import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
@@ -95,7 +95,7 @@ import { StateView } from "./state-view.ts";
 import { summarizeRun } from "./run-summary.ts";
 import type { JobPosting } from "../src/jobs.ts";
 import type { GigPosting } from "../src/gigs.ts";
-import { JOB_INTENT } from "@thenetwork/engine/src/packs/business/schema.ts";
+import { JOB_INTENT } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { saveGigPosting, savePosting } from "./postings.ts";
 import {
   PgMeetupStore, recordVenueRejection, recordVenueVisit, releaseVenueConcurrentHold, reserveVenueConcurrentHold, upsertMeetupArrival,
@@ -170,11 +170,11 @@ export type StagedMemberInvitation =
 
 const gatheringPrivateBody = { gathering_rsvp: "Private gathering RSVP", gathering_followup: "Private gathering follow-up" };
 const gatheringMessage = (type?: string): type is keyof typeof gatheringPrivateBody => !!type && Object.hasOwn(gatheringPrivateBody, type);
-const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "peon_candidate_search" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
+const privateMemberMessage = (type?: string) => type === "bounded_home_help" || type === "profile_fact_edit" || type === "calendar_invite" || type === "inbox_updates" || type === "career_candidate_search" || gatheringMessage(type) || type?.startsWith("member_invitation") === true;
 const privateAtomicRequests: Partial<Record<AtomicReplyReason, string>> = {
   profile_fact_edit: "Private profile fact request.",
   calendar_invite: "Private calendar invite request.",
-  peon_candidate_search: "Private job search request.",
+  career_candidate_search: "Private job search request.",
   gathering_rsvp: `${gatheringPrivateBody.gathering_rsvp}.`,
   gathering_followup: `${gatheringPrivateBody.gathering_followup}.`,
 };
@@ -219,9 +219,9 @@ export interface Unit {
   collectedPublicLinks?: Map<string, readonly string[]>;
   /** A signed agent action's receipt (relay-endpoint.ts), completed in this unit's save transaction with its rows. */
   completeAction?: (tx: SQL) => Promise<void>;
-  /** peon job postings saved in this unit (a manager's confirmed text, or staff): their rows go in the save transaction. */
+  /** career job postings saved in this unit (a manager's confirmed text, or staff): their rows go in the save transaction. */
   postings: JobPosting[];
-  /** peon gig postings saved in this unit: their rows go in the save transaction. */
+  /** career gig postings saved in this unit: their rows go in the save transaction. */
   gigPostings: GigPosting[];
   /** Structured Tag Graph records extracted in this unit for network.entity_tags. */
   structuredTags: { memberId: MemberId; tags: readonly StructuredTagRecord[] }[];
@@ -391,7 +391,7 @@ export class NetworkRuntime {
           memberAreas: area ? [area] : [],
           members: [],
           startMs: nowMs,
-          mode: "date",
+          mode: "love",
           app: this.app.id,
         }, nowMs, { allowExternalSearch: true });
         return res.candidates.map(c => c.venue);
@@ -485,7 +485,7 @@ export class NetworkRuntime {
         this.unit.bookingConsent = { opportunityId, members };
         return catalogCurrent ? "current" : "catalog_unavailable";
       },
-      // peon (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
+      // career (#9): a posting the manager confirmed (or staff saved) is written with the unit (writeUnit).
       onPosting: p => { this.unit.postings.push(p); },
       onGigPosting: g => { this.unit.gigPostings.push(g); },
       onStructuredTags: (memberId, tags) => { this.unit.structuredTags.push({ memberId, tags }); },
@@ -676,15 +676,15 @@ export class NetworkRuntime {
     return cofounderDeliveryAllowed(active, reviewApproved(opp.review), revealing, bothAccepted) ? { ok: true } : refused;
   }
 
-  private peonHireContacts(tx: SQL, memberId: MemberId, ids: readonly string[]) {
+  private careerHireContacts(tx: SQL, memberId: MemberId, ids: readonly string[]) {
     return tx<HireContact[]>`select id,opportunity_id,type,body from network.messages
-      where app_id='peon' and member_id=${memberId} and id in ${tx([...ids])} and direction='outbound'
+      where app_id='career' and member_id=${memberId} and id in ${tx([...ids])} and direction='outbound'
         and opportunity_id is not null and type in ('probe','proposal') order by opportunity_id,id`;
   }
 
   /** The carrier's claim already locks the exact peer roster in state/person order. */
-  private async peonHireContactCurrent(tx: SQL, contact: HireContact, memberId: MemberId, body: string): Promise<boolean> {
-    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.pg.id} and app_id='peon' for share`;
+  private async careerHireContactCurrent(tx: SQL, contact: HireContact, memberId: MemberId, body: string): Promise<boolean> {
+    const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.pg.id} and app_id='career' for share`;
     const opp = saved?.state.opps.find(item => item.id === contact.opportunity_id);
     if (!opp) return false;
     if (!opp.seat) return true;
@@ -715,31 +715,31 @@ export class NetworkRuntime {
       return party?.adult === true && !party.held && !party.optedOut && storedInviteNoticePartyCurrent(saved.state, id, now);
     })) return false;
     const [intents, facets] = await Promise.all([
-      tx`select * from network.intents where app_id='peon' and member_id in ${tx(participants)} order by member_id,id`,
-      tx`select * from network.facets where app_id='peon' and member_id in ${tx(participants)} and status<>'rejected'
+      tx`select * from network.intents where app_id='career' and member_id in ${tx(participants)} order by member_id,id`,
+      tx`select * from network.facets where app_id='career' and member_id in ${tx(participants)} and status<>'rejected'
         and ${automatedFacetPredicate(tx)} order by member_id,id`,
     ]);
     return hireSeatCurrent(seat, readHireEvidence({ intents: intents.map(intentOf), facets: facets.map(facetOf) }, seat, candidate, now, false));
   }
 
-  async peonHireAdmission(tx: SQL, row: Pick<QueueRow, "id" | "app" | "memberId" | "oppId" | "text">): Promise<RecipientCheck> {
-    if (!isBusinessDomain(this.app.id) || !isBusinessDomain(row.app) || !row.memberId || !row.oppId) return { ok: true };
-    const [contact] = await this.peonHireContacts(tx, row.memberId, [row.id]);
-    const current = !contact || (contact.opportunity_id === row.oppId && await this.peonHireContactCurrent(tx, contact, row.memberId, row.text));
-    return current ? { ok: true } : { ok: false, reason: "peon_search_changed" };
+  async careerHireAdmission(tx: SQL, row: Pick<QueueRow, "id" | "app" | "memberId" | "oppId" | "text">): Promise<RecipientCheck> {
+    if (!isCareerDomain(this.app.id) || !isCareerDomain(row.app) || !row.memberId || !row.oppId) return { ok: true };
+    const [contact] = await this.careerHireContacts(tx, row.memberId, [row.id]);
+    const current = !contact || (contact.opportunity_id === row.oppId && await this.careerHireContactCurrent(tx, contact, row.memberId, row.text));
+    return current ? { ok: true } : { ok: false, reason: "career_search_changed" };
   }
 
-  async peonHireRepliesCurrent(tx: SQL, memberId: MemberId, ids: readonly string[], bodies: readonly string[]): Promise<boolean> {
-    if (!isBusinessDomain(this.app.id) || !ids.length) return true;
-    for (const contact of await this.peonHireContacts(tx, memberId, ids)) {
+  async careerHireRepliesCurrent(tx: SQL, memberId: MemberId, ids: readonly string[], bodies: readonly string[]): Promise<boolean> {
+    if (!isCareerDomain(this.app.id) || !ids.length) return true;
+    for (const contact of await this.careerHireContacts(tx, memberId, ids)) {
       await lockPeerOpportunityContact(tx, this.app.id, this.pg.id, memberId, contact.id);
-      if (!await this.peonHireContactCurrent(tx, contact, memberId, bodies[ids.indexOf(contact.id)] ?? "")) return false;
+      if (!await this.careerHireContactCurrent(tx, contact, memberId, bodies[ids.indexOf(contact.id)] ?? "")) return false;
     }
     return true;
   }
 
-  private async slopContact(tx: SQL, row: QueueRow) {
-    if (!isDatingDomain(this.app.id) || row.app !== this.app.id || !row.oppId || !row.memberId) return;
+  private async loveContact(tx: SQL, row: QueueRow) {
+    if (!isLoveDomain(this.app.id) || row.app !== this.app.id || !row.oppId || !row.memberId) return;
     const [contact] = await tx<{ type: "probe" | "proposal"; body: string }[]>`select msg.type,msg.body from network.messages msg
       where msg.app_id=${row.app} and msg.id=${row.id} and msg.opportunity_id=${row.oppId}
         and msg.member_id=${row.memberId} and msg.direction='outbound' and msg.type in ('probe','proposal')`;
@@ -747,8 +747,8 @@ export class NetworkRuntime {
   }
 
   /** Lock the exact reviewed pair before the queue takes its usual one-recipient locks. */
-  async lockSlopPairAdmission(tx: SQL, row: QueueRow): Promise<void> {
-    if (!await this.slopContact(tx, row)) return;
+  async lockLovePairAdmission(tx: SQL, row: QueueRow): Promise<void> {
+    if (!await this.loveContact(tx, row)) return;
     const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state
       where id=${this.pg.id} and app_id=${row.app} for share`;
     const opp = saved?.state.opps.find(item => item.id === row.oppId);
@@ -758,12 +758,12 @@ export class NetworkRuntime {
     await tx`select id from network.members where app_id=${row.app} and id in ${tx(opp.participants)} order by id for update`;
   }
 
-  /** Recheck both live Slop profiles after the asynchronous gates, in the queue's claim transaction. */
-  async slopPairAdmission(tx: SQL, row: QueueRow): Promise<RecipientCheck> {
-    const contact = await this.slopContact(tx, row);
+  /** Recheck both live Love profiles after the asynchronous gates, in the queue's claim transaction. */
+  async lovePairAdmission(tx: SQL, row: QueueRow): Promise<RecipientCheck> {
+    const contact = await this.loveContact(tx, row);
     if (!contact) return { ok: true };
-    const refused: RecipientCheck = { ok: false, reason: "slop_pair_changed" };
-    const check = this.wiring.hooks?.hardDatingPairCurrent;
+    const refused: RecipientCheck = { ok: false, reason: "love_pair_changed" };
+    const check = this.wiring.hooks?.hardLovePairCurrent;
     if (!check || contact.body !== row.text) return refused;
     const [saved] = await tx<{ state: NetworkState }[]>`select state from network.network_state where id=${this.pg.id} and app_id=${row.app}`;
     const state = saved?.state;
@@ -776,7 +776,7 @@ export class NetworkRuntime {
       && opp.status.some(([memberId, status]) => memberId === row.memberId && status === "probing");
     const approved = stageCurrent && reviewApproved(opp.review);
     const accepted = opp.participants.every(id => opp.status.some(([memberId, status]) => memberId === id && status === "yes"));
-    if (!slopPairContactAllowed(approved, first !== second, reveal, accepted)) return refused;
+    if (!lovePairContactAllowed(approved, first !== second, reveal, accepted)) return refused;
     if (!opp.participants.every(id => storedInviteNoticePartyCurrent(state, id, now) && !state.trust?.some(t => t.id === id && t.level !== "ok"))) return refused;
     const pair = [first, second].sort().join("|");
     if (state.blocks.includes(pair) || state.avoid.includes(pair) || await this.canonicalPairBlocked(tx, first, second)) return refused;
@@ -1129,7 +1129,7 @@ export class NetworkRuntime {
   }
 
   private async checkGroupPlanVenueBookings(tx: SQL, state: NetworkState, events: readonly EventRow[]): Promise<void> {
-    if (this.app.id !== "friends") return;
+    if (this.app.id !== "friendship") return;
     const booked = new Set(events.filter(event => event.type === "meeting_scheduled" && event.payload.previousAt === undefined)
       .map(event => event.object_id));
     if (!booked.size) return;
@@ -1262,8 +1262,8 @@ export class NetworkRuntime {
     const exactReplies = new Map<string, { key: string; memberId: MemberId; oppId: string | null;
       type: "scheduling" | "reminder" | "feedback_request" | "crew_offer" }>();
     const now = this.clock.now();
-    if ((isDatingDomain(this.app.id) || isBusinessDomain(this.app.id)) && state) {
-      const introductions = isDatingDomain(this.app.id) ? pendingSlopIntroductions(state.opps, state.interactions)
+    if ((isLoveDomain(this.app.id) || isCareerDomain(this.app.id)) && state) {
+      const introductions = isLoveDomain(this.app.id) ? pendingLoveIntroductions(state.opps, state.interactions)
         : state.opps.filter(opp => opp.seat && opp.seatAcceptedAt === undefined && opp.meetingAt !== undefined
           && (opp.stage === "scheduled" || (opp.stage === "done" && !opp.finalized)));
       const originalNotices = introductions.flatMap(opp =>
@@ -2053,7 +2053,7 @@ export class NetworkRuntime {
       body: s.type === "bounded_home_help" ? "Private home-help reply." : s.type === "profile_fact_edit" ? "Private profile fact reply."
         : s.type === "calendar_invite" ? "Private calendar invite reply."
         : s.type === "inbox_updates" ? "Private inbox updates reply."
-        : s.type === "peon_candidate_search" ? "Private job search reply."
+        : s.type === "career_candidate_search" ? "Private job search reply."
         : gatheringMessage(s.type) ? `${gatheringPrivateBody[s.type]} reply.`
         : privateMemberMessage(s.type) ? "Private invitation reply." : s.body,
       status: u.collected.has(s.id) ? "collected" : this.adapter.storedStatus,
@@ -2273,8 +2273,8 @@ export class NetworkRuntime {
       for (const ev of cancelledEvents) {
         await releaseVenueConcurrentHold(tx, `ext_event:${ev.id}`);
       }
-      if (app === "slop" || app === "friends" || app === "ntwrk") {
-        await tx`select set_config('app.app_id', 'slop', true), set_config('app.current_app', 'slop', true)`;
+      if (app === "love" || app === "friendship" || app === "ntwrk") {
+        await tx`select set_config('app.app_id', 'love', true), set_config('app.current_app', 'love', true)`;
         try {
           await tx`delete from platform.external_sourcing_tickets where app_id = ${app} and member_id = ${id}`;
           await tx`update platform.external_prospects set converted_member_id = null, updated_at = ${new Date(this.clock.now())}
@@ -2308,8 +2308,8 @@ export class NetworkRuntime {
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
       await tx`delete from network.facets where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.entity_tags where app_id = ${app} and member_id = ${id}`;
-      await tx`delete from network.peon_gig_drafts where app_id = ${app} and member_id = ${id}`;
-      await tx`delete from network.peon_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;
+      await tx`delete from network.career_gig_drafts where app_id = ${app} and member_id = ${id}`;
+      await tx`delete from network.career_gig_outcomes where app_id = ${app} and (poster_id = ${id} or worker_id = ${id}) and scam_flagged = false`;
       await tx`delete from network.exchange_items where app_id = ${app} and member_id = ${id}`;
       await tx`delete from network.external_rec_feedback where app_id = ${app} and member_id = ${id}`;
       await tx`delete from platform.profile_suggestion_batches where app_id = ${app} and member_id = ${id}`;
@@ -2768,8 +2768,8 @@ export class NetworkRuntime {
     });
   }
 
-  dateStanding(): Promise<DateStandingValidity | undefined> {
-    const of = this.wiring.dateStanding;
+  loveStanding(): Promise<LoveStandingValidity | undefined> {
+    const of = this.wiring.loveStanding;
     if (!of) return Promise.resolve(undefined);
     return this.store.withLock(async () => {
       await this.refresh();
@@ -2858,7 +2858,7 @@ export class NetworkRuntime {
         const probeSentAt = opp.sentAt?.[memberId as MemberId];
         const probeSent = probeSentAt !== undefined || opp.probeDelivery?.[memberId as MemberId] !== undefined;
         const probeOpen = probeSentAt === undefined
-          || snapshot.now < probeSentAt + probeResponseMs(isDatingDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
+          || snapshot.now < probeSentAt + probeResponseMs(isLoveDomain(this.app.id), opp.plan === undefined && (opp.timeRetry?.includes(memberId as MemberId) ?? false));
         if (opp.stage === "probing" && opp.contacted.includes(memberId as MemberId) && statusEntry?.[1] === "probing" && probeSent && probeOpen) {
           const summary = "Pending introduction waiting for your reply";
           if (safe(summary)) {

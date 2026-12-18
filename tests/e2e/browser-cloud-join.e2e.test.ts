@@ -15,10 +15,10 @@ import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
 const browserTest = runBrowserE2e ? test : test.skip;
 
-browserTest("Peon keeps the approved name, and no birthday or age, through the exact first Cloud sign-in", async () => {
+browserTest("Career keeps the approved name, and no birthday or age, through the exact first Cloud sign-in", async () => {
   const { chromium } = await importE2ePlaywright();
-  const out = mkdtempSync(join(tmpdir(), "peon-cloud-join-"));
-  const built = await buildSite(site("peon"), out, { PLATFORM_ENV: "dev" });
+  const out = mkdtempSync(join(tmpdir(), "career-cloud-join-"));
+  const built = await buildSite(site("career"), out, { PLATFORM_ENV: "dev" });
   expect(built).toMatchObject({ ok: true });
   const now = Date.UTC(2026, 10, 16, 15);
   const phone = "+12125550170";
@@ -43,11 +43,11 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
   });
   const origin = server.url.origin;
   platform = createPublicApi({
-    store, now: () => now, hostMap: { [server.url.host]: "peon" },
+    store, now: () => now, hostMap: { [server.url.host]: "career" },
     env: {
       PLATFORM_ENV: "dev", NETWORK_CLOUD_AUTH_MODE: "staging-local", NETWORK_CLOUD_AUTH_LOGIN_ORIGIN: "https://cloud-staging.eliza.app",
       NETWORK_CLOUD_AUTH_API_ORIGIN: "https://api-staging.eliza.app", NETWORK_CLOUD_AUTH_SITE_ORIGIN: origin,
-      NETWORK_CLOUD_AUTH_SERVER_TOKEN: "local-peon-cloud-fixture".repeat(2),
+      NETWORK_CLOUD_AUTH_SERVER_TOKEN: "local-career-cloud-fixture".repeat(2),
     },
     otp: { name: "unused", async send() { throw new Error("a Cloud sign-in must not send a site code"); } },
     cloudAuthFetch: async input => {
@@ -126,7 +126,7 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
       if (receipt) presented.push(receipt);
       await route.continue();
     });
-    await secondTab.evaluate((receipt: string) => sessionStorage.setItem("peon-cloud-join-receipt", receipt), restoredReceipt!);
+    await secondTab.evaluate((receipt: string) => sessionStorage.setItem("career-cloud-join-receipt", receipt), restoredReceipt!);
     const freshName = "Ari".repeat(16) + "Bo";
     await secondTab.goto(`${origin}/join?via=agent#firstName=${freshName}Overflow&age=32&birthdate=1994-03-14`);
     expect(await secondTab.getByLabel("First name").inputValue()).toBe(freshName);
@@ -134,7 +134,7 @@ browserTest("Peon keeps the approved name, and no birthday or age, through the e
     expect(await secondTab.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("false");
     expect(presented).toEqual([]);
     expect(secondTab.url()).toBe(`${origin}/join?via=agent`);
-    expect(await secondTab.evaluate(() => sessionStorage.getItem("peon-cloud-join-receipt"))).toBeNull();
+    expect(await secondTab.evaluate(() => sessionStorage.getItem("career-cloud-join-receipt"))).toBeNull();
 
     await page.locator('[data-consent-checkbox="true"]').click();
     await page.getByLabel("Birthday", { exact: true }).fill("1995-03-14");

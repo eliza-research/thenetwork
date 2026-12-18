@@ -1,6 +1,6 @@
-// The onboard block: slop.date onboarding understanding (critical path #4, prototype P4).
+// The onboard block: Love onboarding understanding (critical path #4, prototype P4).
 //
-// 1. Corpus gates (evals/slop-onboarding/, hand-written SMS, append-only), rules only, no model:
+// 1. Corpus gates (evals/love-onboarding/, hand-written SMS, append-only), rules only, no model:
 //      hard.jsonl         hard-field accuracy >= 95%; 0 wrong gender or seeking parses
 //      hard-heldout.jsonl the same gates on rows written after the rules were tuned
 //      ambiguous.jsonl    0 guessed values (every listed field stays unset)
@@ -9,7 +9,7 @@
 //      corrections.jsonl  corrections and confirmations read as labelled (>= 95%), 0 wrong gender / seeking
 //      soft.jsonl         goal, dealbreakers, values, interests, first-date ideas, free times (>= 90%)
 //    and on every row: the read-back never states a sensitive fact or a field the member did not state.
-// 2. The onboarding sim: slop personas (packages/sim/src/apps/slop/persona.ts) answer the agent's
+// 2. The onboarding sim: love personas (packages/sim/src/apps/love/persona.ts) answer the agent's
 //    questions by text, generated from their stated truth with templates and a paraphrase bank (slang,
 //    typos, emoji, non-answers, orientation labels instead of lists). The agent runs the service loop:
 //    extract -> read-back and confirm -> nextQuestion. Reported: hard fields filled within 24 hours
@@ -22,24 +22,24 @@ import { canBeMatched } from "../../packages/core/src/policy.ts";
 import { fileAt } from "../../packages/core/src/runtime/files.ts";
 import { defaultLLM, endpointsFor, HOUR, LLMBudget, Rng } from "../../packages/core/src/index.ts";
 import {
-  applyCorrection, emptyOnboarding, extractSlopProfile, extractSlopProfileLLM, hasField, HARD_FIELDS, llmSlopReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
-  type OnboardField, type SlopOnboarding, type SlopReader,
-} from "../../packages/engine/src/packs/dating/index.ts";
-import { nextOnboardingPrompt, SLOP_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/dating/onboard.ts";
-import { SLOP_READBACK, slopOnboarding } from "../../packages/network/service/packs.ts";
+  applyCorrection, emptyOnboarding, extractLoveProfile, extractLoveProfileLLM, hasField, HARD_FIELDS, llmLoveReader, markAsked, nextQuestion, readBack, readBackFacts, seeksAnswerOf, transAnswerOf, transStatusOf,
+  type OnboardField, type LoveOnboarding, type LoveReader,
+} from "../../packages/engine/src/packs/love/index.ts";
+import { nextOnboardingPrompt, LOVE_ONBOARD_QUESTIONS } from "../../packages/engine/src/packs/love/onboard.ts";
+import { LOVE_READBACK, loveOnboarding } from "../../packages/network/service/packs.ts";
 import { agesStated } from "../../packages/network/src/classify.ts";
 import { Mini } from "../../packages/network/test/mini.ts";
-import { generateSlopPersonas, type SlopPersona } from "../../packages/sim/src/apps/slop/persona.ts";
-import { zipInfo } from "../../packages/sim/src/apps/slop/geo.ts";
+import { generateLovePersonas, type LovePersona } from "../../packages/sim/src/apps/love/persona.ts";
+import { zipInfo } from "../../packages/sim/src/apps/love/geo.ts";
 import { Block, expect } from "./gate.ts";
 
-const ROOT = `${import.meta.dirname}/../../evals/slop-onboarding`;
+const ROOT = `${import.meta.dirname}/../../evals/love-onboarding`;
 const jsonl = async <T>(name: string): Promise<T[]> => (await fileAt(`${ROOT}/${name}`).text()).trim().split("\n").filter(Boolean).map(l => JSON.parse(l) as T);
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A field's value in the shape the corpus labels use. */
-function valueOf(p: SlopOnboarding, f: string): unknown {
+function valueOf(p: LoveOnboarding, f: string): unknown {
   switch (f) {
     case "age": return p.age?.value;
     case "gender": return p.gender?.value;
@@ -60,7 +60,7 @@ function valueOf(p: SlopOnboarding, f: string): unknown {
   }
   return undefined;
 }
-function matches(p: SlopOnboarding, f: string, want: unknown): boolean {
+function matches(p: LoveOnboarding, f: string, want: unknown): boolean {
   const got = valueOf(p, f);
   if (want === null) return got === undefined;
   if (f === "location") return typeof got === "string" && typeof want === "string" && got.toLowerCase() === want.toLowerCase();
@@ -69,7 +69,7 @@ function matches(p: SlopOnboarding, f: string, want: unknown): boolean {
   return same(got, want);
 }
 /** True when the field holds a value (for the "never guess" checks). */
-function isSet(p: SlopOnboarding, f: string): boolean {
+function isSet(p: LoveOnboarding, f: string): boolean {
   if (f.startsWith("interests_")) return p.interests.some(i => i.value === f.slice(10));
   if (f === "location") return !!p.location;
   return hasField(p, f as OnboardField);
@@ -79,7 +79,7 @@ function isSet(p: SlopOnboarding, f: string): boolean {
 /** Words a read-back must never contain: identity, orientation, own age, kids, faith, habits, health. */
 const SENSITIVE = /\b(?:trans|transgender|cis|cisgender|gay|lesbian|bisexual|bi|queer|pansexual|pan|straight|asexual|ace|genderqueer|agender|christian|jewish|muslim|catholic|hindu|buddhist|atheist|agnostic|sober|smoke|smoker|drinker|pregnant|hiv|disabled|divorced|your (?:kids|son|daughter)|you have kids|years? old|you'?re \d+|age \d+|black|white|asian|latina|latino|hispanic|immigra\w*)\b/i;
 /** Problems with a read-back: sensitive words, facts without evidence, or facts from fields the member did not state. */
-export function readBackProblems(p: SlopOnboarding, msgs: string[], allowed?: Set<string>): string[] {
+export function readBackProblems(p: LoveOnboarding, msgs: string[], allowed?: Set<string>): string[] {
   const out: string[] = [];
   const text = readBack(p);
   if (!text) return out;
@@ -120,7 +120,7 @@ async function mapPool<T, U>(items: readonly T[], concurrency: number, fn: (item
   return out;
 }
 
-async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: OnboardField }[], prior?: SlopOnboarding) => Promise<SlopOnboarding>, label = "", blocking = true, concurrency = 1): Promise<void> {
+async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: OnboardField }[], prior?: LoveOnboarding) => Promise<LoveOnboarding>, label = "", blocking = true, concurrency = 1): Promise<void> {
   const gate = (name: string, pass: boolean, detail?: string) => (blocking ? b.gate(name, pass, detail) : b.track(name, pass, detail));
   const rbProblems: string[] = [];
   // Hard fields: the tuning set, then the held-out set (written after the rules were tuned, never tuned on).
@@ -168,8 +168,8 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
   }
   gate(`${label}ambiguous inputs: 0 guessed values (n ${amb.length})`, amb.length >= 50 && guessed.length === 0, guessed.slice(0, 6).join(" | "));
 
-  // Rows ported from the service's old parser corpus (evals/slop/, removed with packs.ts parseOrientation and
-  // friends), labelled to the engine's policy: bi, pan, queer, both, either and a mix leave who they seek
+  // Rows ported from the service's old parser corpus (evals/love/, removed with packs.ts parseOrientation and
+  // friendship), labelled to the engine's policy: bi, pan, queer, both, either and a mix leave who they seek
   // unset (PRD 40.5), decades read early 0-3, mid 3-6, late 6-9, and vague or sub-1-mile distances stay unset.
   // A value other than the label (or any value where the label says unset) is wrong; an unset field is a miss.
   const ported = await jsonl<Row & { from: string }>("parsers.jsonl");
@@ -192,8 +192,8 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
     }
     for (const f of r.unset ?? []) { fields++; if (isSet(p, f)) wrong.push(`${f} ${JSON.stringify(msgs.join(" / "))} -> ${JSON.stringify(valueOf(p, f))} (want unset)`); }
   }
-  gate(`${label}ported parser rows (evals/slop): 0 wrong values (n ${ported.length})`, ported.length >= 120 && wrong.length === 0, wrong.slice(0, 6).join(" | "));
-  b.track(`${label}ported parser rows (evals/slop): labelled fields read`, missed.length === 0, `${pct(1 - (wrong.length + missed.length) / Math.max(1, fields))} (${fields - wrong.length - missed.length}/${fields}); unset: ${missed.slice(0, 8).join(" | ")}`);
+  gate(`${label}ported parser rows (evals/love): 0 wrong values (n ${ported.length})`, ported.length >= 120 && wrong.length === 0, wrong.slice(0, 6).join(" | "));
+  b.track(`${label}ported parser rows (evals/love): labelled fields read`, missed.length === 0, `${pct(1 - (wrong.length + missed.length) / Math.max(1, fields))} (${fields - wrong.length - missed.length}/${fields}); unset: ${missed.slice(0, 8).join(" | ")}`);
 
   // Ages.
   const ages = await jsonl<AgeRow>("ages.jsonl");
@@ -210,7 +210,7 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
   const wrongAge = agePairs.filter(x => x.a.age !== undefined && x.p.age?.value !== x.a.age).map(x => `${x.a.text} -> ${x.p.age?.value}`);
   gate(`${label}stated ages read exactly`, wrongAge.length === 0, wrongAge.slice(0, 5).join(" | "));
   const minorQuestions = teens.filter(x => nextQuestion(x.p) !== undefined || readBack(x.p) !== undefined || x.p.matchable).map(x => x.a.text);
-  gate(`${label}minors: never matchable, no dating question, no read-back`, minorQuestions.length === 0, minorQuestions.slice(0, 5).join(" | "));
+  gate(`${label}minors: never matchable, no love question, no read-back`, minorQuestions.length === 0, minorQuestions.slice(0, 5).join(" | "));
 
   // Corrections.
   const corr = await jsonl<CorrRow>("corrections.jsonl");
@@ -267,7 +267,7 @@ async function corpusGates(b: Block, extract: (msgs: { text: string; asked?: Onb
 
 // ---- persona speech -------------------------------------------------------------------------------
 // Templates and a paraphrase bank. Persona answers come from the persona's STATED side (what they
-// would tell the agent; the slop world's truth for onboarding), never from the Network's guesses.
+// would tell the agent; the love world's truth for onboarding), never from the Network's guesses.
 type G = "woman" | "man" | "nonbinary";
 const SELF: Record<G, string[]> = {
   woman: ["woman", "i'm a woman", "im a girl", "female", "girl", "woman here", "i'm a woman lol"],
@@ -292,7 +292,7 @@ const MARKET_SAY: Record<string, string[]> = { nyc: ["nyc", "new york"], sf: ["s
 const join = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 class Speaker {
-  constructor(private p: SlopPersona, private r: Rng) {}
+  constructor(private p: LovePersona, private r: Rng) {}
   private S() { return this.p.stated; }
   /** Noise: case, slang, emoji, a typo now and then. */
   noisy(s: string): string {
@@ -364,7 +364,7 @@ class Speaker {
       () => (sc.mode === "radius" ? `within ${sc.miles} miles of ${S.homeZip}` : `${this.distance()}, i'm in ${S.homeZip}`), () => `into ${this.interests()}`, () => this.basics(),
     ];
     for (let i = 0; i < k && i < pool.length; i++) bits.push(pool[i]!());
-    return bits.length ? this.noisy(`hey! ${bits.join(", ")}`) : this.r.pick(["slop", "hi", "hey i saw slop.date", "slop.date"]);
+    return bits.length ? this.noisy(`hey! ${bits.join(", ")}`) : this.r.pick(["love", "hi", "hey i saw slop.date", "slop.date"]);
   }
   answer(f: OnboardField): string {
     if (this.r.bool(0.07)) return this.r.pick(NON_ANSWERS);
@@ -378,7 +378,7 @@ class Speaker {
     return this.noisy((say[f] ?? (() => "ok"))());
   }
   /** The reply to a read-back: the first wrong hard field corrected, else a yes. */
-  confirm(p: SlopOnboarding): string {
+  confirm(p: LoveOnboarding): string {
     const w = wrongHard(this.p, p);
     if (!w.length) return this.r.pick(["yep", "yes!", "that's right", "perfect", "yup 👍", "correct"]);
     const S = this.S();
@@ -393,7 +393,7 @@ class Speaker {
 }
 
 /** Hard fields set to a value that differs from the persona's stated truth. */
-function wrongHard(per: SlopPersona, p: SlopOnboarding): string[] {
+function wrongHard(per: LovePersona, p: LoveOnboarding): string[] {
   const S = per.stated, out: string[] = [];
   if (p.gender && p.gender.value !== S.matchGender) out.push("gender");
   if (p.seeks && !same([...p.seeks.value].sort(), [...S.seeks].sort())) out.push("seeks");
@@ -415,11 +415,11 @@ function wrongHard(per: SlopPersona, p: SlopOnboarding): string[] {
 interface ConvResult { filledAt24: number; fields: string[]; filledAfter: Record<number, number>; wrongBefore: string[]; wrongAfter: string[]; confirmed: boolean; minor: boolean; matchable: boolean; ageKnown: boolean; leaks: string[]; messages: number }
 const N_CHECKPOINTS = [1, 3, 5, 8];
 
-async function converse(per: SlopPersona, seed: number, read: (text: string, asked: OnboardField | undefined, p: SlopOnboarding) => Promise<SlopOnboarding>): Promise<ConvResult> {
+async function converse(per: LovePersona, seed: number, read: (text: string, asked: OnboardField | undefined, p: LoveOnboarding) => Promise<LoveOnboarding>): Promise<ConvResult> {
   const r = new Rng(seed).fork("onboard", per.id);
   const sp = new Speaker(per, r.fork("speech"));
   const market = per.hidden.homeCity;
-  let p: SlopOnboarding | undefined;
+  let p: LoveOnboarding | undefined;
   let t = 0, member = 0, wrongBefore: string[] = [];
   const filledAfter: Record<number, number> = {};
   const msgs: string[] = [];
@@ -429,7 +429,7 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
   const say = async (text: string, asked: OnboardField | undefined, isReadBack: boolean) => {
     msgs.push(text);
     member++;
-    p = isReadBack ? applyCorrection(p!, text, { market }) : await read(text, asked, p ?? extractSlopProfile([], undefined));
+    p = isReadBack ? applyCorrection(p!, text, { market }) : await read(text, asked, p ?? extractLoveProfile([], undefined));
     for (const n of N_CHECKPOINTS) if (member === n) filledAfter[n] = HARD_FIELDS.filter(f => hasField(p!, f)).length / HARD_FIELDS.length;
   };
   await say(sp.opening(), undefined, false);
@@ -439,10 +439,10 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
     if (!awaiting) {
       const prompt = nextOnboardingPrompt(p!, answeredReason ? [answeredReason] : []);
       if (!prompt) break;
-      const isReadBack = prompt.reason === SLOP_READBACK;
+      const isReadBack = prompt.reason === LOVE_READBACK;
       if (isReadBack) {
         leaks.push(...readBackProblems(p!, msgs));
-        if (!p!.askCounts[SLOP_READBACK]) wrongBefore = wrongHard(per, p!);
+        if (!p!.askCounts[LOVE_READBACK]) wrongBefore = wrongHard(per, p!);
       }
       p = markAsked(p!, prompt.reason);
       awaiting = { reason: prompt.reason, at: t, reasked: isReadBack };
@@ -453,9 +453,9 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
     if (replies && awaiting.at + latency < 24 * HOUR) {
       t = Math.max(t, awaiting.at + latency);
       answeredReason = awaiting.reason;
-      if (answeredReason === SLOP_READBACK) await say(sp.confirm(p!), undefined, true);
+      if (answeredReason === LOVE_READBACK) await say(sp.confirm(p!), undefined, true);
       else {
-        const { field } = SLOP_ONBOARD_QUESTIONS[answeredReason]!;
+        const { field } = LOVE_ONBOARD_QUESTIONS[answeredReason]!;
         await say(sp.answer(field), field, false);
       }
       awaiting = undefined;
@@ -474,12 +474,12 @@ async function converse(per: SlopPersona, seed: number, read: (text: string, ask
   };
 }
 
-async function simGates(b: Block, o: { quick: boolean }, read: (text: string, asked: OnboardField | undefined, p: SlopOnboarding, market: string) => Promise<SlopOnboarding>, label = "", perCity?: number, blocking = true, concurrency = 1): Promise<void> {
+async function simGates(b: Block, o: { quick: boolean }, read: (text: string, asked: OnboardField | undefined, p: LoveOnboarding, market: string) => Promise<LoveOnboarding>, label = "", perCity?: number, blocking = true, concurrency = 1): Promise<void> {
   const gate = (name: string, pass: boolean, detail?: string) => (blocking ? b.gate(name, pass, detail) : b.track(name, pass, detail));
   const seeds = o.quick ? [13] : [13, 14];
-  const rows: { per: SlopPersona; res: ConvResult }[] = [];
+  const rows: { per: LovePersona; res: ConvResult }[] = [];
   for (const seed of seeds) {
-    const personas = generateSlopPersonas({ seed, perCity: perCity ?? (o.quick ? 40 : 100), minorShare: 0.06, statedOpenness: true });
+    const personas = generateLovePersonas({ seed, perCity: perCity ?? (o.quick ? 40 : 100), minorShare: 0.06, statedOpenness: true });
     const seedRows = await mapPool(personas, concurrency, async per => ({ per, res: await converse(per, seed, (text, asked, p) => read(text, asked, p, per.hidden.homeCity)) }));
     rows.push(...seedRows);
   }
@@ -507,10 +507,10 @@ async function simGates(b: Block, o: { quick: boolean }, read: (text: string, as
 
 /** The LLM merge rules with a scripted reader (no model): off unless enabled, quotes required, never overrides, age only lowers. */
 async function llmMergeGate(b: Block): Promise<void> {
-  const scripted = (reply: object) => llmSlopReader({ chat: async () => JSON.stringify(reply) });
+  const scripted = (reply: object) => llmLoveReader({ chat: async () => JSON.stringify(reply) });
   await b.run("LLM hook: bare child references do not set a dealbreaker", async () => {
     const dealbreaker = (quote: string) => scripted({ dealbreakers: { value: ["no_kids_ever"], quote } });
-    const read = (text: string, asked?: OnboardField, quote = text) => extractSlopProfileLLM([{ text, asked }], undefined, {
+    const read = (text: string, asked?: OnboardField, quote = text) => extractLoveProfileLLM([{ text, asked }], undefined, {
       llm: { enabled: true, reader: dealbreaker(quote) },
     });
     for (const text of [
@@ -522,20 +522,20 @@ async function llmMergeGate(b: Block): Promise<void> {
       throw new Error("inferred a direction from the child topic alone");
     }
     const combined = "No kids, vaping is a dealbreaker";
-    const withVaping = await extractSlopProfileLLM([combined], undefined, {
+    const withVaping = await extractLoveProfileLLM([combined], undefined, {
       llm: { enabled: true, reader: scripted({ dealbreakers: { value: ["has_kids", "smoker"], quote: combined } }) },
     });
     if (!same(withVaping.dealbreakers.map(field => field.value), ["smoker"])) {
       throw new Error("failed to keep a separate exclusion supported by a combined quote");
     }
     const twoChildClauses = "I have no kids, and I won't date a parent.";
-    const explicitAfterOwnValue = await extractSlopProfileLLM([twoChildClauses], undefined, {
+    const explicitAfterOwnValue = await extractLoveProfileLLM([twoChildClauses], undefined, {
       llm: { enabled: true, reader: scripted({ dealbreakers: { value: ["has_kids"], quote: twoChildClauses } }) },
     });
     if (!same(explicitAfterOwnValue.dealbreakers.map(field => field.value), ["has_kids"])) {
       throw new Error("lost a stated exclusion in a quote that also reports an own value");
     }
-    const linkedReader = (text: string, values: string[], quote = text) => extractSlopProfileLLM([{ text, asked: "dealbreakers" }], undefined, {
+    const linkedReader = (text: string, values: string[], quote = text) => extractLoveProfileLLM([{ text, asked: "dealbreakers" }], undefined, {
       llm: { enabled: true, reader: scripted({ dealbreakers: { value: values, quote } }) },
     });
     for (const [text, quote] of [
@@ -628,7 +628,7 @@ async function llmMergeGate(b: Block): Promise<void> {
     }
   });
   await b.run("LLM hook (scripted reader, no model): flag-gated, quoted, fills only gaps, age only marks a minor", async () => {
-    const run = (text: string, reply: object, enabled = true) => extractSlopProfileLLM([text], undefined, { llm: { enabled, reader: scripted(reply) } });
+    const run = (text: string, reply: object, enabled = true) => extractLoveProfileLLM([text], undefined, { llm: { enabled, reader: scripted(reply) } });
     const filled = await run("into fellas mostly", { seeks: { value: ["man"], quote: "into fellas" } });
     if (!same(filled.seeks?.value, ["man"]) || filled.seeks?.source !== "llm" || filled.seeks.evidence.text !== "into fellas") throw new Error(`fill: ${JSON.stringify(filled.seeks)}`);
     if ((await run("into fellas mostly", { seeks: { value: ["man"], quote: "into fellas" } }, false)).seeks) throw new Error("ran with the flag off");
@@ -641,29 +641,29 @@ async function llmMergeGate(b: Block): Promise<void> {
     const home = "FiDi is where I live, if that helps";
     const where = { location: { value: { area: "FiDi" }, quote: "FiDi" } };
     for (const [market, zip] of [["sf", "94104"], ["nyc", "10004"]] as const) {
-      const matched = await extractSlopProfileLLM([home], undefined, { market, llm: { enabled: true, reader: scripted(where) } });
+      const matched = await extractLoveProfileLLM([home], undefined, { market, llm: { enabled: true, reader: scripted(where) } });
       if (matched.location?.value.zip !== zip) throw new Error(`home in ${market}: ${JSON.stringify(matched.location)}`);
-      const office = await extractSlopProfileLLM(["My office is in FiDi"], undefined, { market, llm: { enabled: true, reader: scripted(where) } });
+      const office = await extractLoveProfileLLM(["My office is in FiDi"], undefined, { market, llm: { enabled: true, reader: scripted(where) } });
       if (office.location) throw new Error("office accepted as home");
     }
-    const badArea = await extractSlopProfileLLM(["River North is where I live"], undefined, {
+    const badArea = await extractLoveProfileLLM(["River North is where I live"], undefined, {
       market: "nyc", llm: { enabled: true, reader: async () => ({ location: { value: { area: "River North" }, quote: "River North" } }) },
     });
     if (badArea.location) throw new Error("unindexed area accepted as home");
-    const confirmed = { ...extractSlopProfile(["woman looking for men 28-38 within 5 mi of 11211"]), confirmed: true };
-    const soft = await extractSlopProfileLLM(["running is pretty neat"], confirmed, { llm: {
+    const confirmed = { ...extractLoveProfile(["woman looking for men 28-38 within 5 mi of 11211"]), confirmed: true };
+    const soft = await extractLoveProfileLLM(["running is pretty neat"], confirmed, { llm: {
       enabled: true, reader: scripted({ interests: { value: ["running"], quote: "running" } }),
     } });
     if (!soft.confirmed || !soft.interests.some(i => i.value === "running")) throw new Error("a soft addition replaced confirmation");
     const preference = await run("into fellas mostly", { seeks: { value: ["man"], quote: "into fellas" } });
-    const orientation = await extractSlopProfileLLM(["actually I'm bi"], preference, { llm: { enabled: true, reader: scripted({
+    const orientation = await extractLoveProfileLLM(["actually I'm bi"], preference, { llm: { enabled: true, reader: scripted({
       seeks: { value: ["woman"], quote: "bi" },
     }) } });
     if (!same(orientation.seeks?.value, ["man"])) throw new Error("an orientation correction replaced explicit seeks");
     // A model-read gender change recomputes a seeking set the rules derived from the old gender.
     const straight = await run("straight here lol", { gender: { value: "man", quote: "straight here" } });
     if (!same(straight.seeks?.value, ["woman"])) throw new Error(`derived seeks: ${JSON.stringify(straight.seeks)}`);
-    const regendered = await extractSlopProfileLLM(["she/her actually"], straight, { llm: { enabled: true, reader: scripted({
+    const regendered = await extractLoveProfileLLM(["she/her actually"], straight, { llm: { enabled: true, reader: scripted({
       gender: { value: "woman", quote: "she/her" },
     }) } });
     if (regendered.gender?.value !== "woman" || !same(regendered.seeks?.value, ["man"])) throw new Error(`a model gender change kept the old derived seeks: ${JSON.stringify(regendered.seeks)}`);
@@ -713,11 +713,11 @@ export async function currentAgeEvidenceGate(b: Block): Promise<void> {
       const world = new Mini([{ id: "member", name: "Tara Example", age: 30 }]);
       await world.onboard("member");
       await world.say("member", text);
-      const profile = extractSlopProfile([text]);
+      const profile = extractLoveProfile([text]);
       const member = world.net.memberList().find(m => m.id === "member")!;
       const minor = age !== undefined && age < 18;
-      expect({ text, network: member.statedAge, slop: profile.age?.value, direct: agesStated(text, { directOnly: true }).age,
-        networkMinor: member.minor, slopMinor: profile.minor }).toEqual({ text, network: age, slop: age, direct, networkMinor: minor, slopMinor: minor });
+      expect({ text, network: member.statedAge, love: profile.age?.value, direct: agesStated(text, { directOnly: true }).age,
+        networkMinor: member.minor, loveMinor: profile.minor }).toEqual({ text, network: age, love: age, direct, networkMinor: minor, loveMinor: minor });
       if (profile.age) {
         const { start, end, text: quote } = profile.age.evidence;
         expect(quote).toBe(text.slice(start, end));
@@ -725,7 +725,7 @@ export async function currentAgeEvidenceGate(b: Block): Promise<void> {
     }
     const world = new Mini([{ id: "member", name: "Tara Example", age: 30 }]);
     await world.onboard("member");
-    const starting = extractSlopProfile(["I'm 30, a woman looking for men 28-38 within 5 mi of 11211"]);
+    const starting = extractLoveProfile(["I'm 30, a woman looking for men 28-38 within 5 mi of 11211"]);
     expect(starting.age?.value).toBe(30);
     expect(Boolean(readBack(starting))).toBe(true);
     let profile = starting;
@@ -741,7 +741,7 @@ export async function currentAgeEvidenceGate(b: Block): Promise<void> {
 
 export async function onboardBlock(b: Block, o: { quick: boolean; llm?: boolean }): Promise<void> {
   await currentAgeEvidenceGate(b);
-  await b.run("Slop onboarding never saves the suffix of a decimal distance", () => {
+  await b.run("Love onboarding never saves the suffix of a decimal distance", () => {
     const cases = [
       [".5 miles", undefined],
       ["0.5 miles", undefined],
@@ -752,17 +752,17 @@ export async function onboardBlock(b: Block, o: { quick: boolean; llm?: boolean 
       ["I ran .5 miles today. Within 1.5 miles is fine.", 2],
     ] as const;
     for (const [text, miles] of cases) {
-      const { state, tags } = slopOnboarding.read(undefined, text, ["slop_distance"], { now: 0, age: 30 });
-      const profile = state as SlopOnboarding;
-      const radiusTags = tags.filter(t => t.tag.startsWith("slop:scope:") || t.tag.startsWith("slop:max_miles:")).map(t => t.tag);
+      const { state, tags } = loveOnboarding.read(undefined, text, ["love_distance"], { now: 0, age: 30 });
+      const profile = state as LoveOnboarding;
+      const radiusTags = tags.filter(t => t.tag.startsWith("love:scope:") || t.tag.startsWith("love:max_miles:")).map(t => t.tag);
       expect({ text, distance: profile.distance?.value, radiusTags }).toEqual({ text,
         distance: miles === undefined ? undefined : { mode: "radius", miles },
-        radiusTags: miles === undefined ? [] : [`slop:scope:radius:${miles}`, `slop:max_miles:${miles}`],
+        radiusTags: miles === undefined ? [] : [`love:scope:radius:${miles}`, `love:max_miles:${miles}`],
       });
     }
     const ctx = { now: 0, age: 30 };
-    const saved = slopOnboarding.read(undefined, "within 1.5 miles", ["slop_distance"], ctx).state;
-    const corrected = slopOnboarding.read(saved, "actually, within .5 miles", [SLOP_READBACK], ctx).state as SlopOnboarding;
+    const saved = loveOnboarding.read(undefined, "within 1.5 miles", ["love_distance"], ctx).state;
+    const corrected = loveOnboarding.read(saved, "actually, within .5 miles", [LOVE_READBACK], ctx).state as LoveOnboarding;
     expect(corrected.distance?.value).toEqual({ mode: "radius", miles: 2 });
   });
 
@@ -800,28 +800,28 @@ export async function onboardBlock(b: Block, o: { quick: boolean; llm?: boolean 
     for (const { text, age, explicit } of rows) {
       const network = agesStated(text);
       const direct = agesStated(text, { directOnly: true });
-      const slop = extractSlopProfile([text]);
+      const love = extractLoveProfile([text]);
       const declaredMinor = age !== undefined && age < 18;
       const underAge = age !== undefined && age < 13;
       expect({
         text, network: network.age, explicit: network.explicit, direct: direct.age,
-        slop: slop.age?.value, minor: slop.minor, declined: slop.declined,
+        love: love.age?.value, minor: love.minor, declined: love.declined,
       }).toEqual({
         text, network: age, explicit: explicit ? age : undefined,
         direct: underAge && !explicit ? undefined : age,
-        slop: age, minor: declaredMinor, declined: underAge && explicit === true,
+        love: age, minor: declaredMinor, declined: underAge && explicit === true,
       });
     }
   });
-  await corpusGates(b, async (msgs, prior) => extractSlopProfile(msgs, prior));
+  await corpusGates(b, async (msgs, prior) => extractLoveProfile(msgs, prior));
   await llmMergeGate(b);
-  await simGates(b, o, async (text, asked, p, market) => extractSlopProfile([{ text, asked }], p, { market: market as "nyc" }));
+  await simGates(b, o, async (text, asked, p, market) => extractLoveProfile([{ text, asked }], p, { market: market as "nyc" }));
   if (!o.llm) return;
   if (!endpointsFor("surplus").length && !endpointsFor("openai").length) { b.gate("LLM arm: skipped (no provider key)", false); return; }
   const budget = new LLMBudget({ maxCostMicro: 2_000_000, maxRequests: 1500 });
   let llmRequests = 0, llmOk = 0, llmErrors = 0, llmFallbacks = 0, llmCostMicro = 0;
   let readerCalls = 0, unrecoveredFailures = 0;
-  const reader: SlopReader = async (text, ctx) => {
+  const reader: LoveReader = async (text, ctx) => {
     readerCalls++;
     let callReqs = 0, callOk = 0;
     const perCallLlm = defaultLLM({
@@ -835,13 +835,13 @@ export async function onboardBlock(b: Block, o: { quick: boolean; llm?: boolean 
       },
       onFallback: () => { llmFallbacks++; },
     });
-    const result = await llmSlopReader(perCallLlm)(text, ctx);
+    const result = await llmLoveReader(perCallLlm)(text, ctx);
     if (result === undefined && (callReqs === 0 || callOk === 0)) unrecoveredFailures++;
     return result;
   };
   const llmOpts = { llm: { enabled: true, reader } };
-  await corpusGates(b, async (msgs, prior) => extractSlopProfileLLM(msgs, prior, llmOpts), "LLM arm: ", false, LLM_CONCURRENCY);
-  await simGates(b, { quick: true }, async (text, asked, p, market) => extractSlopProfileLLM([{ text, asked }], p, { ...llmOpts, market: market as "nyc" }), "LLM arm: ", 20, false, LLM_CONCURRENCY);
+  await corpusGates(b, async (msgs, prior) => extractLoveProfileLLM(msgs, prior, llmOpts), "LLM arm: ", false, LLM_CONCURRENCY);
+  await simGates(b, { quick: true }, async (text, asked, p, market) => extractLoveProfileLLM([{ text, asked }], p, { ...llmOpts, market: market as "nyc" }), "LLM arm: ", 20, false, LLM_CONCURRENCY);
   b.gate(
     "LLM arm: live provider calls executed without silent failures",
     llmRequests > 0 && llmOk > 0 && unrecoveredFailures === 0 && llmErrors / Math.max(1, llmRequests) <= 0.02,

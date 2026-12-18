@@ -1,6 +1,6 @@
 import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { peerContactSeatStatuses, peerContactTypes, queuedPeerContactPolicy } from "@thenetwork/core/rules/outboundAdmission";
-import { friendsVerifyPasses } from "@thenetwork/core/rules/friendIntroAge";
+import { friendshipVerifyPasses } from "@thenetwork/core/rules/friendIntroAge";
 import { storedTeenStatus } from "./teen-roster.ts";
 
 function peerRosters(tx: SQL, app: string, recipient: string, ids: string[]) {
@@ -18,10 +18,10 @@ function peerRosters(tx: SQL, app: string, recipient: string, ids: string[]) {
       and msg.direction='outbound' and msg.opportunity_id is not null and msg.type in ${tx(peerContactTypes)}`;
 }
 
-async function friendsStaffVerified(tx: SQL, roster: string[], now: number): Promise<boolean> {
+async function friendshipStaffVerified(tx: SQL, roster: string[], now: number): Promise<boolean> {
   const at = new Date(now);
   const passes = await tx`select member_id from network.facets
-    where app_id='friends' and member_id in ${tx(roster)} and source='staff' and status='confirmed'
+    where app_id='friendship' and member_id in ${tx(roster)} and source='staff' and status='confirmed'
       and (valid_from is null or valid_from <= ${at}) and (valid_to is null or valid_to >= ${at})
       and ((id=member_id || ':verify:age' and 'verify:age:pass'=any(tags))
         or (id=member_id || ':verify:liveness' and 'verify:liveness:pass'=any(tags)))
@@ -52,8 +52,8 @@ export async function peerOpportunityContactRestricted(tx: SQL, app: string, rec
     const roster = rosters.filter(r => r.message_id === message.id).map(r => String(r.member_id));
     const teen = await storedTeenStatus(tx, app, message.opportunity_id, now, roster);
     if (teen.status === "failed" || (teen.status === "unmarked" && teen.minor)) return true;
-    if (app === "friends" && !friendsVerifyPasses(teen.contactMinor, teen.status === "current", false)
-      && (!roster.length || !(await friendsStaffVerified(tx, roster, now)))) return true;
+    if (app === "friendship" && !friendshipVerifyPasses(teen.contactMinor, teen.status === "current", false)
+      && (!roster.length || !(await friendshipStaffVerified(tx, roster, now)))) return true;
   }
   const [row] = await tx<{ blocked: boolean; restricted: boolean }[]>`with roster as (${peerRosters(tx, app, recipient, ids)})
     select exists (

@@ -251,7 +251,7 @@ export function SafetyCases() {
         {!info.canAct && <p className={quiet}>Read-only here: real mode acts through the Network service (set NETWORK_SERVICE_URL and NETWORK_SERVICE_TOKEN).</p>}
       </InspectorSection>
       <InspectorSection title="Minor safety">
-        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (single-player until birth date) · 13–17 friendship intros on friends.help and ntwrk Friend lane only (dating, work and relays 18+)</p>
+        <p className="text-sm">{num(minors.members.length)} members under 18 · {num(minors.unknownAge.length)} with no valid age (single-player until birth date) · 13–17 friendship intros on friends.help and ntwrk Friend lane only (love, work and relays 18+)</p>
         {minors.inOpportunities.length
           ? minors.inOpportunities.map(x => {
             const opp = s.opps.get(x.opportunityId);

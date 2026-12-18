@@ -1,10 +1,10 @@
 import type { Facet, MemberId, ScoreComponents } from "@thenetwork/core";
-import { DAY, HOUR, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
+import { DAY, HOUR, isCareerDomain, isLoveDomain } from "@thenetwork/core";
 import { pairValueScale } from "../../core/src/generated/pairValue.ts";
 import { reliabilityDownrankPermille } from "../../core/src/generated/qualityAndLeague.ts";
 import { isMinor, memberReliabilityMultiplier, memberReliabilityTier, memberVampireTierOf, requiredPairValues } from "./filters.ts";
 import { mfhgGeometricNsw } from "./group.ts";
-import { slopHorizontalCompatibility } from "./packs/dating/score.ts";
+import { loveHorizontalCompatibility } from "./packs/love/score.ts";
 import { statusFirewalledLane, worldStatusPairMultipliers } from "./status.ts";
 import type { Candidate, JudgeVerdict } from "./types.ts";
 import { pairKey, provenanceWeight, type World } from "./world.ts";
@@ -42,7 +42,7 @@ const SLOT_LEADING_PARTS = new Set(["am", "morning", "mornings", "pm", "afternoo
 function parseSlotTokenMask(raw: string): number {
   let token = raw.trim().toLowerCase();
   if (!token) return 0;
-  for (const prefix of ["friends:free:", "friendship:free:", "slop:free:", "free_slots:", "free_slot:", "free:", "avail:", "slot:"]) {
+  for (const prefix of ["friendship:free:", "friendship:free:", "love:free:", "free_slots:", "free_slot:", "free:", "avail:", "slot:"]) {
     if (token.startsWith(prefix)) {
       token = token.slice(prefix.length);
       break;
@@ -122,9 +122,9 @@ function memberSlotMask(w: World, id: MemberId): number {
       const isAvail = f.kind === "availability_pattern";
       const hasSlotTag = f.tags.some(t => {
         const low = t.toLowerCase();
-        return low.startsWith("friends:free:") || low.startsWith("friendship:free:") || low.startsWith("free_slot:")
+        return low.startsWith("friendship:free:") || low.startsWith("free_slot:")
           || low.startsWith("free_slots:") || low.startsWith("free:") || low.startsWith("avail:")
-          || (isDatingDomain(w.pack.id) && low.startsWith("slop:free:"));
+          || (isLoveDomain(w.pack.id) && low.startsWith("love:free:"));
       });
       if (!isAvail && !hasSlotTag) continue;
       const cid = w.canonical(f.memberId);
@@ -142,7 +142,7 @@ export function slotOverlapScore(w: World, ids: readonly MemberId[]): number | u
   // A duplicated id scored a perfect self-overlap pair and double-weighted that member:
   // [a, a] returned 1 and [a, a, b] averaged a self-pair into the group score.
   const distinct = [...new Set(ids)];
-  if (distinct.length < 2 || isBusinessDomain(w.pack.id)) return undefined;
+  if (distinct.length < 2 || isCareerDomain(w.pack.id)) return undefined;
   const masks: number[] = [];
   for (const id of distinct) {
     const m = memberSlotMask(w, id);
@@ -209,7 +209,7 @@ function recentThemesFor(w: World, id: MemberId): readonly RecentThemeEntry[] {
 }
 
 function sameThemeRepetitionDecay(w: World, c: Candidate): number {
-  if (c.kind === "second_encounter" || isBusinessDomain(w.pack.id)) return 0;
+  if (c.kind === "second_encounter" || isCareerDomain(w.pack.id)) return 0;
   const obj = c.objective.trim().toLowerCase();
   const anchorLabel = c.anchor?.label?.trim().toLowerCase() ?? "";
   const candTokens = extractThemeTokens(`${anchorLabel} ${obj}`);
@@ -258,7 +258,7 @@ function pairTerms(w: World, c: Candidate): { fit: number; mutualBenefit: number
     const firewalledLane = statusFirewalledLane(c.lane);
     const { ab, ba } = firewalledLane ? { ab: 1, ba: 1 } : worldStatusPairMultipliers(w, ids[0]!, ids[1]!);
     const hMult = (2 * ab * ba) / Math.max(1e-6, ab + ba);
-    const horMult = isDatingDomain(w.pack.id) ? slopHorizontalCompatibility(w, ids[0]!, ids[1]!) : 1;
+    const horMult = isLoveDomain(w.pack.id) ? loveHorizontalCompatibility(w, ids[0]!, ids[1]!) : 1;
     mb = clamp(mb * (0.84 + 0.16 * hMult) * horMult);
   }
   if (!ids.some(id => w.minors.has(id) || isMinor(w, id))) {

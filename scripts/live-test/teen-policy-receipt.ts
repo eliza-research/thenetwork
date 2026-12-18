@@ -9,7 +9,7 @@ export const teenPolicyPromptSha256 = (): string => sha256Text(strictMinorReview
 const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 const Revision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
 export const TeenPolicyAttempt = Schema.Struct({
-  app: Schema.Literals(["friends", "ntwrk"]),
+  app: Schema.Literals(["friendship", "ntwrk"]),
   model: Schema.Literal(DEFAULT_MODEL),
   providerEndpoint: Schema.String,
   promptVersion: Schema.Literal(REVIEW_JUDGE_PROMPT_VERSION),

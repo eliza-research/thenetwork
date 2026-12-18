@@ -1,4 +1,4 @@
-// The safety block: slop.date photos, the rater, bans, reports and review (critical path items 5, 6, 8).
+// The safety block: Love photos, the rater, bans, reports and review (critical path items 5, 6, 8).
 //
 // Offline part (always runs, blocking): the real platform PhotoService and the text photo intake on
 // in-memory stores, the engine's real Clef rater against a fake Workers AI (a counting fetch: no
@@ -28,14 +28,14 @@ import {
   type MemberId,
   type StructuredTagRecord,
 } from "../../packages/core/src/index.ts";
-import { gigPosterEligible, gigWorkerEligible } from "../../packages/core/src/generated/peonGig.ts";
+import { gigPosterEligible, gigWorkerEligible } from "../../packages/core/src/generated/careerGig.ts";
 import {
   confirmBeforeCommitRequired, lawFirstNoShowGrace, lawSingleAttendanceNeverClearsSerialFlaker,
   reliabilityDownrankPermille, reliabilityEffectiveStrikes, reliabilityTier, reportRestrictsMatchingV2,
 } from "../../packages/core/src/generated/qualityAndLeague.ts";
-import { makeClefRater } from "../../packages/engine/src/packs/dating/clef.ts";
-import { appearanceFacet } from "../../packages/engine/src/packs/dating/appearance.ts";
-import { DEFAULT_CLEF_WEIGHTS } from "../../packages/engine/src/packs/dating/clefWeights.ts";
+import { makeClefRater } from "../../packages/engine/src/packs/love/clef.ts";
+import { appearanceFacet } from "../../packages/engine/src/packs/love/appearance.ts";
+import { DEFAULT_CLEF_WEIGHTS } from "../../packages/engine/src/packs/love/clefWeights.ts";
 import { DEFAULT_CONFIG, resolveConfig } from "../../packages/engine/src/config.ts";
 import { localEmbed } from "../../packages/engine/src/embed.ts";
 import { memberReason, memberReliabilityTier, riskTerms } from "../../packages/engine/src/filters.ts";
@@ -44,9 +44,9 @@ import { baseMember, emptyInput } from "../../packages/engine/src/testkit.ts";
 import type { Candidate } from "../../packages/engine/src/types.ts";
 import { World as EngineWorld } from "../../packages/engine/src/world.ts";
 import { networkPack } from "../../packages/engine/src/packs/network/index.ts";
-import { makeSlopPack, SLOP_ENGINE_CONFIG } from "../../packages/engine/src/packs/dating/index.ts";
-import { friendsPack } from "../../packages/engine/src/packs/friendship/index.ts";
-import { peonPack, PEON_ENGINE_CONFIG } from "../../packages/engine/src/packs/business/index.ts";
+import { makeLovePack, LOVE_ENGINE_CONFIG } from "../../packages/engine/src/packs/love/index.ts";
+import { friendshipPack } from "../../packages/engine/src/packs/friendship/index.ts";
+import { careerPack, CAREER_ENGINE_CONFIG } from "../../packages/engine/src/packs/career/index.ts";
 import { Accounts } from "../../packages/platform/src/accounts.ts";
 import { APPS, type AppId } from "../../packages/platform/src/apps.ts";
 import { keyedHash } from "../../packages/platform/src/phone.ts";
@@ -192,8 +192,8 @@ function offlineWorld(o: { rater?: boolean } = {}) {
     fetchMedia: async url => { fetched.push(url); return jpegWithExif(); },
     reply: async (to, text) => { replies.push({ to, text }); },
   });
-  /** A person with a slop membership (and the given lowest age; null = unknown). */
-  const member = async (n: number, age: number | null, app: AppId = "slop") => {
+  /** A person with a love membership (and the given lowest age; null = unknown). */
+  const member = async (n: number, age: number | null, app: AppId = "love") => {
     const e164 = PHONE(n);
     const p = await accounts.createPerson(e164, "inbound_message", age);
     await people.putMembership({ app, personId: p.id, memberId: `${app}_${n}`, state: "active", review: null, firstName: `P${n}`, profile: {}, joinedAt: now, leftAt: null });
@@ -223,18 +223,18 @@ export async function safetyBlock(b: Block): Promise<void> {
       expect(externalRecAllowedForAge("ExtPublicEvent", "AudienceAdult18", false, age)).toBe(false);
       expect(externalRecAllowedForAge("ExtClassifiedExchange", "AudienceAdult18", false, age)).toBe(false);
       expect(externalRecAllowedForAge("ExtJobOrGig", "AudienceAdult18", false, age)).toBe(false);
-      expect(externalRecAllowedForAge("ExtDatingSingles", "AudienceAdult18", false, age)).toBe(false);
+      expect(externalRecAllowedForAge("ExtLoveSingles", "AudienceAdult18", false, age)).toBe(false);
       expect(externalRecAllowedForAge("ExtPublicMunicipalEvent", "AudienceAllAges", true, age)).toBe(true);
     }
     const probeTags: StructuredTagRecord[] = [
       { tagId: "interest:running", facet: "interest", polarity: "has", filterMode: "soft", privacyScope: "shareable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
       { tagId: "ethnicity:east_asian", facet: "ethnicity", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
       { tagId: "nationality:brazilian", facet: "nationality", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
-      { tagId: "dating_preference:monogamous", facet: "dating_preference", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
+      { tagId: "love_preference:monogamous", facet: "love_preference", polarity: "has", filterMode: "soft", privacyScope: "matchable", provenance: "explicit_user", confidencePm: 950, confirmedByMember: true },
     ];
     for (const lane of ["Hire", "Gig", "Cofounder", "Exchange", "Friend"] as const) {
       const projected = projectTagsForLane(probeTags, lane, false, ALLOW_USER_STATED_CULTURAL_PREF);
-      expect(projected.some(t => t.tagId.startsWith("ethnicity:") || t.tagId.startsWith("nationality:") || t.tagId.startsWith("dating_preference:"))).toBe(false);
+      expect(projected.some(t => t.tagId.startsWith("ethnicity:") || t.tagId.startsWith("nationality:") || t.tagId.startsWith("love_preference:"))).toBe(false);
     }
     const minorProjected = projectTagsForLane(probeTags, "Friend", true, false);
     expect(minorProjected.every(t => t.tagId === "interest:running")).toBe(true);
@@ -249,10 +249,10 @@ export async function safetyBlock(b: Block): Promise<void> {
     const w = offlineWorld();
     for (const [i, age] of [13, 14, 15, 16, 17, null].entries()) {
       const m = await w.member(i + 1, age);
-      const r = await w.photos.upload(m.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version);
+      const r = await w.photos.upload(m.personId, "love", jpegWithExif(), PHOTO_CONSENT.version);
       expect(r).toEqual({ ok: false, reason: "adults_only" });
       expect(await w.rows(m.personId)).toBe(0);
-      expect((await w.photos.rate(m.personId, "slop")).rated).toBe(false);
+      expect((await w.photos.rate(m.personId, "love")).rated).toBe(false);
     }
     expect(w.storage.puts).toBe(0);
     expect(w.ai.calls).toBe(0);
@@ -309,13 +309,13 @@ export async function safetyBlock(b: Block): Promise<void> {
     expect(await w.intake.consentAnswer(a.e164, "maybe later?", "m3")).toBe(false);
     expect(await w.intake.consentAnswer(a.e164, "yes", "m3b")).toBe(false);
     expect(await w.intake.consentAnswer(a.e164, "no", "m3c")).toBe(false);
-    expect((await w.people.getMembership(a.personId, "slop"))!.profile.photoConsent).toBeUndefined();
+    expect((await w.people.getMembership(a.personId, "love"))!.profile.photoConsent).toBeUndefined();
     // The explicit answer on another app's message is not taken either.
     expect(await w.intake.consentAnswer(a.e164, "YES PHOTOS", "m3d", "ntwrk")).toBe(false);
     expect(await w.intake.consentAnswer(a.e164, "YES PHOTOS", "m4")).toBe(true);
     expect(w.replies.at(-1)!.text).not.toContain("/settings");
     expect(w.replies.at(-1)!.text).toContain("help@ntwrk.party");
-    expect((await w.people.getMembership(a.personId, "slop"))!.profile.photoConsent).toBe(PHOTO_CONSENT.version);
+    expect((await w.people.getMembership(a.personId, "love"))!.profile.photoConsent).toBe(PHOTO_CONSENT.version);
     const r = await w.intake.photosIn(a.e164, ["https://media.test/3.jpg"], "m5");
     expect(r).toEqual({ outcome: "stored", stored: 1, refused: [] });
     const [row] = await w.meta.list(a.personId);
@@ -327,7 +327,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     await w.intake.photosIn(n.e164, ["https://media.test/4.jpg"], "n1");
     expect(await w.intake.consentAnswer(n.e164, "no thanks", "n2")).toBe(false);
     expect(await w.intake.consentAnswer(n.e164, "no photos", "n2b")).toBe(true);
-    expect((await w.people.getMembership(n.personId, "slop"))!.profile.photoConsent).toBeUndefined();
+    expect((await w.people.getMembership(n.personId, "love"))!.profile.photoConsent).toBeUndefined();
     expect(await w.rows(n.personId)).toBe(0);
   });
 
@@ -339,7 +339,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     for (const order of ["II", "MM"] as const) {
       for (let o = 1; o <= 8; o++) {
         const who = await w.member(n++, 30);
-        expect((await w.photos.upload(who.personId, "slop", phoneJpeg(order, o), PHOTO_CONSENT.version)).ok).toBe(true);
+        expect((await w.photos.upload(who.personId, "love", phoneJpeg(order, o), PHOTO_CONSENT.version)).ok).toBe(true);
         const [row] = await w.meta.list(who.personId);
         const stored = [...w.storage.objects.get(row!.storageKey)!];
         expect([order, o, stored]).toEqual([order, o, [0xff, 0xd8, ...(o === 1 ? [] : kept(o)), ...image]]);
@@ -348,7 +348,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     await w.meta.banMediaHashes([photoSha256Hex(Uint8Array.from([0xff, 0xd8, ...image]))], null, w.at());
     for (const order of ["II", "MM"] as const) {
       const who = await w.member(n++, 30);
-      expect(await w.photos.upload(who.personId, "slop", phoneJpeg(order, 6), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
+      expect(await w.photos.upload(who.personId, "love", phoneJpeg(order, 6), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
     }
   });
 
@@ -356,37 +356,37 @@ export async function safetyBlock(b: Block): Promise<void> {
     const w = offlineWorld();
     const a = await w.member(30, 34);
     w.ai.failNext = [503, 429];
-    expect((await w.photos.upload(a.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(true);
+    expect((await w.photos.upload(a.personId, "love", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(true);
     expect(w.ai.calls).toBe(3);
     expect(w.sleeps).toEqual([500, 1000]);
     expect(w.ratings.has(a.personId)).toBe(true);
     const c = await w.member(31, 40);
     w.ai.failNext = [400];
-    expect((await w.photos.upload(c.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(true);
+    expect((await w.photos.upload(c.personId, "love", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(true);
     expect(w.ai.calls).toBe(4);
     expect([await w.rows(c.personId), w.ratings.has(c.personId)]).toEqual([1, false]);
     const off = offlineWorld({ rater: false });
     const d = await off.member(32, 25);
-    expect((await off.photos.upload(d.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(true);
+    expect((await off.photos.upload(d.personId, "love", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(true);
     expect([await off.rows(d.personId), off.ai.calls, off.ratings.size]).toEqual([1, 0, 0]);
   });
 
   await b.run("rater: deleting a photo drops the rating (made again from what is left); an age under 18 refuses any new rating with 0 calls", async () => {
     const w = offlineWorld();
     const a = await w.member(40, 26);
-    const one = await w.photos.upload(a.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version);
-    const two = await w.photos.upload(a.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version);
+    const one = await w.photos.upload(a.personId, "love", jpegWithExif(), PHOTO_CONSENT.version);
+    const two = await w.photos.upload(a.personId, "love", jpegWithExif(), PHOTO_CONSENT.version);
     expect(one.ok && two.ok).toBe(true);
     const calls = w.ai.calls;
-    await w.photos.remove(a.personId, "slop", (one as { value: { id: string } }).value.id);
+    await w.photos.remove(a.personId, "love", (one as { value: { id: string } }).value.id);
     expect(w.ratings.has(a.personId)).toBe(true); // made again from the photo that is left
-    await w.photos.remove(a.personId, "slop", (two as { value: { id: string } }).value.id);
+    await w.photos.remove(a.personId, "love", (two as { value: { id: string } }).value.id);
     expect([w.ratings.has(a.personId), await w.rows(a.personId)]).toEqual([false, 0]);
     // The person states 17: the lowest age wins, and nothing is rated or stored again.
     await w.people.recordAgeReading(a.personId, (await w.people.phoneHashesOf(a.personId))[0]!, { kind: "age", age: 17 }, w.at());
     const before = w.ai.calls;
-    expect((await w.photos.upload(a.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(false);
-    expect(await w.photos.rate(a.personId, "slop")).toEqual({ rated: false, refused: "adults_only" });
+    expect((await w.photos.upload(a.personId, "love", jpegWithExif(), PHOTO_CONSENT.version)).ok).toBe(false);
+    expect(await w.photos.rate(a.personId, "love")).toEqual({ rated: false, refused: "adults_only" });
     expect(w.ai.calls).toBe(before);
     expect(calls).toBeGreaterThan(0);
   });
@@ -423,11 +423,11 @@ export async function safetyBlock(b: Block): Promise<void> {
     const w = offlineWorld();
     const x = await w.member(50, 30);
     await w.people.ban({ id: "ban_1", scope: "person", personId: x.personId, phoneHash: null, reason: "sim", reportId: null, bannedBy: "pat@example.com", at: T0 });
-    expect(await w.photos.upload(x.personId, "slop", jpegWithExif(), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
+    expect(await w.photos.upload(x.personId, "love", jpegWithExif(), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
     expect(await w.intake.photosIn(x.e164, ["https://media.test/b.jpg"], "b1")).toEqual({ outcome: "discarded", reason: "banned" });
     expect([w.fetched.length, w.ai.calls, w.replies.length]).toEqual([0, 0, 0]);
     // Web join on every app: refused for review (the answer never says "banned").
-    for (const app of ["slop", "ntwrk", "friends", "peon"] as const) {
+    for (const app of ["love", "ntwrk", "friendship", "career"] as const) {
       expect((await w.accounts.canJoin(APPS[app], { e164: x.e164, personId: x.personId })).reason).toBe("review");
       expect(await w.accounts.join(APPS[app], { e164: x.e164, personId: x.personId }, { firstName: "X", age: 30, consent: { sms: true, version: APPS[app].consent.version } })).toEqual({ ok: false, error: "review" });
     }
@@ -436,7 +436,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     const otp: OtpProvider = { name: "fake", send: async () => { sent++; return { code: "123456" }; } };
     const api = createPublicApi({ store: w.people, otp, env: { PLATFORM_ENV: "dev" }, hashKey: HASH_KEY, now: () => T0 });
     const hooks = platformHooks({ store: w.people, otp: api.otp, accounts: api.accounts, sessions: api.sessions, app: id => APPS[id as AppId] });
-    expect(await hooks.startOtp("slop", x.e164, "203.0.113.9")).toEqual({ ok: true });
+    expect(await hooks.startOtp("love", x.e164, "203.0.113.9")).toEqual({ ok: true });
     expect(sent).toBe(0);
     expect(await hooks.login(x.e164)).toBe("held");
     // A phone ban covers a person who has no person-scope ban.
@@ -470,7 +470,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     expect([done.status, done.decidedBy]).toEqual(["banned", "pat@example.com"]);
   });
 
-  await b.run("check-in after a date (slop live path): harassment, lying about age, identity or photos, a no-show and an unsafe date each file a report; small talk does not", () => {
+  await b.run("check-in after a date (love live path): harassment, lying about age, identity or photos, a no-show and an unsafe date each file a report; small talk does not", () => {
     const cases: [string, string | undefined][] = [
       ["he kept texting me after I said no, total harassment", "harassment"],
       ["she lied about her age, she is way older than she said", "lying"],
@@ -508,22 +508,22 @@ export async function safetyBlock(b: Block): Promise<void> {
   });
 
   // ------------------------------------------------------------------ review
-  await b.run("review: the reviewer of record is the signed-in person only with the console token; slop SLA alerts at 6 h, once", () => {
+  await b.run("review: the reviewer of record is the signed-in person only with the console token; love SLA alerts at 6 h, once", () => {
     const user: StaffUser = { id: "token:admin#0badc0de", roles: ["admin"], via: "token" } as StaffUser;
     const req = (token: string) => new Request("http://staff/review/x", { headers: { authorization: `Bearer ${token}`, "x-network-staff-id": "pat@example.com" } });
     expect(reviewerOfRecord(req("console-token-0123456789"), user, "console-token-0123456789").user.id).toBe("pat@example.com");
     expect(reviewerOfRecord(req("other-token-0123456789"), user, "console-token-0123456789").user.id).toBe(user.id);
     expect(reviewerOfRecord(req("console-token-0123456789"), user, undefined).user.id).toBe(user.id);
-    // The slop rubric: its own codes, each stored as a PRD 32.8 base code with the slop code kept in the note.
-    expect(APP_REASONS.slop.map(r => r.code)).toEqual(["weak_reason", "preference_mismatch", "safety_concern", "privacy_risk", "wrong_timing", "tone", "duplicate", "other"]);
-    expect(toNetworkReason("slop", "preference_mismatch", "she wants 30+")).toEqual({ reason: "weak_reason", note: "[preference_mismatch] she wants 30+" });
-    expect(toNetworkReason("slop", "safety_concern")).toEqual({ reason: "safety", note: "[safety_concern]" });
-    expect(DEFAULT_SLA_HOURS.slop).toBe(6);
+    // The love rubric: its own codes, each stored as a PRD 32.8 base code with the love code kept in the note.
+    expect(APP_REASONS.love.map(r => r.code)).toEqual(["weak_reason", "preference_mismatch", "safety_concern", "privacy_risk", "wrong_timing", "tone", "duplicate", "other"]);
+    expect(toNetworkReason("love", "preference_mismatch", "she wants 30+")).toEqual({ reason: "weak_reason", note: "[preference_mismatch] she wants 30+" });
+    expect(toNetworkReason("love", "safety_concern")).toEqual({ reason: "safety", note: "[safety_concern]" });
+    expect(DEFAULT_SLA_HOURS.love).toBe(6);
     const seen = new Set<string>();
     const q = [{ oppId: "o1", queuedAt: T0 - 7 * HOUR, deadline: T0 + 5 * HOUR }, { oppId: "o2", queuedAt: T0 - 5 * HOUR, deadline: T0 + 7 * HOUR }];
-    expect(slaAlerts("slop:nyc", q, T0, 6, seen).length).toBe(1);
-    expect(slaAlerts("slop:nyc", q, T0, 6, seen).length).toBe(0);
-    expect(slaAlerts("slop:nyc", q, T0 + 2 * HOUR, 6, seen).length).toBe(1);
+    expect(slaAlerts("love:nyc", q, T0, 6, seen).length).toBe(1);
+    expect(slaAlerts("love:nyc", q, T0, 6, seen).length).toBe(0);
+    expect(slaAlerts("love:nyc", q, T0 + 2 * HOUR, 6, seen).length).toBe(1);
   });
 
   // ------------------------------------------------------------------ bias monitor
@@ -533,14 +533,14 @@ export async function safetyBlock(b: Block): Promise<void> {
     const date = (a: number, b2: number, k: number): BiasOpp => ({ participants: [`m${a}`, `m${b2}`], stage: "done", createdAt: T0 + k * HOUR, meetingAt: T0 + (k + 24) * HOUR });
     const even: BiasOpp[] = [];
     for (let i = 0; i < 60; i += 2) even.push(date(i, i + 1, i), date(i, i + 1, i + 100));
-    expect(biasReport("slop:nyc", "slop", members, even, now).report.alerts).toEqual([]);
+    expect(biasReport("love:nyc", "love", members, even, now).report.alerts).toEqual([]);
     // The lowest quintile (m0-m11) gets dates only half the time.
     const skewed = even.filter(o => !(Number(o.participants[0]!.slice(1)) < 12 && Number(o.participants[0]!.slice(1)) % 4 === 0));
-    const r = biasReport("slop:nyc", "slop", members, skewed, now);
+    const r = biasReport("love:nyc", "love", members, skewed, now);
     expect(r.report.alerts.some(a => a.group === "q1" && a.metric === "dates" && a.ratio < 0.8)).toBe(true);
     expect(r.members).toBe(60);
     // Members under 18 are never in a bias row.
-    expect(biasReport("slop:nyc", "slop", [...members, { id: "kid", age: 16, joinedAt: T0, tags: [] }], even, now).members).toBe(60);
+    expect(biasReport("love:nyc", "love", [...members, { id: "kid", age: 16, joinedAt: T0, tags: [] }], even, now).members).toBe(60);
   });
 
   // ------------------------------------------------------------------ Pass 4 quality & bad-actor safety gates
@@ -562,28 +562,28 @@ export async function safetyBlock(b: Block): Promise<void> {
     const people = new MemoryPeopleStore();
     const accounts = new Accounts(people, { hashKey: HASH_KEY, now: () => now, apps: id => APPS[id] });
     const phoneA = PHONE(61), phoneB = PHONE(62), phoneNew = PHONE(63);
-    const joinA = await accounts.join(APPS.slop, { e164: phoneA, personId: null }, { firstName: "Vic", age: 30, consent: { sms: true, version: APPS.slop.consent.version } });
+    const joinA = await accounts.join(APPS.love, { e164: phoneA, personId: null }, { firstName: "Vic", age: 30, consent: { sms: true, version: APPS.love.consent.version } });
     expect(joinA.ok).toBe(true);
     const personA = (await accounts.personFor(phoneA))!.id;
-    const joinB = await accounts.join(APPS.slop, { e164: phoneB, personId: null }, { firstName: "Reupload", age: 29, consent: { sms: true, version: APPS.slop.consent.version } });
+    const joinB = await accounts.join(APPS.love, { e164: phoneB, personId: null }, { firstName: "Reupload", age: 29, consent: { sms: true, version: APPS.love.consent.version } });
     expect(joinB.ok).toBe(true);
     const personB = (await accounts.personFor(phoneB))!.id;
 
-    await accounts.recordSafetyQuarantine(personA, "urgent_met_report", "slop", "rep-1", now);
+    await accounts.recordSafetyQuarantine(personA, "urgent_met_report", "love", "rep-1", now);
     expect(await accounts.hasActiveSafetyHoldOrQuarantine(personA)).toBe(true);
-    const blockedChange = await accounts.startNumberChange(APPS.slop, { e164: phoneA, personId: personA }, phoneNew, true, async () => true);
+    const blockedChange = await accounts.startNumberChange(APPS.love, { e164: phoneA, personId: personA }, phoneNew, true, async () => true);
     expect(blockedChange).toEqual({ ok: false, error: "review" });
 
     const hashA = accounts.phoneHash(phoneA);
-    await accounts.recordBoundarySignal({ subjectPersonId: personA, subjectPhoneHash: hashA, reporterHash: "rep_hash_1", appId: "slop", kind: "post_meet_block", at: now });
-    await accounts.recordBoundarySignal({ subjectPersonId: personA, subjectPhoneHash: hashA, reporterHash: "rep_hash_2", appId: "friends", kind: "checkin_concern", at: now });
+    await accounts.recordBoundarySignal({ subjectPersonId: personA, subjectPhoneHash: hashA, reporterHash: "rep_hash_1", appId: "love", kind: "post_meet_block", at: now });
+    await accounts.recordBoundarySignal({ subjectPersonId: personA, subjectPhoneHash: hashA, reporterHash: "rep_hash_2", appId: "friendship", kind: "checkin_concern", at: now });
     await accounts.deleteAll({ e164: phoneA, personId: personA });
     const survived = await accounts.boundarySignalsForPhone(hashA, 0);
     expect(survived.length).toBe(2);
 
     await accounts.clearSafetyQuarantine(personA, now + 1000);
     now += 2000;
-    const rejoin = await accounts.join(APPS.friends, { e164: phoneA, personId: null }, { firstName: "Vic", age: 30, consent: { sms: true, version: APPS.friends.consent.version } });
+    const rejoin = await accounts.join(APPS.friendship, { e164: phoneA, personId: null }, { firstName: "Vic", age: 30, consent: { sms: true, version: APPS.friendship.consent.version } });
     expect(rejoin.ok).toBe(true);
     const rejoinedId = (await accounts.personFor(phoneA))!.id;
     const relinked = await accounts.boundarySignalsForPhone(hashA, 0);
@@ -595,20 +595,20 @@ export async function safetyBlock(b: Block): Promise<void> {
       people, meta, storage, signingKey: "sim-ban-hash-key", now: () => now,
       eligible: async () => true,
     });
-    const mA = await people.getMembership(rejoinedId, "friends");
+    const mA = await people.getMembership(rejoinedId, "friendship");
     expect(mA).toBeTruthy();
-    const mB = await people.getMembership(personB, "slop");
+    const mB = await people.getMembership(personB, "love");
     expect(mB).toBeTruthy();
     await people.putMembership({ ...mB!, profile: { ...mB!.profile, photoConsent: PHOTO_CONSENT.version } });
-    const joinA2 = await accounts.join(APPS.slop, { e164: phoneA, personId: rejoinedId }, { firstName: "Vic", age: 30, consent: { sms: true, version: APPS.slop.consent.version } });
+    const joinA2 = await accounts.join(APPS.love, { e164: phoneA, personId: rejoinedId }, { firstName: "Vic", age: 30, consent: { sms: true, version: APPS.love.consent.version } });
     expect(joinA2.ok).toBe(true);
-    const mASlop = (await people.getMembership(rejoinedId, "slop"))!;
-    await people.putMembership({ ...mASlop, profile: { ...mASlop.profile, photoConsent: PHOTO_CONSENT.version } });
+    const mALove = (await people.getMembership(rejoinedId, "love"))!;
+    await people.putMembership({ ...mALove, profile: { ...mALove.profile, photoConsent: PHOTO_CONSENT.version } });
 
-    const upA = await photos.upload(rejoinedId, "slop", jpegWithExif(), PHOTO_CONSENT.version);
+    const upA = await photos.upload(rejoinedId, "love", jpegWithExif(), PHOTO_CONSENT.version);
     expect(upA.ok).toBe(true);
     expect(await photos.banMediaForPerson(rejoinedId)).toBe(1);
-    const upB = await photos.upload(personB, "slop", jpegWithExif(), PHOTO_CONSENT.version);
+    const upB = await photos.upload(personB, "love", jpegWithExif(), PHOTO_CONSENT.version);
     expect(upB).toEqual({ ok: false, reason: "banned" });
   });
 
@@ -673,24 +673,24 @@ export async function safetyBlock(b: Block): Promise<void> {
     const compWarn = computeComponents(wNet, { ...candBase, key: "c2", participants: ["warn", "peer"] });
     expect(compWarn.mutualBenefit).toBeLessThan(compOk.mutualBenefit);
 
-    const friendsFacets: Facet[] = [
+    const friendshipFacets: Facet[] = [
       { id: "f_flake_v", memberId: "flake", kind: "fact", value: "verified", tags: ["verify:age:pass", "verify:liveness:pass"], confidence: 1, provenance: "vouched", observedAt: now - DAY, scope: "matchable" },
     ];
-    const wFriends = new EngineWorld({ ...emptyInput(now), members: baseMembers, facets: friendsFacets, reliability: relMap }, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
-    expect(memberReason(wFriends, "flake", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
+    const wFriendship = new EngineWorld({ ...emptyInput(now), members: baseMembers, facets: friendshipFacets, reliability: relMap }, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
+    expect(memberReason(wFriendship, "flake", { category: "social", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
 
-    const slopPack = makeSlopPack();
-    const wSlop = new EngineWorld({ ...emptyInput(now), members: baseMembers, reliability: relMap }, resolveConfig(SLOP_ENGINE_CONFIG), localEmbed, slopPack);
-    expect(memberReason(wSlop, "flake", { lane: "Date", category: "romance", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
+    const lovePack = makeLovePack();
+    const wLove = new EngineWorld({ ...emptyInput(now), members: baseMembers, reliability: relMap }, resolveConfig(LOVE_ENGINE_CONFIG), localEmbed, lovePack);
+    expect(memberReason(wLove, "flake", { lane: "Love", category: "romance", role: "peer", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
 
-    const peonFacets: Facet[] = [
-      { id: "f_flake_p", memberId: "flake", kind: "skill", value: "eng", tags: ["peon:entity:candidate", "peon:family:engineering", "peon:seniority:3", "peon:pay_floor:150", "peon:mode:hybrid"], confidence: 1, provenance: "said", observedAt: now - DAY, scope: "shareable" },
+    const careerFacets: Facet[] = [
+      { id: "f_flake_p", memberId: "flake", kind: "skill", value: "eng", tags: ["career:entity:candidate", "career:family:engineering", "career:seniority:3", "career:pay_floor:150", "career:mode:hybrid"], confidence: 1, provenance: "said", observedAt: now - DAY, scope: "shareable" },
     ];
-    const peonIntents = [
-      { id: "i_flake_p", memberId: "flake", objective: "engineering role", category: "professional" as const, details: "peon:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
+    const careerIntents = [
+      { id: "i_flake_p", memberId: "flake", objective: "engineering role", category: "professional" as const, details: "career:search", horizonDays: 30, status: "active" as const, createdAt: now - DAY },
     ];
-    const wPeon = new EngineWorld({ ...emptyInput(now), members: baseMembers, facets: peonFacets, intents: peonIntents, reliability: relMap }, resolveConfig(PEON_ENGINE_CONFIG), localEmbed, peonPack);
-    expect(memberReason(wPeon, "flake", { lane: "Hire", category: "professional", role: "seeker", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
+    const wCareer = new EngineWorld({ ...emptyInput(now), members: baseMembers, facets: careerFacets, intents: careerIntents, reliability: relMap }, resolveConfig(CAREER_ENGINE_CONFIG), localEmbed, careerPack);
+    expect(memberReason(wCareer, "flake", { lane: "Hire", category: "professional", role: "seeker", format: "one_to_one", timeSensitive: false })).toBe("reliability_holdout");
   });
 
   await pgPart(b);
@@ -712,15 +712,15 @@ async function pgPart(b: Block): Promise<void> {
   let otpSent = 0;
   const CONSOLE = "console-token-sim-0123456789abcdef", REVIEWER = "reviewer-token-sim-0123456789abcdef";
   const svc = new NetworkService({
-    url, clock, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }], notify: false, log: () => {},
-    tokens: `admin@*:${CONSOLE},reviewer@slop:${REVIEWER}`, consoleToken: CONSOLE,
+    url, clock, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc" }, { id: "love:nyc" }], notify: false, log: () => {},
+    tokens: `admin@*:${CONSOLE},reviewer@love:${REVIEWER}`, consoleToken: CONSOLE,
     photoStorage: storage, photoRater: withRetry(ai.rater(), { sleep: async () => {} }),
     fetchMedia: async u => { fetched.push(u); return jpegWithExif(); },
     publicApi: { otp: { name: "fake", send: async () => { otpSent++; return { code: "123456" }; } } },
   });
   try {
     await svc.start();
-    const slop = svc.runtimeFor("slop")!;
+    const love = svc.runtimeFor("love")!;
     let n = 0;
     const text = (from: string, body: string, media: string[] = []) => {
       clock.advance(60_000);
@@ -728,15 +728,15 @@ async function pgPart(b: Block): Promise<void> {
     };
     const personOf = async (e164: string) => (await svc.accounts.personFor(e164))?.id;
     const photoRows = async (personId: string | undefined) => personId ? (await svc.sql`select count(*)::int as n from platform.photos where person_id = ${personId}::uuid`)[0].n as number : 0;
-    const ratingRows = async (memberId: string) => (await slop.scoped(tx => tx`select tags, privacy_scope from network.facets where app_id = 'slop' and member_id = ${memberId} and id = ${`${memberId}:appearance`}`)) as any[];
-    const staff = (path: string, token: string, body?: unknown) => svc.fetch(new Request(`http://staff/apps/slop${path}`, {
+    const ratingRows = async (memberId: string) => (await love.scoped(tx => tx`select tags, privacy_scope from network.facets where app_id = 'love' and member_id = ${memberId} and id = ${`${memberId}:appearance`}`)) as any[];
+    const staff = (path: string, token: string, body?: unknown) => svc.fetch(new Request(`http://staff/apps/love${path}`, {
       method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${token}`, "x-network-staff-id": "pat@example.com", ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }));
     const A = PHONE(1), M = PHONE(2), B = PHONE(3);
 
-    await b.run("pg: a member aged 16 joins slop by text and sends a photo: 0 photo rows, never fetched, 0 rater calls", async () => {
-      await text(M, "slop");
+    await b.run("pg: a member aged 16 joins love by text and sends a photo: 0 photo rows, never fetched, 0 rater calls", async () => {
+      await text(M, "love");
       expect(await text(M, "Kim 16")).toBe("joined");
       await text(M, "", ["https://media.test/m1.jpg"]);
       expect(await photoRows(await personOf(M))).toBe(0);
@@ -744,14 +744,14 @@ async function pgPart(b: Block): Promise<void> {
     });
 
     await b.run("pg: an adult's photo by text: consent asked once, then stored and rated once with appearanceFacet (agent_private); stating 17 deletes photos and rating", async () => {
-      await text(A, "slop");
+      await text(A, "love");
       expect(await text(A, "Sam, 29")).toBe("joined");
       await text(A, "", ["https://media.test/a1.jpg"]);
       expect([await photoRows(await personOf(A)), fetched.length]).toEqual([0, 0]);
       expect(await text(A, "YES PHOTOS")).toBe("handled");
       await text(A, "", ["https://media.test/a2.jpg"]);
       const pid = await personOf(A);
-      const memberId = (await svc.people.getMembership(pid!, "slop"))!.memberId;
+      const memberId = (await svc.people.getMembership(pid!, "love"))!.memberId;
       expect([await photoRows(pid), fetched.length, ai.calls]).toEqual([1, 1, 1]);
       const [f] = await ratingRows(memberId);
       expect(f?.privacy_scope).toBe("agent_private");
@@ -762,10 +762,10 @@ async function pgPart(b: Block): Promise<void> {
 
     let bPerson: string | undefined, bMember: string | undefined;
     await b.run("pg: staff hold then ban through the staff API with the console token: the audit actor is the signed-in person; the rating goes", async () => {
-      await text(B, "slop");
+      await text(B, "love");
       expect(await text(B, "Alex, 31")).toBe("joined");
       await text(B, "", ["https://media.test/b0.jpg"]); await text(B, "yes photos"); await text(B, "", ["https://media.test/b1.jpg"]);
-      bPerson = await personOf(B); bMember = (await svc.people.getMembership(bPerson!, "slop"))!.memberId;
+      bPerson = await personOf(B); bMember = (await svc.people.getMembership(bPerson!, "love"))!.memberId;
       expect((await ratingRows(bMember)).length).toBe(1);
       const hold = await staff("/safety/hold", CONSOLE, { memberId: bMember, note: "held after a report" });
       expect(hold.status).toBe(200);
@@ -777,29 +777,29 @@ async function pgPart(b: Block): Promise<void> {
       expect((await ratingRows(bMember)).length).toBe(0);
     });
 
-    await b.run("pg: the banned person cannot rejoin by any path (text to slop or The Network, after leave, after delete everything, web, MCP) and gets no send", async () => {
+    await b.run("pg: the banned person cannot rejoin by any path (text to love or The Network, after leave, after delete everything, web, MCP) and gets no send", async () => {
       expect(bPerson).toBeTruthy();
       const before = fetched.length;
       await text(B, "", ["https://media.test/b2.jpg"]);
       expect(fetched.length).toBe(before);
       expect(await text(B, "leave slop.date")).toBe("left");
-      expect(await text(B, "slop")).toBe("held");
+      expect(await text(B, "love")).toBe("held");
       expect(await text(B, "Alex, 31")).toBe("held");
       expect(await text(B, "hi there")).toBe("held");
       const who = { e164: B, personId: bPerson! };
-      expect(await svc.accounts.join(APPS.slop, who, { firstName: "Alex", age: 31, consent: { sms: true, version: APPS.slop.consent.version } })).toEqual({ ok: false, error: "review" });
+      expect(await svc.accounts.join(APPS.love, who, { firstName: "Alex", age: 31, consent: { sms: true, version: APPS.love.consent.version } })).toEqual({ ok: false, error: "review" });
       const hooks = platformHooks({ store: svc.people, otp: svc.publicApi.otp, accounts: svc.accounts, sessions: svc.publicApi.sessions, app: id => APPS[id as AppId] });
-      expect(await hooks.startOtp("slop", B, "203.0.113.9")).toEqual({ ok: true });
+      expect(await hooks.startOtp("love", B, "203.0.113.9")).toEqual({ ok: true });
       expect(otpSent).toBe(0);
       expect(await hooks.login(B)).toBe("held");
-      expect(await svc.submitProfile(bPerson!, "slop", B, "I'm Alex, 31, in Brooklyn")).toBe("not_member");
+      expect(await svc.submitProfile(bPerson!, "love", B, "I'm Alex, 31, in Brooklyn")).toBe("not_member");
       await svc.accounts.deleteAll(who);
-      expect(await text(B, "slop")).toBe("held");
+      expect(await text(B, "love")).toBe("held");
       expect(await text(B, "Alex, 31")).toBe("held");
-      expect((await svc.accounts.canJoin(APPS.slop, { e164: B, personId: (await personOf(B)) ?? null })).canJoin).toBe(false);
+      expect((await svc.accounts.canJoin(APPS.love, { e164: B, personId: (await personOf(B)) ?? null })).canJoin).toBe(false);
       const live = (await svc.people.memberships(bPerson!)).filter(m => m.state === "active");
       expect(live).toEqual([]);
-      const refused = await svc.consentRefused(slop, [{ id: "s1", memberId: bMember as MemberId, to: B, body: "hello", kind: "transactional", proactive: false, system: false, ts: clock.now() }]);
+      const refused = await svc.consentRefused(love, [{ id: "s1", memberId: bMember as MemberId, to: B, body: "hello", kind: "transactional", proactive: false, system: false, ts: clock.now() }]);
       expect([...refused]).toEqual(["s1"]);
     });
 
@@ -810,14 +810,14 @@ async function pgPart(b: Block): Promise<void> {
       expect(rows.map((r: any) => [r.target_id, r.actor === "pat@example.com"])).toEqual([["opp_none", false], ["opp_none2", true]]);
     });
 
-    await b.run("pg: the weekly bias monitor stores a report per slop network and the staff API serves it (aggregates only)", async () => {
-      const r = await svc.weeklyBias(slop, true);
-      expect(r?.network).toBe("slop:nyc");
-      expect(await svc.weeklyBias(slop)).toBeUndefined(); // not again within the week
+    await b.run("pg: the weekly bias monitor stores a report per love network and the staff API serves it (aggregates only)", async () => {
+      const r = await svc.weeklyBias(love, true);
+      expect(r?.network).toBe("love:nyc");
+      expect(await svc.weeklyBias(love)).toBeUndefined(); // not again within the week
       const res = await staff("/bias", CONSOLE);
       const j = await res.json() as { ok: boolean; reports: { network: string; report: { groups: Record<string, unknown> } }[] };
       expect([res.status, j.ok, j.reports.length]).toEqual([200, true, 1]);
-      expect(JSON.stringify(j)).not.toMatch(/slop_[0-9a-f-]{8}/);
+      expect(JSON.stringify(j)).not.toMatch(/love_[0-9a-f-]{8}/);
     });
 
     await b.run("pg: creep_cross_app_quarantine — banned photo SHA-256 refuses re-upload by another account and safety quarantine propagates across apps", async () => {
@@ -825,22 +825,22 @@ async function pgPart(b: Block): Promise<void> {
       const [bannedHashes] = await svc.sql`select count(*)::int as n from platform.banned_media_hashes where person_id = ${bPerson!}`;
       expect(bannedHashes.n).toBeGreaterThanOrEqual(1);
       const C = PHONE(9);
-      await text(C, "slop");
+      await text(C, "love");
       expect(await text(C, "Taylor, 30")).toBe("joined");
       await text(C, "", ["https://media.test/c0.jpg"]);
       await text(C, "yes photos");
       const cPerson = (await personOf(C))!;
-      const upRefused = await svc.photos.upload(cPerson, "slop", jpegWithExif(), PHOTO_CONSENT.version);
+      const upRefused = await svc.photos.upload(cPerson, "love", jpegWithExif(), PHOTO_CONSENT.version);
       expect(upRefused).toEqual({ ok: false, reason: "banned" });
 
-      const slopMemberId = (await svc.people.getMembership(cPerson, "slop"))!.memberId;
-      await svc.accounts.recordSafetyQuarantine(cPerson, "cross_app_test", "friends", "rep-x", clock.now());
-      const snapRestricted = await loadSnapshot(svc.sql, clock.now(), { app: "slop" });
-      const mRest = snapRestricted.members.find(m => m.id === slopMemberId) as (Member & { accountStatus?: string }) | undefined;
+      const loveMemberId = (await svc.people.getMembership(cPerson, "love"))!.memberId;
+      await svc.accounts.recordSafetyQuarantine(cPerson, "cross_app_test", "friendship", "rep-x", clock.now());
+      const snapRestricted = await loadSnapshot(svc.sql, clock.now(), { app: "love" });
+      const mRest = snapRestricted.members.find(m => m.id === loveMemberId) as (Member & { accountStatus?: string }) | undefined;
       expect(mRest?.accountStatus).toBe("restricted");
       await svc.accounts.clearSafetyQuarantine(cPerson, clock.now() + 1000);
-      const snapCleared = await loadSnapshot(svc.sql, clock.now() + 1000, { app: "slop" });
-      const mClear = snapCleared.members.find(m => m.id === slopMemberId) as (Member & { accountStatus?: string }) | undefined;
+      const snapCleared = await loadSnapshot(svc.sql, clock.now() + 1000, { app: "love" });
+      const mClear = snapCleared.members.find(m => m.id === loveMemberId) as (Member & { accountStatus?: string }) | undefined;
       expect(mClear?.accountStatus).toBe("active");
     });
   } finally {

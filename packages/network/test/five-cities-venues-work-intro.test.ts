@@ -15,15 +15,15 @@ import {
   type VenueRecord,
 } from "@thenetwork/core";
 import {
-  friendsKit,
+  friendshipKit,
   plans,
   planFirstDate,
-  SLOP_ENGINE_CONFIG,
-  PEON_ENGINE_CONFIG,
-  type SlopProfile,
+  LOVE_ENGINE_CONFIG,
+  CAREER_ENGINE_CONFIG,
+  type LoveProfile,
 } from "@thenetwork/engine";
-import { extractSlopProfile } from "../../engine/src/packs/dating/extract.ts";
-import { SIM_HOME_ZIPS, ZIPS } from "../../engine/src/packs/dating/zips.ts";
+import { extractLoveProfile } from "../../engine/src/packs/love/extract.ts";
+import { SIM_HOME_ZIPS, ZIPS } from "../../engine/src/packs/love/zips.ts";
 import { isValidWorkVideoLink } from "../src/network.ts";
 import { fetchMediaCapped } from "../service/photoIntake.ts";
 import {
@@ -44,42 +44,42 @@ import { networkTextCanProduceInboxItem } from "../../core/src/generated/notific
 import { cofounderIntentObjective } from "../../core/src/generated/cofounderIntent.ts";
 import { parsePosting, postingFacts, postingFromFacts } from "../src/jobs.ts";
 import { localDateParts, tzForCity } from "../src/outreach.ts";
-import { appWiring, slopVenue } from "../service/packs.ts";
+import { appWiring, loveVenue } from "../service/packs.ts";
 import { CONVERSATION_CITIES } from "../service/service.ts";
 import { Mini, START } from "./mini.ts";
 
 describe("five-city engine and network support", () => {
   test("all five launch cities are wired across service, packs, timezones, and zips", () => {
     expect([...CONVERSATION_CITIES]).toEqual([...LAUNCH_CITIES]);
-    expect(SLOP_ENGINE_CONFIG.cities).toEqual([...LAUNCH_CITIES]);
-    expect(PEON_ENGINE_CONFIG.cities).toEqual([...LAUNCH_CITIES]);
+    expect(LOVE_ENGINE_CONFIG.cities).toEqual([...LAUNCH_CITIES]);
+    expect(CAREER_ENGINE_CONFIG.cities).toEqual([...LAUNCH_CITIES]);
     expect(SIM_HOME_ZIPS.slice(0, 5)).toEqual(["94102", "94103", "94107", "94109", "94110"]);
     expect(ZIPS.find(z => z.zip === "60607")?.market).toBe("chicago");
     expect(ZIPS.find(z => z.zip === "33131")?.market).toBe("miami");
 
     for (const city of LAUNCH_CITIES) {
       expect(tzForCity(city)).toBe(CITY_TZ[city]);
-      const wiring = appWiring("slop", city);
-      expect(wiring.pack?.id).toBe("slop");
+      const wiring = appWiring("love", city);
+      expect(wiring.pack?.id).toBe("love");
       expect(planVenuesForCity(city).length).toBeGreaterThan(0);
-      expect(friendsKit.cityNeighborhoods(city).length).toBeGreaterThan(0);
-      expect(friendsKit.cityVenues(city, plans.ACTIVITIES).length).toBeGreaterThan(0);
+      expect(friendshipKit.cityNeighborhoods(city).length).toBeGreaterThan(0);
+      expect(friendshipKit.cityVenues(city, plans.ACTIVITIES).length).toBeGreaterThan(0);
     }
   });
 
-  test("Chicago and Miami slop extraction, non-drinker date planning, and venues", () => {
-    const chi = extractSlopProfile(["I live in West Loop, zip 60607, I don't drink, looking for women."]);
+  test("Chicago and Miami love extraction, non-drinker date planning, and venues", () => {
+    const chi = extractLoveProfile(["I live in West Loop, zip 60607, I don't drink, looking for women."]);
     expect(chi.location?.value.zip).toBe("60607");
     expect(chi.values?.drinking?.value).toBe("never");
 
-    const mia = extractSlopProfile(["I'm in Brickell 33131, Miami, into coffee and running."]);
+    const mia = extractLoveProfile(["I'm in Brickell 33131, Miami, into coffee and running."]);
     expect(mia.location?.value.zip).toBe("33131");
 
     const emptyHist = {
       yes: 0, no: 0, silent: 0, dates: 0, noShows: 0, backouts: 0, negativeFrom: 0, contextualBlocks: 0,
       attendedSlots: [], rated: [], ratedSelf: [], ratedBody: [],
     };
-    const nonDrinkerA: SlopProfile = {
+    const nonDrinkerA: LoveProfile = {
       id: "a",
       age: 29,
       adult: true,
@@ -111,7 +111,7 @@ describe("five-city engine and network support", () => {
       interestFacet: new Map(),
       history: emptyHist,
     };
-    const drinkerB: SlopProfile = {
+    const drinkerB: LoveProfile = {
       ...nonDrinkerA,
       id: "b",
       is: "man",
@@ -124,7 +124,7 @@ describe("five-city engine and network support", () => {
     expect(datePlan!.activity).not.toBe("drinks");
     expect(datePlan!.venue).not.toContain("bar");
 
-    const vChi = slopVenue([{ lat: 41.885, lon: -87.647 }], "drinks", Date.UTC(2026, 9, 8, 23), "chicago", { nonDrinker: true });
+    const vChi = loveVenue([{ lat: 41.885, lon: -87.647 }], "drinks", Date.UTC(2026, 9, 8, 23), "chicago", { nonDrinker: true });
     expect(vChi).toBeDefined();
     expect(vChi?.timeZone).toBe(CITY_TZ.chicago);
     const vRec = ALL_SEED_VENUES.find(v => v.id === vChi?.id);
@@ -132,7 +132,7 @@ describe("five-city engine and network support", () => {
     expect(vRec?.alcoholOptional).toBe(true);
   });
 
-  test("peon postings preserve city across all five markets", () => {
+  test("career postings preserve city across all five markets", () => {
     const parsed = parsePosting("We're hiring a product designer, level 2, 2 openings, $110k-$140k, hybrid in West Loop, Chicago. Must have Figma level 2");
     expect(parsed.city).toBe("chicago");
     const facts = postingFacts({
@@ -242,7 +242,7 @@ describe("VenueManager intelligence", () => {
     // Never pick a bar for a non-drinker
     const nd = vm.pickForMatch({
       city: "sf",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["Mission", "Hayes Valley"],
       members: [mPrefs("m1", { drinksAlcohol: false }), mPrefs("m2", { drinksAlcohol: true })],
@@ -255,7 +255,7 @@ describe("VenueManager intelligence", () => {
     // Respect lowest budget tier in the group
     const budget = vm.pickForMatch({
       city: "la",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["Silver Lake", "Echo Park"],
       members: [mPrefs("m1", { maxBudgetTier: 1 }), mPrefs("m2", { maxBudgetTier: 4 })],
@@ -267,7 +267,7 @@ describe("VenueManager intelligence", () => {
     const teen = vm.pickForMatch({
       city: "miami",
       mode: "group",
-      app: "friends",
+      app: "friendship",
       teenFriendAllowed: true,
       startMs: daytimeMs,
       memberAreas: ["Brickell", "Wynwood"],
@@ -283,7 +283,7 @@ describe("VenueManager intelligence", () => {
     vm.recordVisit("m1", firstId);
     const second = vm.pickForMatch({
       city: "sf",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["Mission", "Hayes Valley"],
       members: [mPrefs("m1", { drinksAlcohol: false }), mPrefs("m2", { drinksAlcohol: true })],
@@ -294,7 +294,7 @@ describe("VenueManager intelligence", () => {
     vm.recordRejection("m2", secondId);
     const third = vm.pickForMatch({
       city: "sf",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["Mission", "Hayes Valley"],
       members: [mPrefs("m1", { drinksAlcohol: false }), mPrefs("m2", { drinksAlcohol: true })],
@@ -308,7 +308,7 @@ describe("VenueManager intelligence", () => {
     expect(vm.getVenue(targetId)?.status).toBe("suspect_closed");
     const afterQuarantine = vm.pickForMatch({
       city: "sf",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["Mission", "Hayes Valley"],
       members: [mPrefs("m1", { drinksAlcohol: false }), mPrefs("m2", { drinksAlcohol: true })],
@@ -350,7 +350,7 @@ describe("VenueManager intelligence", () => {
         });
       }
       const picks = (strictPreferences: boolean) => vm.pickForMatch({
-        city: "sf", mode: "solo", app: "friends", startMs: at, memberAreas: ["Mission"],
+        city: "sf", mode: "solo", app: "friendship", startMs: at, memberAreas: ["Mission"],
         members: [{
           ...mPrefs("m1"), drinksAlcohol: !strictPreferences, vegetarian: strictPreferences,
           vegan: strictPreferences, wheelchairNeeded: strictPreferences,
@@ -378,7 +378,7 @@ describe("VenueManager intelligence", () => {
     vm.upsertVenue(unmarked);
     vm.upsertVenue(verified);
     const rank = (age: number, teenFriendAllowed: boolean) => vm.pickForMatch({
-      city: "sf", mode: "date", app: "friends", startMs: at, memberAreas: ["Mission"],
+      city: "sf", mode: "love", app: "friendship", startMs: at, memberAreas: ["Mission"],
       members: [mPrefs("a", { age, drinksAlcohol: false }), mPrefs("b", { age, drinksAlcohol: false })],
       teenFriendAllowed,
     }, at).candidates.map(candidate => candidate.venue.id);
@@ -414,7 +414,7 @@ describe("VenueManager intelligence", () => {
     // >= 10 local venues qualify in NYC -> ZERO external search calls
     const plenty = await vm.pickForMatchAsync({
       city: "nyc",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["East Village", "SoHo"],
       members: [mPrefs("u1"), mPrefs("u2")],
@@ -428,7 +428,7 @@ describe("VenueManager intelligence", () => {
     const excludeMost = allNyc.slice(0, allNyc.length - 3);
     const scarce = await vm.pickForMatchAsync({
       city: "nyc",
-      mode: "date",
+      mode: "love",
       startMs: daytimeMs,
       memberAreas: ["East Village", "SoHo"],
       members: [mPrefs("u1", { visitedVenueIds: excludeMost }), mPrefs("u2")],
@@ -517,7 +517,7 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
       b: { firstName: "Bren", age: 17, teenReady: true, birthKey: 20090115 },
     }, undefined, to => quiet && to === "a" ? "deferred" : "sent");
     coord.registerMeetup({
-      meetupId: "fixture-teen-brief", app: "friends", city: "nyc", startMs: at,
+      meetupId: "fixture-teen-brief", app: "friendship", city: "nyc", startMs: at,
       participants: ["a", "b"], primaryVenueId: venue.id,
     });
     coord.tick(at - 85 * MINUTE);
@@ -546,7 +546,7 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     }, catalog === "local" ? undefined : () => catalog === "present" ? backup : undefined);
     if (catalog !== "present") vm.upsertVenue(backup);
     coord.registerMeetup({
-      meetupId: "fixture-teen-closure", app: "friends", city: "nyc", startMs: at,
+      meetupId: "fixture-teen-closure", app: "friendship", city: "nyc", startMs: at,
       participants: ["a", "b"], primaryVenueId: primary.id, backupVenueId: backup.id,
     });
     const reply = coord.handleInbound("a", "The cafe is closed today.", at);
@@ -654,7 +654,7 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     });
     minorHost.coord.registerMeetup({
       meetupId: "m-teen",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       startMs,
       participants: ["t1", "t2"],
@@ -674,7 +674,7 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
     });
     coord.registerMeetup({
       meetupId: "g-1",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       startMs,
       participants: ["a", "b", "c"],
@@ -854,8 +854,8 @@ describe("MeetupCoordinator on-site arrival and safety", () => {
   });
 });
 
-describe("peon work-intro regression (no physical venues or meetings)", () => {
-  test("Cofounder and peon professional intros never pick a venue, pick WarmEmail/RelayShare/Video channels when transports exist, and run T+72h bounce + T+7d 10:00 local outcome check-ins", async () => {
+describe("career work-intro regression (no physical venues or meetings)", () => {
+  test("Cofounder and career professional intros never pick a venue, pick WarmEmail/RelayShare/Video channels when transports exist, and run T+72h bounce + T+7d 10:00 local outcome check-ins", async () => {
     const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
     const sentEmails: Array<{ oppId: string; candidateEmail: string; managerEmail: string }> = [];
     const w = new Mini(
@@ -864,7 +864,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "ai"], skills: ["product"], quietHours: [23, 7] },
       ],
       {
-        app: "peon",
+        app: "career",
         workIntroEmailOf: id => emails[id],
       },
       {
@@ -876,8 +876,8 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     );
     await w.onboard("a", "b");
     w.intents.push(
-      { id: "cf-a", memberId: "a", app: "peon", objective: cofounderIntentObjective, category: "professional", details: cofounderConsentMarker, horizonDays: 60, status: "active", createdAt: w.clock.now() },
-      { id: "cf-b", memberId: "b", app: "peon", objective: cofounderIntentObjective, category: "professional", details: cofounderConsentMarker, horizonDays: 60, status: "active", createdAt: w.clock.now() },
+      { id: "cf-a", memberId: "a", app: "career", objective: cofounderIntentObjective, category: "professional", details: cofounderConsentMarker, horizonDays: 60, status: "active", createdAt: w.clock.now() },
+      { id: "cf-b", memberId: "b", app: "career", objective: cofounderIntentObjective, category: "professional", details: cofounderConsentMarker, horizonDays: 60, status: "active", createdAt: w.clock.now() },
     );
 
     const oppId = w.propose(["a", "b"], { category: "professional", objective: "Cofounder intro" });
@@ -926,7 +926,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
     expect(checkins).toHaveLength(2);
   });
 
-  test("peon work intro never fabricates WarmEmail or linkless ScheduledVideo without real transports, and skips spurious bounce checks on RelayShare or answered threads", async () => {
+  test("career work intro never fabricates WarmEmail or linkless ScheduledVideo without real transports, and skips spurious bounce checks on RelayShare or answered threads", async () => {
     const emails: Record<string, string> = { a: "ana@example.com", b: "ben@example.com" };
     // Even with emails on file, missing sendWorkEmail transport falls back honestly to RelayShare
     const wNoEmailTransport = new Mini(
@@ -934,7 +934,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups"], quietHours: [23, 7] },
       ],
-      { app: "peon", workIntroEmailOf: id => emails[id] },
+      { app: "career", workIntroEmailOf: id => emails[id] },
     );
     await wNoEmailTransport.onboard("a", "b");
 
@@ -965,7 +965,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], quietHours: [23, 7] },
       ],
-      { app: "peon" },
+      { app: "career" },
     );
     await wNoVideoProvider.onboard("a", "b");
     const noLinkOppId = wNoVideoProvider.propose(["a", "b"], { category: "professional", objective: "Video intro without provider" });
@@ -982,7 +982,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], quietHours: [23, 7] },
       ],
-      { app: "peon" },
+      { app: "career" },
       {
         createVideoMeeting: req => ({ url: `https://meet.ntwrk.party/room/${req.oppId}` }),
       },
@@ -1009,7 +1009,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups"], quietHours: [21, 9] },
         { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups"], quietHours: [21, 9] },
       ],
-      { app: "peon", workIntroEmailOf: id => emails[id] },
+      { app: "career", workIntroEmailOf: id => emails[id] },
       { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
     );
     await wAnswered.onboard("a", "b");
@@ -1071,7 +1071,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "a", name: "Ana Diaz", age: 29, area: "Williamsburg", interests: ["design"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 34, area: "SoHo", interests: ["design"], quietHours: [23, 7] },
       ],
-      { app: "peon", workIntroEmailOf: id => emails[id] },
+      { app: "career", workIntroEmailOf: id => emails[id] },
       {
         sendWorkEmail: req => {
           sentEmails.push(req.oppId);
@@ -1099,7 +1099,7 @@ describe("peon work-intro regression (no physical venues or meetings)", () => {
         { id: "a", name: "Ana Diaz", age: 29, area: "Williamsburg", interests: ["design"], quietHours: [23, 7] },
         { id: "b", name: "Ben Ito", age: 34, area: "SoHo", interests: ["design"], quietHours: [23, 7] },
       ],
-      { app: "peon", workIntroEmailOf: id => emails[id] },
+      { app: "career", workIntroEmailOf: id => emails[id] },
       {
         sendWorkEmail: req => {
           sentEmails.push(req.oppId);

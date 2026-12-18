@@ -4,7 +4,7 @@ import { withSignedTurnFixture, type FixtureApp, type FixtureMember } from "./si
 import { serveJourney } from "./serveJourney.ts";
 
 type ProfileMember = FixtureMember & { output: ProfileShown[] };
-const appId = (app: ProfileApp): FixtureApp => app === "Slop" ? "slop" : "friends";
+const appId = (app: ProfileApp): FixtureApp => app === "Love" ? "love" : "friendship";
 
 await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
   const members = new Map<string, ProfileMember>();
@@ -15,18 +15,18 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
     const current = members.get(key);
     if (current) return current;
     const id = ++sequence;
-    const slop = `Slop garden journal reference ${id}.`;
-    const friends = `Friends bicycle notes reference ${id}.`;
-    const member = { ...await createMember({ slop, friends }), output: [] };
-    markers.set(slop, { personId: member.personId, app: "slop" });
-    markers.set(friends, { personId: member.personId, app: "friends" });
+    const love = `Love garden journal reference ${id}.`;
+    const friendship = `Friendship bicycle notes reference ${id}.`;
+    const member = { ...await createMember({ love, friendship }), output: [] };
+    markers.set(love, { personId: member.personId, app: "love" });
+    markers.set(friendship, { personId: member.personId, app: "friendship" });
     members.set(key, member);
     return member;
   }
 
   const memberships = (member: ProfileMember) => Promise.all([
-    service.accounts.store.getMembership(member.personId, "slop"),
-    service.accounts.store.getMembership(member.personId, "friends"),
+    service.accounts.store.getMembership(member.personId, "love"),
+    service.accounts.store.getMembership(member.personId, "friendship"),
   ]);
   const joined = (membership: Awaited<ReturnType<typeof memberships>>[number]) =>
     !!membership && membership.state !== "removed";
@@ -39,11 +39,11 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
       const before = await memberships(member);
       member.output = [];
       if (event.type === "leaveProfileApp") {
-        const other = target === "slop" ? "friends" : "slop";
+        const other = target === "love" ? "friendship" : "love";
         const otherMayText = await service.accounts.optedIn(other, member.phone);
         const { response } = await sendTurn(member.phone,
-          target === "slop" ? "leave slop date" : "unsubscribe from friends dot help");
-        if (joined(before[target === "slop" ? 0 : 1]) && (response.outcome !== "handled"
+          target === "love" ? "leave love date" : "unsubscribe from friends dot help");
+        if (joined(before[target === "love" ? 0 : 1]) && (response.outcome !== "handled"
           || response.consent?.state !== "opted_out"
           || response.consent.scope !== "app"
           || response.consent.app !== target)) throw new Error("A member's leave did not return an app opt-out");
@@ -53,7 +53,7 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
         return "accepted";
       }
       const subject = event.kind === "ReadSomeoneElse" ? "Jordan's" : "my";
-      const forced = event.kind === "ReadOnOtherLine" ? target === "slop" ? "friends" : "slop" : undefined;
+      const forced = event.kind === "ReadOnOtherLine" ? target === "love" ? "friendship" : "love" : undefined;
       const { response } = await sendTurn(member.phone, `Show ${subject} ${APPS[target].name} profile`, { app: forced });
       if (response.outcome !== "handled" || response.delivery !== "collected")
         throw new Error("A saved profile read did not take the collected reply path");
@@ -63,15 +63,15 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
       for (const [marker, entry] of markers) {
         if (!text.includes(marker)) continue;
         if (entry.personId !== member.personId) throw new Error("Read revealed a different person's saved fields");
-        member.output.push(entry.app === "slop" ? "SlopProfile" : "FriendsProfile");
+        member.output.push(entry.app === "love" ? "LoveProfile" : "FriendshipProfile");
       }
       if (text.includes("Here is your saved") && !member.output.length)
         throw new Error("A profile reply did not contain the person's saved fixture fields");
       return "accepted";
     },
     async observe(key): Promise<ProfileMemberships> {
-      const [slop, friends] = await memberships(await memberFor(key));
-      return { inSlop: joined(slop), inFriends: joined(friends) };
+      const [love, friendship] = await memberships(await memberFor(key));
+      return { inLove: joined(love), inFriendship: joined(friendship) };
     },
     async observeOutput(key) { return (await memberFor(key)).output; },
   });

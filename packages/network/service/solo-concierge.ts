@@ -36,9 +36,9 @@ function resolveSoloFallbackDomainAndKind(
   hobbies: readonly string[],
 ): { domain: ExternalRecDomain; kind: ExternalRecKind } {
   if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
-  if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
-  if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
-  if (appId === "friends") return { domain: "friendship", kind: "ExtPublicEvent" };
+  if (appId === "love") return { domain: "love", kind: "ExtLoveSingles" };
+  if (appId === "career") return { domain: "career", kind: "ExtJobOrGig" };
+  if (appId === "friendship") return { domain: "friendship", kind: "ExtPublicEvent" };
   if (hobbies.some(tag => EXCHANGE_TAG_RE.test(tag))) {
     return { domain: "exchange", kind: "ExtClassifiedExchange" };
   }

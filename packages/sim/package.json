@@ -6,7 +6,7 @@
   "main": "src/index.ts",
   "scripts": {
     "sim": "node --import tsx --env-file-if-exists=.env src/cli.ts",
-    "slop": "node --import tsx --env-file-if-exists=.env src/apps/slop/cli.ts"
+    "love": "node --import tsx --env-file-if-exists=.env src/apps/love/cli.ts"
   },
   "dependencies": {
     "@thenetwork/blooio": "workspace:*",

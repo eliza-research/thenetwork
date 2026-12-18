@@ -16,7 +16,7 @@ import { PHOTO_SEND_NOTICE, PhotoRelayService, PgPhotoRelayStore } from "../src/
 import { PHOTO_UPLOAD_PATH, PhotoUploadLinks } from "../src/photo-upload-link.ts";
 import { simulatedPhotoScreen } from "../src/photo-screen.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import type { AppearanceScore } from "../../engine/src/packs/dating/appearance.ts";
+import type { AppearanceScore } from "../../engine/src/packs/love/appearance.ts";
 import { CostLedger, PgCostSink } from "../../network/service/cost.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
@@ -175,7 +175,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     let now = Date.UTC(2026, 9, 9, 15);
     const svc = new PhotoService({
       people, meta, storage: o.storage ? o.storage(new LocalDiskPhotoStorage(dir)) : new LocalDiskPhotoStorage(dir), signingKey: "test-key", now: () => now, rater: o.rater,
-      eligible: async (personId, app) => app === "slop" && verified.has(personId),
+      eligible: async (personId, app) => app === "love" && verified.has(personId),
       banned: personId => people.isBanned("", personId),
       onRating: async (personId, _app, s) => { ratings.push({ personId, score: s }); },
       onRemoved: async personId => {
@@ -184,20 +184,20 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       },
       ...(o.log ? { log: o.log } : {}),
     });
-    /** A person with a live slop membership (verified unless told otherwise). */
+    /** A person with a live love membership (verified unless told otherwise). */
     const person = async (age: number | null, verify = true) => {
       const k = n++;
       const phoneHash = `photos-test-${process.pid}-${k}`;
       const p = await people.createPerson({ id: crypto.randomUUID(), e164: `+1212555${String(1000 + k).padStart(4, "0")}`, method: "otp_sms", at: now, lowestAge: age, phoneHash });
       phoneHashes.set(p.id, phoneHash);
-      await people.putMembership({ app: "slop", personId: p.id, memberId: `slop_photos_${process.pid}_${k}`, state: "active", review: null, firstName: `P${k}`, profile: {}, joinedAt: now, leftAt: null });
+      await people.putMembership({ app: "love", personId: p.id, memberId: `love_photos_${process.pid}_${k}`, state: "active", review: null, firstName: `P${k}`, profile: {}, joinedAt: now, leftAt: null });
       if (verify) verified.add(p.id);
       return p.id;
     };
     return { svc, meta, dir, verified, ratings, removed, person, files: () => { try { return readdirSync(dir); } catch { return []; } }, tick: (ms: number) => { now += ms; }, at: () => now };
   }
   /** `consent` null: no consent header at all. */
-  const up = (svc: PhotoService, id: string, bytes = jpeg(), app: AppId = "slop", consent: string | null = PHOTO_CONSENT.version) => svc.upload(id, app, bytes, consent ?? undefined);
+  const up = (svc: PhotoService, id: string, bytes = jpeg(), app: AppId = "love", consent: string | null = PHOTO_CONSENT.version) => svc.upload(id, app, bytes, consent ?? undefined);
   const rowsOf = async (personId: string) => Number((await sql`select count(*)::int as n from platform.photos where person_id = ${personId}::uuid`)[0].n);
 
   test("adults only: under 18 and an unknown age are refused, and nothing is stored", async () => {
@@ -215,9 +215,9 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const unverified = await t.person(30, false);
     expect(await up(t.svc, unverified)).toEqual({ ok: false, reason: "not_verified" });
     const adult = await t.person(30);
-    expect(await up(t.svc, adult, jpeg(), "slop", null)).toEqual({ ok: false, reason: "consent_required" });
-    expect(await up(t.svc, adult, jpeg(), "slop", "2020-01-01")).toEqual({ ok: false, reason: "consent_required" });
-    expect(await up(t.svc, adult, jpeg(), "friends")).toEqual({ ok: false, reason: "app_not_allowed" });
+    expect(await up(t.svc, adult, jpeg(), "love", null)).toEqual({ ok: false, reason: "consent_required" });
+    expect(await up(t.svc, adult, jpeg(), "love", "2020-01-01")).toEqual({ ok: false, reason: "consent_required" });
+    expect(await up(t.svc, adult, jpeg(), "friendship")).toEqual({ ok: false, reason: "app_not_allowed" });
     expect(await up(t.svc, adult, new Uint8Array(PHOTO_MAX_BYTES + 1))).toEqual({ ok: false, reason: "too_large" });
     expect(await up(t.svc, adult, enc("GIF89a not allowed"))).toEqual({ ok: false, reason: "bad_type" });
     const r = await up(t.svc, adult);
@@ -226,8 +226,8 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect(file).toMatch(/^[a-f0-9]{48}$/);
     const stored = new Uint8Array(await fileAt(join(t.dir, file!)).arrayBuffer());
     expect(has(stored, "GPS")).toBe(false);
-    const [row] = await t.meta.list(adult, "slop");
-    expect(row).toMatchObject({ personId: adult, app: "slop", consentVersion: PHOTO_CONSENT.version, contentType: "image/jpeg", bytes: stored.length });
+    const [row] = await t.meta.list(adult, "love");
+    expect(row).toMatchObject({ personId: adult, app: "love", consentVersion: PHOTO_CONSENT.version, contentType: "image/jpeg", bytes: stored.length });
     for (let i = 1; i < PHOTO_MAX_PER_PERSON; i++) expect((await up(t.svc, adult)).ok).toBe(true);
     expect(await up(t.svc, adult)).toEqual({ ok: false, reason: "too_many" });
   }, T);
@@ -239,11 +239,11 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect((await up(t.svc, adult)).ok).toBe(true);
     expect(t.ratings).toEqual([{ personId: adult, score }]);
     await stateAge(adult, 16, t.at());
-    expect(await t.svc.rate(adult, "slop")).toEqual({ rated: false, refused: "adults_only" });
+    expect(await t.svc.rate(adult, "love")).toEqual({ rated: false, refused: "adults_only" });
     const other = await t.person(31);
     expect((await up(t.svc, other)).ok).toBe(true);
     t.verified.delete(other);
-    expect(await t.svc.rate(other, "slop")).toEqual({ rated: false, refused: "not_verified" });
+    expect(await t.svc.rate(other, "love")).toEqual({ rated: false, refused: "not_verified" });
     expect(calls).toBe(2);
     // Without a rater nothing is rated and photos still work.
     const plain = setup();
@@ -259,10 +259,10 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect((await up(t.svc, id)).ok).toBe(true);
     expect((await up(t.svc, id)).ok).toBe(true);
     const before = calls;
-    const [first] = await t.meta.list(id, "slop");
+    const [first] = await t.meta.list(id, "love");
     rmSync(join(t.dir, first!.storageKey));
     t.ratings.length = 0;
-    expect(await t.svc.rate(id, "slop")).toEqual({ rated: false, refused: "not_found" });
+    expect(await t.svc.rate(id, "love")).toEqual({ rated: false, refused: "not_found" });
     expect([calls - before, t.ratings.length]).toEqual([0, 0]);
   }, T);
 
@@ -273,8 +273,8 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const cases: [string, (personId: string) => Promise<void>, PhotoRefusal][] = [
       ["age", personId => stateAge(personId, 16, t.at()), "adults_only"],
       ["ban", personId => people.ban({ id: `ban_${personId}`, scope: "person", personId, phoneHash: null, reason: "test", reportId: null, bannedBy: "safety@example.org", at: Date.now() }), "banned"],
-      ["leave", personId => people.forgetMembership(personId, "slop", Date.now()), "not_member"],
-      ["photo", async personId => { for (const r of await t.meta.list(personId, "slop")) await t.meta.delete(r.id); }, "not_found"],
+      ["leave", personId => people.forgetMembership(personId, "love", Date.now()), "not_member"],
+      ["photo", async personId => { for (const r of await t.meta.list(personId, "love")) await t.meta.delete(r.id); }, "not_found"],
     ];
     for (const [name, change, refused] of cases) {
       during = undefined;
@@ -284,7 +284,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       t.ratings.length = 0;
       during = () => change(id);
       const before = calls;
-      expect([name, await t.svc.rate(id, "slop")]).toEqual([name, { rated: false, refused }]);
+      expect([name, await t.svc.rate(id, "love")]).toEqual([name, { rated: false, refused }]);
       expect([name, calls - before, t.ratings.length]).toEqual([name, 1, 0]);
     }
   }, T);
@@ -299,7 +299,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     });
     expect((await up(svc, id)).ok).toBe(true);
     expect(t.removed).toContain(id);
-    expect(await svc.rate(id, "slop")).toEqual({ rated: false, refused: "adults_only" });
+    expect(await svc.rate(id, "love")).toEqual({ rated: false, refused: "adults_only" });
   }, T);
 
   test("each rater try is a photo_rating row in the cost ledger (three tries, three rows); a refusal costs nothing", async () => {
@@ -312,14 +312,14 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect(await metered.rate({ age: 30, ageVerified: true }, photos)).toEqual(score);
     expect(await metered.rate({ age: 16, ageVerified: true }, photos)).toBe(null);
     const rows = await sql`select kind, app_id, quantity from network.cost_ledger order by at, id` as { kind: string; app_id: string; quantity: number }[];
-    expect(rows.map(r => [r.kind, r.app_id, Number(r.quantity)])).toEqual([["photo_rating", "slop", 2], ["photo_rating", "slop", 2], ["photo_rating", "slop", 2]]);
+    expect(rows.map(r => [r.kind, r.app_id, Number(r.quantity)])).toEqual([["photo_rating", "love", 2], ["photo_rating", "love", 2], ["photo_rating", "love", 2]]);
   }, T);
 
   test("staff links: signed, 5 minutes, adults only at read time; no public URL exists", async () => {
     const t = setup();
     const adult = await t.person(33);
     await up(t.svc, adult);
-    const links = await t.svc.staffLinks(adult, "slop", "https://slop.date");
+    const links = await t.svc.staffLinks(adult, "love", "https://slop.date");
     expect(links.ok).toBe(true);
     const [l] = links.ok ? links.value : [];
     expect(l!.url).toMatch(/^https:\/\/slop\.date\/api\/photos\/view\/ph_[a-f0-9]{24}\?exp=\d+&sig=[\w-]+$/);
@@ -331,7 +331,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     t.tick(PHOTO_VIEW_TTL_MS + 1);
     expect(await t.svc.view(id, exp, sig)).toBeUndefined();
     const kid = await t.person(16);
-    expect(await t.svc.staffLinks(kid, "slop", "https://slop.date")).toEqual({ ok: false, reason: "adults_only" });
+    expect(await t.svc.staffLinks(kid, "love", "https://slop.date")).toEqual({ ok: false, reason: "adults_only" });
   }, T);
 
   test("an open person minor signal refuses upload, rating, relay, staff links and views for an adult and keeps the stored photos; a removed signal lets them work again", async () => {
@@ -340,24 +340,24 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const adult = await t.person(30);
     const first = await up(t.svc, adult);
     if (!first.ok) throw new Error(JSON.stringify(first));
-    const links = await t.svc.staffLinks(adult, "slop", "https://slop.date");
+    const links = await t.svc.staffLinks(adult, "love", "https://slop.date");
     if (!links.ok) throw new Error(JSON.stringify(links));
     const u = new URL(links.value[0]!.url);
     const view = () => t.svc.view(u.pathname.split("/").pop()!, Number(u.searchParams.get("exp")), u.searchParams.get("sig")!);
     const before = calls;
     await sql`insert into platform.person_minor_signals (person_id, at) values (${adult}::uuid, ${new Date(t.at())})`;
     expect(await up(t.svc, adult)).toEqual({ ok: false, reason: "adults_only" });
-    expect(await t.svc.rate(adult, "slop")).toEqual({ rated: false, refused: "adults_only" });
-    expect(await t.svc.staffLinks(adult, "slop", "https://slop.date")).toEqual({ ok: false, reason: "adults_only" });
-    expect(await t.svc.relayPhoto(adult, "slop", first.value.id)).toBeUndefined();
+    expect(await t.svc.rate(adult, "love")).toEqual({ rated: false, refused: "adults_only" });
+    expect(await t.svc.staffLinks(adult, "love", "https://slop.date")).toEqual({ ok: false, reason: "adults_only" });
+    expect(await t.svc.relayPhoto(adult, "love", first.value.id)).toBeUndefined();
     expect(await view()).toBeUndefined();
     expect(calls).toBe(before);
-    expect(await t.svc.holdAllowed(adult, "slop")).toBe(true);
+    expect(await t.svc.holdAllowed(adult, "love")).toBe(true);
     expect(await rowsOf(adult)).toBe(1);
     await sql`delete from platform.person_minor_signals where person_id = ${adult}::uuid`;
     expect((await up(t.svc, adult)).ok).toBe(true);
-    expect((await t.svc.staffLinks(adult, "slop", "https://slop.date")).ok).toBe(true);
-    expect((await t.svc.relayPhoto(adult, "slop", first.value.id))?.id).toBe(first.value.id);
+    expect((await t.svc.staffLinks(adult, "love", "https://slop.date")).ok).toBe(true);
+    expect((await t.svc.relayPhoto(adult, "love", first.value.id))?.id).toBe(first.value.id);
     expect((await view())?.contentType).toBe("image/jpeg");
   }, T);
 
@@ -366,9 +366,9 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const adult = await t.person(27);
     await up(t.svc, adult); await up(t.svc, adult);
     expect(t.files()).toHaveLength(2);
-    expect(await t.svc.deleteFor(adult, "slop")).toBe(2);
+    expect(await t.svc.deleteFor(adult, "love")).toBe(2);
     expect(t.files()).toHaveLength(0);
-    expect(await t.svc.list(adult, "slop")).toEqual([]);
+    expect(await t.svc.list(adult, "love")).toEqual([]);
     expect(await rowsOf(adult)).toBe(0);
   }, T);
 
@@ -379,7 +379,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       put: async (k, b, type) => { entered(); await gate.released; await inner.put(k, b, type); } }) });
     const erasures: [string, (id: string) => Promise<unknown>][] = [
       ["delete everything", id => t.svc.deleteFor(id)],
-      ["leave", async id => { await t.svc.deleteFor(id, "slop"); await people.forgetMembership(id, "slop", Date.UTC(2026, 9, 9, 16)); }],
+      ["leave", async id => { await t.svc.deleteFor(id, "love"); await people.forgetMembership(id, "love", Date.UTC(2026, 9, 9, 16)); }],
       ["age drop", async id => { await stateAge(id, 16, t.at()); await t.svc.deleteFor(id); }],
     ];
     for (const [label, erase] of erasures) {
@@ -427,15 +427,15 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     await expect(up(t.svc, id)).rejects.toThrow("synthetic crash after the bytes");
     failPut = false;
     expect(t.files()).toHaveLength(1);
-    expect(await t.svc.list(id, "slop")).toEqual([]);
+    expect(await t.svc.list(id, "love")).toEqual([]);
     const kept = await up(t.svc, id);
     if (!kept.ok) throw new Error(kept.reason);
     const gone = await up(t.svc, id);
     if (!gone.ok) throw new Error(gone.reason);
     failRemoved = true;
-    await expect(t.svc.remove(id, "slop", gone.value.id)).rejects.toThrow("synthetic crash before the rating is cleared");
+    await expect(t.svc.remove(id, "love", gone.value.id)).rejects.toThrow("synthetic crash before the rating is cleared");
     failRemoved = false;
-    expect((await t.svc.list(id, "slop")).map(p => p.id)).toEqual([kept.value.id]);
+    expect((await t.svc.list(id, "love")).map(p => p.id)).toEqual([kept.value.id]);
     const removedOf = () => t.removed.filter(p => p === id).length, removedBefore = removedOf();
     await t.svc.sweep();
     expect(t.files()).toHaveLength(3);
@@ -444,7 +444,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect(t.files()).toHaveLength(1);
     expect(await rowsOf(id)).toBe(1);
     expect(removedOf()).toBe(removedBefore + 1);
-    expect((await t.svc.list(id, "slop")).map(p => p.id)).toEqual([kept.value.id]);
+    expect((await t.svc.list(id, "love")).map(p => p.id)).toEqual([kept.value.id]);
   }, T);
 
   test("one unfinished photo that fails every tick does not stop the sweep of the others", async () => {
@@ -471,7 +471,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
   test("photos are off without storage", async () => {
     const svc = new PhotoService({ people, meta: new PgPhotoStore(sql), signingKey: "k", eligible: async () => true });
     const p = await people.createPerson({ id: crypto.randomUUID(), e164: "+12125559188", method: "otp_sms", at: 0, lowestAge: 30 });
-    expect(await svc.upload(p.id, "slop", jpeg(), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "photos_off" });
+    expect(await svc.upload(p.id, "love", jpeg(), PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "photos_off" });
   }, T);
 
   test("the /api/photos routes: a session, an image type, the consent header and a same-site request; a minor is refused; no URL or score comes back", async () => {
@@ -502,7 +502,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect((await call("POST", "/api/photos", jpeg() as unknown as BodyInit, img)).status).toBe(401);
     // A 16-year-old member of slop.date: joins (13+), but no photos.
     await login("+12125550171");
-    expect((await call("POST", "/api/join", JSON.stringify({ firstName: "Kai", age: 16, consent: { sms: true, version: APPS.slop.consent.version } }), jsonH)).status).toBe(200);
+    expect((await call("POST", "/api/join", JSON.stringify({ firstName: "Kai", age: 16, consent: { sms: true, version: APPS.love.consent.version } }), jsonH)).status).toBe(200);
     verified.add((await people.findPhone("+12125550171"))!.personId);
     expect(await call("POST", "/api/photos", jpeg() as unknown as BodyInit, img)).toEqual({ status: 403, body: { ok: false, error: "adults_only" } });
     // The settings page reads `eligible` to keep the photo section (consent text, upload control) hidden from a minor.
@@ -510,7 +510,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     // An adult: a cross-site request and a wrong type are refused before anything is read.
     cookie = "";
     await login("+12125550172");
-    await call("POST", "/api/join", JSON.stringify({ firstName: "Ana", age: 31, consent: { sms: true, version: APPS.slop.consent.version } }), jsonH);
+    await call("POST", "/api/join", JSON.stringify({ firstName: "Ana", age: 31, consent: { sms: true, version: APPS.love.consent.version } }), jsonH);
     verified.add((await people.findPhone("+12125550172"))!.personId);
     expect((await call("POST", "/api/photos", jpeg() as unknown as BodyInit, { ...img, "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await call("POST", "/api/photos", jpeg() as unknown as BodyInit, { ...img, origin: "https://evil.example" })).status).toBe(403);
@@ -536,35 +536,35 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const relay = new PhotoRelayService({
       store: new PgPhotoRelayStore(sql), photos: t.svc, sql, signingKey: "fixture-only", hashKey: "fixture-hash-key", now: () => t.at(), screen: flagged,
       origin: app => `https://${APPS[app].domain}`,
-      authorize: async ({ app, threadId, senderPersonId }) => allowed && app === "slop" && threadId === "thread_fixture" && senderPersonId === sender ? binding : undefined,
+      authorize: async ({ app, threadId, senderPersonId }) => allowed && app === "love" && threadId === "thread_fixture" && senderPersonId === sender ? binding : undefined,
       threads: async () => [{ id: "thread_fixture", label: "Robin Fixture" }],
     });
     const safety = { id: "staff_safety", roles: ["safety"] }, admin = { id: "staff_admin", roles: ["admin", "reviewer"] };
     const draftFor = (proposedIds: string[]) => sql.begin(tx => relay.saveDraft(tx, {
-      personId: sender, app: "slop", purpose: "send", threadId: "thread_fixture", recipientMemberId: "member_recipient",
+      personId: sender, app: "love", purpose: "send", threadId: "thread_fixture", recipientMemberId: "member_recipient",
       shownIds: [first.value.id, second.value.id], proposedIds, wantsSet: proposedIds.length > 1, listed: false, prompt: { via: "send" },
     }));
-    expect((await relay.slots(sender, "slop")).map(s => [s.n, s.id, s.sharedWith])).toEqual([[1, first.value.id, []], [2, second.value.id, []]]);
+    expect((await relay.slots(sender, "love")).map(s => [s.n, s.id, s.sharedWith])).toEqual([[1, first.value.id, []], [2, second.value.id, []]]);
     await expect(draftFor([foreign.value.id])).rejects.toThrow("photo draft names a photo the member does not own");
     const draft = await draftFor([first.value.id]);
     expect(draft.link).toMatch(/^https:\/\/slop\.date\/photos\/check#[A-Za-z0-9_-]{43}$/);
     expect(draft.promptKey).toBe(`photo-draft:${draft.draftId}:1`);
-    expect(await relay.prepareOffer(sender, "slop", draft.draftId, draft.revision + 1, t.at())).toBeUndefined();
+    expect(await relay.prepareOffer(sender, "love", draft.draftId, draft.revision + 1, t.at())).toBeUndefined();
     allowed = false;
-    expect((await relay.prepareOffer(sender, "slop", draft.draftId, draft.revision, t.at()))?.admission).toBe("OfferUnavailable");
+    expect((await relay.prepareOffer(sender, "love", draft.draftId, draft.revision, t.at()))?.admission).toBe("OfferUnavailable");
     allowed = true;
-    const prepared = await relay.prepareOffer(sender, "slop", draft.draftId, draft.revision, t.at());
+    const prepared = await relay.prepareOffer(sender, "love", draft.draftId, draft.revision, t.at());
     expect(prepared).toMatchObject({ admission: "OfferAsk", firstAsk: true, count: 1, recipientMemberId: "member_recipient" });
     const committed = await sql.begin(tx => prepared!.commit(tx));
     expect(committed).toMatchObject({ admission: "OfferAsk", phase: "asking", replayed: false });
     expect(await sql.begin(tx => prepared!.commit(tx))).toMatchObject({ offerId: committed.offerId, replayed: true });
     expect(Number((await sql`select count(*)::int as n from platform.photo_offers where sender_person_id = ${sender}::uuid`)[0].n)).toBe(1);
-    expect(await relay.held("slop")).toEqual([]);
-    expect((await relay.slots(sender, "slop")).map(s => s.sharedWith)).toEqual([["member_recipient"], []]);
-    expect((await relay.asksFor(recipient, "slop")).map(a => [a.offerId, a.count])).toEqual([[committed.offerId, 1]]);
-    expect(await relay.asksFor(stranger, "slop")).toEqual([]);
+    expect(await relay.held("love")).toEqual([]);
+    expect((await relay.slots(sender, "love")).map(s => s.sharedWith)).toEqual([["member_recipient"], []]);
+    expect((await relay.asksFor(recipient, "love")).map(a => [a.offerId, a.count])).toEqual([[committed.offerId, 1]]);
+    expect(await relay.asksFor(stranger, "love")).toEqual([]);
     const waiting = await draftFor([second.value.id]);
-    expect((await relay.prepareOffer(sender, "slop", waiting.draftId, waiting.revision, t.at()))?.admission).toBe("OfferWaitForAnswer");
+    expect((await relay.prepareOffer(sender, "love", waiting.draftId, waiting.revision, t.at()))?.admission).toBe("OfferWaitForAnswer");
     expect(await sql.begin(tx => relay.answer(tx, committed.offerId!, stranger, "yes"))).toEqual({ outcome: "not_open" });
 
     const restricted = new SQL({ url, max: 1 });
@@ -578,13 +578,13 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       expect(taken.offer?.phase).toBe("reviewing");
     } finally { await restricted.close(); }
     expect(await sql.begin(tx => relay.answer(tx, committed.offerId!, recipient, "yes"))).toEqual({ outcome: "not_open" });
-    expect(await relay.held("slop")).toEqual([]);
-    const [screening] = await relay.screensDue("slop", committed.offerId);
+    expect(await relay.held("love")).toEqual([]);
+    const [screening] = await relay.screensDue("love", committed.offerId);
     expect(await relay.item(screening!.itemId)).toMatchObject({ state: "screening", screenAttempts: 0 });
     expect(await relay.reviewBytes(screening!.itemId, safety)).toBeUndefined();
     expect(await relay.review(screening!.itemId, safety, "safe")).toBe(false);
     expect(await relay.screen(screening!.itemId)).toBe("HoldForStaff");
-    const held = await relay.held("slop");
+    const held = await relay.held("love");
     expect(held.map(h => [h.photoId, h.offerId])).toEqual([[first.value.id, committed.offerId]]);
     const item = held[0]!;
     expect(await relay.item(item.id)).toMatchObject({ state: "pending", offerId: committed.offerId, policyVersion: PHOTO_SEND_NOTICE.version, policyNotice: PHOTO_SEND_NOTICE.text, notice: expect.stringContaining("Robin can view it until you take it back") });
@@ -598,23 +598,23 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const settled = await sql.begin(tx => relay.settle(tx, committed.offerId!));
     expect(settled).toMatchObject({ from: "reviewing", phase: "ready", changed: true, notice: "TellSent", dueAt: t.at() });
     expect(settled!.viewLink).toMatch(/^https:\/\/slop\.date\/photos\/view#[A-Za-z0-9_-]{43}$/);
-    expect((await relay.notices("slop")).map(n => [n.offerId, n.notice])).toEqual([[committed.offerId, "TellSent"]]);
+    expect((await relay.notices("love")).map(n => [n.offerId, n.notice])).toEqual([[committed.offerId, "TellSent"]]);
     expect(await sql.begin(tx => relay.noticeSent(tx, committed.offerId!))).toBe(true);
-    expect(await relay.notices("slop")).toEqual([]);
+    expect(await relay.notices("love")).toEqual([]);
 
-    expect(await sql.begin(tx => relay.withdraw(tx, "slop", stranger, "thread_fixture", null))).toEqual({ revoked: 0, viewing: false });
-    expect(await sql.begin(tx => relay.withdraw(tx, "slop", sender, "thread_fixture", null))).toEqual({ revoked: 1, viewing: true });
+    expect(await sql.begin(tx => relay.withdraw(tx, "love", stranger, "thread_fixture", null))).toEqual({ revoked: 0, viewing: false });
+    expect(await sql.begin(tx => relay.withdraw(tx, "love", sender, "thread_fixture", null))).toEqual({ revoked: 1, viewing: true });
     expect(await relay.offer(committed.offerId!)).toMatchObject({ phase: "revoked", endedBySender: true, wasReady: true });
     expect((await relay.item(item.id))?.state).toBe("revoked");
-    expect(await sql.begin(tx => relay.withdraw(tx, "slop", sender, "thread_fixture", null))).toEqual({ revoked: 0, viewing: false });
+    expect(await sql.begin(tx => relay.withdraw(tx, "love", sender, "thread_fixture", null))).toEqual({ revoked: 0, viewing: false });
 
     const next = await draftFor([second.value.id]);
-    const nextOffer = await sql.begin(async tx => (await relay.prepareOffer(sender, "slop", next.draftId, next.revision, t.at()))!.commit(tx));
+    const nextOffer = await sql.begin(async tx => (await relay.prepareOffer(sender, "love", next.draftId, next.revision, t.at()))!.commit(tx));
     expect(nextOffer).toMatchObject({ admission: "OfferAsk", phase: "asking", firstAsk: false });
     expect((await sql.begin(tx => relay.answer(tx, nextOffer.offerId!, recipient, "yes"))).outcome).toBe("taken");
-    for (const d of await relay.screensDue("slop", nextOffer.offerId)) expect(await relay.screen(d.itemId)).toBe("HoldForStaff");
-    const nextItem = (await relay.held("slop"))[0]!;
-    await t.svc.remove(sender, "slop", second.value.id);
+    for (const d of await relay.screensDue("love", nextOffer.offerId)) expect(await relay.screen(d.itemId)).toBe("HoldForStaff");
+    const nextItem = (await relay.held("love"))[0]!;
+    await t.svc.remove(sender, "love", second.value.id);
     expect(await relay.reviewBytes(nextItem.id, safety)).toBeUndefined();
     expect(await relay.review(nextItem.id, safety, "safe")).toBe(false);
     expect(Number((await sql`select count(*)::int n from platform.photo_relay_items where photo_id=${second.value.id}`)[0].n)).toBe(0);
@@ -636,7 +636,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       body: stream,
       duplex: "half",
     } as RequestInit);
-    const res = await t.svc.route(req, "/api/photos/delete", "slop", async () => adult);
+    const res = await t.svc.route(req, "/api/photos/delete", "love", async () => adult);
     expect(res?.status).toBe(413);
     expect(await res?.json()).toEqual({ ok: false, error: "too_large" });
   }, T);
@@ -678,7 +678,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       const stored = objects.get(keys[0]!)!;
       expect(stored.type).toBe("image/jpeg");
       expect(has(stored.bytes, "GPS")).toBe(false);
-      const [row] = await t.meta.list(id, "slop");
+      const [row] = await t.meta.list(id, "love");
       expect(row).toMatchObject({ id: uploaded.value.id, bytes: stored.bytes.length, contentType: "image/jpeg" });
       expect(`photos/${row!.storageKey}`).toBe(keys[0]);
       expect(await r2.get(row!.storageKey)).toEqual(stored.bytes);
@@ -691,7 +691,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
       const forged = new R2PhotoStorage({ endpoint: `http://127.0.0.1:${server.port}`, bucket: name, accessKeyId: "fixture-key", secretAccessKey: "another-secret" });
       await expect(forged.get(row!.storageKey)).rejects.toThrow();
       expect(badSignatures).toBe(1);
-      expect(await t.svc.deleteFor(id, "slop")).toBe(1);
+      expect(await t.svc.deleteFor(id, "love")).toBe(1);
       expect(objects.size).toBe(0);
       expect(await rowsOf(id)).toBe(0);
       expect(await r2.get(row!.storageKey)).toBeUndefined();
@@ -706,7 +706,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const verified = new Set<string>();
     const photos = new PhotoService({
       people, meta: new PgPhotoStore(sql), storage: new LocalDiskPhotoStorage(dir), signingKey: "k", now: () => now,
-      eligible: async (personId, app) => app === "slop" && verified.has(personId),
+      eligible: async (personId, app) => app === "love" && verified.has(personId),
       banned: personId => people.isBanned("", personId),
     });
     const photoLinks = new PhotoUploadLinks({
@@ -721,7 +721,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const makePerson = async (phone: string) => {
       const k = n++;
       const p = await people.createPerson({ id: crypto.randomUUID(), e164: phone, method: "otp_sms", at: now, lowestAge: 30, phoneHash: `upload-link-${process.pid}-${k}` });
-      await people.putMembership({ app: "slop", personId: p.id, memberId: `slop_upload_link_${process.pid}_${k}`, state: "active", review: null, firstName: `U${k}`, profile: {}, joinedAt: now, leftAt: null });
+      await people.putMembership({ app: "love", personId: p.id, memberId: `love_upload_link_${process.pid}_${k}`, state: "active", review: null, firstName: `U${k}`, profile: {}, joinedAt: now, leftAt: null });
       verified.add(p.id);
       return p.id;
     };
@@ -739,7 +739,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     const linkRow = async (personId: string) => (await sql`select used_at, outcome from platform.photo_upload_links where person_id = ${personId}::uuid order by issued_at desc limit 1`)[0] as { used_at: Date | null; outcome: string | null };
 
     const crossAppPerson = await makePerson("+12125550291");
-    const crossIssued = await photoLinks.issue(crossAppPerson, "slop", "text");
+    const crossIssued = await photoLinks.issue(crossAppPerson, "love", "text");
     if (!crossIssued.ok) throw new Error(crossIssued.reason);
     const crossToken = linkToken(crossIssued.url);
     expect(await postUpload("localhost:5104", crossToken)).toEqual({ status: 410, body: { ok: false, error: "link_unavailable" } });
@@ -752,7 +752,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect(statusAfterRefusal.status).toBe(410);
 
     const expiringPerson = await makePerson("+12125550292");
-    const expiringIssued = await photoLinks.issue(expiringPerson, "slop", "text");
+    const expiringIssued = await photoLinks.issue(expiringPerson, "love", "text");
     if (!expiringIssued.ok) throw new Error(expiringIssued.reason);
     const expiringToken = linkToken(expiringIssued.url);
     let reads = 0;
@@ -767,7 +767,7 @@ describe.skipIf(!pgAvailable)("PhotoService on Postgres", () => {
     expect(expiringAfter.outcome).toBe("refused");
 
     const validPerson = await makePerson("+12125550293");
-    const validIssued = await photoLinks.issue(validPerson, "slop", "text");
+    const validIssued = await photoLinks.issue(validPerson, "love", "text");
     if (!validIssued.ok) throw new Error(validIssued.reason);
     const validToken = linkToken(validIssued.url);
     expect(await postUpload("localhost:5102", validToken)).toEqual({ status: 400, body: { ok: false, error: "consent_required" } });

@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { createCipheriv, createDecipheriv, createSecretKey, hkdfSync, randomBytes } from "node:crypto";
 import {
   expectedInviteChallengeCanReplay, expectedInviteChallengeLive, expectedInviteLive, expectedInviteMayAccept, expectedInviteMayDecline,
@@ -64,7 +65,7 @@ export class ExpectedMemberInvitations {
   }
 
   private challengeHash(input: InviteOwner, code: string): string {
-    return keyedHash(this.secret, JSON.stringify(["expected_invitation_challenge", input.app, input.inviterMemberId, code]));
+    return keyedHash(this.secret, JSON.stringify(["expected_invitation_challenge", publicAppId(input.app), input.inviterMemberId, code]));
   }
 
   private bodyHash(body: string): string {
@@ -77,7 +78,7 @@ export class ExpectedMemberInvitations {
   }
 
   private context(key: InviteKey & InviteOwner, hash: string, expiresAt: number): Buffer {
-    return Buffer.from(JSON.stringify(["expected-invitation-v1", key.app, key.tokenHash, key.inviterMemberId, hash, expiresAt]));
+    return Buffer.from(JSON.stringify(["expected-invitation-v1", publicAppId(key.app), key.tokenHash, key.inviterMemberId, hash, expiresAt]));
   }
 
   private seal(key: InviteKey & InviteOwner, hash: string, expiresAt: number, recipient: PrivateRecipient): StagedRecipient {

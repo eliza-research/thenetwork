@@ -6,12 +6,12 @@ import {
   humanVectorOf,
   intersectCount,
   localEmbed,
-  peonPack,
-  slopPack,
+  careerPack,
+  lovePack,
   venueCostFitsTier,
   World,
 } from "../src/index.ts";
-import { friendsPack } from "../src/packs/friendship/index.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 
 function makeIntent(id: string, memberId: string, objective: string, category: Intent["category"], createdAt: number): Intent {
@@ -32,21 +32,21 @@ describe("wave 1 engine foundation: humanVector slimming, seniority, cost tiers,
     expect(venueCostFitsTier("free", -1)).toBe(false);
   });
 
-  it("reads peon:seniority:* from matchable fact and goal facets and keeps vouchQuality live", () => {
+  it("reads career:seniority:* from matchable fact and goal facets and keeps vouchQuality live", () => {
     const now = Date.UTC(2026, 10, 26, 12, 0, 0);
     const a = baseMember("a", { age: 29, homeCity: "chicago" });
     const b = baseMember("b", { age: 31, homeCity: "chicago" });
-    const wPeon = new World({
+    const wCareer = new World({
       ...emptyInput(now),
       members: [a, b],
       facets: [
-        facet("a", 1, "fact", "senior analyst role", ["peon:family:data_analyst", "peon:seniority:3"], "matchable"),
-        facet("b", 1, "goal", "wants data analyst work", ["peon:family:data_analyst", "peon:seniority:2"], "matchable"),
+        facet("a", 1, "fact", "senior analyst role", ["career:family:data_analyst", "career:seniority:3"], "matchable"),
+        facet("b", 1, "goal", "wants data analyst work", ["career:family:data_analyst", "career:seniority:2"], "matchable"),
       ],
-    }, DEFAULT_CONFIG, localEmbed, peonPack);
+    }, DEFAULT_CONFIG, localEmbed, careerPack);
 
-    expect(humanVectorOf(wPeon, "a")?.capital.domainRungs.career?.value).toBe(6);
-    expect(humanVectorOf(wPeon, "b")?.capital.domainRungs.career?.value).toBe(4);
+    expect(humanVectorOf(wCareer, "a")?.capital.domainRungs.career?.value).toBe(6);
+    expect(humanVectorOf(wCareer, "b")?.capital.domainRungs.career?.value).toBe(4);
 
     const wNet = new World({
       ...emptyInput(now),
@@ -63,7 +63,7 @@ describe("wave 1 engine foundation: humanVector slimming, seniority, cost tiers,
     const now = Date.UTC(2026, 10, 26, 12, 0, 0);
     const minor = baseMember("m16", { age: 16, homeCity: "miami" });
     const adult = baseMember("a28", { age: 28, homeCity: "miami" });
-    const wFriends = new World({
+    const wFriendship = new World({
       ...emptyInput(now),
       members: [minor, adult],
       facets: [
@@ -75,28 +75,28 @@ describe("wave 1 engine foundation: humanVector slimming, seniority, cost tiers,
         makeIntent("i-minor", "m16", "meet friends", "social", now - 1000),
         makeIntent("i-adult", "a28", "meet friends", "social", now - 1000),
       ],
-    }, DEFAULT_CONFIG, localEmbed, friendsPack);
+    }, DEFAULT_CONFIG, localEmbed, friendshipPack);
 
     const minorRem = classifyEmptyStateRemedy(
-      wFriends,
+      wFriendship,
       { intentId: "i-minor", memberId: "m16", reason: "density_gap" },
-      { densityTier: "sparse", city: "miami", appId: "friends", photoReadinessIssues: true },
+      { densityTier: "sparse", city: "miami", appId: "friendship", photoReadinessIssues: true },
     );
     expect(minorRem?.stage).toBe("single_player_concierge");
     expect(minorRem?.remedyKind).toBe("local_public_events");
     expect(minorRem?.involvesOtherMembers).toBe(false);
     expect(minorRem?.diagnosticCodes).toContain("all_ages_public_only");
 
-    const friendsSparse = classifyEmptyStateRemedy(
-      wFriends,
+    const friendshipSparse = classifyEmptyStateRemedy(
+      wFriendship,
       { intentId: "i-adult", memberId: "a28", reason: "density_gap" },
-      { densityTier: "sparse", city: "miami", appId: "friends" },
+      { densityTier: "sparse", city: "miami", appId: "friendship" },
     );
-    expect(friendsSparse?.stage).toBe("external_bridge");
-    expect(friendsSparse?.remedyKind).toBe("external_open_event_bridge");
-    expect(friendsSparse?.involvesOtherMembers).toBe(false);
+    expect(friendshipSparse?.stage).toBe("external_bridge");
+    expect(friendshipSparse?.remedyKind).toBe("external_open_event_bridge");
+    expect(friendshipSparse?.involvesOtherMembers).toBe(false);
 
-    const wSlop = new World({
+    const wLove = new World({
       ...emptyInput(now),
       members: [adult],
       facets: [
@@ -105,23 +105,23 @@ describe("wave 1 engine foundation: humanVector slimming, seniority, cost tiers,
         facet("a28", 3, "trait", "warm", ["warm"]),
       ],
       intents: [makeIntent("i-date", "a28", "meet someone", "romance", now - 1000)],
-    }, DEFAULT_CONFIG, localEmbed, slopPack);
+    }, DEFAULT_CONFIG, localEmbed, lovePack);
 
-    const slopPhoto = classifyEmptyStateRemedy(
-      wSlop,
+    const lovePhoto = classifyEmptyStateRemedy(
+      wLove,
       { intentId: "i-date", memberId: "a28", reason: "density_gap" },
-      { densityTier: "sparse", city: "miami", appId: "slop", photoReadinessIssues: true },
+      { densityTier: "sparse", city: "miami", appId: "love", photoReadinessIssues: true },
     );
-    expect(slopPhoto?.remedyKind).toBe("photo_readiness_coaching");
-    expect(slopPhoto?.involvesOtherMembers).toBe(false);
+    expect(lovePhoto?.remedyKind).toBe("photo_readiness_coaching");
+    expect(lovePhoto?.involvesOtherMembers).toBe(false);
 
-    const slopSparse = classifyEmptyStateRemedy(
-      wSlop,
+    const loveSparse = classifyEmptyStateRemedy(
+      wLove,
       { intentId: "i-date", memberId: "a28", reason: "density_gap" },
-      { densityTier: "sparse", city: "miami", appId: "slop" },
+      { densityTier: "sparse", city: "miami", appId: "love" },
     );
-    expect(slopSparse?.remedyKind).toBe("external_matchmaker_sourcing");
-    expect(slopSparse?.involvesOtherMembers).toBe(false);
+    expect(loveSparse?.remedyKind).toBe("external_matchmaker_sourcing");
+    expect(loveSparse?.involvesOtherMembers).toBe(false);
   });
 
   it("exports intersectCount for sorted TagSets", () => {

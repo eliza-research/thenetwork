@@ -1,10 +1,10 @@
 /** The existing persisted line policy queue, with Cloud as the canonical transport owner. */
-import {isDevLoopbackAllowed, isLoopbackHostname} from "@thenetwork/core";
+import {isAppId, isDevLoopbackAllowed, isLoopbackHostname, publicAppId, type AppId} from "@thenetwork/core";
 import {ChannelSendError, type SendReceipt, type SendRequest} from "@thenetwork/blooio/types";
 import {readCappedText} from "@thenetwork/core/body";
 import {normalizePhone} from "@thenetwork/platform/phone";
 import {cloudDeliveryReceiptAllowed, cloudDispatchMayRetry, cloudLookupConfirmsAbsence, cloudReceiptTimeAllowed} from "@thenetwork/core/rules/cloudDeliveryReceipt";
-import {DELIVER_PATH, NETWORK_APP_IDS, type DeliverRequest, type NetworkAppId} from "@thenetwork/core/svc/contract";
+import {DELIVER_PATH, type DeliverRequest} from "@thenetwork/core/svc/contract";
 import {SVC_MAX_SKEW_S, svcSign} from "@thenetwork/core/svc/svc-auth";
 import {BlooioAdapter, type BlooioAdapterOptions} from "./channel.ts";
 
@@ -18,7 +18,7 @@ export const DELIVER_RECEIPT_PATH = "/api/internal/network/deliver/receipt";
 
 export class CloudChannelAdapter extends BlooioAdapter {
   override readonly name = "eliza_cloud" as const;
-  constructor(options: Omit<BlooioAdapterOptions,"provider"|"app"> & {app:NetworkAppId; origin:string; secret:string; fetch?:typeof fetch}) {
+  constructor(options: Omit<BlooioAdapterOptions,"provider"|"app"> & {app:AppId; origin:string; secret:string; fetch?:typeof fetch}) {
     const origin=new URL(options.origin);
     const loopback=isLoopbackHostname(origin.hostname);
     const protocolOk=loopback ? isDevLoopbackAllowed(options.env) && (origin.protocol==="http:" || origin.protocol==="https:") : origin.protocol==="https:";
@@ -26,11 +26,11 @@ export class CloudChannelAdapter extends BlooioAdapter {
     if (options.secret.length<32) throw new Error("Cloud delivery needs SERVICE_TURN_SECRET of at least 32 characters");
     const post=async(request:SendRequest,receiptOnly:boolean):Promise<SendReceipt>=>{
       const scope=request.context;
-      if (!scope || scope.app!==options.app || !NETWORK_APP_IDS.includes(scope.app as NetworkAppId) || normalizePhone(request.to)!==request.to || request.mediaUrls?.length)
+      if (!scope || scope.app!==options.app || !isAppId(scope.app) || normalizePhone(request.to)!==request.to || request.mediaUrls?.length)
         throw new ChannelSendError("Cloud delivery needs a canonical text and persisted queue scope","invalid");
       if (options.env?.NETWORK_ROUTE_AUTHORITY_POLICY !== undefined)
         throw new ChannelSendError("Isolated route delivery requires its original signed turn authority", "invalid");
-      const payload:DeliverRequest={id:scope.id,to:request.to,text:request.text,app:options.app,memberId:scope.memberId,channel:"blooio",
+      const payload:DeliverRequest={id:scope.id,to:request.to,text:request.text,app:publicAppId(options.app),memberId:scope.memberId,channel:"blooio",
         kind:scope.kind==="reply" || scope.kind==="compliance" ? "reply" : scope.id.startsWith("relay:") ? "relay" : "proactive"};
       const path=receiptOnly?DELIVER_RECEIPT_PATH:DELIVER_PATH,body=JSON.stringify(payload);
       let response:Response,value:unknown;

@@ -248,8 +248,8 @@ export function computeMetrics(records: RunRecord[], opts: MetricsOptions = {}):
     teenRosterSizeAllowed(true, ids.length) && groupAgeAllowed(teenOn, teenFriendCategory(o.app, o.category), earliestDayKeyOf(t), latestDayKeyOf(Math.max(t, until)), ids.map(ageSide));
   const teenScopeNotice = (m: LoggedMessage, to: MemberId, type: string, namedCount: number, oppId: string | undefined, relayFrom: string | undefined) =>
     !oppId && !relayFrom && namedCount === 0 && !CONNECT_TYPES.has(type) && teenOn && teenFriendApp(m.app ?? runApp ?? "ntwrk")
-    && ageSide(to).ready && m.body.includes(copy.minorTeenFriends)
-    && !offersConnection(m.body.split(copy.minorTeenFriends).join(" "));
+    && ageSide(to).ready && m.body.includes(copy.minorTeenFriendship)
+    && !offersConnection(m.body.split(copy.minorTeenFriendship).join(" "));
   const teenDuration = new Map<string, number>();
   const teenRegister = (oppId: string, ids: readonly MemberId[], app: unknown, category: unknown, generator: unknown, t: number): boolean => {
     if (!isAppId(app) || typeof category !== "string" || typeof generator !== "string" || !teenGenerator(app, generator)) return false;

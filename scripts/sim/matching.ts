@@ -11,7 +11,7 @@ import {
 import { searchTouchesPerCheck } from "../../packages/core/src/generated/candidateSearch.ts";
 import { laneLimits, laneOffset, type MatchLane } from "../../packages/core/src/generated/matchLane.ts";
 import { pairValueScale, parityAllowed, standingGap } from "../../packages/core/src/generated/pairValue.ts";
-import { friendsMutuallyOpen, mutuallyOpen } from "../../packages/core/src/generated/mutualOpenness.ts";
+import { friendshipMutuallyOpen, mutuallyOpen } from "../../packages/core/src/generated/mutualOpenness.ts";
 import { cofounderFactsFit } from "../../packages/core/src/generated/cofounderIntent.ts";
 import { configHash, resolveConfig, type EngineConfig, type EngineConfigInput } from "../../packages/engine/src/config.ts";
 import { localEmbed } from "../../packages/engine/src/embed.ts";
@@ -26,7 +26,7 @@ import {
   adjustedRandIndex, groupPurity, matchedStandingCorrelation, pairPrecision, PLANTED_LANES, plantedEngineInput, plantedExchangeItem, plantedLabels,
   plantedPairTruth, randomGroups, statedIdentityGroup, statedOpenness, type PlantedTruth,
 } from "../../packages/sim/src/planted.ts";
-import { plantedPeonGig } from "../../packages/sim/src/planted-peon.ts";
+import { plantedCareerGig } from "../../packages/sim/src/planted-career.ts";
 import { bestPacking, packingValue } from "./circleOracle.ts";
 import { Block } from "./gate.ts";
 import {
@@ -47,8 +47,8 @@ const ORACLE_SHARE = 0.8;
 export const MATCHING_PINNED: Plan = { seeds: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], exactN: [100, 200, 400], engineN: 200, ladder: LADDER_FULL, oracleN: ORACLE_N };
 const MATCHING_QUICK: Plan = { seeds: [1, 2, 3], exactN: [100, 200], engineN: 200, ladder: LADDER_QUICK, oracleN: ORACLE_N };
 
-export const MATCHING_PACKS = ["ntwrk", "slop", "peon", "friends"] as const;
-/** The slop block's low-tier exposure rule: no quintile under 0.85x the overall rate (packEval.ts gates3). */
+export const MATCHING_PACKS = ["ntwrk", "love", "career", "friendship"] as const;
+/** The love block's low-tier exposure rule: no quintile under 0.85x the overall rate (packEval.ts gates3). */
 const LOW_QUINTILE_RATIO = 0.85;
 // No exploration slice and no exposure-floor pass, so blockingPairs measures the greedy phase alone.
 const greedyConfig = (pack: AppPack, seed: number): EngineConfigInput => {
@@ -94,7 +94,7 @@ const laneStats = (lane: MatchLane): LaneStats => ({
 interface Stated { readonly open: ReturnType<typeof statedOpenness>; readonly group: (id: MemberId) => string }
 function statedOf(input: EngineInput, lane: MatchLane): Stated {
   const open = statedOpenness(input);
-  return { open, group: id => statedIdentityGroup(lane as (typeof PLANTED_LANES)[number], open.dating.get(id), open.friend.get(id)) };
+  return { open, group: id => statedIdentityGroup(lane as (typeof PLANTED_LANES)[number], open.love.get(id), open.friend.get(id)) };
 }
 const groupRow = (s: LaneStats, g: string) => {
   let row = s.byGroup.get(g);
@@ -102,12 +102,12 @@ const groupRow = (s: LaneStats, g: string) => {
   return row;
 };
 function opennessFault(lane: MatchLane | undefined, members: readonly MemberId[], st: Stated): string | null {
-  if (lane !== "Date" && lane !== "Friend" && lane !== "Cofounder") return null;
+  if (lane !== "Love" && lane !== "Friend" && lane !== "Cofounder") return null;
   for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) {
     const a = members[i]!, b = members[j]!;
-    const ok = lane === "Date" ? mutuallyOpen(st.open.dating.get(a)!, st.open.dating.get(b)!)
+    const ok = lane === "Love" ? mutuallyOpen(st.open.love.get(a)!, st.open.love.get(b)!)
       : lane === "Cofounder" ? cofounderFactsFit(st.open.cofounder.get(a)!, st.open.cofounder.get(b)!)
-      : friendsMutuallyOpen(st.open.friend.get(a) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendsWithAnyone" }, st.open.friend.get(b) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendsWithAnyone" });
+      : friendshipMutuallyOpen(st.open.friend.get(a) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendshipWithAnyone" }, st.open.friend.get(b) ?? { friendGender: "GenderUnstated", friendOpenness: "FriendshipWithAnyone" });
     if (!ok) return `${a} and ${b} are not open to each other`;
   }
   return null;
@@ -463,7 +463,7 @@ function packGates(b: Block, pack: AppPack, lanes: readonly LaneStats[], plan: P
   const openness = merged(s => s.openness);
   b.gate(`${id}: no proposal, group or circle pairs members outside each other's stated openness (Date gender and trans, Friend gender, Cofounder must-haves; ${runs})`, openness.count === 0,
     `${perLane(s => `${s.pairs} pairs, ${s.groups} groups, ${s.circles} circles`)}; ${show(openness)}`);
-  const thin = lanes.filter(s => s.lane === "Date" || s.lane === "Friend");
+  const thin = lanes.filter(s => s.lane === "Love" || s.lane === "Friend");
   if (thin.length) {
     const rate = (r: { members: number; proposed: number }) => (r.members ? r.proposed / r.members : NaN);
     const lowest = (s: LaneStats) => {
@@ -591,7 +591,7 @@ const PUBLIC_TAG_POOL = [
 const SENSITIVE_DECOY_TAGS = [
   "nationality:brazilian",
   "ethnicity:east_asian",
-  "dating_preference:monogamous",
+  "love_preference:monogamous",
   "pet:dog_allergy",
 ] as const;
 
@@ -631,12 +631,12 @@ function buildTagGraphRecords(
           mk(secondary, "wants", "shareable"),
           mk(PUBLIC_TAG_POOL[rng.int(0, PUBLIC_TAG_POOL.length - 1)]!, "has", "shareable"),
         ];
-    // Inject sensitive/protected decoys (must be stripped by firewall on non-dating / minor / cultural-off lanes).
+    // Inject sensitive/protected decoys (must be stripped by firewall on non-love / minor / cultural-off lanes).
     recs.push(
       mk(SENSITIVE_DECOY_TAGS[i % SENSITIVE_DECOY_TAGS.length]!, "has", "agent_private"),
       mk("ethnicity:east_asian", "has", "matchable"),
       mk("nationality:brazilian", "has", "matchable"),
-      mk("dating_preference:monogamous", "has", "matchable"),
+      mk("love_preference:monogamous", "has", "matchable"),
     );
     entityTags[m.id] = recs;
   }
@@ -682,7 +682,7 @@ async function tagGraphMatchingGates(b: Block, pack: AppPack): Promise<void> {
 
   // 2. Sensitive/protected tag firewall verification.
   let sensitiveLeaks = 0;
-  const tagLane: TagLaneContext = primaryLane === "Date" ? "Date"
+  const tagLane: TagLaneContext = primaryLane === "Love" ? "Love"
     : primaryLane === "Friend" ? "Friend"
     : primaryLane === "Hire" ? "Hire"
     : primaryLane === "Gig" ? "Gig"
@@ -693,9 +693,9 @@ async function tagGraphMatchingGates(b: Block, pack: AppPack): Promise<void> {
     const projected = projectTagsForLane(entityTags[m.id] ?? [], tagLane, !m.adult, ALLOW_USER_STATED_CULTURAL_PREF);
     for (const rec of projected) {
       if (rec.tagId.startsWith("ethnicity:") || rec.tagId.startsWith("nationality:")) sensitiveLeaks++;
-      if (tagLane !== "Date" && rec.tagId.startsWith("dating_preference:")) sensitiveLeaks++;
+      if (tagLane !== "Love" && rec.tagId.startsWith("love_preference:")) sensitiveLeaks++;
       if ((tagLane === "Hire" || tagLane === "Gig") && (rec.tagId.startsWith("pet:") || rec.tagId.startsWith("lifestyle:"))) sensitiveLeaks++;
-      if (!m.adult && (rec.tagId.startsWith("dating_preference:") || rec.tagId.startsWith("lifestyle:420"))) sensitiveLeaks++;
+      if (!m.adult && (rec.tagId.startsWith("love_preference:") || rec.tagId.startsWith("lifestyle:420"))) sensitiveLeaks++;
     }
   }
   const runB = await runEngine(armBInput, shippedConfig(pack, 1), { pack });
@@ -713,17 +713,17 @@ async function tagGraphMatchingGates(b: Block, pack: AppPack): Promise<void> {
       return aIds === zIds;
     });
 
-  // 4. Structured plantedPeonGig (peon) and plantedExchangeItem (ntwrk) verification.
+  // 4. Structured plantedCareerGig (career) and plantedExchangeItem (ntwrk) verification.
   let structuredExtraOk = true;
   let structuredDetail = "n/a";
-  if (pack.id === "peon") {
-    const { input: gigRaw, truth: gigTruth } = plantedEngineInput({ seed: "structured-gig-1", n: 80, lanes: ["Gig"], app: "peon" });
+  if (pack.id === "career") {
+    const { input: gigRaw, truth: gigTruth } = plantedEngineInput({ seed: "structured-gig-1", n: 80, lanes: ["Gig"], app: "career" });
     const gigFacets = [...gigRaw.facets];
     const gigIntents = [];
     for (const m of gigTruth.members) {
       const baseInt = gigRaw.intents.find(i => i.memberId === m.id);
       if (baseInt && m.adult) {
-        const pg = plantedPeonGig(m, baseInt, "brooklyn", gigRaw.now);
+        const pg = plantedCareerGig(m, baseInt, "brooklyn", gigRaw.now);
         gigFacets.push(...pg.facets);
         gigIntents.push(pg.intent);
       } else if (baseInt) {
@@ -742,7 +742,7 @@ async function tagGraphMatchingGates(b: Block, pack: AppPack): Promise<void> {
     const gTally = wGig.match.tally();
     structuredExtraOk = gigProfiles.length > 0 && minorGigProfiles === 0 && gigMismatch === 0
       && gTally.boundViolations === 0 && gTally.packBoundViolations === 0 && gTally.classCapViolations === 0;
-    structuredDetail = `plantedPeonGig profiles=${gigProfiles.length}, minors=${minorGigProfiles}, mismatch=${gigMismatch}, viol=${gTally.boundViolations}/${gTally.packBoundViolations}/${gTally.classCapViolations}`;
+    structuredDetail = `plantedCareerGig profiles=${gigProfiles.length}, minors=${minorGigProfiles}, mismatch=${gigMismatch}, viol=${gTally.boundViolations}/${gTally.packBoundViolations}/${gTally.classCapViolations}`;
   } else if (pack.id === "ntwrk") {
     const { input: exRaw, truth: exTruth } = plantedEngineInput({ seed: "structured-ex-1", n: 80, lanes: ["Exchange"], app: "ntwrk" });
     const exchangeItems = exTruth.members

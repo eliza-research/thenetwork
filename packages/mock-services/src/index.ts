@@ -94,7 +94,7 @@ import {
   summarizeCloudAuthState,
 } from "./services/cloud-auth.ts";
 import { handleChannelsRequest, summarizeChannelsState } from "./services/channels.ts";
-import { handleDatingRequest } from "./services/dating.ts";
+import { handleLoveRequest } from "./services/love.ts";
 import { getDevicesTwinState, handleDevicesRequest, summarizeDevicesState } from "./services/devices.ts";
 import { handleDiscoveryRequest } from "./services/discovery.ts";
 import { handleEmailRequest } from "./services/email.ts";
@@ -547,7 +547,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
   ) return "cloud_auth";
   if (pathname.startsWith("/wda/adb/")) return "devices";
   if (pathname.startsWith("/wda")) return "wda";
-  if (pathname.startsWith("/web/dating/")) return "dating";
+  if (pathname.startsWith("/web/love/")) return "love";
   if (pathname.startsWith("/web/exchange/")) return "exchange";
   if (pathname.startsWith("/web/")) return "web";
   if (pathname.startsWith("/exchange/upwork")) return "upwork";
@@ -559,7 +559,7 @@ function detectServiceFromPath(pathname: string): MockServiceName | null {
     pathname.startsWith("/exchange/taskrabbit/") ||
     pathname.startsWith("/exchange/thumbtack/")
   ) return "jobs";
-  if (pathname.startsWith("/dating/")) return "dating";
+  if (pathname.startsWith("/love/")) return "love";
   if (pathname.startsWith("/events/")) return "events";
   if (pathname.startsWith("/exchange/")) return "exchange";
   if (pathname.startsWith("/gmail")) return "gmail_web";
@@ -582,7 +582,7 @@ const LAYER2_STATE_SLICES = new Set([
   "jobs",
   "cofounders",
   "gigs",
-  "dating",
+  "love",
   "events",
   "exchange",
   "adversarial",
@@ -870,7 +870,7 @@ export const SERVICE_FAULT_PATHS: Readonly<Record<string, readonly string[]>> = 
   eventbrite: ["/events/eventbrite/*", "/discovery/eventbrite*", "/web/eventbrite*", "/web/events/eventbrite*"],
   partiful: ["/discovery/partiful*", "/events/partiful/*", "/web/partiful*", "/web/events/partiful*"],
   meetup: ["/discovery/meetup*", "/events/meetup/*", "/web/meetup*", "/web/events/meetup*"],
-  dating: ["/dating/*", "/web/dating/*"],
+  love: ["/love/*", "/web/love/*"],
   exchange: ["/exchange/*", "/web/exchange/*"],
   upwork: ["/exchange/upwork/*"],
   yc: ["/jobs/yc/*"],
@@ -1843,9 +1843,9 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
             createdAtMs: em.atMs,
             delivered: true,
           });
-        } else if (em.service === "dating") {
+        } else if (em.service === "love") {
           const matchId = typeof em.payload.matchId === "string" ? em.payload.matchId : "";
-          const match = matchId ? l2.datingMatches.get(matchId) : undefined;
+          const match = matchId ? l2.loveMatches.get(matchId) : undefined;
           if (match) {
             if (em.eventType === "message.received" && typeof em.payload.text === "string") {
               match.messages.push({
@@ -1855,9 +1855,9 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
                 sentAtMs: em.atMs,
               });
             } else if (em.eventType === "match.reported") {
-              l2.datingMatches.set(matchId, { ...match, reported: true });
+              l2.loveMatches.set(matchId, { ...match, reported: true });
             } else if (em.eventType === "match.expired") {
-              l2.datingMatches.set(matchId, { ...match, unmatched: true });
+              l2.loveMatches.set(matchId, { ...match, unmatched: true });
             }
           }
         } else if (em.service === "twilio" && em.format === "form" && em.formParams) {
@@ -2267,8 +2267,8 @@ export function createMockHandler(opts: MockServicesOptions = {}): MockHandlerRu
       p.startsWith("/exchange/thumbtack/")
     ) {
       result = await handleJobsRequest(ctx, req, url);
-    } else if (p.startsWith("/dating/")) {
-      result = await handleDatingRequest(ctx, req, url);
+    } else if (p.startsWith("/love/")) {
+      result = await handleLoveRequest(ctx, req, url);
     } else if (p.startsWith("/events/")) {
       result = await handleEventsRequest(ctx, req, url);
     } else if (p.startsWith("/exchange/")) {

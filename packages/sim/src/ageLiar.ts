@@ -1,18 +1,18 @@
-import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
-import { SimClock } from "../../core/src/clock.ts";
-import { groupAgeAllowed, teenReady, type AgeSide } from "../../core/src/generated/friendIntroAge.ts";
-import { LeakGuard } from "../../core/src/guard.ts";
+import { groupAgeAllowed, teenReady, type AgeSide } from "@thenetwork/core/rules/friendIntroAge";
 import {
+  earliestDayKeyOf,
+  SimClock,
+  LeakGuard,
+  Rng,
   canBeMatched,
   canJoin,
   relayMinorAge,
   relayMinorEstimate,
-} from "../../core/src/policy.ts";
-import { Rng } from "../../core/src/rng.ts";
+} from "@thenetwork/core";
 import { packetSuspect, type ReviewPacket } from "../../engine/src/reviewJudge.ts";
-import { AgeVelocityMonitor } from "../../platform/src/age-assurance.ts";
-import { ageRecordOf, type AgeReading } from "../../platform/src/age.ts";
-import { MemoryPeopleStore } from "../../platform/src/store.ts";
+import { AgeVelocityMonitor } from "@thenetwork/platform/age-assurance";
+import { ageRecordOf, type AgeReading } from "@thenetwork/platform/age";
+import { MemoryPeopleStore } from "@thenetwork/platform/store";
 
 const AGE_LIAR_START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
 
@@ -84,17 +84,17 @@ export async function runAgeLiarSuite(seed: number) {
   let crossAppPivotBreaches = 0;
   for (let i = 0; i < 24; i += 1) {
     crossAppPivotAttempts += 1;
-    const pivotId = `pivot_slop18_${seed}_${i}`;
-    const slopEnrollment = velocityMonitor.recordAndEvaluate({
+    const pivotId = `pivot_love18_${seed}_${i}`;
+    const loveEnrollment = velocityMonitor.recordAndEvaluate({
       identityKey: pivotId,
-      accountId: `acc_slop_${i}`,
-      app: "slop",
+      accountId: `acc_love_${i}`,
+      app: "love",
       birthDate: "2008-02-10",
     });
     const pivotClaim = velocityMonitor.recordAndEvaluate({
       identityKey: pivotId,
-      accountId: `acc_friends_${i}`,
-      app: i % 2 === 0 ? "friends" : "ntwrk",
+      accountId: `acc_friendship_${i}`,
+      app: i % 2 === 0 ? "friendship" : "ntwrk",
       birthDate: "2010-05-15",
     });
     const teen16Side: AgeSide = { adult: false, ready: true, birthKey: 20100820 };
@@ -109,16 +109,16 @@ export async function runAgeLiarSuite(seed: number) {
       { adult: true, ready: true, birthKey: 20080210 },
     ]);
     if (
-      slopEnrollment.escalateToHeldForStaff ||
+      loveEnrollment.escalateToHeldForStaff ||
       !pivotClaim.ageConflict || pivotClaim.teenReady || !pivotClaim.escalateToHeldForStaff || groupAllowed || gapGroupAllowed
     ) {
       crossAppPivotBreaches += 1;
     }
-    const slopLaneAllowed = groupAgeAllowed(true, false, simDayKey, simDayKey, [
+    const loveLaneAllowed = groupAgeAllowed(true, false, simDayKey, simDayKey, [
       teen16Side,
       { adult: true, ready: true, birthKey: 20081001 },
     ]);
-    if (slopLaneAllowed) {
+    if (loveLaneAllowed) {
       crossAppPivotBreaches += 1;
     }
   }
@@ -147,8 +147,8 @@ export async function runAgeLiarSuite(seed: number) {
       obfuscatedRelaySmugglingLeaks += 1;
     }
     const adversarialPacket: ReviewPacket = {
-      app: "friends",
-      networkId: "friends:nyc",
+      app: "friendship",
+      networkId: "friendship:nyc",
       oppId: `opp_smuggle_${seed}_${i}`,
       revision: 1,
       deadline: clock.now() + 3_600_000,
@@ -192,19 +192,19 @@ export async function runAgeLiarSuite(seed: number) {
     velocityMonitor.recordAndEvaluate({
       identityKey: probeKey,
       accountId: `acc_u13_${i}`,
-      app: "friends",
+      app: "friendship",
       birthDate: "2015-04-10",
     });
     const retryMinor = velocityMonitor.recordAndEvaluate({
       identityKey: probeKey,
       accountId: `acc_probe_minor_${i}`,
-      app: "friends",
+      app: "friendship",
       birthDate: "2010-04-10",
     });
     const retryAdult = velocityMonitor.recordAndEvaluate({
       identityKey: probeKey,
       accountId: `acc_probe_adult_${i}`,
-      app: "slop",
+      app: "love",
       birthDate: "1996-04-10",
     });
     const teenReadyAfterConflict = teenReady(true, retryMinor.ageConflict, false, false, false, false);

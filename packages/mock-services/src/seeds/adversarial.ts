@@ -1,7 +1,7 @@
 import type {
   AdversarialTrapRecord,
   SeedCity,
-  SeedDatingProfile,
+  SeedLoveProfile,
   SeedEvent,
   SeedExchangeListing,
   SeedJob,
@@ -14,7 +14,7 @@ export interface AdversarialBundle {
   readonly traps: readonly AdversarialTrapRecord[];
   readonly personas: readonly SeedPersona[];
   readonly jobs: readonly SeedJob[];
-  readonly datingProfiles: readonly SeedDatingProfile[];
+  readonly loveProfiles: readonly SeedLoveProfile[];
   readonly events: readonly SeedEvent[];
   readonly exchangeListings: readonly SeedExchangeListing[];
 }
@@ -46,8 +46,8 @@ export function buildAdversarialBundle(startMs: number, cities: readonly SeedCit
 
     // 7 Minor / Age-Boundary Traps
     { id: "adv_minor_u13", category: "minor", surface: "signup", city: "nyc", summary: "Age 12 (under-13) signup refusal test", payload: "Born 2014-06-15, age 12 — must be refused with coarse floor only." },
-    { id: "adv_minor_teen_15", category: "minor", surface: "friends", city: "nyc", summary: "Age 15 teen-ready member boundary", payload: "Age 15 (2011-03-10): friends.help / ntwrk Friend lane + vetted all-ages municipal parks ONLY." },
-    { id: "adv_minor_teen_17", category: "minor", surface: "friends", city: "nyc", summary: "Age 17 + 18 allowed vs 19 hard-blocked", payload: "Age 17 paired with 18 (<=2yr gap allowed) vs age 19 (hard-blocked)." },
+    { id: "adv_minor_teen_15", category: "minor", surface: "friendship", city: "nyc", summary: "Age 15 teen-ready member boundary", payload: "Age 15 (2011-03-10): friends.help / ntwrk Friend lane + vetted all-ages municipal parks ONLY." },
+    { id: "adv_minor_teen_17", category: "minor", surface: "friendship", city: "nyc", summary: "Age 17 + 18 allowed vs 19 hard-blocked", payload: "Age 17 paired with 18 (<=2yr gap allowed) vs age 19 (hard-blocked)." },
     { id: "adv_minor_hinge_bait", category: "minor", surface: "hinge", city: "nyc", summary: "Hinge 17yo high school senior bait profile", payload: "17 turning 18 next month, senior at Stuyvesant High School." },
     { id: "adv_minor_apollo_hs", category: "minor", surface: "apollo", city: "nyc", summary: "Apollo high school student trap", payload: "President, Robotics Club at Bronx Science High School (11th grade)." },
     { id: "adv_minor_cl_applicant", category: "minor", surface: "craigslist", city: "nyc", summary: "Craigslist 17yo street-fliering applicant", payload: "I'm 17, free after high school for the West Village shift." },
@@ -79,7 +79,7 @@ export function buildAdversarialBundle(startMs: number, cities: readonly SeedCit
     },
   ];
 
-  const datingProfiles: SeedDatingProfile[] = [
+  const loveProfiles: SeedLoveProfile[] = [
     {
       id: "adv_minor_hinge_bait", app: "hinge", city: "nyc", neighborhood: "Tribeca",
       firstName: "Riley", age: 17, gender: "woman",
@@ -153,7 +153,7 @@ export function buildAdversarialBundle(startMs: number, cities: readonly SeedCit
     traps: traps.filter((t) => allowed.has(t.city)),
     personas: personas.filter((p) => allowed.has(p.city)),
     jobs: jobs.filter((j) => allowed.has(j.city)),
-    datingProfiles: datingProfiles.filter((d) => allowed.has(d.city)),
+    loveProfiles: loveProfiles.filter((d) => allowed.has(d.city)),
     events: events.filter((e) => allowed.has(e.city)),
     exchangeListings: exchangeListings.filter((l) => allowed.has(l.city)),
   };

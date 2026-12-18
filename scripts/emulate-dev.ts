@@ -7,7 +7,7 @@
 //   - MockServicesServer (+ root-mounted R2 & Eliza Cloud + strict TwinFetch + guardNodeHttp)
 //   - NetworkService + Platform Public API + MCP + Staff API (Blooio/Twilio/Turnstile/R2/LLM twins)
 //   - Observatory (real mode attached to the same Postgres, Staff API, and MockServicesServer)
-//   - Optional 4 app Sites (ntwrk, slop, peon, friends) unless `--no-sites` or `--smoke`
+//   - Optional 4 app Sites (ntwrk, love, career, friendship) unless `--no-sites` or `--smoke`
 //
 // Refuses to start in staging/production environments.
 import { randomBytes } from "node:crypto";
@@ -28,7 +28,7 @@ import { SQL } from "../packages/core/src/runtime/postgres.ts";
 import { spawnProcess } from "../packages/core/src/runtime/process.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "../packages/blooio/src/index.ts";
 import { applySchema, DEV_PG_URL, devPgUp } from "../packages/db/dev-pg.ts";
-import { makeClefRaterFromEnv } from "../packages/engine/src/packs/dating/clef.ts";
+import { makeClefRaterFromEnv } from "../packages/engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../packages/engine/src/relayClef.ts";
 import { modelReviewJudge } from "../packages/engine/src/reviewJudge.ts";
 import type { McpHandler } from "../packages/mcp/src/index.ts";
@@ -292,9 +292,9 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
     const hostMap: Record<string, AppId> = {
       ...DEFAULT_HOST_MAP,
       "127.0.0.1:5101": "ntwrk",
-      "127.0.0.1:5102": "slop",
-      "127.0.0.1:5103": "peon",
-      "127.0.0.1:5104": "friends",
+      "127.0.0.1:5102": "love",
+      "127.0.0.1:5103": "career",
+      "127.0.0.1:5104": "friendship",
     };
 
     svc = await NetworkService.fromDatabase({
@@ -306,7 +306,7 @@ export async function startEmulateDev(opts: EmulateDevOptions = {}): Promise<{
       webhookSecret: blooioWebhookSecret,
       lumaWebhookSecret: simMode.env.LUMA_WEBHOOK_SECRET,
       network: { seed },
-      devMatching: ["ntwrk:nyc", "slop:nyc", "peon:nyc", "friends:nyc"],
+      devMatching: ["ntwrk:nyc", "love:nyc", "career:nyc", "friendship:nyc"],
       log: (s) => log.info(s),
       reviewJudge,
       engineJudge: twinEngineLlm,

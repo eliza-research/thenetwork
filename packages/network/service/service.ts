@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { PROFILE_REVIEW_WITHDRAWAL_PATH, parseProfileReviewWithdrawalProof } from "@thenetwork/core/svc/profile-review-withdrawal";
 import { profileSuggestionWithdrawalEndpoint } from "./profile-suggestion-withdrawal-endpoint.ts";
 import type { SuggestionWithdrawalOwnerResolver } from "./profile-review-factory.ts";
@@ -8,7 +9,7 @@ import { SQL } from "@thenetwork/core/runtime/postgres";
 import { signCalendarToken, verifyCalendarToken } from "@thenetwork/core/runtime/calendar-token";
 import { isDeepStrictEqual } from "node:util";
 import {
-  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isBusinessDomain, isCity, isDatingDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
+  APP_TO_DOMAIN, buildMeetupIcs, buildMemberExpectationScript, buildPostEventExternalInviteMessage, buildQualityGatedNetworkInviteScript, canonicalizeTagInput, checkChildcareOrRideshareBoundary, checkExternalEventT24Quorum, DAY, DEFAULT_MATCHMAKER_REGISTRY, DEFAULT_MODEL, dispatchLumaCancelEvent, dispatchLumaCreateEvent, dispatchLumaUpdateGuestStatus, dispatchMeetupCancelEvent, dispatchMeetupCreateEvent, dispatchMeetupPollRsvps, DOMAIN_LABELS, DOMAIN_TO_APP, evaluateOpportunityRoute, EXTERNAL_PROSPECT_QUALITY_FLOOR, externalDefaultMinInNetwork, formatAnchorOrQuorumCancel, frontierJudgeLLM, getCity, getCityIds, HOUR, isCareerDomain, isCity, isLoveDomain, isDevLoopbackUrl, isFriendshipDomain, isFrontierProvider, isFrontierReviewModel, isLoopbackHostname, isMinor, isTagAllowedInContext, judgeLLM, judgeModelOf, LAUNCH_CITIES, LeakGuard, LLMBudget, MeetupIcsLeakError, normalizeLumaWebhookEvent, privacyScopeForTag, providerKeyPresent, RealClock, recommenderLLM, scoreExternalProspect, TAG_BY_ID, timeZoneOf, UNDER_MIN_AGE_DECLINE, verifyLumaProviderWebhookSignature, verifyLumaWebhookSignature,
   type City, type CityId, type Clock, type DomainId, type ExchangeSubCategory, type ExternalEventDraft, type ExternalEventSource, type ExternalProspectMemberCriteria, type ExternalProspectPlatform, type ExternalProspectRecord, type ExternalRecDomain, type ExternalRecKind, type ExternalSourcingState, type Intent, type LLM, type MemberGender, type MemberId, type MemberWorkModes, type PersonaHealthStatus, type StructuredTagRecord, type TagLaneContext, type VenueCategory, type VenuePriceTier, type VenueRecord, type VenueStatus,
 } from "@thenetwork/core";
 import type { BufferedTrajectoryWriter } from "../../core/src/trajectory/index.ts";
@@ -44,7 +45,7 @@ import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, tr
 import { soloReplyReplayAllowed } from "@thenetwork/core/rules/soloConcierge";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
 import { purgeExpiredVenueCache } from "@thenetwork/platform/venue-store";
-import { applyPeonGigSearchCommand, namesPeonGigSearch, peonGigSearchCommand, peonGigSearchReplyCurrent, purgePeonGigDrafts } from "./peon-gig-search.ts";
+import { applyCareerGigSearchCommand, namesCareerGigSearch, careerGigSearchCommand, careerGigSearchReplyCurrent, purgeCareerGigDrafts } from "./career-gig-search.ts";
 import { canonicalExchangeRef, defaultExchangeTtlMs, EXCHANGE_REF_RE, parseExchangeCommand, resolveMemberExchangeTarget } from "../src/exchange.ts";
 import { createExchangeItem, enqueueIsoWakeupRechecks, exchangeMemberSafetyProblem, findIsoWakeupCandidates, getExchangeItemByRef, handleExchangeStaff, listActiveExchangeItemsForCity, listMemberExchangeItems, publishExchangeDraft, purgeExpiredExchangeItems, renewExchangeItem, resolveMemberQualityBand, updateExchangeItemStatus, writeExchangeStaffAudit } from "./exchange-store.ts";
 import {
@@ -98,7 +99,7 @@ import { openTurnAnswer, unavailableReplySent } from "@thenetwork/core/rules/sha
 import { recordSignedTurnReceipt } from "../../core/src/vibe/turnReceiptShell.js";
 import {
   bindTextJoinMember, checkExplicitRoute, checkFallbackRoute, firstContactMayCheckAge, firstContactNoticeAllowed, initial as textJoinInitial, initialRoute,
-  namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedPeonTextNamesApp, shouldReadLookingFor,
+  namedOtherApp, networkEnrollmentAllowed, openRouteOpportunityStates, otherAppAllowed, otherAppEnrollment, pendingMatchesApp, preparedCareerTextNamesApp, shouldReadLookingFor,
   sendAgeDecline, shouldReadPendingAnswer, step as stepTextJoin, textJoinKeepsMemberId, birthdayRecorded, joinBirthDateKept, joinTypedAgeKept, type JoinMembership, type MinorNotice,
 } from "@thenetwork/core/rules/textEnrollment";
 import { checkLineAge, checkLineBan, checkLineInviteDecline, checkLineNumberHold, initial as lineGateStart, leaveReply, lineHeldNumberGetsHelp, lineNumberHoldReadNeeded, readLineCommand, safetyAnswerClaims, safetyAppReadNeeded, safetyClaimLeads, safetyCommandClaims, safetyRouteReadNeeded, type LineCommand } from "@thenetwork/core/rules/lineRouting";
@@ -134,7 +135,8 @@ import { BoundedHomeHelp } from "../src/bounded-help.ts";
 import { BoundedHomeHelpConsent, type HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { BoundedHomeHelpVenue } from "../src/bounded-home-help-venue.ts";
 import { networkRoutePolicy, routeEnvelopeAllowed, sameNetworkAuthority, type NetworkRoutePolicy } from "./route-authority.ts";
-import { TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH, type SetStateRequest, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "@thenetwork/core/svc/contract";
+import { TURN_PATH, TURN_RECEIPT_PATH, SET_STATE_PATH, SIGNALS_PATH, UPDATES_PATH, type SetStateRequest, type TurnReceiptRequest } from "@thenetwork/core/svc/contract";
+import { cloudJson, parseCloudJson, type TurnRequest, type TurnResponse } from "@thenetwork/core/svc/cloud";
 import { SVC_MIN_SECRET, svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { readCapped, readCappedText } from "@thenetwork/core/body";
 import { ADULT_AGE, canBeMatched, canJoin } from "../../core/src/policy.ts";
@@ -169,7 +171,7 @@ import { PhotoRelayService, PgPhotoRelayStore, type PhotoRelayItem } from "@then
 import { PhotoPages } from "@thenetwork/platform/photo-pages";
 import { photoScreenFromEnv, type PhotoScreen } from "@thenetwork/platform/photo-screen";
 import { PhotoUploadLinks } from "@thenetwork/platform/photo-upload-link";
-import { APPEARANCE_PREFIX, appearanceFacet, type AppearanceScore, type RatingSubject } from "../../engine/src/packs/dating/appearance.ts";
+import { APPEARANCE_PREFIX, appearanceFacet, type AppearanceScore, type RatingSubject } from "../../engine/src/packs/love/appearance.ts";
 import { memberExportFacetAllowed, memberExportGatheringsAllowed } from "@thenetwork/core/rules/accountPrivacy";
 import { fetchMediaCapped, PHOTO_APP, PhotoIntake, type PhotoIntakeDeps } from "./photoIntake.ts";
 import { phoneChangeLinkReply, phoneChangeLinkRequest } from "./phone-change-link.ts";
@@ -202,7 +204,7 @@ import { learningConsentContextEndpoint } from "./learning-consent-context-endpo
 import { SUGGESTION_PATH, profileSuggestionEndpoint, type SuggestionIdentityResolver } from "./profile-suggestion-endpoint.ts";
 import { RELAY_PATH, relayClassifierFromEnv, relayEndpoint } from "./relay-endpoint.ts";
 import { jobPostingRoutes } from "./postings.ts";
-import { applyPeonSearchCommand, namesPeonSearch, peonSearchCommand, peonSearchReplyCurrent, purgePeonSearchDrafts } from "./peon-candidate-search.ts";
+import { applyCareerSearchCommand, namesCareerSearch, careerSearchCommand, careerSearchReplyCurrent, purgeCareerSearchDrafts } from "./career-candidate-search.ts";
 import type { RelayClassifierHook } from "../../engine/src/relay.ts";
 import { qualifiedJudge, readJudgeQualifications, type JudgeQualification } from "./review-qualified.ts";
 import type { ChannelEvent } from "@thenetwork/blooio/types";
@@ -333,8 +335,8 @@ const PENDING_MS = DAY;
  */
 const LOOKING_FOR_DISCLOSURE = "Each app you pick will text you about it. Message frequency varies. Message and data rates may apply. Reply STOP to stop, HELP for help.";
 /** The Network's question after a join with no keyword (founder decision 2). */
-export const LOOKING_FOR_ASK = `What are you looking for: friends, dating, work, or all of these? You can pick more than one. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
-export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friends. Reply FRIENDS to start. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+export const LOOKING_FOR_ASK = `What are you looking for: friendship, love, work, or all of these? You can pick more than one. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
+export const LOOKING_FOR_ASK_MINOR = `What are you looking for? Since you're under 18, I can help you find friendship. Reply FRIENDSHIP to start. ${LOOKING_FOR_DISCLOSURE} ${POWERED_BY}`;
 export const lookingForAsk = (age: number | undefined) => (canBeMatched(age) ? LOOKING_FOR_ASK : LOOKING_FOR_ASK_MINOR);
 const listApps = (apps: AppInfo[]) => apps.map(a => a.domain).join(apps.length === 2 ? " and " : ", ");
 const SKEPTICAL_JOIN_RE = /\b(?:who is this|who are you|what is this|is this (?:a )?(?:scam|spam|bot|legit|real)|why do you need (?:my )?(?:age|birthday|dob|name)|what do you do with my (?:data|info|number)|how did you get my number|are you (?:a )?(?:bot|ai|real))\b/i;
@@ -379,7 +381,7 @@ export interface ServiceOptions {
   reviewJudge?: ReviewJudge | null;
   engineJudge?: LLM | null;
   trajectoryWriter?: BufferedTrajectoryWriter | null;
-  /** Staff tokens: "admin:<t>,reviewer@slop:<t>,..." (NETWORK_SERVICE_TOKENS). A role with no app is for every app. Without them every staff route answers 401. */
+  /** Staff tokens: "admin:<t>,reviewer@love:<t>,..." (NETWORK_SERVICE_TOKENS). A role with no app is for every app. Without them every staff route answers 401. */
   tokens?: string;
   /**
    * The admin console's own token (NETWORK_SERVICE_CONSOLE_TOKEN; also one of `tokens`). Only a request
@@ -457,7 +459,7 @@ export type InboundOutcome =
   | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "peon_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
+  "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "career_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
 ]);
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
@@ -606,7 +608,7 @@ const DOMAIN_COMMAND_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you|i\s+want\s
 
 const DOMAIN_COMMAND_ALIAS = `(?:my\\s+)?(?:${DOMAIN_ALIAS_PATTERNS.map(p => p.re.source).join("|")}|all\\s+(?:domains|three)|everything)`;
 const DOMAIN_COMMAND_OBJECT_RE = new RegExp(`^\\s*(${DOMAIN_COMMAND_ALIAS}(?:\\s*(?:,\\s*(?:(?:&|\\band\\b)\\s*)?|(?:&|\\band\\b)\\s*)${DOMAIN_COMMAND_ALIAS})*)(?:\\s+(?:domains?|matching|again|please|too|also|as\\s+well))*\\s*(?:$|[,;:.!?]|\\s(?:for\\s+(?:now|a\\s+(?:while|bit)|(?:a|\\d+)\\s+(?:days?|weeks?|months?))|until|till)\\b)`, "i");
-const DOMAIN_OPT_OUT_RE = /^\s*(?:(?:the|all|me\s+(?:from|off(?:\s+of)?))\s+){0,2}(?=(dating|romance|slop(?:\.date|\s+date)?|friendships?|friends?(?:\.help|\s+help)|business|peon(?:\.biz|\s+biz)?)\b)/i;
+const DOMAIN_OPT_OUT_RE = /^\s*(?:(?:the|all|me\s+(?:from|off(?:\s+of)?))\s+){0,2}(?=(love|career|dating|romance|slop(?:\.date|\s+date)?|friendships?|friends?(?:\.help|\s+help)|business|peon(?:\.biz|\s+biz)?)\b)/i;
 
 export function smsDomainCommand(text: string): DomainCommand | null {
   if (PARTICIPATION_CATEGORY_SUFFIX_RE.test(text.trim()) || isPostingCommand(text)) return null;
@@ -693,7 +695,7 @@ export class NetworkService implements RuntimeHost {
   private readonly accountEraseListeners: Array<(personId: string) => Promise<unknown> | unknown> = [];
   private readonly banListeners: Array<(phoneHashes: readonly string[]) => Promise<unknown> | unknown> = [];
   private readonly tickListeners: Array<() => Promise<unknown>> = [];
-  /** Private member photos (slop; verified adults only). */
+  /** Private member photos (love; verified adults only). */
   readonly photos: PhotoService;
   readonly photoRelay: PhotoRelayService;
   readonly photoRelayFlow: PhotoRelayFlow;
@@ -969,7 +971,7 @@ export class NetworkService implements RuntimeHost {
     this.photoIntake = new PhotoIntake({
       people: this.people, accounts: this.accounts, photos: this.photos, links: this.photoLinks, phoneKey: e164 => this.phoneKey(e164), now: () => this.clock.now(),
       fetchMedia: o.fetchMedia ?? ((url, maxBytes) => fetchMediaCapped(url, maxBytes, this.env)), log: this.log,
-      reply: async (e164, text, key) => { const rt = this.runtimeFor("slop"); if (rt) await this.direct(rt, e164, text, key, "reply"); },
+      reply: async (e164, text, key) => { const rt = this.runtimeFor("love"); if (rt) await this.direct(rt, e164, text, key, "reply"); },
     });
     this.audit = o.audit ?? new PgAudit(o.auditUrl ?? o.url);
     this.inbox = new Inbox({ sql: this.sql, clock: this.clock, log: this.log, senderKey: sender => this.phoneKey(sender), handle: (ev, app) => this.inbound(ev, app && isAppId(app) ? { app } : {}) });
@@ -1413,8 +1415,8 @@ export class NetworkService implements RuntimeHost {
 
   private fallbackDomainAndKind(appId: AppId, minor: boolean): { domain: ExternalRecDomain; kind: ExternalRecKind } {
     if (minor) return { domain: "friendship", kind: "ExtPublicMunicipalEvent" };
-    if (appId === "slop") return { domain: "dating", kind: "ExtDatingSingles" };
-    if (appId === "peon") return { domain: "business", kind: "ExtJobOrGig" };
+    if (appId === "love") return { domain: "love", kind: "ExtLoveSingles" };
+    if (appId === "career") return { domain: "career", kind: "ExtJobOrGig" };
     return { domain: "friendship", kind: "ExtPublicEvent" };
   }
 
@@ -1475,7 +1477,7 @@ export class NetworkService implements RuntimeHost {
     if (activeMembers.length === 0) return 0;
     const personIds = [...new Set(activeMembers.map(m => m.person_id).filter((p): p is string => Boolean(p)))];
     const workModeByPerson = new Map<string, MemberWorkModes>();
-    if (appId === "peon" && personIds.length > 0) {
+    if (appId === "career" && personIds.length > 0) {
       const modeRows = await this.sql<{
         person_id: string;
         jobs_seeking: boolean;
@@ -1498,13 +1500,13 @@ export class NetworkService implements RuntimeHost {
         });
       }
     }
-    const activeVenuesForHybrid = (appId === "friends" || appId === "ntwrk")
+    const activeVenuesForHybrid = (appId === "friendship" || appId === "ntwrk")
       ? (await this.meetup.listActiveVenues(city).catch(() => [])).filter(v => v.public)
       : [];
-    const activePersonas = (appId === "slop" || appId === "friends")
+    const activePersonas = (appId === "love" || appId === "friendship")
       ? (await this.meetup.listMatchmakerPersonas(city, appId).catch(() => [])).filter(p => p.status === "active")
       : [];
-    const eligibleProspects = (appId === "slop" || appId === "friends")
+    const eligibleProspects = (appId === "love" || appId === "friendship")
       ? await this.meetup.listEligibleExternalProspects(city, appId, now, { maxRecontacts: 2, limit: 50 }).catch(() => [])
       : [];
     const activeOppMembers = new Set<string>();
@@ -1536,9 +1538,9 @@ export class NetworkService implements RuntimeHost {
     const parseMemberGender = (tags: readonly string[]): MemberGender => {
       for (const raw of tags) {
         const t = raw.toLowerCase();
-        if (t === "slop:gender:woman" || t === "gender:woman" || t === "woman") return "woman";
-        if (t === "slop:gender:man" || t === "gender:man" || t === "man") return "man";
-        if (t === "slop:gender:nonbinary" || t === "gender:nonbinary" || t === "nonbinary") return "nonbinary";
+        if (t === "love:gender:woman" || t === "gender:woman" || t === "woman") return "woman";
+        if (t === "love:gender:man" || t === "gender:man" || t === "man") return "man";
+        if (t === "love:gender:nonbinary" || t === "gender:nonbinary" || t === "nonbinary") return "nonbinary";
       }
       return "unknown";
     };
@@ -1546,9 +1548,9 @@ export class NetworkService implements RuntimeHost {
       const out = new Set<MemberGender>();
       for (const raw of tags) {
         const t = raw.toLowerCase();
-        if (t === "slop:seeks:woman" || t === "seeks:woman") out.add("woman");
-        if (t === "slop:seeks:man" || t === "seeks:man") out.add("man");
-        if (t === "slop:seeks:nonbinary" || t === "seeks:nonbinary") out.add("nonbinary");
+        if (t === "love:seeks:woman" || t === "seeks:woman") out.add("woman");
+        if (t === "love:seeks:man" || t === "seeks:man") out.add("man");
+        if (t === "love:seeks:nonbinary" || t === "seeks:nonbinary") out.add("nonbinary");
       }
       return [...out];
     };
@@ -1581,11 +1583,11 @@ export class NetworkService implements RuntimeHost {
       const allTagLower = new Set(allFacets.flatMap(f => f.tags ?? []).map(t => t.trim().toLowerCase()));
       const excludedEmployers = [...new Set(
         allFacets
-          .filter(f => f.kind === "boundary" || (f.tags ?? []).some(t => t.toLowerCase().startsWith("peon:exclude:")))
+          .filter(f => f.kind === "boundary" || (f.tags ?? []).some(t => t.toLowerCase().startsWith("career:exclude:")))
           .flatMap(f => [
             ...(f.tags ?? [])
-              .filter(t => t.toLowerCase().startsWith("peon:exclude:"))
-              .map(t => t.slice("peon:exclude:".length).trim()),
+              .filter(t => t.toLowerCase().startsWith("career:exclude:"))
+              .map(t => t.slice("career:exclude:".length).trim()),
             ...(f.kind === "boundary" && /exclude|never.*work.*at|current employer/i.test(f.value)
               ? [f.value.replace(/^.*?(?:exclude|at|employer)[:\s]+/i, "").trim()]
               : []),
@@ -1607,7 +1609,7 @@ export class NetworkService implements RuntimeHost {
       const workModes = member.person_id ? workModeByPerson.get(member.person_id) : undefined;
       let fallbackCategory: string | undefined;
       const enrichedTags = [...tags];
-      if (!minor && appId === "peon" && workModes) {
+      if (!minor && appId === "career" && workModes) {
         if (workModes.gigsSeeking) {
           fallbackCategory = "gigs";
           if (!enrichedTags.includes("gig")) enrichedTags.push("gig");
@@ -1637,7 +1639,7 @@ export class NetworkService implements RuntimeHost {
       const baselineInNetworkScore = recordedBestScore > 0
         ? recordedBestScore
         : qualifiedLocalCount >= externalDefaultMinInNetwork
-          ? (appId === "friends" ? 500 : 560)
+          ? (appId === "friendship" ? 500 : 560)
           : 0;
       const externalScoutOptIn = !minor
         && !allTagLower.has("external_scout_opt_out")
@@ -1646,7 +1648,7 @@ export class NetworkService implements RuntimeHost {
           || allTagLower.has("external_sourcing_opt_in")
           || this.env.NETWORK_EXTERNAL_SCOUT_OPT_IN === "1"
         );
-      const openTickets = (!minor && (appId === "slop" || appId === "friends"))
+      const openTickets = (!minor && (appId === "love" || appId === "friendship"))
         ? await this.meetup.countOpenSourcingTickets(appId, memberId).catch(() => 0)
         : 0;
       const memberGender = parseMemberGender([...allTagLower]);
@@ -1662,7 +1664,7 @@ export class NetworkService implements RuntimeHost {
         tags,
       };
       let bestProspect: { stored: (typeof eligibleProspects)[number]; score: number } | undefined;
-      if (!minor && (appId === "slop" || appId === "friends") && eligibleProspects.length > 0) {
+      if (!minor && (appId === "love" || appId === "friendship") && eligibleProspects.length > 0) {
         for (const stored of eligibleProspects) {
           const persona = activePersonas.find(p => p.id === stored.assignedPersonaId);
           const record: ExternalProspectRecord = {
@@ -1732,7 +1734,7 @@ export class NetworkService implements RuntimeHost {
         waitingAdults++;
         for (const tag of enrichedTags) adultGapTags.add(tag);
       }
-      if (route.route === "hybrid_external_event" && !minor && (appId === "friends" || appId === "ntwrk") && activeVenuesForHybrid.length > 0) {
+      if (route.route === "hybrid_external_event" && !minor && (appId === "friendship" || appId === "ntwrk") && activeVenuesForHybrid.length > 0) {
         const venue = activeVenuesForHybrid[0]!;
         const dayKey = new Date(now).toISOString().slice(0, 10);
         const startAt = now + 72 * HOUR;
@@ -1764,7 +1766,7 @@ export class NetworkService implements RuntimeHost {
       }
       if (
         !minor
-        && appId === "slop"
+        && appId === "love"
         && activePersonas.length > 0
         && !externalScoutOptIn
         && openTickets === 0
@@ -1811,7 +1813,7 @@ export class NetworkService implements RuntimeHost {
           }
         }
       }
-      if (!minor && (appId === "slop" || appId === "friends") && activePersonas.length > 0 && externalScoutOptIn) {
+      if (!minor && (appId === "love" || appId === "friendship") && activePersonas.length > 0 && externalScoutOptIn) {
         const canSource = rt.net.canTriggerExternalSourcingFor(memberId, {
           eligibleLocalPairs: qualifiedLocalCount,
           topScoreScaled: baselineInNetworkScore,
@@ -1951,7 +1953,7 @@ export class NetworkService implements RuntimeHost {
       const cityFilter = opts.cities ? new Set(opts.cities) : null;
       const seenKeys = new Set<string>();
 
-      for (const appId of ["slop", "friends", "ntwrk"] as const) {
+      for (const appId of ["love", "friendship", "ntwrk"] as const) {
         if (appFilter && !appFilter.has(appId)) continue;
         const openTickets = await this.meetup.listSourcingTickets(appId, { state: "member_sparse", limit: 25 }).catch(() => []);
         for (const t of openTickets) {
@@ -2180,8 +2182,8 @@ export class NetworkService implements RuntimeHost {
       where m.app_id = ${rt.app.id} and m.home_city = any(${tx.array([...rt.cities], "TEXT")}) and m.account_status in ('active', 'paused', 'restricted') group by m.id, a.age, m.joined_at order by m.id`) as any[];
     const members: BiasMember[] = rows.map(r => ({ id: r.id, age: r.age, joinedAt: r.joined_at ? new Date(r.joined_at).getTime() : null, tags: r.tags ?? [] }));
     const opportunities = await rt.readState(n => [...n.opps.values()]);
-    const dateStanding = await rt.dateStanding();
-    const r = biasReport(rt.id, rt.app.id, members, opportunities, now, dateStanding ? { dateStanding } : {});
+    const loveStanding = await rt.loveStanding();
+    const r = biasReport(rt.id, rt.app.id, members, opportunities, now, loveStanding ? { loveStanding } : {});
     const saved = await rt.scoped(async tx => {
       await tx`select pg_advisory_xact_lock(hashtext(${`bias-report-${rt.id}`}))`;
       const [latest] = await tx`select max(at) as at from network.bias_reports where app_id = ${rt.app.id} and network_id = ${rt.id}`;
@@ -2222,10 +2224,10 @@ export class NetworkService implements RuntimeHost {
     for (const app of new Set([...this.runtimes.values()].map(rt => rt.app.id))) {
       await this.profileSuggestions.applyRetention(app, this.clock.now()).catch(e => this.log(`[purge] profile suggestions failed: ${(e as Error).message}`));
     }
-    await this.runtimeFor("peon")?.scoped(tx => purgePeonSearchDrafts(tx, this.clock.now()))
-      .catch(() => this.log("[purge] Peon search draft expiry waits for retry"));
-    await this.runtimeFor("peon")?.scoped(tx => purgePeonGigDrafts(tx, this.clock.now()))
-      .catch(() => this.log("[purge] Peon gig draft expiry waits for retry"));
+    await this.runtimeFor("career")?.scoped(tx => purgeCareerSearchDrafts(tx, this.clock.now()))
+      .catch(() => this.log("[purge] Career search draft expiry waits for retry"));
+    await this.runtimeFor("career")?.scoped(tx => purgeCareerGigDrafts(tx, this.clock.now()))
+      .catch(() => this.log("[purge] Career gig draft expiry waits for retry"));
     await this.runtimeFor("ntwrk")?.scoped(tx => purgeExpiredExchangeItems(tx, this.clock.now()))
       .catch(() => this.log("[purge] Exchange item expiry waits for retry"));
     await purgeExpiredExternalRecCache(this.sql, this.clock.now())
@@ -2525,7 +2527,7 @@ export class NetworkService implements RuntimeHost {
       const { status, minor } = (row?.opportunity_id ? teen.get(row.opportunity_id) : undefined) ?? { status: "unmarked", minor: false };
       const readerAgeAllowed = status === "current" || (readerMatchable && (status === "adult" || (status === "unmarked" && !minor)));
       if (!row?.bound && !readerMatchable) {
-        if (isDatingDomain(app)) return [item.id, "InboxUpdateWithheld"];
+        if (isLoveDomain(app)) return [item.id, "InboxUpdateWithheld"];
         if (unsafeUnboundForMinor(item)) return [item.id, "InboxUpdateRetired"];
       }
       return [item.id, connectorUpdateOutcome(stillCurrent, readerAgeAllowed, !!row?.bound, passesLeakGate(item.summary))];
@@ -2789,7 +2791,7 @@ export class NetworkService implements RuntimeHost {
     const at = this.clock.now();
     const now = new Date(at);
     const homeCity = info.homeCity ?? homeCityOf(m.profile.homeCity) ?? rt.city;
-    // The app's categories (packs.ts): slop is dating and only for adults; peon is work; friends is social and hobby.
+    // The app's categories (packs.ts): love is love and only for adults; career is work; friendship is social and hobby.
     const prefs = { ...rt.wiring.prefs(info.age), quietHours: [21, 9], formats: ["one_to_one", "small_group", "event"], maxTravelMinutes: 45, onlyWhenAsked: false };
     const referral = invitation?.referral;
     const write = async (tx: SQL) => {
@@ -2802,10 +2804,10 @@ export class NetworkService implements RuntimeHost {
           invited_by = coalesce(excluded.invited_by, network.members.invited_by)`;
       if (referral) await consumeMemberInvitation(tx, rt.app.id, referral, m.memberId, at, invitation?.verifiedRecipientHash);
       if (info.neighborhood || info.homeCity) await tx`insert into network.presence (app_id, member_id, city, type, areas) values (${rt.app.id}, ${m.memberId}, ${homeCity}, 'home', ${tx.array(info.neighborhood ? [info.neighborhood] : [], "TEXT")})`;
-      // slop dates by distance from a zip (a coarse cell; agent_private, never shown).
-      if (info.zip && isDatingDomain(rt.app.id)) {
+      // love dates by distance from a zip (a coarse cell; agent_private, never shown).
+      if (info.zip && isLoveDomain(rt.app.id)) {
         await tx`insert into network.facets (app_id, id, member_id, kind, value, tags, privacy_scope, provenance, source, confidence, status, valid_from)
-          values (${rt.app.id}, ${`${m.memberId}:join:zip`}, ${m.memberId}, 'fact', ${info.zip}, ${tx.array([`slop:zip:${info.zip}`], "TEXT")}, 'agent_private', 'said', 'web_join', 0.9, 'confirmed', ${now})
+          values (${rt.app.id}, ${`${m.memberId}:join:zip`}, ${m.memberId}, 'fact', ${info.zip}, ${tx.array([`love:zip:${info.zip}`], "TEXT")}, 'agent_private', 'said', 'web_join', 0.9, 'confirmed', ${now})
           on conflict (id) do nothing`;
       }
       for (const tag of info.interests ?? []) {
@@ -2897,7 +2899,7 @@ export class NetworkService implements RuntimeHost {
               })
             : undefined;
           const nextProfile = { ...m.profile };
-          if (safePublicTags && safePublicTags.length > 0 && m.app !== "slop" && m.app !== "peon") {
+          if (safePublicTags && safePublicTags.length > 0 && m.app !== "love" && m.app !== "career") {
             nextProfile.lanesPreferences = { publicTags: safePublicTags };
           } else {
             delete nextProfile.lanesPreferences;
@@ -2909,7 +2911,7 @@ export class NetworkService implements RuntimeHost {
         if (!rt) continue;
         this.fallback.clearMemberSession(m.app, m.memberId as MemberId);
         await rt.scoped(async tx => {
-          if (m.app === "slop" || m.app === "peon") {
+          if (m.app === "love" || m.app === "career") {
             await tx`delete from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
           } else {
             const rows = await tx<{ tag_id: string; polarity: string }[]>`select tag_id, polarity from network.entity_tags where app_id = ${m.app} and member_id = ${m.memberId}`;
@@ -2920,8 +2922,8 @@ export class NetworkService implements RuntimeHost {
               }
             }
           }
-          await tx`delete from network.peon_gig_drafts where app_id = ${m.app} and member_id = ${m.memberId}`;
-          await tx`delete from network.peon_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
+          await tx`delete from network.career_gig_drafts where app_id = ${m.app} and member_id = ${m.memberId}`;
+          await tx`delete from network.career_gig_outcomes where app_id = ${m.app} and (poster_id = ${m.memberId} or worker_id = ${m.memberId}) and scam_flagged = false`;
           await tx`delete from network.exchange_items where app_id = ${m.app} and member_id = ${m.memberId}`;
           await tx`delete from network.external_rec_feedback where app_id = ${m.app} and member_id = ${m.memberId} and (domain <> 'friendship' or provider <> 'municipal_opendata')`;
         }).catch(e => this.log(`[age-lowered] member data cleanup failed (${m.app}): ${(e as Error).message}`));
@@ -3016,10 +3018,10 @@ export class NetworkService implements RuntimeHost {
         contactHashes.push(createHmac("sha256", hashKey).update(`email:${normalizedEmail}`).digest("hex"));
       }
     }
-    if (isBusinessDomain(rt.app.id)) {
-      const peonConv = await this.meetup.convertPeonExternalReferral(phoneHash, memberId, now, contactHashes).catch(() => undefined);
-      if (peonConv && peonConv.convertedReferralIds.length > 0) {
-        this.log(`[conversion] peon:${memberId} referrals=${peonConv.convertedReferralIds.length}`);
+    if (isCareerDomain(rt.app.id)) {
+      const careerConv = await this.meetup.convertCareerExternalReferral(phoneHash, memberId, now, contactHashes).catch(() => undefined);
+      if (careerConv && careerConv.convertedReferralIds.length > 0) {
+        this.log(`[conversion] career:${memberId} referrals=${careerConv.convertedReferralIds.length}`);
       }
       return;
     }
@@ -3034,7 +3036,7 @@ export class NetworkService implements RuntimeHost {
       const targetRt = this.runtimeFor(waiting.appId);
       if (!targetRt || waiting.memberId === memberId) continue;
       const proposalId = `ext_conv:${waiting.ticketId}`;
-      const category = waiting.appId === "slop" ? "romance" : "social";
+      const category = waiting.appId === "love" ? "romance" : "social";
       if (waiting.appId === rt.app.id && isCity(targetRt.city)) {
         await targetRt.unitOfWork(net => {
           if (net.opps.has(proposalId)) return;
@@ -3597,7 +3599,7 @@ export class NetworkService implements RuntimeHost {
     const keywordApp = dedicated || profileApp || surveyApp ? undefined : this.namedApp(ev.text);
     const e164 = normalizePhone(ev.from);
     const bare = lower(ev.text.trim()).replace(/[.!?]+$/, "");
-    const pendingEnrollmentAnswer = !!keywordApp && bare === keywordApp && !!this.runtimeFor(keywordApp)
+    const pendingEnrollmentAnswer = !!keywordApp && (bare === keywordApp || bare === publicAppId(keywordApp)) && !!this.runtimeFor(keywordApp)
       && lookingFor(ev.text).includes(keywordApp) && !!e164 && !!await this.pendingOf(e164, "looking_for", "ntwrk")
       && !!await this.accounts.activeMembership(this.apps.ntwrk, { e164, personId: null });
     const explicitFacts = { dedicated: !!dedicated, profileApp: !!profileApp, surveyApp: !!surveyApp, pendingEnrollmentAnswer, appKeyword: !!keywordApp };
@@ -3705,13 +3707,14 @@ export class NetworkService implements RuntimeHost {
 
   private appWords() { return Object.values(this.apps).flatMap(a => [a.id, ...a.domain.split(".")]); }
 
-  /** A standalone app keyword, a prepared Peon signup, or an explicitly app-named Peon command. */
+  /** A standalone app keyword, a prepared Career signup, or an explicitly app-named Career command. */
   namedApp(text: string): AppId | undefined {
-    if (namesPeonSearch(text) || namesPeonGigSearch(text)) return "peon";
+    if (namesCareerSearch(text) || namesCareerGigSearch(text)) return "career";
     const lineBreak = text.indexOf("\n");
     if (lineBreak >= 0) {
       const header = text.slice(0, lineBreak).replace(/\r$/, "");
-      if (preparedPeonTextNamesApp(header, !!text.slice(lineBreak + 1).trim())) return "peon";
+      const normalized = header === `join ${publicAppId("career")}` ? "join career" : header;
+      if (preparedCareerTextNamesApp(normalized, !!text.slice(lineBreak + 1).trim())) return "career";
     }
     return keywordApp(text, this.apps);
   }
@@ -3840,14 +3843,14 @@ export class NetworkService implements RuntimeHost {
       if (banned || !memberId || !turn || ev.mediaUrls?.length) return gatheringRsvp ? "gathering_rsvp" : "gathering_followup";
       return this.memberUnit(rt, memberId, ev, rowId, undefined);
     }
-    if (!kw && isBusinessDomain(route.app) && (peonSearchCommand(ev.text) || peonGigSearchCommand(ev.text))) {
-      if (!memberId || !turn || ev.mediaUrls?.length) return "peon_candidate_search";
+    if (!kw && isCareerDomain(route.app) && (careerSearchCommand(ev.text) || careerGigSearchCommand(ev.text))) {
+      if (!memberId || !turn || ev.mediaUrls?.length) return "career_candidate_search";
       return this.memberUnit(rt, memberId, ev, rowId, undefined);
     }
 
     // Photos by text (photoIntake.ts): the answer to the photo consent ask, then any attachment. A photo
-    // from a minor, an unknown age, a banned person or a non-member of slop is dropped before it is fetched.
-    // Only an explicit YES PHOTOS / NO PHOTOS routed to slop: a bare yes or no goes on to the Network (a probe, a date ask, another app).
+    // from a minor, an unknown age, a banned person or a non-member of love is dropped before it is fetched.
+    // Only an explicit YES PHOTOS / NO PHOTOS routed to love: a bare yes or no goes on to the Network (a probe, a date ask, another app).
     const ownText = !banned && e164 && !kw && !profileRead && !intentCommand ? e164 : undefined;
     if (ownText && (await this.photoIntake.consentAnswer(ownText, ev.text, rowId, route.app))) return "handled";
     if (ownText && !ev.mediaUrls?.length && (await this.photoIntake.addRequest(ownText, ev.text, rowId, route.app))) return "photo_add";
@@ -3863,7 +3866,7 @@ export class NetworkService implements RuntimeHost {
       const r = first ? await this.photoIntake.photosIn(e164, ev.mediaUrls, rowId) : { outcome: "duplicate" as const };
       if (r.outcome !== "not_member" && !ev.text.trim()) return "handled";
     }
-    if (ownText && memberId && turn && !leavingId && isDatingDomain(route.app)
+    if (ownText && memberId && turn && !leavingId && isLoveDomain(route.app)
       && await this.photoRelayFlow.turn({ rt, e164: ownText, memberId, personId: (await this.accounts.personFor(ownText))?.id, text: ev.text, rowId })) return "handled";
 
     // "leave <app>": that app only, on any line.
@@ -4078,7 +4081,7 @@ export class NetworkService implements RuntimeHost {
       const minorSignal = await this.people.minorSignalOpen(personId);
       const minor = age === undefined || !canBeMatched(age) || minorSignal;
       const safetyHeld = await this.accounts.hasActiveSafetyHoldOrQuarantine(personId);
-      const lane: TagLaneContext = appId === "slop" ? "Date" : appId === "peon" ? "Hire" : "Friend";
+      const lane: TagLaneContext = appId === "love" ? "Love" : appId === "career" ? "Hire" : "Friend";
       const nowDate = new Date(t);
       const removeIds = (extras.removeTags ?? [])
         .map(raw => canonicalizeTagInput(raw)?.tagId ?? raw.trim().toLowerCase())
@@ -4308,7 +4311,7 @@ export class NetworkService implements RuntimeHost {
     if (payload.rev !== undefined && event.revision !== payload.rev) return notFound();
     if (now >= event.startMs + 4 * HOUR) return notFound();
     if (event.videoUrl && !isValidWorkVideoLink(event.videoUrl)) return notFound();
-    const uid = `${createHash("sha256").update(`${payload.app}:${payload.oppId}:${payload.memberId}`).digest("hex").slice(0, 32)}@${app.domain}`;
+    const uid = `${createHash("sha256").update(`${publicAppId(payload.app)}:${payload.oppId}:${payload.memberId}`).digest("hex").slice(0, 32)}@${app.domain}`;
     const summary = event.videoUrl ? `${app.name} video intro` : `${app.name} meetup`;
     const location = event.videoUrl ?? [event.venue, event.venueArea].filter(Boolean).join(", ");
     const description = "Reply in your message thread if your plans change.";
@@ -4543,13 +4546,13 @@ export class NetworkService implements RuntimeHost {
         const membership = await this.people.getMembership(person.id, rt.app.id);
         if (membership?.memberId !== memberId || membership.state !== "active" || membership.review !== null) return "ignored";
       }
-      const peonSearch = commandText && isBusinessDomain(rt.app.id) && peonSearchCommand(ev.text);
-      if (peonSearch) {
-        const reason = "peon_candidate_search" as const;
+      const careerSearch = commandText && isCareerDomain(rt.app.id) && careerSearchCommand(ev.text);
+      if (careerSearch) {
+        const reason = "career_candidate_search" as const;
         if (!signedDirect || !rt.signedMemberTurn(memberId, rowId)) return reason;
         rt.unit.memberCommand = async tx => {
           const owner = { app: rt.app, memberId, e164: signedDirect.from };
-          const body = await applyPeonSearchCommand(tx, this.accountsFor(tx), owner, peonSearch, ev.receivedAt, this.clock.now());
+          const body = await applyCareerSearchCommand(tx, this.accountsFor(tx), owner, careerSearch, ev.receivedAt, this.clock.now());
           if (!body) return;
           rt.unit.inbound = inbound;
           rt.unit.atomicReply = reason;
@@ -4557,13 +4560,13 @@ export class NetworkService implements RuntimeHost {
         };
         return reason;
       }
-      const peonGigSearch = commandText && isBusinessDomain(rt.app.id) && peonGigSearchCommand(ev.text);
-      if (peonGigSearch) {
-        const reason = "peon_candidate_search" as const;
+      const careerGigSearch = commandText && isCareerDomain(rt.app.id) && careerGigSearchCommand(ev.text);
+      if (careerGigSearch) {
+        const reason = "career_candidate_search" as const;
         if (!signedDirect || !rt.signedMemberTurn(memberId, rowId)) return reason;
         rt.unit.memberCommand = async tx => {
           const owner = { app: rt.app, memberId, e164: signedDirect.from };
-          const body = await applyPeonGigSearchCommand(tx, this.accountsFor(tx), owner, peonGigSearch, ev.receivedAt, this.clock.now());
+          const body = await applyCareerGigSearchCommand(tx, this.accountsFor(tx), owner, careerGigSearch, ev.receivedAt, this.clock.now());
           if (!body) return;
           rt.unit.inbound = inbound;
           rt.unit.atomicReply = reason;
@@ -4612,7 +4615,7 @@ export class NetworkService implements RuntimeHost {
           if (!binding?.member) return;
           const age = await accounts.lowestAge(signedDirect.from, binding.person);
           const minor = age === undefined || !canBeMatched(age);
-          const lane: TagLaneContext = rt.app.id === "slop" ? "Date" : rt.app.id === "peon" ? "Hire" : "Friend";
+          const lane: TagLaneContext = rt.app.id === "love" ? "Love" : rt.app.id === "career" ? "Hire" : "Friend";
           const nowDate = new Date(this.clock.now());
           const capReply = `You already have ${maxActiveTagsPerMember} saved tags, the most you can keep. Remove one first, e.g. "remove tag <name>".`;
           const saveChatTag = async (node: NonNullable<ReturnType<typeof TAG_BY_ID.get>>): Promise<boolean> => {
@@ -5521,7 +5524,7 @@ export class NetworkService implements RuntimeHost {
     await this.convertExternalOnJoin(rt, e164, membership.memberId as MemberId, effectiveJoinAge);
     if (!optedIn) { await this.stopped(app, who.id, "app", undefined, e164); return "joined"; }
     if (effectiveJoinAge < ADULT_AGE) {
-      await this.people.disableMemberDomains(who.id, ["dating", "business"], "age_lowered", t);
+      await this.people.disableMemberDomains(who.id, ["love", "career"], "age_lowered", t);
     }
     const welcomed = stepTextJoin(stored, { type: "recordWelcome", hasOtherApp: others.length > 0, sharedNetwork, invited });
     if (welcomed.phase !== "JoinedWithLookingFor") {
@@ -5709,7 +5712,7 @@ export class NetworkService implements RuntimeHost {
       const suppressed = await this.people.isSuppressed(this.phoneKey(e164));
       const held = !person || person.deletedAt !== null || phoneHeld || safetyHeld || suppressed;
       const { effective: lowest, independent } = await this.accounts.knownAges(e164, person);
-      // Firewall: copy only firstName and homeCity when provisioning a new backing lane; never dating photos/ratings/bio.
+      // Firewall: copy only firstName and homeCity when provisioning a new backing lane; never love photos/ratings/bio.
       const existingMemberships = await this.people.memberships(personId);
       const firstName = existingMemberships.find(m => m.state !== "removed" && m.firstName)?.firstName ?? "there";
       const homeCity = existingMemberships.map(m => homeCityOf(m.profile.homeCity)).find(Boolean);
@@ -5773,7 +5776,7 @@ export class NetworkService implements RuntimeHost {
       const addable = availableDomains.filter(d => !enabledDomains.includes(d));
       const enabledText = formatList(enabledDomains);
       if (addable.length) {
-        const example = addable[0] === "business" ? "work" : addable[0] === "friendship" ? "friends" : "dating";
+        const example = addable[0] === "career" ? "work" : addable[0] === "friendship" ? "friendship" : "love";
         body = `Active domains: ${enabledText}. You can also add: ${formatList(addable)} (reply "enable ${example}").`;
       } else if (!canBeMatched(lowest)) {
         body = `Active domains: ${enabledText}. Friendship is the only domain available while you're under 18.`;
@@ -6101,7 +6104,7 @@ export class NetworkService implements RuntimeHost {
 
   /**
    * The rater's score for the member: the engine's appearanceFacet (it throws for anyone who is not a
-   * verified adult), stored agent_private. The slop pack reads it from the snapshot inside matching only;
+   * verified adult), stored agent_private. The love pack reads it from the snapshot inside matching only;
    * it is never shown to anyone and is not in the member's export.
    */
   private async writeRating(personId: string, app: AppId, s: AppearanceScore, subject: RatingSubject, selected: string[]):
@@ -6636,7 +6639,7 @@ export class NetworkService implements RuntimeHost {
     const auth = await svcVerify(this.env.SERVICE_TURN_SECRET, {method: req.method, path: url.pathname, headers: req.headers, body: raw, nowS: Math.floor(this.clock.now()/1000)});
     if (!auth.ok) return json({error: auth.reason}, auth.reason === "no_secret" ? 503 : 401);
     let b: Row;
-    try { b = JSON.parse(raw); } catch { return json({error: "invalid_request"}, 400); }
+    try { b = parseCloudJson(raw) as Row; } catch { return json({error: "invalid_request"}, 400); }
     if (!b || typeof b !== "object" || Array.isArray(b) || (b.channel !== "blooio" && b.channel !== "twilio")
       || typeof b.messageId !== "string" || !b.messageId.trim() || b.messageId.length > 512 || /[\r\n\u0000]/.test(b.messageId)) return json({error: "invalid_request"}, 400);
     if (!routeEnvelopeAllowed(this.routePolicy, b.networkAuthority, this.clock.now())) return json({error:"route_authority_invalid"},403);
@@ -6746,7 +6749,7 @@ export class NetworkService implements RuntimeHost {
           .catch(() => this.log(`[participation] settings engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
-      // DELETE PHOTOS works on every line, even when no Slop runtime can answer.
+      // DELETE PHOTOS works on every line, even when no Love runtime can answer.
       // The inbound still resets the line once, without recording a collected reply.
       const silentPhotoDelete = outcome === "photo_delete" && collected.length === 0;
       if ((!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
@@ -6786,10 +6789,10 @@ export class NetworkService implements RuntimeHost {
       const sameMember = binding?.membership.memberId === cached.memberId;
       const current = sameMember ? await rt!.sharedContext(cached.memberId) : null;
       const replay = openReplayAnswer(storedReplyAdmitted(true, number.optedOut, number.held, number.banned), sameMember, !!current);
-      if (replay === "ReplayCurrentContext" && current) return json({...cached, context: current} satisfies TurnResponse);
+      if (replay === "ReplayCurrentContext" && current) return turnJson({...cached, context: current});
       if (replay === "ReplayFixedReply" && rt) {
         const answered = await this.openReplayFixedReply(rt, input, cached, number.allowed && number.age !== undefined && canJoin(number.age));
-        if (answered) return json(answered);
+        if (answered) return turnJson(answered);
       }
       return json({error: "turn_context_changed", retryable: false}, 409);
     }
@@ -6811,9 +6814,9 @@ export class NetworkService implements RuntimeHost {
           bookingRuntime.gatheringRepeatRepliesCurrent(tx, memberId, input.from, replyIds, handled.replies))) {
           return json({ error: "turn_gathering_repeat_changed", retryable: false }, 409);
         }
-        if (bookingRuntime && isBusinessDomain(bookingRuntime.app.id) && !await bookingRuntime.scoped(tx =>
-          bookingRuntime.peonHireRepliesCurrent(tx, memberId, replyIds, handled.replies))) {
-          return json({ error: "turn_peon_search_changed", retryable: false }, 409);
+        if (bookingRuntime && isCareerDomain(bookingRuntime.app.id) && !await bookingRuntime.scoped(tx =>
+          bookingRuntime.careerHireRepliesCurrent(tx, memberId, replyIds, handled.replies))) {
+          return json({ error: "turn_career_search_changed", retryable: false }, 409);
         }
         const schedulingIds = replyIds.filter(id => id.startsWith(RESCHEDULE_QUEUE_PREFIX));
         if (schedulingIds.length) {
@@ -6864,16 +6867,16 @@ export class NetworkService implements RuntimeHost {
         const live = rt && memberId && await rt.scoped(tx => this.cofounderIntentOwner(tx, rt, memberId, input.from));
         if (!live) return json({error: "turn_intent_account_changed", retryable: false}, 409);
       }
-      if (handled.reason === "peon_candidate_search" && handled.replies.length) {
+      if (handled.reason === "career_candidate_search" && handled.replies.length) {
         const memberId = handled.memberId;
-        const rt = handled.app && isBusinessDomain(handled.app) && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
-        const command = peonSearchCommand(input.text);
-        const gigCommand = command ? undefined : peonGigSearchCommand(input.text);
+        const rt = handled.app && isCareerDomain(handled.app) && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
+        const command = careerSearchCommand(input.text);
+        const gigCommand = command ? undefined : careerGigSearchCommand(input.text);
         const current = rt && memberId && (command || gigCommand) && handled.replies.length === 1 && await rt.scoped(tx =>
           command
-            ? peonSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now())
-            : peonGigSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, gigCommand!, handled.replies[0]!, this.clock.now()));
-        if (!current) return json({error: "turn_peon_search_changed", retryable: false}, 409);
+            ? careerSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, command, handled.replies[0]!, this.clock.now())
+            : careerGigSearchReplyCurrent(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, gigCommand!, handled.replies[0]!, this.clock.now()));
+        if (!current) return json({error: "turn_career_search_changed", retryable: false}, 409);
       }
       if (handled.reason === "travel_presence" && handled.replies.length) {
         const rt = handled.app && handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : undefined;
@@ -6974,6 +6977,7 @@ export class NetworkService implements RuntimeHost {
         }
       }
       if (handled.app) await (handled.memberId ? await this.runtimeOfMember(handled.app, handled.memberId) : this.runtimeFor(handled.app))?.projectNotifications();
+      return turnJson(handled);
     }
     return json(result.body, result.status);
   }
@@ -6981,7 +6985,7 @@ export class NetworkService implements RuntimeHost {
   /** Purpose-scoped proof of a successful per-item preview by this actual reviewer. */
   private photoReviewProof(item:PhotoRelayItem,reviewer:string,until:number):string {
     const {id,app,photoId,sha256,bytes,contentType,threadId,senderPersonId,recipientPersonId,senderMemberId,recipientMemberId,consentId,consentedAt,expiresAt,policyVersion,policyNotice,notice}=item;
-    return keyedHash(this.hashKey,`photo-review:${JSON.stringify({reviewer,until,id,app,photoId,sha256,bytes,contentType,threadId,senderPersonId,recipientPersonId,senderMemberId,recipientMemberId,consentId,consentedAt,expiresAt,policyVersion,policyNotice,notice})}`);
+    return keyedHash(this.hashKey,`photo-review:${JSON.stringify({reviewer,until,id,app:publicAppId(app),photoId,sha256,bytes,contentType,threadId,senderPersonId,recipientPersonId,senderMemberId,recipientMemberId,consentId,consentedAt,expiresAt,policyVersion,policyNotice,notice})}`);
   }
   private validPhotoReview(item:PhotoRelayItem,reviewer:string,value:unknown):boolean {
     if(typeof value!=="string" || !/^[1-9]\d{0,15}\.[a-f0-9]{64}$/.test(value))return false;
@@ -7478,14 +7482,14 @@ export class NetworkService implements RuntimeHost {
       }
       if (path === "/matchmakers") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
-        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        if (isCareerDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on career" }, 403);
         const city = url.searchParams.get("city")?.trim() || undefined;
         await this.audit.write({ at: this.clock.now(), actor: user.id, roles: user.roles, action: "read_matchmakers", mode: "real", ok: true, app: rt.app.id, ...(city ? { detail: { city } } : {}) });
         return json({ ok: true, personas: await this.meetup.listMatchmakerPersonas(city, rt.app.id) });
       }
       if (path === "/matchmakers/tickets") {
         if (req.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
-        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        if (isCareerDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on career" }, 403);
         const no = need(["admin", "reviewer"]); if (no) return no;
         const city = url.searchParams.get("city")?.trim().toLowerCase() || undefined;
         const state = url.searchParams.get("state")?.trim() as ExternalSourcingState | undefined;
@@ -7494,7 +7498,7 @@ export class NetworkService implements RuntimeHost {
       }
       if (path === "/matchmakers/prospects") {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        if (isCareerDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on career" }, 403);
         const no = need(["admin", "reviewer"]); if (no) return no;
         const b = await body(req) as Record<string, unknown> | undefined;
         if (!b) return json({ ok: false, error: "invalid_json" }, 400);
@@ -7529,7 +7533,7 @@ export class NetworkService implements RuntimeHost {
       const ticketScoutPath = path.match(/^\/matchmakers\/tickets\/([^/]+)\/scout$/);
       if (ticketScoutPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        if (isCareerDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on career" }, 403);
         const no = need(["admin", "reviewer"]); if (no) return no;
         if (!devShortcutsAllowed(this.env)) return json({ ok: false, error: "scout_emulation_disabled" }, 403);
         const rawMock = this.env.MOCK_SERVICES_URL?.trim() || "";
@@ -7547,15 +7551,15 @@ export class NetworkService implements RuntimeHost {
         const existing = await this.meetup.getSourcingTicket(rt.app.id, ticketId);
         if (!existing) return json({ ok: false, error: "not_found" }, 404);
         const b = (await body(req).catch(() => undefined)) as Record<string, unknown> | undefined;
-        const datingApp = typeof b?.platform === "string" && b.platform.trim()
+        const loveApp = typeof b?.platform === "string" && b.platform.trim()
           ? b.platform.trim().toLowerCase()
-          : rt.app.id === "friends" ? "bumble-bff" : "hinge";
+          : rt.app.id === "friendship" ? "bumble-bff" : "hinge";
         const limit = typeof b?.limit === "number" && b.limit > 0 ? Math.min(10, Math.floor(b.limit)) : 3;
         const assignedPersonaId = typeof b?.assignedPersonaId === "string" && b.assignedPersonaId.trim()
           ? b.assignedPersonaId.trim()
           : "mm-default";
-        const feedRes = await fetch(`${mockOrigin}/dating/${encodeURIComponent(datingApp)}/v1/feed?city=${encodeURIComponent(existing.city)}&limit=${limit}`);
-        if (!feedRes.ok) return json({ ok: false, error: `dating_feed_http_${feedRes.status}` }, 502);
+        const feedRes = await fetch(`${mockOrigin}/love/${encodeURIComponent(loveApp)}/v1/feed?city=${encodeURIComponent(existing.city)}&limit=${limit}`);
+        if (!feedRes.ok) return json({ ok: false, error: `love_feed_http_${feedRes.status}` }, 502);
         const feedJson = (await feedRes.json().catch(() => ({}))) as { profiles?: Array<Record<string, unknown>> };
         const profiles = Array.isArray(feedJson.profiles) ? feedJson.profiles : [];
         const now = this.clock.now();
@@ -7565,8 +7569,8 @@ export class NetworkService implements RuntimeHost {
           if (statedAge < 18) continue;
           const profileId = typeof p.id === "string" ? p.id : typeof p.profileId === "string" ? p.profileId : "";
           if (!profileId) continue;
-          const dedupeHash = createHash("sha256").update(`${datingApp}:${profileId}`).digest("hex");
-          const sourcePlatform = (datingApp === "bumble-bff" ? "bumble_bff" : datingApp) as ExternalProspectPlatform;
+          const dedupeHash = createHash("sha256").update(`${loveApp}:${profileId}`).digest("hex");
+          const sourcePlatform = (loveApp === "bumble-bff" ? "bumble_bff" : loveApp) as ExternalProspectPlatform;
           const upsert = await this.meetup.upsertExternalProspect(rt.app.id, {
             city: existing.city,
             sourcePlatform,
@@ -7584,7 +7588,7 @@ export class NetworkService implements RuntimeHost {
             expiresAt: now + 14 * DAY,
           });
           if (!upsert.ok) continue;
-          const likeRes = await fetch(`${mockOrigin}/dating/${encodeURIComponent(datingApp)}/v1/like`, {
+          const likeRes = await fetch(`${mockOrigin}/love/${encodeURIComponent(loveApp)}/v1/like`, {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ profileId, comment: `Hi from ${existing.city} — loved your profile.` }),
@@ -7602,14 +7606,14 @@ export class NetworkService implements RuntimeHost {
           mode: "real",
           ok: true,
           app: rt.app.id,
-          detail: { datingApp, scoutedCount: scouted.length },
+          detail: { loveApp, scoutedCount: scouted.length },
         });
-        return json({ ok: true, ticketId, datingApp, scoutedCount: scouted.length, scouted });
+        return json({ ok: true, ticketId, loveApp, scoutedCount: scouted.length, scouted });
       }
       const ticketTransitionPath = path.match(/^\/matchmakers\/tickets\/([^/]+)\/transition$/);
       if (ticketTransitionPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        if (isCareerDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on career" }, 403);
         const no = need(["admin", "reviewer"]); if (no) return no;
         let ticketId: string;
         try { ticketId = decodeURIComponent(ticketTransitionPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
@@ -7648,8 +7652,8 @@ export class NetworkService implements RuntimeHost {
           };
           warmInviteGate = gateInput;
           const scriptRes = buildQualityGatedNetworkInviteScript(gateInput, {
-            variant: b?.variant === "vouched_not_romantic" ? "vouched_not_romantic" : rt.app.id === "friends" ? "friends_hang" : "mutual_spark",
-            app: rt.app.id === "friends" ? "friends" : "slop",
+            variant: b?.variant === "vouched_not_romantic" ? "vouched_not_romantic" : rt.app.id === "friendship" ? "friendship_hang" : "mutual_spark",
+            app: rt.app.id === "friendship" ? "friendship" : "love",
             memberFirstName: typeof b?.memberFirstName === "string" ? b.memberFirstName : "your host",
             cityName: getCity(existing.city)?.name ?? existing.city,
           });
@@ -7661,7 +7665,7 @@ export class NetworkService implements RuntimeHost {
         const transitioned = await this.meetup.upsertSourcingTicket(rt.app.id, {
           id: existing.id,
           city: existing.city,
-          appId: (existing.appId === "friends" || existing.appId === "ntwrk" ? existing.appId : "slop"),
+          appId: (existing.appId === "friendship" || existing.appId === "ntwrk" ? existing.appId : "love"),
           memberId: existing.memberId,
           prospectId: typeof b?.prospectId === "string" ? b.prospectId : existing.prospectId,
           prospectDedupeHash: typeof b?.prospectDedupeHash === "string" ? b.prospectDedupeHash : existing.prospectDedupeHash,
@@ -7683,7 +7687,7 @@ export class NetworkService implements RuntimeHost {
       const matchmakerStatusPath = path.match(/^\/matchmakers\/([^/]+)\/status$/);
       if (matchmakerStatusPath) {
         if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
-        if (isBusinessDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on peon" }, 403);
+        if (isCareerDomain(rt.app.id)) return json({ ok: false, code: "forbidden", error: "matchmakers unavailable on career" }, 403);
         let personaId: string;
         try { personaId = decodeURIComponent(matchmakerStatusPath[1]!); } catch { return json({ ok: false, error: "invalid_id" }, 400); }
         const b = await body(req) as Record<string, unknown> | undefined;
@@ -7720,7 +7724,7 @@ export class NetworkService implements RuntimeHost {
         const r = await this.staffPhotos(user, rt, id, reason);
         return r.ok ? json(r) : json({ ok: false, reason: r.reason }, r.reason === "photos_off" ? 503 : 403);
       }
-      // Peon job and gig postings include read routes. The handler enforces the app, method and staff role.
+      // Career job and gig postings include read routes. The handler enforces the app, method and staff role.
       const postingResponse = await jobPostingRoutes({ rt, user, need, audit: e => this.audit.write(e), now: () => this.clock.now(), log: m => this.log(m) })(req, path);
       if (postingResponse) return postingResponse;
       const exchangeResponse = await handleExchangeStaff(
@@ -8024,7 +8028,7 @@ export class NetworkService implements RuntimeHost {
     let minorSignalPersisted = false;
 
     for (const rt of this.runtimes.values()) {
-      if (rt.app.id !== "peon") continue;
+      if (rt.app.id !== "career") continue;
       const match = await rt.readState(n => {
         const affectedMembers = new Set<MemberId>();
         let oppId: string | undefined;
@@ -8096,7 +8100,7 @@ export class NetworkService implements RuntimeHost {
         }
 
         if (personId) {
-          await this.stopped(this.apps.peon, personId, isUnderage ? "global" : "app");
+          await this.stopped(this.apps.career, personId, isUnderage ? "global" : "app");
         }
 
         await rt.unitOfWork(async n => {
@@ -8218,7 +8222,7 @@ export class NetworkService implements RuntimeHost {
         targetId: enforcement.oppId ?? evt.oppId ?? evt.email ?? "unknown",
         mode: "real",
         ok: enforcement.ok,
-        app: "peon",
+        app: "career",
         detail: {
           kind: evt.kind,
           suppressedMembers: enforcement.suppressedMembers,
@@ -8249,7 +8253,7 @@ export class NetworkService implements RuntimeHost {
       targetId: evt.oppId ?? evt.email ?? "unknown",
       mode: "real",
       ok: true,
-      app: "peon",
+      app: "career",
       detail: { kind: "reply" },
     });
     return json({
@@ -8481,7 +8485,7 @@ function teenSwitchStaff(serviceUser: StaffUser, rawGrants: unknown): StaffUser 
 }
 
 /**
- * Review items waiting longer than the app's SLA (slop 6 h, peon 24 h, the others 12 h;
+ * Review items waiting longer than the app's SLA (love 6 h, career 24 h, the others 12 h;
  * platform apps.ts DEFAULT_SLA_HOURS): one "[alert] review SLA" line per item, once (`seen`).
  * An item with no `deadline` does not expire.
  */
@@ -8501,10 +8505,11 @@ export function slaAlerts(network: string, queue: readonly { oppId: string; queu
 /** Per-app webhook secrets from the environment: <APP>_BLOOIO_WEBHOOK_SECRET. */
 export function webhookSecretsFromEnv(env: Env = process.env): Partial<Record<AppId, string>> {
   const out: Partial<Record<AppId, string>> = {};
-  for (const a of Object.keys(APPS) as AppId[]) { const s = env[`${a.toUpperCase()}_BLOOIO_WEBHOOK_SECRET`]; if (s) out[a] = s; }
+  for (const a of Object.keys(APPS) as AppId[]) { const s = env[`${a.toUpperCase()}_BLOOIO_WEBHOOK_SECRET`] ?? env[`${publicAppId(a).toUpperCase()}_BLOOIO_WEBHOOK_SECRET`]; if (s) out[a] = s; }
   return out;
 }
 
+const turnJson = (turn: TurnResponse) => new Response(cloudJson(turn), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const json = (data: unknown, status = 200) => Response.json(data, {status,headers:{"cache-control":"no-store"}});
 const result = (r: ActionResult) => json(r, r.ok ? 200 : 409);
 async function body(req: Request): Promise<unknown> {

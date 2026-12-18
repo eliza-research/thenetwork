@@ -13,11 +13,11 @@ import {
 } from "../../packages/core/src/generated/authorizationPages.ts";
 import {
   appKeys,
-  friendsBrand,
+  friendshipBrand,
   joinModes,
   ntwrkBrand,
-  peonBrand,
-  slopBrand,
+  careerBrand,
+  loveBrand,
   supportEmail,
 } from "../../packages/core/src/generated/brandIdentity.ts";
 import {
@@ -244,8 +244,8 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
         async run({ page: activePage }) {
           expect(appKeys.length).toBe(4);
           expect(joinModes.length).toBeGreaterThan(0);
-          expect(ntwrkBrand.domain).not.toBe(slopBrand.domain);
-          expect(peonBrand.domain).not.toBe(friendsBrand.domain);
+          expect(ntwrkBrand.domain).not.toBe(loveBrand.domain);
+          expect(careerBrand.domain).not.toBe(friendshipBrand.domain);
           expect(supportEmail).toContain("@");
           expect(landingInitial.copy).toBe("CopyHidden");
           expect(landingInitial.status).toBe("StatusEmpty");
@@ -257,10 +257,10 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           expect(retiredSettingsPaths.length).toBeGreaterThan(0);
           expect(retiredJoinPaths.length).toBeGreaterThan(0);
           expect(smsTermsAnchor).toContain("sms");
-          expect(keepsBrowserJoin("Peon")).toBe(true);
+          expect(keepsBrowserJoin("Career")).toBe(true);
           expect(keepsBrowserJoin("Ntwrk")).toBe(false);
           expect(siteHasPage("Ntwrk", "UpdateHandoffPage")).toBe(true);
-          expect(siteHasPage("Slop", "UpdateHandoffPage")).toBe(false);
+          expect(siteHasPage("Love", "UpdateHandoffPage")).toBe(false);
 
           await activePage.goto(`${staticServer.url}/prototype/index.html`, { waitUntil: "networkidle", timeout: 20_000 });
           await activePage.waitForTimeout(250);
@@ -461,7 +461,7 @@ describe.skipIf(!isQaPlaywrightAvailable())("Interactive HTML Prototypes Real-Br
           'spec/consoleWorkspace.md, "Story: Play the simulated world"',
           `spec/consoleWorkspace.md, "Story: Reveal one member's private data with a logged reason"`,
           'spec/consoleMemberView.md, "Story: Read details for the current subject"',
-          'spec/consoleMemberView.md, "Story: Open Slop photos for a verified adult"',
+          'spec/consoleMemberView.md, "Story: Open Love photos for a verified adult"',
         ],
         async run({ page: activePage }) {
           expect(navInv(navInitial)).toBe(true);

@@ -41,7 +41,7 @@ async function main() {
     const sql = new SQL({ url: c.databaseUrl, max: 1 });
     try {
       const why = await serviceLoginProblem(q => sql.unsafe(q));
-      if (why) throw new Error(`refusing to start: ${why}. Use a network_service login for NETWORK_DATABASE_URL (docs/deploy.md).`);
+      if (why) throw new Error(`refusing to start: ${why}. Use a network_service login for NETWORK_DATABASE_URL.`);
     } finally { await sql.close(); }
   }
 

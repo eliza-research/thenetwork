@@ -1,11 +1,11 @@
-import { APP_IDS, type AppId } from "../../packages/platform/src/apps.ts";
+import { APP_IDS, type AppId, publicAppId } from "../../packages/platform/src/apps.ts";
 import type { ProbeHandler } from "./probes.ts";
 import { readStagingSiteMatrix } from "./safety.ts";
 
 const MODERN_VERSION = "2026-07-28";
 const LEGACY_VERSION = "2025-11-25";
 const MCP_HEADERS = { "content-type": "application/json", accept: "application/json, text/event-stream" };
-const OUT_OF_SCOPE_CONTENT = /\b(?:slop|dating)\b/i;
+const OUT_OF_SCOPE_CONTENT = /\b(?:love|dating|slop)\b/i;
 
 function fields(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -111,22 +111,23 @@ async function checkSite(app: AppId, origin: string): Promise<Check[]> {
 
   if (app !== "ntwrk") {
     for (const other of APP_IDS.filter(id => id !== app)) {
-      const foreign = await mcp(origin, `/mcp/${other}`, "server/discover");
-      add(`Foreign app /mcp/${other} rejected`, foreign, foreign.status === 404);
+      const path = `/mcp/${publicAppId(other)}`;
+      const foreign = await mcp(origin, path, "server/discover");
+      add(`Foreign app ${path} rejected`, foreign, foreign.status === 404);
     }
   }
-  if (app === "slop") {
+  if (app === "love") {
     const openai = await mcp(origin, "/mcp/openai", "tools/call", { name: "app_info", arguments: {} });
-    add("Slop site /mcp/openai rejected", openai, openai.status === 404);
+    add("Love site /mcp/openai rejected", openai, openai.status === 404);
   } else {
     const openai = await mcp(origin, "/mcp/openai", "server/discover");
     const { instructions } = result(openai);
-    add("OpenAI instructions fit within 512 characters and exclude Slop and dating", openai,
+    add("OpenAI instructions fit within 512 characters and exclude Love and dating", openai,
       typeof instructions === "string" && instructions.length > 0 && instructions.length <= 512 &&
       !OUT_OF_SCOPE_CONTENT.test(instructions));
     const openAiInfo = await mcp(origin, "/mcp/openai", "tools/call", { name: "app_info", arguments: {} });
     const { apps } = fields(result(openAiInfo).structuredContent);
-    add("OpenAI app info excludes Slop and dating", openAiInfo, Array.isArray(apps) &&
+    add("OpenAI app info excludes Love and dating", openAiInfo, Array.isArray(apps) &&
       apps.some(listed => fields(listed).id === app) && !OUT_OF_SCOPE_CONTENT.test(JSON.stringify(apps)));
   }
   return checks;

@@ -13,7 +13,7 @@ import { MemoryPeopleStore } from "../../packages/platform/src/store.ts";
 import { apiMessages, call, platformErrors, joinApp, readApp, readSession, startCode, verifyCode, readLanes, saveLanes } from "@thenetwork/ui/site/api";
 
 const HOST = "slop.date";
-const APP: AppId = "slop";
+const APP: AppId = "love";
 
 class FakeOtp implements OtpProvider {
   readonly name = "fake";
@@ -225,7 +225,7 @@ describe("the join page client (packages/ui/src/api) against createPublicApi", (
     expect(await verifyCode(adultPhone, otp.codes.get(adultPhone)!)).toEqual({ result: "Verified" });
     expect(await joinApp({ firstName: "Pat", birthdate: "1994-05-12", consent: { sms: true, wording: APPS[APP].consent.text } })).toMatchObject({ result: "JoinedOk" });
 
-    const saved = await saveLanes(["business"], [], {
+    const saved = await saveLanes(["career"], [], {
       workModes: { jobsSeeking: true, jobsOffering: false, gigsSeeking: true, gigsOffering: false, cofounderOpen: true },
       exchangeEnabled: true,
       tags: ["interest:hiking", "interest:startups"],
@@ -241,12 +241,12 @@ describe("the join page client (packages/ui/src/api) against createPublicApi", (
     expect(readBack.exchangeEnabled).toBe(true);
     expect(readBack.tags).toEqual(["interest:hiking", "interest:startups"]);
 
-    const friendsStore = new MemoryPeopleStore();
-    const friendsApi = createPublicApi({
-      store: friendsStore,
+    const friendshipStore = new MemoryPeopleStore();
+    const friendshipApi = createPublicApi({
+      store: friendshipStore,
       otp,
       env: { PLATFORM_ENV: "dev" },
-      hostMap: { "friends.help": "friends" },
+      hostMap: { "friends.help": "friendship" },
       minStartMs: 0,
       minVerifyMs: 0,
       log: () => {},
@@ -260,7 +260,7 @@ describe("the join page client (packages/ui/src/api) against createPublicApi", (
         headers.set("host", "friends.help");
         if (teenJar) headers.set("cookie", teenJar);
         if (init.method === "POST") headers.set("origin", "https://friends.help");
-        const res = (await friendsApi.fetch(new Request(`https://friends.help${path}`, { ...init, headers }))) ?? new Response("not found", { status: 404 });
+        const res = (await friendshipApi.fetch(new Request(`https://friends.help${path}`, { ...init, headers }))) ?? new Response("not found", { status: 404 });
         for (const c of res.headers.getSetCookie()) {
           const [pair] = c.split(";");
           const [name, value] = pair!.split("=");
@@ -273,7 +273,7 @@ describe("the join page client (packages/ui/src/api) against createPublicApi", (
       expect(await startCode(teenPhone)).toEqual({ result: "CodeSent" });
       expect(await verifyCode(teenPhone, otp.codes.get(teenPhone)!)).toEqual({ result: "Verified" });
       const teenBirth = `${new Date().getUTCFullYear() - 16}-04-10`;
-      expect(await joinApp({ firstName: "Kai", birthdate: teenBirth, consent: { sms: true, wording: APPS.friends.consent.text } })).toMatchObject({ result: "JoinedOk" });
+      expect(await joinApp({ firstName: "Kai", birthdate: teenBirth, consent: { sms: true, wording: APPS.friendship.consent.text } })).toMatchObject({ result: "JoinedOk" });
 
       const blockedWork = await saveLanes([], [], {
         workModes: { jobsSeeking: true, jobsOffering: false, gigsSeeking: false, gigsOffering: false, cofounderOpen: false },

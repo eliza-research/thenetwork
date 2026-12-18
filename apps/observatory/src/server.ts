@@ -20,7 +20,7 @@ import { Lab, LAB_LIMITS, LabQueueFullError, validateLab, type LabOptions } from
 import { runDiff } from "./runDiff.ts";
 import { SQL } from "@thenetwork/core/runtime/postgres";
 import { APP_IDS, appUrlEnv, consoleApps, DEFAULT_APP, DOMAIN_IDS, DOMAIN_TO_APP, inferDomain, isAppId, isDomainId, slaHours, toNetworkReason, type AppId, type DomainId } from "./apps.ts";
-import { appProfile, hasDatingData, memberFacets, photosAllowed } from "./appProfile.ts";
+import { appProfile, hasLoveData, memberFacets, photosAllowed } from "./appProfile.ts";
 import { countsMember, countsOpp, shapeDelta, shapeState, viewClass, type ViewClass } from "./shape.ts";
 import { appHealth } from "./health.ts";
 import { PeopleView, peopleUrl } from "./people.ts";
@@ -1107,13 +1107,13 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
           if (parsed instanceof Response) return parsed;
           const b = parsed.body;
           const reason = String(b.reason ?? "").trim();
-          if (app !== "slop" && app !== "ntwrk") return json({ ok: false, error: "photos are only available for dating members", code: "no_photos" }, 404);
+          if (app !== "love" && app !== "ntwrk") return json({ ok: false, error: "photos are only available for dating members", code: "no_photos" }, 404);
           if (reason.length < PERSON_REASON_MIN) return json({ ok: false, error: `a reason (at least ${PERSON_REASON_MIN} characters) is required`, code: "reason_required" }, 400);
           if (revision !== modeRevision) return modeChanged();
           const src = await source(seen, app);
           const d = await src.member(id, { reveal: true });
           if (!d) return json({ ok: false, error: "not found" }, 404);
-          if (app === "ntwrk" && !hasDatingData(d)) return json({ ok: false, error: "photos are only available for dating members", code: "no_photos" }, 404);
+          if (app === "ntwrk" && !hasLoveData(d)) return json({ ok: false, error: "photos are only available for dating members", code: "no_photos" }, 404);
           const why = photosAllowed(d);
           if (why !== "ok") {
             const no = await record(u, app, { action: "read_photos", targetType: "member", targetId: id, reason, ok: false, detail: { refused: why } });

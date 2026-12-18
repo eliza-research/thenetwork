@@ -529,7 +529,7 @@ describe.skipIf(!isQaPlaywrightAvailable() || !PG_AVAILABLE)(
         insert into analytics.funnel_daily (day, app_id, city, desire_lane, channel, campaign_id, age_band, stage, event_count, unique_actors)
         values
           ('2026-12-01', 'ntwrk', 'nyc', 'friendship', 'direct', 'organic', '18+', 'signup_verified', 42, 37),
-          ('2026-12-01', 'friends', 'nyc', 'friendship', 'direct', 'organic', '18+', 'signup_verified', 19, 15)
+          ('2026-12-01', 'friendship', 'nyc', 'friendship', 'direct', 'organic', '18+', 'signup_verified', 19, 15)
         on conflict do nothing
       `;
 
@@ -558,7 +558,7 @@ describe.skipIf(!isQaPlaywrightAvailable() || !PG_AVAILABLE)(
           "ops@ntwrk.local:reviewer@ntwrk",
           "ops@ntwrk.local:safety@ntwrk",
           "viewer@ntwrk.local:analyst@ntwrk",
-          "friends-analyst@ntwrk.local:analyst@friends",
+          "friendship-analyst@ntwrk.local:analyst@friendship",
         ].join(","),
         mockServicesUrl: mock.url,
         peopleUrl: false,
@@ -585,7 +585,7 @@ describe.skipIf(!isQaPlaywrightAvailable() || !PG_AVAILABLE)(
       const adminJwt = await mintCfAccessToken(mock.url, { email: "admin@ntwrk.local" });
       const opsJwt = await mintCfAccessToken(mock.url, { email: "ops@ntwrk.local" });
       const viewerJwt = await mintCfAccessToken(mock.url, { email: "viewer@ntwrk.local" });
-      const friendsAnalystJwt = await mintCfAccessToken(mock.url, { email: "friends-analyst@ntwrk.local" });
+      const friendshipAnalystJwt = await mintCfAccessToken(mock.url, { email: "friendship-analyst@ntwrk.local" });
       const forgedJwt = await mintCfAccessToken(mock.url, { email: "admin@ntwrk.local", forge: true });
 
       const ssoHeaders = (email: string, jwt: string, extra: Record<string, string> = {}) => ({
@@ -617,15 +617,15 @@ describe.skipIf(!isQaPlaywrightAvailable() || !PG_AVAILABLE)(
       expect(ntwrkSql.rows.length).toBeGreaterThan(0);
       expect(ntwrkSql.rows.every((r) => r.app_id === "ntwrk")).toBe(true);
 
-      const friendsSqlRes = await fetch(`${realObs.url}/api/analytics/slice?app=friends`, {
+      const friendshipSqlRes = await fetch(`${realObs.url}/api/analytics/slice?app=friendship`, {
         method: "POST",
-        headers: ssoHeaders("friends-analyst@ntwrk.local", friendsAnalystJwt, { "content-type": "application/json" }),
+        headers: ssoHeaders("friendship-analyst@ntwrk.local", friendshipAnalystJwt, { "content-type": "application/json" }),
         body: JSON.stringify({ sql: "SELECT app_id, stage, unique_actors FROM analytics.funnel_daily ORDER BY app_id" }),
       });
-      expect(friendsSqlRes.status).toBe(200);
-      const friendsSql = (await friendsSqlRes.json()) as { rows: Array<{ app_id: string; unique_actors: number }> };
-      expect(friendsSql.rows.length).toBeGreaterThan(0);
-      expect(friendsSql.rows.every((r) => r.app_id === "friends")).toBe(true);
+      expect(friendshipSqlRes.status).toBe(200);
+      const friendshipSql = (await friendshipSqlRes.json()) as { rows: Array<{ app_id: string; unique_actors: number }> };
+      expect(friendshipSql.rows.length).toBeGreaterThan(0);
+      expect(friendshipSql.rows.every((r) => r.app_id === "friendship")).toBe(true);
 
       expect((await fetch(`${realObs.url}/api/safety`, { headers: ssoHeaders("ops@ntwrk.local", opsJwt) })).status).toBe(200);
       expect((await fetch(`${realObs.url}/api/audit`, { headers: ssoHeaders("ops@ntwrk.local", opsJwt) })).status).toBe(403);
@@ -690,7 +690,7 @@ describe.skipIf(!isQaPlaywrightAvailable() || !PG_AVAILABLE)(
               }
             };
 
-            const adminStateRes = await fetch(`${realObs.url}/api/state?domains=dating,friendship,business&app=ntwrk`, {
+            const adminStateRes = await fetch(`${realObs.url}/api/state?domains=love,friendship,career&app=ntwrk`, {
               headers: ssoHeaders("admin@ntwrk.local", adminJwt),
             });
             expect(adminStateRes.status).toBe(200);

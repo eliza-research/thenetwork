@@ -58,7 +58,7 @@ function minorAgeFromBirthdate(text: string, today: CalendarDate): boolean {
  * @model spec/browserJoin.md
  */
 export function ProfileStep({
-  app = "Peon",
+  app = "Career",
   values,
   onValuesChange,
   minJoinAge,

@@ -103,9 +103,9 @@ export const TAG_RELATIONS: readonly TagRelationEdge[] = [
   { src: "housing_type:shared_room", dst: "housing_type:roommate", kind: "broader", weightPm: 500 },
   { src: "pet:cat_allergy", dst: "pet:pet_allergy", kind: "broader", weightPm: 500 },
   { src: "pet:dog_allergy", dst: "pet:pet_allergy", kind: "broader", weightPm: 500 },
-  { src: "dating_preference:polyamorous", dst: "dating_preference:non_monogamous", kind: "broader", weightPm: 500 },
-  { src: "dating_preference:open_relationship", dst: "dating_preference:non_monogamous", kind: "broader", weightPm: 500 },
-  { src: "dating_preference:marriage_minded", dst: "dating_preference:long_term", kind: "broader", weightPm: 500 },
+  { src: "love_preference:polyamorous", dst: "love_preference:non_monogamous", kind: "broader", weightPm: 500 },
+  { src: "love_preference:open_relationship", dst: "love_preference:non_monogamous", kind: "broader", weightPm: 500 },
+  { src: "love_preference:marriage_minded", dst: "love_preference:long_term", kind: "broader", weightPm: 500 },
   { src: "lifestyle:strict_sober", dst: "lifestyle:sober", kind: "broader", weightPm: 500 },
   { src: "lifestyle:sober", dst: "lifestyle:non_drinker", kind: "broader", weightPm: 500 },
   { src: "lifestyle:vegan", dst: "lifestyle:vegetarian", kind: "broader", weightPm: 500 },
@@ -127,8 +127,8 @@ export const TAG_RELATIONS: readonly TagRelationEdge[] = [
 
   // ---- conflicts_hard ----
   { src: "lifestyle:smokes", dst: "lifestyle:no_smoking", kind: "conflicts_hard", weightPm: 1000 },
-  { src: "dating_preference:monogamous", dst: "dating_preference:non_monogamous", kind: "conflicts_hard", weightPm: 1000, lanes: ["Date"] },
-  { src: "dating_preference:wants_kids", dst: "dating_preference:childfree", kind: "conflicts_hard", weightPm: 1000, lanes: ["Date"] },
+  { src: "love_preference:monogamous", dst: "love_preference:non_monogamous", kind: "conflicts_hard", weightPm: 1000, lanes: ["Love"] },
+  { src: "love_preference:wants_kids", dst: "love_preference:childfree", kind: "conflicts_hard", weightPm: 1000, lanes: ["Love"] },
   { src: "pet:has_cats", dst: "pet:cat_allergy", kind: "conflicts_hard", weightPm: 1000 },
   { src: "pet:has_dogs", dst: "pet:dog_allergy", kind: "conflicts_hard", weightPm: 1000 },
   { src: "pet:has_cats", dst: "pet:no_pets", kind: "conflicts_hard", weightPm: 1000 },
@@ -136,13 +136,13 @@ export const TAG_RELATIONS: readonly TagRelationEdge[] = [
   { src: "pet:has_other_pets", dst: "pet:no_pets", kind: "conflicts_hard", weightPm: 1000 },
   { src: "work_mode:remote_only", dst: "work_mode:in_person_only", kind: "conflicts_hard", weightPm: 1000 },
   { src: "lifestyle:strict_sober", dst: "lifestyle:heavy_drinker", kind: "conflicts_hard", weightPm: 1000 },
-  { src: "lifestyle:420_friendly", dst: "lifestyle:no_420", kind: "conflicts_hard", weightPm: 1000, lanes: ["Date", "Housing"] },
-  { src: "lifestyle:420_friendly", dst: "lifestyle:no_drugs", kind: "conflicts_hard", weightPm: 1000, lanes: ["Date", "Housing"] },
+  { src: "lifestyle:420_friendly", dst: "lifestyle:no_420", kind: "conflicts_hard", weightPm: 1000, lanes: ["Love", "Housing"] },
+  { src: "lifestyle:420_friendly", dst: "lifestyle:no_drugs", kind: "conflicts_hard", weightPm: 1000, lanes: ["Love", "Housing"] },
 
   // ---- conflicts_soft (weightPm = multiplicative attenuation permille) ----
-  { src: "lifestyle:early_bird", dst: "lifestyle:night_owl", kind: "conflicts_soft", weightPm: 850, lanes: ["Date", "Friend", "Housing", "Exchange"] },
-  { src: "dating_preference:casual", dst: "dating_preference:marriage_minded", kind: "conflicts_soft", weightPm: 600, lanes: ["Date"] },
-  { src: "dating_preference:casual", dst: "dating_preference:long_term", kind: "conflicts_soft", weightPm: 650, lanes: ["Date"] },
+  { src: "lifestyle:early_bird", dst: "lifestyle:night_owl", kind: "conflicts_soft", weightPm: 850, lanes: ["Love", "Friend", "Housing", "Exchange"] },
+  { src: "love_preference:casual", dst: "love_preference:marriage_minded", kind: "conflicts_soft", weightPm: 600, lanes: ["Love"] },
+  { src: "love_preference:casual", dst: "love_preference:long_term", kind: "conflicts_soft", weightPm: 650, lanes: ["Love"] },
   { src: "housing_type:furnished", dst: "housing_type:unfurnished", kind: "conflicts_soft", weightPm: 800, lanes: ["Housing", "Exchange"] },
 ];
 

@@ -233,7 +233,7 @@ test("bounded help holds a home request privately and refuses an out-of-scope ta
   expect(w.net.exportState().requests).toMatchObject([{ category: "help" }]);
   expect(w.sent.slice(mark).every(m => m.to === "requester")).toBe(true);
   await w.say("requester", "Find playdates for my kid near my home.");
-  expect(w.net.exportState().requests).toContainEqual(expect.objectContaining({ category: "social", desireId: "parent_friends" }));
+  expect(w.net.exportState().requests).toContainEqual(expect.objectContaining({ category: "social", desireId: "parent_friendship" }));
   const ordinary = ["looking for other parents to chat with at school pickup", "I used to babysit, looking for new friends",
     "I'm a sitter, looking for new friends", "looking for a coke float buddy",
     "looking for someone to go with me to volunteer at the hospital", "looking for a rabbit sitter",

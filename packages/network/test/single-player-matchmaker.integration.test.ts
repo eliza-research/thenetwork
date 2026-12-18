@@ -138,7 +138,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     const res = await runner.runTick({
       requests: [
         {
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-disabled" as MemberId,
           memberFirstName: "Alex",
@@ -153,7 +153,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     expect(sim.mock.requests.list().length).toBe(reqCountBefore);
   });
 
-  test("end-to-end single-player N=1 recruiting across dating (Hinge/Bumble), Upwork, YC, Exchange (Craigslist/FB Marketplace), and LinkedIn twins with strict safety fences", async () => {
+  test("end-to-end single-player N=1 recruiting across love (Hinge/Bumble), Upwork, YC, Exchange (Craigslist/FB Marketplace), and LinkedIn twins with strict safety fences", async () => {
     const clock = new SimClock(START_MS);
     sim = await bootSimulationMode({ clock });
     const env = {
@@ -173,10 +173,10 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
 
     const requests: SparseMemberSourcingRequest[] = [
       {
-        ticketId: "tkt_slop_hinge",
-        appId: "slop",
+        ticketId: "tkt_love_hinge",
+        appId: "love",
         city: "nyc",
-        memberId: "m-solo-slop-1" as MemberId,
+        memberId: "m-solo-love-1" as MemberId,
         memberFirstName: "Alex",
         memberAge: 30,
         memberGender: "man",
@@ -186,10 +186,10 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         channels: ["hinge"],
       },
       {
-        ticketId: "tkt_slop_bumble",
-        appId: "slop",
+        ticketId: "tkt_love_bumble",
+        appId: "love",
         city: "nyc",
-        memberId: "m-solo-slop-2" as MemberId,
+        memberId: "m-solo-love-2" as MemberId,
         memberFirstName: "Jordan",
         memberAge: 29,
         memberGender: "man",
@@ -199,10 +199,10 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         channels: ["bumble"],
       },
       {
-        ticketId: "tkt_peon_upwork",
-        appId: "peon",
+        ticketId: "tkt_career_upwork",
+        appId: "career",
         city: "nyc",
-        memberId: "m-solo-peon-1" as MemberId,
+        memberId: "m-solo-career-1" as MemberId,
         memberFirstName: "Taylor",
         memberAge: 32,
         interests: ["react", "typescript"],
@@ -210,20 +210,20 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         channels: ["upwork"],
       },
       {
-        ticketId: "tkt_peon_yc",
-        appId: "peon",
+        ticketId: "tkt_career_yc",
+        appId: "career",
         city: "nyc",
-        memberId: "m-solo-peon-2" as MemberId,
+        memberId: "m-solo-career-2" as MemberId,
         memberFirstName: "Morgan",
         memberAge: 31,
         interests: ["typescript", "postgres"],
         channels: ["ycombinator"],
       },
       {
-        ticketId: "tkt_peon_linkedin",
-        appId: "peon",
+        ticketId: "tkt_career_linkedin",
+        appId: "career",
         city: "nyc",
-        memberId: "m-solo-peon-3" as MemberId,
+        memberId: "m-solo-career-3" as MemberId,
         memberFirstName: "Casey",
         memberAge: 33,
         interests: ["engineering", "software"],
@@ -252,10 +252,10 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         channels: ["fb-marketplace"],
       },
       {
-        ticketId: "tkt_friends_bff",
-        appId: "friends",
+        ticketId: "tkt_friendship_bff",
+        appId: "friendship",
         city: "nyc",
-        memberId: "m-solo-friends-1" as MemberId,
+        memberId: "m-solo-friendship-1" as MemberId,
         memberFirstName: "Jamie",
         memberAge: 28,
         neighborhood: "Williamsburg",
@@ -265,7 +265,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       // Minor member must be hard-blocked before any platform calls
       {
         ticketId: "tkt_minor_member",
-        appId: "friends",
+        appId: "friendship",
         city: "nyc",
         memberId: "m-minor-16" as MemberId,
         memberFirstName: "Kiddo",
@@ -346,7 +346,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     // Verify real HTTP traffic landed on ALL five twin service families in MockServicesServer!
     const trafficEntries = sim.mock.traffic.query({ limit: 500 });
     const servicesHit = new Set(trafficEntries.map((r) => r.service));
-    expect(servicesHit.has("dating")).toBe(true);
+    expect(servicesHit.has("love")).toBe(true);
     expect(servicesHit.has("upwork")).toBe(true);
     expect(servicesHit.has("yc")).toBe(true);
     expect(servicesHit.has("exchange")).toBe(true);
@@ -354,8 +354,8 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     expect(servicesHit.has("apollo")).toBe(true);
     // Confirm multi-turn state mutations occurred on the twins (likes/matches/proposals/intros/replies/DMs)
     const pathsHit = trafficEntries.map((r) => `${r.method} ${r.path}`);
-    expect(pathsHit.some((p) => p.includes("POST /dating/hinge/v1/like/"))).toBe(true);
-    expect(pathsHit.some((p) => p.includes("POST /dating/bumble/v1/like/"))).toBe(true);
+    expect(pathsHit.some((p) => p.includes("POST /love/hinge/v1/like/"))).toBe(true);
+    expect(pathsHit.some((p) => p.includes("POST /love/bumble/v1/like/"))).toBe(true);
     expect(pathsHit.some((p) => p.includes("POST /exchange/upwork/v1/proposals"))).toBe(true);
     expect(pathsHit.some((p) => p.includes("POST /jobs/yc/v1/intros"))).toBe(true);
     expect(pathsHit.some((p) => p.includes("POST /exchange/craigslist/reply/"))).toBe(true);
@@ -381,7 +381,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_tf_upwork",
-          appId: "peon",
+          appId: "career",
           city: "nyc",
           memberId: "m-tf-2" as MemberId,
           memberAge: 31,
@@ -389,7 +389,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         },
         {
           ticketId: "tkt_tf_yc",
-          appId: "peon",
+          appId: "career",
           city: "nyc",
           memberId: "m-tf-3" as MemberId,
           memberAge: 31,
@@ -397,7 +397,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         },
         {
           ticketId: "tkt_tf_li",
-          appId: "peon",
+          appId: "career",
           city: "nyc",
           memberId: "m-tf-4" as MemberId,
           memberAge: 31,
@@ -425,7 +425,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_stop_1",
-          appId: "slop",
+          appId: "love",
           city: "sf",
           memberId: "m-sf-1" as MemberId,
           memberAge: 30,
@@ -450,7 +450,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_stop_2",
-          appId: "slop",
+          appId: "love",
           city: "sf",
           memberId: "m-sf-2" as MemberId,
           memberAge: 31,
@@ -469,7 +469,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_minor_reply",
-          appId: "slop",
+          appId: "love",
           city: "la",
           memberId: "m-la-1" as MemberId,
           memberAge: 28,
@@ -490,7 +490,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_link_spam",
-          appId: "slop",
+          appId: "love",
           city: "chicago",
           memberId: "m-chi-1" as MemberId,
           memberAge: 29,
@@ -508,7 +508,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_no_disc",
-          appId: "slop",
+          appId: "love",
           city: "miami",
           memberId: "m-mia-1" as MemberId,
           memberAge: 29,
@@ -531,7 +531,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_rl_1",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-rl-1" as MemberId,
           memberAge: 30,
@@ -541,7 +541,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         },
         {
           ticketId: "tkt_rl_2",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-rl-2" as MemberId,
           memberAge: 31,
@@ -563,7 +563,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     //    sends outreach and STOPS cleanly in `scouting` with 0 fabricated replies, 0 warm invites, 0 conversions!
     const noReplyAdapter: ExternalPlatformAdapter = {
       channel: "hinge",
-      supportedApps: ["slop"],
+      supportedApps: ["love"],
       async scout() {
         return [
           {
@@ -605,7 +605,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_prod_no_hooks",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-prod-no-hooks" as MemberId,
           memberFirstName: "Alex",
@@ -644,7 +644,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_sim_default_no_hooks",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-sim-default" as MemberId,
           memberFirstName: "Alex",
@@ -673,7 +673,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_stop_pair_review",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-stop-review" as MemberId,
           memberFirstName: "Alex",
@@ -708,7 +708,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_stop_warm_invite",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-stop-convert" as MemberId,
           memberFirstName: "Alex",
@@ -746,7 +746,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
     const clock = new SimClock(START_MS);
     const stubAdapter: ExternalPlatformAdapter = {
       channel: "hinge",
-      supportedApps: ["slop"],
+      supportedApps: ["love"],
       async scout() {
         return [
           {
@@ -783,7 +783,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
         requests: [
           {
             ticketId,
-            appId: "slop",
+            appId: "love",
             city: "nyc",
             memberId: "m-intent" as MemberId,
             memberFirstName: "Alex",
@@ -869,7 +869,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
 
     const sampleReq: SparseMemberSourcingRequest = {
       ticketId: "tkt_forbidden_sim",
-      appId: "slop",
+      appId: "love",
       city: "nyc",
       memberId: "m-forbidden-sim" as MemberId,
       memberAge: 30,
@@ -932,7 +932,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_utc_day1_1",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-utc-1" as MemberId,
           memberAge: 30,
@@ -952,7 +952,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_utc_day1_2",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-utc-2" as MemberId,
           memberAge: 30,
@@ -973,7 +973,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_utc_day2_1",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-utc-3" as MemberId,
           memberAge: 30,
@@ -993,7 +993,7 @@ describe("Autonomous ExternalMatchmakerRunner against Zero-Egress Mock Twins", (
       requests: [
         {
           ticketId: "tkt_utc_day2_2",
-          appId: "slop",
+          appId: "love",
           city: "nyc",
           memberId: "m-utc-4" as MemberId,
           memberAge: 30,
@@ -1052,7 +1052,7 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
           PLATFORM_HASH_KEY: STRONG_KEY,
           NETWORK_EXTERNAL_FALLBACK: "1",
         },
-        networks: [{ id: "friends:nyc", matchingEnabled: false }],
+        networks: [{ id: "friendship:nyc", matchingEnabled: false }],
       });
       openServices.push(s);
     }).toThrow(SimulatedExternalProviderForbiddenError);
@@ -1071,7 +1071,7 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
           PLATFORM_HASH_KEY: STRONG_KEY,
           NETWORK_EXTERNAL_FALLBACK: "1",
         },
-        networks: [{ id: "friends:nyc", matchingEnabled: false }],
+        networks: [{ id: "friendship:nyc", matchingEnabled: false }],
       });
       openServices.push(s);
     }).toThrow(SimulatedExternalProviderForbiddenError);
@@ -1088,12 +1088,12 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
         PLATFORM_ENV: "production",
         PLATFORM_HASH_KEY: STRONG_KEY,
       },
-      networks: [{ id: "friends:nyc", matchingEnabled: false }],
+      networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     });
     openServices.push(prodOff);
     expect(prodOff.fallback.hasSimulatedProvider()).toBe(false);
     const blockedFetch = await prodOff.fallback.fetchRecommendations(null, {
-      appId: "friends",
+      appId: "friendship",
       memberId: "m-prod-1" as MemberId,
       memberAge: 29,
       city: "nyc",
@@ -1117,7 +1117,7 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     ).rejects.toThrow(SyntheticProspectSimulationForbiddenError);
   });
 
-  test("proactiveColdStartFallbackTick fires organically in Simulation Mode and emits supply-gap signals, then runExternalMatchmakerTick recruits across all 4 apps while upholding Peon firewall", async () => {
+  test("proactiveColdStartFallbackTick fires organically in Simulation Mode and emits supply-gap signals, then runExternalMatchmakerTick recruits across all 4 apps while upholding Career firewall", async () => {
     const clock = new SimClock(START_MS);
     sim = await bootSimulationMode({ clock });
 
@@ -1135,9 +1135,9 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
         NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: "1",
       },
       networks: [
-        { id: "friends:nyc", matchingEnabled: false },
-        { id: "slop:nyc", matchingEnabled: false },
-        { id: "peon:nyc", matchingEnabled: false },
+        { id: "friendship:nyc", matchingEnabled: false },
+        { id: "love:nyc", matchingEnabled: false },
+        { id: "career:nyc", matchingEnabled: false },
         { id: "ntwrk:nyc", matchingEnabled: false },
       ],
       onSupplyGap: (signal) => {
@@ -1151,10 +1151,10 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
 
     // Seed single N=1 adult members across all 4 apps joined 30 hours ago
     const joinedAt = new Date(START_MS - 30 * HOUR);
-    const seedMembers: Array<{ app: "friends" | "slop" | "peon" | "ntwrk"; id: string; name: string; tag: string }> = [
-      { app: "friends", id: "sp-friends-1", name: "Maya", tag: "coffee" },
-      { app: "slop", id: "sp-slop-1", name: "Alex", tag: "books" },
-      { app: "peon", id: "sp-peon-1", name: "Jordan", tag: "typescript" },
+    const seedMembers: Array<{ app: "friendship" | "love" | "career" | "ntwrk"; id: string; name: string; tag: string }> = [
+      { app: "friendship", id: "sp-friendship-1", name: "Maya", tag: "coffee" },
+      { app: "love", id: "sp-love-1", name: "Alex", tag: "books" },
+      { app: "career", id: "sp-career-1", name: "Jordan", tag: "typescript" },
       { app: "ntwrk", id: "sp-ntwrk-1", name: "Sam", tag: "cycling" },
     ];
     for (const m of seedMembers) {
@@ -1182,7 +1182,7 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     const organicTickets = svc.externalMatchmaker.listTickets();
     expect(organicTickets.length).toBeGreaterThanOrEqual(4);
     expect(new Set(organicTickets.map((t) => t.appId))).toEqual(
-      new Set(["friends", "slop", "peon", "ntwrk"]),
+      new Set(["friendship", "love", "career", "ntwrk"]),
     );
     for (const t of organicTickets) {
       expect(t.state).toBe("scouting");
@@ -1194,12 +1194,12 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     }
     expect(svc.externalMatchmaker.listAttributions().filter((a) => a.outcome === "converted")).toHaveLength(0);
 
-    // Verify Postgres persistence after organic fail-closed pass: slop ticket is open in `scouting`
-    const slopTicketsAfterOrganic = await svc.meetup.listSourcingTickets("slop", { city: "nyc" });
-    expect(slopTicketsAfterOrganic.some((t) => t.memberId === "sp-slop-1" && t.state === "scouting")).toBe(true);
+    // Verify Postgres persistence after organic fail-closed pass: love ticket is open in `scouting`
+    const loveTicketsAfterOrganic = await svc.meetup.listSourcingTickets("love", { city: "nyc" });
+    expect(loveTicketsAfterOrganic.some((t) => t.memberId === "sp-love-1" && t.state === "scouting")).toBe(true);
 
     // 2. Verify explicit simulation-mode runExternalMatchmakerTick({ force: true, allowSyntheticProspectSimulation: true })
-    //    progresses full lifecycle & upholds Peon firewall in Postgres
+    //    progresses full lifecycle & upholds Career firewall in Postgres
     const explicitRes = await svc.runExternalMatchmakerTick({
       force: true,
       allowSyntheticProspectSimulation: true,
@@ -1213,19 +1213,19 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
       }),
       requests: [
         {
-          ticketId: "tkt_explicit_slop_bumble",
-          appId: "slop",
+          ticketId: "tkt_explicit_love_bumble",
+          appId: "love",
           city: "nyc",
-          memberId: "sp-slop-1" as MemberId,
+          memberId: "sp-love-1" as MemberId,
           memberFirstName: "Alex",
           memberAge: 29,
           channels: ["bumble"],
         },
         {
-          ticketId: "tkt_explicit_peon_upwork",
-          appId: "peon",
+          ticketId: "tkt_explicit_career_upwork",
+          appId: "career",
           city: "nyc",
-          memberId: "sp-peon-1" as MemberId,
+          memberId: "sp-career-1" as MemberId,
           memberFirstName: "Jordan",
           memberAge: 29,
           interests: ["typescript"],
@@ -1238,22 +1238,22 @@ describe.skipIf(!pgAvailable)("NetworkService Single-Player Fallback + Autonomou
     expect(explicitRes.tickets.some((t) => t.channel === "bumble" && t.converted)).toBe(true);
     expect(explicitRes.tickets.some((t) => t.channel === "upwork" && t.converted)).toBe(true);
 
-    // Verify Postgres persistence: slop ticket converted & closed, peon strictly firewalled in peon_external_referrals
-    const slopTickets = await svc.meetup.listSourcingTickets("slop", { city: "nyc" });
-    expect(slopTickets.some((t) => t.id === "tkt_explicit_slop_bumble" && t.memberId === "sp-slop-1" && t.state === "closed" && t.closedReason === "converted")).toBe(true);
+    // Verify Postgres persistence: love ticket converted & closed, career strictly firewalled in career_external_referrals
+    const loveTickets = await svc.meetup.listSourcingTickets("love", { city: "nyc" });
+    expect(loveTickets.some((t) => t.id === "tkt_explicit_love_bumble" && t.memberId === "sp-love-1" && t.state === "closed" && t.closedReason === "converted")).toBe(true);
 
-    const peonReferrals = await sql.begin(async (tx) => {
-      await tx`select set_config('app.app_id', 'peon', true), set_config('app.current_app', 'peon', true)`;
+    const careerReferrals = await sql.begin(async (tx) => {
+      await tx`select set_config('app.app_id', 'career', true), set_config('app.current_app', 'career', true)`;
       return tx<{ id: string; converted_member_id: string | null }[]>`
-        select id, converted_member_id from platform.peon_external_referrals
-        where referrer_member_id = 'sp-peon-1'
+        select id, converted_member_id from platform.career_external_referrals
+        where referrer_member_id = 'sp-career-1'
       `;
     });
-    expect(peonReferrals.length).toBeGreaterThanOrEqual(1);
-    expect(peonReferrals[0]?.converted_member_id).toBeTruthy();
+    expect(careerReferrals.length).toBeGreaterThanOrEqual(1);
+    expect(careerReferrals[0]?.converted_member_id).toBeTruthy();
 
-    // Formal Dafny firewall check: ZERO peon rows in platform.external_sourcing_tickets
-    const peonTickets = await svc.meetup.listSourcingTickets("peon", { city: "nyc" });
-    expect(peonTickets).toHaveLength(0);
+    // Formal Dafny firewall check: ZERO career rows in platform.external_sourcing_tickets
+    const careerTickets = await svc.meetup.listSourcingTickets("career", { city: "nyc" });
+    expect(careerTickets).toHaveLength(0);
   }, 60_000);
 });

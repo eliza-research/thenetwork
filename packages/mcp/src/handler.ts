@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { setTimeout as waitForMs } from "node:timers/promises";
 import { createHmac } from "node:crypto";
 import { devShortcutsAllowed, INVALID_BIRTHDATE_MESSAGE, ipBucket, parseJoin, type Env } from "@thenetwork/platform";
@@ -31,6 +32,7 @@ import {
 import { assistantGrantCounts, projectAssistantActivity } from "@thenetwork/core/rules/notificationDelivery";
 import { signupDraftAfterAgeRecorded, signupDraftAfterSignup, signupDraftAppEnabled, signupDraftClaimRoute, signupDraftRefusedRoute } from "@thenetwork/core/rules/mcpSignupDraft";
 import { confirmHandoff, grantHandoff, offerHandoff } from "./signup-handoff.ts";
+import { toAppId } from "../../core/src/types.ts";
 import { appAtPath, connectorApp, connectorSurface, defaultApps, defaultHostMap, domainsOn, isDomainId, mcpPath, type DomainId, type McpApp, type McpAppId, type Surface } from "./apps.ts";
 import type { AssistantKind, BrowserSignup, PlatformHooks, SignedIn } from "./hooks.ts";
 import { codePage, consentPage, consentsPage, messagePage, phonePage, phoneSendError, signupCompletePage, signupPage, type SignupPrefill } from "./pages.ts";
@@ -176,7 +178,7 @@ const cloudReturnAllows = (reply: PageReply, turnstileOn: boolean): boolean =>
 
 /** Bind the displayed form to this request, browser, owner and action without exposing their identity. */
 const signupFormProof = (r: AuthRequest, action: "signup" | "approval") =>
-  createHmac("sha256", r.browserHash).update(JSON.stringify(["oauth-browser-signup/v1", r.id, r.app, r.personId, action])).digest("hex");
+  createHmac("sha256", r.browserHash).update(JSON.stringify(["oauth-browser-signup/v1", r.id, publicAppId(r.app), r.personId, action])).digest("hex");
 
 function signupInvitation(app: McpApp, value: string | null): string | undefined {
   const typed = value?.trim() ?? "";
@@ -395,7 +397,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
 
   function openAiUnavailable(c: Pick<Ctx, "app" | "host">, client: OAuthClient): boolean {
     const openAi = assistantOf(client) === "chatgpt" || (client.kind === "cimd" && isOpenAiHost(new URL(client.id).hostname));
-    return openAi && !openAiOn(c) && !slopChatGptClient(c, client) && (client.kind !== "dcr" || !privateOpenAiApps.has(c.app.id));
+    return openAi && !openAiOn(c) && !loveChatGptClient(c, client) && (client.kind !== "dcr" || !privateOpenAiApps.has(c.app.id));
   }
 
   function chatGptRedirects(uris: readonly string[]): boolean {
@@ -405,8 +407,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     });
   }
 
-  function slopChatGptClient(c: Pick<Ctx, "app">, client: OAuthClient): boolean {
-    return c.app.id === "slop" && client.app === "slop" && client.kind === "dcr" && chatGptRedirects(client.redirectUris);
+  function loveChatGptClient(c: Pick<Ctx, "app">, client: OAuthClient): boolean {
+    return c.app.id === "love" && client.app === "love" && client.kind === "dcr" && chatGptRedirects(client.redirectUris);
   }
 
   function grantAllowsUpdates(grant: Grant, client: OAuthClient): boolean {
@@ -423,7 +425,7 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (grant.revokedAt !== null || grant.expiresAt <= at || !grantAllowsUpdates(grant, client)) return;
     const authority = grant.cloudAuthority;
     if (grant.id.startsWith("grant_cloud_") || authority) {
-      if (!authority || authority.app !== grant.app || authority.resource !== grant.resource || authority.phoneKey !== grant.phoneKey
+      if (!authority || toAppId(authority.app) !== grant.app || authority.resource !== grant.resource || authority.phoneKey !== grant.phoneKey
         || grant.expiresAt > authority.expiresAt || authority.expiresAt <= at) return;
     }
     const assistant = assistantOf(client);
@@ -494,8 +496,8 @@ export function createMcpHandler(o: McpHandlerOptions): McpHandler {
     if (b.scope !== undefined && (typeof b.scope !== "string" || !parseScopes(b.scope, scopesOn(c.app.id)))) return bad(`Supported scopes: ${scopesOn(c.app.id).join(", ")}.`);
     const rawName = typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f]/g, "").slice(0, 100) : null;
     const name = rawName && rawName.trim() ? rawName : null;
-    const slopChatGpt = c.app.id === "slop" && c.host.id === "slop" && chatGptRedirects(uris as string[]);
-    const surface: Surface = !slopChatGpt && !privateOpenAiApps.has(c.app.id) && (uris as string[]).some(r => isOpenAiHost(new URL(r).hostname)) ? "openai" : "full";
+    const loveChatGpt = c.app.id === "love" && c.host.id === "love" && chatGptRedirects(uris as string[]);
+    const surface: Surface = !loveChatGpt && !privateOpenAiApps.has(c.app.id) && (uris as string[]).some(r => isOpenAiHost(new URL(r).hostname)) ? "openai" : "full";
     if (surface === "openai" && !openAiOn(c)) return bad("This app is not available for this client.");
     const secret = method === "none" ? null : randomToken("ntws_");
     const client: OAuthClient = { id: `mcp_${randomId()}`, secretHash: secret ? sha256hex(secret) : null, name, redirectUris: uris as string[], authMethod: method, app: c.host.id, surface, kind: "dcr", createdAt: now() };

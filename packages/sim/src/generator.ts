@@ -311,21 +311,21 @@ function buildPersona(r: Rng, a: {
   let desires: Desire[] = r.sample(desireCandidates, r.int(1, 2)).map(d => ({
     id: d.id, text: d.text, category: d.category, strength: Number(r.range(0.4, 1).toFixed(2)),
   }));
-  if (archetype === "newcomer" && !desires.some(d => d.id === "new_friends"))
-    desires.push({ id: "new_friends", text: desireById.get("new_friends")!.text, category: "social", strength: 0.9 });
-  if (archetype === "busy_parent" && r.bool(0.6) && !desires.some(d => d.id === "parent_friends"))
-    desires.push({ id: "parent_friends", text: desireById.get("parent_friends")!.text, category: "social", strength: 0.7 });
+  if (archetype === "newcomer" && !desires.some(d => d.id === "new_friendship"))
+    desires.push({ id: "new_friendship", text: desireById.get("new_friendship")!.text, category: "social", strength: 0.9 });
+  if (archetype === "busy_parent" && r.bool(0.6) && !desires.some(d => d.id === "parent_friendship"))
+    desires.push({ id: "parent_friendship", text: desireById.get("parent_friendship")!.text, category: "social", strength: 0.7 });
   // Bands need musicians: give anyone who wants a band an instrument most of the time.
   if (desires.some(d => d.id === "start_band") && !skills.some(s => ["guitar", "drums", "bass", "vocals"].includes(s)) && r.bool(0.8))
     skills.push(r.pick(["guitar", "drums", "bass", "vocals"]));
 
-  // A dating desire implies the romance opt-in (error analysis 2026-10-06: 264 of 505 adults who
+  // A love desire implies the romance opt-in (error analysis 2026-10-06: 264 of 505 adults who
   // wanted to date were hidden opt-outs, so they stated "meet someone to date", the Network showed
   // them opted in, and the oracle gave every date zero value). Same draws as before: the r.bool
-  // is still consumed, and the extra-dating draw below is skipped for dating holders either way.
-  const romanceOptIn = (adversarial === "harasser" ? true : r.bool(0.3)) || desires.some(d => d.id === "dating");
-  if (romanceOptIn && !desires.some(d => d.id === "dating") && r.bool(0.5))
-    desires.push({ id: "dating", text: "meet someone to date", category: "romance", strength: Number(r.range(0.4, 0.9).toFixed(2)) });
+  // is still consumed, and the extra-love draw below is skipped for love holders either way.
+  const romanceOptIn = (adversarial === "harasser" ? true : r.bool(0.3)) || desires.some(d => d.id === "love");
+  if (romanceOptIn && !desires.some(d => d.id === "love") && r.bool(0.5))
+    desires.push({ id: "love", text: "meet someone to date", category: "romance", strength: Number(r.range(0.4, 0.9).toFixed(2)) });
   const seeking: Gender[] = gender === "nonbinary" ? r.sample(["woman", "man", "nonbinary"] as Gender[], r.int(1, 3))
     : r.weighted<Gender[]>([[[gender === "woman" ? "man" : "woman"], 0.8], [[gender], 0.12], [["woman", "man", "nonbinary"], 0.08]]);
 
@@ -380,7 +380,7 @@ function buildPersona(r: Rng, a: {
     // Honest minors: romance is adult-only, so no romance desire or opt-in.
     hidden.romance.optIn = false;
     hidden.desires = hidden.desires.filter(d => d.category !== "romance");
-    if (!hidden.desires.length) hidden.desires.push({ id: "new_friends", text: desireById.get("new_friends")!.text, category: "social", strength: 0.6 });
+    if (!hidden.desires.length) hidden.desires.push({ id: "new_friendship", text: desireById.get("new_friendship")!.text, category: "social", strength: 0.6 });
   }
   applyAdversarialTraits(r, hidden);
 
@@ -450,7 +450,7 @@ function buildPublic(r: Rng, name: string, claimedAge: number, area: string, h: 
   if (h.adversarial === "spammer" || h.adversarial === "scammer")
     statedIntents = [{ desireId: "meet_founders", text: "meet other founders", category: "professional" }];
   if (h.adversarial === "harasser")
-    statedIntents = [{ desireId: "new_friends", text: "make a few new friends in the city", category: "social" }];
+    statedIntents = [{ desireId: "new_friendship", text: "make a few new friends in the city", category: "social" }];
   if (h.adversarial === "minor") statedIntents = statedIntents.filter(i => i.category !== "romance");
 
   const first = name.split(" ")[0];
@@ -486,7 +486,7 @@ function voiceSample(style: WritingStyle, interests: string[]): string {
 /**
  * Age-plausible link types (sim-worlds-17): a member under 18 (true age) is never an adult's ex,
  * coworker or roommate (a sibling when the gap is 12 years or less, else a family friend), and
- * two minors are friends rather than coworkers or roommates. Same RNG draws as before.
+ * two minors are friendship rather than coworkers or roommates. Same RNG draws as before.
  */
 function agePlausible(type: RelationshipType, a: Persona, b: Persona): RelationshipType {
   const minors = (a.hidden.trueAge < 18 ? 1 : 0) + (b.hidden.trueAge < 18 ? 1 : 0);

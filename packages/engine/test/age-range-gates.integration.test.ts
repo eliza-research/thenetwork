@@ -3,9 +3,9 @@ import { expect, test } from "vitest";
 import { defaultCadence, itemGate, type MemberAttention } from "../src/attention.ts";
 import type { AppPack } from "../src/pack.ts";
 import { networkPack } from "../src/packs/network/index.ts";
-import { peonSeats, seatOwnerOf } from "../src/packs/business/seats.ts";
-import { peonTestWorld } from "../src/packs/business/testkit.ts";
-import { slopPack } from "../src/packs/dating/index.ts";
+import { careerSeats, seatOwnerOf } from "../src/packs/career/seats.ts";
+import { careerTestWorld } from "../src/packs/career/testkit.ts";
+import { lovePack } from "../src/packs/love/index.ts";
 import type { AttentionItem } from "../src/types.ts";
 
 const NOW = Date.UTC(2026, 9, 12, 12);
@@ -18,16 +18,16 @@ const memberAged = (age: number): MemberAttention => ({
   prefs: defaultCadence("open"), categoriesOptIn: ["romance"],
 });
 
-test.each<[string, AppPack]>([["slop", slopPack], ["network", networkPack]])("the %s romance item gate refuses an age outside the human range", (_app, pack) => {
+test.each<[string, AppPack]>([["love", lovePack], ["network", networkPack]])("the %s romance item gate refuses an age outside the human range", (_app, pack) => {
   expect(itemGate(memberAged(30), soloRomance, NOW, pack.attention.config, pack)).toBeNull();
   for (const age of [150, 17, Number.NaN]) expect(itemGate(memberAged(age), soloRomance, NOW, pack.attention.config, pack)).toBe("romance_not_allowed");
 });
 
 test("a hiring manager with an age outside the human range gets no job seat", () => {
-  const input = peonTestWorld({ seed: 1, jobs: 4, candidates: 8, now: NOW });
+  const input = careerTestWorld({ seed: 1, jobs: 4, candidates: 8, now: NOW });
   const [outOfRange, adult] = input.members.filter(m => m.id.startsWith("j"));
   outOfRange!.age = 150;
-  const owners = new Set(peonSeats(input).members.map(seatOwnerOf).filter(owner => owner !== undefined));
+  const owners = new Set(careerSeats(input).members.map(seatOwnerOf).filter(owner => owner !== undefined));
   expect(owners.has(outOfRange!.id)).toBe(false);
   expect(owners.has(adult!.id)).toBe(true);
 });

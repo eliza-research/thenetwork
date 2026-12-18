@@ -1,3 +1,4 @@
+import { parseCloudJson } from "@thenetwork/core/svc/cloud";
 import { createHash } from "node:crypto";
 import { readCapped } from "@thenetwork/core/body";
 import { svcVerify } from "@thenetwork/core/svc/svc-auth";
@@ -31,7 +32,7 @@ export async function profileSuggestionDisconnectEndpoint(req: Request, d: Profi
     const signature = await svcVerify(d.secret, { method: "POST", path: PROFILE_REVIEW_DISCONNECT_PATH,
       headers: req.headers, body, nowS: Math.floor(at / 1000) });
     if (!signature.ok) return json({ error: "unauthorized" }, 401);
-    const request = parseProfileReviewDisconnectRequest(JSON.parse(body));
+    const request = parseProfileReviewDisconnectRequest(parseCloudJson(body));
     if (!request || signature.id !== `connection-cleanup:${request.requestNonce}`) return json({ error: "invalid_request" }, 400);
     const hash = createHash("sha256").update(body).digest("hex");
     const current = () => { const now = d.now(); return d.valid() && Number.isSafeInteger(now) && now >= at; };

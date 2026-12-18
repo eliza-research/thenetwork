@@ -97,7 +97,6 @@ const personas = await loadPersonas();
 ## Results (generator 1.2.1, regenerated 2026-10-06)
 
 ### What changed in 1.2.1: intent liveness and the dating opt-in
-Full analysis: `docs/results/2026-10-06-liveness-complementarity.md`.
 
 - **Intent records are anchored to the snapshot.** In 1.2.0, `createdAt` was the first statement (join + 0-20 days) with a 60/90-day horizon and no re-confirmation. So 304 of 582 active records had expired at `now`, and **252 of 450 adults had no live intent**, while the oracle still counted those wants.
   - The agent now re-asks every 30 days (`packages/sim/src/persona.ts` `intentRecordTiming`).
@@ -153,7 +152,7 @@ The founder asked for profiles ranging from barely known to well known, and for 
 - **Tokens and cost:**
   - Final run: 307K prompt tokens and 1.69M completion tokens (1.51M of them reasoning), **about $2.82**.
   - The aborted earlier attempts cost about **$0.65** more, so the dataset cost about **$3.50** in total.
-  - These figures use the price assumption in `docs/test-plan.md` §15 ($0.99/M input, $1.49/M output). Confirm them on the console.
+  - These figures use assumed prices of $0.99/M input and $1.49/M output. Confirm them on the console.
 - **Checks:** a scan of bios and voice samples for common real brand, employer and school names found 0 hits.
 
 ### Validation: 20/20 pass on the 1.2.1 data (`v1/validation.json`)
@@ -204,7 +203,7 @@ The table below is from 1.1.0. The counts it gives for facets, intents and roman
 
 ### Engine v1.2.0 by richness tier (1.2.1 data, seed 1, no LLM judge)
 
-Engine v1.2.0 (docs/results/2026-10-07-engine-v1.2.md) turns on dispatch awareness, personal-growth wants matched as hobby, the 0.40 bar for event pairs and theme groups, and the romance stated-preferences gate. On this one-tick snapshot only the growth fix and the group bar act (no history, no events in the files). The run produced **218 proposals** touching 256 members (v1.1.0: 208 touching 247). Oracle precision is **33.0%** (34.6%, inside the ±6.5-point CI), latent-pair recall 2.2% (2.1%), Gini 0.540 (0.558). The run had 0 minors in any proposal and 0 canary leaks. `node --import tsx --env-file-if-exists=.env scripts/synthetic/load.ts --engine` regenerates `v1/engine_v1_run.json`.
+[Engine v1.2.0](https://github.com/eliza-research/thenetwork/blob/b9990672adc34f3b512d74ccf5d123976edfce02/docs/results/2026-10-07-engine-v1.2.md) turns on dispatch awareness, personal-growth wants matched as hobby, the 0.40 bar for event pairs and theme groups, and the romance stated-preferences gate. On this one-tick snapshot only the growth fix and the group bar act (no history, no events in the files). The run produced **218 proposals** touching 256 members (v1.1.0: 208 touching 247). Oracle precision is **33.0%** (34.6%, inside the ±6.5-point CI), latent-pair recall 2.2% (2.1%), Gini 0.540 (0.558). The run had 0 minors in any proposal and 0 canary leaks. `node --import tsx --env-file-if-exists=.env scripts/synthetic/load.ts --engine` regenerates `v1/engine_v1_run.json`.
 
 | Tier (adults) | Proposals per member | Share with any proposal | Mean fit | Mean confidence | Oracle compatible | Latent-pair recall |
 |---|---:|---:|---:|---:|---:|---:|

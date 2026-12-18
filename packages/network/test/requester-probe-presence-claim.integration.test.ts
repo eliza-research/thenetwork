@@ -15,8 +15,8 @@ test.skipIf(!pgAvailable).each(["requester away", "requester present"] as const)
     const url = await migratedDb("requester_probe_presence_claim");
     const sql = new SQL(url);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [{ name: "Ari", e164: "+12125550991" }, { name: "Bren", e164: "+12125550992" }];
     const calls: SendRequest[] = [];
     const adapter = new BlooioAdapter({ app: app.id, from: "+12125550990", clock, log: () => {}, provider: {

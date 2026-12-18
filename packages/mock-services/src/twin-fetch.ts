@@ -644,30 +644,30 @@ export const BUILTIN_TWIN_REWRITE_RULES: readonly TwinFetchRewriteRule[] = [
     rewrite: (u, base) => `${base}/web/exchange/fb-marketplace${suffix(u, "/marketplace")}`,
   },
   {
-    id: "dating_hinge",
+    id: "love_hinge",
     match: (u) => /^(?:www\.|api\.|prod-api\.)?hinge\.co$/i.test(u.hostname),
     rewrite: (u, base) =>
       u.pathname.startsWith("/v1/")
-        ? `${base}/dating/hinge${suffix(u)}`
-        : `${base}/web/dating/hinge${suffix(u)}`,
+        ? `${base}/love/hinge${suffix(u)}`
+        : `${base}/web/love/hinge${suffix(u)}`,
   },
   {
-    id: "dating_bumble",
+    id: "love_bumble",
     match: (u) => /^(?:www\.|api\.)?bumble\.com$/i.test(u.hostname),
     rewrite: (u, base) =>
       u.pathname.startsWith("/bff/v1/")
-        ? `${base}/dating/bumble-bff${suffix(u, "/bff")}`
+        ? `${base}/love/bumble-bff${suffix(u, "/bff")}`
         : u.pathname.startsWith("/v1/")
-          ? `${base}/dating/bumble${suffix(u)}`
-          : `${base}/web/dating/bumble${suffix(u)}`,
+          ? `${base}/love/bumble${suffix(u)}`
+          : `${base}/web/love/bumble${suffix(u)}`,
   },
   {
-    id: "dating_tinder",
+    id: "love_tinder",
     match: (u) => /^(?:www\.|api\.)?(?:tinder\.com|gotinder\.com)$/i.test(u.hostname),
     rewrite: (u, base) =>
       u.pathname.startsWith("/v1/")
-        ? `${base}/dating/tinder${suffix(u)}`
-        : `${base}/web/dating/tinder${suffix(u)}`,
+        ? `${base}/love/tinder${suffix(u)}`
+        : `${base}/web/love/tinder${suffix(u)}`,
   },
   {
     id: "jobs_wellfound",

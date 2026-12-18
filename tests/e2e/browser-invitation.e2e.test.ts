@@ -1,4 +1,4 @@
-// spec/browserJoin.md, "A Peon invitation stays in memory until the verified account agrees to join"
+// spec/browserJoin.md, "A Career invitation stays in memory until the verified account agrees to join"
 // spec/browserJoin.md, "Story: Open the join page from my agent's link"
 // spec/browserJoin.md, "Story: Confirm my details and join"
 // spec/browserJoin.md, "Story: Send each form only once"
@@ -18,10 +18,10 @@ import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 
 const browserTest = runBrowserE2e ? test : test.skip;
 
-browserTest("the built Peon join page keeps an invitation in the same verified account's consent request", async () => {
+browserTest("the built Career join page keeps an invitation in the same verified account's consent request", async () => {
   const { chromium } = await importE2ePlaywright();
-  const out = mkdtempSync(join(tmpdir(), "peon-invitation-"));
-  const built = await buildSite(site("peon"), out, { PLATFORM_ENV: "dev" });
+  const out = mkdtempSync(join(tmpdir(), "career-invitation-"));
+  const built = await buildSite(site("career"), out, { PLATFORM_ENV: "dev" });
   expect(built).toMatchObject({ ok: true });
   const store = new MemoryPeopleStore();
   const first = "+12125550141", second = "+12125550142", third = "+12125550143", fourth = "+12125550144", fifth = "+12125550145";
@@ -39,10 +39,10 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
   const referredPhones: string[] = [];
   const joins: Record<string, unknown>[] = [];
   const platformFor = (host: string) => createPublicApi({
-    store, now: () => now, env: { PLATFORM_ENV: "dev" }, hostMap: { [host]: "peon" },
+    store, now: () => now, env: { PLATFORM_ENV: "dev" }, hostMap: { [host]: "career" },
     otp: { name: "browser-invitation-fixture", async send() { return { code: "246810" }; } },
     async findInvitation(app, token, _at, phone) {
-      if (app === "peon" && tokenByPhone.get(phone) === token) return { inviterMemberId: "fixture-inviter", tokenHash: "fixture-hash" };
+      if (app === "career" && tokenByPhone.get(phone) === token) return { inviterMemberId: "fixture-inviter", tokenHash: "fixture-hash" };
     },
     async commitReferredJoin({ membership, e164, app, session }) {
       await store.putMembership(membership);
@@ -130,7 +130,7 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       await submit(page);
       await step(page, "Done");
       expect(page.url()).toBe(`${origin}/join`);
-      expect(joins[0]).toMatchObject({ inviteToken: directToken, firstName: "Ari", birthdate: "1996-03-14", consent: { sms: true, wording: APPS.peon.consent.text } });
+      expect(joins[0]).toMatchObject({ inviteToken: directToken, firstName: "Ari", birthdate: "1996-03-14", consent: { sms: true, wording: APPS.career.consent.text } });
       expect(joins[0]).not.toHaveProperty("age");
       expect(await page.evaluate((token: string) => Object.values(localStorage).concat(Object.values(sessionStorage)).some(value => value.includes(token)), directToken)).toBe(false);
     });
@@ -225,8 +225,8 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       expect(await page.getByLabel("First name").inputValue()).toBe("");
       expect(await page.getByLabel("Birthday", { exact: true }).inputValue()).toBe("");
       expect(await page.locator('[data-consent-checkbox="true"]').getAttribute("aria-checked")).toBe("false");
-      expect(await store.getMembership(current.id, "peon")).toBeUndefined();
-      expect(await store.consentEvents(reassigned, "peon")).toHaveLength(0);
+      expect(await store.getMembership(current.id, "career")).toBeUndefined();
+      expect(await store.consentEvents(reassigned, "career")).toHaveLength(0);
       expect((await store.getPerson(current.id))?.lowestAge).toBe(35);
 
       await page.getByLabel("First name").fill("Rae");
@@ -235,8 +235,8 @@ browserTest("the built Peon join page keeps an invitation in the same verified a
       await submit(page);
       await step(page, "Done");
       expect(joins[prior]?.signupView).not.toEqual(joins[prior + 1]?.signupView);
-      expect(await store.getMembership(current.id, "peon")).toMatchObject({ firstName: "Rae" });
-      expect(await store.consentEvents(reassigned, "peon")).toHaveLength(1);
+      expect(await store.getMembership(current.id, "career")).toMatchObject({ firstName: "Rae" });
+      expect(await store.consentEvents(reassigned, "career")).toHaveLength(1);
     });
   } finally {
     releaseRetryAttempt();

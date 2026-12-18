@@ -4,8 +4,8 @@
 import { expect, test } from "vitest";
 import { DAY, type Facet } from "@thenetwork/core";
 import { runEngine } from "../src/engine.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/business/index.ts";
-import { JOB_INTENT, T } from "../src/packs/business/schema.ts";
+import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
+import { JOB_INTENT, T } from "../src/packs/career/schema.ts";
 import { randomWorld } from "../src/testkit.ts";
 import type { EngineInput } from "../src/types.ts";
 
@@ -31,14 +31,14 @@ function seatWorld(nJobs: number): EngineInput {
       add([`${T.floor}60`, `${T.auth}yes`, `${T.needsSponsor}no`], "Authorized to work, minimum 60k");
     }
     input.intents.push({ id: `${id}-intent`, memberId: id, category: "professional", objective: job ? "Hire for a remote role" : "Find a remote role",
-      details: job ? JOB_INTENT : "peon:search", status: "active", createdAt: now - DAY, horizonDays: 90 });
+      details: job ? JOB_INTENT : "career:search", status: "active", createdAt: now - DAY, horizonDays: 90 });
   }
   return input;
 }
 
 test("exploration respects the pack's cap: each job gets at most its one remaining opening", async () => {
   for (const seed of [1, 2, 3]) for (const rate of [0, 0.125]) {
-    const result = await runEngine(seatWorld(40), { ...PEON_ENGINE_CONFIG, seed, exploration: { rate, maxShare: 0.15 } }, { pack: peonPack });
+    const result = await runEngine(seatWorld(40), { ...CAREER_ENGINE_CONFIG, seed, exploration: { rate, maxShare: 0.15 } }, { pack: careerPack });
     const perJob = new Map<string, number>();
     for (const p of result.proposals) {
       const job = p.participants.find(id => id.startsWith("j"))!;

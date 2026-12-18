@@ -4,24 +4,24 @@ import { defaultApps } from "../src/apps.ts";
 import { codePage, consentPage, messagePage, phonePage } from "../src/pages.ts";
 import { CHALLENGE, connect, origin, PHONE_A, register, setup } from "./harness.ts";
 
-const PEON = "peon.biz";
-const app = defaultApps().peon;
+const CAREER = "peon.biz";
+const app = defaultApps().career;
 const csp = (r: Response) => r.headers.get("content-security-policy")!;
 const formAction = (r: Response) => /form-action [^;]*/.exec(csp(r))![0]!;
 
 async function phonePageFor(redirectUri: string) {
   const env = setup();
-  const reg = await register(env, PEON, { redirect_uris: [redirectUri] });
+  const reg = await register(env, CAREER, { redirect_uris: [redirectUri] });
   const q = new URLSearchParams({
     response_type: "code", client_id: reg.body.client_id, redirect_uri: redirectUri,
     code_challenge: CHALLENGE, code_challenge_method: "S256", state: "x",
   });
-  const start = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+  const start = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
   const page = await start.clone().text();
   const rid = /name="rid" value="([^"]+)"/.exec(page)![1]!;
   const cookie = /((?:__Host-)?mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie")!)![1]!;
-  const cancel = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize/cancel`, {
-    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: origin(PEON) },
+  const cancel = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize/cancel`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: origin(CAREER) },
     body: new URLSearchParams({ rid }).toString(),
   }));
   return { start, cancel };
@@ -54,16 +54,16 @@ describe("Cancel reaches the client", () => {
     ["http://localhost:6274/oauth/callback", "http://localhost:6274"],
   ])("code pages of %s from the handler allow the redirect origin", async (redirectUri, source) => {
     const env = setup();
-    const reg = await register(env, PEON, { redirect_uris: [redirectUri] });
+    const reg = await register(env, CAREER, { redirect_uris: [redirectUri] });
     const q = new URLSearchParams({
       response_type: "code", client_id: reg.body.client_id, redirect_uri: redirectUri,
       code_challenge: CHALLENGE, code_challenge_method: "S256", state: "x",
     });
-    const start = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const start = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     const rid = /name="rid" value="([^"]+)"/.exec(await start.clone().text())![1]!;
     const cookie = /((?:__Host-)?mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie")!)![1]!;
-    const post = (path: string, form: Record<string, string>) => env.fetch(new Request(`${origin(PEON)}${path}`, {
-      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: origin(PEON) },
+    const post = (path: string, form: Record<string, string>) => env.fetch(new Request(`${origin(CAREER)}${path}`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: origin(CAREER) },
       body: new URLSearchParams({ rid, ...form }).toString(),
     }));
     env.clock.t += 31_000;
@@ -228,11 +228,11 @@ describe("dev-only loopback Turnstile script and CIMD gating", () => {
       code_challenge_method: "S256",
       state: "cimd-dev",
     });
-    const devRes = await devEnv.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const devRes = await devEnv.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     expect(devRes.status).toBe(200);
 
     const prodEnv = setup({ env: { PLATFORM_ENV: "production" }, cimdFetch });
-    const prodRes = await prodEnv.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const prodRes = await prodEnv.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     expect(prodRes.status).toBe(400);
   });
 });

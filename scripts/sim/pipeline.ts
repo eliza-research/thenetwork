@@ -90,18 +90,18 @@ async function script(w: World) {
   debug("1");
   // ---- 1. Joins by keyword on the one shared line, then onboarding by text.
   const onboard = ["Weekends, mostly. Greenpoint", "One-on-one is good."];
-  await join("ana", P.ana, "friends", "Ana, 29", "I love climbing and hiking, I live in Greenpoint", ...onboard);
+  await join("ana", P.ana, "friendship", "Ana, 29", "I love climbing and hiking, I live in Greenpoint", ...onboard);
   await join("ben", P.ben, "friends.help", "Ben 31", "climbing and hiking. Greenpoint", ...onboard);
   await join("cy", P.cy, "join friends", "Cy, 30", "I'm into climbing and hiking. Greenpoint", ...onboard);
-  await join("gus", P.gus, "friends", "Gus, 16", "climbing and hiking. Greenpoint", ...onboard);
-  await join("ivy", P.ivy, "friends", "Ivy, 28", "Board games and climbing. Greenpoint", ...onboard);
-  await join("jo", P.jo, "friends", "Jo, 40", "Cooking and running. Astoria", ...onboard);
-  await join("dee", P.dee, "slop", "Dee, 27");
+  await join("gus", P.gus, "friendship", "Gus, 16", "climbing and hiking. Greenpoint", ...onboard);
+  await join("ivy", P.ivy, "friendship", "Ivy, 28", "Board games and climbing. Greenpoint", ...onboard);
+  await join("jo", P.jo, "friendship", "Jo, 40", "Cooking and running. Astoria", ...onboard);
+  await join("dee", P.dee, "love", "Dee, 27");
   await join("eli", P.eli, "peon.biz", "Eli, 35");
   await join("fay", P.fay, "hey there", "Fay, 33", "friends and work");
   // Hal's number cannot get iMessages: Blooio takes each text, then reports message.failed.
   fake.failing.add(P.hal);
-  await join("hal", P.hal, "friends", "Hal 12");
+  await join("hal", P.hal, "friendship", "Hal 12");
   w.notes.joins = results;
 
   debug("2");
@@ -141,24 +141,24 @@ async function script(w: World) {
   debug("4");
   // ---- 4. A request, a person reviews it through the staff API, the probe, the yes, the booked plan.
   for (const phone of [P.ana, P.ben, P.cy, P.ivy, P.jo]) {
-    const memberId = await memberOf(w, "friends", phone);
-    if (!memberId) throw new Error(`No Friends member for ${phone}`);
+    const memberId = await memberOf(w, "friendship", phone);
+    if (!memberId) throw new Error(`No Friendship member for ${phone}`);
     for (const check of ["age", "liveness"] as const) {
-      const verification = await H.staff(w.svc, H.SAFETY, "POST", `/apps/friends/members/${memberId}/verify`, {
+      const verification = await H.staff(w.svc, H.SAFETY, "POST", `/apps/friendship/members/${memberId}/verify`, {
         check, result: "pass", note: "pipeline fixture verification",
       });
       expect(await verification.json()).toEqual({ ok: true });
     }
   }
-  w.notes.matching = (await H.staff(w.svc, H.ADMIN, "POST", "/apps/friends/matching", { on: true })).status;
+  w.notes.matching = (await H.staff(w.svc, H.ADMIN, "POST", "/apps/friendship/matching", { on: true })).status;
   await say(w, P.ana, "Anyone around who'd want to find a regular climbing partner? I'm near Greenpoint.");
   await w.svc.reviewJudgeTick();
-  const queue = await (await H.staff(w.svc, H.REVIEWER, "GET", "/apps/friends/review")).json();
+  const queue = await (await H.staff(w.svc, H.REVIEWER, "GET", "/apps/friendship/review")).json();
   const item = queue.items?.[0];
   w.notes.reviewItem = !!item;
   w.notes.reviewedBeforeContact = item ? (await w.sql`select count(*)::int as n from network.messages where opportunity_id = ${item.oppId}`)[0].n : -1;
   if (item) {
-    w.notes.approve = (await (await H.staff(w.svc, H.REVIEWER, "POST", `/apps/friends/review/${item.oppId}`, { decision: "approve", secondsSpent: 30, revision: item.revision })).json()).ok;
+    w.notes.approve = (await (await H.staff(w.svc, H.REVIEWER, "POST", `/apps/friendship/review/${item.oppId}`, { decision: "approve", secondsSpent: 30, revision: item.revision })).json()).ok;
     await H.run(w.svc, clock, fake, 30 * MINUTE);
     await say(w, P.ana, "Either works");
     await H.run(w.svc, clock, fake, 30 * MINUTE);
@@ -166,20 +166,20 @@ async function script(w: World) {
     w.notes.probed = probed;
     if (probed) await say(w, probed, "Yes");
     await H.run(w.svc, clock, fake, 60 * MINUTE);
-    w.notes.booked = (await w.sql`select count(*)::int as n from network.opportunities where app_id = 'friends' and id = ${item.oppId} and state = 'SCHEDULED'`)[0].n;
+    w.notes.booked = (await w.sql`select count(*)::int as n from network.opportunities where app_id = 'friendship' and id = ${item.oppId} and state = 'SCHEDULED'`)[0].n;
   }
 
   debug("5");
   // ---- 5. A provider outage: Blooio answers 503 for 20 minutes; the Network's text waits and goes once after it.
   fake.downUntil = clock.now() + 20 * MINUTE;
-  await info(w, "friends", P.cy, "sim:outage", "Climbing gyms rent shoes; bring water and comfortable clothes.");
+  await info(w, "friendship", P.cy, "sim:outage", "Climbing gyms rent shoes; bring water and comfortable clothes.");
   await H.run(w.svc, clock, fake, 40 * MINUTE);
   w.notes.outage = { ...(await outRow(w, "sim:outage")) };
 
   debug("6");
   // ---- 6. Line safety: Blooio puts the line on reply_only; an agent-started message waits; a reply still goes; then it clears.
   await H.post(w.svc, H.signedRequest(clock, H.safetyBody(clock, "reply_only")));
-  await info(w, "friends", P.ana, "sim:safety:info", "Climbing gyms in Greenpoint run free intro nights on Thursdays.");
+  await info(w, "friendship", P.ana, "sim:safety:info", "Climbing gyms in Greenpoint run free intro nights on Thursdays.");
   const held = (await outRow(w, "sim:safety:info")).status;
   await say(w, P.ana, "cool, thanks");
   await H.post(w.svc, H.signedRequest(clock, H.safetyBody(clock, "none")));
@@ -188,21 +188,21 @@ async function script(w: World) {
 
   debug("7");
   // An attachment (a photo link) goes to the provider with the text.
-  await info(w, "slop", P.dee, "sim:photo", "Here is the venue for Friday.", ["https://media.blooio.com/sim/venue.jpg"]);
+  await info(w, "love", P.dee, "sim:photo", "Here is the venue for Friday.", ["https://media.blooio.com/sim/venue.jpg"]);
 
   // ---- 7. Apple line safety: Eli never answers; the 4th message in a row waits until he writes.
-  for (let i = 1; i <= 4; i++) { await info(w, "peon", P.eli, `sim:streak:${i}`, `peon.biz update ${i}: a new list of NYC hiring events is up.`); clock.advance(MINUTE); }
+  for (let i = 1; i <= 4; i++) { await info(w, "career", P.eli, `sim:streak:${i}`, `peon.biz update ${i}: a new list of NYC hiring events is up.`); clock.advance(MINUTE); }
   const streak = await Promise.all([1, 2, 3, 4].map(async i => (await outRow(w, `sim:streak:${i}`)).status));
   await say(w, P.eli, "ok thanks");
   await H.run(w.svc, clock, fake, 10 * MINUTE);
   w.notes.streak = { before: streak, after: (await outRow(w, "sim:streak:4")).status };
 
   debug("8");
-  // ---- 8. Night. Quiet hours hold two Network texts (Dee on slop, and the person who will stop) across a restart.
+  // ---- 8. Night. Quiet hours hold two Network texts (Dee on love, and the person who will stop) across a restart.
   clock.set(nyAt(0, 21, 30));
-  await info(w, "slop", P.dee, "sim:night:dee", "Tomorrow: three slop.date events in Brooklyn this week.");
+  await info(w, "love", P.dee, "sim:night:dee", "Tomorrow: three slop.date events in Brooklyn this week.");
   const stopper = (w.notes.probed as string | undefined) ?? P.ben;
-  const stopApp = "friends";
+  const stopApp = "friendship";
   await info(w, stopApp, stopper, "sim:night:stopper", "Tomorrow: a climbing meetup in Greenpoint.");
   w.notes.night = { dee: (await outRow(w, "sim:night:dee")).status, stopper: (await outRow(w, "sim:night:stopper")).status };
 
@@ -229,12 +229,12 @@ async function script(w: World) {
   await H.run(w.svc, clock, fake, 30 * MINUTE);
 
   debug("11");
-  // ---- 11. "leave friends.help" leaves one app; then STOP on the shared line stops every app.
+  // ---- 11. "leave Friendship" leaves one app; then STOP on the shared line stops every app.
   results.fayLeave = [await say(w, P.fay, "leave friends.help")];
   await info(w, "ntwrk", P.fay, "sim:fay:before", "The Network: two new members near you this week.");
   await say(w, P.fay, "STOP");
   w.stops.push({ phone: P.fay, at: clock.now() - MINUTE });
-  await info(w, "peon", P.fay, "sim:fay:peon2", "peon.biz: one more hiring event.");
+  await info(w, "career", P.fay, "sim:fay:career2", "peon.biz: one more hiring event.");
   await info(w, "ntwrk", P.fay, "sim:fay:ntwrk", "The Network: a new member near you.");
   await H.run(w.svc, clock, fake, 20 * MINUTE);
 
@@ -244,7 +244,7 @@ async function script(w: World) {
   const help = await say(w, P.jo, "HELP");
   const stop = await say(w, P.jo, "STOP");
   w.stops.push({ phone: P.jo, at: clock.now() - MINUTE });
-  await info(w, "friends", P.jo, "sim:jo:stopped", "friends.help: a running group in Astoria.");
+  await info(w, "friendship", P.jo, "sim:jo:stopped", "friends.help: a running group in Astoria.");
   await H.receipts(w.svc, clock, fake);
   w.notes.keywords = { help, stop, stopped: (await outRow(w, "sim:jo:stopped")).status };
 
@@ -266,15 +266,15 @@ async function gates(b: Block, w: World) {
 
   b.track("pipeline: messages", true, `${rows.length} outbound rows, ${deliveries.length} delivered by the fake provider, ${fake.calls.length} provider calls, ${(await sql`select count(*)::int as n from platform.inbound`)[0].n} inbound rows`);
 
-  await b.run("pipeline: keyword routing on the shared line (slop, peon.biz, friends, no keyword -> The Network and the apps asked for, leave one app)", async () => {
-    expect(await memberships(P.ana)).toEqual(["friends"]);
-    expect(await memberships(P.ben)).toEqual(["friends"]);
-    expect(await memberships(P.cy)).toEqual(["friends"]);
-    expect(await memberships(P.dee)).toEqual(["slop"]);
-    expect(await memberships(P.eli)).toEqual(["peon"]);
-    // Fay: no keyword joined The Network; "friends and work" enrolled friends and peon; "leave friends.help" left friends only.
+  await b.run("pipeline: keyword routing on the shared line (love, peon.biz, friendship, no keyword -> The Network and the apps asked for, leave one app)", async () => {
+    expect(await memberships(P.ana)).toEqual(["friendship"]);
+    expect(await memberships(P.ben)).toEqual(["friendship"]);
+    expect(await memberships(P.cy)).toEqual(["friendship"]);
+    expect(await memberships(P.dee)).toEqual(["love"]);
+    expect(await memberships(P.eli)).toEqual(["career"]);
+    // Fay: no keyword joined The Network; "friends and work" enrolled friendship and career; "leave Friendship" left friendship only.
     expect((notes.joins as any).fay).toEqual(["join_asked", "joined", "handled"]);
-    expect(await memberships(P.fay)).toEqual(["ntwrk", "peon"]);
+    expect(await memberships(P.fay)).toEqual(["career", "ntwrk"]);
     expect((notes.joins as any).ana.slice(0, 2)).toEqual(["join_asked", "joined"]);
     // A forged webhook (wrong secret) is refused before anything is stored.
     expect(notes.forged).toEqual({ status: 401, stored: 0 });
@@ -335,11 +335,11 @@ async function gates(b: Block, w: World) {
     // The text that waited for the morning was refused after the STOP; the stopped app sends were refused.
     expect(byId.get("sim:night:stopper")?.status).toBe("refused_opted_out");
     expect(byId.get("sim:fay:before")?.status).toBe("delivered");
-    expect([byId.get("sim:fay:peon2")?.status, byId.get("sim:fay:ntwrk")?.status]).toEqual(["refused_opted_out", "refused_opted_out"]);
+    expect([byId.get("sim:fay:career2")?.status, byId.get("sim:fay:ntwrk")?.status]).toEqual(["refused_opted_out", "refused_opted_out"]);
   });
 
   await b.run("pipeline: 0 sends to minors about other members; nothing stored for an under-13 (only the join question and the decline)", async () => {
-    const gus = await sql`select id from network.members where app_id = 'friends' and age < 18`;
+    const gus = await sql`select id from network.members where app_id = 'friendship' and age < 18`;
     expect(gus.length).toBe(1);
     const gusId = (gus[0] as any).id;
     expect(fake.to(P.gus).filter(d => rowOf(d.key)?.opportunity_id).map(d => d.key)).toEqual([]);
@@ -410,7 +410,7 @@ async function lineCaps(b: Block, w: World) {
   const to = [phone(11), phone(12), phone(13), phone(14)];
   const fake = new H.FakeBlooio(w.clock, "sim_caps");
   w.clock.set(nyAt(7, 12));
-  const q = new OutboundQueue({ sql: w.sql, clock: w.clock, provider: fake, line, app: "friends", instance: "sim-caps",
+  const q = new OutboundQueue({ sql: w.sql, clock: w.clock, provider: fake, line, app: "friendship", instance: "sim-caps",
     recipientWindowKey: recipientWindowHasher("synthetic-recipient-window"), checks: { live: () => true }, perLinePerDay: 3, newChatsPerLinePerDay: 2, baseBackoffMs: 30_000 });
   // Transactional texts (3-day lifetime): a proactive text that waits a full day for the cap expires instead (24 h).
   const put = (id: string, p: string, kind: "transactional" | "compliance" = "transactional") =>

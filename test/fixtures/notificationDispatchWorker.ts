@@ -87,7 +87,7 @@ await withConformanceDatabase("notification_dispatch_conformance", async sql => 
     flow.personId = (await accounts.createPerson(`+1646555${String(3000 + ++people).padStart(4, "0")}`, "inbound_message", 30)).id;
     for (let n = 0; n < count; n++) {
       const { item } = await flow.notifier.add({
-        personId: flow.personId, app: "friends", eventType: "plan_confirmed", subjectId: `plan-${n}`, urgency: "normal",
+        personId: flow.personId, app: "friendship", eventType: "plan_confirmed", subjectId: `plan-${n}`, urgency: "normal",
         summary: `Your Saturday plan ${n + 1} is confirmed.`,
       }, START - DAY);
       flow.itemIds.push(item.id);

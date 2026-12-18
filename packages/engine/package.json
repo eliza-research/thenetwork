@@ -6,9 +6,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./photos": "./src/photos.ts",
-    "./src/packs/slop/*": "./src/packs/dating/*",
-    "./src/packs/peon/*": "./src/packs/business/*",
-    "./src/packs/friends/*": "./src/packs/friendship/*",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

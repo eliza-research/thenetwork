@@ -1,20 +1,20 @@
 // Per-app Member 360 panels (admin-console 3.3.1). The app packs keep app data in facet tags
-// (packages/engine/src/packs/dating/profile.ts and packs/business/schema.ts), so the console reads the
+// (packages/engine/src/packs/love/profile.ts and packs/career/schema.ts), so the console reads the
 // same tags from the member's facets. Rules:
-//  - slop dating preferences are hidden by default: they show only while a safety or admin reveal
+//  - love preferences are hidden by default: they show only while a safety or admin reveal
 //    for that member is active (POST /api/reveal, audited). Until then the panel says how many there are.
 //  - Scores and ratings of a person (attractiveness, desirability, any rating) are agent_private and
 //    never leave the server, in any app, revealed or not.
-//  - slop photos: never for a member under 18 or of unknown age; for a verified adult only, to admin
+//  - love photos: never for a member under 18 or of unknown age; for a verified adult only, to admin
 //    or safety with a typed reason (POST /api/member/:id/photos, audited before the read).
-//  - peon: the roles a job seat hires for and the member's introductions (applications). Proxy tags
-//    (zip, graduation year, gaps: peon:proxy:*) are never shown.
+//  - career: the roles a job seat hires for and the member's introductions (applications). Proxy tags
+//    (zip, graduation year, gaps: career:proxy:*) are never shown.
 import { canBeMatched, type Facet } from "@thenetwork/core";
-import type { AppProfile360, BusinessProfile360, DatingPrefs, DatingProfile360, MemberDetail } from "./types.ts";
+import type { AppProfile360, CareerProfile360, LovePrefs, LoveProfile360, MemberDetail } from "./types.ts";
 
 /** A score or rating of a person by its name (older rows and other raters). */
 const SCORE = /(^|[:_.])(desirability|attractiveness|attractive|attraction|hotness|looks|beauty|rating|ratings|elo|score|scores)([:_.=]|$)/i;
-/** The engine's photo rating tags (appearanceFacet in packages/engine/src/packs/dating/appearance.ts: appearance:face=..., appearance:overall=...). */
+/** The engine's photo rating tags (appearanceFacet in packages/engine/src/packs/love/appearance.ts: appearance:face=..., appearance:overall=...). */
 const APPEARANCE = /^appearance:/i;
 /**
  * A machine rating of the person: an agent_private facet written by a rater (the service stores the
@@ -27,20 +27,20 @@ const isRating = (f: Facet) =>
 /** A score or rating of a person: never shown, revealed or not (PRD 40.5: never photo attractiveness scores). */
 export const isScoreFacet = (f: Facet) => isRating(f) || f.tags.some(t => SCORE.test(t)) || SCORE.test(f.kind) || /\b(attractiveness|desirability|hotness)\b/i.test(f.value);
 
-/** Dating facts: the dating tag families (romance:, slop:, verify:, safety:). */
-const DATING = /^(romance|slop|verify|safety):/;
-const isDating = (f: Facet) => f.tags.some(t => DATING.test(t));
+/** Love facts: the love tag families (romance:, love:, verify:, safety:). */
+const LOVE = /^(romance|love|verify|safety):/;
+const isLove = (f: Facet) => f.tags.some(t => LOVE.test(t));
 
-/** Dating-pack preference tags that stay hidden on unified ntwrk until revealed. */
-const DATING_PACK = /^slop:/;
+/** Love-pack preference tags that stay hidden on unified ntwrk until revealed. */
+const LOVE_PACK = /^love:/;
 
-/** The facets a member detail may carry for this app: never a score; dating facts only while revealed. */
+/** The facets a member detail may carry for this app: never a score; love facts only while revealed. */
 export function memberFacets(app: string, facets: Facet[], revealed: boolean): Facet[] {
   return facets.filter(f => {
     if (isScoreFacet(f)) return false;
     if (revealed) return true;
-    if (app === "slop") return !isDating(f);
-    if (app === "ntwrk") return !f.tags.some(t => DATING_PACK.test(t));
+    if (app === "love") return !isLove(f);
+    if (app === "ntwrk") return !f.tags.some(t => LOVE_PACK.test(t));
     return true;
   });
 }
@@ -74,65 +74,64 @@ export function photosAllowed(d: MemberDetail): "ok" | "never_minor" | "needs_ve
   return ageCheckFailed(d) ? "needs_verification" : "ok";
 }
 
-export function datingPrefs(facets: Facet[]): DatingPrefs {
+export function lovePrefs(facets: Facet[]): LovePrefs {
   const t = tagsOf(facets);
   const one = (p: string) => after(t, p)[0];
   const age = one("romance:age:")?.split("-").map(Number);
   const values: Record<string, string> = {};
-  for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) { const v = one(`slop:${k}:`); if (v !== undefined) values[k] = v; }
-  const miles = one("slop:max_miles:");
+  for (const k of ["smoking", "drinking", "has_kids", "wants_kids", "religion", "religion_importance", "politics"]) { const v = one(`love:${k}:`); if (v !== undefined) values[k] = v; }
+  const miles = one("love:max_miles:");
   return {
     ...(one("romance:is:") ? { is: one("romance:is:") } : {}), seeks: after(t, "romance:seeks:"),
     ...(age?.length === 2 && age.every(Number.isFinite) ? { ageRange: [age[0]!, age[1]!] as [number, number] } : {}),
-    ...(one("slop:scope:") ? { scope: one("slop:scope:") } : {}), ...(miles !== undefined && Number.isFinite(Number(miles)) ? { maxMiles: Number(miles) } : {}),
-    ...(one("slop:goal:") ? { goal: one("slop:goal:") } : {}),
-    values, dealbreakers: after(t, "slop:dealbreaker:"), activities: after(t, "slop:activity:"), free: after(t, "slop:free:"),
+    ...(one("love:scope:") ? { scope: one("love:scope:") } : {}), ...(miles !== undefined && Number.isFinite(Number(miles)) ? { maxMiles: Number(miles) } : {}),
+    ...(one("love:goal:") ? { goal: one("love:goal:") } : {}),
+    values, dealbreakers: after(t, "love:dealbreaker:"), activities: after(t, "love:activity:"), free: after(t, "love:free:"),
     verification: t.filter(x => x.startsWith("verify:")), safety: t.filter(x => x.startsWith("safety:")),
   };
 }
-export const slopPrefs = datingPrefs;
 
-export function hasDatingData(d: MemberDetail): boolean {
-  return d.member.domains?.includes("dating") === true
-    || d.facets.some(f => !isScoreFacet(f) && isDating(f))
+export function hasLoveData(d: MemberDetail): boolean {
+  return d.member.domains?.includes("love") === true
+    || d.facets.some(f => !isScoreFacet(f) && isLove(f))
     || d.intents.some(i => i.category === "romance")
-    || d.opportunities.some(o => o.domain === "dating" || o.category === "romance");
+    || d.opportunities.some(o => o.domain === "love" || o.category === "romance");
 }
 
-export function hasBusinessData(d: MemberDetail): boolean {
-  return d.member.domains?.includes("business") === true
-    || d.facets.some(f => !isScoreFacet(f) && f.tags.some(t => t.startsWith("peon:") && !t.startsWith("peon:proxy:")))
-    || d.intents.some(i => i.category === "professional" || i.details === "peon:job" || /^hire:/i.test(i.objective))
-    || d.opportunities.some(o => o.domain === "business" || o.category === "professional" || o.workIntroChannel !== undefined);
+export function hasCareerData(d: MemberDetail): boolean {
+  return d.member.domains?.includes("career") === true
+    || d.facets.some(f => !isScoreFacet(f) && f.tags.some(t => t.startsWith("career:") && !t.startsWith("career:proxy:")))
+    || d.intents.some(i => i.category === "professional" || i.details === "career:job" || /^hire:/i.test(i.objective))
+    || d.opportunities.some(o => o.domain === "career" || o.category === "professional" || o.workIntroChannel !== undefined);
 }
 
-export function datingProfile(d: MemberDetail, revealed: boolean, app: "slop" | "ntwrk" = "slop"): DatingProfile360 {
-  const dating = d.facets.filter(f => !isScoreFacet(f) && isDating(f));
+export function loveProfile(d: MemberDetail, revealed: boolean, app: "love" | "ntwrk" = "love"): LoveProfile360 {
+  const love = d.facets.filter(f => !isScoreFacet(f) && isLove(f));
   const why = photosAllowed(d);
   return {
     app, adult: adultOf(d), ageVerified: ageVerifiedOf(d),
-    prefs: revealed ? { hidden: false, prefs: datingPrefs(dating) } : { hidden: true, count: dating.length },
+    prefs: revealed ? { hidden: false, prefs: lovePrefs(love) } : { hidden: true, count: love.length },
     photos: why === "ok" ? "reason_required" : why,
   };
 }
 
-export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon"): BusinessProfile360 {
+export function businessProfile(d: MemberDetail, app: "career" | "ntwrk" = "career"): CareerProfile360 {
   // Proxies (zip, graduation year, gaps) never: whatever their scope.
-  const t = tagsOf(d.facets).filter(x => !x.startsWith("peon:proxy:"));
+  const t = tagsOf(d.facets).filter(x => !x.startsWith("career:proxy:"));
   const one = (p: string) => after(t, p)[0];
-  const entity = one("peon:entity:");
+  const entity = one("career:entity:");
   const num = (p: string) => { const v = one(p); return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined; };
-  const job = d.intents.find(i => i.details === "peon:job" || /^hire:/i.test(i.objective));
-  const roles: BusinessProfile360["roles"] = entity === "job"
+  const job = d.intents.find(i => i.details === "career:job" || /^hire:/i.test(i.objective));
+  const roles: CareerProfile360["roles"] = entity === "job"
     ? [{
-      ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("peon:family:") ? { family: one("peon:family:") } : {}),
-      ...(num("peon:seniority:") !== undefined ? { seniority: num("peon:seniority:") } : {}), ...(one("peon:pay:") ? { pay: `$${one("peon:pay:")}k` } : {}),
-      ...(one("peon:mode:") ? { mode: one("peon:mode:") } : {}), ...(one("peon:market:") ? { market: one("peon:market:") } : {}),
-      ...(num("peon:openings:") !== undefined ? { openings: num("peon:openings:") } : {}), verified: t.includes("peon:verified"),
+      ...(job ? { title: job.objective.replace(/^hire:\s*/i, "") } : {}), ...(one("career:family:") ? { family: one("career:family:") } : {}),
+      ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(one("career:pay:") ? { pay: `$${one("career:pay:")}k` } : {}),
+      ...(one("career:mode:") ? { mode: one("career:mode:") } : {}), ...(one("career:market:") ? { market: one("career:market:") } : {}),
+      ...(num("career:openings:") !== undefined ? { openings: num("career:openings:") } : {}), verified: t.includes("career:verified"),
     }]
-    : after(t, "peon:family:").map(family => ({ family, ...(num("peon:seniority:") !== undefined ? { seniority: num("peon:seniority:") } : {}), ...(after(t, "peon:mode:").length ? { mode: after(t, "peon:mode:").join("/") } : {}) }));
+    : after(t, "career:family:").map(family => ({ family, ...(num("career:seniority:") !== undefined ? { seniority: num("career:seniority:") } : {}), ...(after(t, "career:mode:").length ? { mode: after(t, "career:mode:").join("/") } : {}) }));
   const appsOpps = d.opportunities.filter(o =>
-    o.source !== "shadow" && (app === "peon" || o.domain === "business" || o.category === "professional" || o.workIntroChannel !== undefined),
+    o.source !== "shadow" && (app === "career" || o.domain === "career" || o.category === "professional" || o.workIntroChannel !== undefined),
   );
   return {
     app, entity: entity === "job" || entity === "candidate" ? entity : "unknown", roles,
@@ -142,12 +141,12 @@ export function businessProfile(d: MemberDetail, app: "peon" | "ntwrk" = "peon")
 
 /** The member's domain panel(s). `revealed`: an active reveal for this member (safety or admin). */
 export function appProfile(app: string, d: MemberDetail, o: { revealed: boolean }): AppProfile360 {
-  if (app === "slop") return datingProfile(d, o.revealed, "slop");
-  if (app === "peon") return businessProfile(d, "peon");
+  if (app === "love") return loveProfile(d, o.revealed, "love");
+  if (app === "career") return businessProfile(d, "career");
   if (app === "ntwrk") {
-    const dating = hasDatingData(d) ? datingProfile(d, o.revealed, "ntwrk") : undefined;
-    const business = hasBusinessData(d) ? businessProfile(d, "ntwrk") : undefined;
-    if (dating || business) return { app: "ntwrk", ...(dating ? { dating } : {}), ...(business ? { business } : {}) };
+    const love = hasLoveData(d) ? loveProfile(d, o.revealed, "ntwrk") : undefined;
+    const career = hasCareerData(d) ? businessProfile(d, "ntwrk") : undefined;
+    if (love || career) return { app: "ntwrk", ...(love ? { love } : {}), ...(career ? { career } : {}) };
     return { app: "ntwrk", none: true };
   }
   return { app, none: true };

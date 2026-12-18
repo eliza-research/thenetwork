@@ -107,7 +107,7 @@ describe.skipIf(!pgAvailable)("QA Suite 4: Backend health, age-gate, matching/re
 
     // 3. Under-13 refusal without persisting member profile.
     const under13Phone = newPhone();
-    const under13 = await twinJoin(st, "friends", under13Phone, "111222", {
+    const under13 = await twinJoin(st, "friendship", under13Phone, "111222", {
       birthdate: "2016-06-01",
       firstName: "Kid",
     });
@@ -119,21 +119,21 @@ describe.skipIf(!pgAvailable)("QA Suite 4: Backend health, age-gate, matching/re
     `;
     expect(under13Rows).toEqual([]);
 
-    // 4. Minor (16yo) allowed on friends.help, but never matched on slop.date dating or peon.biz work.
+    // 4. Minor (16yo) allowed on friends.help, but never matched on slop.date love or peon.biz work.
     const teenPhone = newPhone();
-    const teenFriends = await twinJoin(st, "friends", teenPhone, "222333", {
+    const teenFriendship = await twinJoin(st, "friendship", teenPhone, "222333", {
       birthdate: "2010-03-15",
       firstName: "Taylor",
       neighborhood: "Williamsburg",
     });
-    expect(teenFriends.res.status).toBe(200);
+    expect(teenFriendship.res.status).toBe(200);
 
-    const teenSlop = await twinJoin(st, "slop", teenPhone, "222444", {
+    const teenLove = await twinJoin(st, "love", teenPhone, "222444", {
       birthdate: "2010-03-15",
       firstName: "Taylor",
     });
-    // Minors can join single-player or are refused on dating/work; verify no active dating matching eligibility.
-    expect([200, 403]).toContain(teenSlop.res.status);
+    // Minors can join single-player or are refused on love/work; verify no active love matching eligibility.
+    expect([200, 403]).toContain(teenLove.res.status);
   }, TIMEOUT_MS);
 
   test("venues catalog + closure quarantine, matching + LLM 503->OpenAI fallback review judge, leak guard, STOP/START, and Blooio 429 fault recovery", async () => {
@@ -161,8 +161,8 @@ describe.skipIf(!pgAvailable)("QA Suite 4: Backend health, age-gate, matching/re
     // 2. Two verified adults join friends.help and complete onboarding over signed Blooio webhooks.
     const p1 = newPhone();
     const p2 = newPhone();
-    expect((await twinJoin(st, "friends", p1, "331122", { age: 29, firstName: "Maya", neighborhood: "Williamsburg" })).res.status).toBe(200);
-    expect((await twinJoin(st, "friends", p2, "442233", { age: 30, firstName: "Liam", neighborhood: "Williamsburg" })).res.status).toBe(200);
+    expect((await twinJoin(st, "friendship", p1, "331122", { age: 29, firstName: "Maya", neighborhood: "Williamsburg" })).res.status).toBe(200);
+    expect((await twinJoin(st, "friendship", p2, "442233", { age: 30, firstName: "Liam", neighborhood: "Williamsburg" })).res.status).toBe(200);
 
     for (const phone of [p1, p2]) {
       await st.text(phone, "I enjoy bouldering and board games around Williamsburg.");
@@ -171,16 +171,16 @@ describe.skipIf(!pgAvailable)("QA Suite 4: Backend health, age-gate, matching/re
     }
 
     const members = await sql<{ member_id: string }[]>`
-      select member_id from platform.memberships where app_id = 'friends'
+      select member_id from platform.memberships where app_id = 'friendship'
     `;
     for (const row of members) {
       for (const check of ["age", "liveness"]) {
-        expect((await st.staff(`/apps/friends/members/${row.member_id}/verify`, { check, result: "pass", note: "qa check" })).status).toBe(200);
+        expect((await st.staff(`/apps/friendship/members/${row.member_id}/verify`, { check, result: "pass", note: "qa check" })).status).toBe(200);
       }
     }
 
     // 3. Enable matching, trigger match request, inject Surplus 503 -> verify automatic OpenAI fallback on review judge.
-    expect((await st.staff("/apps/friends/matching", { on: true })).status).toBe(200);
+    expect((await st.staff("/apps/friendship/matching", { on: true })).status).toBe(200);
     await st.text(p1, "Find me someone to go bouldering with in Williamsburg this Saturday afternoon");
     for (const rt of st.svc.runtimes.values()) await rt.tick();
 
@@ -210,12 +210,12 @@ describe.skipIf(!pgAvailable)("QA Suite 4: Backend health, age-gate, matching/re
 
     const person2 = await st.svc.accounts.personFor(p2);
     expect(person2).toBeTruthy();
-    const stoppedMembership = await st.svc.people.getMembership(person2!.id, "friends");
+    const stoppedMembership = await st.svc.people.getMembership(person2!.id, "friendship");
     expect(["paused", "opted_out"]).toContain(stoppedMembership?.state);
 
     const startRes = await st.text(p2, "START");
     expect(startRes).toBeTruthy();
-    const resumedMembership = await st.svc.people.getMembership(person2!.id, "friends");
+    const resumedMembership = await st.svc.people.getMembership(person2!.id, "friendship");
     expect(resumedMembership?.state).not.toBe("opted_out");
     expect(resumedMembership?.state).not.toBe("paused");
   }, TIMEOUT_MS);

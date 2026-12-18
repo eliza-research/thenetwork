@@ -108,7 +108,7 @@ describe("config", () => {
     }
     expect(() => loadConfig({ ...DEPLOYED, TURNSTILE_SITE_KEY: "  " })).toThrow("TURNSTILE_SITE_KEY");
     expect(() => loadConfig({ ...DEPLOYED, SERVICE_TURN_SECRET: "t".repeat(31) })).toThrow(/SERVICE_TURN_SECRET of at least 32/);
-    expect(() => loadConfig({ ...DEPLOYED, NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)},reviewer@slop:short-token` })).toThrow(/every NETWORK_SERVICE_TOKENS token/);
+    expect(() => loadConfig({ ...DEPLOYED, NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)},reviewer@love:short-token` })).toThrow(/every NETWORK_SERVICE_TOKENS token/);
     expect(() => loadConfig({ ...DEPLOYED, PLATFORM_ENV: "production", NETWORK_SERVICE_TOKENS: `admin:${"a".repeat(40)}` })).toThrow(/names no app/);
     const dev = loadConfig({ PLATFORM_ENV: "dev", DATABASE_URL: "postgres://x@localhost/x" });
     expect(dev.warnings.join(" ")).toMatch(/NETWORK_SERVICE_TOKENS is not set/);
@@ -133,7 +133,7 @@ describe("config", () => {
       sharedLogin: [{ MIGRATION_DATABASE_URL: DEPLOYED.DATABASE_URL }, /different login/],
       turnSecretShort: [{ SERVICE_TURN_SECRET: "t".repeat(31) }, /SERVICE_TURN_SECRET of at least 32/],
       staffTokensMissing: [{ NETWORK_SERVICE_TOKENS: undefined }, /NETWORK_SERVICE_TOKENS \(the staff API/],
-      staffTokenShort: [{ NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)},reviewer@slop:${"r".repeat(31)}` }, /every NETWORK_SERVICE_TOKENS token/],
+      staffTokenShort: [{ NETWORK_SERVICE_TOKENS: `admin@*:${"a".repeat(40)},reviewer@love:${"r".repeat(31)}` }, /every NETWORK_SERVICE_TOKENS token/],
       publicEventsLoginMissing: [{ NETWORK_PUBLIC_EVENTS_DATABASE_URL: undefined }, /NETWORK_PUBLIC_EVENTS_DATABASE_URL/],
       turnSecretReused: [{ SERVICE_TURN_SECRET: "a".repeat(40) }, /not also a NETWORK_SERVICE_TOKENS token/],
       modelProviderMissing: [{ SURPLUS_API_KEY: undefined, OPENAI_API_KEY: undefined }, /JUDGE_PROVIDER and RECOMMENDER_PROVIDER need an API key \(SURPLUS_API_KEY or OPENAI_API_KEY\)/],
@@ -238,9 +238,10 @@ describe("config", () => {
   });
 
   test("extra hosts are for staging only and must name a known app", () => {
-    expect(loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "pr-1-slop.example.workers.dev=slop" }).hostMap["pr-1-slop.example.workers.dev"]).toBe("slop");
+    expect(loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "pr-1-love.example.workers.dev=love" }).hostMap["pr-1-love.example.workers.dev"]).toBe("love");
     expect(() => loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "x.dev=nope" })).toThrow(/known app/);
-    expect(() => loadConfig({ ...DEPLOYED, PLATFORM_ENV: "production", BACKEND_EXTRA_HOSTS: "x.dev=slop" })).toThrow(/not production/);
+    expect(loadConfig({ ...DEPLOYED, BACKEND_EXTRA_HOSTS: "pr-1-slop.example.workers.dev=slop" }).hostMap["pr-1-slop.example.workers.dev"]).toBe("love");
+    expect(() => loadConfig({ ...DEPLOYED, PLATFORM_ENV: "production", BACKEND_EXTRA_HOSTS: "x.dev=love" })).toThrow(/not production/);
   });
 
   test("the build id comes from BUILD_ID, then Railway's commit", () => {
@@ -351,7 +352,7 @@ describe("logs", () => {
     const fields = { route: "/oauth/token", status: 200, access_token: "synthetic-auth-access-value",
       response: { token_type: "Bearer", expires_in: 3600, refresh_token: "synthetic-auth-refresh-value" },
       request: { grant_type: "authorization_code", code_verifier: "synthetic-auth-pkce-value" },
-      headers: { "Content-Type": "application/json", "Set-Cookie": "sid_friends=synthetic-auth-session-value" },
+      headers: { "Content-Type": "application/json", "Set-Cookie": "sid_friendship=synthetic-auth-session-value" },
     };
     jsonLogger(line => lines.push(line)).info("OAuth response received", fields);
     const secretFields = { access_token: fields.access_token, refresh_token: fields.response.refresh_token,
@@ -368,7 +369,7 @@ describe("logs", () => {
     expect(routeLabel("/api/auth/otp/start")).toBe("/api/auth/otp");
     expect(routeLabel("/cal/eyJhIjoic2xvcCJ9.secret-sig.ics")).toBe("/cal/:token.ics");
     expect(routeLabel("/review/opp_123")).toBe("/review/:id");
-    expect(routeLabel("/webhooks/blooio/slop")).toBe("/webhooks/blooio/slop");
+    expect(routeLabel("/webhooks/blooio/love")).toBe("/webhooks/blooio/love");
     expect(routeLabel("/members/m_123456/photos")).toBe("/members/:id/photos");
     expect(routeLabel("/members/m_123456/verify")).toBe("/members/:id/verify");
     expect(routeLabel("/venues/v_789/status")).toBe("/venues/:id/status");
@@ -464,16 +465,16 @@ describe("routing", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get(BUILD_HEADER)).toBe("test-build");
     expect(calls.at(-1)).toEqual({ kind: "public", host: site, path: "/api/app", ip: "203.0.113.9" });
-    await b.publicFetch(new Request("http://api.example.test/webhooks/blooio/slop", { method: "POST", body: "{}" }));
+    await b.publicFetch(new Request("http://api.example.test/webhooks/blooio/love", { method: "POST", body: "{}" }));
     expect(calls.at(-1)!.kind).toBe("staff");
-    expect(calls.at(-1)!.path).toBe("/webhooks/blooio/slop");
+    expect(calls.at(-1)!.path).toBe("/webhooks/blooio/love");
   });
 
   // spec/bootPolicy.md, "Exactly one system answers the carrier's inbound messages"
   test("with the Eliza gateway as the inbound owner, neither port serves the direct Blooio webhook (audit SHA43)", async () => {
     const { svc, calls } = fakeService();
     const b = createBackend({ svc, config: cfg({ blooioWebhook: false }), log: silent, ping: async () => true });
-    for (const path of ["/webhooks/blooio", "/webhooks/blooio/slop"]) {
+    for (const path of ["/webhooks/blooio", "/webhooks/blooio/love"]) {
       const pub = await b.publicFetch(new Request(`http://api.example.test${path}`, { method: "POST", body: "{}" }));
       const staff = await b.staffFetch(new Request(`http://10.0.0.2:4848${path}`, { method: "POST", body: "{}" }));
       expect([pub.status, (await pub.json()).error, staff.status, (await staff.json()).error]).toEqual([404, "webhook_not_served", 404, "webhook_not_served"]);
@@ -537,7 +538,7 @@ describe("routing", () => {
     const lines: string[] = [];
     const nowMs = Date.UTC(2026, 9, 8, 15, 0, 0);
     const calSecret = "calendar-test-secret-key-0123456789";
-    const validToken = signCalendarToken({ app: "slop", oppId: "opp-cal-1", memberId: "mem-1", exp: nowMs + 3_600_000, rev: 0 }, calSecret);
+    const validToken = signCalendarToken({ app: "love", oppId: "opp-cal-1", memberId: "mem-1", exp: nowMs + 3_600_000, rev: 0 }, calSecret);
 
     svc.publicFetch = async (req) => {
       const pathname = new URL(req.url).pathname;
@@ -550,7 +551,7 @@ describe("routing", () => {
         uid: "caltest1234@slop.date",
         dtstampMs: nowMs,
         startMs: nowMs + 1_800_000,
-        summary: "Slop meetup",
+        summary: "Love meetup",
         location: "Devocion, Williamsburg",
       });
       return new Response(ics, {
@@ -564,7 +565,7 @@ describe("routing", () => {
     };
 
     const b = createBackend({ svc, config: cfg(), log: jsonLogger(s => lines.push(s)), ping: async () => true, now: () => nowMs });
-    const env = { ASSETS: { fetch: async () => new Response("asset") }, BACKEND_ORIGIN: "https://api.example.test", APP_ID: "slop", SITE_HOST: "slop.date", PLATFORM_PROXY_SECRET: SECRET };
+    const env = { ASSETS: { fetch: async () => new Response("asset") }, BACKEND_ORIGIN: "https://api.example.test", APP_ID: "love", SITE_HOST: "slop.date", PLATFORM_PROXY_SECRET: SECRET };
     const forward = (url: string | URL | Request, init?: RequestInit) => b.publicFetch(new Request(url, init));
 
     const okRes = await handle(new Request(`https://slop.date/cal/${validToken}.ics`, { headers: { "cf-connecting-ip": "203.0.113.21" } }), env, forward as typeof fetch, () => nowMs);
@@ -601,7 +602,7 @@ describe("routing", () => {
   test("the staff API never answers on the public port", async () => {
     const { svc, calls } = fakeService();
     const b = createBackend({ svc, config: cfg(), log: silent, ping: async () => true });
-    for (const p of ["/health", "/review", "/review/opp_1", "/safety/lift", "/matching", "/holds", "/apps/slop/health", "/invite"]) {
+    for (const p of ["/health", "/review", "/review/opp_1", "/safety/lift", "/matching", "/holds", "/apps/love/health", "/invite"]) {
       const r = await b.publicFetch(new Request(`http://x${p}`, { method: p === "/health" || p === "/review" ? "GET" : "POST" }));
       expect(r.status).toBe(404);
     }
@@ -1073,7 +1074,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
         await tx`lock table platform.matchmaker_personas in access exclusive mode`;
         const [holder] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
         if (!holder) throw new Error("Postgres did not identify the shutdown fixture lock holder");
-        const response = fetch(`http://127.0.0.1:${staff}/apps/slop/matchmakers?city=nyc`, {
+        const response = fetch(`http://127.0.0.1:${staff}/apps/love/matchmakers?city=nyc`, {
           headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, Connection: "close" },
           signal: AbortSignal.timeout(graceMs + 10_000),
         }).then(async res => {

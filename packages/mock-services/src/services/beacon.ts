@@ -319,9 +319,9 @@ export async function handleBeaconAndDubRequest(
     let city = "nyc";
     try {
       const dest = new URL(link.destinationUrl);
-      if (dest.hostname.includes("slop")) brand = "slop";
-      else if (dest.hostname.includes("peon")) brand = "peon";
-      else if (dest.hostname.includes("friends")) brand = "friends";
+      if (dest.hostname.endsWith("slop.date")) brand = "love";
+      else if (dest.hostname.endsWith("peon.biz")) brand = "career";
+      else if (dest.hostname.endsWith("friends.help")) brand = "friendship";
       utmCampaign = dest.searchParams.get("utm_campaign") ?? "";
       armId = dest.searchParams.get("arm_id") ?? "";
       city = dest.searchParams.get("city") ?? "nyc";

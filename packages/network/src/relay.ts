@@ -6,7 +6,7 @@ import {
   relayGuard, relayItemAsync, relaySenderMinorSign, relaySenderNotice, RELAY_LIMITS, threadMessage,
   type RelayClassifierHook, type RelayContext, type RelayItem, type RelayOpportunity, type RelayParty, type RelayRecord, type RelayResult, type RelayThreadMessage,
 } from "../../engine/src/relay.ts";
-import { appearanceLeak } from "../../engine/src/packs/dating/appearance.ts";
+import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 
 export const RELAY_SWAP_TTL_MS = RELAY_LIMITS.consentTtlMs;
 export const SWAP_WITHDRAWN = "consent:withdrawn";

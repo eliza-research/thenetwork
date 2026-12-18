@@ -9,23 +9,23 @@ import { pkceS256 } from '../../mcp/src/util.ts';
 import { SQL } from '../../core/src/runtime/postgres.ts';
 import { proxySignature } from '../../platform/src/proxy.ts';
 import { loadConfig, normalizeEdge } from '../../../deploy/backend/backend.ts';
-import { MINUTE, SimClock } from '@thenetwork/core';
+import { publicAppId, MINUTE, SimClock } from '@thenetwork/core';
 import { cloneTestDb, DEV_PG_PORT } from '../../db/dev-pg.ts';
 import { RELAY_PATH, SET_STATE_PATH, TURN_PATH, UPDATES_PATH, type NetworkRouteAuthorityV1, type TurnRequest } from '../../core/src/svc/contract.ts';
 import { svcSign } from '../../core/src/svc/svc-auth.ts';
 import { DryRunAdapter } from '../service/channel.ts';
 import { NetworkService } from '../service/service.ts';
 
-const origin='https://slop-qa.example.test', secret='stage-proxy-secret-'.repeat(3);
+const origin='https://love-qa.example.test', secret='stage-proxy-secret-'.repeat(3);
 test('staging authority keeps signed HTTP API and OAuth on its configured app origin', async()=>{
  const originalFetch=globalThis.fetch; let verifiedHostname=new URL(origin).hostname; let mcpBotChecks=0;
  globalThis.fetch=(async(input:any,init?:RequestInit)=>{if(String(input)==='https://challenges.cloudflare.com/turnstile/v0/siteverify'){mcpBotChecks++;return Response.json({success:true,hostname:verifiedHostname})}return originalFetch(input,init)}) as typeof fetch;
  const st=await startStack(); let server:HttpServer|undefined; let mcp:Awaited<ReturnType<typeof createServiceMcp>>;
- const env={PLATFORM_ENV:'staging', NODE_ENV:'production', STAGING_SITE_ORIGINS:JSON.stringify({slop:origin}),PLATFORM_HASH_KEY:'stage-hash-key-'.repeat(3),PLATFORM_SESSION_SECRET:'dev-only-platform-session-secret',PLATFORM_PROXY_SECRET:secret,TURNSTILE_SITE_KEY:'stage-key',TURNSTILE_SECRET_KEY:'fixture-secret',LEAK_LABEL_KEY:'labels'.repeat(8),DATABASE_URL:st.url,MIGRATE_ON_BOOT:'0',OTP_PROVIDER:'twilio',TWILIO_ACCOUNT_SID:'fixture',TWILIO_AUTH_TOKEN:'fixture',TWILIO_VERIFY_SERVICE_SID:'fixture'};
+ const env={PLATFORM_ENV:'staging', NODE_ENV:'production', STAGING_SITE_ORIGINS:JSON.stringify({love:origin}),PLATFORM_HASH_KEY:'stage-hash-key-'.repeat(3),PLATFORM_SESSION_SECRET:'dev-only-platform-session-secret',PLATFORM_PROXY_SECRET:secret,TURNSTILE_SITE_KEY:'stage-key',TURNSTILE_SECRET_KEY:'fixture-secret',LEAK_LABEL_KEY:'labels'.repeat(8),DATABASE_URL:st.url,MIGRATE_ON_BOOT:'0',OTP_PROVIDER:'twilio',TWILIO_ACCOUNT_SID:'fixture',TWILIO_AUTH_TOKEN:'fixture',TWILIO_VERIFY_SERVICE_SID:'fixture'};
  const bootEnv={...env,NETWORK_PUBLIC_EVENTS_DATABASE_URL:st.url,SERVICE_TURN_SECRET:'stage-turn-secret-'.repeat(3),NETWORK_SERVICE_TOKENS:`admin@*:${'stage-staff-token-'.repeat(3)}`,OTP_PROVIDER:'blooio',BLOOIO_API_KEY:'fixture',BLOOIO_FROM:'+12125550142',PHOTO_STORAGE:'r2',SURPLUS_API_KEY:'fixture',CLOUDFLARE_AI_TOKEN:'fixture',CLOUDFLARE_ACCOUNT_ID:'fixture'};
  const config=loadConfig(bootEnv);
  try{
-  const phone=newPhone(); await webJoin(st,'slop',phone,{age:30});
+  const phone=newPhone(); await webJoin(st,'love',phone,{age:30});
   const person=(await st.svc.publicApi.accounts.personFor(phone))!;
   const allowedHosts:string[][]=[];
   const api=createPublicApi({store:st.svc.people,env,hashKey:'dev-only-platform-hash-key',now:()=>st.clock.now(),otp:st.otp,turnstile:{verify:async(_token,_ip,hosts)=>{allowedHosts.push([...(hosts??[])]);return hosts?.includes(new URL(origin).hostname)??false}},minStartMs:0,minVerifyMs:0});
@@ -49,29 +49,29 @@ test('staging authority keeps signed HTTP API and OAuth on its configured app or
   const discovery=await call('/.well-known/oauth-authorization-server');expect(discovery.status).toBe(200);
   const metadata=await discovery.json() as any;expect(metadata.issuer).toBe(origin);expect(metadata.authorization_endpoint).toBe(`${origin}/oauth/authorize`);
   const resource=await(await call('/.well-known/oauth-protected-resource/mcp')).json() as any;expect(resource.resource).toBe(`${origin}/mcp`);
-  const app=await(await call('/api/app')).json() as any;expect(app.id).toBe('slop');expect(app.domain).toBe(new URL(origin).host);
+  const app=await(await call('/api/app')).json() as any;expect(app.id).toBe('love');expect(app.domain).toBe(new URL(origin).host);
   const browser=new Browser();st.clock.advance(31_000);
   expect((await call('/api/auth/otp/start',{phone,turnstileToken:'fixture'},browser)).status).toBe(200);
   expect(allowedHosts.at(-1)).toEqual([new URL(origin).hostname]);
   const verify=await call('/api/auth/otp/verify',{phone,code:st.otp.last(phone)},browser);expect(verify.status).toBe(200);expect(verify.headers.get('set-cookie')).toContain('__Host-sid=');expect(verify.headers.get('set-cookie')).toContain('Secure');
-  const info=await(await call('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'app_info',arguments:{app:'slop'}}})).json() as any;
+  const info=await(await call('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'app_info',arguments:{app:'love'}}})).json() as any;
   expect(info.result.structuredContent.site).toBe(origin);expect(info.result.structuredContent.join.url).toBe(`${origin}/SKILL.md`);
   expect((await call('/mcp/openai',{jsonrpc:'2.0',id:1,method:'tools/list'})).status).toBe(404);
-  const stageStack={...st,sites:{...st.sites,slop:{...st.sites.slop,origin}},site:async(_app:string,path:string,init:any={})=>call(path,init.json,init.browser,init.form?{...init.form,...(path==='/oauth/authorize/phone'?{'cf-turnstile-response':'fixture'}:{})}:undefined)} as typeof st;
-  const connection=await connectMcp(stageStack,'slop',phone,{browser:new Browser(),redirect:'https://chatgpt.com/connector_platform_oauth_redirect'});
+  const stageStack={...st,sites:{...st.sites,love:{...st.sites.love,origin}},site:async(_app:string,path:string,init:any={})=>call(path,init.json,init.browser,init.form?{...init.form,...(path==='/oauth/authorize/phone'?{'cf-turnstile-response':'fixture'}:{})}:undefined)} as typeof st;
+  const connection=await connectMcp(stageStack,'love',phone,{browser:new Browser(),redirect:'https://chatgpt.com/connector_platform_oauth_redirect'});
   expect(connection.html, mcpLog.join("\n")).toContain('action="/oauth/authorize/consent"');
-  expect(connection.html).toContain('data-brand="slop"');
+  expect(connection.html).toContain('data-brand="love"');
   expect(connection.html).toContain('Return to chatgpt.com.');
   expect(connection.token?.access_token,connection.html).toEqual(expect.any(String));
   expect(mcpBotChecks).toBe(1);
   expect(new URL(connection.location!).searchParams.get('iss')).toBe(origin);
   const protectedCall=(name:string,args:Record<string,unknown>={})=>call('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}},undefined,undefined,{authorization:`Bearer ${connection.token!.access_token}`});
-  const status=await(await protectedCall('check_status'))!.json() as any;expect(status.result.structuredContent).toMatchObject({app:'slop',status:'active'});
+  const status=await(await protectedCall('check_status'))!.json() as any;expect(status.result.structuredContent).toMatchObject({app:'love',status:'active'});
   const about="I'm Rae,30, in Williamsburg, seeking a long-term relationship. I like climbing and live music.";
   expect(((await (await protectedCall('submit_profile',{about})).json()) as any).result.structuredContent.submitted).toBe(true);
   const db=new SQL({url:st.url,max:1});
-  try{const rows=await db`select msg.body from network.members m join network.messages msg on msg.member_id=m.id where m.app_id='slop' and m.person_id=${person.id} and msg.type='agent_profile'`;expect(rows.map(r=>r.body)).toEqual(["Private profile from the member's agent."]);expect((await db`select 1 from network.messages where body=${about}`).length).toBe(0)}finally{await db.close()}
-  expect(((await(await protectedCall('check_status')).json()) as any).result.structuredContent).toMatchObject({app:'slop',status:'active'});
+  try{const rows=await db`select msg.body from network.members m join network.messages msg on msg.member_id=m.id where m.app_id='love' and m.person_id=${person.id} and msg.type='agent_profile'`;expect(rows.map(r=>r.body)).toEqual(["Private profile from the member's agent."]);expect((await db`select 1 from network.messages where body=${about}`).length).toBe(0)}finally{await db.close()}
+  expect(((await(await protectedCall('check_status')).json()) as any).result.structuredContent).toMatchObject({app:'love',status:'active'});
   const wrongQuery=new URLSearchParams({response_type:'code',client_id:connection.client.client_id,redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',code_challenge:pkceS256(VERIFIER),code_challenge_method:'S256',resource:'https://slop.date/mcp'});
   expect((await call(`/oauth/authorize?${wrongQuery}`,undefined,browser)).status).toBe(400);
   expect((await call('/.well-known/oauth-authorization-server',undefined,undefined,undefined,{},'slop.date')).status).toBe(421);
@@ -81,14 +81,14 @@ test('staging authority keeps signed HTTP API and OAuth on its configured app or
   const canonical=new Request('http://127.0.0.1/api/app',{headers:{host:'slop.date'}});
   expect((await api.fetch(canonical))!.status).toBe(404);
   expect((await call('/.well-known/oauth-authorization-server',undefined,undefined,undefined,{host:new URL(origin).host},'slop.date')).status).toBe(421);
-  expect(config.hostMap['slop.date']).toBeUndefined();expect(config.hostMap['peon.biz']).toBe('peon');
-  for(const [key,value] of Object.entries({badApp:JSON.stringify({other:origin}),path:JSON.stringify({slop:origin+'/join'}),credentials:JSON.stringify({slop:'https://user:pw@preview.example.test'}),canonical:JSON.stringify({slop:'https://slop.date'}),canonicalDot:JSON.stringify({slop:'https://slop.date.'}),duplicateDot:JSON.stringify({slop:origin,peon:'https://slop-qa.example.test.'}),encodedHost:JSON.stringify({slop:'https://%73lop.date'}),duplicate:JSON.stringify({slop:origin,peon:origin}),sharedHostnamePorts:JSON.stringify({slop:origin+':8443',peon:origin+':9443'})})){
+  expect(config.hostMap['slop.date']).toBeUndefined();expect(config.hostMap['peon.biz']).toBe('career');
+  for(const [key,value] of Object.entries({badApp:JSON.stringify({other:origin}),path:JSON.stringify({love:origin+'/join'}),credentials:JSON.stringify({love:'https://user:pw@preview.example.test'}),canonical:JSON.stringify({love:'https://slop.date'}),canonicalDot:JSON.stringify({love:'https://slop.date.'}),duplicateDot:JSON.stringify({love:origin,career:'https://love-qa.example.test.'}),encodedHost:JSON.stringify({love:'https://%73lop.date'}),duplicate:JSON.stringify({love:origin,career:origin}),sharedHostnamePorts:JSON.stringify({love:origin+':8443',career:origin+':9443'})})){
    expect(()=>loadConfig({...bootEnv,STAGING_SITE_ORIGINS:value}),key).toThrow(/STAGING_SITE_ORIGINS/);
   }
   expect(()=>loadConfig({...bootEnv,PLATFORM_ENV:'production'})).toThrow(/STAGING_SITE_ORIGINS/);
   expect(()=>loadConfig({...bootEnv,DEPLOY_TARGET:'production'})).toThrow(/STAGING_SITE_ORIGINS/);
-  expect(()=>loadConfig({...bootEnv,BACKEND_EXTRA_HOSTS:'slop-qa.example.test=peon'})).toThrow(/conflicts/);
-  expect(()=>loadConfig({...bootEnv,BACKEND_EXTRA_HOSTS:'slop.date=slop'})).toThrow(/conflicts/);
+  expect(()=>loadConfig({...bootEnv,BACKEND_EXTRA_HOSTS:'love-qa.example.test=career'})).toThrow(/conflicts/);
+  expect(()=>loadConfig({...bootEnv,BACKEND_EXTRA_HOSTS:'slop.date=love'})).toThrow(/conflicts/);
 
  }finally{globalThis.fetch=originalFetch;await server?.stop(true);await (mcp?.store as any)?.close?.();await st.close()}
 },180000);
@@ -129,7 +129,7 @@ test('staging route authority enforces Eliza v4 networkAuthority on /internal/re
         SERVICE_TURN_SECRET: turnSecret,
         NETWORK_ROUTE_AUTHORITY_POLICY: JSON.stringify(policy),
       },
-      networks: [{ id: 'friends:nyc', matchingEnabled: false }],
+      networks: [{ id: 'friendship:nyc', matchingEnabled: false }],
       network: { seed: 1 },
       log: () => {},
       adapter: () => new DryRunAdapter(() => {}),
@@ -157,7 +157,7 @@ test('staging route authority enforces Eliza v4 networkAuthority on /internal/re
       text,
       transport: 'imessage',
       receivedAt: clock.now(),
-      app: 'friends',
+      app: publicAppId('friendship'),
       networkAuthority: authority,
     });
     for (const [index, text] of [
@@ -180,7 +180,7 @@ test('staging route authority enforces Eliza v4 networkAuthority on /internal/re
     expect(opened.outcome).toBe('open');
     const memberId = opened.memberId as string;
 
-    const bound = { networkAuthority: authority, memberId, channel: 'blooio' as const, app: 'friends' as const, messageId: openId };
+    const bound = { networkAuthority: authority, memberId, channel: 'blooio' as const, app: publicAppId('friendship'), messageId: openId };
 
     const relayReq = { ...bound, itemId: null, text: openText };
     const { networkAuthority: _omitted, ...relayNoAuth } = relayReq;

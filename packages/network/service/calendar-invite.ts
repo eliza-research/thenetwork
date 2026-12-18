@@ -92,8 +92,8 @@ function bookingAllowedForAccess(row: Booking, app: AppInfo, access: "adult" | "
   if (access === "adult") return true;
   if (access !== "minor_friend") return false;
   if (!row.teen_ruled) return false;
-  if (app.id === "friends") return row.category === "friends" || row.category === "social" || row.category === "hobby";
-  if (app.id === "ntwrk") return row.lane === "Friend" || row.category === "friends";
+  if (app.id === "friendship") return row.category === "friendship" || row.category === "social" || row.category === "hobby";
+  if (app.id === "ntwrk") return row.lane === "Friend" || row.category === "friendship";
   return false;
 }
 

@@ -1,16 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
 import {
-  SLOP_ENGINE_CONFIG, attention, relayItemAsync, runEngine, slopPack,
+  LOVE_ENGINE_CONFIG, attention, relayItemAsync, runEngine, lovePack,
   type EngineInput,
 } from "../src/index.ts";
-import { slopWorld } from "../../../scripts/sim/slop.ts";
-import { slopOnboardTags, extractSlopProfile } from "../src/packs/dating/extract.ts";
-import { SLOP_ONBOARD_QUESTIONS } from "../src/packs/dating/onboard.ts";
-import { SLOP_ASK_QUESTIONS } from "../src/packs/dating/copy.ts";
-import { missingFields, slopHardPairCurrent } from "../src/packs/dating/rules.ts";
-import { SLOP_DEFAULT_OPTIONS } from "../src/packs/dating/options.ts";
-import { slopProfiles } from "../src/packs/dating/profile.ts";
+import { loveWorld } from "../../../scripts/sim/love.ts";
+import { loveOnboardTags, extractLoveProfile } from "../src/packs/love/extract.ts";
+import { LOVE_ONBOARD_QUESTIONS } from "../src/packs/love/onboard.ts";
+import { LOVE_ASK_QUESTIONS } from "../src/packs/love/copy.ts";
+import { missingFields, loveHardPairCurrent } from "../src/packs/love/rules.ts";
+import { LOVE_DEFAULT_OPTIONS } from "../src/packs/love/options.ts";
+import { loveProfiles } from "../src/packs/love/profile.ts";
 
 const NOW = Date.UTC(2026, 9, 12, 14);
 const COMPS = {
@@ -25,7 +25,7 @@ function recent(id: string, participants: string[], category: "romance" | "event
   };
 }
 
-function adultSlopMember(id: string, area?: string, extraTags: string[] = []): {
+function adultLoveMember(id: string, area?: string, extraTags: string[] = []): {
   member: EngineInput["members"][number];
   facets: EngineInput["facets"];
   presence: EngineInput["presence"];
@@ -37,25 +37,25 @@ function adultSlopMember(id: string, area?: string, extraTags: string[] = []): {
       prefs: { categoriesOptIn: ["romance", "social", "events", "hobby"], quietHours: [22, 8], romanceOptIn: true, formats: ["one_to_one", "small_group"], maxTravelMinutes: 45, onlyWhenAsked: false },
     },
     facets: [
-      { id: `${id}-f1`, memberId: id, kind: "preference", value: "woman seeking men", tags: ["romance:is:woman", "romance:seeks:man", "romance:age:25-38", "slop:scope:radius:10", "slop:max_miles:10", ...extraTags], scope: "agent_private", confidence: 1, provenance: "said" },
+      { id: `${id}-f1`, memberId: id, kind: "preference", value: "woman seeking men", tags: ["romance:is:woman", "romance:seeks:man", "romance:age:25-38", "love:scope:radius:10", "love:max_miles:10", ...extraTags], scope: "agent_private", confidence: 1, provenance: "said" },
     ],
     presence: [{ memberId: id, city: "nyc" as const, type: "home", areas: area ? [area] : [] }],
   };
 }
 
 describe("QSM ported engine fixes", () => {
-  test("SD-209: missingFields asks slop_location when member gave a radius without zip or neighborhood", () => {
-    const { member, facets, presence } = adultSlopMember("rae");
-    const profiles = slopProfiles({ now: NOW, members: [member], facets, intents: [], presence, edges: [], recentProposals: [] });
-    const fields = missingFields(profiles.get("rae")!, SLOP_DEFAULT_OPTIONS);
+  test("SD-209: missingFields asks love_location when member gave a radius without zip or neighborhood", () => {
+    const { member, facets, presence } = adultLoveMember("rae");
+    const profiles = loveProfiles({ now: NOW, members: [member], facets, intents: [], presence, edges: [], recentProposals: [] });
+    const fields = missingFields(profiles.get("rae")!, LOVE_DEFAULT_OPTIONS);
     expect(fields).toContain("location");
-    expect(SLOP_ONBOARD_QUESTIONS.slop_location?.text).toBe(SLOP_ASK_QUESTIONS.slop_location);
+    expect(LOVE_ONBOARD_QUESTIONS.love_location?.text).toBe(LOVE_ASK_QUESTIONS.love_location);
   });
 
   test("SD-209: a repeat zip question left unanswered for a week uses the silent fallback", () => {
-    const ana = adultSlopMember("ana", undefined, ["slop:zip:99999"]);
-    const ben = adultSlopMember("ben", undefined, ["slop:zip:10003"]);
-    ben.facets[0]!.tags = ["romance:is:man", "romance:seeks:woman", "romance:age:25-38", "slop:scope:radius:10", "slop:max_miles:10", "slop:zip:10003"];
+    const ana = adultLoveMember("ana", undefined, ["love:zip:99999"]);
+    const ben = adultLoveMember("ben", undefined, ["love:zip:10003"]);
+    ben.facets[0]!.tags = ["romance:is:man", "romance:seeks:woman", "romance:age:25-38", "love:scope:radius:10", "love:max_miles:10", "love:zip:10003"];
     const input: EngineInput = {
       now: NOW,
       members: [ana.member, ben.member],
@@ -65,20 +65,20 @@ describe("QSM ported engine fixes", () => {
       edges: [],
       recentProposals: [],
       recentAsks: [
-        { memberId: "ana", reason: "slop_zip", at: NOW - 15 * DAY, answeredAt: NOW - 14 * DAY },
-        { memberId: "ana", reason: "slop_zip", at: NOW - 8 * DAY },
+        { memberId: "ana", reason: "love_zip", at: NOW - 15 * DAY, answeredAt: NOW - 14 * DAY },
+        { memberId: "ana", reason: "love_zip", at: NOW - 8 * DAY },
       ],
     };
-    const profile = slopProfiles(input).get("ana")!;
+    const profile = loveProfiles(input).get("ana")!;
     expect(profile.zipUnknown).toBe(true);
     expect(profile.silentAsks).toContain("zip");
-    expect(missingFields(profile, SLOP_DEFAULT_OPTIONS)).not.toContain("zip");
-    expect(slopHardPairCurrent(input, ["ana", "ben"], "nyc", SLOP_DEFAULT_OPTIONS)).toBe(true);
+    expect(missingFields(profile, LOVE_DEFAULT_OPTIONS)).not.toContain("zip");
+    expect(loveHardPairCurrent(input, ["ana", "ben"], "nyc", LOVE_DEFAULT_OPTIONS)).toBe(true);
   });
 
-  test("SD-207: slopAssign respects each member's interruption budget", async () => {
-    const base = slopWorld(1, { perCity: 20, minorShare: 0 });
-    const baseline = await runEngine(base, { ...SLOP_ENGINE_CONFIG, seed: 1, budgets: { ...SLOP_ENGINE_CONFIG.budgets, normal: { limit: 2, periodDays: 7 } } }, { pack: slopPack });
+  test("SD-207: loveAssign respects each member's interruption budget", async () => {
+    const base = loveWorld(1, { perCity: 20, minorShare: 0 });
+    const baseline = await runEngine(base, { ...LOVE_ENGINE_CONFIG, seed: 1, budgets: { ...LOVE_ENGINE_CONFIG.budgets, normal: { limit: 2, periodDays: 7 } } }, { pack: lovePack });
     expect(baseline.proposals.length).toBeGreaterThan(0);
     const target = baseline.proposals[0]!.participants[0]!;
     const limitedInput: EngineInput = {
@@ -88,47 +88,47 @@ describe("QSM ported engine fixes", () => {
         recent("p1", [target, "x1"], "romance", base.now - DAY),
       ],
     };
-    const exhaust = await runEngine(limitedInput, { ...SLOP_ENGINE_CONFIG, seed: 1, budgets: { ...SLOP_ENGINE_CONFIG.budgets, normal: { limit: 1, periodDays: 7 } } }, { pack: slopPack });
+    const exhaust = await runEngine(limitedInput, { ...LOVE_ENGINE_CONFIG, seed: 1, budgets: { ...LOVE_ENGINE_CONFIG.budgets, normal: { limit: 1, periodDays: 7 } } }, { pack: lovePack });
     expect(exhaust.proposals.some(p => p.participants.includes(target))).toBe(false);
   });
 
-  test("SD-061: slopOnboardTags always includes slop:dealbreaker: in replaces when dealbreaker is retracted", () => {
-    let ob = extractSlopProfile(["no smokers please"], undefined, { market: "nyc" });
+  test("SD-061: loveOnboardTags always includes love:dealbreaker: in replaces when dealbreaker is retracted", () => {
+    let ob = extractLoveProfile(["no smokers please"], undefined, { market: "nyc" });
     expect(ob.dealbreakers.map(d => d.value)).toEqual(["smoker"]);
-    expect(slopOnboardTags(ob).tags.some(t => t.tag === "slop:dealbreaker:smoker")).toBe(true);
+    expect(loveOnboardTags(ob).tags.some(t => t.tag === "love:dealbreaker:smoker")).toBe(true);
 
-    ob = extractSlopProfile(["smoking is fine actually"], ob, { market: "nyc" });
+    ob = extractLoveProfile(["smoking is fine actually"], ob, { market: "nyc" });
     expect(ob.dealbreakers).toEqual([]);
-    const after = slopOnboardTags(ob);
-    expect(after.tags.some(t => t.tag.startsWith("slop:dealbreaker:"))).toBe(false);
-    expect(after.replaces).toContain("slop:dealbreaker:");
+    const after = loveOnboardTags(ob);
+    expect(after.tags.some(t => t.tag.startsWith("love:dealbreaker:"))).toBe(false);
+    expect(after.replaces).toContain("love:dealbreaker:");
   });
 
-  test("cancelling every free slot still replaces the old slop:free: tags", () => {
-    let ob = extractSlopProfile(["free weekends"], undefined, { market: "nyc" });
+  test("cancelling every free slot still replaces the old love:free: tags", () => {
+    let ob = extractLoveProfile(["free weekends"], undefined, { market: "nyc" });
     expect(ob.free.length).toBeGreaterThan(0);
-    expect(slopOnboardTags(ob).tags.some(t => t.tag.startsWith("slop:free:"))).toBe(true);
+    expect(loveOnboardTags(ob).tags.some(t => t.tag.startsWith("love:free:"))).toBe(true);
 
-    ob = extractSlopProfile(["I work weekends"], ob, { market: "nyc" });
+    ob = extractLoveProfile(["I work weekends"], ob, { market: "nyc" });
     expect(ob.free).toEqual([]);
-    const after = slopOnboardTags(ob);
-    expect(after.tags.some(t => t.tag.startsWith("slop:free:"))).toBe(false);
-    expect(after.replaces).toContain("slop:free:");
+    const after = loveOnboardTags(ob);
+    expect(after.tags.some(t => t.tag.startsWith("love:free:"))).toBe(false);
+    expect(after.replaces).toContain("love:free:");
   });
 
   test("correcting orientation or identity clears the stale seeks/trans tags", () => {
-    let ob = extractSlopProfile(["I'm a straight woman"], undefined, { market: "nyc" });
-    expect(slopOnboardTags(ob).tags.some(t => t.tag === "romance:seeks:man")).toBe(true);
-    ob = extractSlopProfile(["actually I'm bi"], ob, { market: "nyc" });
+    let ob = extractLoveProfile(["I'm a straight woman"], undefined, { market: "nyc" });
+    expect(loveOnboardTags(ob).tags.some(t => t.tag === "romance:seeks:man")).toBe(true);
+    ob = extractLoveProfile(["actually I'm bi"], ob, { market: "nyc" });
     expect(ob.seeks).toBeUndefined();
-    const afterBi = slopOnboardTags(ob);
+    const afterBi = loveOnboardTags(ob);
     expect(afterBi.tags.some(t => t.tag.startsWith("romance:seeks:"))).toBe(false);
     expect(afterBi.replaces).toContain("romance:seeks:");
 
-    let ob2 = extractSlopProfile(["I'm a trans woman"], undefined, { market: "nyc" });
-    expect(slopOnboardTags(ob2).tags.some(t => t.tag === "romance:trans:yes")).toBe(true);
-    ob2 = extractSlopProfile(["actually I'm genderqueer"], ob2, { market: "nyc" });
-    const afterGq = slopOnboardTags(ob2);
+    let ob2 = extractLoveProfile(["I'm a trans woman"], undefined, { market: "nyc" });
+    expect(loveOnboardTags(ob2).tags.some(t => t.tag === "romance:trans:yes")).toBe(true);
+    ob2 = extractLoveProfile(["actually I'm genderqueer"], ob2, { market: "nyc" });
+    const afterGq = loveOnboardTags(ob2);
     expect(afterGq.tags.some(t => t.tag.startsWith("romance:trans:"))).toBe(false);
     expect(afterGq.replaces).toContain("romance:trans:");
   });
@@ -144,7 +144,7 @@ describe("QSM ported engine fixes", () => {
       { id: "item-minor", from: "a", to: "b", kind: "text", text: "meet at the park after class", at: NOW },
       {
         now: NOW,
-        opportunity: { id: "m1", app: "friends", participants: ["a", "b"], acceptedBy: ["a", "b"], status: "mutual" },
+        opportunity: { id: "m1", app: "friendship", participants: ["a", "b"], acceptedBy: ["a", "b"], status: "mutual" },
         sender: { id: "a", firstName: "Ari", age: 25, optedOut: false, held: false },
         recipient: { id: "b", firstName: "Bo", age: 27, optedOut: false, held: false },
         blocked: false,

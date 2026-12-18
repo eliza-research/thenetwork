@@ -7,7 +7,7 @@ export type Mode = "game" | "real";
  */
 export type StaffRole = "admin" | "reviewer" | "safety" | "analyst" | "engineer" | "cross_app_safety";
 export const STAFF_ROLES: readonly StaffRole[] = ["admin", "reviewer", "safety", "analyst", "engineer", "cross_app_safety"];
-/** One role for one app ("ntwrk", "slop", ...) or for every app ("*"). */
+/** One role for one app ("ntwrk", "love", ...) or for every app ("*"). */
 export interface RoleGrant { role: StaffRole; app: string }
 export interface StaffUser {
   /** An email (SSO), or "token:<role>#<hash prefix>" for a static token (the token itself is never shown). */

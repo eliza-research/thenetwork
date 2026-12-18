@@ -288,7 +288,7 @@ function romancePrefFacet(p: Persona, jt: number, n: number): Facet {
   const r = p.hidden.romance;
   const who = r.seeking.map(g => (g === "nonbinary" ? "nonbinary people" : g === "woman" ? "women" : "men")).join(" and ");
   return {
-    id: `${p.id}:f${n}:romance`, memberId: p.id, kind: "preference", value: `Open to dating; interested in ${who}, ages ${r.ageRange[0]}-${r.ageRange[1]}`,
+    id: `${p.id}:f${n}:romance`, memberId: p.id, kind: "preference", value: `Open to love; interested in ${who}, ages ${r.ageRange[0]}-${r.ageRange[1]}`,
     tags: [`romance:is:${p.gender}`, ...r.seeking.map(g => `romance:seeks:${g}`), `romance:age:${r.ageRange[0]}-${r.ageRange[1]}`],
     scope: "agent_private", provenance: "said", confidence: 0.8, validFrom: jt,
     source: "chat", observedAt: jt, inferred: false, confirmedByMember: true,

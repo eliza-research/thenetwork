@@ -10,7 +10,7 @@ test("without Workers AI credentials every environment gets a classifier that ca
     const hookFor = relayClassifierFromEnv(env, l => logs.push(l));
     expect(hookFor).toBeTypeOf("function");
     expect(logs).toEqual(["relay classifier: Workers AI not configured; every relayed text is blocked"]);
-    await expect(hookFor("slop")({ text: "see you at 7", kind: "text", context: [], met: false })).rejects.toThrow("relay classifier not configured");
+    await expect(hookFor("love")({ text: "see you at 7", kind: "text", context: [], met: false })).rejects.toThrow("relay classifier not configured");
   }
 });
 

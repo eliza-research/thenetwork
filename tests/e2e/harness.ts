@@ -23,7 +23,7 @@ import { CloudChannelAdapter } from "../../packages/network/service/cloud-channe
 import type { ChannelAdapter } from "../../packages/blooio/src/types.ts";
 import { createServiceMcp } from "../../packages/network/service/serve.ts";
 import { NetworkService, WEBHOOK_PATH } from "../../packages/network/service/service.ts";
-import { makeClefRaterFromEnv } from "../../packages/engine/src/packs/dating/clef.ts";
+import { makeClefRaterFromEnv } from "../../packages/engine/src/packs/love/clef.ts";
 import { clefRelayClassifierFromEnv } from "../../packages/engine/src/relayClef.ts";
 import { holdEveryItem, modelReviewJudge, type ReviewJudge } from "../../packages/engine/src/reviewJudge.ts";
 import { type AppId, type AppInfo, DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
@@ -43,7 +43,7 @@ if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("tests/e2e n
 export const PROXY_SECRET = "e2e-proxy-secret-0123456789abcdef0123456789abcdef";
 export const WEBHOOK_SECRET = "whsec_e2e_shared";
 export const ADMIN_TOKEN = "e2e-admin-token-0123456789abcdef";
-export const SAFETY_TOKEN = "e2e-slop-safety-token-0123456789abcdef";
+export const SAFETY_TOKEN = "e2e-love-safety-token-0123456789abcdef";
 /** The Eliza gateway's signing secret (SERVICE_TURN_SECRET): the tests sign /internal/turn and /internal/set-state as the gateway does. */
 export const TURN_SECRET = "e2e-service-turn-secret-0123456789abcdef";
 /** 9:30 in New York (EDT): inside the daily engine run window. */
@@ -105,14 +105,14 @@ export type TwinStack = Omit<Stack, "otp" | "fleet"> & {
 
 export interface StartStackOptions {
   privateOpenAiApps?: readonly AppId[];
-  slopCity?: "sf";
+  loveCity?: "sf";
   extraNetwork?: "ntwrk:sf";
   allFiveCities?: boolean;
   simulatedOutbound?: { provider: ChannelAdapter & { kind: "sim" }; line: string };
   reviewJudge?: ReviewJudge;
   relayClassifier?: Parameters<typeof NetworkService.fromDatabase>[0]["relayClassifier"];
   staffTokens?: string;
-  slopPhotoReviewer?: boolean;
+  lovePhotoReviewer?: boolean;
   photoStorage?: PhotoStorage;
   photoRater?: PhotoRater;
   log?: Logger;
@@ -149,13 +149,13 @@ export async function startStack(o: StartStackOptions & { twins: true }): Promis
 export async function startStack(o?: StartStackOptions & { twins?: false }): Promise<Stack>;
 export async function startStack(o: StartStackOptions = {}): Promise<Stack | TwinStack> {
   const url = await migratedDb(`e2e_${++stackSequence}`);
-  if (!o.allFiveCities || o.slopCity || o.extraNetwork) {
+  if (!o.allFiveCities || o.loveCity || o.extraNetwork) {
     const setup = new SQL({ url, max: 1 });
     if (!o.allFiveCities) {
       await setup`delete from platform.networks where city <> 'nyc' and matching_enabled = false`;
     }
-    if (o.slopCity) {
-      await setup`update platform.networks set id='slop:sf', city='sf' where app_id='slop'`;
+    if (o.loveCity) {
+      await setup`update platform.networks set id='love:sf', city='sf' where app_id='love'`;
     }
     if (o.extraNetwork) {
       await setup`insert into platform.networks (id,app_id,city,matching_enabled) values (${o.extraNetwork},'ntwrk','sf',false) on conflict (id) do nothing`;
@@ -205,7 +205,7 @@ export async function startStack(o: StartStackOptions = {}): Promise<Stack | Twi
       clock,
       env,
       instance: "e2e-twins",
-      tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","),
+      tokens: [`admin:${ADMIN_TOKEN},safety@love:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","),
       webhookSecret: twinWebhookSecret,
       lumaWebhookSecret: fleet.luma.webhookSecret,
       network: { seed: 1 },
@@ -379,7 +379,7 @@ export async function startStack(o: StartStackOptions = {}): Promise<Stack | Twi
   const otp = new FakeOtp();
   const outbound = o.simulatedOutbound;
   const svc = await NetworkService.fromDatabase({
-    url, clock, env, instance: "e2e", tokens: [`admin:${ADMIN_TOKEN},safety@slop:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","), webhookSecret: WEBHOOK_SECRET,
+    url, clock, env, instance: "e2e", tokens: [`admin:${ADMIN_TOKEN},safety@love:${SAFETY_TOKEN}`, ...(o.staffTokens ? [o.staffTokens] : [])].join(","), webhookSecret: WEBHOOK_SECRET,
     network: { seed: 1 }, log: write, reviewJudge: o.reviewJudge ?? holdEveryItem.judge,
     ...(o.relayClassifier ? { relayClassifier: o.relayClassifier } : {}),
     // Every test browser is 127.0.0.1: the per-IP OTP limits (unit-tested in packages/platform) would stop the suite.
