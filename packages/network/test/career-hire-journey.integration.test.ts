@@ -56,6 +56,7 @@ beforeAll(async () => {
   url = await testDb();
   db = new SQL({ url, max: 2 });
   await start();
+  expect((await staff("/matching", { on: true })).status).toBe(200);
 }, 120_000);
 
 afterAll(async () => {
@@ -104,7 +105,6 @@ const pairOf = (items: ReviewItem[], candidate: string, employer: string) =>
 
 test.skipIf(!pgAvailable)("a posting confirmed on the line reaches an introduction only after review and both yeses", async () => {
   const employerPhone = "+12125550191", candidatePhone = "+12125550192", minorPhone = "+12125550193", unknownAgePhone = "+12125550194";
-  expect((await staff("/matching", { on: true })).status).toBe(200);
   const employer = (await join(employerPhone, "My name is Sam. I am 36 years old.")).id!;
   await postOnLine(employerPhone, "data analyst");
   await verify(employer, "Acme");
@@ -240,7 +240,6 @@ test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed durin
 }, 300_000);
 
 test.skipIf(!pgAvailable)("a Career member whose age the platform does not know is never proposed for a fitting verified posting", async () => {
-  expect((await staff("/matching", { on: true })).status).toBe(200);
   const role = "data analyst";
   const employerPhone = "+12125550220", adultPhone = "+12125550221", unknownPhone = "+12125550222";
   const employer = (await join(employerPhone, "My name is Emg. I am 41 years old.")).id!;
@@ -272,7 +271,6 @@ test.skipIf(!pgAvailable)("a Career member whose age the platform does not know 
 }, 300_000);
 
 test.skipIf(!pgAvailable)("a candidate who said yes hears that the posting closed before the manager answered", async () => {
-  expect((await staff("/matching", { on: true })).status).toBe(200);
   const role = "sales rep", employerPhone = "+12125550230", candidatePhone = "+12125550231";
   const employer = (await join(employerPhone, "My name is Emi. I am 41 years old.")).id!;
   await postOnLine(employerPhone, role);
