@@ -11,6 +11,7 @@ import {
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
   resolveAllowedDevPgPort,
+  resolveEmulateStackTokens,
 } from "./emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
@@ -66,7 +67,17 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(() => resolveAllowedDevPgPort({ OBSERVATORY_PG_PORT: "99999" })).toThrow(/Invalid OBSERVATORY_PG_PORT/i);
   });
 
-  test("unifies CLI defaults with EMULATE_DEFAULT_PORTS and parses --no-world, --tick-ms, --time-scale", () => {
+  test("falls back to default stack tokens when an override is blank", () => {
+  const defaults = resolveEmulateStackTokens(undefined);
+  expect(defaults.admin.length).toBeGreaterThan(0);
+  const blank = resolveEmulateStackTokens({ admin: "", observatory: "   ", proxySecret: "\n" });
+  expect(blank.admin).toBe(defaults.admin);
+  expect(blank.observatory).toBe(defaults.observatory);
+  expect(blank.proxySecret).toBe(defaults.proxySecret);
+  expect(resolveEmulateStackTokens({ admin: " custom-admin " }).admin).toBe("custom-admin");
+});
+
+test("unifies CLI defaults with EMULATE_DEFAULT_PORTS and parses --no-world, --tick-ms, --time-scale", () => {
     expect(EMULATE_DEFAULT_PORTS).toEqual({
       mock: 4999,
       api: 8790,
