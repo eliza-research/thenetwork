@@ -159,6 +159,29 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(bannedExported.body).toMatchObject({ ok: true, outcome: "exported", personId: otherPerson.id });
   }, T);
 
+  test("a code given for the latest support request cannot confirm an older, different request", async () => {
+    await fresh();
+    const clock = new SimClock(START);
+    const { s, otp } = service(clock);
+    const phone = newPhone();
+    await joinByText(s, clock, phone, "slop", "Ari");
+    const person = (await s.accounts.personFor(phone))!;
+
+    const exportStart = await staff(s, "adm-tok", "/privacy/requests", { phone, operation: "export", app: "slop", scope: "app", reason: REASON });
+    expect(exportStart.body).toMatchObject({ ok: true, personId: person.id });
+    clock.advance(MINUTE);
+    const eraseStart = await staff(s, "adm-tok", "/privacy/requests", { phone, operation: "erase", app: "slop", reason: REASON });
+    expect(eraseStart.body).toMatchObject({ ok: true, personId: person.id });
+    const code = otp.codes.get(phone)!;
+
+    // The newest code confirms only the erase it was sent for, not the older export.
+    expect(await staff(s, "adm-tok", `/privacy/requests/${exportStart.body.requestId}/confirm`, { phone, personId: person.id, code, reason: REASON }))
+      .toEqual({ status: 404, body: { ok: false, error: "request_unavailable" } });
+    expect(await s.accounts.personFor(phone)).toMatchObject({ id: person.id });
+    expect(await staff(s, "adm-tok", `/privacy/requests/${eraseStart.body.requestId}/confirm`, { phone, personId: person.id, code, reason: REASON }))
+      .toEqual({ status: 200, body: { ok: true, outcome: "erased", personId: person.id, phone: maskPhone(phone) } });
+  }, T);
+
   test("encrypted backup and restore CLIs keep post-backup erasure, STOP, leave and ban at backend start", async () => {
     await fresh();
     const clock = new SimClock(START);

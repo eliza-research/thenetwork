@@ -104,8 +104,15 @@ async function confirmRequest(svc: NetworkService, user: StaffUser, reason: stri
       from platform.privacy_requests where id = ${id}::uuid`;
     const now = svc.clock.now();
     const owner = (await svc.accounts.held(e164)) ? undefined : (await svc.accounts.personFor(e164))?.id ?? null;
+    // The confirmation code is the newest OTP challenge for the app and number, not bound to a
+    // request: only the latest request for the number may be confirmed with it, so a code the
+    // holder gave for one operation or scope cannot confirm an older, different request.
+    const [newer] = row && !row.completed_at
+      ? await svc.sql`select 1 as x from platform.privacy_requests
+          where phone_hash = ${row.phone_hash} and id <> ${id}::uuid and created_at >= ${new Date(row.created_at)} limit 1`
+      : [];
     const facts = [
-      !!row && row.phone_hash === svc.accounts.phoneHash(e164), !!row?.completed_at, row ? now - new Date(row.created_at).getTime() : -1,
+      !!row && !newer && row.phone_hash === svc.accounts.phoneHash(e164), !!row?.completed_at, row ? now - new Date(row.created_at).getTime() : -1,
       !!row && echoed === row.person_id, !!row && owner === row.person_id,
     ] as const;
     let decision = privacySupportDecision(...facts, true);
