@@ -559,7 +559,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       tags: ["books"], priceCents, vettedAllAges: !adult, startsAt: START_MS + 24 * HOUR,
     });
     const job = (id: string, employer: string): RawExternalCandidate => ({
-      id, provider: "public_ats", domain: "business", kind: "ExtJobOrGig",
+      id, provider: "public_ats", domain: "career", kind: "ExtJobOrGig",
       title: `Staff Backend Engineer at ${employer}`, summary: "TypeScript backend role in NYC.",
       venue: employer, url: `https://boards.greenhouse.io/example/jobs/${id}`,
       tags: ["backend"], vettedAllAges: false,
@@ -579,7 +579,7 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
         }),
       },
       {
-        id: "public_ats", supportedDomains: ["business"], supportedKinds: ["ExtJobOrGig"],
+        id: "public_ats", supportedDomains: ["career"], supportedKinds: ["ExtJobOrGig"],
         allowsMinors: false, pacing, isConfigured: () => true,
         fetchCandidates: async () => ({
           ok: true, provider: "public_ats", status: 200,
@@ -607,14 +607,14 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
       memberNeighborhood: "williamsburg",
     };
     const page1 = await orch.fetchRecommendations(null, {
-      appId: "friends", memberId: "m-sober" as MemberId, memberAge: 29, city: "nyc",
+      appId: "friendship", memberId: "m-sober" as MemberId, memberAge: 29, city: "nyc",
       domain: "friendship", kind: "ExtPublicEvent", candidateTags: ["books"], ...filters,
       inNetworkCount: 0, hoursWaited: 48, memberRequested: true, limit: 1,
     });
     expect(page1.recs).toHaveLength(1);
     expect(["evt_coffee", "evt_tea"]).toContain(page1.recs[0]!.id);
     const page2 = await orch.handleSmsCommand(null, {
-      appId: "friends", memberId: "m-sober" as MemberId, memberAge: 29, command: more, ...filters,
+      appId: "friendship", memberId: "m-sober" as MemberId, memberAge: 29, command: more, ...filters,
     });
     expect(page2?.body).toContain(page1.recs[0]!.id === "evt_coffee" ? "Afternoon Tea" : "Coffee & Book Swap");
     expect(page2?.body).not.toContain("Cocktail");
@@ -623,14 +623,14 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
 
     // Peon member who excluded their current employer: "more" must not surface it.
     const jobPage1 = await orch.fetchRecommendations(null, {
-      appId: "peon", memberId: "m-peon" as MemberId, memberAge: 31, city: "nyc",
-      domain: "business", kind: "ExtJobOrGig", candidateTags: ["backend"],
+      appId: "career", memberId: "m-peon" as MemberId, memberAge: 31, city: "nyc",
+      domain: "career", kind: "ExtJobOrGig", candidateTags: ["backend"],
       excludedEmployers: ["Acme Corp"],
       inNetworkCount: 0, hoursWaited: 48, memberRequested: true, limit: 1,
     });
     expect(jobPage1.recs.map(r => r.id)).toEqual(["job_beta"]);
     const jobPage2 = await orch.handleSmsCommand(null, {
-      appId: "peon", memberId: "m-peon" as MemberId, memberAge: 31, command: more,
+      appId: "career", memberId: "m-peon" as MemberId, memberAge: 31, command: more,
       excludedEmployers: ["Acme Corp"],
     });
     expect(jobPage2?.body).toContain("Gamma Inc");
@@ -639,12 +639,12 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
 
     // Control: a member with no filters still sees the unfiltered next page.
     await orch.fetchRecommendations(null, {
-      appId: "friends", memberId: "m-open" as MemberId, memberAge: 29, city: "nyc",
+      appId: "friendship", memberId: "m-open" as MemberId, memberAge: 29, city: "nyc",
       domain: "friendship", kind: "ExtPublicEvent", candidateTags: ["books"],
       inNetworkCount: 0, hoursWaited: 48, memberRequested: true, limit: 1,
     });
     const openPage2 = await orch.handleSmsCommand(null, {
-      appId: "friends", memberId: "m-open" as MemberId, memberAge: 29, command: more,
+      appId: "friendship", memberId: "m-open" as MemberId, memberAge: 29, command: more,
     });
     expect(openPage2?.body).toContain("Cocktail");
   });
