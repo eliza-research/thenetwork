@@ -250,9 +250,11 @@ export function parameterizeLocalExchangeUrl(rawUrl: string, params: LocalExchan
     // query is present (and keep the terms when only the neighborhood was
     // going to be written).
     const existingQuery = parsed.searchParams.get("query")?.trim() ?? "";
+    const baseQuery = existingQuery || terms;
     const hoodAlreadyNamed =
-      hood !== null && existingQuery.toLowerCase().includes(hood.label.toLowerCase());
-    const mergedQuery = [existingQuery || terms, hood && !hoodAlreadyNamed ? hood.label : ""]
+      hood !== null &&
+      new RegExp(`(?<![a-z0-9])${hood.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(baseQuery);
+    const mergedQuery = [baseQuery, hood && !hoodAlreadyNamed ? hood.label : ""]
       .filter(Boolean)
       .join(" ");
     if (mergedQuery && mergedQuery !== existingQuery) parsed.searchParams.set("query", mergedQuery);
