@@ -475,11 +475,12 @@ export class World {
       const caps = match.filter(f => CAP_KINDS.has(f.kind));
       const desires = match.filter(f => DESIRE_KINDS.has(f.kind));
       const tags = new Set<string>();
-      for (const f of match) for (const t of f.tags) tags.add(t.toLowerCase());
+      for (const f of match) for (const t of f.tags) { const lt = t.trim().toLowerCase(); if (lt) tags.add(lt); }
       const tc = new Map<string, number>();
       const desireTagList: string[] = [];
       for (const f of desires) for (const t of f.tags) {
-        const lt = t.toLowerCase();
+        const lt = t.trim().toLowerCase();
+        if (!lt) continue;
         tc.set(lt, (tc.get(lt) ?? 0) + 1);
         desireTagList.push(lt);
       }
