@@ -961,6 +961,13 @@ test("turnstileScriptUrl enforces isDevLoopbackAllowed and refuses loopback when
   const prodHeaders = securityHeaders("Ntwrk", { PLATFORM_ENV: "dev", NODE_ENV: "production", TURNSTILE_SCRIPT_URL: localUrl });
   expect(prodHeaders["Content-Security-Policy"]).toContain(`script-src 'self' ${TURNSTILE_ORIGIN}`);
   expect(prodHeaders["Content-Security-Policy"]).not.toContain("127.0.0.1");
+  // The whole 127.0.0.0/8 block and *.localhost are loopback too, matching
+  // isLoopbackHostname in core dev-loopback; a lookalike host is not.
+  for (const host of ["127.0.0.2", "127.5.6.7", "dev.localhost", "[::1]"]) {
+    const url = `http://${host}:4900/turnstile/v0/api.js`;
+    expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: url })).toBe(url);
+  }
+  expect(turnstileScriptUrl({ PLATFORM_ENV: "dev", TURNSTILE_SCRIPT_URL: "http://localhost.evil.example/turnstile/v0/api.js" })).toBe("");
 });
 
 test("legal and landing copy reflects 2026-11-22 automated review, age authority, and teen friend rules", () => {
