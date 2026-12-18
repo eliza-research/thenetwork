@@ -1258,7 +1258,28 @@ export function attentionMetrics(inp: {
   const ints = [...msgs.values()];
   const joinedById = new Map<MemberId, number>();
   for (const m of inp.members) joinedById.set(m.id, Math.min(joinedById.get(m.id) ?? Infinity, m.joinedAt));
-  const memberWeeks = [...joinedById.values()].reduce((s, joinedAt) => s + Math.max(0, inp.end - Math.max(joinedAt, inp.start)) / (7 * DAY), 0);
+  // Exposure ends when a member leaves the eligible set (leftAt): counting weeks after that
+  // dilutes every per-member-week rate. Overlapping spans of one member (duplicates, rejoins)
+  // are unioned so the same week is never counted twice.
+  const spansById = new Map<MemberId, [number, number][]>();
+  for (const m of inp.members) {
+    const from = Math.max(m.joinedAt, inp.start);
+    const to = Math.min(m.leftAt ?? inp.end, inp.end);
+    if (to <= from) continue;
+    const list = spansById.get(m.id);
+    if (list) list.push([from, to]); else spansById.set(m.id, [[from, to]]);
+  }
+  let exposureMs = 0;
+  for (const spans of spansById.values()) {
+    spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    let curFrom = -Infinity, curTo = -Infinity;
+    for (const [from, to] of spans) {
+      if (from > curTo) { exposureMs += Math.max(0, curTo - curFrom); curFrom = from; curTo = to; }
+      else if (to > curTo) curTo = to;
+    }
+    exposureMs += Math.max(0, curTo - curFrom);
+  }
+  const memberWeeks = exposureMs / (7 * DAY);
   const counted = ints.filter(e => e.at + cfg.annoyance.unansweredHours * HOUR <= inp.end);
   const unanswered = counted.filter(e => e.repliedAt === undefined || e.repliedAt > e.at + cfg.annoyance.unansweredHours * HOUR).length;
   const items = ints.reduce((s, e) => s + Math.max(1, new Set(e.itemIds).size), 0);
