@@ -1,13 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { findExecutable } from "../../core/src/runtime/process.ts";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { existsSync } from "node:fs";
+import { describe, expect, test as base } from "vitest";
 import { createHash } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { publicAppId, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import type { SendRequest } from "../../blooio/src/types.ts";
-import { cloneTestDb, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { APP_IDS, APPS, type AppId } from "../../platform/src/apps.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -22,10 +20,7 @@ import { LOVE_ONBOARD_QUESTIONS } from "../../engine/src/packs/love/index.ts";
 import { START } from "./mini.ts";
 
 const T = 300_000;
-const pgAvailable = ["16", "17", "18"].some(v => existsSync(`/opt/homebrew/opt/postgresql@${v}/bin/pg_ctl`)) || !!findExecutable("pg_ctl");
-const DB = `network_service_apps_test_${process.pid}`;
-const DB_SERVER = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}`;
-const URL_ = `${DB_SERVER}/${DB}`;
+let databaseSequence = 0;
 
 /** The NYC friendship app (the registry's id; it was renamed once, so the test reads it). */
 const FR: AppId = "friendship";
@@ -40,37 +35,49 @@ class FakeOtp implements OtpProvider {
   async send(e164: string) { const code = String(100000 + this.codes.size * 7919); this.codes.set(e164, code); return { code }; }
 }
 
-let admin: SQL;
-let sql: SQL;
-
-async function resetCaseDatabase() {
-  await sql?.close();
-  // A live service connection must fail the reset rather than be terminated.
-  await admin.unsafe(`drop database if exists ${DB}`);
-  await cloneTestDb(DB, { skipUp: true });
-  sql = new SQL({ url: URL_, max: 2 });
-}
-const open: NetworkService[] = [];
 interface Direct { app: string; to: string; body: string }
 
-function service(clock: SimClock, more: Partial<ServiceOptions> = {}) {
-  const directs: Direct[] = [];
-  const otp = new FakeOtp();
-  const s = new NetworkService({
-    url: URL_, clock, instance: "apps", log: () => {}, env: { PLATFORM_ENV: "dev" },
-    networks: [{ id: "ntwrk:nyc" }, { id: `${FR}:nyc` }, { id: "love:nyc", matchingEnabled: false }],
-    tokens: `admin:adm-tok,reviewer:rev-tok,reviewer@${FR}:fr-tok`, webhookSecret: SECRET, webhookSecrets: { [FR]: APP_SECRET, love: APP_SECRET },
-    network: { seed: 1 }, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
-    adapter: (_net, rt) => {
-      const a = new DryRunAdapter(() => {});
-      a.direct = async (to, body) => { directs.push({ app: rt.app.id, to, body }); return "dry_run"; };
-      return a;
-    },
-    ...more,
+const test = base.extend("db", async ({}, { onCleanup }) => {
+  const url = await migratedDb(`service_apps_${++databaseSequence}`);
+  const open: NetworkService[] = [];
+  const sql = new SQL({ url, max: 2 });
+  onCleanup(async () => {
+    try {
+      await Promise.all(open.map(s => s.close()));
+    } finally {
+      try {
+        await sql.close();
+      } finally {
+        await dropDb(url, { force: false });
+      }
+    }
   });
-  open.push(s);
-  return { s, directs, otp };
-}
+
+  function service(clock: SimClock, more: Partial<ServiceOptions> = {}) {
+    const directs: Direct[] = [];
+    const otp = new FakeOtp();
+    const s = new NetworkService({
+      url, clock, instance: "apps", log: () => {}, env: { PLATFORM_ENV: "dev" },
+      networks: [{ id: "ntwrk:nyc" }, { id: `${FR}:nyc` }, { id: "love:nyc", matchingEnabled: false }],
+      tokens: `admin:adm-tok,reviewer:rev-tok,reviewer@${FR}:fr-tok`, webhookSecret: SECRET, webhookSecrets: { [FR]: APP_SECRET, love: APP_SECRET },
+      network: { seed: 1 }, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
+      adapter: (_net, rt) => {
+        const a = new DryRunAdapter(() => {});
+        a.direct = async (to, body) => { directs.push({ app: rt.app.id, to, body }); return "dry_run"; };
+        return a;
+      },
+      ...more,
+    });
+    open.push(s);
+    return { s, directs, otp };
+  }
+
+  const memberOf = async (app: AppId, e164: string) =>
+    (await sql`select m.id, m.account_status, m.opted_out from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = ${app} and ph.e164 = ${e164}`)[0] as { id: string; account_status: string; opted_out: boolean } | undefined;
+  const outbound = async (member: string) => (await sql`select body, type, system, status from network.messages where member_id = ${member} and direction = 'outbound' order by ts, id`) as any[];
+  const consentOf = async (e164: string, app: AppId) => resolveConsent(lastEvents((await sql`select e164, app_id as app, state, source, extract(epoch from at) * 1000 as at from platform.consent_events where e164 = ${e164} order by id`).map((r: any) => ({ ...r, at: Number(r.at) })), e164, app));
+  return { service, sql, memberOf, outbound, consentOf };
+});
 
 let evt = 0;
 async function text(s: NetworkService, clock: SimClock, from: string, body: string, o: { app?: AppId; line?: string } = {}) {
@@ -86,10 +93,6 @@ async function text(s: NetworkService, clock: SimClock, from: string, body: stri
   return (await res.json()).result as string;
 }
 const count = async (q: Promise<any[]>) => (await q)[0].n as number;
-const memberOf = async (app: AppId, e164: string) =>
-  (await sql`select m.id, m.account_status, m.opted_out from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = ${app} and ph.e164 = ${e164}`)[0] as { id: string; account_status: string; opted_out: boolean } | undefined;
-const outbound = async (member: string) => (await sql`select body, type, system, status from network.messages where member_id = ${member} and direction = 'outbound' order by ts, id`) as any[];
-const consentOf = async (e164: string, app: AppId) => resolveConsent(lastEvents((await sql`select e164, app_id as app, state, source, extract(epoch from at) * 1000 as at from platform.consent_events where e164 = ${e164} order by id`).map((r: any) => ({ ...r, at: Number(r.at) })), e164, app));
 
 describe("per-app copy", () => {
   test("every app's brand texts and join texts pass the style rules, and none asks a member to reply cancel", () => {
@@ -111,27 +114,7 @@ describe("per-app copy", () => {
 });
 
 describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => {
-  beforeAll(async () => {
-    await devPgUp();
-    admin = new SQL({ url: `${DB_SERVER}/postgres`, max: 1 });
-    await admin.unsafe("set lock_timeout = '5s'");
-  }, T);
-  beforeEach(resetCaseDatabase, T);
-  // Each service holds a pool: close a test's services when it ends.
-  afterEach(async () => { for (const s of open.splice(0)) await s.close().catch(() => {}); });
-  afterAll(async () => {
-    for (const s of open) await s.close().catch(() => {});
-    try {
-      await sql?.close();
-    } finally {
-      if (admin) {
-        try { await admin.unsafe(`drop database if exists ${DB}`); }
-        finally { await admin.close(); }
-      }
-    }
-  });
-
-  test("text joins: an open app asks for name and age and stores nothing until the age check passes; invite-only answers once; keywords on the shared line pick the app", async () => {
+  test("text joins: an open app asks for name and age and stores nothing until the age check passes; invite-only answers once; keywords on the shared line pick the app", async ({ db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
     await s.start();
@@ -226,7 +209,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(directs.length).toBe(answered + 1);
   }, T);
 
-  test("one person in two apps: the link notice names no app, SHARE grants and reuses only shareable interests, STOP on one app's line stops every app and START restarts that app only, STOP ALL and the shared line stop every app, leave forgets one app", async () => {
+  test("one person in two apps: the link notice names no app, SHARE grants and reuses only shareable interests, STOP on one app's line stops every app and START restarts that app only, STOP ALL and the shared line stop every app, leave forgets one app", async ({ db: { service, sql, memberOf, outbound, consentOf } }) => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
     const p = newPhone();
@@ -294,7 +277,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await count(sql`select count(*)::int as n from network.messages msg join network.members m on m.id = msg.member_id where m.app_id = 'love' and m.account_status = 'removed'`)).toBe(0);
   }, T);
 
-  test("the person cap: at most 3 proactive messages a day across every app, counted at send time; two networks at once cannot pass it", async () => {
+  test("the person cap: at most 3 proactive messages a day across every app, counted at send time; two networks at once cannot pass it", async ({ db: { service, sql, memberOf } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -325,7 +308,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(a.size + b.size).toBe(1);
   }, T);
 
-  test("every app sends through a configured adapter with no approval flag; per-app staff roles; the matching switch refuses a network the registry keeps off", async () => {
+  test("every app sends through a configured adapter with no approval flag; per-app staff roles; the matching switch refuses a network the registry keeps off", async ({ db: { service, sql } }) => {
     {
       const clock = new SimClock(START);
       const sent: SendRequest[] = [];
@@ -381,7 +364,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       .toEqual(["love:nyc:refused:false", `${FR}:nyc:requested:true`, `${FR}:nyc:result:true`]);
   }, T);
 
-  test("shared line: a member's sentence that names another app stays with their app; a bare number in a sentence is not an age", async () => {
+  test("shared line: a member's sentence that names another app stays with their app; a bare number in a sentence is not an age", async ({ db: { service, sql, memberOf } }) => {
     // Before the fix "my ex is on slop.date lol" started a love join, and the next reply "Sounds good,
     // 7 works for me" was read as age 7: a love decline and lowest_age = 7 for an adult.
     const clock = new SimClock(START);
@@ -408,7 +391,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(parseJoinText("Sounds good, 7 works for me", words, true, 20261122).age).toBeUndefined();
   }, T);
 
-  test("shared line: a member joining another app completes it with the first name asked for after an age", async () => {
+  test("shared line: a member joining another app completes it with the first name asked for after an age", async ({ db: { service, sql, memberOf } }) => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
     const p = newPhone();
@@ -428,7 +411,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await memberOf("love", q)).toBeUndefined();
   }, T);
 
-  test("a plain name, age and supported city joins without moving the person's home to the matching city", async () => {
+  test("a plain name, age and supported city joins without moving the person's home to the matching city", async ({ db: { service, sql, consentOf } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     for (const [answer, homeCity] of [["Ari, 29, San Francisco", "sf"], ["Ari, 29, New York", "nyc"],
@@ -453,7 +436,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     }
   }, T);
 
-  test("a text join refused under age cannot retry with an older age (new phone, no person)", async () => {
+  test("a text join refused under age cannot retry with an older age (new phone, no person)", async ({ db: { service, sql } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const kid = newPhone();
@@ -467,7 +450,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await s.accounts.join(APPS[FR], { e164: kid, personId: null }, { firstName: "Kid", age: 30, consent: { sms: true, version: APPS[FR].consent.version } }))).toEqual({ ok: false, error: "under_age" });
   }, T);
 
-  test("STOP on one app's line stops every app; START on the other app's line lets that app's adapter send again; the consent ledger refuses the stopped app after a restart", async () => {
+  test("STOP on one app's line stops every app; START on the other app's line lets that app's adapter send again; the consent ledger refuses the stopped app after a restart", async ({ db: { service, memberOf, consentOf } }) => {
     const clock = new SimClock(START);
     const sent: SendRequest[] = [];
     const provider = { kind: "blooio" as const, send: async (r: SendRequest) => { sent.push(r); return { providerMessageId: `p${sent.length}`, status: "queued" as const }; } };
@@ -494,7 +477,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect([...(await s2.consentRefused(fr, [out("b", frm.id)]))]).toEqual([]);
   }, T);
 
-  test("the cross-app reads work under the network_service role (row-level security on): the cap counts and the member lookup", async () => {
+  test("the cross-app reads work under the network_service role (row-level security on): the cap counts and the member lookup", async ({ db: { service, sql, memberOf } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -517,7 +500,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(apps.map((r: any) => r.app_id)).toEqual([FR, "love"].sort());
   }, T);
 
-  test("staff invite to The Network: an invited membership and one invitation text; the reply with name and age joins", async () => {
+  test("staff invite to The Network: an invited membership and one invitation text; the reply with name and age joins", async ({ db: { service, sql, memberOf } }) => {
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
     const call = (token: string, path: string, b: unknown) =>
@@ -534,14 +517,14 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await sql`select count(*)::int as n from network.staff_audit where action = 'invite'`)[0].n).toBe(4);
   }, T);
 
-  test("a reviewer for one app sees only that app's network in /health", async () => {
+  test("a reviewer for one app sees only that app's network in /health", async ({ db: { service } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const h = await (await s.fetch(new Request(`http://127.0.0.1/health?app=${FR}`, { headers: { authorization: "Bearer fr-tok" } }))).json();
     expect(h.networks.map((x: any) => x.network)).toEqual([`${FR}:nyc`]);
   }, T);
 
-  test("reviewer of record: X-Network-Staff-Id counts only with the console's token", async () => {
+  test("reviewer of record: X-Network-Staff-Id counts only with the console's token", async ({ db: { service, sql } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock, { consoleToken: "adm-tok" });
     const sw = (token: string, staff: string) => s.fetch(new Request(`http://127.0.0.1/apps/${FR}/matching`, {
@@ -560,7 +543,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(all).not.toContain("mallory@example.org");
   }, T);
 
-  test("eight networks tick together without exhausting the connection pool", async () => {
+  test("eight networks tick together without exhausting the connection pool", async ({ db: { service } }) => {
     // Before the fix the pool had 8 connections: 8 ticks each held one for the advisory lock and waited forever for another.
     const clock = new SimClock(START);
     const nets = APP_IDS.flatMap(a => [{ id: `${a}:nyc` }, { id: `${a}:sf` }]);
@@ -570,7 +553,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(result).toBe("done");
   }, T);
 
-  test("public API on the service: login, join two apps with one phone, each host sees only its app, stop one app, export, leave", async () => {
+  test("public API on the service: login, join two apps with one phone, each host sees only its app, stop one app, export, leave", async ({ db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const host = (app: AppId) => `localhost:${5101 + APP_IDS.indexOf(app)}`;
@@ -668,7 +651,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect(await count(sql`select count(*)::int as n from platform.suppression`)).toBe(1);
   }, T);
 
-  test("an unsigned member request cannot issue an invite link or contact the named person", async () => {
+  test("an unsigned member request cannot issue an invite link or contact the named person", async ({ db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -688,7 +671,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       "content-type": "application/json", ...await svcSign(signedInvitationSecret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) }),
     } }));
   };
-  test("the prepared Career signup text joins Career on the shared signed line", async () => {
+  test("the prepared Career signup text joins Career on the shared signed line", async ({ db: { service, consentOf } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock, {
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret },
@@ -720,7 +703,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       .toMatchObject({ outcome: "handled", app: publicAppId("career"), reason: "under_age" });
     expect(await s.memberApps(childPhone)).toEqual([]);
   }, T);
-  test("a committed age correction follows its owner when the old number is reassigned", async () => {
+  test("a committed age correction follows its owner when the old number is reassigned", async ({ db: { service } }) => {
     const clock = new SimClock(START);
     const opts = { env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret } };
     const { s } = service(clock, opts);
@@ -765,7 +748,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await s.people.ageFloorRecord(s.accounts.phoneHash(newNumber)))?.age).toBe(15);
   }, T);
 
-  test.each([{ before: 25, after: 15 }, { before: 15, after: 12 }])("a signed age correction from $before to $after survives interrupted projection", async ({ before, after }) => {
+  test.for([{ before: 25, after: 15 }, { before: 15, after: 12 }])("a signed age correction from $before to $after survives interrupted projection", async ({ before, after }, { db: { service, sql, memberOf } }) => {
     const clock = new SimClock(START);
     const opts = { env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret } };
     const { s } = service(clock, opts);
@@ -840,7 +823,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   };
 
   // spec/cofounderIntent.md, "Story: Keep looking for a cofounder"
-  test("only signed own cofounder goals persist as standing intents without an immediate proposal", async () => {
+  test("only signed own cofounder goals persist as standing intents without an immediate proposal", async ({ db: { service, sql } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const { s } = service(clock, {
       env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret },
@@ -924,7 +907,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/cofounderDispatch.md, "A review, probe and reveal require both exact intents"
-  test("cofounder dispatch rechecks the exact approved intents and mutual consent at the queue", async () => {
+  test("cofounder dispatch rechecks the exact approved intents and mutual consent at the queue", async ({ db: { service, sql } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const sent: SendRequest[] = [];
     const { s } = service(clock, {
@@ -1034,7 +1017,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/profileFactEdit.md, "Only a direct request from the current app member can show their saved facts"
-  test("signed own-fact edits confirm one current fact and keep other apps and members unchanged", async () => {
+  test("signed own-fact edits confirm one current fact and keep other apps and members unchanged", async ({ db: { service, sql } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const { s } = service(clock, { env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret } });
     await s.start();
@@ -1148,7 +1131,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/seedInvitation.md, "Story: Decide whether to join the cohort"
-  test("a scoped staff seed batch is private and only creates membership on its first verified acceptance", async () => {
+  test("a scoped staff seed batch is private and only creates membership on its first verified acceptance", async ({ db: { service, sql, memberOf } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const sent: SendRequest[] = [];
     const { s, otp } = service(clock, {
@@ -1283,7 +1266,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
 
   // spec/memberInvitation.md, "The link goes to the inviter as a reply"
   // spec/memberInvitation.md, "A new verified acceptance can be attributed"
-  test("a signed vouch issues a private single-use invitation for a verified app join", async () => {
+  test("a signed vouch issues a private single-use invitation for a verified app join", async ({ db: { service, sql } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const hashKey = "synthetic-vouch-review-fixture-hash";
     const { s, otp } = service(clock, {
@@ -1426,7 +1409,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/invitationJoinProjection.md, "The inviter's conversation owns a notice after the welcome"
-  test("a verified invitation projects welcome and join notice through their separate city owners", async () => {
+  test("a verified invitation projects welcome and join notice through their separate city owners", async ({ db: { service, sql, outbound } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const { s } = service(clock, { env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret },
       networks: [{ id: "ntwrk:nyc" }, { id: "ntwrk:sf" }] });
@@ -1473,7 +1456,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/expectedMemberInvitation.md, "Only a confirmed expected invitation can enter the shared line queue"
-  test("the signed turn sends one expected invitation and only the intended verified phone can use it", async () => {
+  test("the signed turn sends one expected invitation and only the intended verified phone can use it", async ({ db: { service, sql, memberOf } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const sent: SendRequest[] = [];
     const { s, otp } = service(clock, {
@@ -1617,7 +1600,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/expectedMemberInvitation.md, "Only a confirmed expected invitation can enter the shared line queue"
-  test("the Cloud line offers forwarding without storing a first-contact draft or fetching the carrier", async () => {
+  test("the Cloud line offers forwarding without storing a first-contact draft or fetching the carrier", async ({ db: { service, sql } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const cloudRequests: string[] = [];
     const { s } = service(clock, {
@@ -1676,7 +1659,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   // spec/boundedHelp.md, "Intake keeps only structured home-help details after considering a service"
   // spec/boundedHelp.md, "Fix the roster before review and recheck it at approval"
   // spec/homeHelpConsent.md, spec/privateHomeHelpVenue.md
-  test("reviewed home help reaches only the exact roster and shares the address privately after unanimous consent", async () => {
+  test("reviewed home help reaches only the exact roster and shares the address privately after unanimous consent", async ({ db: { service, sql } }) => {
     const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
     const sent: SendRequest[] = [];
     const { s, otp } = service(clock, { env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret },
@@ -1806,7 +1789,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await sql`select phase from network.bounded_home_help`)[0]!.phase).toBe("Closed");
   }, T);
 
-  test.each([
+  test.for([
     { variant: "a radius and ZIP in one reply", ageReply: "28-38", distanceReply: "within 5 miles of 11211", zipReply: undefined },
     { variant: "short replies with a typo and casual filler", ageReply: "btween 28 and 38", distanceReply: "5 max ig", zipReply: "11211" },
     { variant: "a short radius reply followed by laughter", ageReply: "28-38", distanceReply: "5 haha", zipReply: "11211" },
@@ -1820,7 +1803,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       shortZipReply: "1211 lol", zipReply: "11211" },
   ])("love onboarding is the engine's loop with $variant", async ({
     ageReply, distanceReply, zipReply, shortZipReply, expectedLocation = "11211", expectedZip = "11211",
-  }) => {
+  }, { db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const p = newPhone();
@@ -1867,7 +1850,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     for (const words of ["I'm bi", "women and men", "within 5 miles", distanceReply, "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
   }, T);
 
-  test("love onboarding keeps a confirmed ZIP when an answer mentions work", async () => {
+  test("love onboarding keeps a confirmed ZIP when an answer mentions work", async ({ db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const phone = newPhone();
@@ -1892,7 +1875,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
   }, T);
 
   // spec/loveOnboarding.md, "Only a plain yes confirms the read-back"; spec/loveOnboarding.md, "A correction needs another confirmation"
-  test("love read-back: an orientation correction recomputes a derived seeking set and keeps a stated one; a hedged or conditional answer never confirms", async () => {
+  test("love read-back: an orientation correction recomputes a derived seeking set and keeps a stated one; a hedged or conditional answer never confirms", async ({ db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
     const { s } = service(clock);
     const loveMember = async (id: string) => {

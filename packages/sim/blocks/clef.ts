@@ -22,12 +22,13 @@ import { spawnProcessSync } from "../../core/src/runtime/process.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyHead, CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../engine/src/packs/love/clef.ts";
+import { CLEF_FEATURES, clefFeatures, WorkersAIClefRater } from "../../engine/src/packs/love/clef.ts";
 import { DEFAULT_CLEF_WEIGHTS, loadClefWeights } from "../../engine/src/packs/love/clefWeights.ts";
 import { auditRatings, type AuditMember } from "../../engine/src/packs/love/clef-fit/audit.ts";
 import { planExtraction, runExtraction, type FeatureCacheRow, type ManifestRow } from "../../engine/src/packs/love/clef-fit/features.ts";
 import { DIMS, fitClefWeights, groupResiduals, kendallTau, parseLabel } from "../../engine/src/packs/love/clef-fit/fit.ts";
 import { labelCurve, synthAnswers, synthFit, synthLabels, synthPhotos } from "../src/apps/love/clefSynth.ts";
+import { applyHead } from "../../engine/src/packs/love/clef.ts";
 import { Block, digest, expect } from "./gate.ts";
 
 export const CLEF_PINNED = { seed: 1, perCity: 250, labels: 2000 };
