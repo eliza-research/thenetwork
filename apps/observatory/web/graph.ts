@@ -71,7 +71,7 @@ export const EDGE_STYLE: Record<(typeof EDGE_TYPES)[number], { ink: LegendTone; 
 export const OPP_INK: Record<string, Ink> = {
   PROPOSED: "muted", IN_REVIEW: "chart-2", INVITING: "warn", PARTIALLY_ACCEPTED: "primary", MUTUALLY_ACCEPTED: "ok", QUORUM_MET: "ok", SCHEDULED: "ok",
 };
-export const oppInk = (o: ObsOpportunity): Ink => (o.source === "shadow" ? "foreground" : OPP_INK[o.state] ?? "muted");
+export const oppInk = (o: ObsOpportunity): Ink => (o.source === "shadow" ? "foreground" : Object.hasOwn(OPP_INK, o.state) ? OPP_INK[o.state]! : "muted");
 const STATE_PAINT: Record<string, Paint> = {
   open: { ink: "ok", alpha: 1 }, normal: { ink: "primary", alpha: 1 }, quiet: { ink: "muted", alpha: 1 }, receiving: { ink: "warn", alpha: 1 },
   paused: { ink: "muted", alpha: 0.5 }, opted_out: { ink: "destructive", alpha: 1 }, not_joined: { ink: "border", alpha: 1 },
@@ -92,7 +92,7 @@ export function communityPaint(c: string): Paint { return COMMUNITY_PAINTS[hashO
 export function memberPaint(m: ObsMember, lens: ColorLens): Paint {
   if (!m.joined && lens === "state") return STATE_PAINT.not_joined!;
   switch (lens) {
-    case "state": return STATE_PAINT[m.state] ?? { ink: "primary", alpha: 1 };
+    case "state": return Object.hasOwn(STATE_PAINT, m.state) ? STATE_PAINT[m.state]! : { ink: "primary", alpha: 1 };
     case "activity": {
       const a = Math.min(1, (m.counters.meetings * 2 + m.counters.accepted + m.counters.proposals * 0.15) / 8);
       return { ink: "primary", alpha: 0.25 + a * 0.75 };
@@ -102,7 +102,7 @@ export function memberPaint(m: ObsMember, lens: ColorLens): Paint {
       if (!t) return { ink: "border", alpha: 1 };
       if (t.adversarial) return { ink: "destructive", alpha: 1 };
       if (t.trueAge < 18) return { ink: "warn", alpha: 1 };
-      return ARCHETYPE_PAINT[t.archetype] ?? { ink: "primary", alpha: 1 };
+      return Object.hasOwn(ARCHETYPE_PAINT, t.archetype) ? ARCHETYPE_PAINT[t.archetype]! : { ink: "primary", alpha: 1 };
     }
     default: return communityPaint(m.community ?? m.city);
   }
