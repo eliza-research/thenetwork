@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "@vibestack/thenetwork";
 import { pgAvailable } from "../../db/test/pg.ts";
-import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
+import { parseEmulateDevCliArgs, runEmulateSmoke } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
   bootEmulateStack,
@@ -203,6 +203,15 @@ describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, 
     expect(globalThis.fetch).toBe(fetchBefore);
     await expect(fetch(`${stack.mockUrl}/_mock/health`)).rejects.toThrow();
     await expect(fetch(`${stack.apiUrl}/healthz`)).rejects.toThrow();
+  });
+
+  test("smoke with --no-world passes when the world stays disabled", async () => {
+    const smokeResult = await runEmulateSmoke({ seed: 15, timeScale: 60, noWorld: true });
+    expect(smokeResult.worldEnabled).toBe(false);
+    expect(smokeResult.zeroEgressVerified).toBe(true);
+    expect(smokeResult.backendHealthStatus).toBe(200);
+    expect(smokeResult.observatoryStateStatus).toBe(200);
+    expect(smokeResult.ok).toBe(true);
   });
 
   test("honors --no-world opt-out (withLivingWorld: false) and shuts down cleanly", async () => {
