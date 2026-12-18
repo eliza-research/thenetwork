@@ -43,17 +43,6 @@ This section is newer than the rest of this file. It is checked against `integra
 - **The `slop-live` simulation arm** landed on main in 1c8b5ca ("One slop onboarding loop on the engine module; slop-live arm with its gates", `scripts/sim/slop-live.ts`). The 30-day slop world through the signed webhook is now `pnpm run sim --only pipeline-slop` (`scripts/sim/pipeline-slop.ts`; section 4.1).
 - **#11 section 2 items** are re-checked against main in section 0b below.
 
-### Open: capital fairness gate (fix or waive, founder)
-
-`pnpm run sim --with-capital` (and `pnpm run sim --nightly`) is red on one blocking gate: "NC levers lower the bottom/top V14 ratio by <= 0.02 (95% CI lower bound, paired against every NC lever off)". It is not a code bug. The gate is underpowered:
-
-| Paired seeds | Change in ratio (levers on minus off) | Standard error | 95% CI lower bound | Gate |
-|---|---|---|---|---|
-| 32 (the gate) | -0.012 | 0.023 | -0.056 | fail |
-| 128 (measured 2026-10-09) | -0.011 | 0.012 | -0.034 | fail |
-
-The runs are deterministic (the same seed gives the same result). The per-seed differences have a standard deviation of about 0.13, because one seed's bottom/top ratio divides two decile means of about 27 members each (273 eligible members on seed 1), and the paired ratios correlate only 0.26 (the levers change what happens later in the run), so the pairing removes little noise. The levers raise V14 in both deciles (top decile +0.053, bottom decile +0.032 at 128 seeds), and the top gains more. With the effect near -0.011, the lower bound reaches -0.02 only at about 850-1,000 paired seeds. Options for the founder: (a) waive the gate in writing with these numbers; (b) keep the bound and change the measurement (more members per seed, common random numbers per lever, or a pooled ratio), which is a change to the gate's design and needs approval; (c) treat -0.011 as a real effect and tune the effort lever. The gaming gate passes. The tracked health target (ratio >= 0.80) is 0.697.
-
 ### Open: needs a person, an account or a decision (#11 section 3)
 
 These stay open. Agents cannot do them. Items that the 2026-10-09 founder decisions closed are marked.
@@ -65,7 +54,7 @@ These stay open. Agents cannot do them. Items that the 2026-10-09 founder decisi
 - Copy approval: the SHARE offer, the recycled-number notice, the per-app STOP/HELP texts, the text-join opt-in wording (legal).
 - A new photo consent version (a photo in a probe, relayed photos) and the biometric notice (legal).
 - Relay scope (P7) and the photo-in-probe arm (P5).
-- The fix-or-waive register for the failing tracked slop gates (section 4.1) and same-face ban evasion; the capital gate above.
+- The fix-or-waive register for the failing tracked slop gates (section 4.1) and same-face ban evasion.
 - Clef weights fitted on consented, labelled adult photos, and the bias monitor on real data (P2).
 - 50-100 hand-checked public NYC first-date venues, and booking links (P6).
 - Prototype P4 with 30 scripted and 20 real adults.
@@ -122,7 +111,6 @@ Each item of #11 section 2 was written against `integration/mvp`. This is its st
 | membership-hardening: members cannot change their own number | Done | fin/adversarial-review-fixes: `POST /api/me/phone/start` and `/confirm` (fresh login, code to the new number, ban/hold/in-use checks, consent history and grants move, old sessions end; `platform.phone_changes`, migration 0033), settings control on all four sites, `packages/platform/test/number-change.pg.test.ts`. |
 | membership-hardening: no rebase | Closed (informational) | The branch was not kept. |
 | membership-hardening: text joins have no client IP | Closed (informational) | A known limit: the IP-burst rule applies to web joins; text joins are checked by the number-block and risk-word rules. |
-| sims-and-e2e: the capital block fails | Human or founder | Fix or waive (section 0a, "capital fairness gate"); the waiver is a founder decision. |
 | sims-and-e2e: the age-liar baseline before the student-tell fix is lost | Closed (informational) | Only the new value is reported; nothing to rebuild. |
 | sims-and-e2e: relay and photo adversarial scenarios are todos | Done | `packages/sim/src/apps/slop/adversarial.ts`, gated in `scripts/sim/relay.ts` (docs/results/2026-10-10-relay-heldout.md section 3): scam after the reveal, number swap before both yeses, leak of the other member's details, a minor in the relay, photo in the probe with the flag off, no consent, a minor or a held member. |
 | sims-and-e2e: `pkill -f scripts/sim.ts` incident | Closed (informational) | A note about a past run. Agents no longer run `pkill -f` or kill processes they did not start. |
@@ -164,7 +152,6 @@ Status values: **Done** (in code, on the live path), **Partial**, **Missing**, *
 | Member web | Superseded | The founder correction of 2026-10-19 removed the website account portal (sign-in, settings, member dashboard). The four sites are one React app (`apps/site`) prerendered per brand from spec/sitePages.md: landing, privacy, terms and not-found pages, and a join page on peon.biz only. Stop and per-app leave are text commands; export and deletion go to help@ntwrk.party. | Photo upload and photo consent without a website account page (founder correction 2026-10-19). The facet editor is deferred. |
 | Admin and analytics | Partial | `apps/observatory` has a real mode (`src/sources/real.ts`), the app switcher (`web/apps.tsx`), Member 360 per app (`src/appProfile.ts`), the review and safety screens, and the audit log (`src/staff.ts`). Stale: `src/apps.ts` `PACK_READY` leaves out slop. Shadow runs use networkPack (`src/engineCapture.ts`). There is no bias-monitor panel and no cost panel. | The console deployed behind Cloudflare Access, with a slop shadow run, a bias-monitor panel and a cost panel. |
 | Testing | Partial | Simulations only (founder decision): `pnpm run sim` runs 152 blocking gates in CI (`scripts/sim/`), and the unit, golden and e2e tests were deleted in the cleanup (docs/CLEANUP-REPORT.md). The slop world is `packages/sim/src/apps/slop/`. The network harness is `packages/sim/harness/experiment.ts`. The security suite (`pnpm run security`) is pending a founder decision. | Section 4: the adversarial scenarios are still missing (the end-to-end world is `pnpm run sim --only pipeline` and `--only pipeline-slop`). |
-| Network capital (internal) | Partial (not needed for slop) | `packages/capital`. Events are recorded into `network.capital_events`, but the levers are not read (service README). | Deferred for slop; levers stay off. |
 | App memberships and keyword routing | Done | `service.ts` `route()`, `apps.ts` `keywordApp`, `consent.ts` `leaveTarget`, migration `0003` | (met; deliverability is checked in prototype P3) |
 | App packs | Done | `packages/engine/src/pack.ts` and the conformance rules in `scripts/sim/conformance.ts` (the goldens were replaced by run fingerprints in the cleanup) | (met) |
 | slop.date pack and sim | Sim-only, Partial | `packages/engine/src/packs/dating/*`, `packages/sim/src/apps/slop/*`, `scripts/sim/slop.ts`. Gates: Section 4. | Section 4 gates pass; photo-in-probe and rater in the same state in the sim and live. |
@@ -251,7 +238,7 @@ The order is by dependency. Owner **P** is the platform session (`packages/netwo
 | 10 | **Admin console deploy** | P | 2 | 1, 6 | Cloudflare container Worker behind Cloudflare Access (`apps/observatory/deploy/`), `OBSERVATORY_REAL_ONLY=1`, a fresh sign-in before a PII reveal (runbook-real 6.4 item 3), a bias-monitor panel, a cost panel. |
 | 11 | **Monitoring** | P | 2 | 1 | Nothing in code sends alerts. Needed: an uptime check on `/healthz`, a heartbeat on the staff `/health` (last tick, backlog, refusals), alerts on send failures, review SLA misses, invariant violations and urgent safety reports. Use Railway alerts or a small cron that posts to Slack or email. |
 | 12 | **Cost alerts** | P | 1.5 | 4, 5, 11 | No cost tracking anywhere. Needed: LLM tokens and dollars per call (Surplus), Workers AI calls, Blooio messages per day, a daily and monthly budget, and an alert at 80%. PRD 36.4 asks for a numeric target per active member. |
-| 12b | **Close the network and platform audit findings** | P | 4 | none (can start now) | `docs/audit/2026-10-08-weaknesses.md` lists 321 findings (6 P0, 55 P1). `fixes-core.md` covers only core, engine, judge, sim and capital. The network, platform, observatory and sites findings have no fix report. Check each P0 and slop-relevant P1 against the code and record the result. The P0s: consent-1 (a refusal that names a day read as yes), consent-3, consent-4 (a reporter held as the abuser), matching-e2e-1 (template-only parsing; an unknown area becomes Midtown), and matching-e2e-2 (romance want gate; appears fixed at `network.ts`). The P1s: platform-1 (retry with age 25 after an under-age refusal), platform-2 (delete resets the lowest age and blocks), platform-3 (a recycled number), platform-5 (Turnstile), observatory-1 (XSS), and the 37 hand-offs at `fixes-core.md` 267-316. |
+| 12b | **Close the network and platform audit findings** | P | 4 | none (can start now) | `docs/audit/2026-10-08-weaknesses.md` lists 295 findings (6 P0, 55 P1). `fixes-core.md` covers only core, engine, judge and sim. The network, platform, observatory and sites findings have no fix report. Check each P0 and slop-relevant P1 against the code and record the result. The P0s: consent-1 (a refusal that names a day read as yes), consent-3, consent-4 (a reporter held as the abuser), matching-e2e-1 (template-only parsing; an unknown area becomes Midtown), and matching-e2e-2 (romance want gate; appears fixed at `network.ts`). The P1s: platform-1 (retry with age 25 after an under-age refusal), platform-2 (delete resets the lowest age and blocks), platform-3 (a recycled number), platform-5 (Turnstile), observatory-1 (XSS), and the [network and platform hand-offs](audit/2026-10-08-fixes-core.md#items-for-the-networkplatform-session). |
 | 13 | **Live from first deploy** | Founder | 0 | 1-12 | Replaced by the owner decisions of 2026-11-22: D13 removed the 2 weeks of shadow (sends are real from the first deploy), and D16 removed the staff review of every proposal (the model judge and the age rules decide; PRD 34.6 no longer applies). At least 40 committed NYC adults before `POST /matching {"on":true}` **[FOUNDER]**. |
 
 **Join entry points also need a check.** No site page has an `sms:` link or a keyword call to action; joins are by web OTP or by the person's own AI through MCP. A slop flier must say "text slop", not "text HI": "HI" routes to ntwrk. (The college GTM doc that used "HI" was deleted in the cleanup, row 15 below.) The landing pages use `chatgpt.com/?q=`, which `docs/runbook-deeplink-test.md` row A2 marks "Do not use" (it auto-sends) in favour of `?prompt=`.
@@ -323,7 +310,6 @@ The six founder decisions on the critical path are in [mvp-plan.md](mvp-plan.md)
 | 18 | Rotation of the hash key (`PLATFORM_HASH_KEY`) | No plan; a new key orphans old suppression entries. |
 | 19 | Cloudflare zones and support mailboxes (help@<domain>) | slop.date and friends.help zones stay in the Eliza Labs account for 10 days; mailboxes not checked. |
 | 20 | The weekly check-in: offer it at onboarding too? | First booked plan only. |
-| 21 | Network capital per app or shared | Open (PRD 37, Phase 5). |
 | 22 | When The Network's own NYC matching opens | After slop.date; San Francisco only after the expansion gates (PRD 25.6). |
 
 ## 6. Doc inconsistencies and how they were resolved

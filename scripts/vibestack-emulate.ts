@@ -20,9 +20,7 @@ export const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
 export const PRODUCTION_SCAN_DIRS: readonly string[] = [
   "packages/blooio/src",
-  "packages/capital/src",
   "packages/core/src",
-  "packages/corporation/src",
   "packages/engine/src",
   "packages/mcp/src",
   "packages/network/src",
@@ -139,24 +137,14 @@ const SERVICE_ALIASES: Readonly<Record<string, string>> = {
   "public-events": "public-events",
   "turnstile-verify": "turnstile",
   "turnstile-script": "turnstile",
+  whatsapp: "channels",
+  telegram: "channels",
   daily: "work-comms",
   "work-email": "work-comms",
   "video-meeting": "work-comms",
   runwayml: "runway",
   "runway-api": "runway",
   "heygen-api": "heygen",
-  livekit: "corp-video-avatar",
-  simli: "corp-video-avatar",
-  tavus: "corp-video-avatar",
-  recall: "corp-video-avatar",
-  mercury: "corp-treasury",
-  runpod: "corp-gpu-github",
-  lambda: "corp-gpu-github",
-  hetzner: "corp-gpu-github",
-  "corp-gpu": "corp-gpu-github",
-  "corp-github": "corp-gpu-github",
-  whatsapp: "corp-channels",
-  telegram: "corp-channels",
 };
 
 const EXTENDED_ENV_RE =

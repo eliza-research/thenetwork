@@ -36,22 +36,13 @@ test("the traffic report retains early providers after query truncation and ring
   expect(log.stats().subscribers).toBe(0);
 });
 
-test("the report identifies the age, corporation and discovery services on their mounted routes", async () => {
+test("the report identifies the age, messaging and discovery services on their mounted routes", async () => {
   const mock = await startMockServices({ hostname: "127.0.0.1", port: 0 });
   const traffic = trackFullAppTraffic(mock.traffic);
   try {
     const routes = [
       "/mock/age-assurance/attestations",
-      "/mock/corp/channels/messages",
-      "/mock/corp/compute-pool/batches",
-      "/mock/corp/demand-exchange/admissions",
-      "/mock/corp/evolution/clusters",
-      "/mock/corp/github/repos/thenetwork/core/pulls",
-      "/mock/corp/gpu/jobs",
-      "/mock/corp/missions/campaigns",
-      "/mock/corp/sponsorship/cohorts",
-      "/mock/corp/treasury/accounts",
-      "/mock/corp/video-avatar/sessions",
+      "/mock/channels/messages",
       "/jobs/hn/api/v1/search",
       "/discovery/opendata/nyc",
     ];
@@ -63,9 +54,7 @@ test("the report identifies the age, corporation and discovery services on their
     const summary = traffic.snapshot(0);
     expect(summary.totalRequests).toBe(routes.length);
     expect(summary.manifestServicesHit).toEqual([
-      "age-assurance", "corp-channels", "corp-compute-pool", "corp-demand-exchange", "corp-evolution",
-      "corp-gpu-github", "corp-missions", "corp-sponsorship", "corp-treasury", "corp-video-avatar",
-      "hn-algolia", "public-events",
+      "age-assurance", "channels", "hn-algolia", "public-events",
     ]);
   } finally {
     traffic.stop();

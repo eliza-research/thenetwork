@@ -32,7 +32,7 @@ Independent source verification in read-only `wt3-audit` caught seven errors in 
 | ID | Initial Audit Claim | Verified Ground Truth | Pass 2 Action |
 |---|---|---|---|
 | **E1** | `engine.ts:457-458` duplicated `.get()` check, leaving `"below_threshold"` dead. | False: line 457 calls `.get()`, line 458 calls `.has()`. Live code. | Cut. |
-| **E2** | `capital.social.*` had zero callers and could be deleted directly. | False: `status.ts:576,581` reads `vouchQuality`. | Preserved lightweight `vouchQuality` contract in Wave 1 before slimming `humanVector.ts`. |
+| **E2** | The social fields of `HumanVector` had zero callers and could be deleted directly. | False: `status.ts:576,581` reads `vouchQuality`. | Preserved lightweight `vouchQuality` contract in Wave 1 before slimming `humanVector.ts`. |
 | **E3** | Wire `friends:new_to_city` into matching and `HumanVector`. | Privacy violation: `friends:new_to_city` is `agent_private`. | Cut from matching; wired only matchable `friends:life_stage:`. |
 | **E4** | Edit `spec/connectorTools.md` so 17-year-old `slop` updates return `InboxUpdateRetired`. | Double error: breaks `spec/lock.json` and marks update seen, breaking line 169 at age 18. | Shell-only withhold in `service.ts` for unbound minor `slop` rows; zero spec edits. |
 | **E5** | Add `connector:css` prefix to `package.json` `test:integration`. | Already present in `package.json`. | Cut. |

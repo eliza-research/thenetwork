@@ -356,8 +356,6 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/capital: {}
-
   packages/core:
     dependencies:
       '@aws-sdk/client-s3':
@@ -385,8 +383,6 @@ importers:
       '@elizaos/plugin-network':
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
-
-  packages/corporation: {}
 
   packages/design-system:
     dependencies:

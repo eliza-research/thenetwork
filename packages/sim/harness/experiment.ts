@@ -12,8 +12,7 @@
 // --matching-off: keep the matching arms from sending new intros while the rest of the world runs.
 // --plans off: the Network's planner and plan lane off (default on). --sim-plans on|off: personas
 // answer plan probes, the weekly check-in and crew offers, and plan meetings use the plan oracle
-// (sim WorldOptions.plans); default on when the Network runs plans. --capital: an NC ledger records
-// every event and the Network reads the levers from it (default: events are counted, levers off).
+// (sim WorldOptions.plans); default on when the Network runs plans.
 // Every arm reports the judge's scores (computeMetrics) too, so the Observatory lab can call this.
 import { confirmsProactiveDelivery, observedMembershipMs } from "@thenetwork/core/rules/consolePanels";
 import { simulatedMatchingMode } from "@thenetwork/core/rules/simulationMatching";
@@ -35,7 +34,6 @@ import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { networkPack } from "../../engine/src/packs/network/index.ts";
 import { APPS } from "@thenetwork/platform/apps";
 import { appWiring } from "@thenetwork/network/service/packs";
-import { capitalWiring } from "@thenetwork/network/capital";
 import { ParaphraseAgent } from "./paraphrase.ts";
 
 export interface ArmResult {
@@ -53,8 +51,6 @@ export interface ArmResult {
     planMeetingsHeld: number; planMeetingsEnjoyed: number; maxPlanInvites7d: number; maxIntroInvites7d: number;
     namesBeforeBooking: number; minorsInPlans: number; revealsBeforeQuorum: number;
   };
-  /** Network capital: ledger events emitted by type, and (with --capital) the ledger's entries and rejected events. */
-  capital?: { events: Record<string, number>; entries?: number; rejected?: number; members?: number; fraudQueued?: number };
   /** The judge on the same records (computeMetrics): safety gates that must stay 0. */
   judge: { invariants: number; byRule: Record<string, number>; canaryLeaks: number; minorContacts: number; examples?: { rule: string; detail: string }[] };
   /**
@@ -110,7 +106,7 @@ const EXPERIMENT_ARMS = ["push_baseline", "push_v2", "consent"] as const;
 type ExperimentArm = typeof EXPERIMENT_ARMS[number];
 type ExperimentResult = ArmResult & { app: AppId; pack: string };
 
-export async function runArm(arm: ExperimentArm, o: { days: number; seed: number; cities?: import("@thenetwork/core").City[]; personas?: Persona[]; network?: NetworkOptions; liveAsks?: boolean; timeAware?: boolean; simPlans?: boolean; capital?: boolean; paraphrase?: boolean; onRecords?: (records: RunRecord[]) => void }): Promise<ExperimentResult> {
+export async function runArm(arm: ExperimentArm, o: { days: number; seed: number; cities?: import("@thenetwork/core").City[]; personas?: Persona[]; network?: NetworkOptions; liveAsks?: boolean; timeAware?: boolean; simPlans?: boolean; paraphrase?: boolean; onRecords?: (records: RunRecord[]) => void }): Promise<ExperimentResult> {
   const activeCities = o.cities && o.cities.length > 0 ? o.cities : ["nyc" as const];
   const app = typeof o.network?.app === "object" ? o.network.app : APPS[o.network?.app ?? "ntwrk"];
   const wiring = appWiring(app.id, activeCities[0]);
@@ -121,12 +117,10 @@ export async function runArm(arm: ExperimentArm, o: { days: number; seed: number
   const personas = app.id === "ntwrk" ? population : population.filter(p => p.public.claimedAge >= app.minJoinAge);
   const manifest = await fileAt(`${DATA_DIR}/manifest.json`).json();
   const start = manifest.snapshotNow as number;
-  const cap = arm === "consent" && o.capital ? capitalWiring() : undefined;
   const consent = arm === "push_baseline" ? undefined : new ConsentNetwork({
     seed: o.seed, inlineJudge: simulatedReviewJudge({ exceptions: false }),
     hooks: wiring.hooks, plansConfig: wiring.plansConfig, plans: wiring.plans,
     ...(arm === "push_v2" ? { probes: false, selective: false, growth: false, plans: false } : {}), ...o.network,
-    ...(cap ? { onLedger: cap.onLedger, capital: cap.capital } : {}),
     app, pack, engine: { ...wiring.engine, cities: activeCities, ...o.network?.engine },
   });
   const simPlans = o.simPlans ?? (arm === "consent" && (o.network?.plans ?? wiring.plans) !== false);
@@ -152,7 +146,6 @@ export async function runArm(arm: ExperimentArm, o: { days: number; seed: number
   const res = summarize(arm, o.days, records, w, consent);
   o.onRecords?.(records);
   if (o.paraphrase) res.paraphrase = true;
-  if (consent) res.capital = { events: { ...consent.ledgerCounts }, ...(cap ? { entries: cap.ledger.all().length, rejected: cap.rejected(), fraudQueued: consent.fraudItems().length } : {}) };
   return { ...res, app: runApp, pack: pack.id };
 }
 
@@ -314,7 +307,7 @@ if (import.meta.main) {
     days: { type: "string", default: "21" }, seed: { type: "string", default: "1" }, only: { type: "string" }, app: { type: "string", default: "ntwrk" },
     "live-asks": { type: "boolean", default: false }, "time-aware": { type: "boolean", default: false },
     "primed-met": { type: "string" }, "primed-partial": { type: "string" }, "primed-identity": { type: "string" }, "max-new": { type: "string" },
-    plans: { type: "string", default: "on" }, "sim-plans": { type: "string" }, capital: { type: "boolean", default: false },
+    plans: { type: "string", default: "on" }, "sim-plans": { type: "string" },
     paraphrase: { type: "boolean", default: false },
     "matching-off": { type: "boolean", default: false },
   } });
@@ -337,12 +330,12 @@ if (import.meta.main) {
     const t0 = performance.now();
     const network: NetworkOptions = { app: a.app, ...(a["max-new"] ? { maxNewPerDay: Number(a["max-new"]) } : {}), ...(a.plans === "off" ? { plans: false } : {}), ...(a["matching-off"] ? { matchingEnabled: false } : {}) };
     const r = await runArm(arm, {
-      days: Number(a.days), seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, capital: a.capital, paraphrase: a.paraphrase,
+      days: Number(a.days), seed, liveAsks: a["live-asks"], timeAware: a["time-aware"], network, paraphrase: a.paraphrase,
       ...(a["sim-plans"] ? { simPlans: a["sim-plans"] === "on" } : {}),
     });
     out.push(r);
     process.stderr.write(`${arm}: ${Math.round(performance.now() - t0)}ms\n`);
   }
-  console.log(JSON.stringify({ primedModel: PRIMED_MODEL, liveAsks: a["live-asks"], timeAware: a["time-aware"], plans: a.plans, simPlans: a["sim-plans"] ?? "default", capital: a.capital, results: out }, null, 2));
+  console.log(JSON.stringify({ primedModel: PRIMED_MODEL, liveAsks: a["live-asks"], timeAware: a["time-aware"], plans: a.plans, simPlans: a["sim-plans"] ?? "default", results: out }, null, 2));
   process.exit(0);
 }

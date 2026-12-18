@@ -144,7 +144,6 @@ The product specification ([spec/product/README.md](../spec/product/README.md)) 
 - **Share.** The text SHARE reply is the only share path and copies interests (spec/baseProfileShare.md). The sites have no share route.
 - **Carrier lookup.** The OTP path does not check VoIP, landline or recent port.
 - **Invites inside the Network conversation.** The runtime gives the Network no `ctx.invite`, so a member who asks the Network for an invite link gets the "invites are not open" answer (`invitesNotOpen`). Staff invites by phone and the member invitation links (spec/memberInvitation.md) are separate paths.
-- **Network capital.** The service records capital events (`network.capital_events`), but its levers do not read them yet (`packages/network/service/runtime.ts`).
 
 Known gaps that this pass did not check against the code:
 

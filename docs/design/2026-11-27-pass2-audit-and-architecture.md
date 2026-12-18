@@ -165,7 +165,7 @@ Every bug below was empirically verified against HEAD `0a65071f4` (sources `#92`
 ## 4. Cross-System Deep Integration Blueprint
 
 ### 4.1 Clean Integration with `apps/marketing/` (Strict Schema Wall, Narrow Bridges)
-`apps/marketing/db/schema.sql` (17 tables, 7 cities, BD venue deals, Luma/Eventbrite/Partiful discovery, 18-archetype VIP salons, Thompson-sampling bandits) enforces strict isolation from `platform.*`, `network.*`, and `packages/capital`. Connect only through four narrow, PII-free bridges (`#94`):
+`apps/marketing/db/schema.sql` (17 tables, 7 cities, BD venue deals, Luma/Eventbrite/Partiful discovery, 18-archetype VIP salons, Thompson-sampling bandits) enforces strict isolation from `platform.*` and `network.*`. Connect only through four narrow, PII-free bridges (`#94`):
 
 1. **Unified Global `STOP` / Suppression Fence (P0):**
    - Today `marketing.humans.stopped` (`apps/marketing/db/schema.sql:142`) and `platform.external_prospect_suppressions` (`0098:314`) are blind to each other.

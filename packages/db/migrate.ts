@@ -92,7 +92,6 @@ export function checkNumbers(ids: string[]): void {
  */
 export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
   ["0073_erasure_ledger", "0074_erasure_ledger"],
-  ["0074_capital_event_seq", "0075_capital_event_seq"],
   ["0075_photo_reservation", "0076_photo_reservation"],
   ["0076_profile_suggestion_source_time", "0077_profile_suggestion_source_time"],
   ["0077_photo_upload_links", "0078_photo_upload_links"],

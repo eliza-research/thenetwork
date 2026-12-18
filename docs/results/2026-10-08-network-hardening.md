@@ -106,7 +106,7 @@ Limits:
 | matching-e2e-M2 | The judge runs only when `engineLLM` is wired. `effectiveEngineConfig()` reports `judge.enabled`. |
 | matching-e2e-6, -7, -15 | Exposure debt round-trips through the state. A request is "fulfilled" only after the requester and someone else attended. Reveal decisions are counted when they happen: `revealYes + revealNo + revealExpired = reveals`. Request search has a load term and a seeded tie-break. |
 | attention-MISSED-1, -2 | `planLedger` carries `repliedAt`. A blocked pair in a plan drops only the later joiner. |
-| core-m2, capital-m1, capital-m4, engine-attention-plans-7, -15 | The guard cache key includes facet values. `ledgerReader` uses the ledger's own config. Review credit is counted once per item and reviewer. `view()` passes `categoriesOptIn`. An unknown age is treated as a minor. |
+| core-m2, engine-attention-plans-7, -15 | The guard cache key includes facet values. `view()` passes `categoriesOptIn`. An unknown age is treated as a minor. |
 | (found in this work) | A plan probe went to a member on an announced trip. The Network now checks `inNyc` up to the plan's end before it sends a plan probe. |
 | (found in this work) | The snapshot cache could be up to 20 minutes stale after a member's own message, for example a trip just announced. A restarted Network then saw a different snapshot than an uninterrupted one. Every inbound message now refreshes the snapshot. |
 

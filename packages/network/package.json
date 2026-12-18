@@ -6,7 +6,6 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./capital": "./src/capital.ts",
     "./copy": "./src/copy.ts",
     "./exchange": "./src/exchange.ts",
     "./geo": "./src/geo.ts",
