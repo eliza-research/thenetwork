@@ -7,7 +7,7 @@ import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import type { ConsentNetwork, ReviewItem } from "../src/network.ts";
@@ -126,9 +126,11 @@ test.runIf(pgAvailable).each([
     if (closedHours) {
       expect(backup.hours.length).toBeGreaterThan(0);
       clock.advance(closedHours * HOUR);
+      await upsertVenue(sql, { ...backup, walkInGroupCapacity: backupCapacity, hours: backup.hours.map(slot => ({ ...slot, closeMin: 13 * 60 })) });
       await runtime().tick();
       expect(pivots).toBe(1);
       expect((await runtime().pg.load())?.opps.find(o => o.id === oppId)).toMatchObject({ venueId: "inwood-hill", backupVenueId: backup.id });
+      await upsertVenue(sql, { ...backup, walkInGroupCapacity: backupCapacity });
       clock.advance(12 * HOUR);
     }
     await runtime().tick();

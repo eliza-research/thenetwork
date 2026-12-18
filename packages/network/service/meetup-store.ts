@@ -672,11 +672,15 @@ export async function upsertVenue(sql: SQL, venue: VenueRecord): Promise<VenueRe
       yelp_rating = excluded.yelp_rating,
       google_place_id = coalesce(excluded.google_place_id, platform.venues.google_place_id),
       yelp_id = coalesce(excluded.yelp_id, platform.venues.yelp_id),
-      status = excluded.status,
-      closure_reports = excluded.closure_reports,
-      verified_open_at = coalesce(excluded.verified_open_at, platform.venues.verified_open_at),
+      status = case
+        when platform.venues.status = 'active' or excluded.status = 'closed_permanent' then excluded.status
+        else platform.venues.status end,
+      closure_reports = greatest(platform.venues.closure_reports, excluded.closure_reports),
+      verified_open_at = case
+        when platform.venues.status = 'active' then coalesce(excluded.verified_open_at, platform.venues.verified_open_at)
+        else platform.venues.verified_open_at end,
       geo_expires_at = excluded.geo_expires_at,
-      recheck_after = excluded.recheck_after,
+      recheck_after = case when platform.venues.status = 'active' then excluded.recheck_after else platform.venues.recheck_after end,
       persona_priors = excluded.persona_priors,
       updated_at = now()
     returning *

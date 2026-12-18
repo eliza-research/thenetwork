@@ -4,7 +4,7 @@ import { publicAppId, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { PgAudit } from "../../../apps/observatory/src/staff.ts";
 import type { AuditEntry } from "../../../apps/observatory/src/types.ts";
 import { APPS } from "../../platform/src/apps.ts";

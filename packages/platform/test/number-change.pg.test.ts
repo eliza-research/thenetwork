@@ -16,7 +16,7 @@ import { NetworkService } from "../../network/service/service.ts";
 import { APPS } from "../src/apps.ts";
 import { createPublicApi } from "../src/api.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const MIN = 60_000;
