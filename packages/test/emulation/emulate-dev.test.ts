@@ -6,9 +6,11 @@ import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
   bootEmulateStack,
+  EMULATE_DEFAULT_CITIES,
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
+  normalizeEmulateCities,
   parseEmulatePort,
   resolveAllowedDevPgPort,
 } from "./emulate-stack.ts";
@@ -112,7 +114,14 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
-  });
+});
+
+test("seeds the default cities when the city list is empty and drops duplicates", () => {
+expect(normalizeEmulateCities(undefined)).toEqual(EMULATE_DEFAULT_CITIES);
+expect(normalizeEmulateCities([])).toEqual(EMULATE_DEFAULT_CITIES);
+expect(normalizeEmulateCities(["nyc", "nyc", "sf"])).toEqual(["nyc", "sf"]);
+expect(normalizeEmulateCities(["miami"])).toEqual(["miami"]);
+});
 });
 
 describe.skipIf(!pgAvailable)("bootEmulateStack interactive polish (live ticks, autonomous matchmaker, engineJudge)", () => {
