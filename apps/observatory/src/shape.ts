@@ -16,7 +16,10 @@ export function stripOracle(o: ObsOpportunity, truth: boolean): ObsOpportunity {
 export const anonName = (id: string) => `Member ${id.replace(/^.*[:-]/, "").slice(-4) || id.slice(-4)}`;
 
 export function countsMember(m: ObsMember): ObsMember {
-  const { age: _a, minor: _m, ageUnknown: _u, trust: _t, occupation: _o, controlled: _c, declined: _d, weekly: _w, calendar: _k, community: _g, ...rest } = m;
+  // Counts-only: no neighbourhood, no inviter edge, no exact join time.
+  // The anonymised name did not help while area + invitedBy + joinedAt
+  // still singled the member out in the counts view.
+  const { age: _a, minor: _m, ageUnknown: _u, trust: _t, occupation: _o, controlled: _c, declined: _d, weekly: _w, calendar: _k, community: _g, area: _area, invitedBy: _invitedBy, joinedAt: _joinedAt, ...rest } = m;
   return { ...rest, name: anonName(m.id) } as ObsMember;
 }
 
