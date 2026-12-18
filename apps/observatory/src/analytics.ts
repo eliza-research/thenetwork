@@ -641,6 +641,22 @@ export function exportAnalyticsPayload(data: unknown, format: "json" | "csv"): {
     }
     return { body: lines.join("\n"), contentType: "text/csv; charset=utf-8" };
   }
+  const sql = data as ObservatorySqlResult;
+  if (Array.isArray(sql?.columns) && Array.isArray(sql?.rows)) {
+    // The CSV branch masks every cell with maskPii; the JSON branch must not
+    // hand the same SQL result back unmasked just because the format differs.
+    const masked = {
+      ...sql,
+      columns: sql.columns.map(c => maskPii(String(c))),
+      rows: sql.rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [
+        maskPii(k),
+        typeof v === "string" ? maskPii(v)
+          : typeof v === "number" ? (maskPii(String(v)) === String(v) ? v : maskPii(String(v)))
+          : v !== null && typeof v === "object" ? maskPii(JSON.stringify(v)) : v,
+      ]))),
+    };
+    return { body: JSON.stringify(masked, null, 2), contentType: "application/json; charset=utf-8" };
+  }
   return { body: JSON.stringify(data, null, 2), contentType: "application/json; charset=utf-8" };
 }
 
