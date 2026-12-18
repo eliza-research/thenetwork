@@ -101,9 +101,15 @@ function looksEncodedDigest(value: string): boolean {
   if (/[0-9a-f]{12,}/i.test(value)) return true;
   const compact = value.replace(/[._-]/g, "");
   if (/^[0-9a-f]{12,}$/i.test(compact)) return true;
-  for (const match of value.match(/[A-Za-z0-9_-]{16,}/g) ?? []) {
-    const classes = [/[a-z]/, /[A-Z]/, /[0-9]/].filter(re => re.test(match)).length;
-    if (classes >= 2 || match.length >= 24) return true;
+  const dotJoined = value.replace(/\./g, "");
+  for (const token of [dotJoined, ...(value.match(/[A-Za-z0-9_-]{16,}/g) ?? [])]) {
+    if (!/^[A-Za-z0-9_-]{16,}$/.test(token)) continue;
+    const hasLower = /[a-z]/.test(token);
+    const hasUpper = /[A-Z]/.test(token);
+    const hasDigit = /[0-9]/.test(token);
+    const classes = [hasLower, hasUpper, hasDigit].filter(Boolean).length;
+    if (hasUpper && classes >= 2) return true;
+    if (token.length >= 32 && classes >= 2) return true;
   }
   return false;
 }

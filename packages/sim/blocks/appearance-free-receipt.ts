@@ -38,11 +38,14 @@ const FORBIDDEN_BODY_TERMS = [
 ];
 const FORBIDDEN_SOURCE = /node:fs|writeFile|\bfetch\s*\(|node:http|node:net|Math\.random|Date\.now/;
 const BASE64URL_HASH_ID = "lb_HwNjt231B_te4c7xpZBE4TCMH3JhuUmCoT-Z8nKQ";
+const BASE64URL_DOT_HASH_ID = "lb_HwNjt231B_te.4c7xpZBE4TCMH3J.huUmCoT-Z8nKQ";
 const SHORT_HEX_HASH_ID = "95bfc7c0d8eddb7d";
 const BENIGN_IDENTIFIERS: [string, Partial<NonPrivateRunInput>][] = [
   ["app_photography", { app: "photography" }],
   ["app_hidden_lake", { app: "hidden_lake" }],
   ["run_photo_run", { run_id: "photo_run" }],
+  ["run_non_private_year", { run_id: "non_private_run_2026" }],
+  ["app_winter_solstice_year", { app: "winter_solstice_2026" }],
 ];
 
 function rejectsBuild(input: unknown): boolean {
@@ -80,6 +83,8 @@ function buildRejections(): [string, unknown][] {
     ["body string days", { ...SAMPLE, days: "14" as unknown as number }],
     ["body bad run_id", { ...SAMPLE, run_id: "!" }],
     ["body base64url hash run_id", { ...SAMPLE, run_id: `r_${BASE64URL_HASH_ID.slice(0, 40)}` }],
+    ["body dot-split base64url run_id", { ...SAMPLE, run_id: BASE64URL_DOT_HASH_ID }],
+    ["body dot-split base64url app", { ...SAMPLE, app: BASE64URL_DOT_HASH_ID }],
     ["match truncated hex match_id", { ...base, matches: [{ ...match, match_id: SHORT_HEX_HASH_ID }] }],
     ["body non-array matches", { ...SAMPLE, matches: {} }],
   ];
@@ -219,18 +224,20 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     }
   });
   b.gate(
-    "appearance-free receipt accepts benign identifiers such as photography and hidden_lake",
+    "appearance-free receipt accepts benign identifiers such as photography, hidden_lake and year-suffixed IDs",
     benignResults.every(([, ok]) => ok),
     benignResults.filter(([, ok]) => !ok).map(([label]) => label).join(",") || `${benignResults.length}/${benignResults.length}`,
   );
 
   const encodedRejections = [
     ["run_id base64url hash", { ...SAMPLE, run_id: `r_${BASE64URL_HASH_ID.slice(0, 40)}` }],
+    ["run_id dot-split base64url hash", { ...SAMPLE, run_id: BASE64URL_DOT_HASH_ID }],
+    ["app dot-split base64url hash", { ...SAMPLE, app: BASE64URL_DOT_HASH_ID }],
     ["match_id truncated hex hash", { ...SAMPLE, matches: [{ ...SAMPLE.matches[0]!, match_id: SHORT_HEX_HASH_ID }] }],
   ];
   const encodedRejected = encodedRejections.filter(([, input]) => rejectsBuild(input)).map(([label]) => label);
   b.gate(
-    "appearance-free receipt filter rejects base64url and truncated hex digests in identifiers",
+    "appearance-free receipt filter rejects contiguous and dot-split base64url plus truncated hex digests in identifiers",
     encodedRejected.length === encodedRejections.length,
     encodedRejections.map(([label]) => label).filter(label => !encodedRejected.includes(label)).join(",") || `${encodedRejected.length}/${encodedRejections.length}`,
   );
