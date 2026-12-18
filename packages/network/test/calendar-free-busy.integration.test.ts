@@ -234,3 +234,38 @@ test("a plan invitation on a tick uses calendar evidence observed after the tick
   const opp = world.net.exportState().opps.find(entry => entry.id === item.oppId)!;
   expect(opp.planRun?.answers.m0).toBe("no");
 });
+
+test.each([
+  { name: "overlapping", offset: 10 * MINUTE, booksPicked: false },
+  { name: "adjacent", offset: 30 * MINUTE, booksPicked: true },
+])("a work video slot is rechecked against current calendar busy time ($name busy interval)", async ({ offset, booksPicked }) => {
+  // spec/calendarFreeBusy.md, "A known busy interval excludes the slot and incomplete coverage cannot make it free"
+  let busy: attention.TimeSlot | undefined;
+  const created: number[] = [];
+  const world = new Mini([
+    { id: "a", name: "Ana Diaz", age: 30, area: "Williamsburg", interests: ["startups", "video"], skills: ["typescript"], quietHours: [23, 7] },
+    { id: "b", name: "Ben Ito", age: 33, area: "SoHo", interests: ["startups", "video"], skills: ["product"], quietHours: [23, 7] },
+  ], { app: "career", plans: false, growth: false, calendarFreeBusy: scope => {
+    if (!busy || scope.memberId !== "a") return;
+    const { grant, observation } = authorized(scope);
+    return { grant, observation: { ...observation, busy: [busy] } };
+  } }, { createVideoMeeting: req => { created.push(req.startAt); return { url: `https://meet.ntwrk.party/room/${req.oppId}` }; } });
+  await world.onboard("a", "b");
+  await world.say("a", "CALENDAR");
+  const oppId = world.propose(["a", "b"], { category: "professional", objective: "Video intro" });
+  expect(await world.runUntil(() => world.probed("a"), 2 * DAY)).toBe(true);
+  await world.say("a", "a works");
+  expect(await world.runUntil(() => world.probed("b"), DAY)).toBe(true);
+  const picked = world.to("b").find(sent => sent.meta.probe?.key === oppId)?.meta.timeOptions?.[0];
+  expect(picked).toBeDefined();
+  busy = { start: picked!.start + offset, end: picked!.start + offset + 10 * MINUTE };
+  await world.say("b", "a works");
+  const opp = world.net.exportState().opps.find(item => item.id === oppId)!;
+  if (booksPicked) {
+    expect(opp.workIntro?.channel).toBe("ScheduledVideo");
+    expect(created).toEqual([picked!.start]);
+  } else {
+    expect(created).not.toContain(picked!.start);
+    for (const start of created) expect(start + 30 * MINUTE <= busy.start || busy.end <= start).toBe(true);
+  }
+});

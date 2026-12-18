@@ -6652,7 +6652,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     const candPicks = o.picks?.[cand] ?? [];
     const mgrPicks = o.picks?.[mgr] ?? [];
     const commonVideoSlot = candPicks.length && mgrPicks.length
-      ? candPicks.filter(t => mgrPicks.includes(t) && t >= now + MIN_NOTICE).sort((a, b) => a - b)[0]
+      ? candPicks.filter(t => mgrPicks.includes(t) && t >= now + MIN_NOTICE
+          && this.calendarAllows([cand, mgr], { start: t, end: t + 30 * MINUTE }, now)).sort((a, b) => a - b)[0]
       : undefined;
     const wantsVideo = o.tags.includes("video") || o.tags.includes("video_call") || commonVideoSlot !== undefined;
     const wantsEmail = o.tags.includes("email") || o.tags.includes("warm_email");
