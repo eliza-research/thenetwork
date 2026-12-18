@@ -2,7 +2,7 @@
 import type { PhoneConfirmAnswer, PhoneStartAnswer } from "@thenetwork/core/rules/phonePage";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
-const unreachable = (result: StepAnswer): boolean => !result.reached || result.status === 502 || result.status === 503;
+const unreachable = (result: StepAnswer): boolean => !result.reached || result.status === 502 || result.status === 503 || result.status === 504;
 
 const startRefusals: Readonly<Record<string, PhoneStartAnswer>> = {
   "400 invalid_phone": "PhoneStartInvalidPhone",
