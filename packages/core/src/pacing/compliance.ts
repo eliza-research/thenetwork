@@ -422,9 +422,79 @@ export function normalizeContactValue(
     const lower = trimmed.toLowerCase().replace(/\.$/, "");
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower) ? lower : null;
   }
-  const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
-  if (!cleanHandle) return null;
-  const cleanPlatform = platform?.trim().toLowerCase();
+  return normalizeHandleValue(trimmed, platform?.trim().toLowerCase() || undefined);
+}
+
+const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** Platform spellings that name the same handle namespace. */
+const HANDLE_PLATFORM_ALIASES: Record<string, string> = {
+  ig: "instagram",
+  insta: "instagram",
+  instagram: "instagram",
+  tt: "tiktok",
+  tiktok: "tiktok",
+  x: "twitter",
+  twitter: "twitter",
+  threads: "threads",
+  snap: "snapchat",
+  snapchat: "snapchat",
+  fb: "facebook",
+  facebook: "facebook",
+  yt: "youtube",
+  youtube: "youtube",
+  reddit: "reddit",
+  linkedin: "linkedin",
+};
+/** Profile-URL hosts, the namespace they belong to, and any fixed path prefix before the handle. */
+const HANDLE_HOSTS: Record<string, { platform: string; prefix?: string }> = {
+  "instagram.com": { platform: "instagram" },
+  "tiktok.com": { platform: "tiktok" },
+  "twitter.com": { platform: "twitter" },
+  "x.com": { platform: "twitter" },
+  "threads.net": { platform: "threads" },
+  "snapchat.com": { platform: "snapchat" },
+  "facebook.com": { platform: "facebook" },
+  "youtube.com": { platform: "youtube" },
+  "reddit.com": { platform: "reddit", prefix: "user" },
+  "linkedin.com": { platform: "linkedin", prefix: "in" },
+};
+/** First path segments that are site pages, never a member handle. */
+const HANDLE_RESERVED = new Set([
+  "explore", "reels", "reel", "p", "accounts", "direct", "stories", "search",
+  "home", "login", "signup", "settings", "watch", "shorts", "channel", "user", "u", "in",
+]);
+
+/**
+ * A handle suppression must match however the handle was recorded: bare ("@sam"),
+ * platform-prefixed ("ig: sam") and profile-URL ("instagram.com/sam") forms of the
+ * same handle normalize identically, so an opt-out recorded from an imported
+ * profile URL still suppresses the bare handle (and vice versa). A URL or prefix
+ * naming a different platform than the caller asked for is not this contact.
+ */
+function normalizeHandleValue(trimmed: string, platform: string | undefined): string | null {
+  const wanted = platform ? (HANDLE_PLATFORM_ALIASES[platform] ?? platform) : undefined;
+  let value = trimmed;
+  let derived: string | undefined;
+
+  const prefixed = /^([a-z][a-z0-9_-]{0,31})\s*:\s*(.+)$/i.exec(value);
+  const urlLike = /^(?:https?:\/\/)?(?:www\.|m\.)?([a-z0-9-]+\.[a-z]{2,})(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(value);
+  if (urlLike && HANDLE_HOSTS[urlLike[1]!.toLowerCase()]) {
+    const host = HANDLE_HOSTS[urlLike[1]!.toLowerCase()]!;
+    derived = host.platform;
+    const segments = (urlLike[2] ?? "").split("/").filter(Boolean);
+    if (host.prefix && segments[0]?.toLowerCase() === host.prefix) segments.shift();
+    else if (host.platform === "reddit" && segments[0]?.toLowerCase() === "u") segments.shift();
+    else if (host.prefix) return null;
+    value = segments[0] ?? "";
+  } else if (prefixed && HANDLE_PLATFORM_ALIASES[prefixed[1]!.toLowerCase()]) {
+    derived = HANDLE_PLATFORM_ALIASES[prefixed[1]!.toLowerCase()];
+    value = prefixed[2]!.trim();
+  }
+  if (derived && wanted && derived !== wanted) return null;
+
+  const cleanHandle = value.replace(/^@+/, "").replace(/\/+$/, "").toLowerCase();
+  if (!HANDLE_RE.test(cleanHandle) || HANDLE_RESERVED.has(cleanHandle)) return null;
+  const cleanPlatform = platform ?? derived;
   return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
 }
 
