@@ -85,7 +85,7 @@ class WorkersAiPhotoScreen implements PhotoScreen {
   }
 
   async screen(image: PhotoScreenImage, app: AppId): Promise<PhotoScreenResult> {
-    if (image.bytes.byteLength > ratingMaxBytes) return { kind: "unusable" };
+    if (image.bytes.byteLength === 0 || image.bytes.byteLength > ratingMaxBytes) return { kind: "unusable" };
     const hash = createHash("sha256").update(image.contentType).update("\0").update(image.bytes).digest("hex");
     const cached = this.cacheGet(hash);
     if (cached) return cached;
