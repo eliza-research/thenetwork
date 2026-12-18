@@ -1,29 +1,30 @@
-import { SQL } from "../../../../packages/core/src/runtime/postgres.ts";
-import { heldMeetingMinimum, observatoryMeetingHeld, observatoryProposalCounts } from "../../../../packages/core/src/generated/observatoryRoster.ts";
-import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDeliveryGuard, consolePreparedBodyWithheld, type ConsoleDeliveryGuard } from "../../../../packages/core/src/generated/consoleMemberView.ts";
-import { confirmationWindowHours } from "../../../../packages/core/src/generated/meetingSettlement.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { heldMeetingMinimum, observatoryMeetingHeld, observatoryProposalCounts } from "@thenetwork/core/rules/observatoryRoster";
+import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDeliveryGuard, consolePreparedBodyWithheld, type ConsoleDeliveryGuard } from "@thenetwork/core/rules/consoleMemberView";
+import { confirmationWindowHours } from "@thenetwork/core/rules/meetingSettlement";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
-  MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
-  trajectoryBlobStoreFromEnv, validAge,
+  ALL_SEED_VENUES, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
+  MemoryHotCache, RealClock, seedVenuesForCity,
+  validAge,
   type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, trajectoryBlobStoreFromEnv } from "@thenetwork/core/trajectory";
 import {
   buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
-import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
-import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../../packages/core/src/generated/matchLane.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory, teenGenerator } from "@thenetwork/core/rules/matchLane";
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
 import { safetyHoldKillTripped } from "@thenetwork/core/src/generated/automatedReview.ts";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { copy, OUTREACH, teenMeetingEndOf } from "@thenetwork/network";
 import { CONNECTION } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
-import { confirmedProactiveDeliveryStatuses } from "../../../../packages/core/src/generated/consolePanels.ts";
+import { confirmedProactiveDeliveryStatuses } from "@thenetwork/core/rules/consolePanels";
 import { runEngineSummarized, storedRunSummary, type StoredRunSummary } from "../engineCapture.ts";
 import { describe, onTimeline, requestLabel, type EventRow } from "../events.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, reportsFromCases, safetyInfo, scorecard, type MsgMeta } from "../health.ts";
@@ -40,8 +41,8 @@ import { APP_TO_DOMAIN, appUrlEnv, DEFAULT_APP, DOMAIN_IDS, inferDomain, isDomai
 import { serviceAlerts, ServiceClient, serviceFromEnv, type ServiceConfig } from "./service.ts";
 import type { GatheringRequest } from "../gatherings.ts";
 import type { StaffStepForward } from "../staffSteps.ts";
-import { staffSearchHitVisible } from "../../../../packages/core/src/generated/staffSearch.ts";
-import { staffHistoryHasEarlier, staffHistoryPageSize } from "../../../../packages/core/src/generated/staffHistory.ts";
+import { staffSearchHitVisible } from "@thenetwork/core/rules/staffSearch";
+import { staffHistoryHasEarlier, staffHistoryPageSize } from "@thenetwork/core/rules/staffHistory";
 import { Listeners, searchPattern, snippet, type DataSource, type HistoryCursor, type ViewOptions } from "./source.ts";
 
 export interface RealOptions {
@@ -185,8 +186,8 @@ async function teenRuleHeldAt(e: TeenEvidence, sql: SQL, oppId: string, ids: rea
 const TEEN_NOTICE_TYPES = new Set(["info", "cancellation"]);
 
 function teenScopeNoticeAt(e: TeenEvidence, memberId: string, body: string, t: number, others: readonly string[]): boolean {
-  if (!e.readable || !teenFriendApp(e.app) || !teenSwitchOnAt(e.switches, t) || !body.includes(copy.minorTeenFriends)) return false;
-  const rest = body.split(copy.minorTeenFriends).join(" ");
+  if (!e.readable || !teenFriendApp(e.app) || !teenSwitchOnAt(e.switches, t) || !body.includes(copy.minorTeenFriendship)) return false;
+  const rest = body.split(copy.minorTeenFriendship).join(" ");
   if (offersConnection(rest) || namesAny(rest, others)) return false;
   return teenReadyAt(e, memberId, t, true).ready && teenReadyAt(e, memberId, t, false).ready;
 }
@@ -1331,11 +1332,11 @@ export class RealSource implements DataSource {
     if (sql) {
       const rows = await (city
         ? sql`select id, city, neighborhood, name, address, lat, lon, category, price_tier, status, yelp_rating, yelp_review_count,
-                     group_score, date_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
+                     group_score, love_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
                      persona_priors, persona_stats, source, verified_open_at
               from platform.venues where city = ${city} order by group_score desc, name asc`
         : sql`select id, city, neighborhood, name, address, lat, lon, category, price_tier, status, yelp_rating, yelp_review_count,
-                     group_score, date_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
+                     group_score, love_score, visit_count, overall_likes, overall_dislikes, closure_reports, arrival_landmark,
                      persona_priors, persona_stats, source, verified_open_at
               from platform.venues order by city asc, group_score desc, name asc`
       ).catch(() => null);
@@ -1788,7 +1789,7 @@ export function obsVenueFromRow(r: any): ObsVenue {
     ...(r.yelp_rating != null ? { yelpRating: Number(r.yelp_rating) } : {}),
     ...(r.yelp_review_count != null ? { yelpReviewCount: Number(r.yelp_review_count) } : {}),
     groupScore: Number(r.group_score ?? 70),
-    dateScore: Number(r.date_score ?? 70),
+    loveScore: Number(r.love_score ?? 70),
     visitCount: Number(r.visit_count ?? 0),
     overallLikes: Number(r.overall_likes ?? 0),
     overallDislikes: Number(r.overall_dislikes ?? 0),
@@ -1815,7 +1816,7 @@ export function obsVenueFromSeed(v: VenueRecord): ObsVenue {
     hasArrivalLandmark: v.arrivalLandmark.trim().length > 0,
     transitScore: v.transitScore ?? 4,
   });
-  const dateScore = Math.min(100, Math.max(40, Math.round((v.yelpRating ?? 4.3) * 18 + (v.noiseLevel === "conversational" ? 12 : 4))));
+  const loveScore = Math.min(100, Math.max(40, Math.round((v.yelpRating ?? 4.3) * 18 + (v.noiseLevel === "conversational" ? 12 : 4))));
   return {
     id: v.id,
     city: v.city,
@@ -1829,7 +1830,7 @@ export function obsVenueFromSeed(v: VenueRecord): ObsVenue {
     status: v.status,
     ...(v.yelpRating != null ? { yelpRating: v.yelpRating } : {}),
     groupScore,
-    dateScore,
+    loveScore,
     visitCount: 0,
     overallLikes: 0,
     overallDislikes: 0,

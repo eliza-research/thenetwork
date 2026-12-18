@@ -10,14 +10,14 @@ describe("Observatory RealSource & createServer SimClock injection", () => {
     const q1 = validateReadOnlyAnalyticsSql("SELECT count(*) FROM analytics.trajectory_manifests");
     expect(q1.ok).toBe(true);
     if (q1.ok) {
-      const scoped = scopeAnalyticsSqlToApp(q1.sql, "friends");
-      expect(scoped).toContain("app_id IN ('friends', 'shared')");
+      const scoped = scopeAnalyticsSqlToApp(q1.sql, "friendship");
+      expect(scoped).toContain("app_id IN ('friendship', 'shared')");
     }
     const q2 = validateReadOnlyAnalyticsSql("SELECT count(*) FROM analytics.outreach_hourly");
     expect(q2.ok).toBe(true);
     if (q2.ok) {
-      const scoped = scopeAnalyticsSqlToApp(q2.sql, "slop");
-      expect(scoped).toContain("app_id IN ('slop', 'all')");
+      const scoped = scopeAnalyticsSqlToApp(q2.sql, "love");
+      expect(scoped).toContain("app_id IN ('love', 'all')");
     }
   });
 

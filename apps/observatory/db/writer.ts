@@ -5,7 +5,7 @@ import type { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { isCity, type City, type MemberId, type WorkIntroChannel } from "@thenetwork/core";
 import { consoleRows } from "@thenetwork/network";
 import { eventOf, membersOf } from "../src/events.ts";
-import { DATA_DIR, readJsonl, type EdgeRecord, type FacetRecord, type IntentRecord, type MemberRecord, type PresenceRecord } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR, readJsonl, type EdgeRecord, type FacetRecord, type IntentRecord, type MemberRecord, type PresenceRecord } from "../../../packages/sim/synthetic/common.ts";
 import type { GameSource } from "../src/sources/game.ts";
 import { isAppId, networkId, type AppId } from "../../../packages/platform/src/apps.ts";
 

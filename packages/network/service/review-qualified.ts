@@ -12,7 +12,7 @@ export interface JudgeQualification {
   at: string | number;
   reviewPromptSetSha256?: string;
 }
-const QUALIFIED_PATH = new URL("../../../evals/review/qualified.json", import.meta.url);
+const QUALIFIED_PATH = new URL("./qualified.json", import.meta.url);
 
 function parseJudgeQualifications(value: unknown): JudgeQualification[] | undefined {
   if (!Array.isArray(value)) return undefined;

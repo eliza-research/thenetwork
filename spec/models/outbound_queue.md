@@ -197,7 +197,7 @@ module outbound_queue {
     ledger: List[Consent], // platform.consent_events of the recipient's number, oldest first (svc consentRefused reads it)
     lineSafety: str, lineHolder: str, inSeq: int, turn: str, engagePending: bool,
     trueUnans: int, reengSent: bool, crashes: int,
-    twoNets: bool,        // a second network of the app (slop:sf next to slop:nyc) has its own runtime and queue
+    twoNets: bool,        // a second network of the app (love:sf next to love:nyc) has its own runtime and queue
     engSeq: int,          // how many times queue.inbound (engaged) ran: it releases the held rows. It stands for the
                           // conversation's last_inbound_at: two inbound messages have different times (ms clock).
     ver: int,             // the version of the stored Network state (network.network_state xmin)

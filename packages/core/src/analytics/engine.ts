@@ -236,14 +236,14 @@ export function evaluateSafetyInvariants(counters: SafetyInvariantCounters, nowM
       at: nowMs,
     });
   }
-  if ((counters.peonProtectedAttributeLeaks ?? 0) > 0) {
-    const observed = counters.peonProtectedAttributeLeaks!;
+  if ((counters.careerProtectedAttributeLeaks ?? 0) > 0) {
+    const observed = counters.careerProtectedAttributeLeaks!;
     alerts.push({
-      id: `inv-peon-firewall-${nowMs}`,
+      id: `inv-career-firewall-${nowMs}`,
       kind: "invariant",
       severity: "critical",
-      metric: "peon_protected_attribute_leaks",
-      message: `Peon protected-attribute firewall leak (${observed})`,
+      metric: "career_protected_attribute_leaks",
+      message: `Career protected-attribute firewall leak (${observed})`,
       observed,
       expected: 0,
       zScore: Infinity,
@@ -700,10 +700,20 @@ export class AnalyticsEngine {
         ensure(v.channel ?? "direct", v.campaignId ?? "organic", v.desireLane ?? "unknown").visits += 1;
       }
 
-      const creditTouches = touches.length > 0 ? touches : events.slice(0, 1);
+      // A touch after the verified signup cannot have caused that signup (or the meeting and
+      // retention credited to it), so only touches at or before it are eligible for credit.
+      const verifiedSignupAt = events.find(
+        e => e.stage === "signup_verified" && e.isAdultVerified === true && e.ageBand !== "13-17",
+      )?.occurredAt;
+      const eligibleTouches = verifiedSignupAt === undefined
+        ? touches
+        : touches.filter(e => e.occurredAt <= verifiedSignupAt);
+      const creditTouches = touches.length === 0 ? events.slice(0, 1) : eligibleTouches;
       const weights = new Map<string, { channel: string; campaignId: string; desireLane: string; weight: number }>();
 
-      if (model === "first_touch") {
+      if (creditTouches.length === 0) {
+        // Every touch came after the signup: the conversion stays uncredited.
+      } else if (model === "first_touch") {
         const t = creditTouches[0]!;
         const c = t.channel ?? "direct";
         const cmp = t.campaignId ?? "organic";
@@ -727,9 +737,7 @@ export class AnalyticsEngine {
         }
       }
 
-      const hasVerifiedAdultSignup = events.some(
-        e => e.stage === "signup_verified" && e.isAdultVerified === true && e.ageBand !== "13-17",
-      );
+      const hasVerifiedAdultSignup = verifiedSignupAt !== undefined;
       const hasAdultMeeting = hasVerifiedAdultSignup && events.some(e => e.stage === "first_irl_meeting");
       const hasAdultRetained = hasVerifiedAdultSignup && events.some(e => e.stage === "retained_d30");
 

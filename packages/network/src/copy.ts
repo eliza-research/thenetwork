@@ -6,7 +6,7 @@ import {
   formatTopOneVenueSuggestion, SMS_MAX_CHARS, styleViolations, type Category, type CityId, type StyleViolationOptions,
   type TopOneVenueSuggestionOptions,
 } from "@thenetwork/core";
-import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
+import type { MinorNotice } from "@thenetwork/core/rules/textEnrollment";
 
 export {
   SMS_MAX_CHARS, styleViolations, formatTopOneVenueSuggestion, formatCrowdExpectation, formatBackupVenuePivot,
@@ -35,17 +35,17 @@ export const NTWRK_BRAND: CopyBrand = { agent: "the Network's agent", name: "the
 export const brandOf = (app: { name: string; brand: { agentName: string } }): CopyBrand => ({ agent: app.brand.agentName, name: app.name.replace(/^The /, "the ") });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const MINOR_BIRTHDAY_ASK = "If you tell me your birthday (month, day and year), I can look for friends close to your age.";
-const MINOR_TEEN_FRIENDS = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
-const MINOR_SLOP = "slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
-const MINOR_PEON = "peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
+const MINOR_TEEN_FRIENDSHIP = "Since you're under 18, I only introduce you for friendship, to people aged 13 to 18 born within 2 years of you, and every introduction is checked before anyone hears about it.";
+const MINOR_LOVE = "slop.date doesn't match anyone under 18 for dates. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
+const MINOR_CAREER = "peon.biz doesn't match anyone under 18 for work. I can still help you myself. Friendship introductions for people under 18 happen on friends.help and ntwrk.party.";
 const MINOR_SINGLE_PLAYER_WELCOME = "Since you're under 18, I won't introduce you to other members, but I can suggest public places and events.";
 const MINOR_NOTICE = "Thanks for telling me. Since you're under 18, I won't introduce you to other members, but I'm happy to suggest public places and events.";
 const minorScope = (notice: MinorNotice, singlePlayer: string): string => ({
   MinorSinglePlayerNotice: singlePlayer,
   MinorBirthdayNotice: `${singlePlayer} ${MINOR_BIRTHDAY_ASK}`,
-  MinorTeenFriendNotice: MINOR_TEEN_FRIENDS,
-  MinorSlopNotice: MINOR_SLOP,
-  MinorPeonNotice: MINOR_PEON,
+  MinorTeenFriendNotice: MINOR_TEEN_FRIENDSHIP,
+  MinorLoveNotice: MINOR_LOVE,
+  MinorCareerNotice: MINOR_CAREER,
 } satisfies Record<MinorNotice, string>)[notice];
 const REPORT_SAFETY_HINT = " If you're ever in danger, call 911 first.";
 
@@ -54,25 +54,34 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   const tzLabel = (city?: CityId) => cityTzLabel(city ?? defaultCity);
   const cancelDateLabel = (city?: CityId) => (city ?? defaultCity) ? cityTzLabel(city ?? defaultCity) : "local";
   const resolveTzLabel = (cityOrLabel?: CityId | string) => {
-    if (!cityOrLabel) return defaultCity ? cityTzLabel(defaultCity) : "local time";
-    if (cityTimezone(cityOrLabel)) return cityTzLabel(cityOrLabel as CityId);
-    return cityOrLabel;
+    const label = cityOrLabel?.trim();
+    if (!label) return defaultCity ? cityTzLabel(defaultCity) : "local time";
+    if (cityTimezone(label)) return cityTzLabel(label as CityId);
+    return label;
   };
   return {
-  welcome: (first: string, inviter?: string) =>
-    `Hi ${first}, I'm ${b.agent} (an AI)${inviter ? `; ${inviter} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`,
-  welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) =>
-    `Hi ${first}, I'm ${b.agent} (an AI)${inviter ? `; ${inviter} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${learnedHint ? ` (${learnedHint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`,
+  welcome: (first: string, inviter?: string) => {
+    const name = first.trim() || "there";
+    const by = inviter?.trim();
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. To start: what would you like more of in your life right now?`;
+  },
+  welcomeWithLearned: (first: string, inviter?: string, hasArea = false, learnedHint?: string) => {
+    const name = first.trim() || "there";
+    const by = inviter?.trim();
+    const hint = learnedHint?.trim();
+    return `Hi ${name}, I'm ${b.agent} (an AI)${by ? `; ${by} invited you` : ""}. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. Reply STOP anytime to opt out. Noted${hint ? ` (${hint})` : " what you're looking for"} — ${hasArea ? "when are you usually free?" : "when are you usually free, and which neighborhood are you around most?"}`;
+  },
   welcomeMinor: (first: string, notice: MinorNotice) => {
+    const name = first.trim() || "there";
     const scope = minorScope(notice, MINOR_SINGLE_PLAYER_WELCOME);
-    if (notice === "MinorSlopNotice" || notice === "MinorPeonNotice") {
-      return `Hi ${first}, I'm ${b.agent} (an AI) — ${scope} If you want local all-ages ideas, tell me a hobby or neighborhood, or reply STOP anytime to opt out.`;
+    if (notice === "MinorLoveNotice" || notice === "MinorCareerNotice") {
+      return `Hi ${name}, I'm ${b.agent} (an AI) — ${scope} If you want local all-ages ideas, tell me a hobby or neighborhood, or reply STOP anytime to opt out.`;
     }
-    return `Hi ${first}, I'm ${b.agent} (an AI). ${scope} Reply STOP anytime to opt out. What are you into?`;
+    return `Hi ${name}, I'm ${b.agent} (an AI). ${scope} Reply STOP anytime to opt out. What are you into?`;
   },
   /** First contact when the member record has no valid age (6.3): ask once, before anything else. */
   welcomeAskAge: (first: string) =>
-    `Hi ${first}, I'm ${b.agent} (an AI). Reply STOP anytime to opt out. One thing before we start: what's your birthday (month, day and year)?`,
+    `Hi ${first.trim() || "there"}, I'm ${b.agent} (an AI). Reply STOP anytime to opt out. One thing before we start: what's your birthday (month, day and year)?`,
   /** An adult answered the age question: the usual welcome, without the greeting. */
   welcomeAfterAge: "Thanks. Now and then I'll suggest a person or plan that seems worth your time, and you can always ask me for something. To start: what would you like more of in your life right now?",
   interview: {
@@ -87,11 +96,22 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
    * Consent-first probe: no names, just the shape of the opportunity, an area and at most one fact
    * about the other person (`why`). With time options (founder decision 4) it asks which time works.
    */
-  probe: (category: Category, detail: string, when: string, area: string | undefined, why?: string, times?: string) =>
-    `Quick check, no names yet: would you be up for ${detail || ACTIVITY[category]}${times ? "" : ` ${when}`} ${area ? `near ${area}` : "nearby"}${why ? ` (${why})` : ""}?${tail(times)}`,
+  probe: (category: Category, detail: string, when: string, area: string | undefined, why?: string, times?: string) => {
+    const what = detail.trim() || ACTIVITY[category];
+    const at = when.trim();
+    const where = area?.trim();
+    const reason = why?.trim();
+    const options = times?.trim() || undefined;
+    return `Quick check, no names yet: would you be up for ${what}${options ? "" : at ? ` ${at}` : ""} ${where ? `near ${where}` : "nearby"}${reason ? ` (${reason})` : ""}?${tail(options)}`;
+  },
   /** Plans buddy: asking for plans is not consent to meet a stranger, so both people are asked first. */
-  plansBuddyProbe: (venue: string, when: string, area: string | undefined, times?: string) =>
-    `Quick check, no names yet: someone ${area ? `near ${area}` : "nearby"} is also looking for plans${times ? "" : ` ${when}`}. Would you be up for going to ${venue} together?${tail(times)}`,
+  plansBuddyProbe: (venue: string, when: string, area: string | undefined, times?: string) => {
+    const place = venue.trim() || "the spot";
+    const at = when.trim();
+    const where = area?.trim();
+    const options = times?.trim() || undefined;
+    return `Quick check, no names yet: someone ${where ? `near ${where}` : "nearby"} is also looking for plans${options ? "" : at ? ` ${at}` : ""}. Would you be up for going to ${place} together?${tail(options)}`;
+  },
   /** The one re-engagement after 30 days of silence (F28). */
   reengage: "It's been a while, so I've kept quiet. Something came up that looks like a real fit for you. Want me to keep sending these, or reply PAUSE anytime?",
   requestConfirm: (why: string, when: string, times?: string) => times
@@ -161,7 +181,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   weeklyOptIn: "Done. Once a week I'll ask what your week looks like. Reply WEEKLY OFF anytime to stop.",
   weeklyOff: "Done, no more weekly check-ins.",
   weeklyCheckin: "What's your week like? A couple of evenings or times you're free is plenty, or reply PAUSE anytime.",
-  /** A request in a category this app does not cover (slop is dating only, peon is work only). */
+  /** A request in a category this app does not cover (love is love only, career is work only). */
   requestOutOfScope: "That's not something I can help with here, so I won't look for it. Ask me anytime about something else.",
   /** A member on watch asked for an introduction: nothing starts until a person has looked. */
   requestOnWatch: "I can't start new introductions for you right now. A person on our team will look at your account first.",
@@ -232,9 +252,9 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
   minorNotice: MINOR_NOTICE,
   minorScopeNotice: (notice: MinorNotice) => minorScope(notice, MINOR_NOTICE),
   minorBirthdayAsk: MINOR_BIRTHDAY_ASK,
-  minorTeenFriends: MINOR_TEEN_FRIENDS,
-  minorSlop: MINOR_SLOP,
-  minorPeon: MINOR_PEON,
+  minorTeenFriendship: MINOR_TEEN_FRIENDSHIP,
+  minorLove: MINOR_LOVE,
+  minorCareer: MINOR_CAREER,
   birthdayWhich: (monthFirst: string, dayFirst: string) => `Just to check: is your birthday ${monthFirst} or ${dayFirst}? Reply with the month as a word, like ${monthFirst}.`,
   minorConcierge: (topic: string, ideas: string) => `For ${topic}, ${ideas}. Happy to suggest more anytime.`,
   emptyIntentFollowup: "I haven't found a match I can offer yet. Text “Show me public events” for ideas you can try on your own.",
@@ -288,7 +308,7 @@ export function copyFor(b: CopyBrand, defaultCity?: CityId) {
     formatWeatherPivot(activity, opts),
   externalFlakeRecovery: (opts?: { activity?: string; venue?: string }) =>
     formatExternalFlakeRecovery(opts),
-  crossDomainBridge: (target: "dating" | "work" | "friends") =>
+  crossDomainBridge: (target: "love" | "work" | "friendship") =>
     formatCrossDomainBridge(target, { brandName: b.name }),
   };
 }
@@ -318,9 +338,12 @@ export function formatPreArrivalBrief(
 ): string {
   const w = cleanPhrase(when);
   const v = cleanPhrase(venue);
-  const who = opts.partner ? ` with ${cleanPhrase(opts.partner)}` : "";
-  const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
-  const landmark = opts.landmark ? ` Easy spot to meet: ${cleanPhrase(opts.landmark)}.` : "";
+  const partnerName = opts.partner ? cleanPhrase(opts.partner) : "";
+  const who = partnerName ? ` with ${partnerName}` : "";
+  const addressText = opts.address ? cleanPhrase(opts.address) : "";
+  const addr = addressText ? ` (${addressText})` : "";
+  const landmarkText = opts.landmark ? cleanPhrase(opts.landmark) : "";
+  const landmark = landmarkText ? ` Easy spot to meet: ${landmarkText}.` : "";
   const tab = opts.counterTab !== false ? " Everyone handles their own tab at the counter." : "";
   return clampSms(
     `Heads up for ${w}${who} at ${v}${addr}.${landmark}${tab} Text me here if you're running late, or anytime if anything feels off.`,
@@ -365,11 +388,14 @@ export function formatWeatherPivot(
   opts: { originalVenue?: string; indoorBackup?: string; address?: string; when?: string } = {}
 ): string {
   const act = cleanPhrase(activity);
-  const when = opts.when ? ` ${cleanPhrase(opts.when)}` : "";
-  if (opts.indoorBackup) {
-    const orig = opts.originalVenue ? ` for ${cleanPhrase(opts.originalVenue)}` : "";
-    const backup = cleanPhrase(opts.indoorBackup);
-    const addr = opts.address ? ` (${cleanPhrase(opts.address)})` : "";
+  const whenText = opts.when ? cleanPhrase(opts.when) : "";
+  const when = whenText ? ` ${whenText}` : "";
+  const backup = opts.indoorBackup ? cleanPhrase(opts.indoorBackup) : "";
+  if (backup) {
+    const origText = opts.originalVenue ? cleanPhrase(opts.originalVenue) : "";
+    const orig = origText ? ` for ${origText}` : "";
+    const address = opts.address ? cleanPhrase(opts.address) : "";
+    const addr = address ? ` (${address})` : "";
     return clampSms(
       `Weather looks rough${orig}, so we're moving ${act}${when} indoors to ${backup}${addr} at the same time. Still in?`,
       `Weather looks rough, so we're moving ${act} indoors to ${backup}. Still in?`
@@ -382,8 +408,10 @@ export function formatWeatherPivot(
 }
 
 export function formatExternalFlakeRecovery(opts: { activity?: string; venue?: string } = {}): string {
-  const act = opts.activity ? ` for ${cleanPhrase(opts.activity)}` : "";
-  const at = opts.venue ? ` at ${cleanPhrase(opts.venue)}` : "";
+  const activity = opts.activity ? cleanPhrase(opts.activity) : "";
+  const venue = opts.venue ? cleanPhrase(opts.venue) : "";
+  const act = activity ? ` for ${activity}` : "";
+  const at = venue ? ` at ${venue}` : "";
   return clampSms(
     `Ugh, looks like tonight's external RSVPs${act}${at} flaked — really sorry about that. Feel free to grab a snack or head out whenever you want; I'll prioritize a curated in-network match for you next.`,
     "Looks like tonight's external RSVPs flaked — really sorry about that. Head out whenever you want; I'll prioritize a curated match next."
@@ -391,19 +419,19 @@ export function formatExternalFlakeRecovery(opts: { activity?: string; venue?: s
 }
 
 export function formatCrossDomainBridge(
-  target: "dating" | "work" | "friends",
+  target: "love" | "work" | "friendship",
   opts: { brandName?: string } = {}
 ): string {
-  const brand = cleanPhrase(opts.brandName || "the Network");
-  if (target === "dating") {
+  const brand = cleanPhrase(opts.brandName ?? "") || "the Network";
+  if (target === "love") {
     return clampSms(
-      `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into dating intros on ${brand} separately?`,
+      `Glad the friend hang went well. I keep friend meetups strictly platonic, and nothing carries over unless you ask. Want me to opt you into love intros on ${brand} separately?`,
       "I keep friend hangs strictly platonic. Want me to opt you into separate dating intros?"
     );
   }
   if (target === "work") {
     return clampSms(
-      `Glad that went well. Work intros stay completely separate from social and dating here, with nothing shared across lanes. Want me to opt you into work intros on ${brand}?`,
+      `Glad that went well. Work intros stay completely separate from social and love here, with nothing shared across lanes. Want me to opt you into work intros on ${brand}?`,
       "Work intros stay completely separate here. Want me to opt you into work intros?"
     );
   }
@@ -469,6 +497,8 @@ const CITY_TZ_LABEL: Record<string, string> = {
   la: "Los Angeles time",
   chicago: "Chicago time",
   miami: "Miami time",
+  UTC: "UTC",
+  "Etc/UTC": "UTC",
   "America/New_York": "New York time",
   "America/Los_Angeles": "Pacific time",
   "America/Chicago": "Central time",
@@ -508,7 +538,11 @@ export function whenPhrase(t: number, cityOrTz?: CityId): string {
   const timeZone = cityOrTz
     ? (cityTimezone(cityOrTz) ?? (cityOrTz === "UTC" || cityOrTz.includes("/") ? cityOrTz : "America/New_York"))
     : "America/New_York";
-  return whenFormatter(timeZone).format(t).replace(":00", "");
+  try {
+    return whenFormatter(timeZone).format(t).replace(":00", "");
+  } catch {
+    return whenFormatter("America/New_York").format(t).replace(":00", "");
+  }
 }
 
 /**

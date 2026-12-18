@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, fn, userEvent, within } from "storybook/test";
-import { initial, type PhotoCheck } from "../../../core/src/generated/photosCheckPage.ts";
+import { initial, type PhotoCheck } from "@thenetwork/core/rules/photosCheckPage";
 import { apiMessages } from "../api/client.ts";
 import type { CheckPhotoShown } from "../hooks/usePhotosCheckPage.ts";
 import type { ComponentMeta } from "../lib/meta.ts";

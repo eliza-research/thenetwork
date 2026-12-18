@@ -1,6 +1,6 @@
 // spec/landingEntry.md, "The Messages entry writes `join <keyword>` to the shared line"
 import type { ComponentProps } from "react";
-import { messagesEntryLabel } from "../../../core/src/generated/landingEntry.ts";
+import { messagesEntryLabel } from "@thenetwork/core/rules/landingEntry";
 import { cn } from "../lib/cn.ts";
 import { Button } from "./Button.tsx";
 

@@ -6,7 +6,7 @@ import { runScenario, type Scenario, type ScenarioPersonaSpec } from "../src/ind
 const silent = (): NetworkUnderTest => ({ name: "silent", init: () => {}, tick: () => {}, onInbound: () => {} });
 
 const member = (ref: string, name: string): ScenarioPersonaSpec => ({
-  ref, name, age: 29, city: "sf", homeArea: "Mission", interests: ["climbing", "coffee", "board_games"], desires: ["new_friends"],
+  ref, name, age: 29, city: "sf", homeArea: "Mission", interests: ["climbing", "coffee", "board_games"], desires: ["new_friendship"],
   capacity: 0.95, responsiveness: { latencyMedianMin: 10, ignoreProb: 0 }, join: { day: 0, hour: 9 },
 });
 

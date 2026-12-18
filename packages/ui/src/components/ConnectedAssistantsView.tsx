@@ -1,7 +1,7 @@
 // spec/connectedAssistants.md, "A grant card names the assistant as its claim and shows its date and scopes"
 import { useId } from "react";
-import { brandFor } from "../../../core/src/generated/brandIdentity.ts";
-import { type ConsentsView, chromeFor, grantCard, offersFor } from "../../../core/src/generated/connectedAssistants.ts";
+import { brandFor } from "@thenetwork/core/rules/brandIdentity";
+import { type ConsentsView, chromeFor, grantCard, offersFor } from "@thenetwork/core/rules/connectedAssistants";
 import { Alert } from "./Alert.tsx";
 import { AuthMessageView } from "./AuthMessageView.tsx";
 import type { AuthShellProps } from "./AuthShell.tsx";
