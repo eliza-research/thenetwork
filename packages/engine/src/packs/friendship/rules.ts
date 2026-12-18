@@ -3,6 +3,7 @@ import { NETWORK_MEMBER_RULES, NETWORK_PAIR_RULES } from "../network/rules.ts";
 import { friendshipMutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
 import { friendshipVerifyPasses, teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
 import { isMinor } from "../../filters.ts";
+import { attendance } from "../../match/circles.ts";
 import { transitMinutesInCity, type Neighborhood } from "./geo.ts";
 import { friendshipInfo } from "./info.ts";
 import type { World } from "../../world.ts";
@@ -24,33 +25,10 @@ export function attendedGroup(w: World, id: MemberId): boolean {
   let s = groupVeterans.get(w);
   if (!s) {
     s = new Set();
-    // A completed record names every booked seat, not who came: each attendee's
-    // feedback writes one such record, and a member who said they did not come
-    // writes a sibling no_show record for the same opportunity. group_first
-    // credits attending a group, so a member any record for that opportunity
-    // marks absent (noShowBy or declinedBy) earns no credit from it. A legacy
-    // no_show feedback record may carry no noShowBy mark (restore only adds
-    // one for dating records), so its :fb: author suffix names the absent
-    // member too.
-    const absent = new Map<string, Set<MemberId>>();
-    const keyOf = (r: World["interactions"][number]) => r.opportunityId ?? r.id.split(":fb:")[0]!;
-    for (const r of w.interactions) {
-      const marks = [...(r.noShowBy ?? []), ...(r.declinedBy ?? [])];
-      if (r.outcome === "no_show") {
-        const marker = r.id.lastIndexOf(":fb:");
-        const author = marker >= 0 ? r.id.slice(marker + 4) : "";
-        if (author && r.participants.includes(author) && !marks.includes(author)) marks.push(author);
-      }
-      if (!marks.length) continue;
-      const k = keyOf(r);
-      let gone = absent.get(k);
-      if (!gone) absent.set(k, gone = new Set());
-      for (const m of marks) gone.add(m);
-    }
+    const attended = attendance(w);
     for (const r of w.interactions) {
       if (r.outcome !== "completed" || r.participants.length < 3 || r.at > w.now) continue;
-      const gone = absent.get(keyOf(r));
-      for (const p of r.participants) if (!gone?.has(p)) s.add(p);
+      for (const p of attended(r)) s.add(p);
     }
     groupVeterans.set(w, s);
   }

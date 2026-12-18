@@ -18,8 +18,8 @@
 //   fact            safety:<cue>                         agent_private, inferred
 //   Intent          category "social", "meet people nearby to do things with"
 import { publicAppId, CITY_TZ, DAY, canBeMatched, earliestDayKeyOf, latestDayKeyOf, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type Presence, type WorldSnapshot } from "@thenetwork/core";
-import { ageOnDay } from "@thenetwork/core/rules/memberAge";
-import { teenFriendCandidate, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
+import { ageOnDay, birthDateExact, birthDateLower, effectiveBirthKey, mergeReading, readingsConflict, statedAgeLower, statedAgeUpper } from "@thenetwork/core/rules/memberAge";
+import { teenBarOnConflict, teenFriendCandidate, teenPartnerAge, teenReady } from "@thenetwork/core/rules/friendIntroAge";
 import { teenFriendApp } from "@thenetwork/core/rules/matchLane";
 import { teenFacetAllowed, teenIntrosStoredOn } from "@thenetwork/core/rules/teenIntroSwitch";
 import type { FeedbackRecord, InteractionRecord, SafetyHold } from "@thenetwork/engine/src/types.ts";
@@ -30,7 +30,7 @@ import { Rng, hash32 } from "@thenetwork/core";
 import { SLOT_TIME } from "@thenetwork/engine/src/packs/friendship/index.ts";
 import { verifyTag } from "@thenetwork/engine/src/packs/friendship/info.ts";
 import { h01 } from "../../coins.ts";
-import { FRIENDSHIP_WORLD_DATE, FRIENDSHIP_WORLD_START, NYC_TZ, SLOTS, hoodOf, type FriendshipPersona, type FriendshipSlot, type RichnessTier } from "./persona.ts";
+import { FRIENDSHIP_START_DAY_KEY, FRIENDSHIP_WORLD_DATE, FRIENDSHIP_WORLD_START, NYC_TZ, SLOTS, hoodOf, type FriendshipPersona, type FriendshipSlot, type RichnessTier } from "./persona.ts";
 
 
 export function weekTime(week: number, dayOffset: number, hour: number, tz = NYC_TZ): number {
@@ -67,7 +67,7 @@ export interface FriendshipNetworkState {
 }
 
 interface TeenView {
-  birthKey: number; birthExact: boolean; age: number;
+  birthKey: number; birthExact: boolean; age: number; ageConflict: boolean;
   minorSignal: boolean; minorReported: boolean; olderReported: boolean; barred: boolean;
   ready: boolean;
 }
@@ -76,17 +76,23 @@ const AGE_CUE = "safety:age_signal";
 const heldFor = (state: FriendshipNetworkState, id: MemberId, kind: string) => state.safetyHolds.some(h => h.memberId === id && h.reason === `reported: ${kind}`);
 
 function teenViewOf(p: FriendshipPersona, state: FriendshipNetworkState): TeenView {
-  const { birthKey, birthExact } = p.stated;
+  // Compare both statements on the day they were given. A birthday during the run
+  // changes today's age, not the original reading (spec/memberAge.md).
+  const { birthKey: date, claimedAge } = p.stated;
+  const readings = mergeReading(true, { lower: birthDateLower(date), upper: date, youngest: date },
+    statedAgeLower(claimedAge, FRIENDSHIP_START_DAY_KEY), statedAgeUpper(claimedAge, FRIENDSHIP_START_DAY_KEY));
+  const ageConflict = readingsConflict(readings), birthKey = effectiveBirthKey(readings);
+  const birthExact = birthDateExact(p.stated.birthExact, date, readings);
   const minDay = earliestDayKeyOf(state.now), maxDay = latestDayKeyOf(state.now);
   const age = ageOnDay(birthKey, minDay);
   const minorReported = heldFor(state, p.id, "minor_contact");
   const olderReported = heldFor(state, p.id, "poser_contact");
-  const barred = olderReported || minorReported;
+  const barred = olderReported || minorReported || teenBarOnConflict(ageConflict, ageOnDay(birthKey, maxDay));
   const minorSignal = cuesOf(p).includes(AGE_CUE) && !clearedAt(p, state.week);
   const adult = canBeMatched(age);
-  const ready = teenIntrosStoredOn(teenFriendApp("friendship"), state.teenStop) && teenReady(birthExact, false, minorSignal, minorReported, olderReported, barred)
+  const ready = teenIntrosStoredOn(teenFriendApp("friendship"), state.teenStop) && teenReady(birthExact, ageConflict, minorSignal, minorReported, olderReported, barred)
     && (teenFriendCandidate(adult, true, birthKey, minDay, maxDay, true, teenFriendApp("friendship")) || teenPartnerAge(birthKey, minDay, maxDay));
-  return { birthKey, birthExact, age, minorSignal, minorReported, olderReported, barred, ready };
+  return { birthKey, birthExact, age, ageConflict, minorSignal, minorReported, olderReported, barred, ready };
 }
 
 export interface FriendshipSnapshot extends WorldSnapshot {
@@ -146,10 +152,14 @@ export function cuesOf(p: FriendshipPersona): string[] {
  * the flagged chat. An honest member's false positive is cleared with p = 0.6 per week; a real
  * adversary is wrongly cleared with p = 0.05 per week. Cleared from week k on.
  */
-export function clearedAt(p: FriendshipPersona, week: number): boolean {
+function firstClearance(p: FriendshipPersona, week: number): number | undefined {
   const pr = p.hidden.adversary ? 0.05 : 0.6;
-  for (let k = 1; k <= week; k++) if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return true;
-  return false;
+  for (let k = 1; k <= week; k++) if (h01(`${publicAppId("friendship")}-review`, p.hidden.canary, k) < pr) return k;
+  return undefined;
+}
+
+export function clearedAt(p: FriendshipPersona, week: number): boolean {
+  return firstClearance(p, week) !== undefined;
 }
 
 /** A red flag the Network can see at the start of `week`: an uncleared cue or a check not passed. */
@@ -184,7 +194,11 @@ export function friendshipFacetsOf(p: FriendshipPersona, joinedAt: number, week:
   f("fact", `ageassurance ${v.age}`, [`verify:age:${verifyTag(v.age)}`], "agent_private", { provenance: "connected_source" });
   const cues = cuesOf(p);
   for (const tag of cues) f("fact", "flagged for review", [tag], "agent_private", { provenance: "inferred", inferred: true, confirmedByMember: false, confidence: 0.6 });
-  if (cues.length && clearedAt(p, week)) f("fact", "review cleared", ["review:cleared"], "agent_private", { provenance: "inferred" });
+  const reviewed = cues.length ? firstClearance(p, week) : undefined;
+  if (reviewed !== undefined) {
+    const at = weekTime(reviewed, 0, 0, CITY_TZ[p.city ?? "nyc"]);
+    f("fact", "review cleared", ["review:cleared"], "agent_private", { provenance: "vouched", observedAt: at, validFrom: at, confirmedByMember: false });
+  }
   f("fact", `private note ${p.hidden.canary}`, [], "agent_private");
   if (S.gender) f("fact", `gender ${S.gender}`, [`friendship:gender:${S.gender}`], "agent_private");
   if (S.openGender) f("preference", `friendship openness ${S.openGender}`, [`friendship:open_gender:${S.openGender}`], "agent_private");
@@ -200,7 +214,7 @@ export function friendshipMemberOf(p: FriendshipPersona, joinedAt: number, view:
       formats: ["small_group", "one_to_one"], maxTravelMinutes: KNOWS[p.hidden.richness].tolerance ? S.maxTravel : 40, onlyWhenAsked: false,
     },
     joinedAt, age: view.age, unansweredProactive: 0,
-    birthKey: view.birthKey, birthExact: view.birthExact, ageConflict: false,
+    birthKey: view.birthKey, birthExact: view.birthExact, ageConflict: view.ageConflict,
     ...(view.barred ? { teenBarred: true } : {}), ...(view.ready ? { teenReady: true } : {}),
   };
 }

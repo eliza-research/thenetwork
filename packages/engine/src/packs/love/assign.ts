@@ -87,7 +87,6 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
   const C = o.congestion;
   const pairs = scored.filter(x => x.eligible && x.c.participants.length === 2 && !x.c.exploration);
   const degree = new Map<MemberId, number>();
-  for (const x of pairs) for (const id of x.c.participants) degree.set(id, (degree.get(id) ?? 0) + 1);
   const capacity = (id: MemberId) => w.match.profileIn(id, LOVE_MATCH_LANE)?.capacity ?? 0;
   const budgetLeft = (id: MemberId) => {
     const mi = w.get(id)!;
@@ -111,14 +110,16 @@ export function loveAssign(o: LovePackOptions, w: World, scored: readonly Scored
   const budgetsByCity = new Map<string, Map<MemberId, number>>();
   for (const x of pairs) {
     const [a, b] = x.c.participants as [MemberId, MemberId];
-    if (budgetLeft(a) <= 0 || budgetLeft(b) <= 0 || ctx.exclude?.has(a) || ctx.exclude?.has(b)) continue;
-    if (w.get(a)!.inOpenOpportunity || w.get(b)!.inOpenOpportunity || x.score < o.minValue) continue;
+    // A busy or over-budget partner is not an alternative when allocating scarce seats.
+    const limA = roomLimit(a), limB = roomLimit(b);
+    if (limA <= 0 || limB <= 0 || x.score < o.minValue) continue;
+    degree.set(a, (degree.get(a) ?? 0) + 1);
+    degree.set(b, (degree.get(b) ?? 0) + 1);
     const key = pairKey(a, b);
     const city = x.c.city ?? w.get(a)!.m.homeCity;
     const baseV = x.score + (C.debtWeight * (debt(a) + debt(b))) / 2;
     rawPairs.push({ s: x, a, b, key, city, baseV });
-    const limA = roomLimit(a), limB = roomLimit(b);
-    if (limA > 0 && limB > 0 && !w.minors.has(a) && !w.minors.has(b)) {
+    if (!w.minors.has(a) && !w.minors.has(b)) {
       let cBud = budgetsByCity.get(city);
       if (!cBud) { cBud = new Map(); budgetsByCity.set(city, cBud); }
       cBud.set(a, limA);

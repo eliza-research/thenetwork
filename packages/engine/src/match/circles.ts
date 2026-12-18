@@ -4,6 +4,7 @@ import {
 } from "../../../core/src/generated/groupFormation.ts";
 import type { LaneLimits } from "../../../core/src/generated/matchLane.ts";
 import { parityAllowed } from "../../../core/src/generated/pairValue.ts";
+import type { FeedbackRecord } from "../types.ts";
 import type { World } from "../world.ts";
 import { compareText, type EntityId, type MatchProfile } from "./profile.ts";
 import type { MatchEdge } from "./search.ts";
@@ -20,31 +21,86 @@ export interface CircleOptions {
 const K_SEED_DEGREE = 32;
 const MAX_SWAP_PASSES = 2;
 
-const pastTables = new WeakMap<World, readonly (readonly MemberId[])[]>();
+const repeatByWorld = new WeakMap<World, ReturnType<typeof indexRepeatInterest>>();
+
+export function repeatInterest(w: World) {
+  let index = repeatByWorld.get(w);
+  if (!index) {
+    index = indexRepeatInterest(w);
+    repeatByWorld.set(w, index);
+  }
+  return index;
+}
+
+/** A friendly meeting and a request to meet again are different answers. Use each
+ * person's latest explicit reply. A refusal wins ties, regardless of input order. */
+function indexRepeatInterest(w: World) {
+  const latest = new Map<MemberId, Map<MemberId, FeedbackRecord>>();
+  for (const f of w.feedback) {
+    if (f.from === f.about || f.at > w.now || f.wouldMeetAgain === undefined) continue;
+    let row = latest.get(f.from);
+    if (!row) latest.set(f.from, row = new Map());
+    const prev = row.get(f.about);
+    if (!prev || f.at > prev.at || (f.at === prev.at && !f.wouldMeetAgain)) row.set(f.about, f);
+  }
+  function mutualPlan(a: MemberId, b: MemberId): string | undefined {
+    const x = latest.get(a)?.get(b), y = latest.get(b)?.get(a);
+    return x?.wouldMeetAgain && y?.wouldMeetAgain && x.opportunityId === y.opportunityId ? x.opportunityId : undefined;
+  }
+  const mutualAttendees = (plan: string, ids: readonly MemberId[]) =>
+    ids.filter(a => ids.some(b => b !== a && mutualPlan(a, b) === plan));
+  const declined = (a: MemberId, b: MemberId) =>
+    latest.get(a)?.get(b)?.wouldMeetAgain === false || latest.get(b)?.get(a)?.wouldMeetAgain === false;
+  return { mutualAttendees, mutualPlan, declined };
+}
+
+const meetupOf = (r: World["interactions"][number]) => r.opportunityId ?? r.id.split(":fb:")[0]!;
+
+// Completion records include booked members. Exclude people who declined or
+// reported a no-show in another record for the same meetup.
+export function attendance(w: World) {
+  const absent = new Map<string, Set<MemberId>>();
+  for (const r of w.interactions) {
+    if (r.at > w.now) continue;
+    const marks = [...(r.noShowBy ?? []), ...(r.declinedBy ?? [])];
+    if (r.outcome === "no_show") {
+      const marker = r.id.lastIndexOf(":fb:");
+      const author = marker >= 0 ? r.id.slice(marker + 4) : "";
+      if (author && r.participants.includes(author) && !marks.includes(author)) marks.push(author);
+    }
+    if (!marks.length) continue;
+    const k = meetupOf(r);
+    let gone = absent.get(k);
+    if (!gone) absent.set(k, gone = new Set());
+    for (const m of marks) gone.add(m);
+  }
+  return (r: World["interactions"][number]) => {
+    const gone = absent.get(meetupOf(r));
+    return r.participants.filter(id => !gone?.has(id));
+  };
+}
+
+interface RepeatTable { id: string; meetup: string; members: readonly MemberId[] }
+const pastTables = new WeakMap<World, readonly RepeatTable[]>();
+
+export function recentTables(w: World): readonly RepeatTable[] {
+  const cached = pastTables.get(w);
+  if (cached) return cached;
+  const seen = new Set<string>();
+  const attended = attendance(w);
+  const tables = w.interactions
+    .filter(r => r.outcome === "completed" && r.at <= w.now && w.now - r.at < circleRepeatWindowDays * DAY && r.participants.length >= 2)
+    .sort((x, y) => y.at - x.at || compareText(x.id, y.id))
+    .filter(r => !seen.has(meetupOf(r)) && seen.add(meetupOf(r)))
+    .map(r => ({ id: r.id, meetup: meetupOf(r), members: attended(r) }));
+  pastTables.set(w, tables);
+  return tables;
+}
 
 export function repeatTables(w: World, profileIn: (memberId: MemberId) => MatchProfile | undefined): EntityId[][] {
-  let tables = pastTables.get(w);
-  if (!tables) {
-    const again = new Set(w.feedback.filter(f => f.wouldMeetAgain === true && f.opportunityId !== undefined)
-      .map(f => `${f.opportunityId}\u0000${f.from}\u0000${f.about}`));
-    const said = (opportunity: string, a: MemberId, b: MemberId) => again.has(`${opportunity}\u0000${a}\u0000${b}`);
-    const meetupOf = (r: { id: string }) => r.id.split(":fb:")[0]!;
-    const seen = new Set<string>();
-    const absent = new Set(w.interactions.filter(r => r.outcome !== "completed").map(r => r.id));
-    tables = w.interactions
-      .filter(r => r.outcome === "completed" && r.at <= w.now && w.now - r.at < circleRepeatWindowDays * DAY && r.participants.length >= 2)
-      .sort((x, y) => y.at - x.at || compareText(x.id, y.id))
-      .filter(r => !seen.has(meetupOf(r)) && seen.add(meetupOf(r)))
-      .map(r => {
-        const meetup = meetupOf(r);
-        const came = r.participants.filter(a => !absent.has(`${meetup}:fb:${a}`));
-        return came.filter(a => came.some(b => b !== a && said(meetup, a, b) && said(meetup, b, a)));
-      })
-      .filter(ids => ids.length >= 2);
-    pastTables.set(w, tables);
-  }
-  return tables
-    .map(ids => ids.flatMap(id => { const p = profileIn(id); return p ? [p.id] : []; }))
+  const { mutualAttendees } = repeatInterest(w);
+  return recentTables(w)
+    .map(({ meetup, members }) => mutualAttendees(meetup, members.filter(id => profileIn(id))).map(id => profileIn(id)!.id))
     .filter(ids => ids.length >= 2);
 }
 

@@ -99,6 +99,18 @@ test("a member whose own check-in record is a no-show is not seated in the past 
   const profileId = (id: MemberId) => after.match.profileIn(id, "Friend")!.id;
   expect(repeatTables(after, id => after.match.profileIn(id, "Friend")).map(ids => [...ids].sort()))
     .toEqual([table.filter(id => id !== absent).map(profileId).sort()]);
+  const changed = table[0]!;
+  const updated = new World({
+    ...met,
+    feedback: [
+      ...met.feedback!.filter(f => f.from === changed && f.opportunityId === "table-e")
+        .map(f => ({ ...f, id: `revised-${f.id}`, at: input.now, wouldMeetAgain: false })),
+      ...met.feedback!,
+    ],
+  }, resolveConfig({ seed: 1 }), localEmbed, friendshipPack);
+  expect(repeatTables(updated, id => updated.match.profileIn(id, "Friend")).map(ids => [...ids].sort()))
+    .toEqual([table.filter(id => id !== absent && id !== changed).map(profileId).sort()]);
+  expect(repeatTables(updated, id => id === table[3] ? undefined : updated.match.profileIn(id, "Friend"))).toEqual([]);
 });
 
 const closeProfiles = (count: number): { w: World; profiles: MatchProfile[] } => {

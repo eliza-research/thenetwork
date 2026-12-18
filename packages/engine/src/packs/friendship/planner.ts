@@ -46,7 +46,7 @@ import { DEFAULT_ATTENTION, DEFAULT_PLANS, type AttentionConfig, type PlansConfi
 import { isMinor, memberReason, pairReason, teenGroupReason } from "../../filters.ts";
 import { sha256 } from "../../hash.ts";
 import { humanVectorOf, spendTierRank, venueCostFitsTier, type SpendComfortTier } from "../../humanVector.ts";
-import { circleEvidence, type Circle } from "../../match/circles.ts";
+import { circleEvidence, repeatInterest, type Circle } from "../../match/circles.ts";
 import { compareText } from "../../match/profile.ts";
 import {
   activityFit, crewSessionPlan, daypartOf, detectCrews, hasWindow, planActivityOffered, planFreeProb, planMemberReason, planPlaceOffered, planRoster, teenPlanReason,
@@ -582,16 +582,15 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   // 2. crew offers (after one great plan) and 3. same table again
   // "Would do it again" = rated it positively, or (mutualPositive) said "see again" about someone who
   // said it back: the private answers after the meetup (domain research C4 consent flow step 5).
-  const seeAgainSet = new Set<string>();
-  for (const f of w.feedback) {
-    if (f.wouldMeetAgain === true) seeAgainSet.add(`${f.from}|${f.about}|${f.opportunityId ?? ""}`);
-  }
-  const mutualSee = (o: PlanOutcomeRecord) => {
-    const said = (a: MemberId, b: MemberId) => seeAgainSet.has(`${a}|${b}|${o.planId}`);
-    return o.attended.filter(a => o.attended.some(b => b !== a && said(a, b) && said(b, a)));
-  };
+  const { mutualAttendees, mutualPlan, declined } = repeatInterest(w);
   const recent = inp.outcomes.filter(o => now - o.at < pol.repeatWindowDays * DAY && o.at <= now)
-    .map(o => (pol.mutualPositive ? { ...o, positive: [...new Set([...o.positive, ...mutualSee(o)])].sort() } : o));
+    .map(o => (pol.mutualPositive ? { ...o, positive: [...new Set([...o.positive, ...mutualAttendees(o.planId, o.attended)])].sort() } : o));
+  const recentPlans = new Set(recent.map(o => o.planId));
+  const repeatPriority = (a: MemberId, b: MemberId) => {
+    if (!pol.repeat || !w.isWarm(a, b) || declined(a, b)) return 0;
+    const plan = mutualPlan(a, b);
+    return plan !== undefined && recentPlans.has(plan) ? 2 : 1;
+  };
   week = stepWeek(week, { type: "beginCrewOffers" });
   if (pol.crews) {
     const proposed = detectCrews(recent, [...inp.crews, ...inp.offered], id => w.get(id)?.isHost ?? false, pcfg);
@@ -665,7 +664,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   const tableInvite = pcfg.size.max + pcfg.alternates;
   /**
    * One open table from a pool in priority order: start with `seed`, then add, in this order of
-   * preference, a member whom someone at the table would see again (repeat bias first), the member
+   * preference, a recent mutual request to meet again, another warm tie without a refusal, the member
    * who keeps the lowest pair value at the table highest, the higher total, then priority. Every pair
    * at the table, alternates too, reaches the Friend circle pair floor, so any yes-sayers who fill
    * the seats form a circle.
@@ -683,9 +682,9 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
   };
   const growTable = (order: readonly MemberId[], seed: MemberId, invite: number, admits: (members: readonly MemberId[], id: MemberId) => boolean): { members: MemberId[]; total: number; pairs: number } => {
     const members = [seed];
-    const lowest = new Map<MemberId, number>(), total = new Map<MemberId, number>(), warm = new Map<MemberId, boolean>();
+    const lowest = new Map<MemberId, number>(), total = new Map<MemberId, number>(), warm = new Map<MemberId, number>();
     const before = (x: MemberId, y: MemberId) => {
-      if (warm.get(x) !== warm.get(y)) return warm.get(x)!;
+      if (warm.get(x) !== warm.get(y)) return warm.get(x)! > warm.get(y)!;
       if (lowest.get(x) !== lowest.get(y)) return lowest.get(x)! > lowest.get(y)!;
       if (total.get(x) !== total.get(y)) return total.get(x)! > total.get(y)!;
       return energyBalanceBonus(members, x) > energyBalanceBonus(members, y);
@@ -699,7 +698,7 @@ export function planFriendshipWeek(w: World, inp: FriendshipWeekInput, pol: Frie
           const value = valueOf(id, m);
           lowest.set(id, Math.min(lowest.get(id) ?? pairValueScale, value));
           total.set(id, (total.get(id) ?? 0) + value);
-          warm.set(id, (warm.get(id) ?? false) || (pol.repeat && w.isWarm(id, m)));
+          warm.set(id, Math.max(warm.get(id) ?? 0, repeatPriority(id, m)));
         }
       }
       let best: MemberId | undefined;

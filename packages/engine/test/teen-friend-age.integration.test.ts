@@ -64,6 +64,24 @@ test("the chosen members pass every pair and member check as adults", () => {
   for (const id of [a, b, c]) expect(memberReason(adults, id, { category: "social", role: "peer", format: "small_group", timeSensitive: false })).toBeNull();
 });
 
+test("a Friendship review clears only the safety signals staff could see at the time", () => {
+  const signal: Facet = {
+    id: "signal", memberId: "former", kind: "fact", value: "age signal", scope: "agent_private",
+    tags: ["safety:age_signal"], provenance: "inferred", confidence: 0.7, observedAt: NOW,
+  };
+  const clearance: Facet = {
+    ...signal, id: "clear", memberId: a, value: "review cleared", tags: ["review:cleared"], provenance: "vouched",
+  };
+  const reason = (review: Facet) => {
+    const w = new World({ ...base, idAliases: { former: a }, facets: [...base.facets, review, signal] }, cfg, localEmbed, friendshipPack);
+    return memberReason(w, a, { category: "social", role: "peer", format: "small_group", timeSensitive: false });
+  };
+  expect(reason({ ...clearance, observedAt: NOW - DAY })).toBe("safety_review");
+  expect(reason({ ...clearance, observedAt: NOW + DAY })).toBe("safety_review");
+  expect(reason({ ...clearance, provenance: "inferred" })).toBe("safety_review");
+  expect(reason(clearance)).toBeNull();
+});
+
 test("friendship with teen introductions enabled pairs teen-ready teens born at most 2 years apart and refuses every other pair", () => {
   const pair = (first: Partial<Member>, second: Partial<Member>, teenIntros = true, category: Category = "social") =>
     pairReason(worldOf({ [a]: first, [b]: second }, teenIntros), a, b, category, "Friend");
@@ -356,6 +374,26 @@ test("the same table again never seats a teen-ready teen while teen introduction
   const teensAgain = worldOf(teenTable, true, metAgain(base));
   expect(pairReason(teensAgain, a, b, "social", "Friend")).toBeNull();
   expect(sameTableAgain(genCtx(teensAgain)).some(x => x.participants.some(id => id === a || id === b || id === c))).toBe(false);
+});
+
+test("a repeat uses only current mutual replies to its own completed table", () => {
+  const input = metAgain(base);
+  const proposes = (s: EngineInput) => sameTableAgain(genCtx(new World(s, cfg, localEmbed, friendshipPack)))
+    .some(x => x.anchor?.id === "met1" && x.participants.includes(a));
+  expect(proposes(input)).toBe(true);
+  const outgoing = input.feedback!.filter(f => f.from === a && f.opportunityId === "met1");
+  const corrections = outgoing.map(f => ({ ...f, id: `corrected_${f.id}`, at: NOW, wouldMeetAgain: false }));
+  // Enjoying the group does not imply a yes to meeting each person again.
+  expect(proposes({ ...input, feedback: [...corrections, ...input.feedback!] })).toBe(false);
+  const tied = corrections.map(f => ({ ...f, at: NOW - DAY }));
+  expect(proposes({ ...input, feedback: [...input.feedback!, ...tied] })).toBe(false);
+  expect(proposes({ ...input, feedback: [...tied, ...input.feedback!] })).toBe(false);
+  expect(proposes({ ...input, feedback: input.feedback!.map(f => outgoing.includes(f) ? { ...f, at: NOW + DAY } : f) })).toBe(false);
+  expect(proposes({ ...input, feedback: input.feedback!.map(f => outgoing.includes(f) ? { ...f, opportunityId: "other" } : f) })).toBe(false);
+  // If the only person they each want to see is held, the remaining two have no mutual request.
+  const onlyC = input.feedback!.filter(f => f.from === c || f.about === c);
+  expect(proposes({ ...input, feedback: onlyC })).toBe(true);
+  expect(proposes({ ...input, feedback: onlyC, safetyHolds: [{ memberId: c, from: NOW }] })).toBe(false);
 });
 
 const SATURDAY_11 = Date.UTC(2026, 10, 28, 16);

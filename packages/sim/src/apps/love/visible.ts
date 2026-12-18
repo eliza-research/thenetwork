@@ -25,6 +25,16 @@ export interface VisibleProfile {
 /** Defaults a matcher may assume for a field the agent has not learned yet (documented in the doc). */
 export const UNKNOWN_DEFAULTS = { ageSpread: 7, maxMiles: 25 };
 
+type ProbeProfile = Pick<VisibleProfile, "interests" | "shareableInterests">;
+
+/** Like the service, select a fact from the person being described, separately for each recipient. */
+export function probeFacts(first: ProbeProfile, partner: ProbeProfile) {
+  const about = (other: ProbeProfile, recipient: ProbeProfile) =>
+    other.shareableInterests.find(t => recipient.interests.includes(t)) ?? other.shareableInterests[0];
+  const sharedFact = about(partner, first), partnerFact = about(first, partner);
+  return { ...(sharedFact ? { sharedFact } : {}), ...(partnerFact ? { partnerFact } : {}) };
+}
+
 const num = (t: string) => Number(t.slice(t.indexOf("=") + 1));
 
 export function visibleProfiles(s: LoveSnapshot): Map<MemberId, VisibleProfile> {

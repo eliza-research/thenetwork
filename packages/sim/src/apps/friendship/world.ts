@@ -189,6 +189,8 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
     const proposals = yield { week, snapshot, rng: new Rng(hash32(o.seed, "matcher", week)) };
     const planInvites = new Map<MemberId, number>(), introInvites = new Map<MemberId, number>(), booked = new Map<MemberId, number>(), bookedSlots = new Set<string>(), answered = new Map<MemberId, number>();
     const canBook = (id: MemberId, slot: number) => (booked.get(id) ?? 0) < bookCap && !bookedSlots.has(`${id}|${slot}`);
+    const heldAt = (ids: readonly MemberId[], at: number) => state.safetyHolds.some(h =>
+      h.from <= at && (h.to === undefined || at < h.to) && ids.includes(h.memberId));
     const reserve = (id: MemberId, slot: number) => {
       booked.set(id, (booked.get(id) ?? 0) + 1);
       bookedSlots.add(`${id}|${slot}`);
@@ -202,6 +204,7 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
       flows.push(f);
       if (everyone.some(id => !oracle.byId.has(id))) return;
       if (!age.ruleOk) { f.ageRuleBroken = true; return; }
+      if (heldAt(everyone, state.now)) return;
       if (!pr.options.length || !activityById.has(pr.activity)) return;
       // Initial invites: new plans use the plan allowance, one-to-one partner intros the intro cap.
       // Repeats and crew offers ride on the member's own post-meetup answer; crew sessions are opted in.
@@ -284,10 +287,13 @@ function* friendshipWeeks(o: FriendshipRunOptions, world: FriendshipWorld, match
 
       function bookTable(g: FlowRecord, going: MemberId[], slot: number) {
         const tkey = g.key;
+        // A report from an earlier meeting can invalidate a plan made on Monday.
+        // Use the actual slot so a report from a later day cannot undo a prior contact.
+        const day = slotDay(week, slot), at = slotTime(week, slot, tz);
+        if (heldAt(going, at)) { g.stage = "dropped_policy"; return; }
         g.going = going;
         const reveal = coins.key(`reveal:w${week}:${pr.activity}:${signature(going)}`, tkey);
         // 3. reveal: names exchanged (contact), bots show themselves in the thread
-        const day = slotDay(week, slot), at = slotTime(week, slot, tz);
         g.meetAt = at;
         for (let i = 0; i < going.length; i++) for (let j = i + 1; j < going.length; j++) contacts.push({ a: going[i]!, b: going[j]!, day, key: tkey });
         for (const b of going.filter(id => oracle.p(id).hidden.adversary === "bot"))

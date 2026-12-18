@@ -12,7 +12,8 @@
 // decision 3) and at most one booked date a week. Proposals past a cap are dropped and counted.
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, DAY, HOUR, canBeMatched, fromLocal, type MemberId } from "@thenetwork/core";
-import type { InteractionRecord } from "@thenetwork/engine/src/types.ts";
+import { closesForMinor } from "@thenetwork/core/rules/opportunityLifecycle";
+import type { InteractionRecord, RecentProposal } from "@thenetwork/engine/src/types.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { signature } from "../../coins.ts";
 import { LoveBehavior, type HarmEvent } from "./behavior.ts";
@@ -28,8 +29,11 @@ import { emptyRelayStats, relayExchange, relayRole, simPhotoConsent, simPhotoIds
 /** One date proposal from a matcher. `options`: slot indices into SLOTS (2-3). */
 export interface LoveProposal {
   first: MemberId; partner: MemberId; city: LoveCity; activity: LoveActivity; options: number[];
-  /** The one shareable fact in the probe (an interest tag of the other person), if any. */
+  /** Each anonymous probe can use one shareable interest of the other person. */
   sharedFact?: string;
+  partnerFact?: string;
+  /** Original engine proposal. Only a dispatched probe enters the exposure history. */
+  source?: RecentProposal;
 }
 export interface MatcherContext {
   week: number; snapshot: LoveSnapshot; profiles: Map<MemberId, VisibleProfile>;
@@ -52,7 +56,7 @@ export interface LoveMatcher { name: string; propose(ctx: MatcherContext): Match
 export interface FlowRecord {
   key: string; week: number; first: MemberId; partner: MemberId; city: LoveCity; activity: LoveActivity; options: number[];
   stage: "dropped_policy" | "dropped_first_cap" | "first_silent" | "first_no" | "dropped_partner_cap" | "partner_silent" | "partner_no"
-    | "backout" | "no_show" | "date";
+    | "cancelled_for_age" | "backout" | "no_show" | "date";
   firstYes?: boolean; partnerYes?: boolean; mutualYes: boolean;
   /** The reveal happened (names exchanged): the members are in contact. */
   revealed: boolean; slot?: number; seatsNotFree?: number;
@@ -228,13 +232,16 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
       const held = state.safetyHolds.some(h => h.memberId === other.id && (h.to === undefined || h.to > state.now));
       return probePhotoRefs({ age: other.stated.claimedAge, photoConsent: simPhotoConsent(other, photos?.consent), photoIds: simPhotoIds(other), held }, { age: me.stated.claimedAge }).length > 0;
     };
-    const ctx = (id: MemberId, probesThisWeek: number) => ({
-      week, city: pr.city, activity: pr.activity, asked: askedNow.has(id),
-      recentLikedDate: likedWeek.has(id) && week - likedWeek.get(id)! <= 2,
-      probesThisWeek,
-      sharedFactMatch: !!pr.sharedFact && oracle.p(id).hidden.interests.includes(pr.sharedFact),
-      ...(photos && photoShown(id) ? { photo: { of: id === a.id ? b.id : a.id, noiseSd: photos.noiseSd } } : {}),
-    });
+    const ctx = (id: MemberId, probesThisWeek: number) => {
+      const fact = id === a.id ? pr.sharedFact : pr.partnerFact;
+      return {
+        week, city: pr.city, activity: pr.activity, asked: askedNow.has(id),
+        recentLikedDate: likedWeek.has(id) && week - likedWeek.get(id)! <= 2,
+        probesThisWeek,
+        sharedFactMatch: !!fact && oracle.p(id).hidden.interests.includes(fact),
+        ...(photos && photoShown(id) ? { photo: { of: id === a.id ? b.id : a.id, noiseSd: photos.noiseSd } } : {}),
+      };
+    };
     const probeCtx = (id: MemberId) => {
       const c = ctx(id, invites.get(id) ?? 0);
       if (photos) { if (c.photo) rc.photoCount.withPhoto++; else rc.photoCount.withoutPhoto++; }
@@ -242,6 +249,7 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
     };
     // 1. first probe
     if ((invites.get(a.id) ?? 0) >= cap || booked.has(a.id)) { f.stage = "dropped_first_cap"; return; }
+    if (pr.source) (state.recentProposals ??= []).push({ ...pr.source, id: key });
     const pDate = oracle.pDateHappens(a.id, b.id, ctx(a.id, 0), pr.options, ctx(b.id, 0));
     const soft = oracle.softLabel(a.id, b.id, pr.activity, 32);
     f.expected = { date: pDate, good: pDate * soft.pGood, second: pDate * soft.pSecond };
@@ -282,6 +290,13 @@ function resolveWeek(rc: RunCtx, week: number, out: MatcherOutput, askedNow: Set
       }
       rc.relay.prevented += revealHarms.length - ex.kept.length;
       f.harms.push(...ex.kept);
+      // A new age signal closes the scheduled date. Keep the reveal and any harm that already occurred.
+      if (closesForMinor({ phase: "Scheduled", approved: true }, ex.ageSignal.size > 0, true, false, true)) {
+        f.stage = "cancelled_for_age";
+        done("cancelled", { acceptedBy: [a.id, b.id] });
+        applyHarms(world, f.harms, coin);
+        return;
+      }
     } else if (relay) {
       // Relay classifier: an adversary's scripted message is flagged with p = recall; the message is
       // blocked (its harm does not happen) and the sender is held. Honest members: false positives.

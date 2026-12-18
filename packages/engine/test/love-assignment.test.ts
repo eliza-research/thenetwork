@@ -146,6 +146,7 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
       scoredDatePair("w1", "m2", 0.8),
       scoredDatePair("w1", "m3", 0.95), // budget exhausted
       scoredDatePair("w1", "busy", 0.99), // in open opportunity
+      scoredDatePair("m2", "w2", 0.98), // w2 is already in a plan, so m2 still has just one choice
     ];
 
     const result = loveAssign(opts, w, scored, { rng: new EngineRng(1), debt: {}, exclude: new Set() });

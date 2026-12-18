@@ -157,6 +157,7 @@ export function reviewDecision(p: LovePersona, review: NonNullable<PlatformModel
 /** What the Network recorded so far (harness-maintained; all of it is visible to the Network). */
 export interface LoveNetworkState {
   now: number; week: number;
+  recentProposals?: WorldSnapshot["recentProposals"];
   interactions: InteractionRecord[];
   feedback: FeedbackRecord[];
   safetyHolds: SafetyHold[];
@@ -336,7 +337,8 @@ export function buildLoveSnapshot(personas: readonly LovePersona[], state: LoveN
       if (w === state.week || w === state.week + 1) presence.push({ memberId: p.id, city: asCoreCity(pr.city), type: "temporary", areas: [], from: LOVE_WORLD_START + w * 7 * DAY, to: LOVE_WORLD_START + (w + 1) * 7 * DAY });
   }
   return {
-    now: state.now, members, facets, intents, presence, edges: state.edges.map(e => ({ ...e })), recentProposals: [],
+    now: state.now, members, facets, intents, presence, edges: state.edges.map(e => ({ ...e })),
+    recentProposals: (state.recentProposals ?? []).filter(p => state.now - p.createdAt < 30 * DAY),
     interactions: state.interactions.map(i => ({ ...i })), feedback: state.feedback.filter(f => loveSimulationFeedbackReceived(f.at, state.now)).map(f => ({ ...f })),
     safetyHolds: state.safetyHolds.map(h => ({ ...h })), inboundAsks: state.inboundAsks.map(a => ({ ...a })),
     asks: (state.asks ?? []).map(a => ({ ...a })),

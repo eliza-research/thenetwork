@@ -10,11 +10,10 @@
 //   activity_partner    one-to-one: each member's best searched partner (w.match.candidates) who
 //                       passes the one-to-one rules (rules.ts group_first)
 import type { MemberId } from "@thenetwork/core";
-import { DAY } from "@thenetwork/core";
 import { friendshipCandidateCanMeet, friendshipSeatFitsFormat } from "../../../../core/src/generated/friendshipPlanningSeats.ts";
 import { isMinor, memberReason, pairReason } from "../../filters.ts";
 import { circleCandidate, pairCandidate, searchFor, type GenCtx } from "../../genkit.ts";
-import type { Circle } from "../../match/circles.ts";
+import { recentTables, repeatInterest, type Circle } from "../../match/circles.ts";
 import type { MatchProfile } from "../../match/profile.ts";
 import type { GeneratorSpec } from "../../pack.ts";
 import type { Candidate, Role } from "../../types.ts";
@@ -32,17 +31,6 @@ const cityOfRoster = (w: World, ids: readonly MemberId[]) => {
   }
   return FRIENDSHIP_CITY;
 };
-
-const positiveAbout = (ctx: GenCtx, from: MemberId, about: MemberId, opp: string) =>
-  ctx.w.feedback.some(f => f.from === from && f.about === about && f.opportunityId === opp && f.wouldMeetAgain === true);
-
-function positiveSeeIndex(w: World): ReadonlySet<string> {
-  const index = new Set<string>();
-  for (const f of w.feedback) {
-    if (f.wouldMeetAgain === true) index.add(`${f.from}|${f.about}|${f.opportunityId ?? ""}`);
-  }
-  return index;
-}
 
 const byStanding = (a: MatchProfile, b: MatchProfile): number => a.standing - b.standing || a.ordinal - b.ordinal;
 
@@ -88,20 +76,17 @@ export function sameTableAgain(ctx: GenCtx): Candidate[] {
   const { w } = ctx;
   const out: Candidate[] = [];
   const seen = new Set<string>();
-  const seeAgain = positiveSeeIndex(w);
-  const recent = w.interactions.filter(r => r.outcome === "completed" && w.now - r.at < 21 * DAY && r.participants.length >= 2)
-    .sort((a, b) => (b.at - a.at) || (a.id < b.id ? -1 : 1));
-  for (const r of recent) {
-    const mutual = (a: MemberId, b: MemberId) => seeAgain.has(`${a}|${b}|${r.id}`) && seeAgain.has(`${b}|${a}|${r.id}`);
+  const { mutualAttendees } = repeatInterest(w);
+  for (const r of recentTables(w)) {
     // Attendees with a mutual "see again" with at least one other attendee.
-    const ids = r.participants.filter(a => r.participants.some(b => b !== a && mutual(a, b)));
+    const ids = mutualAttendees(r.meetup, r.members);
     const startsAsGroup = ids.length >= 3;
     const fit = (id: MemberId, group: boolean) => {
       const format = group ? "small_group" : "one_to_one";
       return !isMinor(w, id) && w.get(id)?.m.prefs.formats.includes(format) === true
         && memberReason(w, id, { category: "social", role: "peer", format, timeSensitive: false }) === null;
     };
-    const firstPass = ids.filter(id => fit(id, startsAsGroup)).slice(0, 6);
+    const firstPass = mutualAttendees(r.meetup, ids.filter(id => fit(id, startsAsGroup)).slice(0, 6));
     const ok = firstPass.length === 2 && startsAsGroup
       ? firstPass.filter(id => friendshipSeatFitsFormat(true, true, fit(id, false))) : firstPass;
     if (ok.length < 2) continue;

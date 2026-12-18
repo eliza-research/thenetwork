@@ -11,7 +11,7 @@ import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
 import { historyOf } from "../src/packs/career/profile.ts";
 import { careerTestWorld } from "../src/packs/career/testkit.ts";
 import { planFromInput, LOVE_ENGINE_CONFIG, lovePack, loveProfiles } from "../src/packs/love/index.ts";
-import { randomWorld } from "../src/testkit.ts";
+import { facet, randomWorld } from "../src/testkit.ts";
 import type { EngineInput, InteractionRecord, Role } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
@@ -131,6 +131,18 @@ test("a direct date plan refuses current holds and blocks even when they use an 
   expect(plan({ safetyHolds: [{ memberId: "old:first", from: input.now - DAY }] })).toBeNull();
   expect(plan({ safetyHolds: [{ memberId: first, from: input.now - DAY, to: input.now }] })?.public).toBe(true);
   expect(plan({ safetyHolds: [{ memberId: partner, from: input.now + DAY }] })?.public).toBe(true);
+  // spec/safetyCase.md, "A minor signal on one app holds the person on every app until a later clear".
+  const clearance = { ...facet(first, 7, "fact", "review", ["review:cleared"], "agent_private"), provenance: "vouched" as const, observedAt: input.now - DAY };
+  const signal = { ...facet("old:first", 8, "fact", "age signal", ["safety:age_signal"], "agent_private"), observedAt: input.now };
+  const pending = { facets: [...input.facets, signal, clearance] };
+  expect(plan(pending)).toBeNull();
+  const rerun = await runEngine({ ...input, ...pending, idAliases: { "old:first": first } }, { ...LOVE_ENGINE_CONFIG, seed: 13 }, { pack: lovePack });
+  expect(rerun.proposals.some(p => p.participants.includes(first))).toBe(false);
+  expect(plan({ facets: [...input.facets, signal, { ...clearance, observedAt: input.now }] })?.public).toBe(true);
+  expect(plan({ facets: [...input.facets, signal, { ...clearance, observedAt: input.now, provenance: "said" }] })).toBeNull();
+  expect(plan({ facets: [...input.facets, { ...signal, tags: ["verify:age:fail"] }, clearance] })).toBeNull();
+  expect(plan({ facets: [...input.facets, { ...signal, tags: ["safety:hostile_language"] }, clearance] })).toBeNull();
+  expect(plan({ facets: [...input.facets, { ...signal, memberId: partner, tags: ["safety:scam_pattern"] }] })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === partner ? { ...member, state: "paused" } : member) })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === first ? { ...member, age: 17 } : member) })).toBeNull();
 });
