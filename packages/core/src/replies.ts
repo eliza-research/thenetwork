@@ -300,7 +300,7 @@ const RULES: Rule[] = [
   r("no", "\\bno(?= *(?:$|[^a-z0-9' ]|thanks|thank|sorry|i |i'm|im |not|can't|lo siento|gracias|me |puedo|quiero|voy|creo|por ahora|for now|this time|esta vez|today|tonight|hoy|mate|man|dude|lol|haha))", true),
 ];
 
-const NEGATOR = /\b(?:not|never|no|don't|dont|doesn't|didn't|can't|cannot|won't|isn't|ain't|wouldn't|couldn't|shouldn't|nah|hardly|nunca|tampoco|ni)\b/;
+const NEGATOR = /\b(?:not|never|no|don't|dont|doesn't|didn't|can't|cannot|won't|isn't|ain't|wouldn't|couldn't|shouldn't|nah|hardly|barely|scarcely|nunca|tampoco|ni)\b/;
 /** Yes words that a negation turns into a hedge, not a refusal ("not sure", "not definitely"). */
 const HEDGE_WHEN_NEGATED = /^(?:sure|certain|definitely|100%|positive|absolutely)$/;
 /** Benign "if" clauses that do not condition the yes ("if that works for them"). */
