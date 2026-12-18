@@ -177,6 +177,27 @@ describe("refreshManifestHashes verified-entry guard", () => {
       return { code, stdout, stderr };
     }
 
+    it("--help prints usage and writes nothing, even when entries drifted", async () => {
+      touch("gamma", "export const gamma = 2;\n");
+      const before = readRaw();
+      const res = await cli(["--help"]);
+      expect(res.code).toBe(0);
+      expect(res.stdout.join("\n")).toContain("refresh-hashes");
+      expect(readRaw()).toBe(before);
+    });
+
+    it("rejects unknown flags and a valueless --manifest without writing", async () => {
+      touch("gamma", "export const gamma = 2;\n");
+      const before = readRaw();
+      const typo = await cli(["--downgrade-verifed"]);
+      expect(typo.code).toBe(1);
+      expect(typo.stderr.join("\n")).toContain('unknown argument "--downgrade-verifed"');
+      const noValue = await cli(["--manifest"]);
+      expect(noValue.code).toBe(1);
+      expect(noValue.stderr.join("\n")).toContain("--manifest requires a path value");
+      expect(readRaw()).toBe(before);
+    });
+
     it("exits 1 and names the drifted verified entries by default", async () => {
       touch("alpha", "export const alpha = 2;\n");
       const before = readRaw();
