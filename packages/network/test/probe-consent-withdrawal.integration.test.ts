@@ -20,6 +20,8 @@ test.each([
   expect(await w.runUntil(() => w.probed("b"))).toBe(true);
 });
 
+// spec/probeReply.md, "A model reading cannot replace a definite or qualified answer": the rule reader
+// must read a complete yes itself, because a model cannot replace its qualified reading.
 test.each(["Yes! I'm up for it", "Yep, I'm up for it", "Sure. I'm so in", "Sounds great, I'm up for that"])(
   "a yes word before a complete agreement advances a probe (%j)", async agreement => {
     const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
