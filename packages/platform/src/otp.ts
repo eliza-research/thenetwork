@@ -84,7 +84,7 @@ export class TwilioVerifyProvider implements OtpProvider {
     if (!sid || !token || !service) throw new Error("TwilioVerifyProvider needs TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID");
     this.auth = `Basic ${btoa(`${sid}:${token}`)}`;
     this.service = service;
-    this.useCustomFriendlyName = env.TWILIO_VERIFY_CUSTOM_FRIENDLY_NAME !== "0";
+    this.useCustomFriendlyName = !["0", "false", "off", "no"].includes(env.TWILIO_VERIFY_CUSTOM_FRIENDLY_NAME?.trim().toLowerCase() ?? "");
     this.baseUrl = resolveDevLoopbackUrl(env.TWILIO_VERIFY_BASE_URL, "https://verify.twilio.com", env);
   }
   private async post(path: string, form: Record<string, string>) {
