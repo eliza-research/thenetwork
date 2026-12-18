@@ -18,8 +18,8 @@ function makeStoredBounceState(
     opps: [{
       id: "opp-wb-1",
       stage: "scheduled",
-      participants: ["peon:p1", "peon:p2"],
-      status: [["peon:p1", "yes"], ["peon:p2", "yes"]],
+      participants: ["career:p1", "career:p2"],
+      status: [["career:p1", "yes"], ["career:p2", "yes"]],
       workIntro: { channel: "WarmEmail", emailSentAt: sentAt, followupDueAt: dueAt },
       feedbackSent: false,
       finalized: false,
@@ -37,7 +37,7 @@ test("a deferred work-intro bounce check is suppressed once the outcome check-in
         { id: "p1", name: "Mira Chen", age: 31, area: "Brooklyn Heights", interests: ["fintech", "systems"], skills: ["rust"], quietHours: [23, 7] },
         { id: "p2", name: "Noah Patel", age: 34, area: "Tribeca", interests: ["fintech", "systems"], skills: ["design"], quietHours: [23, 7] },
       ],
-      { app: "peon", growth: false, workIntroEmailOf: id => addresses[id] },
+      { app: "career", growth: false, workIntroEmailOf: id => addresses[id] },
       { sendWorkEmail: req => ({ delivered: true, sentAt: req.at }) },
     );
     await sim.onboard("p1", "p2");
@@ -103,7 +103,7 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
   const dueAt = sentAt + 7 * DAY;
   const clock = new SimClock(dueAt - HOUR);
   const adapter = new BlooioAdapter({
-    app: "peon",
+    app: "career",
     from: "+12125550910",
     clock,
     log: () => {},
@@ -116,7 +116,7 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
     const query = strings.join("?").replace(/\s+/g, " ").trim().toLowerCase();
     if (query === "select state from network.network_state where app_id=? and id=?") return Promise.resolve([{ state }]);
     if (query.includes("from network.messages") && query.includes("direction='outbound'") && query.includes("type='info'")) {
-      return Promise.resolve(values.includes(storedBody) ? [{ id: workBounceKey("opp-wb-1", "peon:p1") }] : []);
+      return Promise.resolve(values.includes(storedBody) ? [{ id: workBounceKey("opp-wb-1", "career:p1") }] : []);
     }
     return Promise.resolve([]);
   }) as unknown as SQL;
@@ -124,11 +124,11 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
 
   const stubRt = {
     db: fakeTx,
-    pg: { id: "peon:nyc" },
+    pg: { id: "career:nyc" },
     city: "nyc",
     instance: "test",
     outboundRecipientKey: (r: QueueRow) => r.to,
-    peonHireAdmission: async () => ({ ok: true as const }),
+    careerHireAdmission: async () => ({ ok: true as const }),
     view: { isCurrent: async () => true },
     capTake: () => true,
     capRelease: () => {},
@@ -137,9 +137,9 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
 
   const admit = (adapter.queue as unknown as { o: QueueOptions }).o.checks.admit!;
   const row = (kind: QueueRow["kind"], text = storedBody): QueueRow => ({
-    id: workBounceKey("opp-wb-1", "peon:p1"),
-    app: "peon",
-    memberId: "peon:p1",
+    id: workBounceKey("opp-wb-1", "career:p1"),
+    app: "career",
+    memberId: "career:p1",
     oppId: "opp-wb-1",
     to: "+12125550911",
     kind,
@@ -155,7 +155,7 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
   state = makeStoredBounceState(sentAt, dueAt, { stage: "done", feedbackSent: true });
   expect(await admit(row("proactive"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
 
-  state = makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "yes"], ["peon:p2", "declined"]] });
+  state = makeStoredBounceState(sentAt, dueAt, { status: [["career:p1", "yes"], ["career:p2", "declined"]] });
   expect(await admit(row("proactive"), fakeTx)).toEqual({ ok: false, reason: "work_bounce_changed" });
 
   state = makeStoredBounceState(sentAt, dueAt);
@@ -170,21 +170,21 @@ test("lineQueue admit refuses a queued work-bounce row once the outcome window o
 test("storedWorkBounceCurrent enforces stage, roster, declined state, key, and outcome window", () => {
   const sentAt = 1_700_000_000_000;
   const dueAt = sentAt + 7 * DAY;
-  const key = workBounceKey("opp-wb-1", "peon:p1");
+  const key = workBounceKey("opp-wb-1", "career:p1");
 
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", key, dueAt - 1)).toBe(true);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", key, dueAt)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { stage: "done" }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { stage: "closed" }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { feedbackSent: true }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { finalized: true }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "yes"], ["peon:p2", "declined"]] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["peon:p1", "declined"], ["peon:p2", "yes"]] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { participants: ["peon:p2", "peon:p3"] }), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, {}, ["peon:p1"]), "peon:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
-  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "peon:p1", "opp-wb-1", workBounceKey("opp-wb-1", "peon:p2"), dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "career:p1", "opp-wb-1", key, dueAt - 1)).toBe(true);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "career:p1", "opp-wb-1", key, dueAt)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { stage: "done" }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { stage: "closed" }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { feedbackSent: true }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { finalized: true }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["career:p1", "yes"], ["career:p2", "declined"]] }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { status: [["career:p1", "declined"], ["career:p2", "yes"]] }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, { participants: ["career:p2", "career:p3"] }), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt, {}, ["career:p1"]), "career:p1", "opp-wb-1", key, dueAt - HOUR)).toBe(false);
+  expect(storedWorkBounceCurrent(makeStoredBounceState(sentAt, dueAt), "career:p1", "opp-wb-1", workBounceKey("opp-wb-1", "career:p2"), dueAt - HOUR)).toBe(false);
 
   const noFollowup = makeStoredBounceState(sentAt, dueAt, { workIntro: { channel: "WarmEmail", emailSentAt: sentAt } });
-  expect(storedWorkBounceCurrent(noFollowup, "peon:p1", "opp-wb-1", key, sentAt + 7 * DAY - 1)).toBe(true);
-  expect(storedWorkBounceCurrent(noFollowup, "peon:p1", "opp-wb-1", key, sentAt + 7 * DAY)).toBe(false);
+  expect(storedWorkBounceCurrent(noFollowup, "career:p1", "opp-wb-1", key, sentAt + 7 * DAY - 1)).toBe(true);
+  expect(storedWorkBounceCurrent(noFollowup, "career:p1", "opp-wb-1", key, sentAt + 7 * DAY)).toBe(false);
 });

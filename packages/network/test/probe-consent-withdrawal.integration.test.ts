@@ -5,6 +5,21 @@ import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 
 const climber = (id: string, name: string) => ({ id, name, age: 30, area: "Greenpoint", interests: ["climbing", "hiking"], skills: ["belaying"], wants: [{ objective: "find a regular climbing partner", category: "hobby" as const }] });
 
+test.each([
+  ["I am keen on cooking", "I'm keen!"],
+  ["I'm up for this job interview", "I'm up for this"],
+  ["I'm totally in pain", "I'm totally in"],
+])("only a direct reply can advance a probe after %j", async (description, agreement) => {
+  const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
+  await w.onboard("a", "b");
+  w.propose(["a", "b"]);
+  expect(await w.runUntil(() => w.probed("a"))).toBe(true);
+  await w.say("a", description);
+  expect(w.probed("b")).toBe(false);
+  await w.say("a", agreement);
+  expect(await w.runUntil(() => w.probed("b"))).toBe(true);
+});
+
 async function acceptedProbe() {
   const w = new Mini([climber("a", "Ana Diaz"), climber("b", "Ben Ito")], { inlineJudge: simulatedReviewJudge({ exceptions: false }) });
   await w.onboard("a", "b");

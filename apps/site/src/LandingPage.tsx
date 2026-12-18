@@ -1,6 +1,7 @@
 // spec/landingEntry.md, "The landing page has one prompt, the agent tiles and nothing else to read"
 import { useEffect, useRef } from "react";
-import { LandingView, useLanding } from "@thenetwork/ui";
+import { LandingView } from "@thenetwork/ui/site";
+import { useLanding } from "./useLanding.ts";
 import type { Brand } from "../../../packages/core/src/generated/brandIdentity.ts";
 import type { SiteData } from "./site.ts";
 import { captureAttributionFromLocation, sendSiteEvent } from "./telemetry.ts";

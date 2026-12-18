@@ -2,17 +2,17 @@
 //@ backend dafny
 
 /** Story: Enable domains safely by brand and age / Each brand maps to its default set of domains (spec/memberDomains.md) */
-export type Domain = "Dating" | "Friendship" | "Business";
+export type Domain = "Love" | "Friendship" | "Career";
 /** Story: Enable domains safely by brand and age / Each brand maps to its default set of domains (spec/memberDomains.md) */
-export type Brand = "NtwrkBrand" | "SlopBrand" | "PeonBrand" | "FriendsBrand";
+export type Brand = "NtwrkBrand" | "LoveBrand" | "CareerBrand" | "FriendshipBrand";
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) */
-export type DomainRequiresBusinessFirewallDomain = Extract<Domain, "Business">;
+export type DomainRequiresCareerFirewallDomain = Extract<Domain, "Career">;
 
 
 /** Story: Enable domains safely by brand and age / Each brand maps to its default set of domains (spec/memberDomains.md) @throws {never} */
 //@ pure
 export function brandDefaultDomains(brand: Brand): Domain[] {
-  return brand === "SlopBrand" ? (["Dating"] as Domain[]) : brand === "PeonBrand" ? (["Business"] as Domain[]) : brand === "FriendsBrand" ? (["Friendship"] as Domain[]) : (["Dating", "Friendship", "Business"] as Domain[]);
+  return brand === "LoveBrand" ? (["Love"] as Domain[]) : brand === "CareerBrand" ? (["Career"] as Domain[]) : brand === "FriendshipBrand" ? (["Friendship"] as Domain[]) : (["Love", "Friendship", "Career"] as Domain[]);
 }
 
 /** Story: Enable domains safely by brand and age / Age determines which domains a member may enable (spec/memberDomains.md) @throws {never} */
@@ -56,9 +56,9 @@ export function lawMinorOnlyFriendship(domain: Domain, age: number, banned: bool
 
 /** Story: Enable domains safely by brand and age / Age determines which domains a member may enable (spec/memberDomains.md) @throws {never} */
 //@ pure
-export function lawMinorNeverDatingOrBusiness(age: number, banned: boolean, held: boolean): boolean {
+export function lawMinorNeverLoveOrCareer(age: number, banned: boolean, held: boolean): boolean {
   //@ ensures \result === true
-  return !(age >= 13 && age < 18) || (!canEnableDomain("Dating", age, banned, held) && !canEnableDomain("Business", age, banned, held));
+  return !(age >= 13 && age < 18) || (!canEnableDomain("Love", age, banned, held) && !canEnableDomain("Career", age, banned, held));
 }
 
 /** Story: Enable domains safely by brand and age / Age determines which domains a member may enable (spec/memberDomains.md) @throws {never} */
@@ -114,13 +114,13 @@ export function lawSelectedNoChoiceMatchesDefault(brand: Brand, chosen: Domain[]
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) @throws {never} */
 //@ pure
 export function domainAllowsPhotos(domain: Domain, age: number): boolean {
-  return domain === "Dating" && age >= 18;
+  return domain === "Love" && age >= 18;
 }
 
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) @throws {never} */
 //@ pure
-export function domainRequiresBusinessFirewall(domain: Domain): boolean {
-  return domain === "Business";
+export function domainRequiresCareerFirewall(domain: Domain): boolean {
+  return domain === "Career";
 }
 
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) @throws {never} */
@@ -132,14 +132,14 @@ export function lawMinorNeverPhotos(domain: Domain, age: number): boolean {
 
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) @throws {never} */
 //@ pure
-export function lawPhotosOnlyAdultDating(domain: Domain, age: number): boolean {
+export function lawPhotosOnlyAdultLove(domain: Domain, age: number): boolean {
   //@ ensures \result === true
-  return domainAllowsPhotos(domain, age) === (domain === "Dating" && age >= 18);
+  return domainAllowsPhotos(domain, age) === (domain === "Love" && age >= 18);
 }
 
 /** Story: Enable domains safely by brand and age / Photos apply only to adult dating and the business firewall applies only to business (spec/memberDomains.md) @throws {never} */
 //@ pure
-export function lawBusinessFirewallStrict(domain: Domain): boolean {
+export function lawCareerFirewallStrict(domain: Domain): boolean {
   //@ ensures \result === true
-  return domainRequiresBusinessFirewall(domain) === (domain === "Business");
+  return domainRequiresCareerFirewall(domain) === (domain === "Career");
 }

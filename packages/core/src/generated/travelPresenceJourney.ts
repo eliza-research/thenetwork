@@ -2,15 +2,15 @@
 //@ backend dafny
 import { type PresenceWindow as travelPresence_PresenceWindow, type TravelEntry as travelPresence_TravelEntry, type TravelCancellation as travelPresence_TravelCancellation, presenceWindowValid as travelPresence_presenceWindowValid, presenceWindowCurrentOrFuture as travelPresence_presenceWindowCurrentOrFuture, lawTripLeavesSnapshotAtItsEnd as travelPresence_lawTripLeavesSnapshotAtItsEnd, presenceWindowContains as travelPresence_presenceWindowContains, presenceWindowsOverlap as travelPresence_presenceWindowsOverlap, presenceWindowCovers as travelPresence_presenceWindowCovers, lawTripEndsExclusively as travelPresence_lawTripEndsExclusively, lawCoveringTripSharesTime as travelPresence_lawCoveringTripSharesTime, meetingAreaInterval as travelPresence_meetingAreaInterval, lawMeetingAreaNeedsStrictOverlap as travelPresence_lawMeetingAreaNeedsStrictOverlap, travelEntryReplyAllowed as travelPresence_travelEntryReplyAllowed, samePresenceWindow as travelPresence_samePresenceWindow, decideTravelEntry as travelPresence_decideTravelEntry, lawUnavailableTravelNeverSaves as travelPresence_lawUnavailableTravelNeverSaves, lawRepeatedTravelDoesNotSave as travelPresence_lawRepeatedTravelDoesNotSave, decideTravelCancellation as travelPresence_decideTravelCancellation, lawTravelCancellationRemovesOneOnlyWhenSaved as travelPresence_lawTravelCancellationRemovesOneOnlyWhenSaved, lawUnauthorizedTravelCancellationRemovesNothing as travelPresence_lawUnauthorizedTravelCancellationRemovesNothing } from "./travelPresence.ts";
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) */
 export type TravelCity = "SanFrancisco" | "LosAngeles";
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) */
 export type SavedTrip = "NoTrip" | "SanFranciscoTrip" | "LosAngelesTrip";
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) */
 export type TravelEffect = "TripSaved" | "TripAlreadySaved" | "DatesNeeded" | "DatesConflict" | "NoTravelReply" | "SaveReplayed" | "ReplayRefused";
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
-export interface TravelPresenceJourney { activeFriends: boolean; activeSlop: boolean; reachedEnd: boolean; trip: SavedTrip; hasSaveToRetry: boolean; visibleForMatching: boolean; slopTripCount: number }
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) */
+export interface TravelPresenceJourney { activeFriendship: boolean; activeLove: boolean; reachedEnd: boolean; trip: SavedTrip; hasSaveToRetry: boolean; visibleForMatching: boolean; loveTripCount: number }
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) */
 export interface TravelStep { state: TravelPresenceJourney; out: TravelEffect[] }
 
 /** One variant per transition in the spec. */
@@ -20,50 +20,50 @@ export type Event =
   | { type: "retryTripSave" }
   | { type: "leaveTravelApp" };
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) */
-export const initial: TravelPresenceJourney = { activeFriends: true, activeSlop: true, reachedEnd: false, trip: "NoTrip", hasSaveToRetry: false, visibleForMatching: false, slopTripCount: 0 };
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) */
+export const initial: TravelPresenceJourney = { activeFriendship: true, activeLove: true, reachedEnd: false, trip: "NoTrip", hasSaveToRetry: false, visibleForMatching: false, loveTripCount: 0 };
 
 /** Every `always` rule at once. Holds initially and after every transition. @throws {never} */
 //@ pure
 export function inv(current: TravelPresenceJourney): boolean {
-  return alwaysOnlyFriendsOwnsTheTrip(current) && alwaysMatchingUsesTheLiveTrip(current);
+  return alwaysOnlyFriendshipOwnsTheTrip(current) && alwaysMatchingUsesTheLiveTrip(current);
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function stayIn(city: TravelCity): SavedTrip {
   return city === "SanFrancisco" ? "SanFranciscoTrip" : "LosAngelesTrip";
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function canDeclareTrip(s: TravelPresenceJourney, city: TravelCity, hasDates: boolean): boolean {
   return true;
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function declareTrip(s: TravelPresenceJourney, city: TravelCity, hasDates: boolean): TravelStep {
-  //@ ensures (inv(s) && canDeclareTrip(s, city, hasDates)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
+  //@ ensures (inv(s) && canDeclareTrip(s, city, hasDates)) ==> alwaysOnlyFriendshipOwnsTheTrip(\result.state)
   //@ ensures (inv(s) && canDeclareTrip(s, city, hasDates)) ==> alwaysMatchingUsesTheLiveTrip(\result.state)
   const local_0: SavedTrip = stayIn(city);
-  const local_1: travelPresence_TravelEntry = travelPresence_decideTravelEntry(s.activeFriends, hasDates, ({ from: 0, to: 1 } as travelPresence_PresenceWindow), s.reachedEnd ? 1 : 0, s.trip !== "NoTrip" && s.trip !== local_0, s.trip === local_0);
+  const local_1: travelPresence_TravelEntry = travelPresence_decideTravelEntry(s.activeFriendship, hasDates, ({ from: 0, to: 1 } as travelPresence_PresenceWindow), s.reachedEnd ? 1 : 0, s.trip !== "NoTrip" && s.trip !== local_0, s.trip === local_0);
   return local_1 === "TravelSave" ? ({ state: ({ ...s, trip: local_0, hasSaveToRetry: true, visibleForMatching: true } as TravelPresenceJourney), out: (["TripSaved"] as TravelEffect[]) } as TravelStep) : ({ state: s, out: ([local_1 === "TravelAlreadySaved" ? "TripAlreadySaved" : (local_1 === "TravelNeedsDates" ? "DatesNeeded" : (local_1 === "TravelDateConflict" ? "DatesConflict" : "NoTravelReply"))] as TravelEffect[]) } as TravelStep);
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
-export function alwaysOnlyFriendsOwnsTheTrip(s: TravelPresenceJourney): boolean {
-  return s.activeSlop && s.slopTripCount === 0 && (!(s.trip !== "NoTrip") || s.activeFriends);
+export function alwaysOnlyFriendshipOwnsTheTrip(s: TravelPresenceJourney): boolean {
+  return s.activeLove && s.loveTripCount === 0 && (!(s.trip !== "NoTrip") || s.activeFriendship);
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesSavesSanFrancisco(s: TravelPresenceJourney): boolean {
   return s.trip === "SanFranciscoTrip";
 }
 
-/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friends (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / A new statement can save one trip in Friendship (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesSavesLosAngeles(s: TravelPresenceJourney): boolean {
   return s.trip === "LosAngelesTrip";
@@ -78,7 +78,7 @@ export function canReachTripEnd(s: TravelPresenceJourney): boolean {
 /** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function reachTripEnd(s: TravelPresenceJourney): TravelStep {
-  //@ ensures (inv(s) && canReachTripEnd(s)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
+  //@ ensures (inv(s) && canReachTripEnd(s)) ==> alwaysOnlyFriendshipOwnsTheTrip(\result.state)
   //@ ensures (inv(s) && canReachTripEnd(s)) ==> alwaysMatchingUsesTheLiveTrip(\result.state)
   return { state: ({ ...s, reachedEnd: true, visibleForMatching: false } as TravelPresenceJourney), out: ([] as TravelEffect[]) };
 }
@@ -92,9 +92,9 @@ export function canRetryTripSave(s: TravelPresenceJourney): boolean {
 /** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function retryTripSave(s: TravelPresenceJourney): TravelStep {
-  //@ ensures (inv(s) && canRetryTripSave(s)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
+  //@ ensures (inv(s) && canRetryTripSave(s)) ==> alwaysOnlyFriendshipOwnsTheTrip(\result.state)
   //@ ensures (inv(s) && canRetryTripSave(s)) ==> alwaysMatchingUsesTheLiveTrip(\result.state)
-  return { state: s, out: ([s.activeFriends ? "SaveReplayed" : "ReplayRefused"] as TravelEffect[]) };
+  return { state: s, out: ([s.activeFriendship ? "SaveReplayed" : "ReplayRefused"] as TravelEffect[]) };
 }
 
 /** Story: Keep my travel dates in the app that owns them / The matching snapshot loses the trip at its exclusive end (spec/travelPresenceJourney.md) @throws {never} */
@@ -109,24 +109,24 @@ export function sometimesTheSavedTripExpires(s: TravelPresenceJourney): boolean 
   return s.trip !== "NoTrip" && s.reachedEnd;
 }
 
-/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / Leaving Friendship removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function canLeaveTravelApp(s: TravelPresenceJourney): boolean {
   return true;
 }
 
-/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / Leaving Friendship removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function leaveTravelApp(s: TravelPresenceJourney): TravelStep {
-  //@ ensures (inv(s) && canLeaveTravelApp(s)) ==> alwaysOnlyFriendsOwnsTheTrip(\result.state)
+  //@ ensures (inv(s) && canLeaveTravelApp(s)) ==> alwaysOnlyFriendshipOwnsTheTrip(\result.state)
   //@ ensures (inv(s) && canLeaveTravelApp(s)) ==> alwaysMatchingUsesTheLiveTrip(\result.state)
-  return { state: ({ ...s, activeFriends: false, trip: "NoTrip", visibleForMatching: false } as TravelPresenceJourney), out: ([] as TravelEffect[]) };
+  return { state: ({ ...s, activeFriendship: false, trip: "NoTrip", visibleForMatching: false } as TravelPresenceJourney), out: ([] as TravelEffect[]) };
 }
 
-/** Story: Keep my travel dates in the app that owns them / Leaving Friends removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
+/** Story: Keep my travel dates in the app that owns them / Leaving Friendship removes the trip and retires its saved reply (spec/travelPresenceJourney.md) @throws {never} */
 //@ pure
 export function sometimesLeavesAfterSaving(s: TravelPresenceJourney): boolean {
-  return s.hasSaveToRetry && !s.activeFriends;
+  return s.hasSaveToRetry && !s.activeFriendship;
 }
 
 /** Do the rules allow this event in this state? @throws {never} */
@@ -181,7 +181,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): TravelPresenceJourney | undefined {
   try {
-    const parse_TravelPresenceJourney = (v: unknown): TravelPresenceJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "activeFriends") ? o0["activeFriends"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "activeSlop") ? o0["activeSlop"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "reachedEnd") ? o0["reachedEnd"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "trip") ? o0["trip"] : undefined; const f0_v3 = (f0_r3 === "NoTrip" || f0_r3 === "SanFranciscoTrip" || f0_r3 === "LosAngelesTrip") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "hasSaveToRetry") ? o0["hasSaveToRetry"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "visibleForMatching") ? o0["visibleForMatching"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "slopTripCount") ? o0["slopTripCount"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { activeFriends: f0_v0, activeSlop: f0_v1, reachedEnd: f0_v2, trip: f0_v3, hasSaveToRetry: f0_v4, visibleForMatching: f0_v5, slopTripCount: f0_v6 }; };
+    const parse_TravelPresenceJourney = (v: unknown): TravelPresenceJourney | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 7) return undefined; const f0_r0 = Object.hasOwn(o0, "activeFriendship") ? o0["activeFriendship"] : undefined; const f0_v0 = typeof f0_r0 === "boolean" ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "activeLove") ? o0["activeLove"] : undefined; const f0_v1 = typeof f0_r1 === "boolean" ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "reachedEnd") ? o0["reachedEnd"] : undefined; const f0_v2 = typeof f0_r2 === "boolean" ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "trip") ? o0["trip"] : undefined; const f0_v3 = (f0_r3 === "NoTrip" || f0_r3 === "SanFranciscoTrip" || f0_r3 === "LosAngelesTrip") ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "hasSaveToRetry") ? o0["hasSaveToRetry"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "visibleForMatching") ? o0["visibleForMatching"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "loveTripCount") ? o0["loveTripCount"] : undefined; const f0_v6 = typeof f0_r6 === "number" && Number.isSafeInteger(f0_r6) ? f0_r6 + 0 : undefined; if (f0_v6 === undefined) return undefined; return { activeFriendship: f0_v0, activeLove: f0_v1, reachedEnd: f0_v2, trip: f0_v3, hasSaveToRetry: f0_v4, visibleForMatching: f0_v5, loveTripCount: f0_v6 }; };
     const parsed: TravelPresenceJourney | undefined = parse_TravelPresenceJourney(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

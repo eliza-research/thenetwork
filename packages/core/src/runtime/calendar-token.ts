@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { toAppId } from "../types.ts";
 import type { CalendarTokenPayload } from "../ics.ts";
 
 const TOKEN_VERSION_PREFIX = "cal:v1:";
@@ -56,7 +57,7 @@ export function verifyCalendarToken(token: string, secret: string, now: number):
   }
   if (now >= raw.e) return undefined;
   return {
-    app: raw.a,
+    app: toAppId(raw.a) ?? raw.a,
     oppId: raw.o,
     memberId: raw.m,
     exp: raw.e,

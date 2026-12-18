@@ -1,6 +1,6 @@
 // spec/brandIdentity.md, "Every site uses the same parts, and only peon.biz adds the browser join flow"
 import type { ComponentProps } from "react";
-import { type LogoMark, type MarkFill, markTileFill } from "../../../core/src/generated/brandIdentity.ts";
+import { type LogoMark, type MarkFill, markTileFill } from "@thenetwork/core/rules/brandIdentity";
 import { cn } from "../lib/cn.ts";
 
 export type BrandMarkProps = Omit<ComponentProps<"svg">, "children"> & {

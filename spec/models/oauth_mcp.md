@@ -10,17 +10,17 @@ Check code use, refresh, ownership, ban and revocation, scoped tools, and reques
 
 The [connector browser authorization spec](../oauthBrowserAuthorization.md) generates the request binding, phone verification, and explicit consent decisions. The [connector grant issuance spec](../oauthGrantIssuance.md) drives the VibeLang shell from confirmed consent through authority and one commit for request consumption, grant, code and both audit rows. The [connector token spec](../oauthTokenLifecycle.md) generates token exchange, renewal, and client revocation decisions. This standalone model also covers persisted grant state and member tools.
 
-Browser cookie names are part of the HTTP shell. Local app origins on one loopback hostname share the browser's cookie jar. Each app has a separate pending request cookie. On HTTP loopback, the server reads the old shared cookie if the app cookie is unavailable. HTTPS uses a secure host-only cookie. The browser authorization rule checks the app, expiry, and browser digest. The [platform end-to-end tests](../../tests/e2e/platform.e2e.test.ts) cover pending requests on two app origins.
+Browser cookie names are part of the HTTP shell. Local app origins on one loopback hostname share the browser's cookie jar. Each app has a separate pending request cookie. On HTTP loopback, the server reads the old shared cookie if the app cookie is unavailable. HTTPS uses a secure host-only cookie. The browser authorization rule checks the app, expiry, and browser digest. The [platform end-to-end tests](../../packages/test/e2e/platform.e2e.test.ts) cover pending requests on two app origins.
 
-Outside this model: the [signup draft rules](../mcpSignupDraft.md) (draft preparation, the keep or delete decision at the Finish signup step of the connection page, the deletion after signup, at a staff ban and at a recorded age that the app does not allow, the one-use prefill of the Finish signup form ([authorization pages](../authorizationPages.md)), and the ten-minute expiry) and the Finish signup enrollment with its stored handoff state ([signup handoff](../agentPhoneHandoff.md)). None of them writes grant, token or request state. `packages/mcp/test/signup-draft.test.ts`, `packages/mcp/test/signup-draft-prefill.test.ts` and `tests/e2e/connector-signup.e2e.test.ts` cover them.
+Outside this model: the [signup draft rules](../mcpSignupDraft.md) (draft preparation, the keep or delete decision at the Finish signup step of the connection page, the deletion after signup, at a staff ban and at a recorded age that the app does not allow, the one-use prefill of the Finish signup form ([authorization pages](../authorizationPages.md)), and the ten-minute expiry) and the Finish signup enrollment with its stored handoff state ([signup handoff](../agentPhoneHandoff.md)). None of them writes grant, token or request state. `packages/mcp/test/signup-draft.test.ts`, `packages/mcp/test/signup-draft-prefill.test.ts` and `packages/test/e2e/connector-signup.e2e.test.ts` cover them.
 
-A reader who is not an adult reads an update about another member only while the item is a teen item that the rule allows now (`teenFriendAgeRule`; [friend introductions with a minor](../friendIntroAge.md), [connector tools](../connectorTools.md) `readerAgeAllowed`, `ConsentNetwork.teenItemCurrent`): staff have not stopped teen introductions, the reader is teen ready, and the item was not closed by the teen sweep. A stop, a report and the sweep end readability for good (`teenSwitchOffNoMinor`). A minor with an exact birth date (`teenBirthDate`, `birthExact`) and no barred phone is teen ready (`teenReadyIn`), with no staff step. Teen introductions are on from the start (`teenStopped` is false); the staff roles of `teenStop` and `teenResume` are in [review_desk](review_desk.md) and [opportunity](opportunity.md). Erasure deletes the birth date, and a bar stays on the number. This model's apps are friends, peon and slop: a teen item is a friends.help item here, and an ntwrk `Friend`-lane teen item takes the same path in the code (`teenFriendApp`). A report is a bar here (a stricter abstraction: the code keeps a minor report as a doubt until the teen doubt clear of [safety_trust](safety_trust.md)). `minorIntroTest` shows that a minor reads their own items (four steps after a connection). Changed (owner decision 2026-11-22, answers A1 to A5): a minor may read a current teen friendship item, because the owner allowed teen friendship introductions with no staff confirm step.
+A reader who is not an adult reads an update about another member only while the item is a teen item that the rule allows now (`teenFriendAgeRule`; [friend introductions with a minor](../friendIntroAge.md), [connector tools](../connectorTools.md) `readerAgeAllowed`, `ConsentNetwork.teenItemCurrent`): staff have not stopped teen introductions, the reader is teen ready, and the item was not closed by the teen sweep. A stop, a report and the sweep end readability for good (`teenSwitchOffNoMinor`). A minor with an exact birth date (`teenBirthDate`, `birthExact`) and no barred phone is teen ready (`teenReadyIn`), with no staff step. Teen introductions are on from the start (`teenStopped` is false); the staff roles of `teenStop` and `teenResume` are in [review_desk](review_desk.md) and [opportunity](opportunity.md). Erasure deletes the birth date, and a bar stays on the number. This model's apps are friends, career and love: a teen item is a friends.help item here, and an ntwrk `Friend`-lane teen item takes the same path in the code (`teenFriendApp`). A report is a bar here (a stricter abstraction: the code keeps a minor report as a doubt until the teen doubt clear of [safety_trust](safety_trust.md)). `minorIntroTest` shows that a minor reads their own items (four steps after a connection). Changed (owner decision 2026-11-22, answers A1 to A5): a minor may read a current teen friendship item, because the owner allowed teen friendship introductions with no staff confirm step.
 
 The tools `listLookingFor`, `pauseLookingFor` and `resumeLookingFor` ([connector tools](../connectorTools.md), "The agent can list the person's standing things") have the grant owner check of `checkStatus` and serve only an active member; a resume serves only an adult (`lookingForOnlyActive`, `agentResumeOnlyAdult`; `noBannedUse`, `servedOnLiveOwnGrant` and `heldIsHeld` cover the three calls). The network change, its daily limit of three agent changes and the text to the person are in [standing changes](../standingIntentManagement.md). A grant holds the profile read scope only when its request asked for it; the model fixes this by request number (`readsProfile`: grant 2 only). A list needs that scope, and `listed` records that a result showed summaries; `lookingForListNeedsProfileRead` states that only a grant with the profile read scope sees them, from `submit_profile` and the change results too. Changed (owner decision D5 of 2026-11-22, standing changes): the model adds the three tools and the profile read scope, so that it can show that `submit_profile` gives the list only to a grant with that scope.
 
 The ntwrk.party host serves every app at its own path ([connector tools](../connectorTools.md), "The ntwrk.party host serves every app at its own path"): the model has the hub host `ntwrk` and its client `cN`, and each tool call names the host and the app of its path (`bearerOk(t, h, a)`). Changed (merge with develop, 2026-11-24): develop added the hub; the tool actions of this branch take the host and the app of the path too.
 
-The tools `myPhotos` and `photoRequest` ([connector tools](../connectorTools.md), "The agent sees the person's photo list") exist only on the slop.date app endpoints (slop.date/mcp and ntwrk.party/mcp/slop); the model has the slop.date app and its client `cS` for them. The HTTP shell uses the same tool list for the optional photo instructions in discovery and initialization. A grant holds the separate `photos:use` scope only when its request asked for it (`readsPhotos`: grant 3 only), and only the slop.date app endpoints offer that scope (spec/authorizationPages.md `scopeOfferedOn`; the ntwrk.party authorization server metadata leaves it out, but the protected-resource metadata and the authorization step of ntwrk.party/mcp/slop accept it); the guard `gr.app == "slop"` beside `readsPhotos` in `photoCall` and in `photoToolsOnlySlopWithScope` is this rule. A call without the scope is refused before the call (403), so the action is not enabled then. The calls serve only an active adult (`photoToolsOnlySlopWithScope`, `photoToolsOnlyActiveAdult`). The photo list, the proposal text and the offer are in [photo relay](../photoRelayItem.md) and the [photo relay model](photo_relay_item.md): a `photo_request` never consents. Changed (owner decision D4 of 2026-11-22, photo relay): the two photo tools are new, because photo relay between adults is on.
+The tools `myPhotos` and `photoRequest` ([connector tools](../connectorTools.md), "The agent sees the person's photo list") exist only on the slop.date app endpoints (slop.date/mcp and ntwrk.party/mcp/slop); the model has the slop.date app and its client `cS` for them. The HTTP shell uses the same tool list for the optional photo instructions in discovery and initialization. A grant holds the separate `photos:use` scope only when its request asked for it (`readsPhotos`: grant 3 only), and only the slop.date app endpoints offer that scope (spec/authorizationPages.md `scopeOfferedOn`; the ntwrk.party authorization server metadata leaves it out, but the protected-resource metadata and the authorization step of ntwrk.party/mcp/slop accept it); the guard `gr.app == "love"` beside `readsPhotos` in `photoCall` and in `photoToolsOnlyLoveWithScope` is this rule. A call without the scope is refused before the call (403), so the action is not enabled then. The calls serve only an active adult (`photoToolsOnlyLoveWithScope`, `photoToolsOnlyActiveAdult`). The photo list, the proposal text and the offer are in [photo relay](../photoRelayItem.md) and the [photo relay model](photo_relay_item.md): a `photo_request` never consents. Changed (owner decision D4 of 2026-11-22, photo relay): the two photo tools are new, because photo relay between adults is on.
 
 Imported from `quint/oauth_mcp.qnt` at `30d950e`. See [model index](README.md) for scope and commands.
 
@@ -71,12 +71,12 @@ Imported from `quint/oauth_mcp.qnt` at `30d950e`. See [model index](README.md) f
 //    2026-11-21, compared again on 2026-11-22 with the working tree after 53a589d4) and give no line numbers:
 //    handler.ts requestApp, apps.ts mcpPath and appAtPath. A client is
 //    registered on one host (client.app = the host in register and cimdClient; checked in authClient, authorizeStart
-//    and validBrowserEntry). The friends and peon sites serve only their own app. The ntwrk.party hub (`HUB`, client
+//    and validBrowserEntry). The friendship and career sites serve only their own app. The ntwrk.party hub (`HUB`, client
 //    cN) serves every app at /mcp/<app>, and the resource of the authorization link names the app (servedResource).
 //    The app of the request, and so of its grant (finishAuthorization), comes from that resource, not from the
 //    client. A resource that the host does not serve is invalid_target (canonicalResource in authorizeStart). The
 //    model leaves out the grants for The Network app itself: APPS holds the memberships that the invariants need,
-//    and the hub client asks for friends, peon or slop. The slop.date site client cS serves the photo tools.
+//    and the hub client asks for friendship, career or love. The slop.date site client cS serves the photo tools.
 //  - Each later page of a request (phone, code, signup, consent) is read by liveRequest: the browser cookie of the
 //    host and a resource that this host serves for the request's app. The model gives the host that receives the
 //    consent POST as a parameter of approveReadOn; the other pages keep the request id only.
@@ -87,7 +87,7 @@ Imported from `quint/oauth_mcp.qnt` at `30d950e`. See [model index](README.md) f
 //  - A tool call arrives on host `h` at the path of app `a`. The access token must be for the resource of that path
 //    (the request resource, on the host of the grant's client) and for the app of the path (bearer, grantServesApp).
 //    The tool guards take the app of the path as the host of the connection (mcp, connectionOf), so prepare_signup
-//    on the hub's /mcp/peon is refused as on the peon site.
+//    on the hub's /mcp/peon is refused as on the career site.
 //  - The consents page on host `h` (consents) reads one session for each app that `h` serves and lists, for each
 //    session, the grants of its phone and app from every client. The model keeps the list view out; consentsRevokeOn
 //    is the removal, with the host as a parameter. On the hub, each other app has its own OTP session cookie.
@@ -127,14 +127,14 @@ module oauth_mcp {
   // ---------------------------------------------------------------- constants
   pure val PERSONS = Set("p1", "p2")
   pure val PHONES = Set("n1", "n2")
-  pure val APPS = Set("friends", "peon", "slop")
-  /** cF, cP and cS registered on the friends, peon and slop.date sites; cN registered on the ntwrk.party hub. */
+  pure val APPS = Set("friendship", "career", "love")
+  /** cF, cP and cS registered on the friendship, career and slop.date sites; cN registered on the ntwrk.party hub. */
   pure val CLIENTS = Set("cF", "cP", "cS", "cN")
   /** The ntwrk.party host (connectorTools.md hubHost). */
   pure val HUB = "ntwrk"
-  pure val HOSTS = Set("friends", "peon", "slop", HUB)
+  pure val HOSTS = Set("friendship", "career", "love", HUB)
   /** The host a client registered on (client.app, set in register and cimdClient). */
-  pure def clientHost(c: str): str = if (c == "cF") "friends" else if (c == "cP") "peon" else if (c == "cS") "slop" else HUB
+  pure def clientHost(c: str): str = if (c == "cF") "friendship" else if (c == "cP") "career" else if (c == "cS") "love" else HUB
   /** connectorTools.md hostBindsApp: an app site serves only its own app; the hub serves every app. */
   pure def hostBindsApp(host: str, app: str): bool = host == app or host == HUB
   /** connectorTools.md grantServesApp: a token serves only the app of its grant. */
@@ -589,7 +589,7 @@ module oauth_mcp {
    * bearer on host `h` at the endpoint of app `a`: access token unrevoked, unexpired, minted for this
    * resource and for the app of the path (grantServesApp), grant live, ban and Cloud check (cloudGrantCurrent). The
    * token's resource is the resource of the grant's request, on the host of its client (startAuth). So a token of the
-   * hub's /mcp/peon fails on the hub's /mcp/friends, and a hub token for friends fails on the friends site's /mcp.
+   * hub's /mcp/peon fails on the hub's /mcp/friends, and a hub token for friendship fails on the friendship site's /mcp.
    */
   def bearerOk(t: int, h: str, a: str): bool =
     oa.toks.keys().contains(t) and {
@@ -723,7 +723,7 @@ module oauth_mcp {
     val served = now != NONE and st == "active" and not(pf.banned.contains(now)) and not(pf.minor.contains(now))
     // The host and scope 403 before the call is a guard (a conjunct), as in lookingForCall.
     all {
-      gr.app == "slop" and readsPhotos(g),
+      gr.app == "love" and readsPhotos(g),
       if (not(stillTheirs(gr.person, now))) toolInvalidGrant(g, kind)
       else all {
         gh' = { ...gh, last: { kind: kind, person: now, grant: g, status: st, items: Set(), ok: served, listed: false, app: gr.app } },
@@ -906,9 +906,9 @@ module oauth_mcp {
    * the network).
    */
   action produceTeenItem(i: int, p: str, kind: str, leaky: bool): bool = all {
-    not(ib.items.get(i).live), pf.member.get((p, "friends")) == "active", not(pf.banned.contains(p)),
+    not(ib.items.get(i).live), pf.member.get((p, "friendship")) == "active", not(pf.banned.contains(p)),
     kind != "own", not(pf.teenStopped), teenReadyIn(pf, p),
-    ib' = { ...ib, items: ib.items.set(i, { live: true, person: p, app: "friends", kind: kind, seen: false, oppOpen: true, leaky: leaky, teenOk: true }) },
+    ib' = { ...ib, items: ib.items.set(i, { live: true, person: p, app: "friendship", kind: kind, seen: false, oppOpen: true, leaky: leaky, teenOk: true }) },
     oa' = oa, pf' = pf, pc' = pc, gh' = { ...gh, last: eff("teenItem", p, 0, true) },
   }
   /** The opportunity behind an item closes (completed, cancelled, skipped). The item is not touched. */
@@ -932,7 +932,7 @@ module oauth_mcp {
   /** The grants that revokeAllFor revokes (and audits) before the delete: live and unexpired (grantsFor). */
   def forgetGhost(o: OAuth, ns: Set[str], apps: Set[str]): Set[int] =
     REQS.filter(g => liveG(o, g) and ns.contains(o.grants.get(g).phone) and apps.contains(o.grants.get(g).app))
-  /** Every app of the number (pg-store.ts forgetPhone and forgetPerson with no app), also slop. */
+  /** Every app of the number (pg-store.ts forgetPhone and forgetPerson with no app), also love. */
   def forgetAllOa(o: OAuth, ns: Set[str]): OAuth = APPS.fold(o, (acc, a) => revokeAllForgetOa(acc, ns, a))
   /** The ghost and inbox side of a forget of `apps` on the numbers `ns`. */
   def forgetGh(gone: Set[int], last: Effect): Ghost =
@@ -1211,9 +1211,9 @@ module oauth_mcp {
   /** Owner decision 2026-11-22 (spec/connectorTools.md resultShowsLookingFor): a result shows what the app looks for only to a grant with profile:read. */
   val lookingForListNeedsProfileRead = gh.last.listed implies readsProfile(gh.last.grant)
   /** Owner decision 2026-11-22 (spec/connectorTools.md toolListed, grantCovers): a photo tool acts only on a slop.date grant with photos:use. */
-  val photoToolsOnlySlopWithScope =
+  val photoToolsOnlyLoveWithScope =
     Set("myPhotos", "photoRequest").contains(gh.last.kind) implies
-      (gh.last.grant > 0 and oa.grants.get(gh.last.grant).app == "slop" and readsPhotos(gh.last.grant))
+      (gh.last.grant > 0 and oa.grants.get(gh.last.grant).app == "love" and readsPhotos(gh.last.grant))
   /** Owner decision 2026-11-22 (spec/connectorTools.md toolAllowedFor; photos are for adults only): a photo tool serves only an active adult. */
   val photoToolsOnlyActiveAdult =
     (Set("myPhotos", "photoRequest").contains(gh.last.kind) and gh.last.ok) implies
@@ -1302,7 +1302,7 @@ module oauth_mcp {
     activeKeptWhileLive, grantDiesWithPerson, heldIsHeld, teenFriendAgeRule, teenSwitchOffNoMinor, withheldStaysUnseen, noStaleUpdate,
     everyRevocationAudited, oneOutcome, grantHasCodeAndAudit, requestRetention, clientKeptOnceGranted,
     quotaCountsAccepted, numberChangeWorks, lookingForOnlyActive, agentResumeOnlyAdult, lookingForListNeedsProfileRead,
-    photoToolsOnlySlopWithScope, photoToolsOnlyActiveAdult,
+    photoToolsOnlyLoveWithScope, photoToolsOnlyActiveAdult,
     requestOnItsHost, grantOnItsHost, servedInGrantApp, consentOnItsHost,
   }
 
@@ -1358,48 +1358,48 @@ module oauth_mcp {
 
   /** oauth.test.ts "full flow: sign in on the page, approve, exchange, check_status". */
   run fullFlowTest =
-    init.then(connect(1, "cF", false)).then(checkStatus(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(checkStatus(1, "friendship", "friendship"))
       .expect(gh.last.kind == "status" and gh.last.status == "active" and safety and activeExactlyGrants)
 
-  /** tests/e2e/agent-profile.e2e.test.ts: list_looking_for and pause_looking_for for an active member; a held member gets nothing. */
+  /** packages/test/e2e/agent-profile.e2e.test.ts: list_looking_for and pause_looking_for for an active member; a held member gets nothing. */
   run lookingForTest =
-    init.then(connect(2, "cF", false)).then(listLookingFor(1, "friends", "friends"))
+    init.then(connect(2, "cF", false)).then(listLookingFor(1, "friendship", "friendship"))
       .expect(gh.last.kind == "listLookingFor" and gh.last.ok and gh.last.listed and safety)
-      .then(pauseLookingFor(1, "friends", "friends"))
+      .then(pauseLookingFor(1, "friendship", "friendship"))
       .expect(gh.last.kind == "pauseLookingFor" and gh.last.ok and gh.last.listed and safety)
-      .then(becomeMinor("p1")).then(resumeLookingFor(1, "friends", "friends"))
+      .then(becomeMinor("p1")).then(resumeLookingFor(1, "friendship", "friendship"))
       .expect(gh.last.kind == "resumeLookingFor" and not(gh.last.ok) and agentResumeOnlyAdult and safety)
 
   /** packages/mcp/test/oauth.test.ts "slop.date photo tools": a grant with photos:use reads the list; a minor gets nothing. */
   run photoToolsTest =
-    init.then(connect(3, "cS", false)).then(myPhotos(1, "slop", "slop"))
-      .expect(gh.last.kind == "myPhotos" and gh.last.ok and photoToolsOnlySlopWithScope and safety)
-      .then(photoRequest(1, "slop", "slop"))
+    init.then(connect(3, "cS", false)).then(myPhotos(1, "love", "love"))
+      .expect(gh.last.kind == "myPhotos" and gh.last.ok and photoToolsOnlyLoveWithScope and safety)
+      .then(photoRequest(1, "love", "love"))
       .expect(gh.last.kind == "photoRequest" and gh.last.ok and safety)
-      .then(becomeMinor("p1")).then(myPhotos(1, "slop", "slop"))
+      .then(becomeMinor("p1")).then(myPhotos(1, "love", "love"))
       .expect(gh.last.kind == "myPhotos" and not(gh.last.ok) and photoToolsOnlyActiveAdult and safety)
 
   /** A default grant (no photos:use) cannot call a photo tool. */
   run photoToolsNeedScopeTest =
-    init.then(connect(1, "cS", false)).then(myPhotos(1, "slop", "slop")).fail()
+    init.then(connect(1, "cS", false)).then(myPhotos(1, "love", "love")).fail()
   /** The same slop.date grant: a held member's pause is not served. A run cannot continue after `fail()`, so this is a separate run. */
   run photoGrantHeldPauseTest =
     init.then(connect(1, "cS", false))
-      .then(staffHold("p1")).then(pauseLookingFor(1, "slop", "slop"))
+      .then(staffHold("p1")).then(pauseLookingFor(1, "love", "love"))
       .expect(not(gh.last.ok) and heldIsHeld and safety)
 
   /** packages/mcp/test/mcp.test.ts: with the default scopes only, submit_profile and pause_looking_for show no summaries, and list_looking_for is refused. */
   run lookingForScopeTest =
-    init.then(connect(1, "cF", false)).then(submitProfile(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(submitProfile(1, "friendship", "friendship"))
       .expect(gh.last.kind == "profile" and gh.last.ok and not(gh.last.listed) and safety)
-      .then(pauseLookingFor(1, "friends", "friends"))
+      .then(pauseLookingFor(1, "friendship", "friendship"))
       .expect(gh.last.kind == "pauseLookingFor" and gh.last.ok and not(gh.last.listed) and safety)
-      .then(listLookingFor(1, "friends", "friends")).fail()
+      .then(listLookingFor(1, "friendship", "friendship")).fail()
 
   /** oauth.test.ts "a second use of the code revokes what the first issued". */
   run codeReplayTest =
     init.then(connect(1, "cF", false)).then(exchReplay(1))
-      .expect(oa.grants.get(1).st == "revoked" and not(bearerOk(1, "friends", "friends")) and gh.last.status == "true" and safety)
+      .expect(oa.grants.get(1).st == "revoked" and not(bearerOk(1, "friendship", "friendship")) and gh.last.status == "true" and safety)
 
   /** oauth.test.ts "access tokens expire; refresh rotates; a reused refresh token ends the grant". */
   run refreshReplayTest =
@@ -1412,24 +1412,24 @@ module oauth_mcp {
 
   /** SD-019 fix (e2e "a staff ban ends get_updates and refresh on an existing grant"). */
   run banEndsGrantUseTest =
-    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friends", "probe", false))
+    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friendship", "probe", false))
       .then(ban("p1"))
-      .expect(not(bearerOk(1, "friends", "friends")) and safety)
-      .then(getUpdates(1, "friends", "friends")).fail()
+      .expect(not(bearerOk(1, "friendship", "friendship")) and safety)
+      .then(getUpdates(1, "friendship", "friendship")).fail()
   run banEndsRefreshTest =
     init.then(connect(1, "cF", false)).then(ban("p1")).then(refrCheck(2)).fail()
   run banEndsExchangeTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
       .then(approveCommit(1, false)).then(approveLink(1)).then(ban("p1")).then(exchCheck(1)).fail()
 
   /** SD-184 fix (e2e "a failed token mint leaves the code unused, and the retry gets the tokens"). */
   run codeCrashRetryTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
       .then(approveCommit(1, false)).then(approveLink(1))
       .then(exchCheck(1)).then(crashExchange(1))
       .expect(oa.codes.get(1).st == "issued" and oa.toks.keys() == Set())
       .then(exchCheck(1)).then(exchRedeem(1))
-      .expect(oa.grants.get(1).st == "live" and bearerOk(1, "friends", "friends") and safety)
+      .expect(oa.grants.get(1).st == "live" and bearerOk(1, "friendship", "friendship") and safety)
 
   /** SD-185 fix: the grant expires while a refresh waits; rotateRefresh says "stale"; no revocation, no replay row. */
   run refreshExpiredTest =
@@ -1453,32 +1453,32 @@ module oauth_mcp {
 
   /** SD-089 fix (e2e "delete everything deletes the grant of an app with no membership"). */
   run deleteAllOtherAppTest =
-    init.then(createPerson("n2")).then(join("p2", "peon")).then(connectOn(1, "cF", "n2", false))
-      .expect(oa.grants.get(1).person == "p2" and pf.member.get(("p2", "friends")) == "none")
+    init.then(createPerson("n2")).then(join("p2", "career")).then(connectOn(1, "cF", "n2", false))
+      .expect(oa.grants.get(1).person == "p2" and pf.member.get(("p2", "friendship")) == "none")
       .then(deleteAll("p2"))
       .expect(oa.grants.get(1).st == "deleted" and grantDiesWithPerson and safety)
 
   /** SD-089 and OPS61 fix (e2e "a leave whose grant cleanup fails is not completed, and a retry ends the app's grants"). */
   run leaveListenerFailsTest =
     init.then(connect(1, "cF", false))
-      .then(leave("p1", "friends", true))
-      .expect(pf.member.get(("p1", "friends")) == "active" and liveG(oa, 1) and safety)
-      .then(leave("p1", "friends", false))
+      .then(leave("p1", "friendship", true))
+      .expect(pf.member.get(("p1", "friendship")) == "active" and liveG(oa, 1) and safety)
+      .then(leave("p1", "friendship", false))
       .expect(oa.grants.get(1).st == "deleted" and grantDiesWithPerson and safety)
 
   /** Leave runs revokeAllFor with forget: the grant row is deleted (oauth.test.ts "leaving an app deletes the grants"). */
   run leaveDeletesTest =
-    init.then(connect(1, "cF", false)).then(leave("p1", "friends", false))
+    init.then(connect(1, "cF", false)).then(leave("p1", "friendship", false))
       .expect(oa.grants.get(1).st == "deleted" and grantDiesWithPerson and activeExactlyGrants and everyRevocationAudited)
 
   /** SD-397 fix (e2e "a deny that loses the race with an approve does not answer access_denied"). */
   run approveDenyRaceTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1))
       .then(denyRead(1)).then(approveRead(1, false)).then(approveCommit(1, false)).then(denyFinish(1))
       .expect(gh.last.kind == "denyExpired" and not(gh.audits.contains(("consent_denied", 1))) and oneOutcome and safety)
   /** The other order: the denial deletes the request first; the approval stores nothing. */
   run denyFirstTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1))
       .then(approveRead(1, false)).then(denyRead(1)).then(denyFinish(1)).then(approveCommit(1, false))
       .expect(gh.last.kind == "approveExpired" and oa.grants.get(1).st == "none" and oneOutcome and safety)
 
@@ -1487,9 +1487,9 @@ module oauth_mcp {
    * about another member"): the intro is retired, the reminder is shown.
    */
   run minorIntroTest =
-    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friends", "intro", false))
-      .then(produceItem(2, "p1", "friends", "own", false))
-      .then(becomeMinor("p1")).then(getUpdates(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friendship", "intro", false))
+      .then(produceItem(2, "p1", "friendship", "own", false))
+      .then(becomeMinor("p1")).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set(2) and ib.items.get(1).seen and ib.items.get(2).seen and teenFriendAgeRule and safety)
 
   /**
@@ -1498,9 +1498,9 @@ module oauth_mcp {
    */
   run teenIntroReadTest =
     init.then(connect(1, "cF", false)).then(becomeMinor("p1")).then(teenBirthDate("p1"))
-      .then(produceTeenItem(1, "p1", "intro", false)).then(getUpdates(1, "friends", "friends"))
+      .then(produceTeenItem(1, "p1", "intro", false)).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set(1) and teenFriendAgeRule and safety)
-      .then(produceTeenItem(2, "p1", "probe", false)).then(teenStop).then(getUpdates(1, "friends", "friends"))
+      .then(produceTeenItem(2, "p1", "probe", false)).then(teenStop).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set() and ib.items.get(2).seen and teenSwitchOffNoMinor and safety)
 
   /** A minor without an exact birth date gets no teen item; a barred minor gets none either. */
@@ -1514,7 +1514,7 @@ module oauth_mcp {
   run teenBarAfterEraseTest =
     init.then(becomeMinor("p1")).then(teenBirthDate("p1")).then(teenReadyLost("p1"))
       .then(deleteAll("p1")).then(createPerson("n1")).then(becomeMinor("p2"))
-      .then(join("p2", "friends")).then(teenBirthDate("p2"))
+      .then(join("p2", "friendship")).then(teenBirthDate("p2"))
       .expect(pf.owner.get("n1") == "p2" and pf.teenBarred.contains("n1") and not(teenReadyIn(pf, "p2")) and safety)
       .then(produceTeenItem(1, "p2", "intro", false)).fail()
   /** The bar moves with a number change: the person on the new number is still barred. */
@@ -1526,39 +1526,39 @@ module oauth_mcp {
 
   /** MCP55 fix (e2e "an update that fails the output leak gate is withheld and stays unseen"). */
   run withheldTest =
-    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friends", "own", true))
-      .then(produceItem(2, "p1", "friends", "own", false)).then(getUpdates(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friendship", "own", true))
+      .then(produceItem(2, "p1", "friendship", "own", false)).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set(2) and not(ib.items.get(1).seen) and ib.items.get(2).seen and withheldStaysUnseen and safety)
-      .then(getUpdates(1, "friends", "friends"))
+      .then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set() and not(ib.items.get(1).seen) and safety)
 
   /** SD-430 fix (e2e "get_updates does not return a probe whose opportunity closed"): reading still marks it seen. */
   run staleProbeTest =
-    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friends", "probe", false))
-      .then(closeOpp(1)).then(getUpdates(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(produceItem(1, "p1", "friendship", "probe", false))
+      .then(closeOpp(1)).then(getUpdates(1, "friendship", "friendship"))
       .expect(gh.last.items == Set() and ib.items.get(1).seen and noStaleUpdate and safety)
 
   run heldStatusReachableTest =
-    init.then(connect(1, "cF", false)).then(staffHold("p1")).then(checkStatus(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(staffHold("p1")).then(checkStatus(1, "friendship", "friendship"))
       .expect(not(witness_heldReadsOnHold))
 
   /** SD-428 fix (e2e "a member on a staff hold reads on_hold and cannot submit a profile"). */
   run heldActiveTest =
-    init.then(connect(1, "cF", false)).then(staffHold("p1")).then(checkStatus(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(staffHold("p1")).then(checkStatus(1, "friendship", "friendship"))
       .expect(gh.last.status == "on_hold" and heldIsHeld)
-      .then(submitProfile(1, "friends", "friends"))
+      .then(submitProfile(1, "friendship", "friendship"))
       .expect(not(gh.last.ok) and oa.quota.get(1).count == 0 and heldIsHeld and safety)
 
   /** SD-394 fix (e2e "a tool call that ends the grant writes a consent_revoked row"); the hold stays final. */
   run silentRevokeTest =
-    init.then(connect(1, "cF", false)).then(holdNumber("n1")).then(checkStatus(1, "friends", "friends"))
+    init.then(connect(1, "cF", false)).then(holdNumber("n1")).then(checkStatus(1, "friendship", "friendship"))
       .expect(oa.grants.get(1).st == "revoked" and gh.audits.contains(("revoked", 1)) and everyRevocationAudited)
       .then(clearHoldSame("n1"))
-      .expect(not(bearerOk(1, "friends", "friends")) and safety)
+      .expect(not(bearerOk(1, "friendship", "friendship")) and safety)
 
   /** SD-389 fix: a stop after the approval's commit leaves a grant with its code and its audit row. */
   run consentCrashTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
       .then(approveCommit(1, false)).then(crashApprove(1))
       .expect(liveG(oa, 1) and oa.codes.get(1).st == "issued" and grantHasCodeAndAudit and safety
         // SD-186 part (a), kept by the hook contract: linked(true) did not run.
@@ -1566,7 +1566,7 @@ module oauth_mcp {
 
   /** SD-389 fix (e2e "a failed code insert stores no grant, and the person can approve again"). */
   run consentInsertFailsTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
       .then(approveCommit(1, true))
       .expect(oa.grants.get(1).st == "none" and oa.reqs.get(1).live and safety)
       .then(approveRead(1, false)).then(approveCommit(1, false)).then(approveLink(1))
@@ -1574,7 +1574,7 @@ module oauth_mcp {
 
   /** SD-393 fix (e2e "a sign-in request with a number is swept 10 minutes after it starts, with no OAuth traffic"). */
   run requestRetentionTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1"))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1"))
       .then(tickRequests)
       .expect(oa.reqs.get(1).live and requestRetention)
       .then(tickRequests)
@@ -1584,7 +1584,7 @@ module oauth_mcp {
   run clientSweptTest =
     init.then(connect(1, "cF", false)).then(consentsRevoke(1)).then(clientAges("cF")).then(sweep)
       .expect(oa.grants.get(1).st == "deleted" and oa.clients.get("cF").exists and clientKeptOnceGranted)
-      .then(startAuth(2, "cF", "friends"))
+      .then(startAuth(2, "cF", "friendship"))
       .expect(gh.last.kind == "authorize")
   /** A client that never got a grant is still swept after a day (README section 3). */
   run unusedClientSweptTest =
@@ -1594,14 +1594,14 @@ module oauth_mcp {
   /** SD-395 fix (e2e "refused profiles do not use up the daily profile quota"). */
   run quotaTest =
     init.then(connectOn(1, "cF", "n2", false))
-      .then(submitProfile(1, "friends", "friends")).then(submitProfile(1, "friends", "friends")).then(submitProfile(1, "friends", "friends"))
+      .then(submitProfile(1, "friendship", "friendship")).then(submitProfile(1, "friendship", "friendship")).then(submitProfile(1, "friendship", "friendship"))
       .expect(gh.last.kind == "profile" and not(gh.last.ok) and oa.quota.get(1).count == 0 and safety)
   /** The quota still stops the third accepted profile of a joined member (cap 2 in the model). */
   run quotaAcceptedTest =
     init.then(connect(1, "cF", false))
-      .then(submitProfile(1, "friends", "friends")).then(submitProfile(1, "friends", "friends"))
+      .then(submitProfile(1, "friendship", "friendship")).then(submitProfile(1, "friendship", "friendship"))
       .expect(oa.quota.get(1).accepted == 2)
-      .then(submitProfile(1, "friends", "friends"))
+      .then(submitProfile(1, "friendship", "friendship"))
       .expect(gh.last.kind == "quotaRefused" and quotaCountsAccepted and safety)
 
   /** SD-108: a Cloud grant ends on its original number while a native grant carries forward. */
@@ -1620,7 +1620,7 @@ module oauth_mcp {
 
   /** Q-oauth_mcp-2 trace: the number moves while an approval waits; revoking the new (old-key) grant turns the signal off. */
   run moveDuringApprovalTest =
-    init.then(connect(1, "cF", false)).then(startAuth(2, "cP", "peon")).then(enterPhone(2, "n1")).then(enterCode(2))
+    init.then(connect(1, "cF", false)).then(startAuth(2, "cP", "career")).then(enterPhone(2, "n1")).then(enterCode(2))
       .then(approveRead(2, false)).then(movePhone("p1", "n1", "n2")).then(approveCommit(2, false)).then(approveLink(2))
       .expect(oa.grants.get(1).phone == "n2" and oa.grants.get(2).phone == "n1")
       .then(consentsRevoke(2))
@@ -1638,45 +1638,45 @@ module oauth_mcp {
    * nothing.
    */
   run consentDuringLeaveTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
-      .then(leave("p1", "friends", false)).then(approveCommit(1, false))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
+      .then(leave("p1", "friendship", false)).then(approveCommit(1, false))
       .expect(gh.last.kind == "approveExpired" and oa.grants.get(1).st == "none" and grantDiesWithPerson and safety)
   /** The other order: the approval commits first (the forget waits on its row lock); the leave deletes the grant. */
   run leaveAfterConsentTest =
-    init.then(startAuth(1, "cF", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
-      .then(approveCommit(1, false)).then(leave("p1", "friends", false))
+    init.then(startAuth(1, "cF", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveRead(1, false))
+      .then(approveCommit(1, false)).then(leave("p1", "friendship", false))
       .expect(oa.grants.get(1).st == "deleted" and grantDiesWithPerson and safety)
 
   /**
-   * hub-endpoint.integration.test.ts: a client registered on ntwrk.party connects /mcp/peon; the grant is for peon;
+   * hub-endpoint.integration.test.ts: a client registered on ntwrk.party connects /mcp/peon; the grant is for career;
    * its token serves /mcp/peon and is refused on /mcp/friends (grantServesApp).
    */
   run hubAppTest =
-    init.then(connectApp(1, "cN", "peon"))
-      .expect(oa.grants.get(1).app == "peon" and oa.grants.get(1).client == "cN" and bearerOk(1, HUB, "peon")
-        and not(bearerOk(1, HUB, "friends")) and not(bearerOk(1, "peon", "peon")) and safety)
-      .then(checkStatus(1, HUB, "peon"))
-      .expect(gh.last.kind == "status" and gh.last.app == "peon" and gh.last.status == "active" and safety)
-      .then(checkStatus(1, HUB, "friends")).fail()
-  /** A token of the hub's /mcp/peon is not valid on the peon site's own /mcp (another resource). */
+    init.then(connectApp(1, "cN", "career"))
+      .expect(oa.grants.get(1).app == "career" and oa.grants.get(1).client == "cN" and bearerOk(1, HUB, "career")
+        and not(bearerOk(1, HUB, "friendship")) and not(bearerOk(1, "career", "career")) and safety)
+      .then(checkStatus(1, HUB, "career"))
+      .expect(gh.last.kind == "status" and gh.last.app == "career" and gh.last.status == "active" and safety)
+      .then(checkStatus(1, HUB, "friendship")).fail()
+  /** A token of the hub's /mcp/peon is not valid on the career site's own /mcp (another resource). */
   run hubTokenOffSiteTest =
-    init.then(connectApp(1, "cN", "peon")).then(checkStatus(1, "peon", "peon")).fail()
+    init.then(connectApp(1, "cN", "career")).then(checkStatus(1, "career", "career")).fail()
   /**
-   * consents: the friends site removes only friends grants; the hub page removes a grant of any app, also one made on
+   * consents: the friendship site removes only friendship grants; the hub page removes a grant of any app, also one made on
    * an app site.
    */
   run consentsHostTest =
-    init.then(connect(1, "cP", false)).then(consentsRevokeOn(1, "friends")).fail()
+    init.then(connect(1, "cP", false)).then(consentsRevokeOn(1, "friendship")).fail()
   run consentsHubTest =
     init.then(connect(1, "cP", false)).then(consentsRevokeOn(1, HUB))
       .expect(oa.grants.get(1).st == "revoked" and gh.audits.contains(("revoked", 1)) and gh.last.status == HUB and safety)
-  /** An app site serves only its own app: the friends site refuses a resource of peon and stores nothing. */
+  /** An app site serves only its own app: the friendship site refuses a resource of career and stores nothing. */
   run siteRefusesOtherAppTest =
-    init.then(startAuth(1, "cF", "peon"))
+    init.then(startAuth(1, "cF", "career"))
       .expect(gh.last.kind == "invalidTarget" and not(oa.reqs.get(1).live) and safety)
-  /** liveRequest: the consent page of a hub request does not continue on the friends site. */
+  /** liveRequest: the consent page of a hub request does not continue on the friendship site. */
   run consentOtherHostTest =
-    init.then(startAuth(1, "cN", "friends")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveReadOn(1, "friends", false))
+    init.then(startAuth(1, "cN", "friendship")).then(enterPhone(1, "n1")).then(enterCode(1)).then(approveReadOn(1, "friendship", false))
       .expect(gh.last.kind == "pageOtherHost" and pc.appr.get(1) == "idle" and oa.grants.get(1).st == "none" and safety)
 }
 ```

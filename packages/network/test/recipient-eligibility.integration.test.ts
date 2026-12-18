@@ -5,7 +5,7 @@ import type { SendRequest } from "../../blooio/src/types.ts";
 import { reengagementDeliveryPrefix } from "../../core/src/generated/outreachPolicy.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { lateArrivalDeliveryId } from "../src/group-late-arrival.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
@@ -145,7 +145,7 @@ test.skipIf(!pgAvailable)("the persisted queue refuses each ineligible row with 
   const url = await migratedDb("recipient_eligibility");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 7, 21));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550680", clock, log: () => {},
     provider: { kind: "sim", async send(request) {
@@ -155,7 +155,7 @@ test.skipIf(!pgAvailable)("the persisted queue refuses each ineligible row with 
   });
   const service = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {}, adapter: () => adapter,
     env: { PLATFORM_ENV: "dev" },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
   });
   try {
     await service.start();

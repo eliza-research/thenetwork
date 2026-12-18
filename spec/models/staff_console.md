@@ -18,7 +18,7 @@ The console staff-step proxy (`apps/observatory/src/staffSteps.ts`, `staffStepRo
 
 The held routes `/api/held` and `/api/held/:id/photo` ask `staffStepAdmitted` (`ReadHeldRelay`, `DecideHeldRelay`). The leak queue holds member-facing texts that the leak guard stopped. The relay queue holds only selected relay photos that the automatic image check flagged or could not check (owner decision D14 of 2026-11-22); no relayed text waits for staff (owner decision D18 of 2026-11-22). The review kind of a console action is a staff decision on the exception queue: since owner decisions D15 to D17 of 2026-11-22 the automated judge decides every item, there is no review mode control, and staff approve only items that the judge held, reject an open item or stop an approved one.
 
-The matching switch: the registry row of the network ([runtime unit](../runtimeUnit.md)) alone decides whether matching may run. The service refuses "on" and the tick does not run outside it, the real source sends every press to the service, and the overview says "locked" when the service's `/health` says `matchingAllowed: false`; with no service, or a failed `/health`, the stored switch decides, and no stored state reads as off (`inv_consoleShowsGate`, `inv_tickRunImpliesRegistry`; upstream SD-122, which replaces peon-r29-2). Changed (owner decision D6 of 2026-11-22): the launch scope and its inputs `production` and `peonLive` are removed, because every app is approved for live sends.
+The matching switch: the registry row of the network ([runtime unit](../runtimeUnit.md)) alone decides whether matching may run. The service refuses "on" and the tick does not run outside it, the real source sends every press to the service, and the overview says "locked" when the service's `/health` says `matchingAllowed: false`; with no service, or a failed `/health`, the stored switch decides, and no stored state reads as off (`inv_consoleShowsGate`, `inv_tickRunImpliesRegistry`; upstream SD-122, which replaces career-r29-2). Changed (owner decision D6 of 2026-11-22): the launch scope and its inputs `production` and `careerLive` are removed, because every app is approved for live sends.
 
 Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regression witnesses):
 
@@ -31,7 +31,7 @@ Fixed in `apps/observatory/web` (the `*Code` actions remain in the model as regr
 
 SD-282 (`inv_declinedMeansDeclined`, `openConsoleDecisions`) is not in `safety`: it needs a privacy and data-retention decision, and no intended action is settled.
 
-Fixed in the code, one intended action each: SD-288 (`timeoutAfterCommitTest`), SD-083 (`loginCheckRetryServesTest`), SD-082 (`ageReadErrorTest`), SD-285 (`modeSwitchFailKeepsModeTest`), SD-286 (`controlStale`, `modeHeaderRaceTest`), SD-287 (`previewSkewTest`), SD-279 (`closedBookedPlanCancelledTest`), SD-281 (`forgetTest`), SD-084 (`revealFor`, `revealCurrent`), SD-071 (`SlopPanel`, `staffPhotoAllowed`), SD-135 (`auditedRun`), SD-505 (`deltaAction` of [observatory sync](../observatorySync.md)), SD-088 (`inv_tickRunImpliesRegistry`) and PER63.
+Fixed in the code, one intended action each: SD-288 (`timeoutAfterCommitTest`), SD-083 (`loginCheckRetryServesTest`), SD-082 (`ageReadErrorTest`), SD-285 (`modeSwitchFailKeepsModeTest`), SD-286 (`controlStale`, `modeHeaderRaceTest`), SD-287 (`previewSkewTest`), SD-279 (`closedBookedPlanCancelledTest`), SD-281 (`forgetTest`), SD-084 (`revealFor`, `revealCurrent`), SD-071 (`LovePanel`, `staffPhotoAllowed`), SD-135 (`auditedRun`), SD-505 (`deltaAction` of [observatory sync](../observatorySync.md)), SD-088 (`inv_tickRunImpliesRegistry`) and PER63.
 
 ```quint
 // quint-check: max-steps=14 max-samples=20000 verify-steps=6
@@ -41,10 +41,10 @@ Fixed in the code, one intended action each: SD-288 (`timeoutAfterCommitTest`), 
 // docs/research/state-machines/observatory.md (sections 2.1 to 2.13) and
 // docs/research/state-machines/gap-console-client.md (sections 2.1 to 2.9).
 //
-// Bounds: 2 staff (S1, S2), 2 apps (slop, peon), one member per app (x in slop, y in peon; one person P owns
+// Bounds: 2 staff (S1, S2), 2 apps (love, career), one member per app (x in love, y in career; one person P owns
 // both), one case id "sc1" in each app (each app's Network counts cases from 1, network.ts caseEvent).
 //
-// Staff grants at start (platform.staff_roles): S1 = safety@slop + reviewer@slop; S2 = admin@*.
+// Staff grants at start (platform.staff_roles): S1 = safety@love + reviewer@love; S2 = admin@*.
 //
 // Oracles and other actors are nondeterministic: the audit sink (up or down), the database reads (ok or
 // failed), the service (commits, refuses, crashes), the response (in time or after the 15 s timeout), the
@@ -91,7 +91,7 @@ module staff_console {
     nextEffect: int,
     // real-source (real.ts RealSource.init).
     src: { phase: str, loginFit: bool, loginChecked: bool, served: bool, envError: bool },
-    // console-age-view (real.ts AGE_EVENTS, ageView and RealSource.ageInfo) for member x, and the slop photo panel (panels.tsx SlopPanel).
+    // console-age-view (real.ts AGE_EVENTS, ageView and RealSource.ageInfo) for member x, and the love photo panel (panels.tsx LovePanel).
     age: { netMinor: bool, viaEvent: bool, recordAge: str, consoleMinor: bool, netAtPoll: bool, photosShown: bool, photosBy: str },
     // console-fetch-scope and case-row-actions (admin.tsx useFetch, SafetyCases and CaseItem; web/store.ts withApp).
     cs: { shownApp: str, dataApp: str, closeSent: bool, intended: str, actual: str, note: bool, noteLost: bool },
@@ -120,13 +120,13 @@ module staff_console {
 
   // ------------------------------------------------------------------ constants
   pure val STAFF = Set("S1", "S2")
-  pure val APPS = Set("slop", "peon")
+  pure val APPS = Set("love", "career")
   pure val MODES = Set("game", "real")
   pure val KINDS = Set("review", "hold", "leak", "relayPhoto")
-  pure val MEMBER_OF: str -> str = Map("slop" -> "x", "peon" -> "y")
+  pure val MEMBER_OF: str -> str = Map("love" -> "x", "career" -> "y")
   // Case "sc1" exists in each app and names a different member (network.ts caseEvent: `sc${++this.caseSeq}`, no app prefix).
-  pure val CASE_SC1: str -> str = Map("slop" -> "x", "peon" -> "y")
-  pure val GRANTS0: Set[Grant] = Set(("S1", "safety", "slop"), ("S1", "reviewer", "slop"), ("S2", "admin", "*"))
+  pure val CASE_SC1: str -> str = Map("love" -> "x", "career" -> "y")
+  pure val GRANTS0: Set[Grant] = Set(("S1", "safety", "love"), ("S1", "reviewer", "love"), ("S2", "admin", "*"))
   pure val REVEAL_TICKS = 3   // 15 minutes (server.ts REVEAL_MAX_MINUTES)
   pure val TICKET_TICKS = 1   // 30 s (WS_TICKET_MS)
   pure val PREVIEW_TICKS = 5  // 5 minutes (server.ts "/api/held/:id/photo" and network service.ts, the held photo route)
@@ -149,7 +149,7 @@ module staff_console {
     if (hasNet) netMinor or recordMinor(recordAge) else (recordAge == "none" or recordMinor(recordAge))
 
   // ------------------------------------------------------------------ init
-  action initWith(loginFit: bool, realOnly: bool, startMode: str, skew: int, peonRegistry: bool, recordAge: str): bool = all {
+  action initWith(loginFit: bool, realOnly: bool, startMode: str, skew: int, careerRegistry: bool, recordAge: str): bool = all {
     s' = {
       now: 0,
       grantsDb: GRANTS0, grantsCopy: GRANTS0,
@@ -161,7 +161,7 @@ module staff_console {
       svcEffects: Set(), nextEffect: 0,
       src: { phase: "new", loginFit: loginFit, loginChecked: false, served: false, envError: false },
       age: { netMinor: false, viaEvent: false, recordAge: recordAge, consoleMinor: true, netAtPoll: false, photosShown: false, photosBy: "" },
-      cs: { shownApp: "slop", dataApp: "slop", closeSent: false, intended: "", actual: "", note: false, noteLost: false },
+      cs: { shownApp: "love", dataApp: "love", closeSent: false, intended: "", actual: "", note: false, noteLost: false },
       hs: { heldIn: Set(), toastEvery: false },
       md: {
         realOnly: realOnly,
@@ -169,10 +169,10 @@ module staff_console {
         srcState: if (realOnly or startMode == "real") Map("game" -> "absent", "real" -> "ready") else Map("game" -> "ready", "real" -> "absent"),
         pending: "none", ranSaw: "none", ranIn: "none",
       },
-      // Migration 0011 sets platform.networks.matching_enabled true for peon:nyc (observatory.md D35); a
-      // deployment may differ, so the peon row is an input.
-      mg: { registry: Map("slop" -> true, "peon" -> peonRegistry), stored: Map("slop" -> false, "peon" -> false), engineRan: Map("slop" -> false, "peon" -> false) },
-      cf: { armed: false, armedApp: "slop", target: false, dataApp: "slop", sent: false, sentApp: "", sentArmedFor: "", sentDataOf: "" },
+      // Migration 0011 sets platform.networks.matching_enabled true for career:nyc (observatory.md D35); a
+      // deployment may differ, so the career row is an input.
+      mg: { registry: Map("love" -> true, "career" -> careerRegistry), stored: Map("love" -> false, "career" -> false), engineRan: Map("love" -> false, "career" -> false) },
+      cf: { armed: false, armedApp: "love", target: false, dataApp: "love", sent: false, sentApp: "", sentArmedFor: "", sentDataOf: "" },
       cl: { epoch: 0, inflight: Set(), authNeeded: false, valid: Set(0) },
       pv: { skew: skew, tokenUntil: 0, state: "none", refusedAt: 0, loadedBy: "", releasedBy: "" },
       pj: { stage: "none", proj: "none", term: "none" },
@@ -186,9 +186,9 @@ module staff_console {
     nondet realOnly = Set(true, false).oneOf()
     nondet startMode = MODES.oneOf()
     nondet skew = Set(0, 1).oneOf()
-    nondet peonRegistry = Set(true, false).oneOf()
+    nondet careerRegistry = Set(true, false).oneOf()
     nondet recordAge = Set("adult", "minor", "none").oneOf()
-    initWith(loginFit, realOnly, startMode, skew, peonRegistry, recordAge)
+    initWith(loginFit, realOnly, startMode, skew, careerRegistry, recordAge)
   }
 
   // ------------------------------------------------------------------ time and grants
@@ -201,14 +201,14 @@ module staff_console {
   }
 
   // PgStaffRoles.load (staff.ts PgStaffRoles.load): a good read replaces the copy; a failed read keeps the last good list.
-  // Sockets are not told: they read the copy again at the next recheck. The slop photo panel shows loaded photos
-  // only while its staff member holds safety (panels.tsx SlopPanel, SD-071 fix d8fa61c).
+  // Sockets are not told: they read the copy again at the next recheck. The love photo panel shows loaded photos
+  // only while its staff member holds safety (panels.tsx LovePanel, SD-071 fix d8fa61c).
   action reloadRoles(ok: bool): bool = {
     val copy = if (ok) s.grantsDb else s.grantsCopy
     s' = { ...s,
       grantsCopy: copy,
       sockets: if (ok) s.sockets.map(k => { ...k, fresh: false }) else s.sockets,
-      age: { ...s.age, photosShown: s.age.photosShown and allowedR(copy, s.age.photosBy, Set("safety"), "slop") },
+      age: { ...s.age, photosShown: s.age.photosShown and allowedR(copy, s.age.photosBy, Set("safety"), "love") },
     }
   }
 
@@ -398,7 +398,7 @@ module staff_console {
     if (eventsOk and rowOk) s' = { ...s, age: { ...s.age,
       consoleMinor: consoleMinor,
       netAtPoll: s.age.netMinor or recordMinor(s.age.recordAge),
-      // The photo gate closes with the console's age view (panels.tsx SlopPanel staffPhotoAllowed on each render).
+      // The photo gate closes with the console's age view (panels.tsx LovePanel staffPhotoAllowed on each render).
       photosShown: s.age.photosShown and not(consoleMinor),
     } }
     else s' = s
@@ -409,7 +409,7 @@ module staff_console {
   // adult age and no failed age check (appProfile.ts photosAllowed, SD-283 fix 93a99b8); the model has no age
   // check facet, so the stated adult age decides, as before.
   action loadPhotos(st: str): bool = all {
-    allowedR(s.grantsCopy, st, Set("safety"), "slop"),
+    allowedR(s.grantsCopy, st, Set("safety"), "love"),
     not(s.age.consoleMinor),
     not(s.age.netMinor),
     s' = { ...s, age: { ...s.age, photosShown: true, photosBy: st } },
@@ -590,7 +590,7 @@ module staff_console {
   // service.ts, the held photo route). The console refuses only until <= now and keeps the preview at most 5
   // minutes on its own clock (min(until, now + PHOTO_PREVIEW_MS)). SD-287 fixed 2026-11-22.
   action loadPreview(st: str): bool = all {
-    allowedR(s.grantsCopy, st, Set("safety"), "slop"),
+    allowedR(s.grantsCopy, st, Set("safety"), "love"),
     val until = s.now + s.pv.skew + PREVIEW_TICKS
     val refused = until <= s.now
     val kept = if (until < s.now + PREVIEW_TICKS) until else s.now + PREVIEW_TICKS
@@ -599,7 +599,7 @@ module staff_console {
 
   // POST /api/held release (server.ts "/api/held" POST): the preview key holds the staff id; it must be fresh.
   action releasePhoto(st: str): bool = all {
-    allowedR(s.grantsCopy, st, Set("safety"), "slop"),
+    allowedR(s.grantsCopy, st, Set("safety"), "love"),
     s.pv.state == "ready",
     s.pv.loadedBy == st,
     s.pv.tokenUntil > s.now,
@@ -810,8 +810,8 @@ module staff_console {
   // (fixed 2026-11-22).
   val inv_ageFailClosed = s.age.netAtPoll implies s.age.consoleMinor
 
-  // photosOnlyAdults. Founder decision 9 and AGENTS.md "Adults only": slop photos are never on screen for a
-  // member the console treats as under 18. Code: panels.tsx SlopPanel (staffPhotoAllowed). Register: SD-071 (fixed).
+  // photosOnlyAdults. Founder decision 9 and AGENTS.md "Adults only": love photos are never on screen for a
+  // member the console treats as under 18. Code: panels.tsx LovePanel (staffPhotoAllowed). Register: SD-071 (fixed).
   val inv_photosOnlyAdults = s.age.photosShown implies not(s.age.consoleMinor)
 
   // actionTargetsSelectedPerson. gap-console-client.md CR1 and FS1: a case action closes the case of the person
@@ -934,87 +934,87 @@ module staff_console {
   val witness_photoReleased = not(s.pv.state == "released")
   val witness_caseClosed = not(s.cs.closeSent)
   val witness_commandRan = not(s.md.ranSaw != "none")
-  val witness_matchingRan = not(s.mg.engineRan.get("slop"))
+  val witness_matchingRan = not(s.mg.engineRan.get("love"))
   val witness_projectionDone = not(s.pj.stage == "done" and s.pj.proj == "COMPLETED")
   // A timeout is reachable (intended: it reads as "unknown"), and so is a hold that the service applies on one app.
   val witness_timedOut = not(s.rel.phase == "answered" and s.rel.svc == "pending")
   val witness_stepThroughConsole = not(s.svcEffects.exists(e => e.kind == "step") and s.rel.consoleResult == "ok")
-  val witness_holdThisApp = not(s.hs.heldIn == Set("slop"))
+  val witness_holdThisApp = not(s.hs.heldIn == Set("love"))
 
   // ------------------------------------------------------------------ run tests (concrete traces)
   // The traces of the first model. Where a fix of the source branch is not on vibestack-matching (compared
   // 2026-11-21), the trace ends in the defect state and the test says "OPEN".
-  // Default start: login fit, real-only, no skew, peon registry row true (migration 0011), adult record age.
+  // Default start: login fit, real-only, no skew, career registry row true (migration 0011), adult record age.
   action init0 = initWith(true, true, "real", 0, true, "adult")
 
-  // SD-084 (fixed, cd612bc): S1 reveals x, loses safety@slop, keeps reviewer@slop; x is in an open review item.
+  // SD-084 (fixed, cd612bc): S1 reveals x, loses safety@love, keeps reviewer@love; x is in an open review item.
   // The reviewer read shows no reveal, and the server drops the grant.
   run revealEndsOnRoleChangeTest =
     init0
-      .then(revealPost("S1", "slop", true))
-      .then(revokeGrant(("S1", "safety", "slop")))
+      .then(revealPost("S1", "love", true))
+      .then(revokeGrant(("S1", "safety", "love")))
       .then(reloadRoles(true))
       .then(networkReview("x", true))
-      .then(readMember("S1", "slop", true))
+      .then(readMember("S1", "love", true))
       .expect(s.lastRead.valid and not(s.lastRead.revealed) and s.reveals.size() == 0 and inv_revokedNoData)
 
   // SD-247 (OPEN again, 2026-11-18): after the role loss, "End" gets 403; the client drops the reveal while
   // the server keeps the grant.
   run endRevealRefusedKeepsItTest =
     init0
-      .then(revealPost("S1", "slop", true))
-      .then(revokeGrant(("S1", "safety", "slop")))
+      .then(revealPost("S1", "love", true))
+      .then(revokeGrant(("S1", "safety", "love")))
       .then(reloadRoles(true))
-      .then(unrevealCode("S1", "slop", true))
+      .then(unrevealCode("S1", "love", true))
       .expect(s.reveals.size() == 1 and s.clientReveals.size() == 0 and not(inv_revealShownTruly))
 
   // OPEN: a network error on "End" also drops the reveal on screen while the server keeps it.
   run endRevealUnreachedTest =
     init0
-      .then(revealPost("S1", "slop", true))
-      .then(unrevealCode("S1", "slop", false))
+      .then(revealPost("S1", "love", true))
+      .then(unrevealCode("S1", "love", false))
       .expect(s.reveals.size() == 1 and s.clientReveals.size() == 0 and not(inv_revealShownTruly))
 
   // "End" that the server accepts drops the reveal on both sides.
   run endRevealTest =
     init0
-      .then(revealPost("S1", "slop", true))
-      .then(unreveal("S1", "slop", true))
+      .then(revealPost("S1", "love", true))
+      .then(unreveal("S1", "love", true))
       .expect(s.reveals.size() == 0 and s.clientReveals.size() == 0)
 
   // "End" with the audit sink down: the server deleted the grant, then answered 503; the code drops it too.
   run endRevealAuditDownTest =
     init0
-      .then(revealPost("S1", "slop", true))
-      .then(unrevealWithCode("S1", "slop", true, false))
+      .then(revealPost("S1", "love", true))
+      .then(unrevealWithCode("S1", "love", true, false))
       .expect(s.reveals.size() == 0 and s.clientReveals.size() == 0 and inv_revealShownTruly)
 
   // Intended "End" after the role loss (403) and after a network error: the badge stays while the server reveals.
   run endRevealIntendedKeepsBadgeTest =
     init0
-      .then(revealPost("S1", "slop", true))
-      .then(unreveal("S1", "slop", false))
+      .then(revealPost("S1", "love", true))
+      .then(unreveal("S1", "love", false))
       .expect(s.reveals.size() == 1 and s.clientReveals.size() == 1 and inv_revealShownTruly)
-      .then(revokeGrant(("S1", "safety", "slop")))
+      .then(revokeGrant(("S1", "safety", "love")))
       .then(reloadRoles(true))
-      .then(unreveal("S1", "slop", true))
+      .then(unreveal("S1", "love", true))
       .expect(s.reveals.size() == 1 and s.clientReveals.size() == 1 and inv_revealShownTruly)
 
   // A reveal needs its audit row: with the audit sink down nothing is granted (server.ts "/api/reveal").
   run revealNeedsAuditTest =
     init0
-      .then(revealPost("S1", "slop", false))
+      .then(revealPost("S1", "love", false))
       .expect(s.reveals.size() == 0)
 
-  // The socket recheck closes S1's slop socket after both grants go (observatory.md 2.4; staff.test.ts "live sockets are authorized again").
+  // The socket recheck closes S1's love socket after both grants go (observatory.md 2.4; staff.test.ts "live sockets are authorized again").
   run socketClosedAfterRevokeTest =
     init0
-      .then(issueTicket("S1", "slop"))
+      .then(issueTicket("S1", "love"))
       .then(openSocket(0))
-      .then(revokeGrant(("S1", "safety", "slop")))
-      .then(revokeGrant(("S1", "reviewer", "slop")))
+      .then(revokeGrant(("S1", "safety", "love")))
+      .then(revokeGrant(("S1", "reviewer", "love")))
       .then(reloadRoles(true))
-      .then(recheck("S1", "slop"))
+      .then(recheck("S1", "love"))
       .expect(s.sockets.size() == 0 and inv_socketAuthorized)
 
   // SD-083 (fixed 2026-11-22): a fit login whose check throws serves nothing; the next poll checks it and serves.
@@ -1085,40 +1085,40 @@ module staff_console {
     init0
       .then(agePoll(true, true))
       .then(loadPhotos("S1"))
-      .then(revokeGrant(("S1", "safety", "slop")))
+      .then(revokeGrant(("S1", "safety", "love")))
       .then(reloadRoles(true))
       .expect(not(s.age.photosShown))
 
-  // SD-068 (OPEN again, 2026-11-18): S2 (admin@*) sees slop's sc1 (x) and switches to peon. Until peon's cases
-  // answer, the slop rows stay, and Close on the row closes peon's sc1 (y).
+  // SD-068 (OPEN again, 2026-11-18): S2 (admin@*) sees love's sc1 (x) and switches to career. Until career's cases
+  // answer, the love rows stay, and Close on the row closes career's sc1 (y).
   run crossAppCloseTest =
     init0
       .then(pollSafety(true))
-      .then(switchAppCode("peon"))
-      .expect(s.cs.dataApp == "slop")
+      .then(switchAppCode("career"))
+      .expect(s.cs.dataApp == "love")
       .then(pressClose("S2"))
       .expect(s.cs.intended == "x" and s.cs.actual == "y" and not(inv_actionTargetsSelectedPerson))
 
-  // After peon's cases answer, Close closes the case on the row.
+  // After career's cases answer, Close closes the case on the row.
   run crossAppCloseAfterPollTest =
     init0
-      .then(switchApp("peon"))
+      .then(switchApp("career"))
       .then(pollSafety(true))
       .then(pressClose("S2"))
       .expect(s.cs.intended == "y" and s.cs.actual == "y" and inv_actionTargetsSelectedPerson)
 
-  // SD-070 (OPEN, 2026-11-21): S1 (safety@slop only) holds P; the service holds slop only; the toast says
+  // SD-070 (OPEN, 2026-11-21): S1 (safety@love only) holds P; the service holds love only; the toast says
   // "Person held on every app".
   run holdScopeTextTest =
     init0
       .then(pressHoldCode("S1"))
-      .expect(s.hs.heldIn == Set("slop") and s.hs.toastEvery and not(inv_successTextMatchesScope))
+      .expect(s.hs.heldIn == Set("love") and s.hs.toastEvery and not(inv_successTextMatchesScope))
 
   // Intended: the same hold says "this app".
   run holdScopeTextIntendedTest =
     init0
       .then(pressHold("S1"))
-      .expect(s.hs.heldIn == Set("slop") and not(s.hs.toastEvery) and inv_successTextMatchesScope)
+      .expect(s.hs.heldIn == Set("love") and not(s.hs.toastEvery) and inv_successTextMatchesScope)
 
   // An admin@* hold covers every app (service.ts NetworkService.hold), and the text says every app.
   run holdEveryAppTest =
@@ -1156,51 +1156,51 @@ module staff_console {
       .then(consoleTimeout)
       .expect(s.rel.consoleResult == "unknown" and inv_consoleSaysServiceDoes)
 
-  // A staff step: S1 (safety@slop) decides a home-help item in slop; the service commits after the timeout,
-  // so the console says "unknown". S1 has no role in peon, and no step runs in game mode or with no service.
+  // A staff step: S1 (safety@love) decides a home-help item in love; the service commits after the timeout,
+  // so the console says "unknown". S1 has no role in career, and no step runs in game mode or with no service.
   run staffStepTimeoutTest =
     init0
-      .then(staffStep("S1", "slop", Set("safety"), true, true, true))
+      .then(staffStep("S1", "love", Set("safety"), true, true, true))
       .expect(s.rel.kind == "step" and inv_consoleAuditFirst)
       .then(serviceApply("commit", true))
       .then(consoleTimeout)
       .expect(s.rel.consoleResult == "unknown" and inv_consoleSaysServiceDoes and inv_auditFirst)
 
   // Each refusal is its own run: a `.fail()` step assigns no state, so it can only end a run.
-  // S1 has no role in peon.
+  // S1 has no role in career.
   run staffStepRefusedTest =
     init0
-      .then(staffStep("S1", "peon", Set("safety"), true, true, true))
+      .then(staffStep("S1", "career", Set("safety"), true, true, true))
       .fail()
 
-  // The step needs admin, and S1 holds only safety and reviewer in slop.
+  // The step needs admin, and S1 holds only safety and reviewer in love.
   run staffStepRoleRefusedTest =
     init0
-      .then(staffStep("S1", "slop", Set("admin"), true, true, true))
+      .then(staffStep("S1", "love", Set("admin"), true, true, true))
       .fail()
 
   // No configured service: 503 read_only, no row.
   run staffStepNoServiceTest =
     init0
-      .then(staffStep("S1", "slop", Set("safety"), true, false, true))
+      .then(staffStep("S1", "love", Set("safety"), true, false, true))
       .fail()
 
   // No named person (X-Network-Staff-Id): the step never reaches the service.
   run staffStepUnnamedTest =
     init0
-      .then(staffStep("S1", "slop", Set("safety"), false, true, true))
+      .then(staffStep("S1", "love", Set("safety"), false, true, true))
       .fail()
 
   // Game mode: staff steps act on real data only (404 real_only).
   run staffStepGameModeTest =
     initWith(true, false, "game", 0, true, "adult")
-      .then(staffStep("S1", "slop", Set("safety"), true, true, true))
+      .then(staffStep("S1", "love", Set("safety"), true, true, true))
       .fail()
 
   // The audit sink is down: no "requested" row, so nothing is sent.
   run staffStepAuditDownTest =
     init0
-      .then(staffStep("S1", "slop", Set("safety"), true, true, false))
+      .then(staffStep("S1", "love", Set("safety"), true, true, false))
       .expect(s.rel.phase == "idle" and s.svcEffects.size() == 0 and inv_consoleAuditFirst)
 
   // A review through the console (the witness path): requested row, commit, answer. Since owner decisions D15 to
@@ -1243,60 +1243,60 @@ module staff_console {
       .then(controlStale)
       .expect(s.md.pending == "none" and s.md.ranSaw == "none" and inv_commandRunsInSeenMode)
 
-  // Owner decision 2026-11-22: peon follows its registry row in every environment: a direct service call turns it
+  // Owner decision 2026-11-22: career follows its registry row in every environment: a direct service call turns it
   // on, the tick runs it, and the overview says "on".
-  run peonRegistryRunsTest =
+  run careerRegistryRunsTest =
     init0
-      .then(directServiceSwitch("peon", true))
-      .then(serviceTick("peon"))
-      .expect(s.mg.engineRan.get("peon") and overviewMatching(s.mg, "peon") == "on" and inv_consoleShowsGate
+      .then(directServiceSwitch("career", true))
+      .then(serviceTick("career"))
+      .expect(s.mg.engineRan.get("career") and overviewMatching(s.mg, "career") == "on" and inv_consoleShowsGate
               and inv_tickRunImpliesRegistry)
 
-  // With the peon registry row false the service refuses peon on, and the overview says "locked".
-  run peonRegistryOffTest =
+  // With the career registry row false the service refuses career on, and the overview says "locked".
+  run careerRegistryOffTest =
     initWith(true, true, "real", 0, false, "adult")
-      .then(directServiceSwitch("peon", true))
-      .expect(not(s.mg.stored.get("peon")) and overviewMatching(s.mg, "peon") == "locked" and inv_consoleShowsGate
+      .then(directServiceSwitch("career", true))
+      .expect(not(s.mg.stored.get("career")) and overviewMatching(s.mg, "career") == "locked" and inv_consoleShowsGate
               and inv_tickRunImpliesRegistry)
 
-  // The console sends the press; the service refuses peon on when the registry row does not allow it
+  // The console sends the press; the service refuses career on when the registry row does not allow it
   // (setMatching matching_not_allowed).
-  run consoleRefusesPeonTest =
+  run consoleRefusesCareerTest =
     initWith(true, true, "real", 0, false, "adult")
-      .then(switchApp("peon"))
+      .then(switchApp("career"))
       .then(configPoll)
       .then(pressSwitch("S2"))
       .then(pressSwitch("S2"))
-      .expect(not(s.mg.stored.get("peon")) and s.cf.sent and s.cf.sentApp == "peon")
+      .expect(not(s.mg.stored.get("career")) and s.cf.sent and s.cf.sentApp == "career")
 
-  // SD-246 (OPEN again, 2026-11-18): armed on slop, switch to peon before peon's config answers: the switch stays
-  // armed with slop's data, and the confirm sends slop's target to peon.
+  // SD-246 (OPEN again, 2026-11-18): armed on love, switch to career before career's config answers: the switch stays
+  // armed with love's data, and the confirm sends love's target to career.
   run armedSwitchCarriesTest =
     init0
       .then(pressSwitch("S2"))
-      .then(switchAppCode("peon"))
-      .expect(s.cf.armed and s.cf.dataApp == "slop")
+      .then(switchAppCode("career"))
+      .expect(s.cf.armed and s.cf.dataApp == "love")
       .then(pressSwitch("S2"))
-      .expect(s.cf.sent and s.cf.sentApp == "peon" and s.cf.sentArmedFor == "slop" and not(inv_confirmMatchesApp))
+      .expect(s.cf.sent and s.cf.sentApp == "career" and s.cf.sentArmedFor == "love" and not(inv_confirmMatchesApp))
 
-  // When peon's config answers first, the ask ends and the next click only arms peon.
+  // When career's config answers first, the ask ends and the next click only arms career.
   run armedSwitchReloadTest =
     init0
       .then(pressSwitch("S2"))
-      .then(switchApp("peon"))
+      .then(switchApp("career"))
       .then(configPoll)
       .expect(not(s.cf.armed))
       .then(pressSwitch("S2"))
-      .expect(s.cf.armed and s.cf.armedApp == "peon" and not(s.cf.sent) and inv_confirmMatchesApp)
+      .expect(s.cf.armed and s.cf.armedApp == "career" and not(s.cf.sent) and inv_confirmMatchesApp)
 
-  // Bug 11 (flip): S2 arms "turn on" for slop, another admin turns slop on, and the push reloads the config:
+  // Bug 11 (flip): S2 arms "turn on" for love, another admin turns love on, and the push reloads the config:
   // the ask ends and nothing is sent.
   run switchAlreadyFlippedTest =
     init0
       .then(pressSwitch("S2"))
-      .then(directServiceSwitch("slop", true))
+      .then(directServiceSwitch("love", true))
       .then(configPoll)
-      .expect(not(s.cf.armed) and not(s.cf.sent) and s.mg.stored.get("slop"))
+      .expect(not(s.cf.armed) and not(s.cf.sent) and s.mg.stored.get("love"))
 
   // SD-470 (OPEN, 2026-11-21): a request with token 0 is in flight, token 0 stops working, a new token is set; the
   // late 401 opens the prompt although the new token works.
