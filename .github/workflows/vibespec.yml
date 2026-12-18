@@ -10,6 +10,7 @@ on:
       - 'packages/core/src/vibe/**'
       - 'packages/scripts/spec-snapshots.ts'
       - 'packages/scripts/*formal-shard*'
+      - 'packages/scripts/vibespec-workflow.test.ts'
       - 'packages/scripts/setup-vibestack.ts'
       - 'packages/scripts/vibestack.ts'
       - 'apps/site/**'
@@ -108,7 +109,7 @@ jobs:
               spec/*|packages/core/src/*|packages/platform/src/*|packages/mcp/src/*|packages/notify/src/*|packages/blooio/src/*|packages/engine/src/*|packages/scripts/vibestack.ts|packages/scripts/setup-vibestack.ts|packages/test/bombadil.ts|packages/test/fixtures/browserSignup.ts|eliza.lock.json|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.nvmrc|.github/workflows/vibespec.yml|.github/actions/setup-dafny/*|.github/actions/setup-eliza/*|.github/actions/setup-pnpm-cache/*|.github/actions/setup-quint/*)
                 formal=true; browser=true
                 ;;
-              packages/scripts/spec-snapshots.ts|packages/scripts/*formal-shard*|packages/scripts/check-verdict.ts|packages/test/*|packages/mock-services/twins/*|packages/*/src/*|packages/network/service/*|packages/db/*|apps/backend/*|packages/db/require-pg.ts|apps/observatory/src/*|packages/*/db/*|packages/network/test/mini.ts)
+              packages/scripts/spec-snapshots.ts|packages/scripts/*formal-shard*|packages/scripts/vibespec-workflow.test.ts|packages/scripts/check-verdict.ts|packages/test/*|packages/mock-services/twins/*|packages/*/src/*|packages/network/service/*|packages/db/*|apps/backend/*|packages/db/require-pg.ts|apps/observatory/src/*|packages/*/db/*|packages/network/test/mini.ts)
                 formal=true
                 ;;
               apps/site/*|apps/*.*/*|packages/design-system/*|packages/ui/*)

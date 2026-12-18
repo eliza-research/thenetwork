@@ -40,7 +40,8 @@ function runStep(id: string, env: Record<string, string>): string {
 test("changes to journey workers, drivers and transport trigger conformance on push", () => {
   const paths = workflow.getIn(["on", "push", "paths"], true);
   if (!isSeq(paths)) throw new Error("Missing Vibestack push paths");
-  const patterns: string[] = paths.toJSON();
+  const patterns = paths.toJSON();
+  if (!patterns.every(pattern => typeof pattern === "string")) throw new Error("Expected string push paths");
   for (const file of [
     "packages/test/drivers/channelTransport.ts",
     "packages/test/drivers/shared/nodeJourney.ts",
