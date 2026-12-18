@@ -2,7 +2,7 @@ import type { City, Facet, Member, MemberId, Presence } from "@thenetwork/core";
 import { ADULT_AGE, canBeMatched, DAY, EngineRng, findNeighborhood, getCity, MAX_AGE } from "@thenetwork/core";
 import { tokenize } from "./embed.ts";
 import { hood } from "./packs/friendship/geo.ts";
-import { MARKET_ANCHOR_ZIP, normalizeZip, zipCentroid, zipForArea } from "./packs/dating/zips.ts";
+import { MARKET_ANCHOR_ZIP, normalizeZip, zipCentroid, zipForArea } from "./packs/love/zips.ts";
 
 export function canIndexMember(age: number, adultMin: number, held: boolean, paused: boolean): boolean {
   if (!canBeMatched(age) || !(age >= adultMin)) return false;
@@ -57,7 +57,12 @@ export interface HexCell {
   key: string;
 }
 
-export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): HexCell {
+export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution = 6): HexCell {
+  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLon)) {
+    throw new RangeError(`latLonToHex needs finite coordinates (got lat=${rawLat}, lon=${rawLon})`);
+  }
+  const lat = Math.max(-90, Math.min(90, rawLat));
+  const lon = ((((rawLon + 180) % 360) + 360) % 360) - 180;
   const edgeKm = HEX_EDGE_KM[res];
   const yKm = lat * 111.32;
   const xKm = lon * 111.32 * Math.cos(lat * DEG_TO_RAD);
@@ -106,7 +111,7 @@ export function popcnt32(x: number): number {
 }
 
 const hourInQuiet = (h: number, [s, e]: [number, number]): boolean =>
-  s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
+  !Number.isFinite(s) || !Number.isFinite(e) ? true : s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
 
 function setHourBit(mask: Uint32Array, offset: number, day: number, hour: number): void {
   const bit = day * 24 + hour;
@@ -266,8 +271,8 @@ function resolveMemberCoords(m: Member, presence: readonly Presence[], allFacets
     const f = allFacets[i]!;
     for (let t = 0; t < f.tags.length; t++) {
       const tag = f.tags[t]!;
-      if (tag.startsWith("dating:zip:") || tag.startsWith("slop:zip:")) {
-        const z = zipCentroid(tag.startsWith("dating:zip:") ? tag.slice("dating:zip:".length) : tag.slice("slop:zip:".length));
+      if (tag.startsWith("love:zip:")) {
+        const z = zipCentroid(tag.startsWith("love:zip:") ? tag.slice("love:zip:".length) : tag.slice("love:zip:".length));
         if (z) {
           coords.push({ lat: z.lat, lon: z.lon });
           cities.add(z.market);

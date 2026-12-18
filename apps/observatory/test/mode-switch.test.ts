@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DATA_DIR } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR } from "../../../packages/sim/synthetic/common.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 

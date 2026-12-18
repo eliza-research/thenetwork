@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { SimClock } from "../../core/src/clock.ts";
-import { AGE_ASSURANCE_TWIN_SECRET, startMockServices, type MockServicesServer } from "../../mock-services/src/index.ts";
+import { SimClock } from "@thenetwork/core";
+import { AGE_ASSURANCE_TWIN_SECRET, startMockServices, type MockServicesServer } from "@vibestack/thenetwork";
 import { HttpAgeAssuranceAdapter, MemoryAgeAssuranceAdapter, signAgeAssuranceToken } from "../src/age-assurance.ts";
 
 const NOW = Date.UTC(2026, 10, 1, 14, 0, 0);

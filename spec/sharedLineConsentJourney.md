@@ -1,6 +1,6 @@
 # Shared-line consent journey
 
-An existing adult member starts with consent in slop and friends. The
+An existing adult member starts with consent in love and friendship. The
 [carrier-consent rules](carrierConsent.md) govern the STOP wording and
 the phone's permission in each app. This journey observes both decisions from the stored ledger
 and the consent update the signed turn returns to Eliza. It uses a new
@@ -30,20 +30,20 @@ member's own words.
 ```quint
 import carrierConsent as Carrier from "./carrierConsent"
 
-type AppUnderObservation = Slop | Friends
+type AppUnderObservation = Love | Friendship
 type StopWording = StopKeyword | StopTextsKeepCalls | QuitNow | EndPlease | StopTextsAnymore | SpanishCourtesyStop
-type ConsentUpdate = AllOptedOut | SlopOptedIn | FriendsOptedIn
-type LineConsent = { slopMayText: bool, friendsMayText: bool }
+type ConsentUpdate = AllOptedOut | LoveOptedIn | FriendshipOptedIn
+type LineConsent = { loveMayText: bool, friendshipMayText: bool }
 type Turn = { state: LineConsent, out: List[ConsentUpdate] }
 
-pure val initial: LineConsent = { slopMayText: true, friendsMayText: true }
+pure val initial: LineConsent = { loveMayText: true, friendshipMayText: true }
 
 pure def canTextStop(s: LineConsent, wording: StopWording): bool = true
 pure def textStop(s: LineConsent, wording: StopWording): Turn =
-  { state: { slopMayText: false, friendsMayText: false }, out: List(AllOptedOut) }
+  { state: { loveMayText: false, friendshipMayText: false }, out: List(AllOptedOut) }
 
 pure def sometimesBothAppsStop(s: LineConsent): bool =
-  not(s.slopMayText) and not(s.friendsMayText)
+  not(s.loveMayText) and not(s.friendshipMayText)
 ```
 
 ### An ambiguous message leaves shared-line consent unchanged
@@ -78,13 +78,13 @@ pure def mayTextAfterStart(alreadyAllowed: bool, sentWithLastStop: bool): bool =
 
 pure def canTextStart(s: LineConsent, app: AppUnderObservation, sentWithLastStop: bool): bool = true
 pure def textStart(s: LineConsent, app: AppUnderObservation, sentWithLastStop: bool): Turn =
-  val allowed = mayTextAfterStart(if (app == Slop) s.slopMayText else s.friendsMayText, sentWithLastStop)
-  { state: if (app == Slop) { ...s, slopMayText: allowed } else { ...s, friendsMayText: allowed },
-    out: if (allowed) List(if (app == Slop) SlopOptedIn else FriendsOptedIn) else List() }
+  val allowed = mayTextAfterStart(if (app == Love) s.loveMayText else s.friendshipMayText, sentWithLastStop)
+  { state: if (app == Love) { ...s, loveMayText: allowed } else { ...s, friendshipMayText: allowed },
+    out: if (allowed) List(if (app == Love) LoveOptedIn else FriendshipOptedIn) else List() }
 
-pure def sometimesOnlySlopResumes(s: LineConsent): bool = s.slopMayText and not(s.friendsMayText)
-pure def sometimesOnlyFriendsResumes(s: LineConsent): bool = s.friendsMayText and not(s.slopMayText)
+pure def sometimesOnlyLoveResumes(s: LineConsent): bool = s.loveMayText and not(s.friendshipMayText)
+pure def sometimesOnlyFriendshipResumes(s: LineConsent): bool = s.friendshipMayText and not(s.loveMayText)
 
 pure def stepOneTextCannotRestoreBoth(before: LineConsent, after: LineConsent): bool =
-  (not(before.slopMayText) and not(before.friendsMayText)) implies not(after.slopMayText and after.friendsMayText)
+  (not(before.loveMayText) and not(before.friendshipMayText)) implies not(after.loveMayText and after.friendshipMayText)
 ```

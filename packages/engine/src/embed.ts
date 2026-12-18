@@ -91,6 +91,7 @@ function parseNegationAwareTokens(text: string): ParsedToken[] {
 }
 
 export function localEmbed(text: string, dim = EMBED_DIM): number[] {
+  if (!Number.isSafeInteger(dim) || dim <= 0) return [];
   const vec = new Float64Array(dim);
   const toks = parseNegationAwareTokens(text);
   for (let i = 0; i < toks.length; i++) {
@@ -141,28 +142,37 @@ export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
     const a1 = a[i + 1]!, b1 = b[i + 1]!;
     const a2 = a[i + 2]!, b2 = b[i + 2]!;
     const a3 = a[i + 3]!, b3 = b[i + 3]!;
+    if (
+      !Number.isFinite(a0) || !Number.isFinite(b0) || !Number.isFinite(a1) || !Number.isFinite(b1) ||
+      !Number.isFinite(a2) || !Number.isFinite(b2) || !Number.isFinite(a3) || !Number.isFinite(b3)
+    ) return 0;
     dot += a0 * b0 + a1 * b1 + a2 * b2 + a3 * b3;
     na += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
     nb += b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
   }
   for (; i < n; i++) {
     const ai = a[i]!, bi = b[i]!;
+    if (!Number.isFinite(ai) || !Number.isFinite(bi)) return 0;
     dot += ai * bi;
     na += ai * ai;
     nb += bi * bi;
   }
-  if (na === 0 || nb === 0 || dot === 0) return 0;
+  if (na === 0 || nb === 0 || dot === 0 || !Number.isFinite(dot) || !Number.isFinite(na) || !Number.isFinite(nb)) return 0;
   const prod = na * nb;
-  if (prod > 0.999998 && prod < 1.000002) return dot;
-  return dot / Math.sqrt(prod);
+  if (prod > 0.999998 && prod < 1.000002) return Math.max(-1, Math.min(1, dot));
+  return Math.max(-1, Math.min(1, dot / Math.sqrt(prod)));
 }
 
 export function centroid(vs: readonly (readonly number[])[], dim: number): number[] {
+  if (!Number.isSafeInteger(dim) || dim <= 0) return [];
   const acc = new Float64Array(dim);
   for (let k = 0; k < vs.length; k++) {
     const v = vs[k]!;
     const len = v.length < dim ? v.length : dim;
-    for (let i = 0; i < len; i++) acc[i]! += v[i]!;
+    for (let i = 0; i < len; i++) {
+      const x = v[i]!;
+      if (Number.isFinite(x)) acc[i]! += x;
+    }
   }
   let normSq = 0;
   for (let i = 0; i < dim; i++) {
