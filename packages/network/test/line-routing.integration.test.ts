@@ -8,7 +8,7 @@ import { DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
-import { dropDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, pgAvailable } from "../../db/test/pg.ts";
 import { cloneTestDb, devPgUp } from "../../db/dev-pg.ts";
 import { APPS, keywordApp, lookingForReading, type AppId } from "../../platform/src/apps.ts";
 import { detectKeyword } from "../../platform/src/consent.ts";
@@ -244,6 +244,8 @@ describe.skipIf(!pgAvailable)("shared-line routing corpus through the inbound pa
     const { ana, anaLove, benLove } = await metInLove(s, clock);
     expect(await text(s, clock, ana, "peon.biz")).toBe("join_asked");
     await askWhoInLove(s, clock, ana, anaLove, benLove);
+    expect(await text(s, clock, ana, "Ana, 30, 2010-03-15")).toBe("join_asked");
+    expect(await activeApps(ana)).toEqual(["friendship", "love"]);
     expect(await text(s, clock, ana, "Ana, 30")).toBe("joined");
     expect(await activeApps(ana)).toEqual(["career", "friendship", "love"]);
     expect(await s.runtimeFor("love")!.readState(n => n.exportState().members.find(m => m.id === anaLove)?.pendingSafety))

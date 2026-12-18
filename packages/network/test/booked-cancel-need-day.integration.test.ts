@@ -25,6 +25,8 @@ test.each([
   "I have to cancel {day}",
   "I need to cancel tomorrow",
   "I have to cancel tomorrow",
+  "So sorry, I can’t attend tomorrow",
+  "I need to miss tomorrow",
   "I have to bail {day}",
   "I need to call it off {day}",
   "Sorry, I need to cancel {day}",

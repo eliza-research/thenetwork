@@ -22,14 +22,14 @@ export function migratedDb(name: string): Promise<string> {
   return cloneTestDb(namedDb(name));
 }
 
-async function resetDatabase(db: string, create: boolean): Promise<void> {
+async function resetDatabase(db: string, create: boolean, force = true): Promise<void> {
   if (!/^[a-z0-9_]+$/.test(db) || db === "network" || db === "postgres") {
     throw new Error(`Invalid test database name: ${db}`);
   }
   const sql = new SQL({ url: `${DEV_PG_SERVER}/postgres`, max: 1, idleTimeout: 5 });
   try {
     await sql.unsafe("set lock_timeout = '5s'");
-    await sql.unsafe(`drop database if exists ${db} with (force)`);
+    await sql.unsafe(`drop database if exists ${db}${force ? " with (force)" : ""}`);
     if (create) await sql.unsafe(`create database ${db}`);
   } finally {
     await sql.close();
@@ -44,6 +44,6 @@ export async function emptyDb(name: string): Promise<string> {
   return `${DEV_PG_SERVER}/${db}`;
 }
 
-export async function dropDb(url: string): Promise<void> {
-  if (pgAvailable) await resetDatabase(new URL(url).pathname.slice(1), false);
+export async function dropDb(url: string, options: { force?: boolean } = {}): Promise<void> {
+  if (pgAvailable) await resetDatabase(new URL(url).pathname.slice(1), false, options.force);
 }

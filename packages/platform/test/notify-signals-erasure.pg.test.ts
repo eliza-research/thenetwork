@@ -6,7 +6,7 @@ import { Accounts } from "../src/accounts.ts";
 import { APPS } from "../src/apps.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { PgNotifyStore } from "../../notify/src/pg-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("Notify surface signals on app erasure (PostgreSQL)", () => {
   let url: string, people: PgPeopleStore, notify: PgNotifyStore, accounts: Accounts;

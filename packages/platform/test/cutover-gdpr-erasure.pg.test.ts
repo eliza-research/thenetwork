@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { migrate } from "../../db/migrate.ts";
 import { APPS } from "../src/apps.ts";
@@ -7,12 +7,14 @@ import { createPublicApi } from "../src/api.ts";
 import { Accounts, parseAttribution } from "../src/accounts.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { replayPrivacy } from "../../../apps/backup/privacy-replay.ts";
-import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { createLegacyContacts } from "./legacy-contacts.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
-const pgUrls: string[] = [];
-afterAll(async () => {
-  await Promise.allSettled(pgUrls.map(u => dropDb(u)));
-});
+function caseDatabase(name: string) {
+  const url = migratedDb(name);
+  onTestFinished(async () => dropDb(await url));
+  return url;
+}
 
 describe("parseAttribution cutover fields", () => {
   test("accepts qrCode, mcCode, desireLane, entrySurface and backfills qrCode from qrBatch", () => {
@@ -40,8 +42,7 @@ describe("parseAttribution cutover fields", () => {
 
 describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replayPrivacy", () => {
   test("deleteAll deletes analytics.trajectory_deks and nulls person_id in analytics.trajectory_manifests and platform.signup_attribution", async () => {
-    const url = await migratedDb("cutover_erasure_dek");
-    pgUrls.push(url);
+    const url = await caseDatabase("cutover_erasure_dek");
     const store = new PgPeopleStore(url);
     const sql = new SQL({ url, max: 1 });
     try {
@@ -135,8 +136,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
   }, 120_000);
 
   test("deleteAll scrubs all 5 member/person tables: calendar_invites, external_prospects, external_sourcing_tickets, external_events, and work_intros", async () => {
-    const url = await migratedDb("cutover_erasure_5tables");
-    pgUrls.push(url);
+    const url = await caseDatabase("cutover_erasure_5tables");
     const store = new PgPeopleStore(url);
     const sql = new SQL({ url, max: 1 });
     try {
@@ -294,9 +294,8 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
   }, 120_000);
 
   test("replayPrivacy deletes restored analytics.trajectory_deks and nulls person_id after erasure", async () => {
-    const sourceUrl = await migratedDb("cutover_replay_src");
-    const targetUrl = await migratedDb("cutover_replay_dst");
-    pgUrls.push(sourceUrl, targetUrl);
+    const sourceUrl = await caseDatabase("cutover_replay_src");
+    const targetUrl = await caseDatabase("cutover_replay_dst");
     const sourceSql = new SQL({ url: sourceUrl, max: 1 });
     const targetSql = new SQL({ url: targetUrl, max: 1 });
     try {
@@ -337,8 +336,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
   }, 120_000);
 
   test("deleteAll with releaseHeldPhone scrubs person_boundary_signals and member_reliability, scopes work_intros under RLS, and 0123 enforces RLS on trajectory_deks and signup_attribution", async () => {
-    const url = await migratedDb("cutover_recycled_and_rls");
-    pgUrls.push(url);
+    const url = await caseDatabase("cutover_recycled_and_rls");
     const store = new PgPeopleStore(url);
     const sql = new SQL({ url, max: 2 });
     try {
@@ -424,8 +422,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
   }, 120_000);
 
   test.skipIf(!pgAvailable)("0124 scrubs other members' sourcing tickets for erased prospects, ignores fully-lifted global staff holds, and migrate(reset) drops analytics", async () => {
-    const url = await migratedDb("cutover_0124");
-    pgUrls.push(url);
+    const url = await caseDatabase("cutover_0124");
     const sql = new SQL({ url, max: 2 });
     const store = new PgPeopleStore(sql);
     const at = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -484,8 +481,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
   }, 120_000);
 
   test.skipIf(!pgAvailable)("0127 deleteAll erases seed_invitation_attributions and tombstones marketing.humans", async () => {
-    const url = await migratedDb("cutover_0127_erasure");
-    pgUrls.push(url);
+    const url = await caseDatabase("cutover_0127_erasure");
     const sql = new SQL({ url, max: 2 });
     const store = new PgPeopleStore(sql);
     const at = Date.UTC(2026, 11, 21, 12, 0, 0);

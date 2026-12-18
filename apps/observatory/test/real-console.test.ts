@@ -12,7 +12,7 @@ import { HIDDEN_MESSAGE, RealSource } from "../src/sources/real.ts";
 import { PgAudit } from "../src/staff.ts";
 import { edgeId } from "../src/store.ts";
 import type { ObsDelta, ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 

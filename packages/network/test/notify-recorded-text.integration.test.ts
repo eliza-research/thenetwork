@@ -5,7 +5,7 @@ import { Accounts } from "../../platform/src/accounts.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
 import { Notifier } from "../../notify/src/scheduler.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("SD-151: a Network text whose delivery write fails is never left pending for the scheduler", async () => {
   const url = await migratedDb("network_notify_recorded_text");

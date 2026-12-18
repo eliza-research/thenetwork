@@ -357,5 +357,5 @@ export const friendshipVectors: PackVectors = {
   },
   packValue: friendshipPackValue,
   packBound: friendshipPackBound,
-  packClasses: { of: friendshipPackClass, cap: friendshipPackClassCap },
+  packClasses: { usesBaseOnly: (a, b) => a === 0 && b === 0, of: friendshipPackClass, cap: friendshipPackClassCap },
 };

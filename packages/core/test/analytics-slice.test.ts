@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import {
   AnalyticsEngine,
   DAY,

@@ -17,7 +17,7 @@ test("listedEventMinimumAge gates 18-to-20 adults out of ampersand, range, and m
   const link = "https://www.nycgovparks.org/events/2026/10/07/rooftop-jazz";
   const baseEvent: NetworkEvent = {
     id: "nyc-parks:rooftop-jazz",
-    title: "Rooftop Jazz (21 & over)",
+    title: "Rooftop Jazz (21 and above)",
     city: "nyc",
     area: "Williamsburg",
     start,
