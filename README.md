@@ -154,7 +154,7 @@ Star and fork this repository with your own GitHub account. Open every pull
 request from your fork into `develop`, the default branch.
 
 This repository is a [Slop](https://slop.cash) bounty repository with a
-monthly pool of 1,000 USDC. Maintainers accept outcomes on GitHub. Love
+monthly pool of 1,000 USDC. Maintainers accept outcomes on GitHub. Slop
 scores accepted merges and pays after maintainer review. Nothing is
 guaranteed or held in escrow.
 

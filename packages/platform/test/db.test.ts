@@ -29,8 +29,8 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       await sql`insert into platform.suppression values ('first', 'existing', '2026-01-01T00:00:00Z')`;
       await sql`insert into marketing.pending_platform_stops values
         ('first', 'operator_stop', '2026-02-01T00:00:00Z'), ('second', 'operator_stop', '2026-03-01T00:00:00Z')`;
-      await sql`delete from public.__migrations where id = '0135_retire_marketing'`;
-      await migrate(url);
+      await sql`update public.__migrations set id = '0134_retire_marketing' where id = '0135_retire_marketing'`;
+      expect((await migrate(url)).applied).toEqual(["0135_retire_marketing"]);
       expect(await sql`select phone_hash, reason, at from platform.suppression order by phone_hash`).toEqual([
         { phone_hash: "first", reason: "existing", at: new Date("2026-01-01T00:00:00Z") },
         { phone_hash: "second", reason: "operator_stop", at: new Date("2026-03-01T00:00:00Z") },

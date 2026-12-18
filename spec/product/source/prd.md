@@ -165,7 +165,7 @@ People often say they do not have time. Clock time is real, especially during de
 | Low social energy | "A new person might be great, but I cannot handle an awkward night." | Use warm paths, context, bounded duration, group formats, and easy exits. |
 | Opportunity-cost anxiety | "I could spend that evening recovering or seeing someone I already love." | Only interrupt when expected value is high; attach opportunities to existing plans. |
 | Convenience and efficiency | Delivery, remote work, streaming, and direct-to-door services remove incidental encounters. | Create low-friction real-world collisions around existing routines. |
-| Weakening repeated contact | Friendship move, have children, change jobs, or become logistically distant. | Support second and third encounters and local recurring patterns. |
+| Weakening repeated contact | Friends move, have children, change jobs, or become logistically distant. | Support second and third encounters and local recurring patterns. |
 | Fear of imposing | People avoid asking for help and avoid offering it. | Normalize both giving and receiving; make scope explicit and consent-based. |
 | Identity hardening | "I am not someone who does that." | Introduce carefully chosen expansion opportunities outside the user's usual pattern. |
 | Exhaustion | An interesting plan loses to the couch. | Sometimes give time back before asking for more time. |
@@ -854,7 +854,7 @@ Daily active users, minutes in app, notifications opened, and message volume may
 * **Matching Service:** candidate retrieval, configuration ranking, load balancing, confidence calibration.
 * **Policy/Consent Service:** ABAC-style authorization, privacy scopes, safety restrictions, disclosure checks.
 * **Relay Service:** mediated messaging, temporary identifiers, disclosure handshake.
-* **World Service:** web search, maps, local entities, events, career/venue capacity, external resources.
+* **World Service:** web search, maps, local entities, events, business/venue capacity, external resources.
 * **Ops/Safety Console:** human review, steward queues, explanations, reports, overrides, audit.
 
 ## **22.3 Opportunity state machine**
@@ -1082,7 +1082,7 @@ Status (2026-10-08): the first pilot is slop.date in New York City, on the share
 | Member web | "What the Network knows about me" review and edit, states and preferences, connected sources, invites, history, export and delete. | 32.17 |
 | Admin and analytics | The admin console, first built as the Observatory (apps/observatory). It has: review queue with SLA; member 360; member-perspective timeline (messages plus system decisions); social-graph explorer; opportunity pipeline; matching-run inspector with shadow runs; safety console; requests and demand; growth; metrics and health alerts; audit log; simulation lab. Staff sign in with SSO and a second factor and have roles. Views are PII-scrubbed by default, and every reveal and staff read is logged. The console reads a read-only replica; staff actions go through the Network admin API. | 35 |
 | Testing | Simulations, integration tests and end-to-end tests: pnpm run sim checks blocking and tracked gates and pack conformance; pnpm run test:integration checks real Postgres and HTTP flows and includes the security suite; pnpm run test:e2e checks full service flows. Unit and smoke tests are not kept. Shadow mode checks real data (34). | 34 |
-| App memberships and keyword routing | One person per verified phone with a membership per app (ntwrk, love, friends, career). One Blooio iMessage line for every app; the first message is routed by keyword; with no keyword the person joins The Network and the agent enrolls them in the apps they want. Members 13+ may join every app; matching is 18+. Cross-app privacy and blocks across apps. | 40.3 |
+| App memberships and keyword routing | One person per verified phone with a membership per app (ntwrk, love, friendship, career). One Blooio iMessage line for every app; the first message is routed by keyword; with no keyword the person joins The Network and the agent enrolls them in the apps they want. Members 13+ may join every app; matching is 18+. Cross-app privacy and blocks across apps. | 40.3 |
 | App packs | One engine with a pack per app (ontology, filters, scoring, consent, geo, oracle, sims). Core invariants no pack can loosen; networkPack byte-identical to today; shared conformance suite. | 40.4 |
 | slop.date pack and sim | Stated preferences as filters, reciprocal scoring with congestion and exposure caps, probe first then a booked first date, radius or city geo with distance bands, safety basics; sim world with adversaries and launch gates. | 40.5, 40.8 |
 | Admin app switcher | One admin panel with an app switcher, per-app roles and review queues, and an audited cross-app person view for safety only. | 35, 40.3 |
@@ -1662,7 +1662,7 @@ pnpm run sim (scripts/sim.ts) runs the simulation gates. It clears provider keys
 | network | Invariants on seed 3 for 10 days; consent against push on seeds 1-3 for 21 days; every NYC scenario | 61, including networkPack conformance and the attention and plans invariants | Run fingerprints |
 | love | Seeds 13-16, 4 weeks, 300 per city; no photo in the probe and the rater on | 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 leaks and no rating text, the quality gates that pass on the pinned seeds, love conformance | Dates per member-month at least 0.9x random (0.82), age-liar contact cut at least 90% (82%), adversary-contact cut at least 90% (47%), smallest gender or orientation group at least 0.7x (0.33), harm-event cut at least 90% (87%) |
 | career | Seeds 13-16, 8 weeks | The official gate set (10), sealed-attribute invariance, the four-fifths negative control, conformance | Run fingerprint |
-| friends | Seeds 5-8, 8 weeks | The official gate set (8), harness caps, conformance (no romance, no minors in plans) | Undetected-adversary harm (1.67x against 0.5x), run fingerprint |
+| friendship | Seeds 5-8, 8 weeks | The official gate set (8), harness caps, conformance (no romance, no minors in plans) | Undetected-adversary harm (1.67x against 0.5x), run fingerprint |
 
 On 2026-10-08 the full run passed 152 of 152 blocking gates, with 7 tracked gates off target. Conformance (scripts/sim/conformance.ts) runs the core rules for every pack on its own worlds: minors in no role, blocks win, consent before reveal, the member-facing leak gate, and the judge cannot undo a hard filter.
 
@@ -1831,7 +1831,7 @@ Owners: E is engine and packs (packages/core, engine, sim); P is platform (packa
 
 | \# | Piece | Owner | Days | Needs | What is missing |
 | :---- | :---- | :---- | :---- | :---- | :---- |
-| 0 | Founder decisions | Founder | 1 | none | Decided: Eliza gateway ingress, Eliza shared-agent conversation, open joins for career and friends, the retained security suite, and ratings ON. Remaining: ban-evasion policy, real Clef calibration, pilot staffing and the remaining operating targets (27). |
+| 0 | Founder decisions | Founder | 1 | none | Decided: Eliza gateway ingress, Eliza shared-agent conversation, open joins for career and friendship, the retained security suite, and ratings ON. Remaining: ban-evasion policy, real Clef calibration, pilot staffing and the remaining operating targets (27). |
 | 1 | Backend deploy, staging then production | P | 2 | 0 | Railway project, Postgres and logins, secrets, api.ntwrk.party DNS, a private staff port, logins per app role. |
 | 2 | Migrations on Railway | P | 1 | 1 | A reviewed migration path for a non-local host; backups on and one restore tested. |
 | 3 | Blooio in and out on the live line | P | 3 | 1, 2 | The Eliza gateway owns the webhook and calls the backend's signed /internal/turn. The backend sends through Eliza Cloud /api/internal/network/deliver. Qualify persistence, counters, consent fences and test-phone delivery with explicit live-send approval. |
@@ -1888,7 +1888,7 @@ Weekly during the pilot (40.5, 28.2):
 
 # **38\. Review decisions and comment resolution log**
 
-This section records the decisions made while resolving the October 4-5, 2026 review comments, so the reasoning survives after the comment threads are closed. Founder decisions from October 9 and 11 supersede earlier rows where they differ: Eliza runs the conversation; career and friends have open joins; phone bans apply across all entry paths; the relay persists; ratings stay private and on; and probes have no photos. The founder approved the one-time eliza.app notice, eliza.app home copy, join ask, SHARE link notice, web opt-in and per-app STOP, START, HELP and after-STOP replies as written on October 11\. Legal review of compliance text remains separate (40.7). Hosted assistants use OAuth 2.1 with phone-code sign-in; code-in-chat is only for local agents and unlisted connectors.
+This section records the decisions made while resolving the October 4-5, 2026 review comments, so the reasoning survives after the comment threads are closed. Founder decisions from October 9 and 11 supersede earlier rows where they differ: Eliza runs the conversation; career and friendship have open joins; phone bans apply across all entry paths; the relay persists; ratings stay private and on; and probes have no photos. The founder approved the one-time eliza.app notice, eliza.app home copy, join ask, SHARE link notice, web opt-in and per-app STOP, START, HELP and after-STOP replies as written on October 11\. Legal review of compliance text remains separate (40.7). Hosted assistants use OAuth 2.1 with phone-code sign-in; code-in-chat is only for local agents and unlisted connectors.
 
 | Topic | Decision | Where reflected |
 | :---- | :---- | :---- |
@@ -1934,7 +1934,7 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | Founders are members | Everyone, including the founders, is just a member. No founding cohort or special status. Invites are vouches. | 8.1 |
 | MVP opportunity mix | Favor light-touch opportunities: asks, work intros, light help, public-venue groups, plans and crews, events, and information missions. Home hosting, borrowing, rental, marketplace, and group buying come later. | 28.4, 39.3 |
 | Three apps on one network (2026-10-08) | Work, friendship and love: peon.biz, friends.help and slop.date, all powered by The Network. One engine with app packs, one database, one admin panel, phone-verified login. Each app has its own onboarding, ontology, landing page and agent persona. A person can join one app or several. | 1, 28, 40.1-40.4 |
-| App names and ids (2026-10-08) | peon.biz (career), friends.help (friends; renamed from buddies.nyc), slop.date (love). The Network itself (ntwrk) is the umbrella. | 40.2 |
+| App names and ids (2026-10-08) | peon.biz (career), friends.help (friendship; renamed from buddies.nyc), slop.date (love). The Network itself (ntwrk) is the umbrella. | 40.2 |
 | One iMessage line (2026-10-08) | One Blooio line for every app. The first message is routed by keyword ("join slop.date", "career", "friendship"). With no keyword the person joins The Network; the agent asks what they are looking for and enrolls them in the matching apps. | 27, 31.5, 32.2, 36.1, 40.3 |
 | Home page (2026-10-08) | ntwrk.party is the home page for the whole concept. ntwrk.club belongs to someone else. | 36.10, 40.1 |
 | Launch order (2026-10-08) | slop.date launches first. The peon.biz and friends.help sites are on Pages, but their matching and sends run locally only for now. | 1.3, 28.1, 28.4, 37, 40.9 |
@@ -2001,7 +2001,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 | Attribute | slop.date (love) | friends.help (friendship) | peon.biz (work) | The Network (umbrella) |
 | :---- | :---- | :---- | :---- | :---- |
-| App id | love | friends | career | ntwrk |
+| App id | love | friendship | career | ntwrk |
 | Domain | slop.date | friends.help (renamed from buddies.nyc) | peon.biz | ntwrk.party (home page for all apps) |
 | Goal | Two adults who would each say yes meet safely for a first date and want a second. | People keep seeing the same few people: repeat meetups and small crews near home. | Qualified candidates and verified employers reach an interview quickly; hires stick. | The general network of Sections 1-39. |
 | Matching style | Reciprocal pairs (harmonic mean or minimum of both directions) with congestion and exposure caps. | Groups first (3-6, least misery plus social-energy balance); activity partners second. | Reciprocal but asymmetric; employers see small unranked slates checked against stated must-haves. | Today's engine, as networkPack. |
@@ -2022,7 +2022,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **Recycled numbers.** A number not seen for 12 months waits for staff review before a new membership attaches to the old person. A carrier lookup (VoIP, landline, recent port or SIM change) is planned, not built.
 
-**Memberships.** A membership per app (ntwrk, love, friends, career), each with its own state, profile, facets, intents, agent memory and member ID. A member ID belongs to one app, so engine data is separated by construction (composite keys, an app argument in every query, row-level security on console roles).
+**Memberships.** A membership per app (ntwrk, love, friendship, career), each with its own state, profile, facets, intents, agent memory and member ID. A member ID belongs to one app, so engine data is separated by construction (composite keys, an app argument in every query, row-level security on console roles).
 
 **Ages.** The minimum age is 13 on every app. Members aged 13-17 may join every app and get the personal agent, but are never matched, probed, introduced, placed in a plan, group or slate, or connected to anyone. Matching is 18+ everywhere.
 
@@ -2053,7 +2053,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **Agent personas. One shared Eliza agent with a persona, copy and STOP/HELP text per app. The host sets the app from routing, never from model output. Today the Network service speaks for every app with these personas (32.3).**
 
-**Admin panel. One admin panel (Section 35\) with an app switcher (ntwrk, love, friends, career, all). Every view and action is for one app. Staff roles are per app (reviewer@love) or for all apps (reviewer@\*), so a hiring reviewer never sees dating items. New roles: engineer (simulated worlds only, never real data) and cross\_app\_safety (the cross-app person view only). Each app has its own review reasons and review deadline: love adds 'preference mismatch' and 'safety concern' (6 hours); career adds 'not qualified' and 'role closed' (24 hours); The Network and friends keep the Section 32.8 list (12 hours); the founder is to confirm these (27). The cross-app person view shows memberships, states, holds and blocks, never a phone or a name. Only cross\_app\_safety and admins of all apps can open it. Each app's panel opens only with a typed reason, and the audit row is written before any data is read. The reviewer of record is the signed-in person. One append-only audit log carries the app on every row.**
+**Admin panel. One admin panel (Section 35\) with an app switcher (ntwrk, love, friendship, career, all). Every view and action is for one app. Staff roles are per app (reviewer@love) or for all apps (reviewer@\*), so a hiring reviewer never sees dating items. New roles: engineer (simulated worlds only, never real data) and cross\_app\_safety (the cross-app person view only). Each app has its own review reasons and review deadline: love adds 'preference mismatch' and 'safety concern' (6 hours); career adds 'not qualified' and 'role closed' (24 hours); The Network and friendship keep the Section 32.8 list (12 hours); the founder is to confirm these (27). The cross-app person view shows memberships, states, holds and blocks, never a phone or a name. Only cross\_app\_safety and admins of all apps can open it. Each app's panel opens only with a typed reason, and the audit row is written before any data is read. The reviewer of record is the signed-in person. One append-only audit log carries the app on every row.**
 
 ## **40.4 The engine with app packs**
 
@@ -2222,7 +2222,7 @@ V14 is the share of active members (tenure 14 days or more, not paused) who had 
 
 Agent \-\> Member: "I thought of you for something slightly ridiculous. Someone one connection away is turning 30 tonight and their plans fell apart. You are four blocks away, you told me you love singing, and three members are already going. They need someone willing to show up around 9:15 and sing an unnecessarily dramatic Happy Birthday. About 20 minutes unless you want to stay. Interested?"
 
-The value is not the song. The song creates a reason for five people to share a moment without pretending they were algorithmically selected to become friendship.
+The value is not the song. The song creates a reason for five people to share a moment without pretending they were algorithmically selected to become friends.
 
 ## **A.2 The table move that becomes a relationship**
 

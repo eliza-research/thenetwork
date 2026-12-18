@@ -1,6 +1,6 @@
--- Run after 0134_concept_ids, including on databases that applied the
--- pre-merge 0134_retire_marketing. Recheck any pending opt-outs and refresh
--- the suppression function with canonical app IDs.
+-- Run after 0134_concept_ids even if this database ran the previous
+-- 0134_retire_marketing. Drain any pending opt-outs and update the app
+-- settings on the suppression function. The migration IDs are distinct.
 do $$
 begin
   if to_regclass('marketing.pending_platform_stops') is not null then

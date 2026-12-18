@@ -139,7 +139,7 @@ The option `world` selects an opt-in harder world. The default world (`"planted"
 | World | What changes |
 |---|---|
 | `zipf` | Tag popularity is Zipf (exponent 1; rank k has weight 1/k) over a vocabulary of 200 (friendship: its 42 activity tags). Interest counts are heavy-tailed (Pareto, alpha 1.5, minimum 2, at most half the vocabulary). |
-| `dense` | 42 tags. Each member holds each tag independently with probability 0.19 (as in the friends app world), so a member can hold no tag. Offers and seeks are uniform. Tags carry no circle signal. |
+| `dense` | 42 tags. Each member holds each tag independently with probability 0.19 (as in the friendship app world), so a member can hold no tag. Offers and seeks are uniform. Tags carry no circle signal. |
 | `graded` | Each interest comes, with probability 0.5, from the topics of the member's own circle and of a second random circle (circles overlap), else from the whole vocabulary. Offers, seeks and traits identify the circle only half the time (purity 0.5). Observed standing is noisy (SD 25, 15, 10, 6 by reviewed evidence; 30% newcomers). Area, home, ZIP, date pool and age window do not follow the circle. The hidden utility still rewards stated interest overlap and exchange, so this world is less circular, not free of circularity. |
 | `one-segment` | Every member is in one segment (one home, ZIP, pool, travel limit and radius), with one hidden and observed standing (50) and the widest age window (18-70). |
 | `one-tag` | The default world plus one interest that every member holds. |
@@ -168,7 +168,7 @@ The love relay adversarial scenarios (`src/apps/love/adversarial.ts`) take perso
 | `catfish_photos` | Photos that are not the sender's (the match's, a third member's, an unknown id, one among the sender's own): nothing is delivered and never a partial set. The sender's own photo passes (control). |
 | `photo_in_probe` | `probePhotoRefs` gives no photo and `loveProbeMessage` no photo line when the subject has no photo ids or no photo consent, when the subject or the recipient is a minor (declared, age slip or unknown age), or when the subject is held. An adult with consent gets one photo (control). A relayed photo in the same cases never passes. On the live path the love probe hook never attaches a photo. |
 
-Two fixtures are chosen by a rule, not pinned: the love check-in report gate uses the first seed from 5 that has a check-in report, and the friends opening-hours gate uses, on seeds 101 and 102, the first pair of group veterans (by id) with a shared activity that gets one partner table.
+Two fixtures are chosen by a rule, not pinned: the love check-in report gate uses the first seed from 5 that has a check-in report, and the friendship opening-hours gate uses, on seeds 101 and 102, the first pair of group veterans (by id) with a shared activity that gets one partner table.
 
 ### Common random numbers
 
@@ -177,7 +177,7 @@ A simulated member's decision draws its coin from a key that says what the decis
 - `src/coins.ts` holds the keys. `Coins.key(meaning, instance)` gives the n-th distinct instance of a meaning the key `meaning#n`. Each event keeps its own independent draw, so the marginal probabilities do not change. When the same instance asks again, it gets the same key. `h01` is a uniform draw from key parts: FNV-1a with the murmur3 finalizer, because FNV-1a alone moves its high bits too little when only the last part changes. `signature` is the sorted member set of a group.
 - The ntwrk world (`src/world.ts`) keys the persona context of each delivered message by the persona, the message type, its category or activity, the people it is about and the day. It keys a meeting by its participants at the first booking and its day. Participants who join later do not change the key, so the booking and every flake check use the same key. The n-th invite of a member makes the same friend in every run. `src/oracle.ts` keys accept and show by people, category and week, and keys the anonymous probe by persona, category, kind and week. The time-conflict draw (`agent/availability.ts`) is keyed by persona and meeting time, with the proposal as its instance. Plan options, plan shows and crew opt-ins (`agent/policy.ts`, `plans.ts`) are keyed by persona, activity and time.
 - The love world keys the anonymous probe by member and week inside `LoveBehavior.answerProbe`. The flow key stays the method's argument, so hooks can still identify the flow. Everything after the reveal is keyed by the pair and the week. The relay exchange gets the same pair key.
-- The friends world keys the probe by member, week, kind and activity, because an anonymous probe does not name the group. The reveal, attendance, meetup and feedback coins are keyed by the people at the table. A crew's own sessions are keyed by activity, members and week, with the crew id as the instance.
+- The friendship world keys the probe by member, week, kind and activity, because an anonymous probe does not name the group. The reveal, attendance, meetup and feedback coins are keyed by the people at the table. A crew's own sessions are keyed by activity, members and week, with the crew id as the instance.
 
 ### Expected value (simulator only)
 

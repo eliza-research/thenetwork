@@ -39,7 +39,7 @@ $$;
 create temp table concept_constraints on commit drop as
   select c.conrelid::regclass as rel, c.conname, pg_temp.concept_literals(pg_get_constraintdef(c.oid)) as definition
   from pg_constraint c join pg_namespace n on n.oid = c.connamespace
-  where n.nspname in ('network','platform','analytics','corp','notify','oauth','marketing')
+  where n.nspname in ('network','platform','analytics','notify','oauth','marketing')
     and c.conrelid <> 'platform.tcpa_consent_proofs'::regclass
     and ((c.contype = 'c' and pg_get_constraintdef(c.oid) <> pg_temp.concept_literals(pg_get_constraintdef(c.oid)))
       or (c.contype = 'f' and (c.confrelid = 'platform.apps'::regclass or exists (
@@ -83,8 +83,8 @@ update platform.matchmaker_personas
   where verticals ?| array['slop','peon','friends'];
 update platform.settings set value = pg_temp.concept(value) where key = 'legacy_default_app';
 
--- OAuth, Notify and Marketing install their schemas after numbered migrations
--- on a fresh database. A live upgrade already has them.
+-- OAuth and Notify install their schemas after numbered migrations on a new
+-- database. An upgrade may also have tables from the retired marketing service.
 do $$
 declare r record;
 begin
@@ -98,7 +98,7 @@ begin
   for r in
     select c.oid::regclass as rel, a.attname as col
     from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('network','platform','analytics','corp','notify','oauth','marketing')
+    where n.nspname in ('network','platform','analytics','notify','oauth','marketing')
       and c.relkind = 'r' and a.attgenerated = '' and not a.attisdropped
       and c.oid not in ('platform.networks'::regclass, 'platform.report_safety_carryovers'::regclass)
       and (a.attname in ('app_id','origin_app','named_app','from_app','to_app','origin_brand','target_app_id','core_cost_app_id',

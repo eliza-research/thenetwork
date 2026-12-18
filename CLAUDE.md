@@ -137,7 +137,7 @@ pnpm run check                 # check the selected compiler inputs
 pnpm run spec:check-generated  # compare the published copies with fresh output
 pnpm run spec:emulate <audit|status|capture|verify>   # audit, check status, capture, and verify stateful external-service emulators
 pnpm run spec:qa <plan|run|record|status|clean>       # change-scoped, cached story-driven QA keyed to spec/**/*.md stories
-pnpm run sim                  # the validation layer: evals, onboard, network, matching, love, relay, career, career-seats, exchange, fallback, friends, meetup, clef, five-city, safety, ops, pipeline, pipeline-love, audit, journeys, full-app, age-liar (pinned seeds; exits 1 on a blocking gate)
+pnpm run sim                  # the validation layer: evals, onboard, network, matching, love, relay, career, career-seats, exchange, fallback, friendship, meetup, clef, five-city, safety, ops, pipeline, pipeline-love, audit, journeys, full-app, age-liar (pinned seeds; exits 1 on a blocking gate)
 pnpm run sim --only network   # one block (the names above); repeatable
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
 pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)

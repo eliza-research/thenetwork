@@ -234,9 +234,9 @@ The database must have the `network` and `platform` schemas (`pnpm run db:migrat
 
 **Upgrade through migration 0136**
 
-1. Stop old backend, console and worker processes. Take a backup before the upgrade. Count the rows in `marketing.pending_platform_stops` if that table exists.
-2. Run [0134_concept_ids](../../db/migrations/0134_concept_ids.sql), [0135_retire_marketing](../../db/migrations/0135_retire_marketing.sql) and [0136_retire_member_rewards](../../db/migrations/0136_retire_member_rewards.sql) as the schema owner with `BYPASSRLS` and permission to manage console roles. Keep any existing `0134_retire_marketing` ledger entry. The runner uses the full migration ID. Migration 0136 drops the corporate tables and member rewards ledger and removes retired fields from saved state.
-3. Verify that all pending opt-outs reached `platform.suppression` and the queue is empty. Retain historical marketing tables for erasure and backup recovery. Keep retired marketing workers stopped.
+1. Stop old backend, console and worker processes. Count the rows in `marketing.pending_platform_stops` if that table exists.
+2. Use the [migration runner](../../db/migrate.ts) as the schema owner with `BYPASSRLS` and permission to manage console roles. Keep any existing `0134_retire_marketing` ledger entry. The runner uses the full migration ID.
+3. Verify that all pending opt-outs reached `platform.suppression` and the queue is empty. Retain historical tables for erasure and backup recovery. Keep retired marketing workers stopped.
 4. Start the services that use `love`, `career` and `friendship`. Verify that each app login can read only its own rows.
 
 | Variable | Default | What it does |

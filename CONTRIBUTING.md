@@ -269,7 +269,7 @@ The integration points:
 | Entry | Where |
 |---|---|
 | Site skill | `sites/skills/<app>/SKILL.md`, served at `/SKILL.md` on each site |
-| MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (love), `5103` (career), `5104` (friends) |
+| MCP server (OAuth) | `packages/mcp`. Locally `http://127.0.0.1:5101/mcp` (ntwrk), `5102` (love), `5103` (career), `5104` (friendship) |
 | Plugins | `plugins/claude` (Claude Code marketplace) and `plugins/openai` (ChatGPT and Codex) |
 | elizaOS | `@elizaos/plugin-network` pinned from `elizaOS/eliza` (`eliza.lock.json`), through the signed contract in `packages/core/src/svc/` |
 
