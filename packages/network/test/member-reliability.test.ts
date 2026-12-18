@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
+import { memberReliabilityMultiplier, recordReliabilityChange, reliabilityEvidenceMoreRestrictive } from "../src/member-reliability.ts";
 
 describe("first no-show grace", () => {
   test("first no-show adds two strikes even with late-cancel strikes", () => {
@@ -50,5 +50,20 @@ describe("first no-show grace", () => {
     expect(Number.isFinite(multiplier)).toBe(true);
     expect(multiplier).toBeGreaterThanOrEqual(0.5);
     expect(multiplier).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("reliabilityEvidenceMoreRestrictive", () => {
+  test("a non-finite clean-attendance count does not hide strikes", () => {
+    const struck = { noShows: 3, completedSinceLastNoShow: Number.NaN, strikes: 8 };
+    const clean = { noShows: 0, completedSinceLastNoShow: 0 };
+    expect(reliabilityEvidenceMoreRestrictive(struck, clean)).toBe(true);
+    expect(reliabilityEvidenceMoreRestrictive(clean, struck)).toBe(false);
+  });
+
+  test("a fractional clean-attendance count decays as reliabilityTierOf reads it", () => {
+    const decayed = { noShows: 0, completedSinceLastNoShow: 1.6, strikes: 2 };
+    const oneStrike = { noShows: 0, completedSinceLastNoShow: 0, strikes: 1 };
+    expect(reliabilityEvidenceMoreRestrictive(decayed, oneStrike)).toBe(false);
   });
 });
