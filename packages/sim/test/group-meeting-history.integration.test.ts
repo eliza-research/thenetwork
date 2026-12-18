@@ -68,7 +68,7 @@ test("an expired invite cools only its recipient and a refusal uses the time it 
     name: "response-cooldowns", description: "An unanswered first invite does not penalize the uncontacted partner.",
     seed: 83, days: 5,
     personas: ["a", "b"].map(ref => ({ ref, age: 30, city: "nyc", interests: ["film", "books", "coffee"],
-      desires: ["new_friends"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
+      desires: ["new_friendship"], capacity: 1, socialEnergy: 1, join: { day: 0, hour: 9 } })),
     actions: [
       ...["a", "b"].map(persona => ({ at: { day: 0, hour: 12 }, do: "go_silent" as const, persona })),
       { at: { day: 0, hour: 13 }, do: "propose", kind: "intro", participants: ["a", "b"], objective: "coffee", city: "nyc" },

@@ -43,7 +43,7 @@ After the receiver's yes, each item starts in the automatic check (`screen`; the
 //   The random walk is weighted toward the next step of the offer (see `step`); the weights change no reachable state.
 //
 // OUTSIDE THE MODEL
-//   The regex tables of the reader (the corpus evals/photo-references.jsonl covers them), SQL and the offer row lock
+//   The regex tables of the reader (the corpus packages/sim/evals/photo-references.jsonl covers them), SQL and the offer row lock
 //   (each action is atomic), HTTP, the photo bytes, the Workers AI call and the parse of its answers (an oracle: the
 //   verdict parameter of screen; a deleted photo gives no bytes, so only "down"), the page token hash and the browser
 //   cookie (an oracle: the sameDevice parameter), the claim of a check attempt before the Workers AI call (the
@@ -615,7 +615,7 @@ module photo_relay_item {
   val witness_noRenew = g.renews == 0
 
   // ---------------------------------------------------------------- traces
-  /** tests/e2e/photo-relay.e2e.test.ts and photo-pages.pg.test.ts: request, YES, receiver yes, a clean check, page
+  /** packages/test/e2e/photo-relay.e2e.test.ts and photo-pages.pg.test.ts: request, YES, receiver yes, a clean check, page
       open, image, still an image 32 units (four days) later, report. */
   run happyPathTest =
     init.then(propose(Set(1))).then(consentYes).then(askReceiver).then(receiverYes).then(screen(1, "clean")).then(settle)

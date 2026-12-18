@@ -1,16 +1,16 @@
 // PeopleStore on Postgres (the platform schema, migration 0003). The login needs the
 // platform_service role (or the owner). Run the migrations first (pnpm run db:migrate).
-import { SQL } from "../../core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import { ADULT_AGE, validAge } from "../../core/src/policy.ts";
-import { discardPendingPlatformStop, lockPlatformSuppression } from "../../core/src/runtime/platform-suppression.ts";
-import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "../../core/src/generated/memberAge.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
-import { rateCounterCutoff } from "../../core/src/generated/platformRetention.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
-import { erasureKeepsStaffHold, includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
-import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
-import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
+import { discardPendingPlatformStop, lockPlatformSuppression } from "@thenetwork/core/runtime/platform-suppression";
+import { type BirthReadings, confirmedUnderage, minMemberAge, textUseAllowedAtAge, underageCleanupRequired } from "@thenetwork/core/rules/memberAge";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { lockedPhoneMoveAllowed, pendingWindowOpen } from "@thenetwork/core/rules/phoneChange";
+import { rateCounterCutoff } from "@thenetwork/core/rules/platformRetention";
+import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "@thenetwork/core/rules/accountPrivacy";
+import { erasureKeepsStaffHold, includeLockedBanPhone, staffBanEnrollmentAllowed } from "@thenetwork/core/rules/staffSafetyService";
+import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
+import { unboundSessionEnds, unboundSessionTakesNewPerson } from "@thenetwork/core/rules/webSession";
 import { APP_TO_DOMAIN, DOMAIN_IDS, type AppId, type DomainId } from "./apps.ts";
 import { resolveConsent, type ConsentEvent, type ConsentLast } from "./consent.ts";
 import { DEFAULT_MEMBER_WORK_MODES } from "../../core/src/types.ts";
@@ -164,6 +164,17 @@ const session = (r: Row): Session => ({
   tokenHash: r.token_hash, app: r.app_id, e164: r.e164, personId: r.person_id ?? null, createdAt: ms(r.created_at)!, startedAt: ms(r.started_at ?? r.created_at)!, expiresAt: ms(r.expires_at)!,
   rotatedFrom: r.rotated_from ?? null, revokedAt: ms(r.revoked_at),
 });
+
+/** Check the current ledger inside the caller's transaction. A missing decision is distinct from STOP. */
+export async function ledgerOptedOut(tx: SQL, e164: string, app: AppId): Promise<boolean> {
+  return resolveConsent(await new PgPeopleStore(tx).lastConsent(e164, app)) === "opted_out";
+}
+
+export async function personLedgerOptedOut(tx: SQL, personId: string, app: AppId): Promise<boolean> {
+  const phones = await tx<{ e164: string }[]>`select e164 from platform.phone_identities where person_id=${personId} order by e164`;
+  for (const phone of phones) if (await ledgerOptedOut(tx, phone.e164, app)) return true;
+  return false;
+}
 
 export class PgPeopleStore implements PeopleStore {
   readonly sql: SQL;
@@ -479,7 +490,7 @@ export class PgPeopleStore implements PeopleStore {
       }
       for (const domain of list) {
         const fallback = byDomain.get(domain);
-        const originBrand: AppId = fallback?.app ?? (domain === "dating" ? "slop" : domain === "business" ? "peon" : "friends");
+        const originBrand: AppId = fallback?.app ?? (domain === "love" ? "love" : domain === "career" ? "career" : "friendship");
         await tx`insert into platform.member_domains
             (person_id, domain, enabled, origin_brand, source, enabled_at, disabled_at, updated_at)
           values (${personId}::uuid, ${domain}, false, ${originBrand}, ${source}, ${ts(fallback?.joinedAt ?? at)}, ${ts(at)}, ${ts(at)})
@@ -1033,13 +1044,13 @@ export class PgPeopleStore implements PeopleStore {
              or (${personId}::text is not null and person_id = ${personId})
         `;
       }
-      // Scrub external prospects & sourcing tickets under slop RLS scope (restoring previous session config).
+      // Scrub external prospects & sourcing tickets under love RLS scope (restoring previous session config).
       if (hash || memberIds.length) {
         const [prevScope] = await tx<{ cur_app: string | null; app_id: string | null }[]>`
           select current_setting('app.current_app', true) as cur_app,
                  current_setting('app.app_id', true) as app_id
         `;
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         try {
           const matchingProspects = await tx<{ id: string; city: string; dedupe_hash: string; phone_hash: string | null }[]>`
             select id, city, dedupe_hash, phone_hash
@@ -1110,7 +1121,7 @@ export class PgPeopleStore implements PeopleStore {
           select (to_regclass('platform.calendar_invites') is not null and has_table_privilege('platform.calendar_invites', 'DELETE')) as can_del_cal,
                  (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi,
                  (to_regclass('platform.seed_invitation_attributions') is not null and has_table_privilege('platform.seed_invitation_attributions', 'DELETE')) as can_del_seed_attr,
-                 (to_regclass('marketing.humans') is not null and has_table_privilege('marketing.humans', 'UPDATE')) as can_upd_mkt_humans
+                 has_table_privilege(to_regclass('marketing.humans'), 'UPDATE') as can_upd_mkt_humans
         `;
         if (privs?.can_del_cal) {
           await tx`

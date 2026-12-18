@@ -1,3 +1,4 @@
+import { publicAppId } from "../../core/src/types.ts";
 import { describe, expect, test } from "vitest";
 import { defaultApps } from "../src/apps.ts";
 import type { MinorNotice } from "../../core/src/generated/textEnrollment.ts";
@@ -33,11 +34,11 @@ describe("Streamable HTTP, 2026-07-28", () => {
       expect(t.annotations).toEqual({ title: expect.any(String), readOnlyHint: ro, destructiveHint: false, idempotentHint: idempotent, openWorldHint: false });
       expect(t.inputSchema.additionalProperties).toBe(false);
     }
-    const info = await call(env, NTWRK, "app_info", { app: "peon" });
+    const info = await call(env, NTWRK, "app_info", { app: "career" });
     expect(info.body!.result.isError).toBe(false);
-    expect(info.body!.result.structuredContent).toMatchObject({ id: "peon", site: "https://peon.biz", ages: { join: 13, matching: 18 } });
-    const signup = await call(env, NTWRK, "start_signup", { app: "friends" });
-    expect(signup.body!.result.structuredContent).toMatchObject({ app: "friends", url: "https://friends.help/SKILL.md", keyword: "friends" });
+    expect(info.body!.result.structuredContent).toMatchObject({ id: "career", site: "https://peon.biz", ages: { join: 13, matching: 18 } });
+    const signup = await call(env, NTWRK, "start_signup", { app: "friendship" });
+    expect(signup.body!.result.structuredContent).toMatchObject({ app: "friendship", url: "https://friends.help/SKILL.md", keyword: publicAppId("friendship") });
     expect(signup.body!.result.structuredContent.instructions_for_person).toContain("Keep the verification code on that page");
     expect((await rpc(env, NTWRK, "ping")).body!.result).toMatchObject({ resultType: "complete" });
   });
@@ -92,7 +93,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
     const list = await rpc(env, NTWRK, "tools/list", {}, { modern: false, headers: { "mcp-protocol-version": "2025-06-18" } });
     expect(list.body!.result.tools).toHaveLength(14);
     const tool = await call(env, NTWRK, "app_info", {}, { modern: false });
-    expect(tool.body!.result.structuredContent.apps.map((a: any) => a.id)).toEqual(["ntwrk", "slop", "peon", "friends"]);
+    expect(tool.body!.result.structuredContent.apps.map((a: any) => a.id)).toEqual(["ntwrk", "love", "career", "friendship"]);
   });
 
   test("check_status without a token: 401 with the protected resource metadata", async () => {
@@ -104,7 +105,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
     expect((await call(env, NTWRK, "app_info", {}, { token: "ntwa_forged" })).res.status).toBe(401);
   });
 
-  for (const [app, domain] of [["friends", "friends.help"], ["ntwrk", "ntwrk.party"]] as const) {
+  for (const [app, domain] of [["friendship", "friends.help"], ["ntwrk", "ntwrk.party"]] as const) {
     test(`check_status takes the ${domain} text for a member under 18 from the network's notice, promises nothing without it, and an adult gets the plain text`, async () => {
       const single = "You are signed up. Since you're under 18, I won't introduce you to other members, but I can suggest public places and events.";
       const bare = setup();
@@ -129,7 +130,7 @@ describe("Streamable HTTP, 2026-07-28", () => {
       answer = "MinorBirthdayNotice";
       expect(await status(PHONE_A)).toMatchObject({
         status: "active",
-        next_step: `${single} If you tell me your birthday (month, day and year), I can look for friends close to your age.`,
+        next_step: `${single} If you tell me your birthday (month, day and year), I can look for friendship close to your age.`,
       });
       answer = undefined;
       expect(await status(PHONE_A)).toMatchObject({ status: "active", next_step: single });
@@ -141,8 +142,8 @@ describe("Streamable HTTP, 2026-07-28", () => {
 
   test("check_status tells a peon.biz member under 18 that there is no work matching without naming sibling domains", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }], 16);
-    await addMember(env, PHONE_B, [{ app: "peon", state: "active" }], 30);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }], 16);
+    await addMember(env, PHONE_B, [{ app: "career", state: "active" }], 30);
     const status = async (phone: string) => {
       const connection = await connect(env, "peon.biz", phone, { scope: "membership:read" });
       return (await call(env, `${origin("peon.biz")}/mcp`, "check_status", {}, { token: connection.token.access_token })).body!.result.structuredContent;
@@ -158,8 +159,8 @@ describe("Streamable HTTP, 2026-07-28", () => {
 
   test("check_status tells a slop.date member under 18 that there are no dates without naming sibling domains", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }], 16);
-    await addMember(env, PHONE_B, [{ app: "slop", state: "active" }], 30);
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }], 16);
+    await addMember(env, PHONE_B, [{ app: "love", state: "active" }], 30);
     const status = async (phone: string) => {
       const connection = await connect(env, "slop.date", phone, { scope: "membership:read" });
       return (await call(env, `${origin("slop.date")}/mcp`, "check_status", {}, { token: connection.token.access_token })).body!.result.structuredContent;
@@ -175,20 +176,20 @@ describe("Streamable HTTP, 2026-07-28", () => {
 
   test("active membership status stays read-only and does not promise matching or delivery", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "friends", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "friendship", state: "active" }]);
     const connection = await connect(env, "friends.help", PHONE_A, { scope: "membership:read" });
     const person = (await env.accounts.personFor(PHONE_A))!;
-    const before = await env.people.getMembership(person.id, "friends");
+    const before = await env.people.getMembership(person.id, "friendship");
     const sends = env.provider.sent.length;
     const r = await call(env, `${origin("friends.help")}/mcp`, "check_status", {}, { token: connection.token.access_token });
     expect(r.res.status).toBe(200);
     expect(r.body!.result.isError).toBe(false);
     const status = r.body!.result.structuredContent;
-    expect(status).toMatchObject({ app: "friends", status: "active", manage_url: "mailto:help@ntwrk.party" });
+    expect(status).toMatchObject({ app: "friendship", status: "active", manage_url: "mailto:help@ntwrk.party" });
     // Membership is confirmed; no delivery or matching capability was supplied to this handler.
     expect(status.next_step).not.toMatch(/\b(texts?|messages?|matching|introductions?|ready)\b/i);
     expect(status.next_step).toMatch(/signed up/i);
-    expect(await env.people.getMembership(person.id, "friends")).toEqual(before);
+    expect(await env.people.getMembership(person.id, "friendship")).toEqual(before);
     expect(env.provider.sent.length).toBe(sends);
   });
 });
@@ -197,7 +198,7 @@ describe("surface=openai serves every app endpoint", () => {
   test("the OpenAI surface respects an app's registry opt-out on both connector paths", async () => {
     // spec/connectorTools.md, "A connection binds to one host on one surface, and the person connects it in the browser"
     const apps = defaultApps();
-    apps.friends.openai = false;
+    apps.friendship.openai = false;
     const host = origin("friends.help");
     const openAi = setup({ apps, surface: "openai" });
     expect((await rpc(openAi, `${host}/mcp/openai`, "tools/list")).res.status).toBe(404);
@@ -205,39 +206,39 @@ describe("surface=openai serves every app endpoint", () => {
     expect((await rpc(setup({ apps }), `${host}/mcp`, "tools/list")).res.status).toBe(200);
   });
 
-  test("the OpenAI plugin server names no slop or dating; only the slop endpoint of the OpenAI surface offers slop; slop.date's own site keeps no OpenAI endpoint", async () => {
+  test("the OpenAI plugin server names no love or love; only the love endpoint of the OpenAI surface offers love; slop.date's own site keeps no OpenAI endpoint", async () => {
     const env = setup();
     const l = await rpc(env, OPENAI, "tools/list");
-    expect(l.body!.result.tools.find((t: any) => t.name === "app_info").inputSchema.properties.app.enum).toEqual(["ntwrk", "peon", "friends"]);
+    expect(l.body!.result.tools.find((t: any) => t.name === "app_info").inputSchema.properties.app.enum).toEqual(["ntwrk", "career", "friendship"]);
     expect(l.text).not.toMatch(/slop|dating/i);
     expect((await rpc(env, OPENAI, "server/discover")).text).not.toMatch(/slop|dating/i);
     const all = await call(env, OPENAI, "app_info");
-    expect(all.body!.result.structuredContent.apps.map((a: any) => a.id)).toEqual(["ntwrk", "peon", "friends"]);
+    expect(all.body!.result.structuredContent.apps.map((a: any) => a.id)).toEqual(["ntwrk", "career", "friendship"]);
     expect(all.text).not.toMatch(/slop|dating/i);
-    for (const [name, args] of [["app_info", { app: "slop" }], ["start_signup", { app: "slop" }]] as const) {
+    for (const [name, args] of [["app_info", { app: "love" }], ["start_signup", { app: "love" }]] as const) {
       const r = await call(env, OPENAI, name, args);
       expect(r.body!.result.isError).toBe(true);
-      expect(r.text).not.toMatch(/slop\.date|dating|matchmaker/i);
+      expect(r.text).not.toMatch(/slop\.date|love|matchmaker/i);
       const none = await call(env, OPENAI, name, { app: "zzzz" });
       expect(r.body!.result.content).toEqual(none.body!.result.content);
     }
-    for (const app of ["peon", "friends"]) {
-      const other = await rpc(env, `${origin("ntwrk.party")}/mcp/${app}/openai`, "tools/list");
+    for (const app of ["career", "friendship"] as const) {
+      const other = await rpc(env, `${origin("ntwrk.party")}/mcp/${publicAppId(app)}/openai`, "tools/list");
       expect(other.res.status).toBe(200);
       expect(other.text).not.toMatch(/slop|dating/i);
     }
-    const SLOP_OPENAI = `${origin("ntwrk.party")}/mcp/slop/openai`;
-    const slop = await rpc(env, SLOP_OPENAI, "tools/list");
-    expect(slop.res.status).toBe(200);
-    expect(slop.body!.result.tools.find((t: any) => t.name === "app_info").inputSchema.properties.app.enum).toEqual(["ntwrk", "slop", "peon", "friends"]);
-    for (const [name, args] of [["app_info", { app: "slop" }], ["start_signup", { app: "slop" }]] as const) {
-      const r = await call(env, SLOP_OPENAI, name, args);
+    const LOVE_OPENAI = `${origin("ntwrk.party")}/mcp/slop/openai`;
+    const love = await rpc(env, LOVE_OPENAI, "tools/list");
+    expect(love.res.status).toBe(200);
+    expect(love.body!.result.tools.find((t: any) => t.name === "app_info").inputSchema.properties.app.enum).toEqual(["ntwrk", "love", "career", "friendship"]);
+    for (const [name, args] of [["app_info", { app: "love" }], ["start_signup", { app: "love" }]] as const) {
+      const r = await call(env, LOVE_OPENAI, name, args);
       expect(r.body!.result.isError).toBe(false);
-      expect(r.body!.result.structuredContent).toMatchObject(name === "app_info" ? { id: "slop" } : { app: "slop" });
+      expect(r.body!.result.structuredContent).toMatchObject(name === "app_info" ? { id: "love" } : { app: "love" });
     }
-    expect((await call(env, SLOP_OPENAI, "app_info", { app: "slop" })).body!.result.structuredContent.adults_only.join(" ")).toContain("Photos");
+    expect((await call(env, LOVE_OPENAI, "app_info", { app: "love" })).body!.result.structuredContent.adults_only.join(" ")).toContain("Photos");
     expect((await rpc(env, `${origin("slop.date")}/mcp/openai`, "tools/list")).res.status).toBe(404);
-    expect((await call(env, NTWRK, "app_info", { app: "slop" })).body!.result.structuredContent.adults_only.join(" ")).toContain("Photos");
+    expect((await call(env, NTWRK, "app_info", { app: "love" })).body!.result.structuredContent.adults_only.join(" ")).toContain("Photos");
   });
 
   test("app_info names teen friendship introductions on friends.help and ntwrk.party, and stays brand-isolated on slop.date and peon.biz", async () => {
@@ -245,7 +246,7 @@ describe("surface=openai serves every app endpoint", () => {
     const rule = async (app: string) => (await call(env, NTWRK, "app_info", { app })).body!.result.structuredContent.adults_only[0];
     const teen = "Matching is for adults 18 or older, except friendship introductions between people aged 13 to 18 born at most 2 years apart, after an automatic check approves each one.";
     const adult = "Nobody under 18 is matched for dates or work on this app. Matching is 18+ only, except friendship for ages 13–17.";
-    expect([await rule("ntwrk"), await rule("friends"), await rule("slop"), await rule("peon")]).toEqual([teen, teen, adult, adult]);
+    expect([await rule("ntwrk"), await rule("friendship"), await rule("love"), await rule("career")]).toEqual([teen, teen, adult, adult]);
     expect(adult).not.toMatch(/friends\.help|ntwrk\.party/i);
   });
 
@@ -271,7 +272,7 @@ describe("surface=openai serves every app endpoint", () => {
     expect((await rpc(env, NTWRK, "tools/list", {}, { token: c.token.access_token })).res.status).toBe(401);
     const l = await rpc(env, OPENAI, "tools/list", {}, { token: c.token.access_token });
     expect(l.res.status).toBe(200);
-    expect(l.text).not.toMatch(/slop/i);
+    expect(l.text).not.toMatch(/love/i);
   });
 
   test("on the OpenAI surface a missing sign-in comes back in the tool result (mcp/www_authenticate)", async () => {
@@ -286,16 +287,16 @@ describe("surface=openai serves every app endpoint", () => {
 describe("no tool accepts a phone number or a code", () => {
   test("only the authenticated draft accepts a first name/home city; all unlisted fields are refused", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     for (const [url, hostId] of [
       [NTWRK, "ntwrk"],
       [OPENAI, "ntwrk"],
-      [`${origin("slop.date")}/mcp`, "slop"],
-      [`${origin("peon.biz")}/mcp`, "peon"],
-      [`${origin("friends.help")}/mcp`, "friends"],
+      [`${origin("slop.date")}/mcp`, "love"],
+      [`${origin("peon.biz")}/mcp`, "career"],
+      [`${origin("friends.help")}/mcp`, "friendship"],
     ] as const) {
       const supportsListing = hostId === "ntwrk";
-      const supportsWorkModes = hostId === "peon" || hostId === "ntwrk";
+      const supportsWorkModes = hostId === "career" || hostId === "ntwrk";
       for (const t of (await rpc(env, url, "tools/list")).body!.result.tools) {
         expect(Object.keys(t.inputSchema.properties)).toEqual(
           t.name === "submit_profile" ? ["app", "about", "tags", "remove_tags", ...(supportsListing ? ["listing"] : [])]
@@ -313,9 +314,9 @@ describe("no tool accepts a phone number or a code", () => {
     }
     const sends = env.provider.sent.length;
     for (const [name, args] of [
-      ["start_signup", { app: "peon", phone: "+12125550142" }],
-      ["start_signup", { app: "peon", code: "123456" }],
-      ["app_info", { app: "peon", first_name: "Rae", age: 30 }],
+      ["start_signup", { app: "career", phone: "+12125550142" }],
+      ["start_signup", { app: "career", code: "123456" }],
+      ["app_info", { app: "career", first_name: "Rae", age: 30 }],
       ["check_status", { phone: "+12125550142" }],
     ] as const) {
       const r = await call(env, `${origin("peon.biz")}/mcp`, name, args);
@@ -342,59 +343,59 @@ describe("no tool accepts a phone number or a code", () => {
 });
 
 describe("submit_profile (founder decision 10: the profile comes from the person's own agent)", () => {
-  const PEON_MCP = `${origin("peon.biz")}/mcp`;
+  const CAREER_MCP = `${origin("peon.biz")}/mcp`;
   test("needs profile:write; refuses phone numbers, codes and emails; never creates a member; delivers the person's own words", async () => {
     const got: { personId: string; app: string; text: string }[] = [];
     const env = setup({ submitProfile: async (personId, app, _e164, text) => { got.push({ personId, app, text }); return "accepted"; } });
     // Not signed in: 401 with the scope challenge.
-    expect((await call(env, PEON_MCP, "submit_profile", { about: "Looking for a backend role, Brooklyn, weekday mornings." })).res.status).toBe(401);
+    expect((await call(env, CAREER_MCP, "submit_profile", { about: "Looking for a backend role, Brooklyn, weekday mornings." })).res.status).toBe(401);
     const c = await connect(env, "peon.biz", PHONE_A);
     expect(c.token.scope).toContain("profile:write");
     // Signed in but not a member yet: nothing is delivered, and the next step is the join link.
-    let r = await call(env, PEON_MCP, "submit_profile", { about: "Looking for a backend role, Brooklyn, weekday mornings." }, { token: c.token.access_token });
+    let r = await call(env, CAREER_MCP, "submit_profile", { about: "Looking for a backend role, Brooklyn, weekday mornings." }, { token: c.token.access_token });
     expect(r.body!.result.structuredContent).toMatchObject({ submitted: false, status: "not_joined" });
     expect(got).toEqual([]);
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     // A grant made before the number had a person never follows the person made later: connect again.
-    expect((await call(env, PEON_MCP, "submit_profile", { about: "Backend roles." }, { token: c.token.access_token })).res.status).toBe(401);
+    expect((await call(env, CAREER_MCP, "submit_profile", { about: "Backend roles." }, { token: c.token.access_token })).res.status).toBe(401);
     const c2 = await connect(env, "peon.biz", PHONE_A);
     // Contact details and codes are refused, never stored or relayed.
     for (const about of ["Call me at 212 555 0142 about roles", "my code is 482913 thanks", "email rae@example.org for my CV", "My number is (415) 555-0102 if needed.",
       "call +1 415 555 0102 anytime ok", "reach me at 4155550102 please", "my cell 555 0102 for the job", "the code was 4821 and I like jazz", "verification 1234567890 here",
       "my cell4155550102 thanks", "call 4155550102ok", "text me at tel4155550102", "_4155550102_ here", "my number 41555 50102 ok", "number is 212 55501 42 ok"]) {
-      r = await call(env, PEON_MCP, "submit_profile", { about }, { token: c2.token.access_token });
+      r = await call(env, CAREER_MCP, "submit_profile", { about }, { token: c2.token.access_token });
       expect([about, r.body!.result.isError]).toEqual([about, true]);
     }
     // Another field (a phone, an age) is refused too.
-    r = await call(env, PEON_MCP, "submit_profile", { about: "Looking for a backend role in Brooklyn.", phone: "+12125550142" }, { token: c2.token.access_token });
+    r = await call(env, CAREER_MCP, "submit_profile", { about: "Looking for a backend role in Brooklyn.", phone: "+12125550142" }, { token: c2.token.access_token });
     expect(r.body!.result.isError).toBe(true);
     expect(got).toEqual([]);
-    // A standalone 5-digit zip is part of a profile (slop's distance question needs it), next to ranges and miles too.
+    // A standalone 5-digit zip is part of a profile (love's distance question needs it), next to ranges and miles too.
     const about = "Looking for a backend role near 11211 (Brooklyn), within 5 miles, 20-30 hours a week. I like small teams.";
     env.clock.t += 61_000; // past the per-grant call limit of one minute
-    r = await call(env, PEON_MCP, "submit_profile", { about }, { token: c2.token.access_token });
-    expect(r.body!.result.structuredContent).toMatchObject({ app: "peon", submitted: true });
-    expect(got).toEqual([{ personId: (await env.accounts.personFor(PHONE_A))!.id, app: "peon", text: about }]);
+    r = await call(env, CAREER_MCP, "submit_profile", { about }, { token: c2.token.access_token });
+    expect(r.body!.result.structuredContent).toMatchObject({ app: "career", submitted: true });
+    expect(got).toEqual([{ personId: (await env.accounts.personFor(PHONE_A))!.id, app: "career", text: about }]);
     // A grant without profile:write gets 403 insufficient_scope.
     const narrow = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read" });
-    expect((await call(env, PEON_MCP, "submit_profile", { about }, { token: narrow.token.access_token })).res.status).toBe(403);
+    expect((await call(env, CAREER_MCP, "submit_profile", { about }, { token: narrow.token.access_token })).res.status).toBe(403);
   });
 
   test("a stopped or held member gets nothing delivered, and a grant can send at most 5 profiles a day", async () => {
     let n = 0;
     const env = setup({ submitProfile: async () => { n++; return "accepted"; } });
-    await addMember(env, PHONE_A, [{ app: "peon", state: "paused" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "paused" }]);
     const c = await connect(env, "peon.biz", PHONE_A);
     const about = "Looking for a backend role, Brooklyn, weekday mornings.";
-    expect((await call(env, PEON_MCP, "submit_profile", { about }, { token: c.token.access_token })).body!.result.structuredContent).toMatchObject({ submitted: false, status: "stopped" });
+    expect((await call(env, CAREER_MCP, "submit_profile", { about }, { token: c.token.access_token })).body!.result.structuredContent).toMatchObject({ submitted: false, status: "stopped" });
     expect(n).toBe(0);
-    await addMember(env, PHONE_B, [{ app: "peon", state: "active" }]);
+    await addMember(env, PHONE_B, [{ app: "career", state: "active" }]);
     const d = await connect(env, "peon.biz", PHONE_B);
     for (const schedule of ["weekday mornings", "weekday evenings", "Saturday mornings", "Sunday afternoons", "weekday afternoons"]) {
       const profile = `Looking for a backend role in Brooklyn. I am free on ${schedule}.`;
-      expect((await call(env, PEON_MCP, "submit_profile", { about: profile }, { token: d.token.access_token })).res.status).toBe(200);
+      expect((await call(env, CAREER_MCP, "submit_profile", { about: profile }, { token: d.token.access_token })).res.status).toBe(200);
     }
-    expect((await call(env, PEON_MCP, "submit_profile", { about }, { token: d.token.access_token })).res.status).toBe(429);
+    expect((await call(env, CAREER_MCP, "submit_profile", { about }, { token: d.token.access_token })).res.status).toBe(429);
     expect(n).toBe(5);
   });
 
@@ -403,8 +404,8 @@ describe("submit_profile (founder decision 10: the profile comes from the person
     const env = setup({
       submitProfile: async (_personId, _app, _e164, text) => { got.push(text); return "accepted"; },
     });
-    const person = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const saved = (await env.people.getMembership(person, "peon"))!;
+    const person = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const saved = (await env.people.getMembership(person, "career"))!;
     await env.people.putMembership({
       ...saved,
       profile: {
@@ -420,7 +421,7 @@ describe("submit_profile (founder decision 10: the profile comes from the person
         homeCity: "nyc",
       },
     });
-    await env.accounts.recordConsent({ e164: PHONE_A, app: "peon", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "career", state: "opted_in", source: "keyword:start", at: env.clock.t });
     const c = await connect(env, "peon.biz", PHONE_A, { scope: "membership:read profile:write profile:read" });
     for (const about of [
       "my code is 482\u200B913 thanks",
@@ -446,14 +447,14 @@ describe("submit_profile (founder decision 10: the profile comes from the person
       "reach me at rae . lee @ example . org for my CV",
       "reach me at rae at gmail.",
     ]) {
-      const r = await call(env, PEON_MCP, "submit_profile", { about }, { token: c.token.access_token });
+      const r = await call(env, CAREER_MCP, "submit_profile", { about }, { token: c.token.access_token });
       expect([about, r.body!.result.isError]).toEqual([about, true]);
     }
     expect(got).toEqual([]);
-    const read = await call(env, PEON_MCP, "read_profile", { app: "peon" }, { token: c.token.access_token });
+    const read = await call(env, CAREER_MCP, "read_profile", { app: "career" }, { token: c.token.access_token });
     expect(read.res.status).toBe(200);
     expect(read.body!.result.structuredContent).toEqual({
-      app: "peon",
+      app: "career",
       profile: {
         first_name: "Rae",
         about: null,
@@ -464,8 +465,8 @@ describe("submit_profile (founder decision 10: the profile comes from the person
     });
     const clean = "Backend engineer, previously worked at stripe.com, near 11211 two blocks from park, 100-120 team, free 11/24, project_2025.";
     env.clock.t += 61_000;
-    const ok = await call(env, PEON_MCP, "submit_profile", { about: clean }, { token: c.token.access_token });
-    expect(ok.body!.result.structuredContent).toMatchObject({ app: "peon", submitted: true });
+    const ok = await call(env, CAREER_MCP, "submit_profile", { about: clean }, { token: c.token.access_token });
+    expect(ok.body!.result.structuredContent).toMatchObject({ app: "career", submitted: true });
     expect(got).toEqual([clean]);
   });
 });

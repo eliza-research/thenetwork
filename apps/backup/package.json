@@ -1,0 +1,10 @@
+{
+  "name": "@thenetwork/backup",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "backup": "cd ../.. && node --import tsx apps/backup/backup.ts",
+    "restore": "cd ../.. && node --import tsx apps/backup/restore.ts"
+  }
+}

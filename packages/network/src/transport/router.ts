@@ -2,11 +2,12 @@ import type { Clock } from "../../../core/src/clock.ts";
 import { LeakGuard } from "../../../core/src/guard.ts";
 import {
   brandSenderFirewallOk,
+  channelExpressConsentAllows,
   selectFailoverChannel,
   senderPoolsIsolated,
   type TransportChannel,
-} from "../../../core/src/generated/channelTransport.ts";
-import { withinQuietHours } from "../../../core/src/generated/quietHours.ts";
+} from "@thenetwork/core/rules/channelTransport";
+import { withinQuietHours } from "@thenetwork/core/rules/quietHours";
 import type { CostKind, CostLedger } from "../../service/cost.ts";
 import { isBlooioDisabled } from "./adapters.ts";
 
@@ -40,6 +41,8 @@ function isQuietAt(atMs: number, timeZone: string, window: QuietWindow = DEFAULT
 }
 import {
   detectFccRevocation,
+  hashConsentField,
+  hashPhoneIdentifier,
   type TcpaConsentStore,
 } from "./tcpa-consent.ts";
 import {
@@ -58,7 +61,7 @@ import {
 
 /**
  * Default brand-isolated sender pools.
- * Formal invariant (`spec/channelTransport.md`): `BrandSlop != BrandPeon` — dating (`slop.date`)
+ * Formal invariant (`spec/channelTransport.md`): `BrandLove != BrandCareer` — love (`slop.date`)
  * and enterprise work (`peon.biz` / `ntwrk.work`) never share phone numbers, 10DLC campaign IDs,
  * RCS agent IDs, WhatsApp senders, or email sender addresses.
  */
@@ -71,28 +74,28 @@ export const DEFAULT_BRAND_SENDER_POOLS: Readonly<Record<BrandAppId, BrandSender
     whatsappSenderId: "wa_sender_ntwrk_01",
     emailFrom: "updates@ntwrk.party",
   },
-  slop: {
-    brand: "slop",
+  love: {
+    brand: "love",
     phoneNumber: "+12125550102",
-    campaignId: "cmp_10dlc_slop_02",
-    rcsAgentId: "rcs_agent_slop_02",
-    whatsappSenderId: "wa_sender_slop_02",
+    campaignId: "cmp_10dlc_love_02",
+    rcsAgentId: "rcs_agent_love_02",
+    whatsappSenderId: "wa_sender_love_02",
     emailFrom: "updates@slop.date",
   },
-  peon: {
-    brand: "peon",
+  career: {
+    brand: "career",
     phoneNumber: "+12125550103",
-    campaignId: "cmp_10dlc_peon_03",
-    rcsAgentId: "rcs_agent_peon_03",
-    whatsappSenderId: "wa_sender_peon_03",
+    campaignId: "cmp_10dlc_career_03",
+    rcsAgentId: "rcs_agent_career_03",
+    whatsappSenderId: "wa_sender_career_03",
     emailFrom: "updates@peon.biz",
   },
-  friends: {
-    brand: "friends",
+  friendship: {
+    brand: "friendship",
     phoneNumber: "+12125550104",
-    campaignId: "cmp_10dlc_friends_04",
-    rcsAgentId: "rcs_agent_friends_04",
-    whatsappSenderId: "wa_sender_friends_04",
+    campaignId: "cmp_10dlc_friendship_04",
+    rcsAgentId: "rcs_agent_friendship_04",
+    whatsappSenderId: "wa_sender_friendship_04",
     emailFrom: "updates@friends.help",
   },
 };
@@ -107,7 +110,7 @@ export class BrandSenderFirewallError extends Error {
 /**
  * Verifies the Brand Sender Firewall across all configured sender pools.
  * Throws `BrandSenderFirewallError` if any two distinct brand families reuse a phone number,
- * 10DLC campaign ID, RCS agent ID, WhatsApp Business sender ID, or email sender address.
+ * 10DLC campaign ID, RCS agent ID, WhatsApp Career sender ID, or email sender address.
  */
 export function assertBrandSenderFirewall(
   pools: Readonly<Record<BrandAppId, BrandSenderPool>>,
@@ -160,7 +163,7 @@ function ledgerKindForChannel(channel: TransportChannelId): CostKind {
  *
  * Security & Compliance invariants:
  * - `LeakGuard` sits strictly ABOVE every transport adapter (zero bypass).
- * - Brand Sender Firewall (`BrandSlop != BrandPeon`) is validated at construction and pre-send.
+ * - Brand Sender Firewall (`BrandLove != BrandCareer`) is validated at construction and pre-send.
  * - Channel-scoped TCPA consent + universal cross-channel STOP are enforced via generated Quint rules.
  * - Quiet hours use `Clock` only (never `Date.now()`).
  * - Single-delivery idempotency guarantees zero duplicate deliveries across failovers and retries.
@@ -204,8 +207,15 @@ export class MultiChannelTransportRouter {
     if (!match.revoked) {
       return { stopped: false, reason: match.reason };
     }
-    await this.opts.consentStore.recordUniversalStop({
-      idempotencyKey: input.idempotencyKey,
+    const idempotencyKey = input.idempotencyKey?.trim()
+      ? hashConsentField(JSON.stringify([
+          "inbound-stop-v1", input.idempotencyKey, hashPhoneIdentifier(input.phone),
+          input.brandFamily, input.channelType, input.personId ? input.personId.trim() : null,
+          input.text.trim(), match.kind, match.reason,
+        ]))
+      : undefined;
+    const proof = await this.opts.consentStore.recordUniversalStop({
+      idempotencyKey,
       personId: input.personId,
       phone: input.phone,
       channelType: input.channelType,
@@ -217,11 +227,15 @@ export class MultiChannelTransportRouter {
       revocationPhraseKind: match.reason,
     });
     if (this.opts.channelsTwinBaseUrl) {
+      const records = await this.opts.consentStore.listProofs(input.phone);
+      if (records.some(row => channelExpressConsentAllows(row.action === "opt_in", true, row.recordedAtMs, proof.recordedAtMs))) {
+        return { stopped: true, reason: match.reason };
+      }
       const fetchFn = this.opts.fetchImpl ?? fetch;
       const base = this.opts.channelsTwinBaseUrl.replace(/\/+$/, "");
-      await fetchFn(`${base}/mock/corp/channels/opt-out`, {
+      await fetchFn(`${base}/mock/channels/opt-out`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "idempotency-key": proof.id },
         body: JSON.stringify({ to: input.phone, action: "stop" }),
       }).catch(() => {});
     }

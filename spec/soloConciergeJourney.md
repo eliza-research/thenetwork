@@ -1,6 +1,6 @@
 # Ask for public events in a signed turn
 
-The [solo recommendations](soloConcierge.md) rules check age, location and the requested time independently of matching. This journey exercises the Friends signup and signed conversation with two members aged 20 and 16. It publishes a fixture through the [Parks importer](publicEventCatalog.md) and observes the collected replies, stored catalog and app rows in Postgres.
+The [solo recommendations](soloConcierge.md) rules check age, location and the requested time independently of matching. This journey exercises the Friendship signup and signed conversation with two members aged 20 and 16. It publishes a fixture through the [Parks importer](publicEventCatalog.md) and observes the collected replies, stored catalog and app rows in Postgres.
 
 ## Story: Get current public ideas without involving other members
 

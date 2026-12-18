@@ -4,11 +4,11 @@
 
 ## Story: Keep looking for a cofounder
 
-> As a Peon or Network member, I want to ask the Network to keep looking for a cofounder and stop when I pause or close the goal.
+> As a Career or Network member, I want to ask the Network to keep looking for a cofounder and stop when I pause or close the goal.
 
 ### Save only the current member's own affirmative goal
 
-Save the goal from the adult member's own affirmative statement in a signed direct turn, in the active, consenting app membership bound to that turn. Peon and Network offer the Cofounder lane. A statement about another person, a negation, a quote, or assistant-submitted profile text does not grant this authority. Record the fixed professional objective, its member-confirmed source, and the signed receipt in one transaction. A receipt replay still requires the same current adult app membership and consent. This action opens no immediate request or proposal. Later matching uses the normal review and consent flow.
+Save the goal from the adult member's own affirmative statement in a signed direct turn, in the active, consenting app membership bound to that turn. Career and Network offer the Cofounder lane. A statement about another person, a negation, a quote, or assistant-submitted profile text does not grant this authority. Record the fixed professional objective, its member-confirmed source, and the signed receipt in one transaction. A receipt replay still requires the same current adult app membership and consent. This action opens no immediate request or proposal. Later matching uses the normal review and consent flow.
 
 ```quint
 import matchLane as Lane from "./matchLane"
@@ -51,7 +51,7 @@ Each cofounder may state five work facts: a role (technical, business, product/d
 ```quint
 type CofounderRole =
   | TechnicalCofounder
-  | BusinessCofounder
+  | CareerCofounder
   | ProductDesignCofounder
   | GtmOpsCofounder
   | BothRoles
@@ -126,7 +126,7 @@ pure val leftValues = Set(
   unstatedCofounderFacts,
   { ...unstatedCofounderFacts, role: TechnicalCofounder, roleImportance: MustHave },
   { ...unstatedCofounderFacts, role: TechnicalCofounder, roleImportance: Preference, commitment: FullTimeNow, commitmentImportance: MustHave, stage: PrototypeStage, stageImportance: MustHave },
-  { ...unstatedCofounderFacts, role: BusinessCofounder, roleImportance: MustHave, idea: HasIdea, ideaImportance: MustHave, risk: VentureScaleRisk, riskImportance: MustHave },
+  { ...unstatedCofounderFacts, role: CareerCofounder, roleImportance: MustHave, idea: HasIdea, ideaImportance: MustHave, risk: VentureScaleRisk, riskImportance: MustHave },
   { ...unstatedCofounderFacts, role: ProductDesignCofounder, commitment: NightsAndWeekends, idea: OpenToIdea, stage: PrototypeStage, risk: EitherRisk, remoteOk: true },
   { ...unstatedCofounderFacts, role: GtmOpsCofounder, roleImportance: MustHave, commitment: Exploring, stage: LaunchedStage, risk: BootstrappedRisk, riskImportance: MustHave },
   { ...unstatedCofounderFacts, role: BothRoles, roleImportance: MustHave, commitment: PartTimeNow, commitmentImportance: Preference },

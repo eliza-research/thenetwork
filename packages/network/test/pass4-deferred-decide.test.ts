@@ -4,44 +4,44 @@ import {
   SimClock, type Proposal, type TimeOption,
 } from "@thenetwork/core";
 import { signCalendarToken, verifyCalendarToken } from "../../core/src/runtime/calendar-token.ts";
-import { friendsPack, networkPack, slopPack } from "@thenetwork/engine";
+import { friendshipPack, networkPack, lovePack } from "@thenetwork/engine";
 import { networkTextCanProduceInboxItem } from "../../core/src/generated/notificationAcknowledgement.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { parseFriendsPlanTimeReply } from "../src/friends-plan-time-choice.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
+import { parseFriendshipPlanTimeReply } from "../src/friendship-plan-time-choice.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, START } from "./mini.ts";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 
-describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
+describe("Pass 4 [DECIDE-4]: 1-slot friendship partner plan bare yes", () => {
   const slotA: TimeOption = { key: "a", start: Date.UTC(2026, 9, 8, 23), end: Date.UTC(2026, 9, 9, 1), label: "Thursday 7pm" };
   const slotB: TimeOption = { key: "b", start: Date.UTC(2026, 9, 10, 15), end: Date.UTC(2026, 9, 10, 17), label: "Saturday 11am" };
   const slotC: TimeOption = { key: "c", start: Date.UTC(2026, 9, 11, 18), end: Date.UTC(2026, 9, 11, 20), label: "Sunday 2pm" };
 
   test("1-slot partner plan accepts bare affirmative replies and returns the single window", () => {
     for (const reply of ["yes", "Yes!", "sounds good", "sure", "works for me", "I'm in"]) {
-      const parsed = parseFriendsPlanTimeReply(reply, [slotA]);
+      const parsed = parseFriendshipPlanTimeReply(reply, [slotA]);
       expect(parsed, reply).toEqual({ answer: "yes", picks: [{ start: slotA.start, end: slotA.end }] });
     }
-    expect(parseFriendsPlanTimeReply("A", [slotA])).toEqual({ answer: "yes", picks: [{ start: slotA.start, end: slotA.end }] });
+    expect(parseFriendshipPlanTimeReply("A", [slotA])).toEqual({ answer: "yes", picks: [{ start: slotA.start, end: slotA.end }] });
   });
 
   test("1-slot partner plan still rejects negative, counter, wrong option, and hedged replies", () => {
     for (const reply of ["no", "nope", "can't make it"]) {
-      expect(parseFriendsPlanTimeReply(reply, [slotA]), reply).toEqual({ answer: "no", picks: [] });
+      expect(parseFriendshipPlanTimeReply(reply, [slotA]), reply).toEqual({ answer: "no", picks: [] });
     }
     for (const reply of ["Friday works instead", "neither, how about Sunday?", "B", "Saturday 11am", "maybe", "yes?"]) {
-      expect(parseFriendsPlanTimeReply(reply, [slotA]), reply).toEqual({ answer: "unclear", picks: [] });
+      expect(parseFriendshipPlanTimeReply(reply, [slotA]), reply).toEqual({ answer: "unclear", picks: [] });
     }
   });
 
   test("2- and 3-slot partner plans still require an explicit pick on bare affirmative replies", () => {
     for (const offered of [[slotA, slotB], [slotA, slotB, slotC]]) {
       for (const reply of ["yes", "sounds good", "sure"]) {
-        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
+        expect(parseFriendshipPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
       }
-      expect(parseFriendsPlanTimeReply("A and B", offered)).toEqual({
+      expect(parseFriendshipPlanTimeReply("A and B", offered)).toEqual({
         answer: "yes",
         picks: [
           { start: slotA.start, end: slotA.end },
@@ -55,38 +55,43 @@ describe("Pass 4 [DECIDE-4]: 1-slot friends partner plan bare yes", () => {
     for (const offered of [[slotA, slotB], [slotA, slotB, slotC]]) {
       for (const reply of ["neither", "Neither works, sorry.", "sorry, neither works for me",
         "neither of those works", "none work", "those times don't work", "both days don't work",
-        "interested but neither works"]) {
-        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "no", picks: [] });
+        "interested but neither works", "neither day works", "neither date works",
+        "neither of those days works", "neither of those slots works", "those days don't work",
+        "these days don't work", "those dates don't work", "both don't work", "all don't work",
+        "all of them don't work", "all three don't work", "sorry, both don't work",
+        "yes but those days don't work"]) {
+        expect(parseFriendshipPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "no", picks: [] });
       }
-      for (const reply of ["any other times", "neither, how about Sunday?", "he said neither works"]) {
-        expect(parseFriendsPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
+      for (const reply of ["any other times", "neither, how about Sunday?", "he said neither works",
+        "he said neither day works", "neither day works, how about Sunday?", "both don't work for him"]) {
+        expect(parseFriendshipPlanTimeReply(reply, offered), `${offered.length}:${reply}`).toEqual({ answer: "unclear", picks: [] });
       }
     }
-    expect(parseFriendsPlanTimeReply("neither Thursday nor Saturday works", [slotA, slotB, slotC]))
+    expect(parseFriendshipPlanTimeReply("neither Thursday nor Saturday works", [slotA, slotB, slotC]))
       .toEqual({ answer: "unclear", picks: [] });
   });
 
   test("a relative day names the one offered window on that day", () => {
     const wednesday = Date.UTC(2026, 9, 7, 17);
-    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({
+    expect(parseFriendshipPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({
       answer: "yes",
       picks: [{ start: slotA.start, end: slotA.end }],
     });
-    expect(parseFriendsPlanTimeReply("today works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
+    expect(parseFriendshipPlanTimeReply("today works", [slotA, slotB], { now: wednesday, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
     const wednesdayLate = Date.UTC(2026, 9, 8, 3, 58);
-    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesdayLate, tz: "America/New_York" })).toEqual({
+    expect(parseFriendshipPlanTimeReply("tomorrow works", [slotA, slotB], { now: wednesdayLate, tz: "America/New_York" })).toEqual({
       answer: "yes",
       picks: [{ start: slotA.start, end: slotA.end }],
     });
     const tuesdayLate = Date.UTC(2026, 9, 7, 3, 58);
-    expect(parseFriendsPlanTimeReply("tomorrow works", [slotA, slotB], { now: tuesdayLate, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
+    expect(parseFriendshipPlanTimeReply("tomorrow works", [slotA, slotB], { now: tuesdayLate, tz: "America/New_York" })).toEqual({ answer: "unclear", picks: [] });
   });
 });
 
 describe("Pass 4 [DECIDE-4]: Symmetric parallel 1:1 probing vs requester wanter_first", () => {
-  test("slopPack and friendsPack default to parallel consent order while networkPack keeps sequential wanter_first", () => {
-    expect(slopPack.consent.default).toMatchObject({ kind: "probe_first", order: "parallel" });
-    expect(friendsPack.consent.default).toMatchObject({ kind: "probe_first", order: "parallel" });
+  test("lovePack and friendshipPack default to parallel consent order while networkPack keeps sequential wanter_first", () => {
+    expect(lovePack.consent.default).toMatchObject({ kind: "probe_first", order: "parallel" });
+    expect(friendshipPack.consent.default).toMatchObject({ kind: "probe_first", order: "parallel" });
     expect(networkPack.consent.default).toMatchObject({ kind: "probe_first", order: "wanter_first" });
   });
 

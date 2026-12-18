@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 
@@ -11,7 +11,7 @@ test.skipIf(!pgAvailable)("site settings show the base state before a scheduled 
   const sql = new SQL(url);
   const start = Date.UTC(2026, 10, 16, 16);
   const clock = new SimClock(start);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phone = "+12125550291";
   const codes = new Map<string, string>();
   const otp = { name: "fake", send: async (e164: string) => { codes.set(e164, "246810"); return { code: "246810" }; } };
@@ -19,7 +19,7 @@ test.skipIf(!pgAvailable)("site settings show the base state before a scheduled 
     url, clock, log: () => {}, photoStorage: null, adapter: () => new DryRunAdapter(() => {}),
     publicApi: { otp, minStartMs: 0, minVerifyMs: 0 },
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: "synthetic-window-display-fixture" },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
   });
   const siteParticipation = async () => {
     let cookie = "";
@@ -36,7 +36,7 @@ test.skipIf(!pgAvailable)("site settings show the base state before a scheduled 
 
   try {
     await service.start();
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     const joined = await service.accounts.join(app, { e164: phone, personId: null }, { firstName: "Ari", age: 30, consent: { sms: true, wording: app.consent.text } });
     if (!joined.ok) throw new Error("Fixture join refused");
     const id = joined.membership.memberId;
