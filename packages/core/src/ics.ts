@@ -134,7 +134,17 @@ export function isOwnCalendarIcsUrl(url: string, domain: string): boolean {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
   if (parsed.username || parsed.password || parsed.port !== "") return false;
   const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
-  const expected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
+  const rawExpected = domain.trim().replace(/^\.+|\.+$/g, "").toLowerCase();
+  // Host-only config: reject a scheme, port, path or userinfo instead of silently
+  // extracting a host from it. Unicode labels are then punycoded the same way the
+  // URL parser punycodes parsed.hostname, so an IDN own-domain still matches.
+  if (!rawExpected || !/^[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*$/u.test(rawExpected)) return false;
+  let expected: string;
+  try {
+    expected = new URL(`https://${rawExpected}`).hostname.replace(/\.+$/, "");
+  } catch {
+    return false;
+  }
   if (!expected) return false;
   if (host !== expected && !host.endsWith(`.${expected}`)) return false;
   if (parsed.search || parsed.hash) return false;
