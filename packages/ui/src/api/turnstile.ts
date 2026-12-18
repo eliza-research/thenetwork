@@ -18,7 +18,14 @@ export interface TurnstileCallbacks {
 const loadingBySrc = new Map<string, Promise<TurnstileApi | null>>();
 
 function isLoopbackHostname(hostname: string): boolean {
-  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
+  // Loopback is the whole 127/8 block and every `.localhost` name (RFC 6761), with or
+  // without the root dot: a dev page on app.localhost or 127.0.0.2 is still local.
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host === "::1" || host === "[::1]") return true;
+  const octets = host.split(".");
+  return octets.length === 4
+    && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
+    && Number(octets[0]) === 127;
 }
 
 export function turnstileScriptSrc(doc: Document = document): string {
