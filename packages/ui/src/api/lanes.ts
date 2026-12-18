@@ -31,7 +31,8 @@ const parseTags = (value: unknown): string[] | undefined => {
   if (!Array.isArray(value)) return undefined;
   const out: string[] = [];
   for (const item of value) {
-    if (typeof item === "string" && item.trim() && !out.includes(item)) out.push(item);
+    const tag = typeof item === "string" ? item.trim() : "";
+    if (tag && !out.includes(tag)) out.push(tag);
   }
   return out;
 };
