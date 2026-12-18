@@ -315,8 +315,11 @@ export const HELD_ERRORS: Record<string, string> = {
 };
 
 function maskTo(to: string): string {
+  if (/^…\S{2}$/.test(to)) return to;
   const digits = to.replace(/\D/g, "");
-  return digits.length >= 7 ? `…${digits.slice(-2)}` : to;
+  if (digits.length >= 2) return `…${digits.slice(-2)}`;
+  const trimmed = to.trim();
+  return trimmed.length > 2 ? `…${trimmed.slice(-2)}` : "…";
 }
 
 export function serviceAlerts(h: ServiceHealth | { error: string }, now: number): HealthAlert[] {
