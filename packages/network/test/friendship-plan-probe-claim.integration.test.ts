@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
+import { IdempotencyConflictError } from "@thenetwork/blooio/queue";
 import { DAY, HOUR, SimClock } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
@@ -13,7 +15,7 @@ import { Mini, type Spec } from "./mini.ts";
 import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 
 test.skipIf(!pgAvailable).each([
-  "current", "current outside nyc", "away before slots", "peer availability changed", "peer booked near slot", "peer relay intro follow-up near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
+  "before app migration", "current", "current outside nyc", "away before slots", "peer availability changed", "peer booked near slot", "peer relay intro follow-up near slot", "receipt replaced", "message changed", "message missing", "review revised", "unpicked slot", "deadline reached",
 ] as const)(
   "a queued Friendship partner probe rechecks the exact reviewed options (%s)", async scenario => {
     const url = await migratedDb("friendship_plan_probe_claim");
@@ -63,7 +65,9 @@ test.skipIf(!pgAvailable).each([
       const { id: oppId } = fixture.net["submitPlan"](plan, now)!;
       const saved = fixture.net.exportState();
       const opp = saved.opps.find(o => o.id === oppId)!;
-      const deliveryId = friendshipPlanProbeDeliveryKey(oppId, 0, second);
+      const currentId = friendshipPlanProbeDeliveryKey(oppId, 0, second);
+      const migrated = scenario === "before app migration";
+      const deliveryId = migrated ? `friends-plan-probe:${encodeURIComponent(oppId)}:0:${encodeURIComponent(second)}` : currentId;
       const offered = friendshipPlanTimeOptions(slots, [slots[0]!, slots[2]!], tz);
       expect(offered.map(option => option.key)).toEqual(["a", "c"]);
       // Seed the result of the first partner's exact consent. The ordinary PostgreSQL queue claims the second offer.
@@ -79,10 +83,20 @@ test.skipIf(!pgAvailable).each([
       await adapter.queue.setLineSafety("review");
       await rt.unitOfWork(net => {
         net.importState({ ...net.exportState(), members: saved.members, opps: saved.opps });
-        rt.unit.sends.push({ id: deliveryId, memberId: second, to: people[1]!.e164, body, kind: "proactive",
-          type: "plan_probe", oppId, proactive: true, system: false, ts: now });
+        const invitation = { id: deliveryId, memberId: second, to: people[1]!.e164, body, kind: "proactive",
+          type: "plan_probe", oppId, proactive: true, system: false, ts: now } as const;
+        rt.unit.sends.push(invitation);
+        if (migrated) rt.unit.sends.push({ ...invitation, id: currentId });
       });
       expect(await adapter.queue.statusOf(deliveryId)).toBe("retry_scheduled");
+      if (migrated) {
+        const to = people[1]!.e164;
+        const fingerprint = createHash("sha256").update(JSON.stringify([to, body, [], "proactive", "friends", second, oppId, tz])).digest("hex");
+        await sql`update platform.outbound set fingerprint=${fingerprint} where id=${deliveryId}`;
+        const replay = { id: deliveryId, to, text: body, kind: "proactive", memberId: second, oppId, timeZone: tz } as const;
+        await adapter.queue.enqueue(sql, [replay]);
+        await expect(adapter.queue.enqueue(sql, [{ ...replay, oppId: "other" }])).rejects.toBeInstanceOf(IdempotencyConflictError);
+      }
       clock.advance(HOUR);
       await rt.unitOfWork(net => {
         const current = net.exportState();
@@ -116,9 +130,13 @@ test.skipIf(!pgAvailable).each([
       clock.advance(HOUR);
       await rt.deliver();
       await rt.deliver();
-      const sent = scenario === "current" || scenario === "current outside nyc" || scenario === "away before slots" || scenario === "peer relay intro follow-up near slot";
+      const sent = migrated || scenario === "current" || scenario === "current outside nyc" || scenario === "away before slots" || scenario === "peer relay intro follow-up near slot";
       expect(await adapter.queue.statusOf(deliveryId)).toBe(sent ? "sent" : "suppressed_ineligible");
       expect(calls.filter(call => call.idempotencyKey === `tn:${deliveryId}`)).toHaveLength(sent ? 1 : 0);
+      if (migrated) {
+        expect(await adapter.queue.statusOf(currentId)).toBe("suppressed_ineligible");
+        expect(calls.filter(call => call.text === body).map(call => call.idempotencyKey)).toEqual([`tn:${deliveryId}`]);
+      }
     } finally {
       await service.close();
       await sql.close();
