@@ -177,7 +177,11 @@ export class BlooioClient {
     this.#clock = opts.clock ?? REAL_CLOCK;
     const env = opts.env ?? process.env;
     this.baseUrl = (opts.baseUrl ?? resolveDevLoopbackUrl(env.BLOOIO_API_BASE, BLOOIO_API_BASE, env)).replace(/\/$/, "");
-    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 4_294_967_295) {
+      throw new Error("BlooioClient timeoutMs must be a whole number of milliseconds from 1 to 4294967295");
+    }
+    this.timeoutMs = timeoutMs;
     this.requireKnownSendStatus = opts.requireKnownSendStatus ?? false;
   }
 
