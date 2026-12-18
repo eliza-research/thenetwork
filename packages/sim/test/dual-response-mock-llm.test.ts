@@ -24,8 +24,8 @@ import {
   buildMockServicesEnv,
   startMockServices,
   type MockServicesServer,
-} from "../../mock-services/src/index.ts";
-import { createLlmTwin, type LlmTwin } from "../../mock-services/twins/services/llm.ts";
+} from "@vibestack/thenetwork";
+import { createLlmTwin, type LlmTwin } from "@vibestack/thenetwork/twins/services/llm.ts";
 import {
   DualResponseEngine,
   LLMPersonaAgent,
@@ -274,7 +274,7 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
     });
   });
 
-  it("runs DualResponseEngine(mode='llm') cleanly against packages/mock-services/twins createLlmTwin via env", async () => {
+  it("runs DualResponseEngine(mode='llm') cleanly against the shared createLlmTwin via env", async () => {
     await withClearedLlmProcessEnv(async () => {
       const twinEnv: Record<string, string> = {
         PLATFORM_ENV: "dev",

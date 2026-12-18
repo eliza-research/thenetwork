@@ -6,7 +6,7 @@ import {
   AGE_ASSURANCE_TWIN_SECRET,
   startMockServices,
   type MockServicesServer,
-} from "../../mock-services/src/index.ts";
+} from "@vibestack/thenetwork";
 import {
   AgeVelocityMonitor,
   assertZeroBiometricRetention,

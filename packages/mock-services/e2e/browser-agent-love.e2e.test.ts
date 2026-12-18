@@ -3,26 +3,26 @@
 // spec/externalMatchmaker.md, "Story: Route personas consistently and trigger external sourcing only when local supply is sparse"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../core/src/index.ts";
-import { startMockServices, type MockServicesServer } from "../src/index.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import {
   BrowserAgentRunner,
   detectScamSignals,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
-} from "../src/browser-agent.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
 
 const runBrowserSuite =
   Boolean(process.env.PLAYWRIGHT_MODULE) || process.env.REQUIRE_BROWSER_AGENTS === "1";
 const describeBrowser = runBrowserSuite ? describe : describe.skip;
 
 describeBrowser("Browser Agent E2E — Dating Twins (Hinge, Bumble 24h Expiry, Tinder, Bumble BFF)", () => {
-  let mock: MockServicesServer;
+  let mock: EmulatorProcess;
   let clock: SimClock;
   let browser: PlaywrightBrowserLike;
 
   beforeAll(async () => {
     clock = new SimClock(Date.UTC(2026, 10, 15, 14, 0, 0));
-    mock = await startMockServices({ port: 0, clock, seed: 202 });
+    mock = await startEmulatorProcess({ startMs: clock.now(), seed: 202 });
     const pw = await loadPlaywrightModule();
     browser = await pw.chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] });
   });

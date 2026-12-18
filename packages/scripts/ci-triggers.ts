@@ -20,7 +20,6 @@ export const wholeSuiteTriggers = [
   "**/apps/*.*/**",
   "**/packages/ui/src/**",
   "**/packages/design-system/**",
-  "**/packages/mock-services/src/**",
   "**/packages/mock-services/twins/**",
   "**/packages/mock-services/emulators/**",
   "**/packages/platform/src/env.ts",
@@ -38,7 +37,6 @@ export const browserTestDirs = [
   "packages/test/qa",
   "packages/mock-services/e2e",
   "packages/mock-services/twins",
-  "packages/mock-services/test",
   "apps/site/test",
 ] as const;
 

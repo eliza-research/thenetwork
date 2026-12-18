@@ -35,7 +35,7 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { serveSite } from "../../../apps/site/dev.ts";
 import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";
-import { TwinFleet } from "../../mock-services/twins/index.ts";
+import { TwinFleet } from "@vibestack/thenetwork/twins/index.ts";
 
 export { pgAvailable };
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("packages/test/e2e needs Postgres (REQUIRE_PG=1)");

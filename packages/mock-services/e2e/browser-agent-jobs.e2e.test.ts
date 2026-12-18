@@ -4,27 +4,27 @@
 // spec/workIntroChannel.md, "Story: Hand off a work introduction over the right digital channel"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../core/src/index.ts";
-import { startMockServices, type MockServicesServer } from "../src/index.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import {
   BrowserAgentRunner,
   detectPromptInjection,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
-} from "../src/browser-agent.ts";
-import { buildAdversarialBundle } from "../src/seeds/adversarial.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
+import { buildAdversarialBundle } from "@vibestack/thenetwork/seeds/adversarial.ts";
 
 const runBrowserSuite =
   Boolean(process.env.PLAYWRIGHT_MODULE) || process.env.REQUIRE_BROWSER_AGENTS === "1";
 const describeBrowser = runBrowserSuite ? describe : describe.skip;
 
 describeBrowser("Browser Agent E2E — Jobs, Work, MCP & Prompt-Injection Defense", () => {
-  let mock: MockServicesServer;
+  let mock: EmulatorProcess;
   let clock: SimClock;
   let browser: PlaywrightBrowserLike;
 
   beforeAll(async () => {
     clock = new SimClock(Date.UTC(2026, 10, 15, 14, 0, 0));
-    mock = await startMockServices({ port: 0, clock, seed: 101 });
+    mock = await startEmulatorProcess({ startMs: clock.now(), seed: 101 });
     const pw = await loadPlaywrightModule();
     browser = await pw.chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] });
   });

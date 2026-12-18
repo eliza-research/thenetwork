@@ -141,7 +141,7 @@ pnpm run sim                  # the validation layer: evals, onboard, network, m
 pnpm run sim --only network   # one block (the names above); repeatable
 pnpm run sim --quick          # fewer seeds, shorter runs; quality gates become tracked
 pnpm run sim:full             # Full-App Simulation Mode against loopback Digital Twins (needs Postgres)
-pnpm run mocks:dev            # local loopback Digital Twins server (packages/mock-services)
+pnpm run mocks:dev            # Vibestack loopback provider (@vibestack/thenetwork)
 pnpm run typecheck
 pnpm run plugins:check
 pnpm run test:integration     # integration suite incl. the security files (real Postgres on :54339 via dev-pg)
@@ -464,6 +464,8 @@ indicators. Review the content and layout across two or three passes.
   irreversible effects (`vibestack/emulate` or `vercel-labs/emulate`, tracked
   in `packages/mock-services/emulators/manifest.json` per the
   [`external-service-testing` skill](.agents/skills/external-service-testing/SKILL.md)).
+  Follow the [provider guide](packages/mock-services/README.md) to run the shared
+  emulators and verify saved captures.
 - Assert behavior an end user can observe. Leave proved guards and
   transitions to the model except where a journey exercises them. Treat
   safety or consent wording as behavior when its story requires the words.

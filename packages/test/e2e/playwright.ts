@@ -1,4 +1,4 @@
-import { loadPlaywrightModule } from "../../mock-services/src/browser-agent.ts";
+import { loadPlaywrightModule } from "@vibestack/thenetwork/browser-agent.ts";
 
 export const requireBrowserAgents = process.env.REQUIRE_BROWSER_AGENTS === "1";
 export const runBrowserE2e = Boolean(process.env.PLAYWRIGHT_MODULE) || requireBrowserAgents;

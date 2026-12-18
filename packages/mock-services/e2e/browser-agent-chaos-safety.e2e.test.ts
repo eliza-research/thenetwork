@@ -3,22 +3,22 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SimClock } from "../../core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
-import { startMockServices, type MockServicesServer } from "../src/index.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import {
   BrowserAgentLeakError,
   BrowserAgentRunner,
   isAllowedInternalBrowserUrl,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
-} from "../src/browser-agent.ts";
-import { TwinExternalLeakError } from "../src/twin-fetch.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
+import { TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 
 const runBrowserSuite =
   Boolean(process.env.PLAYWRIGHT_MODULE) || process.env.REQUIRE_BROWSER_AGENTS === "1";
 const describeBrowser = runBrowserSuite ? describe : describe.skip;
 
 describeBrowser("Browser Agent E2E — Chaos CAPTCHA Zero-Click Takeover, Loopback Firewall & Outbound LeakGuard", () => {
-  let mock: MockServicesServer;
+  let mock: EmulatorProcess;
   let trapPageServer: HttpServer;
   let clock: SimClock;
   let browser: PlaywrightBrowserLike;
@@ -110,7 +110,7 @@ describeBrowser("Browser Agent E2E — Chaos CAPTCHA Zero-Click Takeover, Loopba
         );
       },
     });
-    mock = await startMockServices({ port: 0, clock, seed: 606 });
+    mock = await startEmulatorProcess({ startMs: clock.now(), seed: 606 });
     const pw = await loadPlaywrightModule();
     browser = await pw.chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] });
   });

@@ -3,8 +3,7 @@
 // spec/friendIntroAge.md, "Story: Introduce teens only to close-age peers in safe friend settings"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "../../core/src/index.ts";
-import { TwinExternalLeakError } from "../../mock-services/src/twin-fetch.ts";
-import { getLastTwilioOtp } from "../../mock-services/src/services/twilio.ts";
+import { TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 import { pgAvailable } from "../../platform/test/pg.ts";
 import { bootEmulateStack, type EmulateStackHandle } from "../../mock-services/scripts/emulate-stack.ts";
 
@@ -107,7 +106,21 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
   }, TIMEOUT_MS);
 
   test("shares ONE MockServicesServer URL across Observatory and Network with strict zero-egress", async () => {
+    expect(stack.simMode.pid).not.toBe(process.pid);
     expect(stack.env.MOCK_SERVICES_URL).toBe(stack.mockUrl);
+    const widgetUrl = `${stack.mockUrl}/turnstile/v0/api.js`;
+    expect(stack.env.TURNSTILE_SITE_KEY).toBeTruthy();
+    for (const site of Object.values(stack.sites)) {
+      const response = await fetch(`${site.origin}/${site.app === "career" ? "join" : "phone"}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-security-policy")).toContain(`script-src 'self' ${stack.mockUrl};`);
+      const html = await response.text();
+      expect(html).toContain(`<meta name="turnstile-sitekey" content="${stack.env.TURNSTILE_SITE_KEY}">`);
+      expect(html).toContain(`<meta name="turnstile-script-url" content="${widgetUrl}">`);
+    }
+    const widget = await fetch(`${widgetUrl}?render=explicit`);
+    expect(widget.status).toBe(200);
+    expect(await widget.text()).toContain("window.turnstile");
 
     const obsManifest = (await fetch(`${stack.observatoryUrl}/api/mocks/manifest`, {
       headers: { authorization: `Bearer ${stack.tokens.observatory}` },
@@ -289,8 +302,8 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     expect(startRes.status).toBe(200);
     jar.take(startRes);
 
-    const lastOtp = getLastTwilioOtp(stack.simMode.mock.registry.session("default"), phone);
-    expect(lastOtp?.code).toBeTruthy();
+    const lastOtp = await stack.simMode.lastOtp(phone);
+    expect(lastOtp).toBeTruthy();
 
     const verifyRes = await fetch(`${friendshipOrigin}/api/auth/otp/verify`, {
       method: "POST",
@@ -299,7 +312,7 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
         origin: friendshipOrigin,
         cookie: jar.header(),
       },
-      body: JSON.stringify({ phone, code: lastOtp!.code }),
+      body: JSON.stringify({ phone, code: lastOtp }),
     });
     expect(verifyRes.status).toBe(200);
     jar.take(verifyRes);
@@ -347,11 +360,11 @@ describe.skipIf(!pgAvailable)("Full-Stack Local Emulation Mode E2E (Single Share
     });
     expect(u13Start.status).toBe(200);
     under13Jar.take(u13Start);
-    const u13Otp = getLastTwilioOtp(stack.simMode.mock.registry.session("default"), u13Phone);
+    const u13Otp = await stack.simMode.lastOtp(u13Phone);
     const u13Verify = await fetch(`${friendshipOrigin}/api/auth/otp/verify`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: friendshipOrigin, cookie: under13Jar.header() },
-      body: JSON.stringify({ phone: u13Phone, code: u13Otp!.code }),
+      body: JSON.stringify({ phone: u13Phone, code: u13Otp }),
     });
     expect(u13Verify.status).toBe(200);
     under13Jar.take(u13Verify);

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { SimClock } from "../../core/src/index.ts";
-import { TwinExternalLeakError } from "../src/index.ts";
+import { TwinExternalLeakError } from "@vibestack/thenetwork";
 import {
   bootEmulateStack,
   EMULATE_DEFAULT_PORTS,
