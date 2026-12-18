@@ -8,11 +8,13 @@ export function pairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
+// Halve each middle value before adding: (a + b) / 2 overflows to Infinity
+// for identical large finite middles such as 1e308 and 1e308.
 export function medianOrNull(xs: readonly number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const m = s.length >> 1;
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+  return s.length % 2 ? s[m]! : s[m - 1]! / 2 + s[m]! / 2;
 }
 
 export function median(xs: readonly number[], empty = 0): number {
