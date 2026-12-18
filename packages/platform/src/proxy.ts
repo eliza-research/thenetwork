@@ -57,12 +57,19 @@ export async function signProxyHeaders(
   secret: string,
   f: Omit<ProxyFacts, "ts"> & ({ ts: number; clock?: never } | { ts?: undefined; clock: { now(): number } }),
 ): Promise<Record<string, string>> {
+  // The verifier reads the ts header as 1-12 digits, so signing must hand it
+  // whole unix seconds in that range: a fractional ts signed as-is would
+  // produce headers its own verifier refuses.
+  const ts = Math.floor(f.ts !== undefined ? f.ts : f.clock.now() / 1000);
+  if (!Number.isSafeInteger(ts) || ts < 0 || ts > 999_999_999_999) {
+    throw new RangeError(`proxy ts must be unix seconds from 0 to 999999999999, got ${f.ts !== undefined ? f.ts : f.clock.now() / 1000}`);
+  }
   const facts: ProxyFacts = {
     method: f.method,
     path: f.path,
     host: f.host,
     ip: f.ip,
-    ts: f.ts !== undefined ? f.ts : Math.floor(f.clock.now() / 1000),
+    ts,
   };
   return {
     [PROXY_HEADERS.ip]: facts.ip,
