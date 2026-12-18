@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { modelCacheKey } from "./quint-check.ts";
+import { modelCacheKey, parseQuintCheckArgs } from "./quint-check.ts";
 
 const root = join(import.meta.dirname, "../..");
 
@@ -35,5 +35,20 @@ describe("quint-check cache key", () => {
     expect(modelCacheKey("module a\n", true, false, Number.POSITIVE_INFINITY)).not.toBe(base);
     expect(modelCacheKey("module a\n", false, true, Number.POSITIVE_INFINITY)).not.toBe(base);
     expect(modelCacheKey("module a\n", false, false, 100)).not.toBe(base);
+  });
+});
+
+describe("quint-check CLI parsing", () => {
+  it("accepts --flag=value and --flag value alike", () => {
+    const eq = parseQuintCheckArgs(["--jobs=4", "--safety-samples=10", "--cache-dir=/tmp/q", "member_age"], {});
+    expect(eq).toMatchObject({ jobs: 4, safetyCap: 10, cacheDir: "/tmp/q", named: ["member_age"] });
+    const spaced = parseQuintCheckArgs(["--jobs", "4", "--verify"], {});
+    expect(spaced).toMatchObject({ jobs: 4, verify: true, safetyCap: Infinity });
+  });
+
+  it("refuses an unknown option instead of running a weaker check", () => {
+    expect(() => parseQuintCheckArgs(["--verfy"], {})).toThrow("unknown option --verfy");
+    expect(() => parseQuintCheckArgs(["--jobs"], {})).toThrow("--jobs takes a value");
+    expect(() => parseQuintCheckArgs(["--jobs=0"], {})).toThrow("--jobs takes a whole number");
   });
 });
