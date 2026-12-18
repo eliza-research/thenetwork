@@ -41,6 +41,9 @@ test("a waiter audience never supplies the worker count", () => {
 });
 
 test.each([
+  ["need two hostesses", "event_staff", 2],
+  ["need two interpreters", "writing_ops", 2],
+  ["need a tutor for three florists", "tutoring", 1],
   ["need two waiters", "event_staff", 2],
   ["need a waiter", "event_staff", 1],
   ["need a waitress", "event_staff", 1],

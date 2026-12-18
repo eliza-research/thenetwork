@@ -1,7 +1,7 @@
 import type { City, Facet, LLM, ChatMessage } from "@thenetwork/core";
 import { precedingBirthdayAge } from "../../../../core/src/generated/memberAge.ts";
 import { loveHomeSpellingAllowed, loveRadiusContextAllowed, loveRadiusMilesInBounds, loveSelfShorthandAllowed } from "../../../../core/src/generated/loveOnboarding.ts";
-import { AGE_AND_CLAUSE, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_NUMBER_END, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITY_IDS, NOT_DISTANT_BIRTHDAY, UNTRUSTED_NOTE, ageBeforeConjunction, agePartEvidenceOf, canBeMatched, canJoin, fenceUntrusted, maskPii, MIN_MEMBER_AGE, normalizeAgeInitialism, ownYouthCue, tryChatJson, unquotedOwnAgeEvidence } from "@thenetwork/core";
+import { AGE_AND_CLAUSE, SPANISH_AGE_END, AGE_BIRTHDAY_AFTER_AGE, AGE_BIRTHDAY_END, AGE_CURRENT_ADVERB, AGE_DISTANT_BIRTHDAY_AFTER_AGE, AGE_LOOSE_TAIL, AGE_NUMBER_END, AGE_PART, AGE_STATED_BIRTHDAY, ARTICLE_AGE_END, CITY_IDS, NOT_DISTANT_BIRTHDAY, UNTRUSTED_NOTE, ageBeforeConjunction, agePartEvidenceOf, canBeMatched, canJoin, fenceUntrusted, maskPii, MIN_MEMBER_AGE, normalizeAgeInitialism, ownYouthCue, tryChatJson, unquotedOwnAgeEvidence } from "@thenetwork/core";
 import { INTERESTS } from "../network/vocabulary.ts";
 import type { Gender, Goal, Slot } from "./profile.ts";
 import { SLOTS } from "./profile.ts";
@@ -187,7 +187,7 @@ const AGE_RULES: { rx: RegExp; age: (m: RegExpExecArray) => number; strict: bool
   { rx: GENDER_WORD_AGE, age: m => Number(m[1]), strict: false },
   { rx: new RegExp(`^\\W*(\\d{2})\\s*[,\\/]\\s*(?:(?:${ADJ_LITE})\\s+)?(?:${G_WOMAN}|${G_MAN}|${G_NB})\\b`), age: m => Number(m[1]), strict: false },
   // Spanish self-age ("tengo 11 años", "tengo 68 años", "cumplo 18 en mayo").
-  { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
+  { rx: new RegExp(`\\btengo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\s*a[nñ]os?(?![a-z])${SPANISH_AGE_END}`), age: m => spanishAgeNum(m[1] ?? ""), strict: true },
   { rx: new RegExp(`\\bcumplo\\s+(\\d{1,2}|${SPANISH_NUM_WORD_RX})\\b(?:\\s*a[nñ]os?)?(?:\\s+(?:en\\s+${SPANISH_MONTH_RX}|pronto|ma[nñ]ana|la\\s+pr[oó]xima|el\\s+pr[oó]ximo))?`), age: m => precedingBirthdayAge(spanishAgeNum(m[1] ?? "")), strict: false },
 ];
 const MINOR_SIGNS: { rx: RegExp; age?: (m: RegExpExecArray) => number }[] = [

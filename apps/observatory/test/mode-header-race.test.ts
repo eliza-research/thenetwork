@@ -11,7 +11,7 @@ import { DAY } from "@thenetwork/core";
 import { createServer, MODE_HEADER, type ObservatoryServer } from "../src/server.ts";
 import { FileAudit, type AuditSink } from "../src/staff.ts";
 import type { ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const TOKEN = "mode-race-admin-token".padEnd(32, "-0123456789abcdef");

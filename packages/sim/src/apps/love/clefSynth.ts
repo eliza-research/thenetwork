@@ -16,8 +16,7 @@
 //   split     25% of photos are held out entirely (never in a label); the ranking check is Kendall's tau
 //             between the fitted, calibrated score and the hidden truth on those unseen photos.
 import { CLEF_FEATURES, CLEF_QUESTIONS, applyHead, type ClefAnswer } from "@thenetwork/engine/src/packs/love/clef.ts";
-import type { ClefWeights } from "@thenetwork/engine/src/packs/love/clefWeights.ts";
-import { DEFAULT_CLEF_WEIGHTS } from "@thenetwork/engine/src/packs/love/clefWeights.ts";
+import { DEFAULT_CLEF_WEIGHTS, type ClefWeights } from "@thenetwork/engine/src/packs/love/clefWeights.ts";
 import { DIMS, fitClefWeights, kendallTau, type Dim, type FitReport, type LabelledPair } from "@thenetwork/engine/src/packs/love/clef-fit/fit.ts";
 import { Rng, hash32 } from "@thenetwork/core";
 import { BODY_TYPES } from "@thenetwork/engine/src/packs/love/appearance.ts";

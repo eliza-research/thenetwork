@@ -7,7 +7,7 @@ import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { createServer, MAX_API_BODY_BYTES, MAX_JSON_BODY_BYTES, SECURITY_HEADERS, type ObservatoryServer } from "../src/server.ts";
 import { PgStaffRoles } from "../src/staff.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 import type { ObsState } from "../src/types.ts";
 
 const T = 60_000;

@@ -12,7 +12,7 @@ import {
 import { loveMetrics, type LoveMetrics } from "../src/apps/love/metrics.ts";
 import { runLoveWorldAsync, type LoveMatcher } from "../src/apps/love/world.ts";
 
-const SEEDS = [13];
+const SEEDS = [13, 14, 15, 16];
 const WEEKS = 2;
 const PER_CITY = 150;
 const WORLD_TIMEOUT_MS = 300_000;
@@ -76,6 +76,20 @@ test("second-date gates fail on a zero random baseline", async () => {
     expect(rate.value).toBe(Infinity);
     expect(rate.pass).toBe(false);
     expect(perSeed.value).toBe(Infinity);
+    expect(perSeed.pass).toBe(false);
+  }
+}, WORLD_TIMEOUT_MS);
+
+test("second-date gates also fail when neither arm has a second date", async () => {
+  const random = await getZeroRandomArm();
+  const love = await getLoveArm();
+  const noSeconds: ArmResult = {
+    ...love,
+    metrics: love.metrics.map(m => ({ ...m, secondDateRate: 0 })),
+  };
+  for (const gs of [gates(noSeconds, random), gates3(noSeconds, random)]) {
+    const { rate, perSeed } = secondDateGates(gs);
+    expect(rate.pass).toBe(false);
     expect(perSeed.pass).toBe(false);
   }
 }, WORLD_TIMEOUT_MS);

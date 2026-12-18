@@ -210,6 +210,18 @@ describe("qualityAndLeague Story 4: adult league gaps, firewalls, and bilateral 
     }
   });
 
+  test.each(["LeagueFriend", "LeagueMentor"] as const)("%s requires evidence from both adults only for a wide gap", lane => {
+    const higher = axis({ economic: 85, domainRung: 80, verifiedEvidence: true, crossCapitalOpen: true, sharedGuild: true });
+    const lower = axis({ economic: 25, domainRung: 60, trajectory: 70, verifiedEvidence: true, crossCapitalOpen: true, sharedGuild: true });
+    const unverifiedHigher = { ...higher, verifiedEvidence: false };
+    const unverifiedLower = { ...lower, verifiedEvidence: false };
+
+    expect(leaguePairAllowed(lane, false, higher, lower)).toBe(true);
+    expect(leaguePairAllowed(lane, false, { ...unverifiedHigher, economic: 40 }, unverifiedLower)).toBe(true);
+    expect(leaguePairAllowed(lane, false, unverifiedHigher, lower)).toBe(false);
+    expect(leaguePairAllowed(lane, false, higher, unverifiedLower)).toBe(false);
+  });
+
   test("wide adult league gaps are blocked unless verified bilateral value compensates per lane", () => {
     const highVis = axis({ economic: 90, socialCapital: 85, domainRung: 85, discretion: 90, publicity: 75, verifiedEvidence: true, trajectory: 80, crossCapitalOpen: true, sharedGuild: true });
     const lowDiscrete = axis({ economic: 20, socialCapital: 25, domainRung: 75, discretion: 85, extractionRisk: 10, verifiedEvidence: true, trajectory: 80, crossCapitalOpen: true, sharedGuild: true });
@@ -239,7 +251,6 @@ describe("qualityAndLeague Story 4: adult league gaps, firewalls, and bilateral 
     expect(leaguePairAllowed("LeagueHire", false, hMgr, hStar)).toBe(true);
     expect(leaguePairAllowed("LeagueHire", false, hMgr, { ...hStar, verifiedEvidence: false })).toBe(false);
 
-    // LeagueMentor compensates 10..30 rung gap when mentee has verified evidence + trajectory >= 65
     const mentor = axis({ domainRung: 80, economic: 85, discretion: 90, verifiedEvidence: true, crossCapitalOpen: true });
     const mentee = axis({ domainRung: 60, economic: 25, discretion: 85, verifiedEvidence: true, trajectory: 70, crossCapitalOpen: true });
     expect(leaguePairAllowed("LeagueMentor", false, mentor, mentee)).toBe(true);

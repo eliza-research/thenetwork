@@ -20,7 +20,7 @@ import {
   type StoryFlow,
 } from "../../../.vibestack/vibestack/qa/evidence.ts";
 import { discoverStories, findStories, slugifyStory } from "../../../.vibestack/vibestack/qa/stories.ts";
-import { EMULATOR_MANIFEST } from "../../mock-services/scripts/vibestack-emulate.ts";
+import { EMULATOR_MANIFEST } from "../emulation/vibestack-emulate.ts";
 import { discoverMonorepoStories, getRepoDefaultBranch } from "../../scripts/vibestack-qa.ts";
 
 import {

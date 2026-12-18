@@ -10,7 +10,7 @@ import { PhotoRelayService, PgPhotoRelayStore } from "../src/photo-relay.ts";
 import { simulatedPhotoScreen, type PhotoScreenImage, type PhotoScreenResult } from "../src/photo-screen.ts";
 import { LocalDiskPhotoStorage, PgPhotoStore, PHOTO_CONSENT, PhotoService } from "../src/photos.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 interface PagePhoto { n: number; shared?: boolean; label?: string | null; addedOn?: string; access?: { firstName: string; state: string; shareRef: string }[] }
 interface PageAnswer { notice?: string; photos?: PagePhoto[]; [key: string]: unknown }
@@ -142,6 +142,32 @@ describe.skipIf(!pgAvailable)("photo pages: one step each, from a link, for the 
       screenAs: (decide: (image: PhotoScreenImage) => PhotoScreenResult) => { verdict = decide; }, cut: () => { allowed = false; }, tick: (ms: number) => { now += ms; },
     };
   }
+
+  test("repeated photo picks preserve one owned item through save and confirmation", async () => {
+    const w = await world();
+    const save = (proposedIds: string[]) => sql.begin(tx => w.relay.saveDraft(tx, {
+      personId: w.sender, app: "love", purpose: "send", threadId: "thread_pages", recipientMemberId: "member_recipient",
+      shownIds: [w.ids[0]!, w.ids[0]!, w.ids[1]!], proposedIds, wantsSet: true, listed: false, prompt: { via: "send" },
+    }));
+    const original = await save([w.ids[1]!, w.ids[0]!, w.ids[1]!]);
+    const read = () => w.relay.draftOf(w.sender, "love");
+    expect(await read()).toMatchObject({
+      personId: w.sender, shownIds: w.ids.slice(0, 2), proposedIds: [w.ids[1], w.ids[0]], wantsSet: true, revision: 1,
+    });
+    await expect(save([(await world()).ids[0]!])).rejects.toThrow(/does not own/);
+    const saved = await save([w.ids[1]!, w.ids[1]!]);
+    expect(saved).toMatchObject({ draftId: original.draftId, revision: 2 });
+    expect(await read()).toMatchObject({ proposedIds: [w.ids[1]], wantsSet: false, revision: 2 });
+    expect(await w.relay.prepareOffer(w.sender, "love", original.draftId, original.revision, w.at())).toBeUndefined();
+    const offer = await w.relay.prepareOffer(w.sender, "love", saved.draftId, saved.revision, w.at());
+    expect(offer?.count).toBe(1);
+    const committed = await sql.begin(tx => offer!.commit(tx));
+    expect(committed.phase).toBe("asking");
+    await w.yes(committed.offerId!);
+    expect(await w.itemsOf(committed.offerId!)).toHaveLength(1);
+    expect(await sql`select photo_id from platform.photo_relay_items where offer_id = ${committed.offerId!}`)
+      .toEqual([{ photo_id: w.ids[1] }]);
+  });
 
   // spec/photoRelayItem.md, "A photo link only serves its own page"
   test("a wrong-purpose request leaves the photo link and proposal untouched", async () => {

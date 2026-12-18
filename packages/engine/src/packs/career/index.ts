@@ -22,10 +22,10 @@ import { careerJudge } from "./judge.ts";
 import { careerVectors } from "./match.ts";
 import { CAREER_CANDIDATE_POST_RULES, CAREER_CANDIDATE_PRE_RULES, CAREER_MEMBER_RULES, CAREER_PAIR_RULES, careerGeo } from "./rules.ts";
 import { stripCareerTag } from "./schema.ts";
-import { careerAllows, SLATE } from "./selection.ts";
+import { careerAllows, firstSlate, SLATE } from "./selection.ts";
 
 /** The pack version carries the slate tuning (selection.ts SLATE), so a tuning change changes it. */
-export const CAREER_PACK_VERSION = `career-pack-0.4.0+slate.${Object.values(SLATE).join(".")}`;
+export const CAREER_PACK_VERSION = `career-pack-0.5.0+slate.${Object.values(SLATE).join(".")}`;
 
 /**
  * Engine config for career/work runs (pass it as `cfgIn`; the shared EngineConfig shape is unchanged).
@@ -45,7 +45,7 @@ export const CAREER_ENGINE_CONFIG: EngineConfigInput = {
   floors: { fit: 0.2, mutualBenefit: 0.1, confidence: 0.3, maxSocialRisk: 0.8, judgeDimension: 0.25 },
   weights: { fit: 1, mutualBenefit: 1, warmPath: 0, novelty: 0, timingFit: 0, activationCost: 0, interruptionCost: 0, load: 0, repetition: 0, socialRisk: 0.2 },
   exploration: { rate: 0, maxShare: 0.15 },
-  selection: { maxProposalsPerCity: 5000, runLoadPenalty: 0, exposureFloorShare: 0, exposureDebtWeight: 0.03, exposureDebtCap: 3 },
+  selection: { maxProposalsPerCity: 5000, runLoadPenalty: 0.08, exposureFloorShare: 0, exposureDebtWeight: 0.03, exposureDebtCap: 3 },
   dispatch: { skipOpenOpportunities: false, billOnlySent: true },
   romance: { requireStatedPrefs: false },
   windowDays: 7,
@@ -92,6 +92,7 @@ export const careerPack: AppPack = {
     novelty: () => 0,
   },
   selection: {
+    priority: firstSlate,
     adjust: (w, c, v, times) => (careerAllows(w, c, times) ? v : -Infinity),
     askQuestions: CAREER_ASK_QUESTIONS,
   },

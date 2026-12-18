@@ -21,7 +21,7 @@ import { RealSource } from "../src/sources/real.ts";
 import { ServiceClient } from "../src/sources/service.ts";
 import { allowed, authenticate, canCrossApp, parseRoles, parseTokenGrants, parseTokens, rolesFor, type AuditSink } from "../src/staff.ts";
 import type { AppHealth, AuditEntry, ObsState, PersonAppPanel, PersonSummary, StaffUser } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 import { webSocketUpgradeStatus } from "./websocket.ts";
 
 const T = 300_000;
