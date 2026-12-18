@@ -72,16 +72,18 @@ const SENSITIVE_KEYS = new Set([
   "secret",
   "token",
   "apikey",
-  "api_key",
-  "access_token",
-  "refresh_token",
+  "accesstoken",
+  "refreshtoken",
   "phone",
+  "phonenumber",
   "e164",
   "email",
-  "birth_date",
+  "emailaddress",
   "birthdate",
   "ssn",
+  "socialsecuritynumber",
 ]);
+const sensitiveKey = (key: string): boolean => SENSITIVE_KEYS.has(key.toLowerCase().replace(/[^a-z0-9]/g, ""));
 
 export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
   if (depth > 8) return { value: "[truncated]", leakDetected: false };
@@ -99,14 +101,16 @@ export function scrubTrajectoryValue(value: unknown, depth = 0): { value: unknow
     let leakDetected = false;
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
-        out[key] = "[redacted]";
+      if (sensitiveKey(key)) {
+        if (key === "__proto__") Object.defineProperty(out, key, { value: "[redacted]", enumerable: true, writable: true, configurable: true });
+      else out[key] = "[redacted]";
         leakDetected = true;
         continue;
       }
       const cleaned = scrubTrajectoryValue(entry, depth + 1);
       if (cleaned.leakDetected) leakDetected = true;
-      out[key] = cleaned.value;
+      if (key === "__proto__") Object.defineProperty(out, key, { value: cleaned.value, enumerable: true, writable: true, configurable: true });
+      else out[key] = cleaned.value;
     }
     return { value: out, leakDetected };
   }
