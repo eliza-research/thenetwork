@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { EngineAsk } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -12,13 +12,13 @@ import { appWiring } from "../service/packs.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
 
-test("Slop reserves a question only on a daily run with an open question slot", async () => {
-  const wiring = appWiring("slop");
+test("Love reserves a question only on a daily run with an open question slot", async () => {
+  const wiring = appWiring("love");
   const planned: (number | undefined)[] = [];
   const fixture = new Mini([
     { id: "a", name: "Alex", age: 30, interests: ["hiking"], romance: { is: "man", seeks: ["woman"] } },
   ], {
-    app: "slop", pack: wiring.pack, hooks: wiring.hooks, engine: wiring.engine,
+    app: "love", pack: wiring.pack, hooks: wiring.hooks, engine: wiring.engine,
     plans: false, growth: false, matchingEnabled: true, maxNewPerDay: 2,
     onEngineRun: log => planned.push(log.funnel.asks),
   });
@@ -37,15 +37,15 @@ test("Slop reserves a question only on a daily run with an open question slot", 
   await fixture.net.tick(fixture.clock.now(), undefined, { matching: true });
   expect(planned).toEqual([0, 0, 1]);
   await fixture.run(2 * HOUR);
-  expect(fixture.log("ask_sent").slice(questions).map(row => row.detail.reason)).toEqual(["slop_widen"]);
+  expect(fixture.log("ask_sent").slice(questions).map(row => row.detail.reason)).toEqual(["love_widen"]);
 });
 
 test.skipIf(!pgAvailable)("a queued profiling question reaches only the member whose exact turn is still open", async () => {
   const url = await migratedDb("engine_question_delivery");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-  const app = APPS.friends;
-  const runtimeId = "friends:nyc";
+  const app = APPS.friendship;
+  const runtimeId = "friendship:nyc";
   const secret = "synthetic-engine-question-delivery";
   const people = [{ name: "Alex", e164: "+12125550801" }, { name: "Drew", e164: "+12125550802" }];
   const calls: SendRequest[] = [];
@@ -86,7 +86,7 @@ test.skipIf(!pgAvailable)("a queued profiling question reaches only the member w
     for (const row of staged) expect(await adapter.queue.statusOf(row.id)).toBe("retry_scheduled");
 
     clock.advance(HOUR);
-    const inbound: TurnRequest = { app: app.id, channel: "blooio", transport: "imessage", from: people[0]!.e164,
+    const inbound: TurnRequest = { app: publicAppId(app.id), channel: "blooio", transport: "imessage", from: people[0]!.e164,
       to: null, messageId: "after-engine-question", text: "I would like to try birdwatching.", receivedAt: clock.now() };
     const body = JSON.stringify(inbound);
     const signed = await svcSign(secret, { id: inbound.messageId, path: TURN_PATH, method: "POST", body, nowS: Math.floor(clock.now() / 1000) });

@@ -880,9 +880,9 @@ export function warmMention(w: World, via: MemberId | undefined, recipient: Memb
   const mv = w.get(via);
   if (!mv || isMinor(mv.m.age) || mv.m.state === "paused" || w.holds.has(via)) return null;
   if (!consented(via) || !consented(others[0]!)) return null;
-  const friends = w.positive.get(via);
-  if (!friends?.has(recipient) || !friends.has(others[0]!)) return null;
-  if ([...friends.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
+  const friendship = w.positive.get(via);
+  if (!friendship?.has(recipient) || !friendship.has(others[0]!)) return null;
+  if ([...friendship.keys()].filter(x => x !== recipient).length < cfg.consent.warmMinAnonymity) return null;
   return mv.m.name.trim().split(/\s+/)[0] || null;
 }
 
@@ -1062,7 +1062,11 @@ export function availabilityProb(ev: AvailabilityEvidence, slot: TimeSlot, now: 
   else if (any > 0) p *= 1 - A.standing.outsideFactor * any;
   // (e) learned from accepted / attended times in the same weekday-or-weekend daypart.
   let pos = 0, neg = 0;
+  const seenHistory = new Set<string>();
   for (const h of ev.history ?? []) {
+    const historyKey = `${h.at}:${h.outcome}`;
+    if (seenHistory.has(historyKey)) continue;
+    seenHistory.add(historyKey);
     if (h.at > now + 14 * DAY) continue;
     const hp = localParts(h.at, ev.tz);
     const hd = (hp.weekday + 1) % 7;
@@ -1208,9 +1212,13 @@ export interface ValueEvent { memberId: MemberId; at: number }
 export function v14(events: readonly ValueEvent[], members: readonly MemberSpan[], start: number, end: number, cfg: AttentionConfig = DEFAULT_ATTENTION): { mean: number; days: number; byDay: { t: number; eligible: number; withValue: number }[] } {
   const by = new Map<MemberId, number[]>();
   for (const e of events) { if (!by.has(e.memberId)) by.set(e.memberId, []); by.get(e.memberId)!.push(e.at); }
+  const spansById = new Map<MemberId, MemberSpan[]>();
+  for (const m of members) { const spans = spansById.get(m.id); if (spans) spans.push(m); else spansById.set(m.id, [m]); }
   const byDay: { t: number; eligible: number; withValue: number }[] = [];
   for (let t = start + DAY; t <= end + 1; t += DAY) {
-    const elig = members.filter(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t));
+    const elig = [...spansById.values()]
+      .filter(spans => spans.every(m => m.adult && t - m.joinedAt >= cfg.v14.minTenureDays * DAY && (m.leftAt === undefined || m.leftAt > t) && (m.onlyWhenAskedAt === undefined || m.onlyWhenAskedAt > t)))
+      .map(spans => spans[0]!);
     if (!elig.length) continue;
     const withValue = elig.filter(m => (by.get(m.id) ?? []).some(x => x <= t && x > t - cfg.v14.windowDays * DAY)).length;
     byDay.push({ t, eligible: elig.length, withValue });
@@ -1248,7 +1256,9 @@ export function attentionMetrics(inp: {
     else { cur.itemIds.push(...e.itemIds); if (e.repliedAt !== undefined && (cur.repliedAt === undefined || e.repliedAt < cur.repliedAt)) cur.repliedAt = e.repliedAt; }
   }
   const ints = [...msgs.values()];
-  const memberWeeks = inp.members.reduce((s, m) => s + Math.max(0, inp.end - Math.max(m.joinedAt, inp.start)) / (7 * DAY), 0);
+  const joinedById = new Map<MemberId, number>();
+  for (const m of inp.members) joinedById.set(m.id, Math.min(joinedById.get(m.id) ?? Infinity, m.joinedAt));
+  const memberWeeks = [...joinedById.values()].reduce((s, joinedAt) => s + Math.max(0, inp.end - Math.max(joinedAt, inp.start)) / (7 * DAY), 0);
   const counted = ints.filter(e => e.at + cfg.annoyance.unansweredHours * HOUR <= inp.end);
   const unanswered = counted.filter(e => e.repliedAt === undefined || e.repliedAt > e.at + cfg.annoyance.unansweredHours * HOUR).length;
   const items = ints.reduce((s, e) => s + Math.max(1, new Set(e.itemIds).size), 0);
@@ -1256,7 +1266,7 @@ export function attentionMetrics(inp: {
   const inWin = (t: number) => t >= inp.start && t <= inp.end;
   const values = inp.values.filter(v => inWin(v.at));
   for (const v of values) first.set(v.memberId, Math.min(first.get(v.memberId) ?? Infinity, v.at));
-  const join = new Map(inp.members.map(m => [m.id, m.joinedAt]));
+  const join = joinedById;
   const ttv = [...first].filter(([id]) => join.has(id)).map(([id, t]) => (t - join.get(id)!) / DAY).sort((a, b) => a - b);
   const safe = (a: number, b: number) => (b ? a / b : 0);
   return {

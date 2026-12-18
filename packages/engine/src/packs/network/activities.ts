@@ -71,14 +71,14 @@ export const ACTIVITIES: ActivityType[] = [
   A("board_game_cafe", "board games at a cafe", "play", ["board_games"], [], ADULTS, { costTier: 1, dayparts: EVENINGS }),
   A("chess_park", "chess in the park", "play", ["chess", "chess_strong"], ["chess_games"], ALL_AGES, { groupSize: [2, 6], costTier: 0, setting: "outdoor", dayparts: DAY_ONLY }),
   // food (restaurants and cafes; everyone pays their own way)
-  A("restaurant_dinner", "dinner at a restaurant", "food", ["cooking", "chef", "hosting"], ["dinner_club", "new_friends"], ADULTS, { costTier: 2, dayparts: EVENINGS, needsBooking: true }),
+  A("restaurant_dinner", "dinner at a restaurant", "food", ["cooking", "chef", "hosting"], ["dinner_club", "new_friendship"], ADULTS, { costTier: 2, dayparts: EVENINGS, needsBooking: true }),
   A("coffee_crawl", "a coffee crawl", "food", ["coffee"], [], ALL_AGES, { costTier: 1, durationMin: 90, dayparts: DAY_ONLY }),
   A("wine_bar", "a wine bar", "food", ["wine"], [], ADULTS, { costTier: 2, ageMin: 21, dayparts: EVENINGS }),
-  A("night_market", "a night market food crawl", "food", ["cooking", "coffee"], ["new_friends"], ADULTS, { costTier: 1, setting: "outdoor", dayparts: ["weekend_evening"] }),
+  A("night_market", "a night market food crawl", "food", ["cooking", "coffee"], ["new_friendship"], ADULTS, { costTier: 1, setting: "outdoor", dayparts: ["weekend_evening"] }),
   // tech and work, as social plans (no pitching, no money)
   A("tech_meetup", "a tech meetup", "tech", ["ai", "startups", "crypto", "hardware", "climate_tech", "ml_engineering", "fundraising", "design", "hardware_eng", "climate_policy"], ["meet_founders", "climate_people", "hardware_collab"], ADULTS, { costTier: 0, dayparts: ["weekday_evening"], category: "social" }),
   // civic: volunteer shifts at existing organizations (growth doc section 3: fulfilling, zero resource draw)
-  A("food_bank_shift", "a food bank volunteer shift", "civic", ["volunteering"], ["new_friends"], ADULTS, { costTier: 0, intensity: 1, durationMin: 180, kind: "volunteer", dayparts: DAY_ONLY }),
+  A("food_bank_shift", "a food bank volunteer shift", "civic", ["volunteering"], ["new_friendship"], ADULTS, { costTier: 0, intensity: 1, durationMin: 180, kind: "volunteer", dayparts: DAY_ONLY }),
   A("park_cleanup", "a park cleanup", "civic", ["volunteering", "gardening", "urbanism", "dogs"], [], ALL_AGES, { costTier: 0, setting: "outdoor", intensity: 1, durationMin: 150, kind: "volunteer", dayparts: DAY_ONLY }),
   A("community_garden", "a community garden workday", "civic", ["gardening", "volunteering"], [], ALL_AGES, { costTier: 0, setting: "outdoor", intensity: 1, durationMin: 180, kind: "volunteer", dayparts: DAY_ONLY }),
   A("walking_tour", "a neighborhood history walk", "civic", ["urbanism", "photography"], [], ALL_AGES, { costTier: 0, setting: "outdoor", durationMin: 90, dayparts: DAY_ONLY }),

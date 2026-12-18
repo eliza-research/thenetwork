@@ -1,6 +1,6 @@
 // spec/photosViewPage.md, "Photo view page"
-import { photoPagePurpose, photoPagePurposeHeader } from "../../../core/src/generated/oneStepPage.ts";
-import type { ViewImageAnswer, ViewOpenAnswer, ViewOpenKind, ViewReportAnswer } from "../../../core/src/generated/photosViewPage.ts";
+import { photoPagePurpose, photoPagePurposeHeader } from "@thenetwork/core/rules/oneStepPage";
+import type { ViewImageAnswer, ViewOpenAnswer, ViewOpenKind, ViewReportAnswer } from "@thenetwork/core/rules/photosViewPage";
 import { photoTokenWellFormed } from "./photoUpload.ts";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 

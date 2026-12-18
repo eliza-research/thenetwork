@@ -5,9 +5,9 @@ import type { ModeIndicatorProps } from "./ModeIndicator.tsx";
 type Context = { canvasElement: HTMLElement };
 
 export const meta: ComponentMeta<ModeIndicatorProps> = {
-  args: { mode: "SimulatedMode", label: "SLOP · SIM · seed 1", details: "Simulated world, seed 1, day 14" },
+  args: { mode: "SimulatedMode", label: "LOVE · SIM · seed 1", details: "Simulated world, seed 1, day 14" },
   examples: {
-    Real: { mode: "RealMode", label: "SLOP · PROD · read-only", details: "Production database, read-only" },
+    Real: { mode: "RealMode", label: "LOVE · PROD · read-only", details: "Production database, read-only" },
     Reconnecting: { connected: false },
   },
   play: {

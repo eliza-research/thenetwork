@@ -42,12 +42,12 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       async fetch(req) {
         const url = new URL(req.url);
         if (url.pathname === "/api/me") {
-          return Response.json({ id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["slop", "peon"] });
+          return Response.json({ id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["love", "career"] });
         }
         if (url.pathname === "/api/mode") return Response.json({ mode: "real" });
         if (url.pathname === "/api/state") {
           return Response.json({
-            env: { mode: "real", app: url.searchParams.get("app") ?? "slop", capabilities: { readOnly: false, staffActions: true } },
+            env: { mode: "real", app: url.searchParams.get("app") ?? "love", capabilities: { readOnly: false, staffActions: true } },
             clock: { now: NOW, start: NOW, day: 1, playing: false, speed: 0, waitingForPlayer: false },
             version: 1, members: [], opportunities: [], edges: [], feed: [], engineRuns: [],
           });
@@ -130,7 +130,7 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       expect(store.revealFor("m1")).toBeUndefined();
 
       // 5. SD-470: late 401 from an older token epoch does not set authNeeded
-      store.me = { id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["slop", "peon"] };
+      store.me = { id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["love", "career"] };
       store.authNeeded = false;
       const stale401 = store.fetch("/api/slow-old-token");
       await oldTokenReqStarted.promise;
@@ -159,8 +159,8 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
 
   test("SD-068, SD-246, SD-466, SD-070: app switch clears SafetyCases & Config, failed poll preserves note, and hold/clear_minor toasts reflect reach", async () => {
     let failNextSafety = false;
-    let holdSafetyForPeon: PromiseWithResolvers<void> | null = null;
-    let holdConfigForPeon: PromiseWithResolvers<void> | null = null;
+    let holdSafetyForCareer: PromiseWithResolvers<void> | null = null;
+    let holdConfigForCareer: PromiseWithResolvers<void> | null = null;
     let nextReach: "app" | "all" = "app";
     const safetyActions: Array<{ app: string; body: Record<string, unknown> }> = [];
     const controlActions: Array<{ app: string; body: Record<string, unknown> }> = [];
@@ -173,7 +173,7 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       cases: [{
         id: `${app}-case-1`,
         memberId: `${app}-m1`,
-        memberName: app === "slop" ? "Slop Alice" : "Peon Bob",
+        memberName: app === "love" ? "Love Alice" : "Career Bob",
         level: "hold",
         status: "held",
         urgent: true,
@@ -198,7 +198,7 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
     });
 
     const configFor = (app: string): ConfigInfo => ({
-      matchingEnabled: app === "slop",
+      matchingEnabled: app === "love",
       canChange: true,
       reviewJudge: null,
       network: {},
@@ -211,13 +211,13 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);
-        const app = url.searchParams.get("app") ?? "slop";
+        const app = url.searchParams.get("app") ?? "love";
         if (url.pathname === "/api/safety" && req.method === "GET") {
           if (failNextSafety) {
             failNextSafety = false;
             return Response.json({ error: "transient_500" }, { status: 500 });
           }
-          if (app === "peon" && holdSafetyForPeon) await holdSafetyForPeon.promise;
+          if (app === "career" && holdSafetyForCareer) await holdSafetyForCareer.promise;
           return Response.json(safetyFor(app));
         }
         if (url.pathname === "/api/safety" && req.method === "POST") {
@@ -226,7 +226,7 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
           return Response.json({ ok: true, reach: nextReach });
         }
         if (url.pathname === "/api/config" && req.method === "GET") {
-          if (app === "peon" && holdConfigForPeon) await holdConfigForPeon.promise;
+          if (app === "career" && holdConfigForCareer) await holdConfigForCareer.promise;
           return Response.json(configFor(app));
         }
         if (url.pathname === "/api/control" && req.method === "POST") {
@@ -261,25 +261,25 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       const { Config, SafetyCases } = await import("../web/admin.tsx");
 
       store.mode = "real";
-      store.app = "slop";
-      store.me = { id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["slop", "peon"] };
-      store.env = { mode: "real", app: "slop", label: "LOCAL", dataset: "test", capabilities: { readOnly: false, staffActions: true, canStep: false, canIntervene: false, hiddenTruth: false } };
+      store.app = "love";
+      store.me = { id: "staff-1", roles: ["admin"], grants: [{ role: "admin", app: "*" }], via: "token", apps: ["love", "career"] };
+      store.env = { mode: "real", app: "love", label: "LOCAL", dataset: "test", capabilities: { readOnly: false, staffActions: true, canStep: false, canIntervene: false, hiddenTruth: false } };
       store.clock = { now: NOW, start: NOW, day: 1, playing: false, speed: 0, waitingForPlayer: false };
       store.network = { kind: "consent", matchingEnabled: true, review: { queued: 0, approved: 0, rejected: 0, expired: 0 }, trust: { watch: 0, hold: 1 }, counters: { abuse: 0 }, gateReasons: {}, requests: { total: 0, fulfilled: 0, probing: 0, waiting: 0, plans: 0 } };
       const counters = { msgsIn: 0, msgsOut: 0, proactive: 0, proposals: 0, accepted: 0, meetings: 0, enjoymentSum: 0, enjoymentN: 0 };
       store.members = new Map([
-        ["slop-m1", { id: "slop-m1", name: "Slop Alice", city: "nyc", joined: true, state: "normal", trust: "hold", minor: false, counters }],
-        ["peon-m1", { id: "peon-m1", name: "Peon Bob", city: "nyc", joined: true, state: "normal", trust: "hold", minor: false, counters }],
+        ["love-m1", { id: "love-m1", name: "Love Alice", city: "nyc", joined: true, state: "normal", trust: "hold", minor: false, counters }],
+        ["career-m1", { id: "career-m1", name: "Career Bob", city: "nyc", joined: true, state: "normal", trust: "hold", minor: false, counters }],
       ]);
 
       root = createRoot(rootEl as unknown as Element);
 
       // --- Part A: SD-466 (failed poll keeps rows & typed note) + SD-070 (reach-aware toast) + SD-068 (app switch clears old rows)
       await act(async () => { root!.render(createElement(SafetyCases)); });
-      await waitFor(() => rootEl.textContent?.includes("Slop Alice") === true, "Slop Alice case loaded");
+      await waitFor(() => rootEl.textContent?.includes("Love Alice") === true, "Love Alice case loaded");
 
       // Expand report row and type a note
-      const reportToggle = [...rootEl.querySelectorAll("button")].find(b => /minor/i.test(b.textContent ?? "") && b.textContent?.includes("Slop Alice"));
+      const reportToggle = [...rootEl.querySelectorAll("button")].find(b => /minor/i.test(b.textContent ?? "") && b.textContent?.includes("Love Alice"));
       expect(reportToggle).toBeDefined();
       await act(async () => { reportToggle!.click(); });
       const noteInput = rootEl.querySelector('input[aria-label="Decision note"]') as unknown as TestInput | null;
@@ -295,7 +295,7 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
         await sleep(50);
       });
       // Rows remain mounted and typed note is preserved
-      expect(rootEl.textContent).toContain("Slop Alice");
+      expect(rootEl.textContent).toContain("Love Alice");
       const stillInput = rootEl.querySelector('input[aria-label="Decision note"]') as unknown as TestInput | null;
       expect(stillInput?.value).toBe("verified single app scope");
 
@@ -317,44 +317,44 @@ describe("Observatory tracked model defects (SYNC-REVEAL/SD-247, SD-470, SD-068,
       await waitFor(() => store.ui.toast?.text === "Minor signal cleared on every app", "clear_minor toast");
       expect(safetyActions.at(-1)?.body.action).toBe("clear_minor");
 
-      // SD-068: Switch app to peon while peon's /api/safety is still in flight -> slop rows clear immediately
-      holdSafetyForPeon = Promise.withResolvers<void>();
+      // SD-068: Switch app to career while career's /api/safety is still in flight -> love rows clear immediately
+      holdSafetyForCareer = Promise.withResolvers<void>();
       await act(async () => {
-        store.app = "peon";
+        store.app = "career";
         store.notify();
         await sleep(50);
       });
-      expect(rootEl.textContent).not.toContain("Slop Alice");
-      holdSafetyForPeon.resolve();
-      await waitFor(() => rootEl.textContent?.includes("Peon Bob") === true, "Peon Bob case loaded");
+      expect(rootEl.textContent).not.toContain("Love Alice");
+      holdSafetyForCareer.resolve();
+      await waitFor(() => rootEl.textContent?.includes("Career Bob") === true, "Career Bob case loaded");
 
       // --- Part B: SD-246 (app switch clears armed matching switch and old config)
-      store.app = "slop";
+      store.app = "love";
       await act(async () => { root!.render(createElement(Config)); });
-      await waitFor(() => [...rootEl.querySelectorAll("button")].some(b => /^Turn off$/i.test((b.textContent ?? "").trim())), "Slop config loaded");
+      await waitFor(() => [...rootEl.querySelectorAll("button")].some(b => /^Turn off$/i.test((b.textContent ?? "").trim())), "Love config loaded");
 
-      // Arm the matching switch on slop
+      // Arm the matching switch on love
       const armBtn = [...rootEl.querySelectorAll("button")].find(b => /^Turn off$/i.test((b.textContent ?? "").trim()));
       expect(armBtn).toBeDefined();
       await act(async () => { armBtn!.click(); });
       expect([...rootEl.querySelectorAll("button")].some(b => /Confirm: turn off/i.test(b.textContent ?? ""))).toBe(true);
 
-      // Switch app to peon while peon's /api/config is still pending -> armed confirm disappears immediately
-      holdConfigForPeon = Promise.withResolvers<void>();
+      // Switch app to career while career's /api/config is still pending -> armed confirm disappears immediately
+      holdConfigForCareer = Promise.withResolvers<void>();
       await act(async () => {
-        store.app = "peon";
+        store.app = "career";
         store.notify();
         await sleep(50);
       });
       expect([...rootEl.querySelectorAll("button")].some(b => /Confirm:/i.test(b.textContent ?? ""))).toBe(false);
       expect(controlActions).toHaveLength(0);
-      holdConfigForPeon.resolve();
-      await waitFor(() => [...rootEl.querySelectorAll("button")].some(b => /^Turn on$/i.test((b.textContent ?? "").trim())), "Peon config loaded");
+      holdConfigForCareer.resolve();
+      await waitFor(() => [...rootEl.querySelectorAll("button")].some(b => /^Turn on$/i.test((b.textContent ?? "").trim())), "Career config loaded");
 
       store.disconnect();
     } finally {
-      holdSafetyForPeon?.resolve();
-      holdConfigForPeon?.resolve();
+      holdSafetyForCareer?.resolve();
+      holdConfigForCareer?.resolve();
       if (root) await act(async () => { root!.unmount(); });
       globalThis.fetch = nativeFetch;
       restoreDom();

@@ -13,7 +13,7 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
   const url = await migratedDb("outbound_state_fence");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 16));
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phones = ["+12125550481", "+12125550482"];
   const calls: SendRequest[] = [];
   const replica = () => {
@@ -25,7 +25,7 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
     } });
     const service = new NetworkService({
       url, clock, log: () => {}, photoStorage: null, adapter: () => adapter,
-      env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friends:nyc", matchingEnabled: false }],
+      env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     });
     return { adapter, service };
   };
@@ -33,7 +33,7 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
   try {
     await a.service.start();
     await b.service.start();
-    const rtA = a.service.runtimes.get("friends:nyc")!, rtB = b.service.runtimes.get("friends:nyc")!;
+    const rtA = a.service.runtimes.get("friendship:nyc")!, rtB = b.service.runtimes.get("friendship:nyc")!;
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const members: Spec[] = [];
     for (const [index, e164] of phones.entries()) {
@@ -95,7 +95,7 @@ test.skipIf(!pgAvailable)("two replicas: a queued text follows the stored Networ
     await rtA.deliver();
     expect(await message("sd020-update")).toBe("expired");
 
-    const version = async () => String((await sql`select xmin::text as v from network.network_state where id='friends:nyc'`)[0]?.v);
+    const version = async () => String((await sql`select xmin::text as v from network.network_state where id='friendship:nyc'`)[0]?.v);
     const storedOptOut = async () => (await sql`select opted_out from network.members where app_id=${app.id} and id=${first!}`)[0]?.opted_out;
     const text = (id: string, body: string) => ({ kind: "message" as const, channel: "sim" as const, messageId: id, from: phones[0]!,
       to: "+12125550480", chatId: phones[0]!, isGroup: false, text: body, mediaUrls: [], transport: "sim" as const, receivedAt: clock.now() });

@@ -5,9 +5,10 @@
 //    Every unit of work (a tick, an inbound message, a staff action) runs under one Postgres advisory
 //    lock and loads the newest state first, so two processes never overwrite each other's saves.
 // The SQL is in packages/network/db/network-state.sql.
-import { fileAt } from "../../core/src/runtime/files.ts";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { engineAttemptAllowed, tickMayEnter, tickMayStartBesideEngine, tickMayTryLock } from "../../core/src/generated/runtimeUnit.ts";
+import { splitNetworkId } from "@thenetwork/platform/apps";
+import { fileAt } from "@thenetwork/core/runtime/files";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { engineAttemptAllowed, tickMayEnter, tickMayStartBesideEngine, tickMayTryLock } from "@thenetwork/core/rules/runtimeUnit";
 import { captureEngine, EngineRunDue, inlineEngine, preparedEngine, type EngineStep } from "./tick-engine.ts";
 import { runStoredNetworkUnit } from "../../core/src/vibe/runtimeUnitShell.js";
 import { reviewStateOf, type ConsentNetwork, type NetworkState } from "./network.ts";
@@ -237,11 +238,7 @@ export async function loadRelayRows(
   return { ...state, relay };
 }
 
-/** '<app>:<city>' -> the app and the city. A legacy id with no ':' ('nyc') is The Network's (ntwrk). */
-export function splitNetworkId(id: string): { app: string; city: string } {
-  const i = id.indexOf(":");
-  return i < 0 ? { app: "ntwrk", city: id } : { app: id.slice(0, i), city: id.slice(i + 1) };
-}
+export { splitNetworkId };
 
 /**
  * Postgres. Run packages/network/db/network-state.sql first (PgStore.migrate() does). The id is the

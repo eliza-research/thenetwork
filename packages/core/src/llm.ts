@@ -846,7 +846,7 @@ function isSelfHostedAllowed(parsed: URL, env: LlmBaseUrlEnv): boolean {
 
 function llmLoopbackAllowed(env: DevLoopbackEnv): boolean {
   if (isDevLoopbackAllowed(env)) return true;
-  const deployedValues = [env.PLATFORM_ENV, env.MARKETING_ENV, env.NETWORK_ENV, env.NODE_ENV]
+  const deployedValues = [env.PLATFORM_ENV, env.NETWORK_ENV, env.NODE_ENV]
     .map(v => v?.trim().toLowerCase())
     .filter((v): v is string => Boolean(v));
   if (deployedValues.some(v => v === "production" || v === "prod" || v === "staging" || v === "stage")) {

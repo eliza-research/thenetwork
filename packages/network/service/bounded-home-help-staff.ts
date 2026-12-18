@@ -1,8 +1,8 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppId } from "@thenetwork/platform/apps";
+import { readCapped } from "@thenetwork/core/body";
 import type { BoundedHomeHelp } from "../src/bounded-help.ts";
 import type { HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 
