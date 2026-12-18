@@ -22,7 +22,7 @@ test("a level-3 candidate meets an HTML5 and CSS3 posting", () => {
   const { intent, facets } = postingFacts(posting);
   const job = seatJob({ facets, intents: [intent] }, "manager");
   const skill = (s: string): Facet => ({
-    id: `cand-${s}`, memberId: "cand", kind: "skill", value: `${s} level 3`, tags: [`peon:skill:${s}:3`],
+    id: `cand-${s}`, memberId: "cand", kind: "skill", value: `${s} level 3`, tags: [`career:skill:${s}:3`],
     scope: "matchable", provenance: "said", confidence: 0.9, validFrom: now, source: "chat", confirmedByMember: true,
   });
   const marks = mustMarks({ facets: [...facets, skill("html5"), skill("css3")] }, "cand", job);
