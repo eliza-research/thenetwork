@@ -217,8 +217,17 @@ export function parseMunicipalOpenDataRows(
     const rawCategories = typeof row.categories === "string"
       ? row.categories.split(/[|,]/).map(s => s.trim().toLowerCase()).filter(Boolean)
       : [];
-    const minAge = listedEventMinimumAge({ title, description: summary, venue, tags: rawCategories });
-    const isAllAgesSafe = minAge === 0 && !ALCOHOL_OR_NIGHTLIFE_RE.test(combined) && venue.length > 0;
+    // Screen age/alcohol cues on the untruncated source text: the 220-char
+    // summary can cut off a "21+ only" or wine-tasting note that appears
+    // later in a long municipal description, and vettedAllAges is the gate
+    // that lets this event reach minor members.
+    const screenTitle = cleanExternalSnippet(row.title ?? row.event_name ?? row.name, 1000);
+    const screenDesc = cleanExternalSnippet(row.description ?? row.summary ?? row.categories ?? "", 4000);
+    const screenVenue = cleanExternalSnippet(row.location ?? row.parknames ?? row.venue ?? row.site_name ?? "", 1000);
+    const minAge = listedEventMinimumAge({ title: screenTitle, description: screenDesc, venue: screenVenue, tags: rawCategories });
+    const isAllAgesSafe = minAge === 0 &&
+      !ALCOHOL_OR_NIGHTLIFE_RE.test(`${screenTitle} ${screenDesc} ${screenVenue}`) &&
+      venue.length > 0;
     const url = resolveMunicipalLink(row.link ?? row.url ?? row.event_url, city);
 
     const stableId = idPart || title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48);
