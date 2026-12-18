@@ -140,7 +140,7 @@ export class Notifier {
    * texts it again. `deliveryId` must not start with "ntf_" (those are the scheduler's own).
    */
   async recordSent(input: InboxItemInput, d: { deliveryId: string; channel: Channel; countsTowardCap: boolean; sentAt: number }) {
-    if (d.deliveryId.startsWith("ntf_")) throw new Error("ntf_ delivery ids belong to the scheduler");
+    if (typeof d.deliveryId === "string" && d.deliveryId.trim().toLowerCase().startsWith("ntf_")) throw new Error("ntf_ delivery ids belong to the scheduler");
     requireSummary(input);
     return this.store.addDelivered(input, { deliveryId: d.deliveryId, target: d.channel, countsTowardCap: d.countsTowardCap, sentAt: d.sentAt });
   }
