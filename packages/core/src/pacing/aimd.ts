@@ -116,7 +116,7 @@ export class AimdController {
     this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
     this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
     this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-        this.nextAllowedAtMs = Math.min(
+    this.nextAllowedAtMs = Math.min(
       opts.initial?.nextAllowedAtMs ?? 0,
       this.clock.now() + MAX_RETRY_AFTER_MS,
     );
