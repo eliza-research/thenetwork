@@ -50,6 +50,7 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   if (!n) return "Unnamed member";
   if (reveal) return n;
   const [first, ...rest] = n.split(/\s+/);
+  while (rest.length > 1 && /^(?:jr|sr|ii|iii|iv|v)\.?$/i.test(rest[rest.length - 1]!)) rest.pop();
   const last = rest[rest.length - 1];
   // The stored name is member-supplied and only length-checked at join, so the
   // first token can itself be a contact detail ("maya@example.com Smith").
