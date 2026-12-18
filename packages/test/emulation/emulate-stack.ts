@@ -94,6 +94,14 @@ export function parseEmulatePort(raw: string | undefined, fallback: number): num
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 65535 ? parsed : fallback;
 }
 
+export function resolveEmulatePortOption(name: string, raw: number | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  if (!Number.isInteger(raw) || raw < 0 || raw > 65535) {
+    throw new Error(`Invalid ${name}: ${raw} (expected an integer port between 0 and 65535)`);
+  }
+  return raw;
+}
+
 export function resolveAllowedDevPgPort(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.OBSERVATORY_PG_PORT?.trim();
   if (raw) {
@@ -312,6 +320,10 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const autonomousMatchmaker = opts.autonomousMatchmaker !== false;
   const enableAllMatching = opts.enableAllMatching !== false;
   const cities: readonly SeedCity[] = opts.cities ?? ["nyc", "sf", "la", "chicago", "miami"];
+  const mockPort = resolveEmulatePortOption("mockPort", opts.mockPort, ephemeral ? 0 : parseEmulatePort(process.env.MOCK_SERVICES_PORT, EMULATE_DEFAULT_PORTS.mock));
+  const apiPort = resolveEmulatePortOption("apiPort", opts.apiPort, ephemeral ? 0 : parseEmulatePort(process.env.PLATFORM_API_PORT, EMULATE_DEFAULT_PORTS.api));
+  const staffPort = resolveEmulatePortOption("staffPort", opts.staffPort, ephemeral ? 0 : parseEmulatePort(process.env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff));
+  const observatoryPort = withObservatory ? resolveEmulatePortOption("observatoryPort", opts.observatoryPort, ephemeral ? 0 : parseEmulatePort(process.env.OBSERVATORY_PORT, EMULATE_DEFAULT_PORTS.observatory)) : EMULATE_DEFAULT_PORTS.observatory;
   const log = createLogger(Boolean(opts.verbose), ephemeral);
 
   const tokens: EmulateStackTokens = {
@@ -351,8 +363,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     }
     cleanupSteps.push(() => restoreManagedEnv());
 
-    const mockPort = opts.mockPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.MOCK_SERVICES_PORT, EMULATE_DEFAULT_PORTS.mock));
-    const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld ? timeScale : 1)));
+      const twilioVerifyTtlMs = Math.max(10 * 60_000, Math.round(10 * 60_000 * (withLivingWorld ? timeScale : 1)));
     const simMode = await startEmulatorProcess({
       verifyTtlMs: twilioVerifyTtlMs,
       port: mockPort,
@@ -525,9 +536,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     });
     await svc.start();
 
-    const apiPort = opts.apiPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.PLATFORM_API_PORT, EMULATE_DEFAULT_PORTS.api));
-    const staffPort = opts.staffPort ?? (ephemeral ? 0 : parseEmulatePort(process.env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff));
-    const backendConfig = loadConfig({
+        const backendConfig = loadConfig({
       ...stackEnv,
       DATABASE_URL: dbUrl,
       PORT: String(apiPort),
@@ -659,9 +668,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
           rmSync(obsTmpDir, { recursive: true, force: true });
         });
       }
-      const observatoryPort =
-        opts.observatoryPort ??
-        (ephemeral ? 0 : parseEmulatePort(process.env.OBSERVATORY_PORT, EMULATE_DEFAULT_PORTS.observatory));
       observatory = await createObservatoryServer({
         port: observatoryPort,
         hostname: HOST,
