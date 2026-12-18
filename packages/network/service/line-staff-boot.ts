@@ -39,8 +39,11 @@ const CHANNEL_NAMES = {
 export function configuredChannel(e: Env, argv: readonly string[]): ChannelName {
   if (channelSettingInvalid(e.NETWORK_CHANNEL ?? "")) throw new Error(`NETWORK_CHANNEL=${e.NETWORK_CHANNEL} is not blooio or eliza_cloud; leave it empty for dry-run sends`);
   const channel = sendChannel(e.NETWORK_CHANNEL ?? "", argv.includes("--dry-run"), networkRoutePolicy(e) !== undefined);
-  if (channelCredentialsMissing(channel, Boolean(e.BLOOIO_API_KEY), Boolean(e.BLOOIO_FROM || e.BLOOIO_FROM_NUMBER),
-    Boolean(e.NETWORK_CLOUD_DELIVERY_ORIGIN), (e.SERVICE_TURN_SECRET ?? "").length)) {
+  // A whitespace-only credential is missing, not configured: it would pass this
+  // gate and then fail at the provider, instead of refusing the start here.
+  const present = (value: string | undefined) => Boolean(value?.trim());
+  if (channelCredentialsMissing(channel, present(e.BLOOIO_API_KEY), present(e.BLOOIO_FROM) || present(e.BLOOIO_FROM_NUMBER),
+    present(e.NETWORK_CLOUD_DELIVERY_ORIGIN), (e.SERVICE_TURN_SECRET ?? "").trim().length)) {
     throw new Error(channel === "BlooioChannel" ? "NETWORK_CHANNEL=blooio needs BLOOIO_API_KEY and BLOOIO_FROM"
       : `NETWORK_CHANNEL=eliza_cloud needs NETWORK_CLOUD_DELIVERY_ORIGIN, BLOOIO_FROM and SERVICE_TURN_SECRET of at least ${minimumSecretLength} characters`);
   }
