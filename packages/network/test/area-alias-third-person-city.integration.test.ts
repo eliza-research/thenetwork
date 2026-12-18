@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { SimClock } from "@thenetwork/core";
+import { publicAppId, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
@@ -26,8 +26,8 @@ test.skipIf(!pgAvailable).each<{ city: "sf" | "chicago"; text: string; area: str
   const sql = new SQL(url);
   const clock = new SimClock(START_MS);
   const turnSecret = "synthetic-area-alias-city-signing-key";
-  const app = APPS.friends;
-  const appRuntime = `friends:${city}`;
+  const app = APPS.friendship;
+  const appRuntime = `friendship:${city}`;
   const e164 = "+12125550981";
   const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null,
     adapter: (_net, runtime) => new BlooioAdapter({ app: runtime.app.id, city: runtime.city, clock, from: "+12125550980", env: {}, log: () => {},
@@ -42,7 +42,7 @@ test.skipIf(!pgAvailable).each<{ city: "sf" | "chicago"; text: string; area: str
     if (!joined.ok) throw new Error("Fixture join was refused");
     const input: TurnRequest = {
       messageId: "fixture-area-alias-city-1", channel: "blooio", transport: "imessage",
-      app: app.id, receivedAt: clock.now(), from: e164, to: null, text,
+      app: publicAppId(app.id), receivedAt: clock.now(), from: e164, to: null, text,
     };
     clock.advance(60_000);
     const json = JSON.stringify({ ...input, receivedAt: clock.now() });
