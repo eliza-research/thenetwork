@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { spawnProcess } from "../../packages/core/src/runtime/process.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../packages/db/test/pg.ts";
 
 const REPO = resolve(import.meta.dirname, "../..");
 const OTP = { OTP_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "ACfake", TWILIO_AUTH_TOKEN: "fake", TWILIO_VERIFY_SERVICE_SID: "VAfake" };

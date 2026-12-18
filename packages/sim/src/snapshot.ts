@@ -36,7 +36,7 @@ export interface SnapshotFeatures {
   planAgainEdges?: boolean;
   strataProjections?: boolean;
 }
-/** Default since engine v1.2 (docs/results/2026-10-07-engine-v1.2.md). */
+/** Default since engine v1.2 (archived 2026-10-07 engine v1.2 report). */
 export const SNAPSHOT_FEATURES: SnapshotFeatures = { eventsPerWeek: 6, shareInterests: true, hostTags: true, romancePrefs: true, strataProjections: true };
 /** Share of stated interests a member agrees to have mentioned (synthetic dataset: 0.6). */
 export const SHARE_CONSENT = 0.6;

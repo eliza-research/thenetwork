@@ -13,6 +13,7 @@ import { memberIdResolver } from "../../world.ts";
 import { mutualMarkets } from "./geo.ts";
 import { LOVE_DEFAULT_OPTIONS, type LovePackOptions } from "./options.ts";
 import { SLOTS, loveProfiles, type LoveProfile, type Slot } from "./profile.ts";
+import { reviewReason } from "./rules.ts";
 import { loveActivity, loveRedLinesOf } from "./score.ts";
 import { distanceBand, type DistanceBand } from "./zips.ts";
 
@@ -95,6 +96,7 @@ export function planFirstDate(
 ): DatePlan | null {
   const adults = first.adult && partner.adult && canBeMatched(first.age) && canBeMatched(partner.age);
   if (!loveDateProfilesAllowed(first.id !== partner.id, adults, first.optedIn && partner.optedIn, first.paused || partner.paused)) return null;
+  if (reviewReason(first, o) || reviewReason(partner, o)) return null;
   const mm = mutualMarkets(first, partner, o, markets);
   if (!mm.length) return null;
   const prefA = venueCtx?.memberPrefs?.[0];

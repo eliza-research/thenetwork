@@ -1,4 +1,4 @@
-// Planted-structure worlds for matching validation (docs/results/2026-11-16-matching-backend-gap-analysis.md,
+// Planted-structure worlds for matching validation (archived 2026-11-16 matching backend gap analysis report,
 // "Validation plan"). The generator plants hidden circles, a hidden standing per lane, and offers
 // and seeks, then shows the engine only the facets a real member would have. The hidden truth stays
 // in packages/sim: network code never reads it (AGENTS.md, "Code invariants").

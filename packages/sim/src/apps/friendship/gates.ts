@@ -1,5 +1,5 @@
 // Friendship launch gates. OFFICIAL: the replacement gates the founder adopted on 2026-10-08
-// (docs/results/2026-10-08-friendship-pack.md, "Gates"), plus the gates that held as proposed. The harm
+// (archived 2026-10-08 friendship pack report, "Gates"), plus the gates that held as proposed. The harm
 // gate counts TOTAL harm vs random (coordinator's decision, 2026-10-08). TRACKED (non-blocking):
 // harm from undetected adversaries vs random, and the 12-week repeat rate counting crew handoffs.
 // HISTORICAL: the gates first proposed, kept for the record (V14 >= 60% was infeasible at 400

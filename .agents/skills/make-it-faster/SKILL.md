@@ -51,7 +51,7 @@ Respect [AGENTS.md, "Hard rules"](../../../AGENTS.md#hard-rules): never add `use
 Per [AGENTS.md, "Writing code"](../../../AGENTS.md#writing-code), a small edit must rerun only what it touches, and a full run should stay as fast as possible.
 
 - **Turborepo graph and caching (`turbo.json`):** check `pnpm exec turbo run <task> --dry=json` for overly broad `inputs` (tests, docs, `.DS_Store`, `.alchemy/`, `.wrangler/`, `.spec-cache/`, generated files) poisoning `build` or `gen` caches, missing `outputs`, needless task edges serializing parallel work, or volatile env vars leaking into cache keys instead of `passThroughEnv` on uncached tasks.
-- **Typecheck, Vite, and lint latency:** keep `deploy/` and `alchemy.run.ts` isolated in `deploy/tsconfig.json` and ESLint's `untyped` list ([alchemy](../alchemy/SKILL.md)) so `pnpm lint:js` stays fast and never OOMs; tighten wide `tsconfig.json` scopes and eliminate redundant build steps.
+- **Typecheck, Vite, and lint latency:** keep `apps/site/deploy/` and `packages/deploy/alchemy.run.ts` isolated in `packages/deploy/tsconfig.alchemy.json` and ESLint's `untyped` list ([alchemy](../alchemy/SKILL.md)) so `pnpm lint:js` stays fast and never OOMs; tighten wide `tsconfig.json` scopes and eliminate redundant build steps.
 - **Test and check loop:** consolidate Vitest journeys repeating heavy database/server/DOM setup instead of sharing helpers or extending existing journeys ([AGENTS.md, "Tests"](../../../AGENTS.md#tests)); avoid Chromium (`pnpm test:browser`) for behavior already proved by the spec or covered in Node; preserve `.spec-cache/` and Vitest receipts rather than bypassing them; tune sluggish Quint simulation (`weight_` or wide `<param>Values`) only without weakening any rule ([sync](../sync/SKILL.md)).
 
 ## Phase 2: Triage and apply in verifiable units
@@ -75,7 +75,7 @@ Apply one optimization hypothesis per unit ([principle-sequence-verifiable-units
    - `pnpm check` (follow [sync](../sync/SKILL.md) if any spec changed),
    - `pnpm lint` and `pnpm analyze` (when defined),
    - `pnpm test:browser` plus a quick check in the running build for UI/rendering changes,
-   - `pnpm test:deploy` when Workers, Durable Objects, static assets, or `alchemy.run.ts` changed.
+   - `pnpm test:deploy` when Workers, Durable Objects, static assets, or `packages/deploy/alchemy.run.ts` changed.
 
 ## Report
 

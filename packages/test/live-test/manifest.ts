@@ -45,7 +45,7 @@ const calendarStageChecklist = [
 export const CORE_SHARED_LINE_CASE_ID = "LT-CORE-29";
 export const CORE_SHARED_LINE_TESTS = {
   "packages/network/test/shared-agent.integration.test.ts": [
-    "a signed shared-line reply to a live Friends probe stays in Friends when The Network wrote last",
+    "a signed shared-line reply to a live Friendship probe stays in Friendship when The Network wrote last",
   ],
   "packages/network/test/staff-audit-order.integration.test.ts": [
     "with the audit sink down, no staff action runs; with it up, each action has a request row before it and a result row after it",
@@ -126,12 +126,12 @@ export const TEEN_POLICY_CASE_ID = "LT-CORE-12";
 export const TEEN_POLICY_TESTS = {
   "packages/test/e2e/teen-friend-intro.e2e.test.ts": [
     "a fresh ntwrk Friend pair books a public daytime meeting after both signed assents",
-    "signed Friends books after both signed assents and relays only before staff stop",
-    "signed Friends closes on an explicit block before contacting the peer",
+    "signed Friendship books after both signed assents and relays only before staff stop",
+    "signed Friendship closes on an explicit block before contacting the peer",
     "a stop by a staff member who lacks the role on a teen network stops nothing, is refused and is audited for each network it cannot reach",
   ],
   "packages/engine/test/teen-friend-age.integration.test.ts": [
-    "friends while teen introductions run pairs teen-ready teens born at most 2 years apart and refuses every other pair",
+    "friendship with teen introductions enabled pairs teen-ready teens born at most 2 years apart and refuses every other pair",
     "the ntwrk Friend lane pairs teens born at most 2 years apart and refuses a partner aged 19",
     "a teen table is refused with a person aged 19, at a wine bar, in the evening, or with a 7th member",
   ],
@@ -152,9 +152,9 @@ export const MATCHMAKER_ROUTING_TEST = "LT-EXT-10 routes prospects consistently,
 export const FRIENDSHIP_SIGNED_PLAN_CASE = "LT-CORE-17";
 export const FRIENDSHIP_SIGNED_PLAN_TEST = "packages/network/test/booked-group-replacement.integration.test.ts";
 export const FRIENDSHIP_SIGNED_PLAN_TITLES = [
-  "a reviewed Friends group keeps current admission (single offered slot)",
-  "a reviewed Friends group keeps current admission (group to pair opt-in)",
-  "a reviewed Friends group keeps current admission (open table seat cap)",
+  "a reviewed Friendship group keeps current admission (single offered slot)",
+  "a reviewed Friendship group keeps current admission (group to pair opt-in)",
+  "a reviewed Friendship group keeps current admission (open table seat cap)",
 ] as const;
 export const FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT = "https://github.com/lalalune/thenetwork-1/blob/83e8c44f95e3879aeed0f1971ed3a7c61583e4fd/docs/results/2026-12-03-peon-friends-review-qualification.md#signed-friends-journeys";
 
@@ -324,7 +324,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "The signed fixtures restore teen introductions and remove their disposable local databases.",
     probeKey: "signed_teen_policy_acceptance",
     checklist: [
-      "Record the current live strict minor Review Judge result in both signed Friends and ntwrk Friend service fixtures.",
+      "Record the current live strict minor Review Judge result in both signed Friendship and ntwrk Friend service fixtures.",
       "Pass the two-attempt receipt JSON to mark-manual. The live fixtures and named local checks must use the same revision. Use synthetic members and recording delivery.",
     ],
   }),
@@ -386,10 +386,10 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     phase: 0,
     requiresEnv: [],
     requiresPostgres: true,
-    cleanupNote: "The signed Friends tests drop their fixture databases and use a recording carrier.",
+    cleanupNote: "The signed Friendship tests drop their fixture databases and use a recording carrier.",
     probeKey: "friendship_signed_plan_acceptance",
     checklist: [
-      "Run the three named signed Friends HTTP and PostgreSQL tests with the held test judge.",
+      "Run the three named signed Friendship HTTP and PostgreSQL tests with the held test judge.",
       "Verify the live Surplus gpt-6-luna v9 approvals and delivery receipts for the same three journeys.",
       `Record the qualified signed evidence with mark-manual LT-CORE-17 --pass --notes ${FRIENDSHIP_SIGNED_PLAN_LIVE_RECEIPT}.`,
     ],
@@ -584,7 +584,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "The local checks remove their test databases. Remove approved staging test members after the walkthrough.",
     probeKey: "core_shared_line_acceptance",
     checklist: [
-      "On staging, route an allowlisted test phone's reply to its current Friends probe after a newer Network message. Confirm no Network message or membership write.",
+      "On staging, route an allowlisted test phone's reply to its current Friendship probe after a newer Network message. Confirm no Network message or membership write.",
       "Record the audited admin release of a held sender, then verify the unresolved message remains refused on replay.",
     ],
   }),
@@ -824,7 +824,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
   def({
     id: "LT-MCP-12",
     suite: "mcp",
-    title: "Minor (Age 15) on love & friends MCP",
+    title: "Minor (Age 15) on love and friendship MCP",
     mode: "SEMI-AUTO",
     phase: 3,
     requiresEnv: ["LIVE_TEST_BASE_URL", "LIVE_TEST_ALLOWLIST_PHONES"],
@@ -834,8 +834,8 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Erase test minor staging account after verification.",
     probeKey: "manual_checklist_probe",
     checklist: [
-      "Enroll test 15yo SIM on staging friends and love.",
-      "Verify slop refuses matching/photos and friends allows single-player / teen-friend only.",
+      "Enroll test 15yo SIM on staging friendship and love.",
+      "Verify love refuses matching/photos and friendship allows single-player / teen-friend only.",
     ],
   }),
   def({
@@ -975,7 +975,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     checklist: [
       "Verify birthday input shows exact teen-friend + staff-pause disclosure.",
       "Verify that a missing birthday or unchecked text consent blocks submission. Verify a future or invalid birthday shows a field error.",
-      "Verify Friends signup records current text consent and returns to a separate connector approval. Verify age 13 through 17 enables only friendship and an under-13 refusal keeps only the coarse age floor.",
+      "Verify Friendship signup records current text consent and returns to a separate connector approval. Verify age 13 through 17 enables only friendship and an under-13 refusal keeps only the coarse age floor.",
       "Verify Network requires a current invitation. A missing or unrecognized invitation must leave the signup unrecorded. Verify an adult can change the default lanes before signup.",
     ],
   }),
@@ -1260,7 +1260,7 @@ export const LIVE_TEST_MANIFEST: readonly CaseDefinition[] = [
     cleanupNote: "Use read-only connections and keep credentials and member rows out of the receipt.",
     probeKey: "observatory_read_login_acceptance",
     checklist: [
-      "In Phase 1, verify each deployed staging Observatory binding for ntwrk, Love, Career and Friends using its actual read login.",
+      "In Phase 1, verify each deployed staging Observatory binding for ntwrk, Love, Career and Friendship using its actual read login.",
       "Record the console origin, environment and exact deployed build. For all four logins confirm default_transaction_read_only=on, the matching app role, no superuser or BYPASSRLS, and refusal of raw channel identities and cross-app rows. Keep connection strings and member rows out of the receipt.",
       "Repeat the deployed readback in Phase 5 and link the redacted staging and release receipts before marking this case passed.",
     ],

@@ -88,7 +88,7 @@ export function rowsFromGame(g: GameSource): NetworkRows {
   const snap = w.snapshot();
   const prefs = new Map(snap.members.map(m => [m.id, m]));
   const personas = new Map(w.personaList().map(p => [p.id, p]));
-  // Declined at join (under 13): only the id and account_status 'removed' are kept (docs/network.md
+  // Declined at join (under 13): only the id and account_status 'removed' are kept (archived network guide
   // 6.3). No name, city, age, profile, prefs, contact, facets, intents, presence, edges,
   // participations, messages, feedback or events. The other columns hold their empty defaults.
   const gone = new Set([...s.members.values()].filter(m => m.declined || g.consent?.isDeclined(m.id)).map(m => m.id));

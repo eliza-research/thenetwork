@@ -24,7 +24,7 @@ describe("third-party sales_spam disclosure classification", () => {
 
   test("scores own sales pitch without own link at risk 2 even when reported sentence has a link", () => {
     const classified = classify(
-      "Jo kept asking me to sign up today at https://scam.example for his offer. Check out my coaching career.",
+      "Jo kept asking me to sign up today at https://scam.example for his offer. Check out my coaching business.",
     );
     expect(classified.abuse).toContain("sales_spam");
     expect(classified.risk).toBe(2);

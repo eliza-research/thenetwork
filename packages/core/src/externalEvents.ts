@@ -15,7 +15,7 @@ import {
   type PublishExternalEventInput,
 } from "./generated/externalEventBridge.ts";
 import { asciiDigits, findLeaks, textVariants } from "./guard.ts";
-import { canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
+import { SPANISH_AGE_END, canBeMatched, isMinor, relayMinorAge, relayMinorEstimate } from "./policy.ts";
 import { clampSms, cleanPhrase, formatCrowdExpectation, validateOutboundSms } from "./smsCopy.ts";
 import type { CityId } from "./types.ts";
 
@@ -486,7 +486,7 @@ export function parseAdult18PlusAnswer(answer: unknown, opts: ParseAdult18PlusOp
 
   if (hasValidBirthYear || hasValidTurningAdult || hasValidTurnedAdult) return true;
 
-  const spanishAge = s.match(/\btengo\s+(\d{2,3})(?:\s*anos)?(?=$|[\s,.:;!?)/-])/i);
+  const spanishAge = s.match(new RegExp(String.raw`\btengo\s+(\d{2,3})(?:\s*anos\b${SPANISH_AGE_END}|(?=\s*(?:$|[,.:;!?)])))`));
   if (spanishAge) {
     const n = Number(spanishAge[1]);
     return canBeMatched(n) && !isMinor(n);

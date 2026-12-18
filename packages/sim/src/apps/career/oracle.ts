@@ -8,7 +8,7 @@
 //   P(accept)                 pay over the true floor, work model, appeal; best offer wins
 //   P(90-day retention)       true fit, pay headroom, work model, retention propensity
 //   quality of hire           sigmoid(true quality) x retained
-// Calibration targets (docs/results/2026-10-08-career-pack.md 2): 7-10% of interviewed candidates
+// Calibration targets (archived 2026-10-08 career pack report 2): 7-10% of interviewed candidates
 // get offers and 11-17 interviews per hire on job-board matching (Gem / Ashby 2026), offer
 // acceptance about 73-84%, median time-to-fill about 44 days (SHRM 2025).
 import type { MemberId } from "@thenetwork/core";

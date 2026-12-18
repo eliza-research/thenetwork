@@ -9,7 +9,7 @@ import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { FileAudit } from "../src/staff.ts";
 import type { GameSource } from "../src/sources/game.ts";
 import type { SearchHit } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("HTTP search returns the newest eligible matches in game and real histories", async () => {
   const url = await testDb(), sql = new SQL(url);

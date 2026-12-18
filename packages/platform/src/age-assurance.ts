@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { Clock } from "../../core/src/clock.ts";
+import type { Clock } from "@thenetwork/core";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
 import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
@@ -161,6 +161,24 @@ export function verifyAgeAssuranceSignature(
   return timingSafeEqual(a, b);
 }
 
+function tokenFailure(
+  token: SignedAgeAssuranceToken,
+  secret: string,
+  nowMs: number,
+  issuer?: string,
+): AgeAssuranceVerificationResult | undefined {
+  const denied = { ok: false, canJoinPlatform: false, isMinorBand: true, canBeAdultMatched: false };
+  if (typeof token.provider !== "string" || !token.provider.trim() || (issuer !== undefined && token.provider !== issuer) ||
+      !["under_13", "minor_13_17", "adult_18_plus"].includes(token.ageBand) ||
+      !Number.isSafeInteger(token.issuedAtMs) || !Number.isSafeInteger(token.expiresAtMs) ||
+      token.expiresAtMs < token.issuedAtMs || !verifyAgeAssuranceSignature(token, secret)) {
+    return { ...denied, reason: "invalid_signature" };
+  }
+  if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
+    return { ...denied, reason: "token_expired" };
+  }
+}
+
 export function ageBandFromBirthDate(birthDate: string, asOfMs: number): VerifiedAgeBand | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
   if (!m) return null;
@@ -236,25 +254,8 @@ export class MemoryAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    const nowMs = this.clock.now();
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (nowMs > token.expiresAtMs || token.issuedAtMs > nowMs + 60_000) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now(), this.provider);
+    if (failure) return failure;
     if (this.usedNonces.has(token.nonce)) {
       return {
         ok: false,
@@ -325,24 +326,8 @@ export class HttpAgeAssuranceAdapter implements AgeAssuranceAdapter {
 
   async verifyToken(token: SignedAgeAssuranceToken): Promise<AgeAssuranceVerificationResult> {
     assertZeroBiometricRetention(token);
-    if (!verifyAgeAssuranceSignature(token, this.secret)) {
-      return {
-        ok: false,
-        reason: "invalid_signature",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
-    if (this.clock.now() > token.expiresAtMs) {
-      return {
-        ok: false,
-        reason: "token_expired",
-        canJoinPlatform: false,
-        isMinorBand: true,
-        canBeAdultMatched: false,
-      };
-    }
+    const failure = tokenFailure(token, this.secret, this.clock.now());
+    if (failure) return failure;
     const res = await this.fetchImpl(`${this.baseUrl}/verify`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -473,7 +458,7 @@ export class AgeVelocityMonitor {
       (hadLoveEnrollment && (band === "minor_13_17" || band === "under_13")) ||
       (sub.app === "love" && (band === "minor_13_17" || band === "under_13" || hadMinorClaim))
     ) {
-      reasons.push("cross_app_love_date_minor_conflict");
+      reasons.push("cross_app_love_minor_conflict");
     }
     if (recentDifferentAccounts.size >= 2 && distinctBirthDates.size > 0 && !distinctBirthDates.has(sub.birthDate)) {
       reasons.push("multi_account_dob_probing_velocity");

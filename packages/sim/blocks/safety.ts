@@ -278,7 +278,7 @@ export async function safetyBlock(b: Block): Promise<void> {
     // The store's day window starts at midnight UTC. T0 is 16:00 UTC, so the next window is 8 hours
     // away: still the same evening for a member in New York. "One text a day per number and kind" must
     // not become two texts a minute apart because a fixed counting window rolled over
-    // (docs/results/2026-10-22-stop-hint-cooldown.md fixed the same class for the STOP hint).
+    // (the change in the archived 2026-10-22 stop hint cooldown report fixed the same class for the STOP hint).
     const boundary = DAY - (T0 % DAY) + 60_000;
     const minor = offlineWorld();
     const kid = await minor.member(30, 15);

@@ -1,5 +1,5 @@
 // The Friendship pack starts in NYC.
-// docs/results/2026-10-08-friendship-pack.md has the design, the simulator and the gate results.
+// The archived 2026-10-08 friendship pack report has the design, the simulator and the gate results.
 import { getCity } from "@thenetwork/core";
 import { DEFAULT_ATTENTION } from "../../config.ts";
 import { cityBucketGeo } from "../../geo.ts";

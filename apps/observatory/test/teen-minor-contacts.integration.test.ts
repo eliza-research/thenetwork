@@ -5,7 +5,7 @@ import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { PgAudit } from "../src/staff.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const CONTACTS = "direction = 'outbound' and not system and status !~ '^(refused|suppressed|blocked|parked|held)'";

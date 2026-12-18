@@ -73,7 +73,7 @@ export interface AppLeaveInput {
 }
 export type AppLeaveAdmission = { ok: true; membership?: Membership } | { ok: false };
 /**
- * A staff ban after a report (docs/admin-console.md 3.7.1). "phone": this number (its keyed hash) can
+ * A staff ban after a report (archived admin console guide 3.7.1). "phone": this number (its keyed hash) can
  * never join any app again. "person": the person, on every app, and every phone they had when banned.
  * Delete everything keeps it.
  */

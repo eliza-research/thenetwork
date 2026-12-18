@@ -1,5 +1,5 @@
-// The AppPack contract: one engine, four apps (docs/research/2026-10-08-engine-generalization.md
-// section 2; docs/research/2026-10-08-platform-architecture.md 6.2).
+// The AppPack contract: one engine, four apps (archived 2026-10-08 engine generalization report
+// section 2; archived 2026-10-08 platform architecture report 6.2).
 //
 //   ntwrk        networkPack
 //   love         lovePack
@@ -177,6 +177,7 @@ export interface ScoringPolicy {
 
 // ---------------------------------------------------------------------------------------- selection
 export interface SelectionPolicy {
+  priority?(w: World, values: ReadonlyMap<Scored, number>, ctx: Pick<AssignContext, "exclude" | "extraProactive">): ReadonlyMap<Scored, number>;
   /**
    * Optional pack refusal at selection time (careerPack: a job's slate cap and a candidate's weekly
    * cap). Returning -Infinity is a hard refusal: no phase, exploration included, reserves the

@@ -5,7 +5,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { NetworkService } from "../../../packages/network/service/service.ts";
 import { createServer } from "../src/server.ts";
 import type { AuditEntry } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("the real Network workspace authors and reviews the exact public gathering", async () => {
   // spec/monthlyGathering.md, "The real staff console authors and reviews the exact gathering"

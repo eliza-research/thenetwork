@@ -542,7 +542,7 @@ const joinSuffixKind = (segment: string, head: string, appWords: readonly string
  * only in a short answer: one name at most, and filler words ("Sam, 29", "Kim 16"). In a sentence
  * ("Sounds good, 7 works for me") it is not an age.
  */
-export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; name?: string; homeCity?: CityId; invalidHome?: boolean } {
+export function parseJoinText(text: string, appWords: readonly string[], nameOk: boolean, dayKey: number): { age?: number; birthDate?: number; unclearDate?: UnclearBirthDate; ageConflict?: boolean; name?: string; homeCity?: CityId; invalidHome?: boolean } {
   const normalized = text.normalize("NFKC").trim();
   const baseFound = birthDateIn(normalized, dayKey);
   const twoDigit = baseFound.birthDate === undefined && !baseFound.unclear ? twoDigitBirthDateIn(baseFound.rest, dayKey) : undefined;
@@ -574,11 +574,13 @@ export function parseJoinText(text: string, appWords: readonly string[], nameOk:
   const typedKept = age !== undefined && (found.unclear ? !canJoin(age) : joinTypedAgeKept(found.birthAge !== undefined, age, found.birthAge ?? 0));
   const birthDate = birthKept ? found.birthDate : undefined;
   age = lowestAge(typedKept ? age : undefined, birthKept ? found.birthAge : undefined);
-  const unclear = askChoice && age === undefined ? { unclearDate: choice } : {};
-  if (!nameOk && age === undefined) return { ...unclear, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  const clarification = age !== undefined ? {}
+    : askChoice ? { unclearDate: choice }
+    : typedAge !== undefined ? { ageConflict: true } : {};
+  if (!nameOk && age === undefined) return { ...clarification, ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
   const words = nameText.replace(/[^\p{L}' -]+/gu, " ").split(/\s+/).map(w => w.replace(/^-+|-+$/g, "")).filter(Boolean);
   const name = ageOnly === undefined ? words.find(w => isJoinNameToken(w, appWords)) : undefined;
-  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...unclear, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
+  return { ...(age !== undefined ? { age } : {}), ...(birthDate !== undefined ? { birthDate } : {}), ...clarification, ...(name ? { name: formatJoinName(name) } : {}), ...(cities[0] ? { homeCity: cities[0] } : {}), ...(invalidHome ? { invalidHome: true } : {}) };
 }
 
 function pendingJoinAnswer(text: string, appWords: readonly string[], dayKey: number, pending: PendingText | undefined): ReturnType<typeof parseJoinText> {
@@ -1348,7 +1350,7 @@ export class NetworkService implements RuntimeHost {
   /**
    * RuntimeHost.afterTick: after a tick that ran on this instance, the review SLA alerts and, once a
    * week, the bias monitor of a network whose app takes photos. Each logs "[alert] ..." lines that the
-   * host's log alerts pick up (docs/deploy.md); a failure is logged and never stops the tick.
+   * host's log alerts pick up (archived deployment guide); a failure is logged and never stops the tick.
    */
   async afterTick(rt: NetworkRuntime): Promise<void> {
     await this.recoverInvitationJoins(rt);
@@ -3628,7 +3630,7 @@ export class NetworkService implements RuntimeHost {
     const pendingDayKey = BirthDay.earliestDayKeyOf(this.clock.now());
     const pendingAnswer = shouldReadPendingAnswer(!!pending, alreadyInPendingApp, hasMembership)
       ? pendingJoinAnswer(ev.text, this.appWords(), pendingDayKey, pending) : undefined;
-    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined;
+    const answerHasAge = pendingAnswer?.age !== undefined || pendingAnswer?.unclearDate !== undefined || pendingAnswer?.ageConflict === true;
     const answerCompletesPendingJoin = pendingAnswer !== undefined
       && pending !== undefined && pending.age !== null && !pending.name
       && joinNameAnswer(ev.text, this.appWords(), pendingDayKey);
@@ -5449,7 +5451,7 @@ export class NetworkService implements RuntimeHost {
     let p = await this.pendingOf(e164, "join");
     if (p && !pendingMatchesApp(p.app, app.id)) p = undefined;
     const said = pendingJoinAnswer(ev.text, this.appWords(), dayKey, p);
-    const age = said.unclearDate ? undefined : lowestAge(said.age, p?.age);
+    const age = said.unclearDate || said.ageConflict ? undefined : lowestAge(said.age, p?.age);
     const name = said.name ?? p?.name ?? undefined;
     const birthDate = said.birthDate ?? (p?.age !== null ? p?.birthDate ?? undefined : undefined);
     const homeCity = said.homeCity ?? p?.homeCity;
@@ -5944,7 +5946,7 @@ export class NetworkService implements RuntimeHost {
 
   private async syncAutoSafetyQuarantine(rt: NetworkRuntime, actorMemberId: MemberId): Promise<void> {
     const URGENT_KINDS = new Set(["harassment", "unsafe", "scam", "minor", "older_than_stated"]);
-    const flagged = await rt.readState(n => {
+    const flagged = await rt.readPending("quarantine", async n => {
       const quarantines: { memberId: MemberId; reason: string; ref: string | null }[] = [];
       const selfPromos: { subjectId: MemberId; reporterId: MemberId }[] = [];
       const actorHeld = n.trust.level(actorMemberId) === "hold";
@@ -5962,13 +5964,22 @@ export class NetworkService implements RuntimeHost {
           quarantines.push({ memberId: rep.subjectId, reason: `urgent_report:${rep.kind}`, ref: rep.id });
         }
       }
-      return { quarantines, selfPromos };
+      const at = this.clock.now();
+      if (quarantines.length) await rt.scoped(async tx => {
+        if (!await rt.stateCurrent(tx)) return;
+        const ids = quarantines.map(item => item.memberId);
+        const rows = await tx<{ id: string; person_id: string }[]>`select id, person_id from network.members
+          where app_id = ${rt.app.id} and id in ${tx(ids)} and person_id is not null`;
+        const people = new Map(rows.map(r => [r.id, r.person_id]));
+        const accounts = this.accountsFor(tx);
+        for (const item of quarantines) {
+          const pid = people.get(item.memberId);
+          if (pid) await accounts.recordSafetyQuarantine(pid, item.reason, rt.app.id, item.ref, at);
+        }
+      });
+      return { selfPromos, at };
     });
-    const at = this.clock.now();
-    for (const item of flagged.quarantines) {
-      const pid = await this.personOfMember(rt, item.memberId);
-      if (pid) await this.accounts.recordSafetyQuarantine(pid, item.reason, rt.app.id, item.ref, at);
-    }
+    if (!flagged) return;
     for (const sp of flagged.selfPromos) {
       const subjectPid = await this.personOfMember(rt, sp.subjectId);
       if (!subjectPid) continue;
@@ -5982,7 +5993,7 @@ export class NetworkService implements RuntimeHost {
         reporterHash,
         appId: rt.app.id,
         kind: "self_promotion",
-        at,
+        at: flagged.at,
       });
     }
   }
@@ -5992,26 +6003,17 @@ export class NetworkService implements RuntimeHost {
     const everywhere = crossAppSafety(user);
     return this.audited(rt, user, { type: "member", id: memberId }, { safety: "lift_hold" }, async () => {
       try {
-        let liftedPersonId: string | undefined;
-        const lifted = await rt.unitOfWork(async n => {
+        return await rt.unitOfWork(async n => {
           const personId = await this.personOfMember(rt, memberId);
           if (!personId) return n.liftHold(memberId, user.id, note);
           const expected = await rt.scoped(tx => currentStaffHold(tx, rt.app.id, personId));
           if (!durableStaffHoldLiftAllowed(expected.global !== null, everywhere)) return { ok: false, reason: "needs_safety_everywhere" };
           const result = n.liftHold(memberId, user.id, note, expected.local !== null || expected.global !== null);
           if (result.ok) {
-            liftedPersonId = personId;
-            rt.unit.memberCommand = tx => liftStaffHold(tx, rt.app.id, memberId, personId, expected, everywhere);
+            rt.unit.memberCommand = tx => liftStaffHold(tx, rt.app.id, memberId, personId, expected, everywhere, this.clock.now());
           }
           return result;
         });
-        if (lifted.ok && liftedPersonId) {
-          const activeQ = await this.accounts.activeSafetyQuarantine(liftedPersonId);
-          if (activeQ && (everywhere || activeQ.originApp === rt.app.id)) {
-            await this.accounts.clearSafetyQuarantine(liftedPersonId, this.clock.now());
-          }
-        }
-        return lifted;
       } catch (error) {
         if (error instanceof StaffHoldStateChanged) return { ok: false, reason: "hold_changed" };
         throw error;
@@ -6218,9 +6220,11 @@ export class NetworkService implements RuntimeHost {
           const result = n.holdMember(memberId, user.id, note, reportId, archivedPerson ? "archived" : undefined);
           if (result.ok && personId) {
             const at = this.clock.now();
-            rt.unit.memberCommand = archivedPerson && reportId !== undefined
-              ? tx => holdFromArchivedReport(tx, origin, reportId, archivedPerson, scope, decisionId, at)
-              : tx => recordStaffHold(tx, rt.app.id, memberId, personId, scope, decisionId, at);
+            rt.unit.memberCommand = async tx => {
+              if (archivedPerson && reportId !== undefined) await holdFromArchivedReport(tx, origin, reportId, archivedPerson, scope, decisionId, at);
+              else await recordStaffHold(tx, rt.app.id, memberId, personId, scope, decisionId, at);
+              if (scope === "*") await this.accountsFor(tx).recordSafetyQuarantine(personId, `hold:${note}`, rt.app.id, decisionId, at);
+            };
           }
           return result;
         });
@@ -6230,9 +6234,6 @@ export class NetworkService implements RuntimeHost {
       }
       const hold = stepStaffSafety(initialStaffSafety, { type: "readPrimaryHold", applied: r.ok });
       if (hold.phase !== "HoldRemainingTargets") return r;
-      if (personId && scope === "*") {
-        await this.accounts.recordSafetyQuarantine(personId, `hold:${note}`, rt.app.id, decisionId, this.clock.now());
-      }
       const relatedReport = staffSafetyReportFor(false, reportId ?? "") || undefined;
       for (const x of members) {
         if (!personId || (x.rt === rt && x.memberId === memberId)) continue;
@@ -7783,7 +7784,7 @@ export class NetworkService implements RuntimeHost {
       if (path === "/safety/hold" || path === "/safety/ban" || path === "/safety/dismiss") {
         const b = await body(req) as Record<string, any> | undefined;
         if (!b) return json({ ok: false, error: "invalid_json" }, 400);
-        // A decision note of 5 or more characters (docs/admin-console.md 3.7.1).
+        // A decision note of 5 or more characters (archived admin console guide 3.7.1).
         if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
         if (b.reportId !== undefined && (typeof b.reportId !== "string" || b.reportId.length > 200)) return json({ ok: false, error: "invalid_report" }, 400);
         if (path === "/safety/dismiss") return typeof b.reportId === "string" ? result(await this.dismissReport(user, rt, b.reportId, b.note)) : json({ ok: false, error: "reportId_required" }, 400);

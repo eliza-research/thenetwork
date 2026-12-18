@@ -1,4 +1,4 @@
-// A failed restore (docs/deploy.md 8.2) on the dev Postgres: restore.ts makes a new scratch database,
+// A failed restore on the dev Postgres: restore.ts makes a new scratch database,
 // and when pg_restore stops on an error, that database must not stay behind. It can hold part of the
 // member data, and a second try with the same name was refused ("already exists").
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../packages/db/dev-pg.ts";
-import { pgAvailable } from "../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../packages/db/test/pg.ts";
 import { backup } from "./backup.ts";
 import { restore } from "./restore.ts";
 

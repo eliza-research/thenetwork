@@ -14,7 +14,7 @@ import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { simulatedServiceJudge, SIM_REVIEW_JUDGE } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { bookedReminderKey } from "../src/network.ts";

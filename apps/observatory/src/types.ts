@@ -1,6 +1,6 @@
 // Observatory view model: one shape for both modes (game = simulated world, real = Postgres), so
 // every panel works in both. Game mode builds it event-sourced from simulator run records; real
-// mode builds it from network.* rows. See docs/observatory.md.
+// mode builds it from network.* rows. See apps/observatory/README.md.
 import type {
   AppId, Category, City, CityId, DomainId, EdgeType, Facet, Intent, MemberId, OpportunityKind, OpportunityState,
   ParticipationState, Presence, ScoreComponents, VenueCategory, VenuePriceTier, VenueStatus, WorkIntroChannel,
@@ -491,7 +491,7 @@ export interface SafetyInfo {
   canAct: boolean;
   /**
    * Reports a member made about someone they met (post-date reports: harassment, lying, ...), urgent
-   * first. Real mode: the Network service's GET /safety/reports (docs/admin-console.md 3.7.1). Game
+   * first. Real mode: the Network service's GET /safety/reports (archived admin console guide 3.7.1). Game
    * mode: report_received trust events between two members who met.
    */
   reports?: SafetyReport[];

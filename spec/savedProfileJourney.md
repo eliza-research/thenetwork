@@ -42,7 +42,7 @@ pure def stepReadingKeepsMemberships(before: ProfileMemberships, via: str, after
 
 A leave removes the chosen membership and preserves the other app.
 Later reads from the removed app disclose no saved fields. The signed
-turn recognizes spoken forms such as "leave love date" and "unsubscribe
+turn recognizes spoken forms such as "leave slop date" and "unsubscribe
 from friends dot help". It returns an opt-out for that app and leaves
 the other app's permission unchanged.
 

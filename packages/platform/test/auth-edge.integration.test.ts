@@ -1,6 +1,6 @@
-// The auth edge machines (quint/auth_edge.qnt) through the real public API on Postgres: the web OTP
+// The auth edge machines (spec/models/auth_edge.md) through the real public API on Postgres: the web OTP
 // challenge, the web session and the rate buckets of a code send. Each case is a trace from the model
-// findings (docs/research/quint-findings/auth_edge.md) that failed before its fix.
+// findings that failed before its fix.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { publicAppId } from "@thenetwork/core";
 import { createPublicApi, type PublicApi } from "../src/api.ts";
@@ -10,7 +10,7 @@ import { PgPeopleStore } from "../src/pg-store.ts";
 import { cloudJson } from "../../core/src/svc/cloud.ts";
 import { NETWORK_FRESH_PERSON_SITES, networkTarget } from "../../core/src/svc/network-delegation.ts";
 import { networkDelegationService, networkDelegationServiceRequest } from "../../mcp/test/fixtures/cloud-authorization-producer.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 let seq = 0;
