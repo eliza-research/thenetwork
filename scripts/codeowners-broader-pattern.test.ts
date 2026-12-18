@@ -9,6 +9,9 @@ describe("CODEOWNERS coverage patterns", () => {
 
   test("glob and catch-all entries cover, unrelated entries do not", () => {
     expect(verifyCodeownersCoverage("* @owners")).toEqual({ ok: true, missing: [] });
+    expect(verifyCodeownersCoverage("/* @owners", ["/spec/lock.json"])).toEqual({ ok: false, missing: ["/spec/lock.json"] });
+    expect(verifyCodeownersCoverage("/* @owners", ["/lock.json"])).toEqual({ ok: true, missing: [] });
+    expect(verifyCodeownersCoverage("/** @owners", ["/spec/lock.json"])).toEqual({ ok: true, missing: [] });
     expect(verifyCodeownersCoverage("/spec/*.md @owners", ["/spec/corp*.md"])).toEqual({ ok: true, missing: [] });
     expect(verifyCodeownersCoverage("/packages/** @owners", ["/packages/corporation/"])).toEqual({ ok: true, missing: [] });
     expect(verifyCodeownersCoverage("*.md @owners", ["/spec/memberAge.md"])).toEqual({ ok: true, missing: [] });
