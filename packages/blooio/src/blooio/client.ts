@@ -229,8 +229,9 @@ export class BlooioClient {
     if (!req.idempotencyKey) throw new ChannelSendError("idempotencyKey is required", "invalid");
     const chatId = req.to.startsWith("chat:") ? req.to.slice(5) : null;
     const body: Record<string, unknown> = {};
-    if (req.text) body.text = req.text;
-    if (req.mediaUrls?.length) body.attachments = req.mediaUrls;
+    if (req.text?.trim()) body.text = req.text;
+    const mediaUrls = req.mediaUrls?.map((u) => u.trim()).filter(Boolean);
+    if (mediaUrls?.length) body.attachments = mediaUrls;
     if (!body.text && !body.attachments) throw new ChannelSendError("text or mediaUrls required", "invalid");
     let url: string;
     if (chatId) {
