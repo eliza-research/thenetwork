@@ -40,6 +40,28 @@ const EVENT_AGE_RANGE = /\bages?\s*:?\s*(\d{1,3})\s*(?:[-–—]|\bto\b)\s*(\d{1
 const ADULT_21_CUES = /\b(?:(?<!\$)21\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|cocktail\s*(?:bar|lounge|hour|night|party)|wine\s*(?:bar|tasting|crawl|mixer)|beer\s*(?:garden|crawl|tasting)|brewery|taproom|pub\s*crawl|bar\s*crawl|dive\s*bar|sports\s*bar|rooftop\s*bar|speakeasy|nightclub|burlesque|open\s*bar|boozy\s*brunch|(?:whiskey|bourbon|mezcal|tequila|gin|spirits)\s*tasting)\b/i;
 const ADULT_18_CUES = /\b(?:adults?[ -]only|for\s+adults|no\s+minors|minors\s+(?:are\s+)?not\s+(?:allowed|admitted|permitted)|(?<!\$)18\s*\+(?![^\S\r\n]*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\b)|singles\s*(?:mixer|night|event|party)|speed\s*dating)\b/i;
 
+const SPELLED_AGE_VALUES: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const SPELLED_AGE = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)";
+const spelledAgeValue = (phrase: string): number =>
+  phrase.toLowerCase().split(/[ -]+/).reduce((sum, word) => sum + (SPELLED_AGE_VALUES[word] ?? 0), 0);
+// The digit arms above read any stated age; the spelled arms mirror them for the
+// same gate forms, not only eighteen/twenty-one. The bare "N and older"/"N plus"
+// form needs a plausible age so counts ("one plus one") stay unread.
+const SPELLED_EVENT_MIN_AGES: readonly (readonly [RegExp, number])[] = [
+  [new RegExp(`\\b(${SPELLED_AGE})(?:\\s+years?\\s+(?:old|of\\s+age))?\\s*(?:(?:and|or|&)\\s*(?:older|up|over|above)\\b|[ -]plus\\b(?!\\s*(?:tax|fees?|tip|vendors?|artists?|booths?|minutes?|hours?|miles?|songs?|books?)\\b))`, "gi"), 5],
+  [new RegExp(`\\b(?:minimum|min\\.?)\\s+age\\s*(?::|is|of)?\\s*(${SPELLED_AGE})\\b`, "gi"), 1],
+  [new RegExp(`\\bno\\s+(?:one\\s+|nobody\\s+)?under[ -](${SPELLED_AGE})\\b`, "gi"), 1],
+  [new RegExp(`\\bunder[ -](${SPELLED_AGE})\\s+(?:will\\s+)?(?:not|never)\\s+(?:be\\s+)?(?:admitted|allowed|permitted)\\b`, "gi"), 1],
+  [new RegExp(`\\bmust\\s+be\\s+(?:at\\s+least\\s+)?(?:over\\s+|above\\s+)?(${SPELLED_AGE})(?:\\s+years?\\s+(?:old|of\\s+age))?\\s+to\\s+(?:enter|attend|get\\s+in(?:side)?)\\b`, "gi"), 1],
+  [new RegExp(`\\b(?:over|above)\\s+the\\s+age\\s+of\\s+(${SPELLED_AGE})\\b`, "gi"), 1],
+];
+const SPELLED_EVENT_AGE_RANGE = new RegExp(`\\bages?\\s*:?\\s*(${SPELLED_AGE})\\s*(?:[-–—]|\\bto\\b)\\s*(${SPELLED_AGE})\\b`, "gi");
+
 export function listedEventMinimumAge(
   event: Pick<NetworkEvent, "title"> & { tags?: readonly string[]; description?: string; venue?: string; listing?: { venue?: string } },
 ): number {
@@ -53,8 +75,11 @@ export function listedEventMinimumAge(
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
-    : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
+  const spelled = SPELLED_EVENT_MIN_AGES.flatMap(([re, floor]) =>
+    [...words.matchAll(re)].map(m => spelledAgeValue(m[1]!)).filter(value => value >= floor));
+  const spelledRanged = [...words.matchAll(SPELLED_EVENT_AGE_RANGE)]
+    .flatMap(m => spelledAgeValue(m[1]!) <= spelledAgeValue(m[2]!) ? [spelledAgeValue(m[1]!)] : []);
+  const spelledMin = Math.max(0, ...spelled, ...spelledRanged);
   const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
   return Math.max(cueMin, ...explicit, ...ranged);
 }
