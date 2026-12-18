@@ -91,9 +91,9 @@ export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks:
       const id = api.render(element, {
         sitekey: siteKey,
         action: "otp_start",
-        callback: callbacks.onPassed,
-        "expired-callback": callbacks.onExpired,
-        "error-callback": callbacks.onFailed,
+        callback: (token: string) => { if (!removed) callbacks.onPassed(token); },
+        "expired-callback": () => { if (!removed) callbacks.onExpired(); },
+        "error-callback": () => { if (!removed) callbacks.onFailed(); },
       });
       widget = { api, id };
     } catch {
@@ -101,6 +101,7 @@ export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks:
     }
   });
   return () => {
+    if (removed) return;
     removed = true;
     if (widget) widget.api.remove(widget.id);
   };
