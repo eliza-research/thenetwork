@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "specs": {
+    "spec/core/actionInput.md": {
+      "@document": [
+        "32f8add7c89c"
+      ],
+      "## Story: Leave out what an action does not need": [
+        "61f50ad10676"
+      ],
+      "Story: Leave out what an action does not need / An optional field of an action's input is absent or holds a value": [
+        "46300849ecdc",
+        "2488e59a61bd"
+      ]
+    },
+    "spec/core/contexts.md": {
+      "@document": [
+        "c9c92443c310"
+      ],
+      "## Story: Offer a component in the contexts it serves": [
+        "b5277800af41"
+      ],
+      "Story: Offer a component in the contexts it serves / The first-party contexts are one closed list": [
+        "8e651ff78abc",
+        "08ea8f525ff2"
+      ]
+    },
+    "spec/core/roles.md": {
+      "@document": [
+        "46eb0e5eab40"
+      ],
+      "## Story: Rank callers the same way at every gate": [
+        "151f47c3a3ec"
+      ],
+      "Story: Rank callers the same way at every gate / Resolved roles rank from guest to owner": [
+        "19fc147f18b9",
+        "4d3017857876"
+      ],
+      "Story: Rank callers the same way at every gate / Gate role names map USER to MEMBER and rank unknown names zero": [
+        "32ab62df3434",
+        "40fdf88a22be"
+      ]
+    },
+    "spec/kinds/agent.md": {
+      "@document": [
+        "4a94583a387c"
+      ],
+      "## An action": [
+        "e3b0c44298fc"
+      ],
+      "An action / An action is offered in contexts to callers of a least role, and does what its effects name": [
+        "5474105d3862",
+        "6324fe76b4b0",
+        "f7de204d9c7f"
+      ],
+      "An action / An action is offered in at least one context": [
+        "e3b0c44298fc",
+        "38d9a8b886eb",
+        "adf504041e71"
+      ],
+      "An action / Each context of an action's plugin is named": [
+        "e3b0c44298fc",
+        "a5b537f2c061",
+        "adf504041e71"
+      ],
+      "An action / An action's least role is one a gate can name": [
+        "e3b0c44298fc",
+        "0111ea263e4a",
+        "adf504041e71"
+      ],
+      "An action / A caller of each gate role acts as a sender of the machine, and as none where the machine names none": [
+        "e3b0c44298fc",
+        "e5d0813b81b6",
+        "adf504041e71"
+      ],
+      "An action / Each effect drives a step of the machine, or says why the spec does not model it": [
+        "e3b0c44298fc",
+        "0e6756637bfd",
+        "adf504041e71"
+      ],
+      "An action / Every role the gate lets through is admitted by each step the action drives": [
+        "e3b0c44298fc",
+        "6de7b2d01655",
+        "adf504041e71"
+      ],
+      "An action / When an action drives a sender-aware step, at least one step refuses each role below the gate": [
+        "1f450c3fe11d",
+        "4044be60aa5b",
+        "adf504041e71"
+      ],
+      "An action / No two effects of an action share a name": [
+        "e3b0c44298fc",
+        "0a3de84b289b",
+        "adf504041e71"
+      ],
+      "An action / No two actions of the agent share a name": [
+        "e3b0c44298fc",
+        "67f5a02beea2",
+        "adf504041e71"
+      ],
+      "An action / A caller the gate lets through acts as one of the senders the action derives": [
+        "e3b0c44298fc",
+        "3fdd3de2bb62",
+        "adf504041e71"
+      ],
+      "## A provider": [
+        "e3b0c44298fc"
+      ],
+      "A provider / A provider is offered in contexts to callers of a least role, and what it composes may be for the owner alone": [
+        "f59a9aef66dd",
+        "8239fe902094",
+        "803471f8a14a"
+      ],
+      "A provider / A provider is offered in at least one context": [
+        "e3b0c44298fc",
+        "8bae16848470",
+        "db8fabba5a45"
+      ],
+      "A provider / Each context of a provider's plugin is named": [
+        "e3b0c44298fc",
+        "29fc0b969f89",
+        "db8fabba5a45"
+      ],
+      "A provider / A provider's least role is one a gate can name": [
+        "e3b0c44298fc",
+        "6e8370214afb",
+        "db8fabba5a45"
+      ],
+      "A provider / What only the owner may hear is offered to the owner alone": [
+        "e3b0c44298fc",
+        "90010da826db",
+        "db8fabba5a45"
+      ],
+      "A provider / No two providers of the agent share a name": [
+        "e3b0c44298fc",
+        "4b0cc735a6ef",
+        "db8fabba5a45"
+      ],
+      "## An evaluator": [
+        "e3b0c44298fc"
+      ],
+      "An evaluator / An evaluator reads a finished turn into its input, and does what its effects name": [
+        "4e5236f9267e",
+        "b9466d20a7a1",
+        "adf504041e71"
+      ],
+      "An evaluator / Each effect of an evaluator drives a step of its machine, or says why the spec does not model it": [
+        "e3b0c44298fc",
+        "124ddef26b7f",
+        "71604a96b739"
+      ],
+      "An evaluator / No two effects of an evaluator share a name": [
+        "e3b0c44298fc",
+        "c8d92e9b06b6",
+        "71604a96b739"
+      ],
+      "An evaluator / No two evaluators of the agent share a name": [
+        "e3b0c44298fc",
+        "7f90fdb36170",
+        "71604a96b739"
+      ]
+    },
+    "spec/network/index.md": {
+      "@document": [
+        "025aa2528df0"
+      ],
+      "## Story: Set my availability using the dates in my own message": [
+        "d317d681a1d1"
+      ],
+      "Story: Set my availability using the dates in my own message / Availability uses the member's own evidence and calendar window": [
+        "967d3bd5cdc6",
+        "131b99180168"
+      ],
+      "Story: Set my availability using the dates in my own message / A stated weekday or day of the month is read on the member's own calendar": [
+        "d8853198d7c9",
+        "2de498f2619a",
+        "df6a060bfcb7"
+      ],
+      "Story: Set my availability using the dates in my own message / Only the authenticated turn may request a state write or relay": [
+        "70762ac778b8",
+        "af89e125a4d2",
+        "df6a060bfcb7"
+      ],
+      "Story: Set my availability using the dates in my own message / A successful Network action requires its own matching receipt": [
+        "d5da04a6b73a",
+        "58ba3ac25781",
+        "08d5b89915cb"
+      ],
+      "## Story: See my new Network updates": [
+        "7c2f418cee9b"
+      ],
+      "Story: See my new Network updates / Only unseen updates for the bound member appear in the read acknowledgement": [
+        "fad04b88fd50",
+        "bc0847285d36"
+      ],
+      "## Story: Ask the Network from my own message": [
+        "f5927d360535"
+      ],
+      "Story: Ask the Network from my own message / SET_STATE, RELAY and GET_UPDATES act for the member's current turn alone": [
+        "3857c11ba4ea",
+        "03fe8eb3119b",
+        "d277e5226643"
+      ]
+    }
+  },
+  "contracts": {},
+  "unproved": {}
+}
