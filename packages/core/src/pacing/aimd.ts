@@ -101,23 +101,28 @@ export class AimdController {
     readonly initial?: Partial<AimdSnapshot>;
   }) {
     this.clock = opts.clock;
-    this.minConcurrency = Math.max(1, Math.floor(opts.config.minConcurrency ?? 1));
-    this.maxConcurrency = Math.max(this.minConcurrency, Math.floor(opts.config.maxConcurrency));
-    this.additiveStep = Math.max(1, Math.floor(opts.config.additiveStep ?? 1));
+    // A NaN config/initial value (e.g. parsed from a missing env var) must fall back to the
+    // default: Math.max/Math.min propagate NaN, which would poison concurrency and make
+    // canDispatch report a NaN wait and block dispatch forever.
+    const numOr = (value: number | undefined, fallback: number): number =>
+      value === undefined || Number.isNaN(value) ? fallback : value;
+    this.minConcurrency = Math.max(1, Math.floor(numOr(opts.config.minConcurrency, 1)));
+    this.maxConcurrency = Math.max(this.minConcurrency, Math.floor(numOr(opts.config.maxConcurrency, this.minConcurrency)));
+    this.additiveStep = Math.max(1, Math.floor(numOr(opts.config.additiveStep, 1)));
     const factor = opts.config.decreaseFactor ?? 0.5;
     this.decreaseFactor = Number.isFinite(factor) ? Math.max(0.1, Math.min(0.95, factor)) : 0.5;
-    this.healthyWindow = Math.max(1, Math.floor(opts.config.healthyWindow ?? 10));
-    this.baselineLatencyMs = Math.max(50, opts.config.baselineLatencyMs ?? 1500);
-    this.latencyMultiplier = Math.max(1.1, opts.config.latencyMultiplier ?? 2.0);
-    this.lowRemainingRatio = Math.max(0.01, Math.min(0.5, opts.config.lowRemainingRatio ?? 0.1));
-    this.lowRemainingFloor = Math.max(0, Math.floor(opts.config.lowRemainingFloor ?? 2));
+    this.healthyWindow = Math.max(1, Math.floor(numOr(opts.config.healthyWindow, 10)));
+    this.baselineLatencyMs = Math.max(50, numOr(opts.config.baselineLatencyMs, 1500));
+    this.latencyMultiplier = Math.max(1.1, numOr(opts.config.latencyMultiplier, 2.0));
+    this.lowRemainingRatio = Math.max(0.01, Math.min(0.5, numOr(opts.config.lowRemainingRatio, 0.1)));
+    this.lowRemainingFloor = Math.max(0, Math.floor(numOr(opts.config.lowRemainingFloor, 2)));
 
-    const startConcurrency = opts.initial?.concurrency ?? opts.config.initialConcurrency ?? this.minConcurrency;
+    const startConcurrency = numOr(opts.initial?.concurrency ?? opts.config.initialConcurrency, this.minConcurrency);
     this.concurrency = Math.max(this.minConcurrency, Math.min(this.maxConcurrency, Math.floor(startConcurrency)));
-    this.paceMultiplier = Math.max(0.1, Math.min(1, opts.initial?.paceMultiplier ?? 1));
-    this.healthyStreak = Math.max(0, Math.floor(opts.initial?.healthyStreak ?? 0));
-    this.nextAllowedAtMs = opts.initial?.nextAllowedAtMs ?? 0;
-    this.lastUpdatedAtMs = opts.initial?.lastUpdatedAtMs ?? this.clock.now();
+    this.paceMultiplier = Math.max(0.1, Math.min(1, numOr(opts.initial?.paceMultiplier, 1)));
+    this.healthyStreak = Math.max(0, Math.floor(numOr(opts.initial?.healthyStreak, 0)));
+    this.nextAllowedAtMs = numOr(opts.initial?.nextAllowedAtMs, 0);
+    this.lastUpdatedAtMs = numOr(opts.initial?.lastUpdatedAtMs, this.clock.now());
   }
 
   canDispatch(): AimdDispatchWindow {
