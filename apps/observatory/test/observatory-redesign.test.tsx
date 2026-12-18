@@ -62,7 +62,7 @@ test("teen review approval follows teenFriendAgeRule and surfaces review judge e
       ]);
     };
     store.mode = "game";
-    setupApp("friends");
+    setupApp("friendship");
     const okTeen = makeOpp("opp-teen-ok", ["t16", "t17"], "social");
     const badAdult = makeOpp("opp-teen-adult", ["t16", "a19"], "social");
     const badGap = makeOpp("opp-teen-gap", ["t13", "t17"], "social");
@@ -72,10 +72,10 @@ test("teen review approval follows teenFriendAgeRule and surfaces review judge e
     expect(approveBlock(badGap)).toContain("2 years");
     expect(approveBlock(badLane)).toContain("friendship");
 
-    setupApp("slop");
+    setupApp("love");
     expect(approveBlock(okTeen)).toContain("never introduced");
 
-    setupApp("friends");
+    setupApp("friendship");
     store.opps = new Map([[okTeen.id, okTeen]]);
     store.setUI({ focus: null, reviewView: "pending" });
     await act(async () => { root.render(createElement(ReviewQueue)); });
@@ -355,7 +355,7 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
       if (u.pathname === "/api/staff/venues") {
         return Response.json({
           ok: true,
-          venues: [{ id: "v1", city: "nyc", neighborhood: "SoHo", name: "Cedar Roasters", address: "1 Main", lat: 40.7, lng: -74, category: "cafe", priceTier: 2, status: "active", groupScore: 0.9, dateScore: 0.9, visitCount: 5, overallLikes: 4, overallDislikes: 0, closureReports: 0, arrivalLandmark: "Red door", personaStats: {} }],
+          venues: [{ id: "v1", city: "nyc", neighborhood: "SoHo", name: "Cedar Roasters", address: "1 Main", lat: 40.7, lng: -74, category: "cafe", priceTier: 2, status: "active", groupScore: 0.9, loveScore: 0.9, visitCount: 5, overallLikes: 4, overallDislikes: 0, closureReports: 0, arrivalLandmark: "Red door", personaStats: {} }],
         });
       }
       if (u.pathname === "/api/staff/venues/v1/status") {
@@ -412,7 +412,7 @@ test("Real Mode Review Judged + Stop-before-reveal, CityOpsConsole, TeenIntrosSw
     store.app = "ntwrk";
     store.mode = "real";
     store.selectedCity = "nyc";
-    store.me = { id: "admin", roles: ["admin", "reviewer", "safety", "analyst"], grants: [{ role: "admin", app: "*" }, { role: "reviewer", app: "*" }, { role: "safety", app: "*" }, { role: "analyst", app: "*" }], via: "token", apps: ["ntwrk", "slop", "friends"] };
+    store.me = { id: "admin", roles: ["admin", "reviewer", "safety", "analyst"], grants: [{ role: "admin", app: "*" }, { role: "reviewer", app: "*" }, { role: "safety", app: "*" }, { role: "analyst", app: "*" }], via: "token", apps: ["ntwrk", "love", "friendship"] };
     store.env = { mode: "real", app: "ntwrk", label: "LOCAL DB", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true, staffActions: true } };
     store.clock = { now: NOW, start: NOW - DAY, day: 1, playing: false, speed: 0, waitingForPlayer: false };
     store.opps = new Map();

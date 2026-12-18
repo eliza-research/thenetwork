@@ -8,7 +8,7 @@
 // Input (judgeContext.ts): "matchable" visibility = pass 3's context minus private context
 // (judge-v3, the default, `judge.pass2Context = "deep"`), or the "compact" scrubbed profile
 // (judge-v2.1, `pass2Context = "compact"`). judge-v3 beat judge-v2.1 on the held-out test split
-// (docs/results/2026-10-07-judge-v2.md); v2.1 stays only because the config can still select it.
+// (archived 2026-10-07 judge v2 report); v2.1 stays only because the config can still select it.
 //
 // Also here: the pass decisions and the pipeline decision the evals score (pass2Accepts,
 // passOutcome, pipelineDecision), so the evals measure the engine's rules instead of copying them.

@@ -1,5 +1,5 @@
 import type { AppId, City, DensityTier, Facet, Intent, MemberId, PrivacyScope, Provenance } from "@thenetwork/core";
-import { ADULT_AGE, canBeMatched, findNeighborhood, getCity, isBusinessDomain, isDatingDomain } from "@thenetwork/core";
+import { ADULT_AGE, canBeMatched, findNeighborhood, getCity, isCareerDomain, isLoveDomain } from "@thenetwork/core";
 import { hood } from "./packs/friendship/geo.ts";
 import { parseOntologyTags } from "./packs/network/ontology.ts";
 import { connectionTypeForIntent, detailTags, isHypePitchIntent, objectivesFor } from "./packs/network/taxonomy.ts";
@@ -13,8 +13,8 @@ import {
   type LifeStage,
   type SpendComfortTier,
 } from "./packs/network/vocabulary.ts";
-import { isBusinessProxyTag, stripBusinessTag } from "./packs/business/schema.ts";
-import { parseAppearance, type BodyType } from "./packs/dating/appearance.ts";
+import { isCareerProxyTag, stripCareerTag } from "./packs/career/schema.ts";
+import { parseAppearance, type BodyType } from "./packs/love/appearance.ts";
 import { latLonToHex } from "./spatialIndex.ts";
 import type { MemberIndex, World } from "./world.ts";
 
@@ -27,15 +27,14 @@ export function vectorEligible(age: number, adultMin = ADULT_AGE): boolean {
   return true;
 }
 
-export function aestheticReadAllowed(isDating: boolean, age: number, adultMin = ADULT_AGE): boolean {
-  if (!isDating) return false;
+export function aestheticReadAllowed(isLove: boolean, age: number, adultMin = ADULT_AGE): boolean {
+  if (!isLove) return false;
   return vectorEligible(age, adultMin);
 }
 
-export function businessCapitalAllowed(dimKind: string): boolean {
+export function careerCapitalAllowed(dimKind: string): boolean {
   return dimKind === "domain_craft" || dimKind === "verified_skill" || dimKind === "seniority" || dimKind === "work_style" || dimKind === "reliability";
 }
-export const peonCapitalAllowed = businessCapitalAllowed;
 
 export function discretionGateOk(
   targetPublicity: number,
@@ -136,12 +135,12 @@ export interface CapitalProfile {
     peerPrestige: ScoredCoordinate;
   };
   domainRungs: Record<string, ScoredCoordinate>;
-  aestheticSlopOnly?: {
+  aestheticLoveOnly?: {
     face: ScoredCoordinate;
     body: ScoredCoordinate;
     overall: ScoredCoordinate;
     bodyType?: BodyType;
-    appWall: "slop";
+    appWall: "love";
     scope: "agent_private";
   };
 }
@@ -290,8 +289,8 @@ function makeCoord(
 interface WorldVectorCache {
   readonly w: World;
   readonly adultMin: number;
-  readonly isDating: boolean;
-  readonly isBusiness: boolean;
+  readonly isLove: boolean;
+  readonly isCareer: boolean;
   readonly allFacetsBy: Map<MemberId, Facet[]>;
   readonly fbStats: Map<MemberId, { pos: number; neg: number; explicitNeg: number; total: number }>;
   readonly attStats: Map<MemberId, { completed: number; noShow: number; resolved: number }>;
@@ -365,8 +364,8 @@ function getOrCompileMember(cache: WorldVectorCache, id: MemberId): HumanVector 
     cache.attStats.get(id),
     vouchQualityOf(cache, id),
     cache.adultMin,
-    cache.isDating,
-    cache.isBusiness,
+    cache.isLove,
+    cache.isCareer,
   );
   cache.byMember.set(id, vec);
   return vec;
@@ -387,14 +386,14 @@ function ensureWorldVectors(w: World): WorldVectorCache {
 function buildWorldVectorCache(w: World): WorldVectorCache {
   const now = w.now;
   const adultMin = Math.max(ADULT_AGE, w.pack.eligibility.minMatchAge);
-  const isDating = isDatingDomain(w.pack.id);
-  const isBusiness = isBusinessDomain(w.pack.id);
+  const isLove = isLoveDomain(w.pack.id);
+  const isCareer = isCareerDomain(w.pack.id);
 
   const allFacetsBy = new Map<MemberId, Facet[]>();
   for (const f of w.input.facets) {
     if (f.validTo !== undefined && f.validTo < now) continue;
     if (f.validFrom !== undefined && f.validFrom > now) continue;
-    if (isBusiness && f.tags.some(t => isBusinessProxyTag(t) || t.startsWith("appearance:") || t.startsWith("dating:") || t.startsWith("slop:"))) continue;
+    if (isCareer && f.tags.some(t => isCareerProxyTag(t) || t.startsWith("appearance:") || t.startsWith("love:"))) continue;
     const id = w.canonical(f.memberId);
     let list = allFacetsBy.get(id);
     if (!list) { list = []; allFacetsBy.set(id, list); }
@@ -438,8 +437,8 @@ function buildWorldVectorCache(w: World): WorldVectorCache {
   return {
     w,
     adultMin,
-    isDating,
-    isBusiness,
+    isLove,
+    isCareer,
     allFacetsBy,
     fbStats,
     attStats,
@@ -515,13 +514,13 @@ function compileAdultVector(
   att: { completed: number; noShow: number; resolved: number } | undefined,
   vouchVal: number,
   adultMin: number,
-  isDating: boolean,
-  isBusiness: boolean,
+  isLove: boolean,
+  isCareer: boolean,
 ): HumanVector {
   const now = w.now;
   const id = mi.m.id;
   const age = mi.m.age;
-  const allowAesthetic = aestheticReadAllowed(isDating, age, adultMin);
+  const allowAesthetic = aestheticReadAllowed(isLove, age, adultMin);
   const nonAppearanceFacets = allFacets.filter(f => !f.tags.some(t => t.startsWith("appearance:")));
   const parsedTags = parseOntologyTags(nonAppearanceFacets);
 
@@ -534,7 +533,7 @@ function compileAdultVector(
   const explicitNeg = fb?.explicitNeg ?? 0;
   const reciprocalApprovalRate = clamp01((posFb + 3.0) / (posFb + negFb + 4.0));
 
-  const hasSafetyCue = nonAppearanceFacets.some(f => f.tags.some(t => t.startsWith("business:safety:") || t.startsWith("peon:safety:")));
+  const hasSafetyCue = nonAppearanceFacets.some(f => f.tags.some(t => t.startsWith("career:safety:")));
   const hasHypeIntent = mi.intents.some(i => isHypePitchIntent(i));
   const hasUnverifiedHype = !parsedTags.verifiedCraft && (parsedTags.hypeClaimCount > 0 || hasHypeIntent);
   const hypeExtractionBoost = hasUnverifiedHype
@@ -700,10 +699,10 @@ function compileAdultVector(
     const isVerifiedCap = f.provenance === "vouched" || f.provenance === "connected_source";
     for (const raw of f.tags) {
       const t = raw.toLowerCase();
-      const seniorityVal = stripBusinessTag(t, "seniority");
+      const seniorityVal = stripCareerTag(t, "seniority");
       if (seniorityVal !== undefined) {
         const lvl = Number(seniorityVal);
-        if (Number.isFinite(lvl) && businessCapitalAllowed("seniority")) {
+        if (Number.isFinite(lvl) && careerCapitalAllowed("seniority")) {
           const rung = clampRung(lvl * 2);
           const cur = domainRungs.career?.value ?? 0;
           if (rung >= cur) {
@@ -753,18 +752,18 @@ function compileAdultVector(
   const brokerageVal = !nbrs || nbrs.size === 0 ? 0.2 : nbrs.size === 1 ? 0.25 : clamp01(w.brokerage.get(id) ?? 0);
   const peerPrestigeVal = clamp01(0.45 * vouchVal + 0.35 * (topDomainRung / 10) + 0.20 * reciprocalApprovalRate);
 
-  let aestheticSlopOnly: CapitalProfile["aestheticSlopOnly"];
-  if (allowAesthetic && !isBusiness) {
+  let aestheticLoveOnly: CapitalProfile["aestheticLoveOnly"];
+  if (allowAesthetic && !isCareer) {
     for (const f of allFacets) {
       const parsed = parseAppearance(f.tags);
       if (parsed && parsed.confidence > 0) {
         const normZ = (z: number) => clamp01((z + 3) / 6);
-        aestheticSlopOnly = {
-          face: makeCoord(normZ(parsed.face), parsed.confidence, now, "inferred", "agent_private", "slop"),
-          body: makeCoord(normZ(parsed.body), parsed.confidence, now, "inferred", "agent_private", "slop"),
-          overall: makeCoord(normZ(parsed.overall), parsed.confidence, now, "inferred", "agent_private", "slop"),
+        aestheticLoveOnly = {
+          face: makeCoord(normZ(parsed.face), parsed.confidence, now, "inferred", "agent_private", "love"),
+          body: makeCoord(normZ(parsed.body), parsed.confidence, now, "inferred", "agent_private", "love"),
+          overall: makeCoord(normZ(parsed.overall), parsed.confidence, now, "inferred", "agent_private", "love"),
           ...(parsed.bodyType ? { bodyType: parsed.bodyType } : {}),
-          appWall: "slop",
+          appWall: "love",
           scope: "agent_private",
         };
         break;
@@ -773,11 +772,11 @@ function compileAdultVector(
   }
 
   const capital: CapitalProfile = {
-    economic: makeCoord(isBusiness ? 0.5 : inferredEcon, isBusiness ? 0 : (parsedTags.economicHint !== undefined || parsedTags.spendTier !== undefined ? 0.72 : 0.35), now, "inferred", "agent_private"),
+    economic: makeCoord(isCareer ? 0.5 : inferredEcon, isCareer ? 0 : (parsedTags.economicHint !== undefined || parsedTags.spendTier !== undefined ? 0.72 : 0.35), now, "inferred", "agent_private"),
     cultural: {
-      embodied: makeCoord(isBusiness ? 0.5 : embodiedVal, isBusiness ? 0 : 0.5, now, "inferred", "agent_private"),
-      institutionalized: makeCoord(isBusiness ? 0.5 : instVal, isBusiness ? 0 : 0.45, now, "inferred", "agent_private"),
-      omnivorousness: makeCoord(isBusiness ? 0.5 : omnivorousVal, isBusiness ? 0 : 0.65, now, "inferred", "agent_private"),
+      embodied: makeCoord(isCareer ? 0.5 : embodiedVal, isCareer ? 0 : 0.5, now, "inferred", "agent_private"),
+      institutionalized: makeCoord(isCareer ? 0.5 : instVal, isCareer ? 0 : 0.45, now, "inferred", "agent_private"),
+      omnivorousness: makeCoord(isCareer ? 0.5 : omnivorousVal, isCareer ? 0 : 0.65, now, "inferred", "agent_private"),
     },
     social: {
       vouchQuality: makeCoord(vouchVal, mi.degree > 0 ? 0.75 : 0.3, now, "inferred", "agent_private"),
@@ -785,11 +784,11 @@ function compileAdultVector(
       warmGraphDegree: mi.degree,
     },
     symbolic: {
-      publicityTier: makeCoord(isBusiness ? 0.15 : inferredPublicity, isBusiness ? 0 : (parsedTags.publicityHint !== undefined ? 0.75 : 0.35), now, "inferred", "agent_private"),
+      publicityTier: makeCoord(isCareer ? 0.15 : inferredPublicity, isCareer ? 0 : (parsedTags.publicityHint !== undefined ? 0.75 : 0.35), now, "inferred", "agent_private"),
       peerPrestige: makeCoord(peerPrestigeVal, 0.55, now, "inferred", "agent_private"),
     },
     domainRungs,
-    ...(aestheticSlopOnly ? { aestheticSlopOnly } : {}),
+    ...(aestheticLoveOnly ? { aestheticLoveOnly } : {}),
   };
 
   const slots: ExchangeSlot[] = [];
@@ -948,7 +947,7 @@ export function classifyEmptyStateRemedy(
     };
   }
 
-  const appId: AppId = opts?.appId ?? (w.pack.id === "slop" || w.pack.id === "peon" || w.pack.id === "friends" ? w.pack.id : "ntwrk");
+  const appId: AppId = opts?.appId ?? (w.pack.id === "love" || w.pack.id === "career" || w.pack.id === "friendship" ? w.pack.id : "ntwrk");
   const densityTier = opts?.densityTier;
   const vec = humanVectorOf(w, id);
   const codes: string[] = [];
@@ -976,14 +975,14 @@ export function classifyEmptyStateRemedy(
     };
   }
 
-  if (appId === "slop" && opts?.photoReadinessIssues === true) {
+  if (appId === "love" && opts?.photoReadinessIssues === true) {
     return {
       intentId: empty.intentId,
       memberId: id,
       engineReason: empty.reason,
       stage: "readiness_coaching",
       remedyKind: "photo_readiness_coaching",
-      connectionType: "dating",
+      connectionType: "love",
       diagnosticCodes: [...codes, "photo_readiness_issues"],
       involvesOtherMembers: false,
     };
@@ -1030,7 +1029,7 @@ export function classifyEmptyStateRemedy(
   }
 
   if (empty.reason === "density_gap" || empty.reason === "no_candidates" || densityTier === "sparse") {
-    if (appId === "peon") {
+    if (appId === "career") {
       return {
         intentId: empty.intentId,
         memberId: id,
@@ -1054,7 +1053,7 @@ export function classifyEmptyStateRemedy(
         involvesOtherMembers: false,
       };
     }
-    if (appId === "friends" && (densityTier === "sparse" || densityTier === "medium")) {
+    if (appId === "friendship" && (densityTier === "sparse" || densityTier === "medium")) {
       return {
         intentId: empty.intentId,
         memberId: id,
@@ -1066,14 +1065,14 @@ export function classifyEmptyStateRemedy(
         involvesOtherMembers: false,
       };
     }
-    if (appId === "slop" && densityTier === "sparse") {
+    if (appId === "love" && densityTier === "sparse") {
       return {
         intentId: empty.intentId,
         memberId: id,
         engineReason: empty.reason,
         stage: "external_bridge",
         remedyKind: "external_matchmaker_sourcing",
-        connectionType: "dating",
+        connectionType: "love",
         diagnosticCodes: [...codes, "sparse_local_pool", "adult_external_sourcing_eligible"],
         involvesOtherMembers: false,
       };

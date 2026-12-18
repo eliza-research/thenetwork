@@ -40,7 +40,7 @@ import {
   type ConnectionOntologyType,
 } from "./vocabulary.ts";
 
-export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
+export const MATCH_LANES: readonly MatchLane[] = ["Friend", "Love", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"];
 const SIDES: readonly LaneSide[] = ["Peer", "Offering", "Seeking"];
 
 interface LaneRole { readonly lane: MatchLane; readonly side: LaneSide }
@@ -111,7 +111,7 @@ function connectionLaneRole(ct: ConnectionOntologyType, direction: "seeks" | "of
     case "work_hiring":
     case "executive_peer_council":
       return INTRO;
-    case "dating":
+    case "love":
       return undefined;
     default:
       return FRIEND;
@@ -717,5 +717,5 @@ export const networkVectors: PackVectors = {
   standing,
   packValue,
   packBound: networkPackBound,
-  packClasses: { of: networkPackClass, cap: networkPackClassCap },
+  packClasses: { usesBaseOnly: (a, b) => a === 0 && b === 0, of: networkPackClass, cap: networkPackClassCap },
 };

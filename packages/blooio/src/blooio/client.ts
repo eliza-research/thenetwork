@@ -4,7 +4,7 @@
 
 import { RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
-import { readCappedText } from "../../../platform/src/body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
 export const BLOOIO_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;

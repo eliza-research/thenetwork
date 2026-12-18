@@ -38,52 +38,63 @@ export type ParticipationState = "open" | "normal" | "quiet" | "receiving" | "pa
  * Optional everywhere: absent means the single-app Network ("ntwrk"). Facts, names and contact
  * details learned in one app must never reach a message sent in another (judge: cross_app_leak).
  */
-export const APP_IDS = ["ntwrk", "slop", "peon", "friends"] as const;
+export const APP_IDS = ["ntwrk", "love", "career", "friendship"] as const;
 export type AppId = (typeof APP_IDS)[number];
 export const isAppId = (v: unknown): v is AppId => typeof v === "string" && (APP_IDS as readonly string[]).includes(v);
 
-export const DOMAIN_IDS = ["dating", "friendship", "business"] as const;
+/** Stable names for public sites, Eliza, signed records and reproducible simulation seeds. */
+const PUBLIC_APP_IDS = {
+  ntwrk: "ntwrk",
+  love: "slop",
+  career: "peon",
+  friendship: "friends",
+} as const satisfies Record<AppId, string>;
+export type PublicAppId = (typeof PUBLIC_APP_IDS)[AppId];
+export function publicAppId<A extends AppId>(app: A): (typeof PUBLIC_APP_IDS)[A] {
+  return PUBLIC_APP_IDS[app];
+}
+
+/** Accept an existing public identifier only at an input boundary. */
+export function toAppId(value: unknown): AppId | undefined {
+  return isAppId(value) ? value : APP_IDS.find(app => publicAppId(app) === value);
+}
+
+export const DOMAIN_IDS = ["love", "friendship", "career"] as const;
 export type DomainId = (typeof DOMAIN_IDS)[number];
 export const DOMAIN_LABELS: Record<DomainId, string> = {
-  dating: "Dating",
+  love: "Love",
   friendship: "Friendship",
-  business: "Business",
+  career: "Career",
 };
 export function isDomainId(value: unknown): value is DomainId {
   return typeof value === "string" && (DOMAIN_IDS as readonly string[]).includes(value);
 }
 export const DOMAIN_TO_APP: Record<DomainId, AppId> = {
-  dating: "slop",
-  friendship: "friends",
-  business: "peon",
+  love: "love",
+  friendship: "friendship",
+  career: "career",
 };
 export const APP_TO_DOMAIN: Record<AppId, DomainId | null> = {
-  slop: "dating",
-  friends: "friendship",
-  peon: "business",
+  love: "love",
+  friendship: "friendship",
+  career: "career",
   ntwrk: null,
 };
 export const BRAND_DEFAULT_DOMAINS: Record<AppId, readonly DomainId[]> = {
-  slop: ["dating"],
-  peon: ["business"],
-  friends: ["friendship"],
-  ntwrk: ["dating", "friendship", "business"],
+  love: ["love"],
+  career: ["career"],
+  friendship: ["friendship"],
+  ntwrk: ["love", "friendship", "career"],
 };
 export function toDomainId(value: string): DomainId | undefined {
-  if (value === "dating" || value === "slop") return "dating";
-  if (value === "friendship" || value === "friends") return "friendship";
-  if (value === "business" || value === "peon") return "business";
-  return undefined;
+  if (value === "dating") return "love";
+  if (value === "business") return "career";
+  const app = toAppId(value);
+  return app && app !== "ntwrk" ? app : undefined;
 }
-export function isDatingDomain(value: string): boolean {
-  return value === "dating" || value === "slop";
-}
-export function isBusinessDomain(value: string): boolean {
-  return value === "business" || value === "peon";
-}
-export function isFriendshipDomain(value: string): boolean {
-  return value === "friendship" || value === "friends";
-}
+export const isLoveDomain = (value: string): boolean => toDomainId(value) === "love";
+export const isCareerDomain = (value: string): boolean => toDomainId(value) === "career";
+export const isFriendshipDomain = (value: string): boolean => toDomainId(value) === "friendship";
 export type PrivacyScope = "agent_private" | "matchable" | "shareable" | "opportunity_specific";
 export type Provenance = "said" | "connected_source" | "inferred" | "vouched";
 export type FacetKind =
@@ -511,7 +522,7 @@ export interface CitySpec {
   anchorZip: string;
   aliases: string[];
   center: { lat: number; lng: number };
-  dateMaxMinutes: number;
+  loveMaxMinutes: number;
   groupMaxMinutes: number;
   kmPerMinute: number;
   baseMinutes: number;
@@ -539,7 +550,7 @@ export interface OutcomePolicyProfile {
   readonly app: AppId;
   readonly ontologyId: string;
   readonly modality: MeetingModality;
-  readonly venueMode: "date" | "group" | "solo" | "professional";
+  readonly venueMode: "love" | "group" | "solo" | "professional";
   readonly adultOnly: boolean;
   readonly teenFriendEligible: boolean;
   readonly minGroupSize: number;
@@ -549,7 +560,7 @@ export interface OutcomePolicyProfile {
   readonly daytimeOnly: boolean;
   readonly alcoholExcluded: boolean;
   readonly aestheticReadAllowed: boolean;
-  readonly peonCapitalAllowed: boolean;
+  readonly careerCapitalAllowed: boolean;
   readonly externalProspectReadAllowed: boolean;
   readonly externalEventsAllowed: boolean;
   readonly followupCadence: "next_day_local" | "work_48h_90d";

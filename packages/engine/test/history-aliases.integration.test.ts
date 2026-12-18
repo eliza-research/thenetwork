@@ -3,15 +3,15 @@
 // the same configurations as with canonical ids.
 import { expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
-import { slopWorld } from "../../../scripts/sim/slop.ts";
+import { loveWorld } from "../../sim/blocks/love.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { runEngine } from "../src/engine.ts";
-import { PEON_ENGINE_CONFIG, peonPack } from "../src/packs/peon/index.ts";
-import { historyOf } from "../src/packs/peon/profile.ts";
-import { peonTestWorld } from "../src/packs/peon/testkit.ts";
-import { planFromInput, SLOP_ENGINE_CONFIG, slopPack, slopProfiles } from "../src/packs/slop/index.ts";
-import { randomWorld } from "../src/testkit.ts";
+import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
+import { historyOf } from "../src/packs/career/profile.ts";
+import { careerTestWorld } from "../src/packs/career/testkit.ts";
+import { planFromInput, LOVE_ENGINE_CONFIG, lovePack, loveProfiles, makeLovePack } from "../src/packs/love/index.ts";
+import { facet, randomWorld } from "../src/testkit.ts";
 import type { EngineInput, InteractionRecord, Role } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
@@ -51,9 +51,9 @@ test("contribution history counts a role recorded under an alias", async () => {
 
 test("hiring history counts acceptance and no-response recorded under aliases once", async () => {
   for (const seed of [1, 2]) {
-    const input = peonTestWorld({ seed, candidates: 90, jobs: 20 });
-    const cfg = { ...PEON_ENGINE_CONFIG, seed };
-    const initial = await runEngine(input, cfg, { pack: peonPack });
+    const input = careerTestWorld({ seed, candidates: 90, jobs: 20 });
+    const cfg = { ...CAREER_ENGINE_CONFIG, seed };
+    const initial = await runEngine(input, cfg, { pack: careerPack });
     expect(initial.proposals.length).toBeGreaterThan(3);
     const interactions: InteractionRecord[] = initial.proposals.map((p, i) => ({
       id: `history-${i}`, kind: p.kind, category: p.category, participants: p.participants, at: input.now - 7 * DAY,
@@ -62,8 +62,8 @@ test("hiring history counts acceptance and no-response recorded under aliases on
       noResponse: i % 3 === 2 ? p.participants.filter(id => id.startsWith("j")) : [],
     }));
     const canonical: EngineInput = { ...input, interactions, idAliases: legacyAliases(input) };
-    const expected = await runEngine(canonical, cfg, { pack: peonPack });
-    const a = new World(canonical, resolveConfig(cfg), localEmbed, peonPack);
+    const expected = await runEngine(canonical, cfg, { pack: careerPack });
+    const a = new World(canonical, resolveConfig(cfg), localEmbed, careerPack);
     expect(a.ids.some(id => historyOf(a, id).pendingReview > 0)).toBe(true);
     for (const mixed of [false, true]) {
       const aliasIds = (ids: string[] | undefined) => ids?.flatMap(id => (mixed ? [`legacy:${id}`, id] : [`legacy:${id}`]));
@@ -72,18 +72,18 @@ test("hiring history counts acceptance and no-response recorded under aliases on
           ...r, participants: aliasIds(r.participants)!, acceptedBy: aliasIds(r.acceptedBy), noResponse: aliasIds(r.noResponse),
         })),
       };
-      const z = new World(aliased, resolveConfig(cfg), localEmbed, peonPack);
+      const z = new World(aliased, resolveConfig(cfg), localEmbed, careerPack);
       for (const id of a.ids) expect(historyOf(z, id)).toEqual(historyOf(a, id));
-      expect((await runEngine(aliased, cfg, { pack: peonPack })).proposals).toEqual(expected.proposals);
+      expect((await runEngine(aliased, cfg, { pack: careerPack })).proposals).toEqual(expected.proposals);
     }
   }
 });
 
-test("the same Slop pairs have the same date plans with two-hop member aliases", async () => {
-  const input = slopWorld(1, { perCity: 20, minorShare: 0 });
+test("the same Love pairs have the same date plans with two-hop member aliases", async () => {
+  const input = loveWorld(1, { perCity: 20, minorShare: 0 });
   const [first, second] = input.members.map(member => member.id) as [string, string];
   const alias = (id: string) => `legacy:${id}`;
-  const config = { ...SLOP_ENGINE_CONFIG, seed: 1 };
+  const config = { ...LOVE_ENGINE_CONFIG, seed: 1 };
   const aliased: EngineInput = {
     ...input,
     facets: input.facets.map(item => ({ ...item, memberId: alias(item.memberId) })),
@@ -96,7 +96,7 @@ test("the same Slop pairs have the same date plans with two-hop member aliases",
       "cycle:b": "cycle:a",
     },
   };
-  const expected = (await runEngine(input, config, { pack: slopPack })).proposals;
+  const expected = (await runEngine(input, config, { pack: lovePack })).proposals;
   expect(expected.length).toBeGreaterThan(0);
   const datePlans = (data: EngineInput) => expected.map(proposal =>
     planFromInput(data, proposal.participants[0]!, proposal.participants[1]!, ["sf", "nyc", "la"]));
@@ -105,14 +105,14 @@ test("the same Slop pairs have the same date plans with two-hop member aliases",
 
   const cold = { ...aliased };
   expect(datePlans(cold)).toEqual(canonicalPlans);
-  expect((await runEngine(cold, config, { pack: slopPack })).proposals).toEqual(expected);
+  expect((await runEngine(cold, config, { pack: lovePack })).proposals).toEqual(expected);
 
   const warm = { ...aliased };
-  slopProfiles(warm, id => id);
-  expect((await runEngine(warm, config, { pack: slopPack })).proposals).toEqual(expected);
+  loveProfiles(warm, id => id);
+  expect((await runEngine(warm, config, { pack: lovePack })).proposals).toEqual(expected);
   expect(datePlans(warm)).toEqual(canonicalPlans);
 
-  const view = new World(warm, resolveConfig(config), localEmbed, slopPack);
+  const view = new World(warm, resolveConfig(config), localEmbed, lovePack);
   expect(view.canonical(alias(first))).toBe(first);
   expect(view.canonical(first)).toBe(first);
   expect(view.canonical("cycle:a")).toBe("cycle:a");
@@ -121,8 +121,8 @@ test("the same Slop pairs have the same date plans with two-hop member aliases",
 });
 
 test("a direct date plan refuses current holds and blocks even when they use an old member ID", async () => {
-  const input = slopWorld(13, { perCity: 24, minorShare: 0 });
-  const result = await runEngine(input, { ...SLOP_ENGINE_CONFIG, seed: 13 }, { pack: slopPack });
+  const input = loveWorld(13, { perCity: 24, minorShare: 0 });
+  const result = await runEngine(input, { ...LOVE_ENGINE_CONFIG, seed: 13 }, { pack: lovePack });
   const [first, partner] = result.proposals[0]!.participants as [string, string];
   const plan = (extra: Partial<EngineInput> = {}) =>
     planFromInput({ ...input, ...extra, idAliases: { "old:first": first } }, first, partner, ["sf", "nyc", "la"]);
@@ -131,6 +131,46 @@ test("a direct date plan refuses current holds and blocks even when they use an 
   expect(plan({ safetyHolds: [{ memberId: "old:first", from: input.now - DAY }] })).toBeNull();
   expect(plan({ safetyHolds: [{ memberId: first, from: input.now - DAY, to: input.now }] })?.public).toBe(true);
   expect(plan({ safetyHolds: [{ memberId: partner, from: input.now + DAY }] })?.public).toBe(true);
+  // spec/safetyCase.md, "A minor signal on one app holds the person on every app until a later clear".
+  const clearance = { ...facet(first, 7, "fact", "review", ["review:cleared"], "agent_private"), provenance: "vouched" as const, observedAt: input.now - DAY };
+  const signal = { ...facet("old:first", 8, "fact", "age signal", ["safety:age_signal"], "agent_private"), observedAt: input.now };
+  const pending = { facets: [...input.facets, signal, clearance] };
+  expect(plan(pending)).toBeNull();
+  const rerun = await runEngine({ ...input, ...pending, idAliases: { "old:first": first } }, { ...LOVE_ENGINE_CONFIG, seed: 13 }, { pack: lovePack });
+  expect(rerun.proposals.some(p => p.participants.includes(first))).toBe(false);
+  expect(plan({ facets: [...input.facets, signal, { ...clearance, observedAt: input.now }] })?.public).toBe(true);
+  expect(plan({ facets: [...input.facets, signal, { ...clearance, observedAt: input.now, provenance: "said" }] })).toBeNull();
+  expect(plan({ facets: [...input.facets, { ...signal, tags: ["verify:age:fail"] }, clearance] })).toBeNull();
+  expect(plan({ facets: [...input.facets, { ...signal, tags: ["safety:hostile_language"] }, clearance] })).toBeNull();
+  expect(plan({ facets: [...input.facets, { ...signal, memberId: partner, tags: ["safety:scam_pattern"] }] })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === partner ? { ...member, state: "paused" } : member) })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === first ? { ...member, age: 17 } : member) })).toBeNull();
+  const conflict = { members: input.members.map(member => member.id === first ? { ...member, ageConflict: true } : member) };
+  expect(plan(conflict)).toBeNull();
+  const held = await runEngine({ ...input, ...conflict }, { ...LOVE_ENGINE_CONFIG, seed: 13 }, { pack: lovePack });
+  expect(held.proposals.some(proposal => proposal.participants.includes(first))).toBe(false);
+});
+
+test("a review clearance cannot turn contradictory checks across merged Love records into a required pass", async () => {
+  const input = loveWorld(13, { perCity: 24, minorShare: 0 });
+  const config = { ...LOVE_ENGINE_CONFIG, seed: 13 };
+  const pack = makeLovePack({ verification: { required: true } });
+  const passes = input.members.map(m => facet(m.id, 101, "fact", "checks", ["verify:age:pass", "verify:liveness:pass"], "agent_private"));
+  const verified = { ...input, facets: [...input.facets, ...passes] };
+  const result = await runEngine(verified, config, { pack });
+  const [first, partner] = result.proposals[0]!.participants as [string, string];
+  const plan = (data: EngineInput) => planFromInput(data, first, partner, ["sf", "nyc", "la"], pack.options);
+  expect(plan(verified)?.public).toBe(true);
+  const clearance = { ...facet(first, 102, "fact", "review", ["review:cleared"], "agent_private"), provenance: "vouched" as const, observedAt: input.now };
+  for (const check of ["age", "liveness"]) {
+    const failure = { ...facet("previous", 103, "fact", "check", [`verify:${check}:fail`], "agent_private"), observedAt: input.now - DAY };
+    const data = { ...verified, idAliases: { ...input.idAliases, previous: first }, facets: [...verified.facets, failure, clearance] };
+    expect(plan(data)).toBeNull();
+    expect(plan({ ...data, facets: [...verified.facets, { ...failure, tags: [`verify:${check}:pending`] }, clearance] })).toBeNull();
+    expect(plan({ ...data, facets: data.facets.toReversed() })).toBeNull();
+    expect(loveProfiles(data).get(first)!.ageVerified).toBe(check !== "age");
+    const rerun = await runEngine(data, config, { pack });
+    expect(rerun.proposals.some(p => p.participants.includes(first))).toBe(false);
+    expect(plan({ ...data, facets: [...verified.facets, { ...failure, validTo: input.now - 1 }, clearance] })?.public).toBe(true);
+  }
 });

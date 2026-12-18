@@ -7,6 +7,7 @@ import {
   buildHierarchySpecs,
   DEFAULT_QUIET_SPREAD_WINDOW_MS,
   decorrelatedJitterDelayMs,
+  complianceTierOf,
   evaluateComplianceGate,
   fullJitterDelayMs,
   hammingDistance64,
@@ -173,10 +174,11 @@ describe("MultiSignalCircuitBreaker", () => {
     expect(probe1.state).toBe("half_open");
     expect(breaker.canDispatch().allowed).toBe(false);
 
-    breaker.recordDelivery({ ok: true, status: 200 });
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe1.probeGrant });
     expect(breaker.snapshot().state).toBe("half_open");
-    expect(breaker.canDispatch().allowed).toBe(true);
-    breaker.recordDelivery({ ok: true, status: 200 });
+    const probe2 = breaker.canDispatch();
+    expect(probe2.allowed).toBe(true);
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe2.probeGrant });
     expect(breaker.snapshot().state).toBe("closed");
   });
 
@@ -309,12 +311,14 @@ describe("ComplianceGate, CopyLinter, SimHash & SuppressionSync", () => {
     ).toBe(true);
   });
 
-  test("blocks an unrecognised outreach mode instead of falling through to GREEN", () => {
-    const decision = evaluateComplianceGate({ mode: "cold_email_blast" as never, env: "production" });
-    expect(decision.allowed).toBe(false);
-    expect(decision.tier).toBe("RED");
-    expect(decision.code).toBe("unknown_mode_blocked");
-  });
+  test.each([{ mode: "cold_email_blast" }, { mode: "constructor" }, { mode: "toString" }, { mode: "__proto__" }, { mode: ["public_open_data"] }])(
+    "blocks the unrecognised outreach mode %j",
+    ({ mode }) => {
+      expect(complianceTierOf(mode as never)).toBe("RED");
+      const decision = evaluateComplianceGate({ mode: mode as never, env: "production" });
+      expect(decision).toMatchObject({ allowed: false, tier: "RED", code: "unknown_mode_blocked" });
+    },
+  );
 
   test("rejects a spaced template token in an otherwise valid subject or body", () => {
     const email = { channel: "email", subject: "Hi Sam", text: "See you tomorrow.", isCommercial: false } as const;

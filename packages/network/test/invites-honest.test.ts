@@ -480,6 +480,10 @@ test("inviteVouchEvidence reads negated and duration phrasing as no strong depth
 ["known her 2 years, not even close",S(24)],["known her 2 years, she is not a close friend",S(24)],["known her 2 years, she is well known",undefined],["known her 2 years, we have never even met once",undefined],
 ["known her 2 years, not even a close friend",S(24)],["known her 2 years, she isn't even close",S(24)],["known her 2 years, she isn't a close friend",S(24)],["known her 2 years, she is a close friend",W(24)],
 ["known her 2 years, well known, I know her well",W(24)],["known her 2 years, we haven't even met once, we work together well",W(24)],["known her 2 years, not even best friends",S(24)],
+// review: wasn't / hardly/barely/didn't/never know forms, with positive controls
+["known her 2 years, she wasn't close",S(24)],["known her 2 years, he wasn't my close friend",S(24)],["known her 2 years, she wasn't a close friend",S(24)],["known her 2 years, he wasn't well",S(24)],
+["known her 2 years, I hardly know her well",S(24)],["known her 2 years, I barely know her well",S(24)],["known her 2 years, I didn't know her well",S(24)],["known her 2 years, I never knew her well",S(24)],
+["known her 2 years, she was close",W(24)],["known her 2 years, she was my close friend",W(24)],["known her 2 years, I did know her well",W(24)],["known her 2 years, I knew her well",W(24)],
   ] as const;
   for (const [input, expected] of cases) {
     if (expected === undefined) expect(inviteVouchEvidence(input)).toBeUndefined();

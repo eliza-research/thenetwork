@@ -1,5 +1,5 @@
 import { DAY, HOUR } from "@thenetwork/core";
-import { homeHelpDraftAllowed, type HomeHelpAlternative, type HomeHelpTask } from "../../core/src/generated/boundedHelp.ts";
+import { homeHelpDraftAllowed, type HomeHelpAlternative, type HomeHelpTask } from "@thenetwork/core/rules/boundedHelp";
 import { parseHomeHelpDraft, type HomeHelpDraft } from "../src/bounded-help.ts";
 import { NEIGHBORHOOD } from "../src/geo.ts";
 import { homeHelpPlanId } from "./bounded-home-help-consent-command.ts";

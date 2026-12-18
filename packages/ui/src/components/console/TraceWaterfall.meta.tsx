@@ -14,7 +14,7 @@ export const meta: ComponentMeta<TraceWaterfallProps> = {
         startMs: 0,
         durationMs: 840,
         status: "ok",
-        attributes: { lane: "friends", minor_present: false },
+        attributes: { lane: "friendship", minor_present: false },
       },
       {
         id: "rank",
@@ -27,7 +27,7 @@ export const meta: ComponentMeta<TraceWaterfallProps> = {
         status: "fallback",
         tokens: 1420,
         costUsd: 0.0028,
-        input: { candidates: 18, lane: "friends" },
+        input: { candidates: 18, lane: "friendship" },
         output: { selected: "cand_42", score: 0.87 },
       },
       {

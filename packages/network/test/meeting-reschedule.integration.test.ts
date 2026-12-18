@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock, fromLocal, seedVenuesForCity } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, MINUTE, SimClock, fromLocal, seedVenuesForCity } from "@thenetwork/core";
 import { calendarPreloadPath, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import type { CalendarPreloadRequest } from "../../core/src/svc/calendar-scheduling.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES, planVenuesForCity } from "../src/plans.ts";
@@ -338,7 +338,7 @@ test.skipIf(!pgAvailable).each([false, true])(
   async hasConflict => {
     const url = await migratedDb("network_reschedule_booked_near_claim");
     const clock = new SimClock(START);
-    const app = APPS.friends;
+    const app = APPS.friendship;
     const phones = ["+12125550781", "+12125550782"] as const;
     const calls: string[] = [];
     const adapter = new BlooioAdapter({ app: app.id, from: "+12125550780", clock, log: () => {}, provider: {
@@ -348,10 +348,10 @@ test.skipIf(!pgAvailable).each([false, true])(
       },
     } });
     const service = new NetworkService({ url, clock, photoStorage: null, log: () => {}, notify: false, adapter,
-      networks: [{ id: "friends:nyc" }], env: { PLATFORM_ENV: "dev" }, network: { plans: false, growth: false } });
+      networks: [{ id: "friendship:nyc" }], env: { PLATFORM_ENV: "dev" }, network: { plans: false, growth: false } });
     try {
       await service.start();
-      const rt = service.runtimes.get("friends:nyc")!;
+      const rt = service.runtimes.get("friendship:nyc")!;
       const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
       const members: { id: string; name: string; e164: string }[] = [];
       for (const [name, e164] of [["Ari", phones[0]], ["Bren", phones[1]]] as const) {
@@ -432,7 +432,7 @@ test.skipIf(!pgAvailable).each([
   const delayed = kind === "delayed";
   const url = await migratedDb("network_reschedule_sf_service");
   const clock = new SimClock(START);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const turnSecret = "synthetic-sf-reschedule-turn-secret";
   const calendarSecret = "synthetic-sf-reschedule-calendar-secret";
   const safetyToken = "synthetic-sf-reschedule-safety-token";
@@ -445,13 +445,13 @@ test.skipIf(!pgAvailable).each([
   let deliveries = 0;
   const service = new NetworkService({
     url, clock, photoStorage: null, log: () => {}, notify: false,
-    tokens: `safety@friends:${safetyToken}`,
+    tokens: `safety@friendship:${safetyToken}`,
     env: {
       PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: turnSecret,
       NETWORK_CALENDAR_FREE_BUSY_SECRET: calendarSecret,
       NETWORK_CLOUD_DELIVERY_ORIGIN: "https://calendar.invalid",
     },
-    networks: [{ id: "friends:sf", matchingEnabled: false }],
+    networks: [{ id: "friendship:sf", matchingEnabled: false }],
     ...(named ? { adapter: (_net, runtime) => new BlooioAdapter({ app: runtime.app.id, city: runtime.city, clock,
       from: "+14155550183", env: {}, log: () => {}, provider: { kind: "sim", send: async () => ({
         providerMessageId: `sf-reschedule-${++deliveries}`, status: "queued" as const,
@@ -477,7 +477,7 @@ test.skipIf(!pgAvailable).each([
   });
   let listener: HttpServer | undefined;
   const turn = async (id: string, text: string, from: string, receivedAt = clock.now()) => {
-    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt, to: null };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt, to: null };
     const body = JSON.stringify(input);
     const auth = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id, body, nowS: Math.floor(clock.now() / 1000) });
     if (listener) return fetch(new URL(TURN_PATH, listener.url), { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body });
@@ -497,7 +497,7 @@ test.skipIf(!pgAvailable).each([
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       const id = joined.membership.memberId;
       for (const check of ["age", "liveness"]) {
-        const verified = await service.fetch(new Request(`http://localhost/apps/friends/members/${encodeURIComponent(id)}/verify`, {
+        const verified = await service.fetch(new Request(`http://localhost/apps/friendship/members/${encodeURIComponent(id)}/verify`, {
           method: "POST",
           headers: { authorization: `Bearer ${safetyToken}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "Adult SF reschedule fixture" }),
@@ -525,7 +525,7 @@ test.skipIf(!pgAvailable).each([
     const booked = fixture.opps.find(item => item.id === oppId)!;
     const venue = planVenuesForCity("sf")[0]!;
     clock.set(world.clock.now());
-    const rt = service.runtimes.get("friends:sf")!;
+    const rt = service.runtimes.get("friendship:sf")!;
     Object.assign(booked, { meetingAt: original, venue: venue.name, venueArea: venue.area });
     if (named) {
       const catalog = await rt.meetup.upsertVenue({ ...seedVenuesForCity("sf")[0]!,
@@ -574,7 +574,7 @@ test.skipIf(!pgAvailable).each([
         expect(draft).toMatchObject({ originalAt: original, proposedAt: proposed, accepted: [second.id] });
         if (!draft) throw new Error("Expected a signed reschedule offer");
         const key = rescheduleOfferKey(draft, first.id);
-        expect(await rt.scoped(tx => tx`select status from platform.outbound where app_id='friends' and member_id=${first.id} and id=${key}`))
+        expect(await rt.scoped(tx => tx`select status from platform.outbound where app_id='friendship' and member_id=${first.id} and id=${key}`))
           .toEqual([{ status: "accepted" }]);
       };
 

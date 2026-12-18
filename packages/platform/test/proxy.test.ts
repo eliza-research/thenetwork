@@ -7,7 +7,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createPublicApi } from "../src/api.ts";
 import { PROXY_HEADERS, proxySignature, signProxyHeaders, verifyProxyHeaders } from "../src/proxy.ts";
-import { handle as routeSiteRequest } from "../../../deploy/router.ts";
+import { handle as routeSiteRequest } from "../../../apps/site/deploy/router.ts";
 import { appForHost } from "../src/apps.ts";
 import { MemoryPeopleStore } from "../src/store.ts";
 
@@ -42,7 +42,7 @@ describe("app host map", () => {
     expect(appForHost("constructor")).toBeUndefined();
     expect(appForHost("__proto__")).toBeUndefined();
     expect(appForHost("unknown.example")).toBeUndefined();
-    expect(appForHost("slop.date")).toBe("slop");
+    expect(appForHost("slop.date")).toBe("love");
   });
 });
 
@@ -72,13 +72,13 @@ describe("a site router in front of the backend", () => {
     expect(retiredJoin.headers.get("cache-control")).toBe("no-store");
     expect(await (await visit("slop.date", "/SKILL.md", { ip: "198.51.100.1" })).text()).toBe("asset /SKILL.md");
     expect(await (await visit("slop.date", "/.well-known/agent-skills/index.json", { ip: "198.51.100.1" })).text()).toBe("asset /.well-known/agent-skills/index.json");
-    expect(await (await visit("slop.date", "/api/app", { ip: "198.51.100.1" })).json()).toMatchObject({ id: "slop" });
-    expect(await (await visit("peon.biz", "/api/app", { ip: "198.51.100.1" })).json()).toMatchObject({ id: "peon" });
+    expect(await (await visit("slop.date", "/api/app", { ip: "198.51.100.1" })).json()).toMatchObject({ id: "love" });
+    expect(await (await visit("peon.biz", "/api/app", { ip: "198.51.100.1" })).json()).toMatchObject({ id: "career" });
   });
 
   test("the signed host picks the app; a client's own X-Forwarded-Host or proxy headers change nothing", async () => {
     const spoof = { "x-forwarded-host": "slop.date", [PROXY_HEADERS.host]: "slop.date", [PROXY_HEADERS.ip]: "1.2.3.4", [PROXY_HEADERS.ts]: String(nowS()), [PROXY_HEADERS.sig]: "forged" };
-    expect(await (await visit("peon.biz", "/api/app", { ip: "198.51.100.2", headers: spoof })).json()).toMatchObject({ id: "peon" });
+    expect(await (await visit("peon.biz", "/api/app", { ip: "198.51.100.2", headers: spoof })).json()).toMatchObject({ id: "career" });
     // Straight to the origin with no valid signature: the Host is the origin's own name, which is no app.
     const direct = await fetch(`http://127.0.0.1:${server.port}/api/app`, { headers: spoof });
     expect(direct.status).toBe(404);

@@ -1,6 +1,6 @@
 // spec/oneStepPage.md, "A step page shows one shared notice above the step"
 import { type ComponentProps, type ReactNode, useCallback, useRef } from "react";
-import { oneStepNoticeShown, type StepNotice } from "../../../core/src/generated/oneStepPage.ts";
+import { oneStepNoticeShown, type StepNotice } from "@thenetwork/core/rules/oneStepPage";
 import { apiMessages } from "../api/client.ts";
 import { cn } from "../lib/cn.ts";
 import { Alert } from "./Alert.tsx";
