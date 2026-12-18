@@ -290,6 +290,84 @@ export function groupFeedbackAbsence(text: string, attendees: readonly { id: Mem
 
 const folded = (text: string) => text.normalize("NFKC").replace(/[‘’ʼ]/g, "'");
 
+/**
+ * Every other way a report names a no-show, in one table: ghosting in any wording,
+ * flaking, bailing, ditching or blowing the date off, cancelling at the last minute,
+ * and never appearing or leaving the reporter waiting alone. The absence phrases in
+ * ABSENCE/MISSED_MEETING (never showed, stood me up, could not make it) already read
+ * as no_show via attendanceAbsences; this table covers the rest, starting with the
+ * previous ghosted-me alternative. Running late and arriving, and the reporter's own
+ * flaking or cancelling, have none of these cues and stay "other". The last-minute
+ * cancellation cues sit in CANCELLATION_CUES below, guarded so a cancellation that
+ * was rescheduled in the same clause also stays "other".
+ */
+const NO_SHOW_CUES = [
+  // Ghosting, in any wording.
+  String.raw`ghosted\s+(?:me|us)`,
+  String.raw`ghosting\s+(?:me|us)`,
+  String.raw`(?:went|gone|going)\s+ghost\s+on\s+(?:me|us)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:went|gone|going)\s+ghost`,
+  String.raw`(?:disappeared|vanished)\s+on\s+(?:me|us)`,
+  String.raw`stopped\s+(?:replying|responding|texting|messaging)\s+to\s+(?:me|us)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+stopped\s+(?:replying|responding|texting|messaging)(?!\s+to\s+(?!me\b|us\b))`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+never\s+(?:replied|responded|texted|messaged)\s+back`,
+  String.raw`never\s+(?:texted|messaged)\s+(?:me|us)\s+back`,
+  String.raw`hasn'?t\s+(?:replied|responded|texted|messaged)\s+back`,
+  String.raw`left\s+(?:me|us)\s+on\s+read`,
+  String.raw`ignored\s+(?:my|our)\s+(?:messages?|texts?|calls?)`,
+  String.raw`(?:went|gone|going)\s+(?:radio\s+)?silent\s+on\s+(?:me|us)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:went|gone|going)\s+(?:radio\s+)?silent`,
+  String.raw`went\s+dark\s+on\s+(?:me|us)`,
+  // Flaking, bailing, ditching or blowing the date off.
+  String.raw`flaked(?:\s+out)?\s+on\s+(?:me|us)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:just\s+|totally\s+|completely\s+)?flaked(?:\s+out)?`,
+  String.raw`bailed(?:\s+out)?\s+on\s+(?:me|us)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:just\s+)?bailed(?:\s+out)?\s+(?:at\s+the\s+last\s+minute|last\s+minute)`,
+  String.raw`ditched\s+(?:me|us)`,
+  String.raw`blew\s+(?:me|us)\s+off`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+blew\s+off\s+(?:the|our)\s+(?:date|coffee|dinner|drinks|meetup|plans?)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:skipped|ditched)\s+(?:the|our)\s+(?:date|coffee|dinner|drinks|meetup|plans?)`,
+  String.raw`skipped\s+out\s+on\s+(?:me|us)`,
+  String.raw`(?:got|was|been)\s+stood\s+up`,
+  // Cancelling and never rescheduling (the guarded cancellation cues are below).
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+cancell?ed\b[^.]{0,40}?\bnever\s+rescheduled`,
+  // Never appearing, or leaving the reporter waiting alone.
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:never|didn'?t|did\s+not)\s+appear(?:ed)?`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+failed\s+to\s+(?:show\s+up|appear|arrive|turn\s+up|come)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+never\s+(?:materiali[sz]ed|showed\s+up|turned\s+up|arrived|came)`,
+  String.raw`(?:still\s+)?hasn'?t\s+(?:shown\s+up|arrived|come|turned\s+up|appeared)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:didn'?t|did\s+not|never)\s+bother(?:ed)?\s+(?:showing\s+up|coming|turning\s+up|to\s+show(?:\s+up)?|to\s+come)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+was\s+nowhere\s+to\s+be\s+seen`,
+  String.raw`no\s+sign\s+of\s+(?:him|her|them|my\s+date|my\s+match)`,
+  String.raw`left\s+(?:me|us)\s+(?:waiting|sitting\s+there\s+alone|standing\s+there\s+alone)`,
+  String.raw`i\s+(?:waited|sat|stood)\s+alone\b[^.]{0,30}?\b(?:waiting|for\s+(?:him|her|them|an?\s+hour|\d+\s*(?:minutes?|hours?)))`,
+  String.raw`i\s+waited\s+(?:for\s+)?(?:an?\s+hour|\d+\s*(?:minutes?|hours?))\s+alone`,
+];
+const NO_SHOW = new RegExp(`\b(?:${NO_SHOW_CUES.join("|")})\b`, "i");
+
+/**
+ * Last-minute cancellation cues. A cancellation the same clause says was rescheduled
+ * ("he cancelled on me last minute but we rescheduled and met") is not a no-show, so
+ * these only count in a clause with no affirmative reschedule; "cancelled and never
+ * rescheduled" stays in NO_SHOW_CUES above.
+ */
+const CANCELLATION_CUES = [
+  String.raw`cancell?ed\s+on\s+(?:me|us)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:just\s+)?cancell?ed(?:\s+(?:the|our)\s+(?:date|coffee|dinner|drinks|meetup|plans?))?\s+(?:at\s+the\s+last\s+minute|last\s+minute|right\s+before|minutes?\s+before|an\s+hour\s+before)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+(?:backed|pulled)\s+out\s+(?:at\s+the\s+last\s+minute|last\s+minute|right\s+before)`,
+  String.raw`(?:he|she|they|my date|my match|the guy|the girl|the man|the woman|the person i met|this guy|this girl)\s+called\s+it\s+off\s+(?:at\s+the\s+last\s+minute|last\s+minute|right\s+before)`,
+  String.raw`texted\s+(?:me|us)\s+(?:at\s+the\s+last\s+minute|last\s+minute)\s+to\s+cancell?`,
+];
+const CANCELLATION = new RegExp(`\b(?:${CANCELLATION_CUES.join("|")})\b`, "i");
+const RESCHEDULED = /\breschedul(?:ed|ing)\b/i;
+const RESCHEDULE_DENIED = /\b(?:never|not|n't|no)\b[^.!?;]{0,20}?\breschedul(?:ed|ing)\b/i;
+
+function cancellationNoShow(text: string): boolean {
+  return text.split(/[.!?;\n]/).some(clause =>
+    reportsHarm(clause, CANCELLATION)
+    && !(RESCHEDULED.test(clause) && !RESCHEDULE_DENIED.test(clause)));
+}
+
 /** The kind of a report from its words (most serious first). "other" when nothing names a kind. */
 export function reportKindOf(text: string): ReportKind {
   const t = folded(text);
@@ -297,7 +375,7 @@ export function reportKindOf(text: string): ReportKind {
   for (const [k, re] of KINDS) {
     if (reportsHarm(t, re) || (k === "lying" && CORRECTED_MARRIAGE.test(t))) return k;
   }
-  if (attendanceAbsences(t).other || reportsHarm(t, /\bghosted me\b/i)) return "no_show";
+  if (attendanceAbsences(t).other || reportsHarm(t, NO_SHOW) || cancellationNoShow(t)) return "no_show";
   return "other";
 }
 
