@@ -244,7 +244,8 @@ function hasHousingOfferingCue(raw: string): boolean {
   return false;
 }
 
-const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping|weights?)\b)|giving\s+away|curb\s+alert|no\s+charge)|^[^$]*\$\s*0(?:\.0{1,2})?(?![.,]\d)\b)/i;
+const FREE_CUE_RE = /\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping|weights?)\b)|giving\s+away|curb\s+alert|no\s+charge)/i;
+const FREE_ZERO_RE = /^[^$]*\$\s*0(?:\.0{1,2})?(?![.,]\d)\b/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
 const PRICE_RE = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(k)?(?![\d]|[.,]\d)\b/i;
@@ -253,11 +254,27 @@ const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housema
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
 const VERB_USE_RE = new RegExp(`^(?:(?:list|post|sell|wanted|offer|free|borrow)\\s+(?:(?:it|me|you|them|us|him)\\b|(?:this|that|her)(?:\\s+(?:in|on|for)\\b|\\s*[?.!]*$))|wanted\\s+(?:this|that|her)\\s+to\\b|(?:free|wanted|swap(?:ping)?|offer|sell|post)\\s+to\\s+(?!(?:a|an|the|any|anyone|anybody|someone|somebody|whoever|good|take|collect|pick|buy|rent|borrow|purchase|adopt|sell|lease|sublet|trade|swap|give)\\b)|(?:swap|trade)\\s+(?:(?:for|to)\\s+)?(?:${VERB_DAY})(?:\\s+(?:for|to)\\s+(?:${VERB_DAY}))?\\s*(?:[?.!,]|$))`, "i");
 
+/**
+ * A mode cue the seller negates in its own clause ("not free", "don't want
+ * to swap", "not splitting the cost") does not set the listing mode; a
+ * negation in an earlier clause ("free bike, not a swap") does not reach it.
+ */
+function hasUnnegatedCue(text: string, cue: RegExp): boolean {
+  for (const match of text.matchAll(new RegExp(cue.source, "gi"))) {
+    const clause = text.slice(0, match.index).split(/[,;:()]/).pop() ?? "";
+    const tail = clause.trim().split(/\s+/).slice(-5).join(" ").replace(/\bnot only\b/gi, "");
+    if (!/\b(?:not|no|never|isn't|is not|aren't|wasn't|don't|do not|doesn't|won't|wouldn't|can't|cannot)\b/i.test(tail)) return true;
+  }
+  return false;
+}
+
 function isFreeListing(text: string): boolean {
   // A perk noun after "free" (free delivery/parking/...) only reads as a
   // perk when the offer carries its own price; unpriced, the noun can be
   // the item itself (free parking spot, free shipping boxes).
-  return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
+  return hasUnnegatedCue(text, FREE_CUE_RE)
+    || (FREE_ZERO_RE.test(text) && hasUnnegatedCue(text, /\$\s*0(?:\.0{1,2})?(?![.,]\d)\b/))
+    || (hasUnnegatedCue(text, FREE_PERK_RE) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
 }
 
 function parsePriceCents(text: string): number | null {
@@ -477,10 +494,10 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
   }
 
   const isSpareSeat = SPARE_SEAT_RE.test(raw);
-  const isSwap = SWAP_RE.test(raw);
+  const isSwap = hasUnnegatedCue(raw, SWAP_RE);
   const isIso = ISO_RE.test(raw);
   const isFree = isFreeListing(raw);
-  const isSplit = SPLIT_COST_RE.test(raw);
+  const isSplit = hasUnnegatedCue(raw, SPLIT_COST_RE);
 
   const { category, subCategory } = classifyCategoryAndSub(raw, isSpareSeat, isSwap, isFree);
   if (exchangeSubCategoryRefused(toSpecExchangeSubCategory(subCategory))) {
