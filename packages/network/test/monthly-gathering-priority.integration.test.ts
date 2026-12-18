@@ -42,3 +42,11 @@ test("gathering priority uses current adult event consent and local participatio
   world.net.importState(stored);
   expect(world.net.gatheringPriorityEvidence(now).filter(row => row.pendingSecondEncounter)).toEqual([]);
 });
+
+test("a member with duplicate priority evidence is ranked once, at their best score", () => {
+  const evidence = (memberId: string, newcomer: boolean) => ({
+    memberId, eligible: true, newcomer, isolated: false, pendingSecondEncounter: false,
+  });
+  expect(rankGatheringInvitees([evidence("a-known", false), evidence("b-new", true), evidence("b-new", false)]))
+    .toEqual(["b-new", "a-known"]);
+});
