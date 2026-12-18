@@ -97,12 +97,13 @@ export async function readSession(receipt?: string): Promise<SessionAnswer> {
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Asks which sign-in to use. A failure other than "not found" is tried again two times, after 1 s and 2 s. */
+/** Asks which sign-in to use. A failure other than "not found" is tried again two times, after 1 s and 2 s. An answer that names neither mode is a failure, not the code sign-in. */
 export async function readAuthLookup(): Promise<AuthLookup> {
   for (let attempt = 0; ; attempt++) {
     const answer = await call("GET", "/api/auth/mode");
-    if (answer.ok) return answer.data.mode === "cloud" ? "ModeCloud" : "ModeOtp";
-    if (answer.status === 404 || attempt >= 2) return "LookupFailed";
+    if (answer.ok && answer.data.mode === "cloud") return "ModeCloud";
+    if (answer.ok && answer.data.mode === "otp") return "ModeOtp";
+    if ((!answer.ok && answer.status === 404) || attempt >= 2) return "LookupFailed";
     await wait(1000 * 2 ** attempt);
   }
 }
