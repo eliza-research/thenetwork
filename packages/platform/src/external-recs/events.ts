@@ -176,14 +176,19 @@ function cityMatchesAddress(addressText: string, city: City): boolean {
 
 // A structured venue city is a whole locality name, not address text: match it
 // exactly so "West New York" does not pass an NYC search via the "new york"
-// substring, while zone localities such as Staten Island still count as NYC.
+// substring, while zone localities such as Staten Island still count as NYC
+// and in-coverage satellite cities that the city spec models as neighborhoods
+// (Oakland and Berkeley in SF's East Bay zone, Culver City / West Hollywood /
+// Pasadena for LA) still count for their metro. Meetup reports those venues
+// with venue.city set to the satellite city, not the metro name.
 function cityMatchesLocality(locality: string, city: City): boolean {
   const lower = locality.trim().toLowerCase().replace(/\s+/g, " ");
   if (!lower) return true;
   const spec = getCity(city);
   if (!spec) return true;
   const terms = new Set([spec.id, spec.name.toLowerCase(), spec.shortName.toLowerCase(),
-    ...spec.aliases.map(a => a.toLowerCase()), ...spec.zones.map(z => z.name.toLowerCase())]);
+    ...spec.aliases.map(a => a.toLowerCase()), ...spec.zones.map(z => z.name.toLowerCase()),
+    ...spec.neighborhoods.flatMap(n => [n.name.toLowerCase(), ...n.aliases.map(a => a.toLowerCase())])]);
   return terms.has(lower);
 }
 
