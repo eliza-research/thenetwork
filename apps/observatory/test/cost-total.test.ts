@@ -17,8 +17,8 @@ import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
 
 const T = 300_000;
 const TOKEN = "cost-total-admin-token".padEnd(32, "-0123456789abcdef");
-const SLOP_LOGIN = `obs_cost_slop_${process.pid}`, CROSS_LOGIN = `obs_cost_cross_${process.pid}`;
-const ENV = ["OBSERVATORY_DATABASE_URL_SLOP", "OBSERVATORY_PLATFORM_DATABASE_URL", "COST_BUDGET_DAILY_USD", "COST_BUDGET_DAILY_USD_SLOP", "COST_BUDGET_DAILY_USD_SHARED", "NETWORK_DATABASE_URL", "DATABASE_URL"] as const;
+const LOVE_LOGIN = `obs_cost_love_${process.pid}`, CROSS_LOGIN = `obs_cost_cross_${process.pid}`;
+const ENV = ["OBSERVATORY_DATABASE_URL_LOVE", "OBSERVATORY_PLATFORM_DATABASE_URL", "COST_BUDGET_DAILY_USD", "COST_BUDGET_DAILY_USD_LOVE", "COST_BUDGET_DAILY_USD_SHARED", "NETWORK_DATABASE_URL", "DATABASE_URL"] as const;
 
 describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", () => {
   let dir: string, url: string, todayMs: number;
@@ -32,18 +32,18 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
     const [{ day: today }] = await sql`select (now() at time zone 'utc')::date::text as day` as { day: string }[];
     todayMs = Date.parse(`${today}T12:00:00Z`);
     await sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, cost_usd) values
-      ('c1', 'ntwrk', ${today}::date, now(), 'llm', 'surplus', 1.5), ('c2', 'slop', ${today}::date, now(), 'photo_rating', 'workers_ai', 2),
-      ('c3', 'peon', ${today}::date, now(), 'llm', 'surplus', 0.5), ('c4', 'shared', ${today}::date, now(), 'blooio_line', 'blooio', 1)`;
-    for (const [login, role] of [[SLOP_LOGIN, "network_observatory_slop"], [CROSS_LOGIN, "network_observatory_cross_app"]]) {
+      ('c1', 'ntwrk', ${today}::date, now(), 'llm', 'surplus', 1.5), ('c2', 'love', ${today}::date, now(), 'photo_rating', 'workers_ai', 2),
+      ('c3', 'career', ${today}::date, now(), 'llm', 'surplus', 0.5), ('c4', 'shared', ${today}::date, now(), 'blooio_line', 'blooio', 1)`;
+    for (const [login, role] of [[LOVE_LOGIN, "network_observatory_love"], [CROSS_LOGIN, "network_observatory_cross_app"]]) {
       await sql.unsafe(`drop role if exists ${login}`);
       await sql.unsafe(`create role ${login} login in role ${role}`);
     }
     await sql.close();
     const as = (login: string) => url.replace(/\/\/[^@]+@/, `//${login}@`);
-    process.env.OBSERVATORY_DATABASE_URL_SLOP = as(SLOP_LOGIN);
+    process.env.OBSERVATORY_DATABASE_URL_LOVE = as(LOVE_LOGIN);
     process.env.OBSERVATORY_PLATFORM_DATABASE_URL = as(CROSS_LOGIN);
     process.env.COST_BUDGET_DAILY_USD = "10";
-    process.env.COST_BUDGET_DAILY_USD_SLOP = "2.5";
+    process.env.COST_BUDGET_DAILY_USD_LOVE = "2.5";
     dir = await mkdtemp(join(tmpdir(), "obs-cost-"));
     obs = await createServer({
       port: 0, development: false, token: TOKEN, mode: "real", audit: { dir: join(dir, "audit") }, lab: { dir: join(dir, "lab") }, peopleUrl: false, staffRolesUrl: false,
@@ -53,14 +53,14 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
   afterAll(async () => {
     await obs?.stop(); await dropTestDb();
     for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    if (url) { const s = new SQL(url.replace(/\/[^/]+$/, "/postgres")); for (const l of [SLOP_LOGIN, CROSS_LOGIN]) await s.unsafe(`drop role if exists ${l}`).catch(() => {}); await s.close(); }
+    if (url) { const s = new SQL(url.replace(/\/[^/]+$/, "/postgres")); for (const l of [LOVE_LOGIN, CROSS_LOGIN]) await s.unsafe(`drop role if exists ${l}`).catch(() => {}); await s.close(); }
     if (dir) await rm(dir, { recursive: true, force: true });
   });
 
   const readCost = async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(todayMs);
     try {
-      const response = await fetch(obs.url + "/api/ops/cost?app=slop&days=14", { headers: { authorization: `Bearer ${TOKEN}` } });
+      const response = await fetch(obs.url + "/api/ops/cost?app=love&days=14", { headers: { authorization: `Bearer ${TOKEN}` } });
       expect(response.status).toBe(200);
       return await response.json() as CostSummary & { ok: boolean };
     } finally {
@@ -89,7 +89,7 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
     const before = await readCost();
     expect(before.today).toMatchObject({ app: 2, shared: 1 });
     expect(before.budgets.find(b => b.scope === "total")).toMatchObject({ usedUsd: 5, budgetUsd: 10 });
-    const near = before.budgets.find(b => b.scope === "slop");
+    const near = before.budgets.find(b => b.scope === "love");
     expect(near).toMatchObject({ usedUsd: 2, budgetUsd: 2.5, share: 0.8 });
     expect(budgetMark(Math.floor(near!.share * 100))).toBe("BudgetNear");
     expect(before.llm).toMatchObject({ calls: 0, latencyMs: null });
@@ -116,7 +116,7 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
       costMicro: 125_000, costKnown: true,
     };
     try {
-      const hooks = ledger.llmHooks("slop", "slop_onboarding");
+      const hooks = ledger.llmHooks("love", "love_onboarding");
       hooks.onResponse!(base);
       hooks.onResponse!({
         ...base, latencyMs: 100, attempt: 1, regrows: 1, finishReason: "stop",
@@ -124,7 +124,7 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
         usage: { promptTokens: 256, completionTokens: 30, reasoningTokens: 5, cachedPromptTokens: 128 },
       });
       const otp = ledger.meterOtp({ name: "twilio-fixture", async send() { return { ref: "local-otp" }; } });
-      await otp.send("+12025550100", APPS.slop);
+      await otp.send("+12025550100", APPS.love);
       await Promise.all(pending);
 
       const after = await readCost();
@@ -133,7 +133,7 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
       expect(after.days[0]).toMatchObject({ total: 3.5, byKind: { otp_verify: 0.25, llm: 0.25 } });
       expect(after.quantities).toMatchObject({ otp_verify: 1, llm: 2 });
       expect(after.budgets.find(b => b.scope === "total")).toMatchObject({ usedUsd: 5.5, budgetUsd: 10 });
-      const reached = after.budgets.find(b => b.scope === "slop");
+      const reached = after.budgets.find(b => b.scope === "love");
       expect(reached).toMatchObject({ usedUsd: 2.5, budgetUsd: 2.5, share: 1 });
       expect(budgetMark(Math.floor(reached!.share * 100))).toBe("BudgetOver");
       expect(after.llm).toEqual({
@@ -154,7 +154,7 @@ describe.skipIf(!pgAvailable)("the cost panel's total budget line (Postgres)", (
     try {
       for (const entry of entries) {
         await sql`insert into network.cost_ledger (id, app_id, day, at, kind, provider, cost_usd, estimated, detail)
-          values (${entry.id}, 'slop', ${entry.day}::date, ${`${entry.day}T12:00:00Z`}::timestamptz,
+          values (${entry.id}, 'love', ${entry.day}::date, ${`${entry.day}T12:00:00Z`}::timestamptz,
             'llm', 'surplus', 1, false, ${sql.json({ promptTokens: 100 })})`;
       }
       const after = await readCost();

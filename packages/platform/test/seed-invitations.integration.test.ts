@@ -71,9 +71,9 @@ test.skipIf(!pgAvailable)("staff seed batches and verified redemption stay app-b
   expect(stored[0]?.evidence).not.toContain(link.token);
   expect(stored[0]?.size).toBe(Buffer.byteLength(note));
   expect(stored[1]?.size).toBe(500);
-  expect(await scoped("friends", tx => tx`select batch_id from platform.seed_invitations where batch_id=${batch.batchId}`)).toHaveLength(0);
+  expect(await scoped("friendship", tx => tx`select batch_id from platform.seed_invitations where batch_id=${batch.batchId}`)).toHaveLength(0);
   expect(await scoped(first.app, tx => store.findRecipient(tx, { app: first.app, token: link.token, e164: other }))).toBeUndefined();
-  expect(await scoped("friends", tx => store.findRecipient(tx, { app: "friends", token: link.token, e164 }))).toBeUndefined();
+  expect(await scoped("friendship", tx => store.findRecipient(tx, { app: "friendship", token: link.token, e164 }))).toBeUndefined();
 
   const lookup = { app: first.app, token: link.token, e164 };
   const referral = await scoped(first.app, tx => store.findRecipient(tx, lookup));
@@ -98,7 +98,7 @@ test.skipIf(!pgAvailable)("staff seed batches and verified redemption stay app-b
     .toEqual([{ recipient_hash: null, nonce: null, ciphertext: null, auth_tag: null }]);
   expect(await issue(first)).toEqual({ ...batch, kind: "replayed" });
   expect(await scoped(first.app, tx => store.findRecipient(tx, lookup))).toBeUndefined();
-  expect(await scoped("friends", tx => store.decline(tx, { app: "friends", e164: other }))).toBe(0);
+  expect(await scoped("friendship", tx => store.decline(tx, { app: "friendship", e164: other }))).toBe(0);
   expect(await scoped(first.app, tx => store.decline(tx, { app: first.app, e164: other }))).toBe(1);
   expect(await scoped(first.app, tx => store.findRecipient(tx, { app: first.app, token: second.token, e164: other }))).toBeUndefined();
 

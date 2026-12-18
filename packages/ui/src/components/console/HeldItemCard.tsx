@@ -2,7 +2,7 @@
 // spec/consoleWorkspace.md, "A held photo is released only after staff load it and confirm the review"
 // spec/consoleWorkspace.md, "Release needs a releasable text, and reject needs only a reason"
 import type { ComponentProps, ReactNode } from "react";
-import { type HeldRow, minReasonChars } from "../../../../core/src/generated/consoleWorkspace.ts";
+import { type HeldRow, minReasonChars } from "@thenetwork/core/rules/consoleWorkspace";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Checkbox } from "../Checkbox.tsx";

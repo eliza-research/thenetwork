@@ -21,8 +21,8 @@ test.skipIf(!pgAvailable).each([
   async (kind, scenario) => {
     const url = await migratedDb(`crew_formed_claim_${kind}_${scenario}`);
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550971" },
       { name: "Bren", e164: "+12125550972" },

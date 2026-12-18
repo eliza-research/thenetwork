@@ -1,11 +1,11 @@
 import type { MemberId } from "@thenetwork/core";
-import { serveHttp } from "../../core/src/runtime/http.ts";
+import { serveHttp } from "@thenetwork/core/runtime/http";
 // The service's two HTTP servers, its tick loop, and the MCP server mounted on it. Shared by main.ts,
-// the shared backend (deploy/backend/server.ts) and scripts/platform-dev.ts (local dev).
-import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "../../mcp/src/index.ts";
-import { devShortcutsAllowed, type Env } from "../../platform/src/env.ts";
-import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { isAppId, siteHosts, stagingSiteOrigins } from "../../platform/src/apps.ts";
+// the shared backend (apps/backend/server.ts) and apps/backend/dev.ts (local dev).
+import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "@thenetwork/mcp";
+import { devShortcutsAllowed, type Env } from "@thenetwork/platform/env";
+import { turnstileFromEnv } from "@thenetwork/platform/turnstile";
+import { isAppId, siteHosts, stagingSiteOrigins } from "@thenetwork/platform/apps";
 import type { NetworkService } from "./service.ts";
 import { PHOTO_RELAY_TEXT } from "./photoRelayFlow.ts";
 

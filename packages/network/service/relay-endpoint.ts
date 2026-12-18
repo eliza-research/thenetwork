@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { cloudflareAiToken, type Clock, type MemberId } from "@thenetwork/core";
-import { RELAY_PATH, type RelaySendResponse } from "../../core/src/svc/contract.ts";
-import { svcVerify } from "../../core/src/svc/svc-auth.ts";
-import { isAppId, type AppId } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import { RELAY_PATH, type RelaySendResponse } from "@thenetwork/core/svc/contract";
+import { svcVerify } from "@thenetwork/core/svc/svc-auth";
+import { toAppId, type AppId } from "../../core/src/types.ts";
+import { readCapped } from "@thenetwork/core/body";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { readFileSync } from "node:fs";
 import { clefRelayClassifierFromEnv, DEFAULT_RELAY_CLEF_WEIGHTS, validateRelayClefWeights, type ClefRelayOptions, type RelayClefWeights } from "../../engine/src/relayClef.ts";
-import type { ClefResult } from "../../engine/src/packs/slop/clef.ts";
+import type { ClefResult } from "../../engine/src/packs/love/clef.ts";
 import { classifyRelayText, parseRelayRequest, relayGuard, RELAY_LIMITS, type RelayClassifierHook, type RelayClassifierInput, type RelayClassifierOutput } from "../../engine/src/relay.ts";
 import { isPanicHaltedState, withdrawsSwap, type RelayOutcome } from "../src/relay.ts";
 import type { NetworkRuntime } from "./runtime.ts";
@@ -202,13 +202,14 @@ export async function relayEndpoint(d: RelayEndpointDeps, req: Request): Promise
   try { b = JSON.parse(raw); } catch { return json({ error: "invalid_request" }, 400); }
   if (!b || typeof b !== "object" || Array.isArray(b)) return json({ error: "invalid_request" }, 400);
   if (!routeEnvelopeAllowed(d.routePolicy, b.networkAuthority, d.clock.now())) return json({ error: "route_authority_invalid" }, 403);
+  const app = toAppId(b.app);
   const keys = b.networkAuthority !== undefined ? [...KEYS, "networkAuthority"] : KEYS;
   const id = (v: unknown, max: number) => typeof v === "string" && !!v.trim() && v.length <= max && !/[\r\n\u0000]/.test(v);
   if (Object.keys(b).length !== keys.length || Object.keys(b).some(k => !keys.includes(k))
-    || (b.channel !== "blooio" && b.channel !== "twilio") || !id(b.messageId, 512) || !isAppId(b.app) || !id(b.memberId, 256)
+    || (b.channel !== "blooio" && b.channel !== "twilio") || !id(b.messageId, 512) || !app || !id(b.memberId, 256)
     || (auth.id !== b.messageId && auth.id !== `${b.messageId}:relay`)) return json({ error: "invalid_request" }, 400);
   if ((b.itemId !== null && !id(b.itemId, 200)) || typeof b.text !== "string" || !b.text.trim() || b.text.length > MAX_TEXT) return json({ error: "invalid_relay" }, 400);
-  const app = b.app as AppId, memberId = b.memberId as string, text = b.text.trim(), itemId = b.itemId as string | null;
+  const memberId = b.memberId as string, text = b.text.trim(), itemId = b.itemId as string | null;
 
   const turnId = `msg:${b.channel}:${b.messageId}`;
   const [original] = await d.sql`select status,sender_hash,response,network_authority from platform.inbound where id=${turnId}`;
