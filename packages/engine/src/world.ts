@@ -56,6 +56,8 @@ export interface MemberIndex {
   share: Facet[];
   /** Non-shareable facet values: used by the leak checker. */
   privateValues: string[];
+  /** Non-shareable facet tags: used by the leak checker (tags outside `match` included). */
+  privateTags: string[];
   caps: Facet[]; desires: Facet[];
   facetEmb: Map<string, number[]>;
   profileEmb: number[]; capEmb: number[]; desireEmb: number[];
@@ -472,6 +474,7 @@ export class World {
       const match = all.filter(f => (f.scope === "matchable" || f.scope === "shareable") && MATCH_KINDS.has(f.kind));
       const share = all.filter(f => f.scope === "shareable");
       const privateValues = all.filter(f => f.scope !== "shareable").map(f => f.value);
+      const privateTags = all.filter(f => f.scope !== "shareable").flatMap(f => f.tags);
       const caps = match.filter(f => CAP_KINDS.has(f.kind));
       const desires = match.filter(f => DESIRE_KINDS.has(f.kind));
       const tags = new Set<string>();
@@ -504,7 +507,7 @@ export class World {
         return cachedFacetEmb;
       };
       this.members.set(m.id, {
-        m, match, share, privateValues, caps, desires,
+        m, match, share, privateValues, privateTags, caps, desires,
         get facetEmb() { return ensureFacetEmb(); },
         get profileEmb() {
           if (!cachedProfileEmb) {

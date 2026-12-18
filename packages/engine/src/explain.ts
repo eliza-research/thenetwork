@@ -66,7 +66,10 @@ function memberVocabOf(w: World, cache: WorldVocabCache, id: MemberId): MemberVo
     priv.add(t);
     if (isSensitiveTerm(t) && !own.has(t)) sensitive.add(t);
   }
-  for (const f of mi.match) if (f.scope !== "shareable") for (const t of tokenize(f.tags.join(" "))) {
+  // Tags of every non-shareable facet, not only match-kind ones: an agent_private,
+  // opportunity_specific, or boundary/preference facet is outside `match`, but its
+  // tags are still vocabulary found only in a non-shareable facet.
+  for (const t of tokenize(mi.privateTags.join(" "))) {
     priv.add(t);
     if (isSensitiveTerm(t) && !own.has(t)) sensitive.add(t);
   }
