@@ -30,6 +30,7 @@ import {
 import type { EngineRunSummary, ObsFeedItem } from "../src/types.ts";
 import { Config, Lab, Requests, RunDiffView, SafetyCases, TeenIntrosSwitch } from "./admin.tsx";
 import { AnalyticsWorkspace, MockTrafficPanel, PipelineFunnel } from "./analytics.tsx";
+import { latestFeedItems } from "./feed-order.ts";
 import { handleFeedRowKey } from "./feed-row-key.ts";
 import { gamePanelsOf, Levels } from "./network.tsx";
 import { reconcileRunCompare, type RunCompareSelection } from "./run-compare.ts";
@@ -160,7 +161,7 @@ function Feed() {
   const seg = feedSegmentNow(wanted, staff);
   const segs: SegmentOption[] = SEGMENTS.filter(x => feedSegmentOffered(x.value, staff));
   const player = (x: ObsFeedItem) => x.kind === "game" || (!!x.opportunityId && s.opps.get(x.opportunityId)?.source === "player");
-  const items = s.feed.filter(x => feedShows(groupOf(x.kind), seg, player(x), s.feed.length) && s.matchFeed(x) && s.focusFeed(x)).slice(-150).reverse();
+  const items = latestFeedItems(s.feed.filter(x => feedShows(groupOf(x.kind), seg, player(x), s.feed.length) && s.matchFeed(x) && s.focusFeed(x)));
   const note = feedEmptyNote(!s.feed.length, !!s.env?.capabilities.canStep, !!s.ui.focus);
   const openAction = (x: ObsFeedItem): (() => void) | undefined => {
     const opportunity = x.opportunityId;
