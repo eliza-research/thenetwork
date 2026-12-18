@@ -18,7 +18,9 @@ import {
 } from "../../core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import {
+  CompositeVenueProvider,
   GOOGLE_PLACES_NEW_FIELD_MASK,
+  GooglePlacesProvider,
   GOOGLE_PLACES_NEW_SEARCH_FIELD_MASK,
   GooglePlacesNewVenueProvider,
   YelpFusionProvider,
@@ -602,5 +604,63 @@ describe("venue-provider invariants", () => {
     const src = readFileSync(new URL("../src/venue-provider.ts", import.meta.url), "utf8");
     expect(src).not.toMatch(/\bDate\.now\s*\(/);
     expect(src).not.toMatch(/\bnew\s+Date\s*\(\s*\)/);
+  });
+});
+
+describe("composite venue search cache", () => {
+  test("an empty external search is retried after a short negative cache, not held for a day", async () => {
+    const cache = new Map<string, Record<string, unknown>>();
+    const pool = Object.assign(
+      async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const text = strings.join("?");
+        if (text.includes("insert into platform.venue_api_cache")) {
+          const [cacheKey, provider, city, payload, resultCount, fetchedAt, expiresAt] = values;
+          cache.set(String(cacheKey), {
+            cache_key: cacheKey, provider, city, payload,
+            result_count: resultCount, fetched_at: fetchedAt, expires_at: expiresAt,
+          });
+          return [];
+        }
+        if (text.includes("from platform.venue_api_cache")) {
+          const [cacheKey, now] = values;
+          const row = cache.get(String(cacheKey));
+          return row && (row.expires_at as Date).getTime() > (now as Date).getTime() ? [row] : [];
+        }
+        return [];
+      },
+      { array: (v: unknown) => v },
+    );
+    let fetches = 0;
+    const provider = new GooglePlacesProvider({
+      apiKey: "test-key",
+      fetchImpl: (async () => {
+        fetches += 1;
+        if (fetches === 1) return new Response("rate limited", { status: 429 });
+        return Response.json({
+          places: [{
+            id: "place-cafe-1",
+            displayName: { text: "Retry Cafe" },
+            businessStatus: "OPERATIONAL",
+            types: ["cafe"],
+            location: { latitude: 25.7617, longitude: -80.1918 },
+            rating: 4.5,
+          }],
+        });
+      }) as typeof fetch,
+    });
+    const composite = new CompositeVenueProvider({ pool: pool as never, providers: [provider] });
+    const request = { city: "miami", memberAreas: [], members: [], startMs: 0, mode: "solo" } as never;
+    const t0 = Date.UTC(2026, 10, 18, 15);
+
+    const first = await composite.findAndRankVenues(request, t0, { allowExternalSearch: true });
+    expect(first).toMatchObject({ fetchedExternal: true, cacheHit: false, externalSearchCalls: 1, discoveredCount: 0 });
+
+    const soon = await composite.findAndRankVenues(request, t0 + 5 * 60_000, { allowExternalSearch: true });
+    expect(soon).toMatchObject({ fetchedExternal: false, cacheHit: true, externalSearchCalls: 0 });
+    expect(fetches).toBe(1);
+
+    const later = await composite.findAndRankVenues(request, t0 + HOUR, { allowExternalSearch: true });
+    expect(later).toMatchObject({ fetchedExternal: true, cacheHit: false, externalSearchCalls: 1, discoveredCount: 1 });
+    expect(fetches).toBe(2);
   });
 });
