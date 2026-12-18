@@ -10,7 +10,7 @@ import { PgPeopleStore } from "../src/pg-store.ts";
 import { MemoryPhotoStore, PhotoService, type PhotoStorage } from "../src/photos.ts";
 import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
 import { addMember, call as mcpCall, connect as mcpConnect, origin as mcpOrigin, PHONE_A, rpc as mcpRpc, setup as mcpSetup } from "../../mcp/test/harness.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOSTS: Record<AppId, string> = {
   ntwrk: "localhost:5101",

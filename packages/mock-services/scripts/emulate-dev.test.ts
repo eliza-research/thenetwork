@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "@vibestack/thenetwork";
-import { pgAvailable } from "../../platform/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,

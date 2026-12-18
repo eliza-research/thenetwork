@@ -3,7 +3,7 @@ import { HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { bookedDropNoticePrefix } from "../../core/src/generated/outboundAdmission.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { copy } from "../src/copy.ts";

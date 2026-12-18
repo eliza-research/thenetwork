@@ -6,7 +6,7 @@ import { memberInviteWindowMs } from "../../core/src/generated/memberInvitation.
 import type { AppId } from "../src/apps.ts";
 import { InvitationUnavailable } from "../src/invite-links.ts";
 import { SeedInvitations, type SeedInvitationBatchRequest } from "../src/seed-invitations.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const at = Date.UTC(2026, 10, 16, 16);
 const e164 = "+12125550111";

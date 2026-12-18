@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { createServer } from "../src/server.ts";
 import type { AuditEntry, MemberDetail, MemberTimeline, OpportunityDetail, SearchHit } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("the staff timeline shows only exact scoped delivery and leak evidence", async () => {
   // spec/consoleMemberView.md, "The timeline shows recorded delivery and leak evidence for the exact message"

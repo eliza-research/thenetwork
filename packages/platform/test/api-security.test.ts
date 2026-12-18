@@ -8,7 +8,7 @@ import { APPS, type AppId } from "../src/apps.ts";
 import { createPublicApi, MAX_API_BODY_BYTES, parseCookies, type PublicApi } from "../src/api.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 let seq = 0;

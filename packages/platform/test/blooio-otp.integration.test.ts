@@ -13,7 +13,7 @@ import { PgPeopleStore } from "../src/pg-store.ts";
 import { keyedHash } from "../src/phone.ts";
 import { loadConfig } from "../../../apps/backend/backend.ts";
 import { CostLedger, PgCostSink, costRatesFromEnv, type CostRow } from "../../network/service/cost.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");
 const KEY = "owned-otp-integration-key-0123456789";

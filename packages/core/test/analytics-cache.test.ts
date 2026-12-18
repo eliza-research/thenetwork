@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import type { RealSource } from "../../../apps/observatory/src/sources/real.ts";
 import { emptyCounters } from "../../../apps/observatory/src/store.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { AnalyticsEngine, DAY, K_ANONYMITY_FLOOR, MemoryHotCache, MINUTE, SimClock, type FunnelEvent, type FunnelResult } from "../src/index.ts";
 import { SQL } from "../src/runtime/postgres.ts";
 

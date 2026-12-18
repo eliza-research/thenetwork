@@ -7,7 +7,7 @@ import type { CalendarOwnerRequest, CalendarPreloadRequest } from "../../core/sr
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 import { localBookingStart, rescheduleMemberRef, type RescheduleCommand, type RescheduleDraft } from "../src/rescheduling.ts";
 import { Mini, START } from "./mini.ts";

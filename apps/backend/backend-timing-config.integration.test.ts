@@ -8,7 +8,7 @@ import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { SimClock } from "../../packages/core/src/index.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
-import { pgAvailable } from "../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../packages/db/test/pg.ts";
 import { NetworkService } from "../../packages/network/service/service.ts";
 import { START } from "../../packages/network/test/mini.ts";
 import { createBackend, jsonLogger, loadConfig } from "./backend.ts";

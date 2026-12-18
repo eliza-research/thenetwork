@@ -3,7 +3,7 @@ import { ALL_SEED_VENUES, HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { seedCity } from "../db/city-seed.ts";
 import { NetworkService } from "../service/service.ts";
 

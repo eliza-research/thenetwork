@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { appHealth } from "../src/health.ts";
 import { RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 describe.skipIf(!pgAvailable)("console matching status against the stored switch (Postgres)", () => {
   let url: string;

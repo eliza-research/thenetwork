@@ -6,7 +6,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { MIGRATIONS_DIR } from "../../db/migrate.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { SIGNALS_PATH, TURN_PATH, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
 import { DryRunAdapter } from "../service/channel.ts";

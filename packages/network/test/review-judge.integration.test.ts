@@ -9,7 +9,7 @@ import {
   type JudgeReasonCode, type ReviewJudge, type ReviewJudgeReply, type ReviewPacket,
 } from "../../engine/src/reviewJudge.ts";
 import { devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { lockPersonPhone } from "../../platform/src/pg-store.ts";
 import { bootConfigProblems, MODEL_PROVIDER_MISSING } from "../../platform/src/env.ts";

@@ -3,7 +3,7 @@ import { DAY, SimClock, computeProspectHmacHash, type ExternalProspectConsentSta
 import { seedCity } from "../db/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") throw new Error("Postgres required");

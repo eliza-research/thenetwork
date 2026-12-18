@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SimClock } from "../../core/src/index.ts";
-import { pgAvailable } from "../../platform/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { bootEmulateStack, type EmulateStackHandle } from "../../mock-services/scripts/emulate-stack.ts";
 import {
   checkViewportOverflow,

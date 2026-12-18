@@ -3,7 +3,7 @@ import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { cloudflareAiToken, type Clock, type MemberId } from "@thenetwork/core";
 import { RELAY_PATH, type RelaySendResponse } from "@thenetwork/core/svc/contract";
 import { svcVerify } from "@thenetwork/core/svc/svc-auth";
-import { toAppId, type AppId } from "../../core/src/types.ts";
+import { toAppId, type AppId } from "@thenetwork/platform/apps";
 import { readCapped } from "@thenetwork/core/body";
 import type { Accounts } from "@thenetwork/platform/accounts";
 import { readFileSync } from "node:fs";

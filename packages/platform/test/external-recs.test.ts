@@ -10,7 +10,7 @@ import {
   type ExternalRecProviderId,
 } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import {
   CompositeExternalRecProvider,
   CraigslistProvider,

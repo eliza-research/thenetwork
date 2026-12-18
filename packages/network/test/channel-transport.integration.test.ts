@@ -24,7 +24,7 @@ import {
   type OutboundTransport,
   type TransportChannelId,
 } from "../src/transport/index.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const START_MS = Date.UTC(2026, 10, 5, 16, 0, 0); // 11:00 AM America/New_York (outside quiet hours)
 

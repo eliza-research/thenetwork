@@ -11,7 +11,7 @@ import { GameSource } from "../src/sources/game.ts";
 import { RealSource } from "../src/sources/real.ts";
 import type { ObsCitySummary, ObsVenue } from "../src/types.ts";
 import { areaLatLng, cityDayStart, memberGeoPoint, zoneOfArea, zonesForCity } from "../web/store.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 180_000;
 const TOKEN = "five-city-test-token-0123456789abcdef";

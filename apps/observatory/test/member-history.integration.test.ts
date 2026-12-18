@@ -8,7 +8,7 @@ import { join, resolve, sep } from "node:path";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { HIDDEN_MESSAGE } from "../src/sources/real.ts";
 import type { MemberDetail, MemberTimeline, OpportunityDetail } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("staff history starts at the latest records and pages without losing privacy or ordering", async () => {
   const url = await testDb(), sql = new SQL(url);

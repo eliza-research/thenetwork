@@ -18,9 +18,7 @@ export {
 // ---- Generic domains (love, friendship, career) ----
 
 export function domainAppsFor(domain: DomainId): readonly AppId[] {
-  if (domain === "love") return ["love"];
-  if (domain === "career") return ["career"];
-  return ["friendship", "ntwrk"];
+  return domain === "friendship" ? [DOMAIN_TO_APP[domain], "ntwrk"] : [DOMAIN_TO_APP[domain]];
 }
 
 const APP_TO_BRAND: Record<AppId, MemberDomainBrand> = {
@@ -206,8 +204,7 @@ export const APPS: Record<AppId, AppInfo> = {
   },
 };
 
-/** Default review deadlines in hours, shared by the service and the staff console. */
-export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "love" ? 6 : a === "career" ? 24 : 12])) as Record<AppId, number>;
+export const DEFAULT_SLA_HOURS: Record<AppId, number> = { ntwrk: 12, love: 6, career: 24, friendship: 12 };
 
 /** The whole first message that names an app on the shared line ("love", "slop.date", "join love"). Data, so a line table can extend it. */
 export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries(

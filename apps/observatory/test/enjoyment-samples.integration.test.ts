@@ -6,7 +6,7 @@ import { PgStore } from "@thenetwork/network";
 import { Mini } from "../../../packages/network/test/mini.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import type { MemberDetail, ObsState } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("member enjoyment counts only reported ratings, including zero, through the database API", async () => {
   const url = await testDb(), sql = new SQL(url);

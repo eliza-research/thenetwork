@@ -18,7 +18,7 @@ import { simulatedPhotoScreen } from "../src/photo-screen.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import type { AppearanceScore } from "../../engine/src/packs/love/appearance.ts";
 import { CostLedger, PgCostSink } from "../../network/service/cost.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const dirs: string[] = [];

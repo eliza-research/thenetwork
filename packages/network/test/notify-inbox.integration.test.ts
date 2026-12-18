@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { DAY, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 
 // spec/outboundAdmission.md, "Replies, quiet hours and unanswered messages limit when a send can go out"

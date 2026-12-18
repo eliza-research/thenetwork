@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DATA_DIR } from "../../../packages/sim/synthetic/common.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const TOKEN = "mode-switch-admin-token".padEnd(32, "-0123456789abcdef");

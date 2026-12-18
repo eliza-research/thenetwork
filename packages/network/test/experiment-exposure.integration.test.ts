@@ -10,7 +10,7 @@ import { rowsFromGame, writeRows } from "../../../apps/observatory/db/writer.ts"
 import { createServer, type ObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import type { GameSource } from "../../../apps/observatory/src/sources/game.ts";
 import type { ObsState } from "../../../apps/observatory/src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import { nycPersonas, runArm } from "../../sim/harness/experiment.ts";
 
 test.skipIf(!pgAvailable)("experiment and Observatory reports measure proactive messages over observed member time", async () => {

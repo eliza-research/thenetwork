@@ -31,7 +31,7 @@ import { otpProviderFromEnv, type OtpProvider } from "../../platform/src/otp.ts"
 import { photoScreenFromEnv } from "../../platform/src/photo-screen.ts";
 import { LocalDiskPhotoStorage, photoStorageFromEnv, type PhotoRater, type PhotoStorage } from "../../platform/src/photos.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { signBlooioPayload } from "../../blooio/src/blooio/webhook.ts";
 import { serveSite } from "../../../apps/site/dev.ts";
 import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";

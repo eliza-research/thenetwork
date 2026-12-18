@@ -1,5 +1,4 @@
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-export { dropDb, emptyDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 /** The columns still used to suppress contact and erase personal data in pre-retirement databases. */
 export async function createLegacyContacts(sql: SQL) {

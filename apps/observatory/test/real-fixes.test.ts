@@ -12,7 +12,7 @@ import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
 import { createServer, type ObservatoryServer } from "../src/server.ts";
 import { ageView, loginProblem, mergeStateRows, minorAt, RealSource } from "../src/sources/real.ts";
 import type { AppProfile360, AuditEntry, MemberDetail, CareerProfile360, SafetyInfo, LoveProfile360 } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 const T = 300_000;
 const long = (t: string) => t.padEnd(32, "-0123456789abcdef");
