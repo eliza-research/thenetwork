@@ -202,6 +202,15 @@ const DIRECT_AGREEMENT = new RegExp(
 /** A complete reply can answer an offer with a common affirmative phrase. */
 export const directAgreementIdiom = (text: string): boolean => DIRECT_AGREEMENT.test(normalize(text).trim());
 
+/**
+ * A complete agreement whose only other clause turns down every offered time ("I'd be up for it, but none
+ * of those times work."). It is a yes that needs other times, like "Yes, but none of those times work".
+ */
+const AGREEMENT_REFUSING_EVERY_TIME = new RegExp(
+  String.raw`^(?:(?:yes|yeah)[\s,]+)?${OFFER_AGREEMENT.source}[\s,]+but (?:(?:none|neither) of (?:those|them|these)(?: times| days| options| slots)? works?|neither(?: one)? works?|(?:those|these) (?:times|days|options|slots) (?:don't|do not|won't|will not) work)(?: for me)?(?: this week)?(?:,? sorry)?[.!]*$`,
+);
+export const agreementRefusingEveryTime = (text: string): boolean => AGREEMENT_REFUSING_EVERY_TIME.test(normalize(text).trim());
+
 function readNormalizedWithdrawal(text: string) {
   const direct = DIRECT_WITHDRAWAL.test(text) || SHORT_REFUSAL.test(text);
   const hasShortRefusal = (body: string) => body.split(SHORT_REFUSAL_CLAUSES).some(clause => SHORT_REFUSAL.test(clause.trim()));
@@ -446,7 +455,7 @@ export function parseReply(text: string): ParsedReply {
     ({ answer, constraints, counter: !!o.counter, ...(o.leaning ? { leaning: o.leaning } : {}), reason });
 
   if (withdrawal.reading === "DirectWithdrawal") return done("no", "refusal");
-  if (DIRECT_AGREEMENT.test(t) || CONFIRMED_OFFER.test(t)) return done("yes", "yes");
+  if (DIRECT_AGREEMENT.test(t) || CONFIRMED_OFFER.test(t) || AGREEMENT_REFUSING_EVERY_TIME.test(t)) return done("yes", "yes");
   let sig = extract(t);
   // A reversal keeps only what follows it ("yes. actually no" → "no").
   const lastRev = sig.map(s => s.kind).lastIndexOf("reversal");
