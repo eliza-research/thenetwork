@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, type AppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
@@ -17,12 +17,12 @@ import type { ReviewItem } from "../src/network.ts";
 // thread counters, and updates the last engagement time." A photo text command (photoIntake.ts) is the
 // member's own signed thread message, like the settings texts in settings-command-engagement.integration.test.ts.
 // DELETE PHOTOS is read on every app line; the member here has no photos, so the answer is the "none" text.
-// ADD PHOTOS is read on the slop line only; with photo storage off, the answer is the "not adult" text.
+// ADD PHOTOS is read on the love line only; with photo storage off, the answer is the "not adult" text.
 const COMMANDS = [
   { label: "delete my photos", key: "photo_delete", text: "delete my photos", reply: PHOTO_TEXT.noneToDelete },
 ] as const;
 
-async function boot(name: string, withSlop: boolean) {
+async function boot(name: string, withLove: boolean) {
   const url = await migratedDb(name);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 15));
   const app = APPS.ntwrk;
@@ -36,14 +36,14 @@ async function boot(name: string, withSlop: boolean) {
       return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
     },
   } });
-  // Photo answers go out on the slop runtime (service.ts photoIntake reply).
-  const slopAdapter = new BlooioAdapter({ app: APPS.slop.id, from: "+12125550829", clock, log: () => {}, provider: {
+  // Photo answers go out on the love runtime (service.ts photoIntake reply).
+  const loveAdapter = new BlooioAdapter({ app: APPS.love.id, from: "+12125550829", clock, log: () => {}, provider: {
     kind: "sim", send: async request => ({ providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" }),
   } });
   const service = new NetworkService({
-    url, clock, log: () => {}, photoStorage: null, adapter: (_net, rt) => rt.app.id === APPS.slop.id ? slopAdapter : adapter, notify: false,
+    url, clock, log: () => {}, photoStorage: null, adapter: (_net, rt) => rt.app.id === APPS.love.id ? loveAdapter : adapter, notify: false,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
-    networks: withSlop ? [{ id: networkId }, { id: "slop:nyc", matchingEnabled: false }] : [{ id: networkId }], devMatching: [networkId],
+    networks: withLove ? [{ id: networkId }, { id: "love:nyc", matchingEnabled: false }] : [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0 },
     tokens: "reviewer@ntwrk:photo-reviewer,safety@ntwrk:photo-safety",
   });
@@ -54,8 +54,8 @@ async function boot(name: string, withSlop: boolean) {
     const auth = await svcSign(secret, { method: "POST", path, id, body, nowS: Math.floor(clock.now() / 1000) });
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
-  const say = async (messageId: string, from: string, text: string, routed?: TurnRequest["app"]) => {
-    const input: TurnRequest = { from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now(), ...(routed ? { app: routed } : {}) };
+  const say = async (messageId: string, from: string, text: string, routed?: AppId) => {
+    const input: TurnRequest = { from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now(), ...(routed ? { app: publicAppId(routed) } : {}) };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -78,10 +78,10 @@ async function boot(name: string, withSlop: boolean) {
 }
 
 /** Joins a person to an app by text and passes the staff age and liveness checks. */
-async function join(f: Awaited<ReturnType<typeof boot>>, appId: "ntwrk" | "slop", index: number) {
+async function join(f: Awaited<ReturnType<typeof boot>>, appId: "ntwrk" | "love", index: number) {
   const person = f.people[index]!;
-  const routed = appId === "slop" ? appId : undefined;
-  await f.say(`${appId}-join-${index}-hello`, person.e164, appId === "ntwrk" ? "hello" : "slop", routed);
+  const routed = appId === "love" ? appId : undefined;
+  await f.say(`${appId}-join-${index}-hello`, person.e164, appId === "ntwrk" ? "hello" : "love", routed);
   const joined = await f.say(`${appId}-join-${index}`, person.e164, `${person.first}, 30`, routed);
   if (joined.outcome !== "handled" || !joined.memberId) throw new Error(`Fixture join refused for ${person.first}: ${JSON.stringify(joined)}`);
   await f.adapter.engaged(person.e164);
@@ -157,7 +157,7 @@ test.runIf(pgAvailable).each(COMMANDS)("a member with two unanswered invitations
   }
 }, 300_000);
 
-test.runIf(pgAvailable)("a delete text with no answer (no slop runtime) still marks the line engaged once", async () => {
+test.runIf(pgAvailable)("a delete text with no answer (no love runtime) still marks the line engaged once", async () => {
   const f = await boot("command_engagement_photo_delete_no_answer", false);
   try {
     const ari = await join(f, "ntwrk", 0);
@@ -173,17 +173,17 @@ test.runIf(pgAvailable)("a delete text with no answer (no slop runtime) still ma
   }
 }, 300_000);
 
-test.runIf(pgAvailable)("a signed ADD PHOTOS on slop with an answer counts as the member reply", async () => {
+test.runIf(pgAvailable)("a signed ADD PHOTOS on love with an answer counts as the member reply", async () => {
   const f = await boot("command_engagement_photo_add", true);
   try {
-    const ari = await join(f, "slop", 0);
-    const slop = f.service.runtimeFor("slop")!;
-    await slop.identities();
-    const lastInbound = () => slop.unitOfWork(net =>
+    const ari = await join(f, "love", 0);
+    const love = f.service.runtimeFor("love")!;
+    await love.identities();
+    const lastInbound = () => love.unitOfWork(net =>
       (net as unknown as { members: Map<string, { lastInbound: number }> }).members.get(ari)!.lastInbound);
     const before = await lastInbound();
     f.clock.advance(HOUR);
-    const sent = await f.say("ari-add-photos", f.people[0]!.e164, "ADD PHOTOS", "slop");
+    const sent = await f.say("ari-add-photos", f.people[0]!.e164, "ADD PHOTOS", "love");
     expect(sent).toMatchObject({ outcome: "handled", memberId: ari, replies: [PHOTO_TEXT.notAdult] });
     expect(await lastInbound()).toBeGreaterThan(before);
   } finally {

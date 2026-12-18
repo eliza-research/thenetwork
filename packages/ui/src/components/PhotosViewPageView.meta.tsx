@@ -1,5 +1,5 @@
 import { clearAllMocks, expect, userEvent, within } from "storybook/test";
-import { initial, type PhotosViewPage } from "../../../core/src/generated/photosViewPage.ts";
+import { initial, type PhotosViewPage } from "@thenetwork/core/rules/photosViewPage";
 import { apiMessages } from "../api/client.ts";
 import type { ViewedPhoto } from "../hooks/usePhotosViewPage.ts";
 import type { ComponentMeta } from "../lib/meta.ts";

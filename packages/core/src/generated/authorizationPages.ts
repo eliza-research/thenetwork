@@ -915,29 +915,29 @@ export function lawPhotosScopeIsNeverDefault(scope: Scope): boolean {
 
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
-export function scopeOfferedOn(scope: Scope, slopHost: boolean): boolean {
-  return scope !== "PhotosUse" || slopHost;
+export function scopeOfferedOn(scope: Scope, loveHost: boolean): boolean {
+  return scope !== "PhotosUse" || loveHost;
 }
 
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
-export function lawPhotosScopeOnlyOnSlop(scope: Scope, slopHost: boolean): boolean {
+export function lawPhotosScopeOnlyOnLove(scope: Scope, loveHost: boolean): boolean {
   //@ ensures \result === true
-  return !(scope === "PhotosUse" && scopeOfferedOn(scope, slopHost)) || slopHost;
+  return !(scope === "PhotosUse" && scopeOfferedOn(scope, loveHost)) || loveHost;
 }
 
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
-export function lawSlopOffersEveryScope(scope: Scope): boolean {
+export function lawLoveOffersEveryScope(scope: Scope): boolean {
   //@ ensures \result === true
   return scopeOfferedOn(scope, true);
 }
 
 /** Story: Decide what my assistant can do / Each scope shows as one short sentence, never as its scope name (spec/authorizationPages.md) @throws {never} */
 //@ pure
-export function lawDefaultScopesOfferedEverywhere(scope: Scope, slopHost: boolean): boolean {
+export function lawDefaultScopesOfferedEverywhere(scope: Scope, loveHost: boolean): boolean {
   //@ ensures \result === true
-  return !defaultScopes.includes(scope) || scopeOfferedOn(scope, slopHost);
+  return !defaultScopes.includes(scope) || scopeOfferedOn(scope, loveHost);
 }
 
 /** Story: Decide what my assistant can do / Only Allow on a consent page returns a code to the assistant (spec/authorizationPages.md) @throws {never} */

@@ -8,7 +8,7 @@ const MINUTE = 60_000;
 
 function event(partial: Partial<FunnelEvent> & Pick<FunnelEvent, "eventId" | "occurredAt" | "stage" | "actorKey">): FunnelEvent {
   return {
-    appId: "slop",
+    appId: "love",
     city: "nyc",
     desireLane: "soulmate_dating",
     ageBand: "18+",
@@ -27,7 +27,7 @@ describe("computeAttribution touch eligibility", () => {
     ]);
 
     for (const model of ["first_touch", "last_touch", "linear"] as const) {
-      const rows = engine.computeAttribution({ appId: "slop" }, model);
+      const rows = engine.computeAttribution({ appId: "love" }, model);
       const tiktok = rows.find(r => r.channel === "tiktok")!;
       const qr = rows.find(r => r.channel === "qr_street")!;
       expect(tiktok.verifiedAdultSignups, model).toBe(1);
@@ -45,7 +45,7 @@ describe("computeAttribution touch eligibility", () => {
       event({ eventId: "e2", occurredAt: START + 60 * MINUTE, stage: "site_visit", actorKey: "a1", channel: "qr_street", campaignId: "cmp_qr" }),
     ]);
 
-    const rows = engine.computeAttribution({ appId: "slop" }, "last_touch");
+    const rows = engine.computeAttribution({ appId: "love" }, "last_touch");
     expect(rows.reduce((sum, r) => sum + r.verifiedAdultSignups, 0)).toBe(0);
     expect(rows.find(r => r.channel === "qr_street")?.visits).toBe(1);
   });

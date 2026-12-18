@@ -1,7 +1,7 @@
 // spec/landingEntry.md, "A desktop-only tile is hidden on a phone, and a copy-only tile needs the page script"
 import type { ComponentProps } from "react";
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
-import { type AgentId, type DeviceKind, tileShown } from "../../../core/src/generated/landingEntry.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
+import { type AgentId, type DeviceKind, tileShown } from "@thenetwork/core/rules/landingEntry";
 import { agentHref, type LandingLinks, landingAgents } from "../brand/landing.ts";
 import { cn } from "../lib/cn.ts";
 import { AgentTile } from "./AgentTile.tsx";

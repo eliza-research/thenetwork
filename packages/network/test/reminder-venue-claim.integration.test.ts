@@ -12,8 +12,8 @@ test.skipIf(!pgAvailable).each(["current venue", "venue swapped", "prefixed curr
   "a queued booked reminder rechecks the named venue (%s)", async scenario => {
     const url = await migratedDb("reminder_venue_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550881" },
       { name: "Bren", e164: "+12125550882" },
