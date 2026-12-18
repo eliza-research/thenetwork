@@ -94,9 +94,11 @@ const SELF_PROMOTION_CUES = [
   // Pitching or selling in any wording.
   String.raw`pitch(?:ed|ing)?\s+(?:me|us)\b[^.]{0,40}?\b(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting|newsletter|channel|podcast|book|ebook|webinar|workshop|community|brand|merch|program|mastermind)`,
   String.raw`pitched\s+(?:his|her|their)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting|newsletter|channel|podcast|book|ebook|webinar|workshop|community|brand|merch|program|mastermind)`,
-  String.raw`(?:a|an|the|his|her|their)\s+(?:sales|elevator)\s+pitch`,
-  String.raw`sales\s+pitch`,
-  String.raw`hard\s+sell`,
+  // Determiner-bound, so a quoted or merely mentioned "sales pitch" / "hard sell" stays
+  // "other"; the lookbehind keeps a negated one ("never gave a sales pitch") out too,
+  // which the clause denial guard alone misses when a verb intervenes.
+  String.raw`(?<!["\u201c])(?<!\b(?:never|no|n't|not(?!\s+only\b))\s+(?:\w+\s+){0,3})(?:a|an|the|his|her|their|pure|total|constant)\s+(?:sales|elevator)\s+pitch`,
+  String.raw`(?<!["\u201c])(?<!\b(?:never|no|n't|not(?!\s+only\b))\s+(?:\w+\s+){0,3})(?:a|an|the|pure|total|constant)\s+hard\s+sell`,
   String.raw`upsell(?:ing|ed)?\s+(?:me|us)`,
   String.raw`(?:tried\s+to\s+)?sell\s+(?:me|us)\s+(?:his|her|their|a|an|the)\s+(?:product|course|coaching|program|book|ebook|services?|consulting|mastermind|webinar|workshop)`,
   String.raw`selling\s+(?:his|her|their)\s+(?:product|course|coaching|program|book|ebook|services?|consulting|mastermind|webinar|workshop|merch)`,
@@ -107,8 +109,11 @@ const SELF_PROMOTION_CUES = [
   String.raw`shameless\s+plug`,
   String.raw`self[- ]?promotional`,
   // Recruiting for a scheme, team or program.
-  String.raw`recruit(?:ed|ing)?\s+(?:me|us)\s+(?:for|into|to)`,
-  String.raw`tried\s+to\s+recruit\s+(?:me|us)`,
+  // Recruiting needs a scheme, team or program object: "recruited me to help organise
+  // the meetup" and "recruited me for the charity fun run" are ordinary social asks.
+  String.raw`recruit(?:ed|ing)?\s+(?:me|us)\s+(?:for|into)\s+(?:his|her|their|my|an?|the)\s+(?:mlm|mastermind|downline|team|agency|coaching(?:\s+program)?|program|scheme|business|startup|community)`,
+  String.raw`recruit(?:ed|ing)?\s+(?:me|us)\s+to\s+(?:join|sign\s+up\s+for|sell)\b[^.]{0,30}?\b(?:mlm|mastermind|downline|team|program|scheme|coaching|business)`,
+  String.raw`tried\s+to\s+recruit\s+(?:me|us)(?:\s+(?:for|into)\s+(?:his|her|their|my|an?|the)\s+(?:mlm|mastermind|downline|team|agency|coaching(?:\s+program)?|program|scheme|business|startup|community)|\s+to\s+(?:join|sign\s+up\s+for|sell)\b[^.]{0,30}?\b(?:mlm|mastermind|downline|team|program|scheme|coaching|business)|(?=\s*(?:[.!?,;]|$)))`,
   String.raw`recruiting\s+(?:for\s+)?(?:his|her|their)\s+(?:mlm|agency|coaching|mastermind|team|downline|program)`,
   String.raw`join\s+(?:my|his|her|their)\s+(?:downline|mlm|mastermind|coaching\s+program)`,
   String.raw`(?:an?\s+)?mlm\s+(?:pitch|recruiter|scheme)`,
@@ -117,16 +122,20 @@ const SELF_PROMOTION_CUES = [
   String.raw`(?:looking|hunting)\s+for\s+(?:clients|customers)\b[^.]{0,30}?\b(?:pitch|sell|sign|join|book)`,
   String.raw`drumming\s+up\s+business`,
   // Funnelling the date to an audience, channel or offer.
-  String.raw`(?:asked|told|wanted)\s+(?:me|us)\s+to\s+(?:follow|subscribe\s+to|sign\s+up\s+for|join|buy|check\s+out)\s+(?:my|his|her|their)\b`,
+  // The object must be an audience, channel or offer: "asked me to check out his
+  // website" and "wanted me to join his telegram group" can be ordinary sharing.
+  String.raw`(?:asked|told|wanted)\s+(?:me|us)\s+to\s+(?:follow|subscribe\s+to|sign\s+up\s+for|join|buy|check\s+out)\s+(?:my|his|her|their)\s+(?:instagram|insta|ig|tiktok|youtube|twitch|twitter|onlyfans|patreon|substack|channel|podcast|newsletter|course|book|ebook|program|mastermind|downline|mlm|coaching|webinar|workshop|community|brand|merch|business|app)`,
   String.raw`follow\s+(?:me\s+on|my|his|her|their)\s+(?:instagram|insta|ig|tiktok|youtube|twitch|twitter|onlyfans|patreon|substack)`,
   String.raw`subscribe\s+to\s+(?:my|his|her|their)\s+(?:channel|onlyfans|patreon|substack|newsletter|podcast|youtube)`,
-  String.raw`check\s+out\s+(?:my|his|her|their)\s+(?:onlyfans|instagram|insta|ig|tiktok|youtube|twitch|channel|podcast|newsletter|patreon|substack|website|store|shop)`,
+  String.raw`check\s+out\s+(?:my|his|her|their)\s+(?:onlyfans|instagram|insta|ig|tiktok|youtube|twitch|channel|podcast|newsletter|patreon|substack)`,
   String.raw`sent\s+(?:me|us)\s+(?:a\s+|the\s+|his\s+|her\s+|their\s+)?(?:onlyfans|affiliate|referral|sign[- ]?up|promo)\s+link`,
-  String.raw`(?:affiliate|referral)\s+link`,
+  String.raw`(?<!["\u201c])(?<!\b(?:never|no|n't|not(?!\s+only\b))\s+(?:\w+\s+){0,3})(?:an?|the|his|her|their)\s+(?:affiliate|referral)\s+link`,
   String.raw`(?:promo|discount)\s+code\s+for\s+(?:his|her|their|the)`,
   String.raw`use\s+(?:my|his|her|their)\s+(?:promo\s+)?code`,
   String.raw`link\s+in\s+(?:my|his|her|their)\s+bio`,
-  String.raw`join\s+(?:my|his|her|their)\s+(?:telegram|discord|whatsapp)\s+(?:group|channel|community)`,
+  // A social group is ordinary sharing ("join my telegram group for the book club");
+  // it reads as funnelling only with a commercial qualifier nearby.
+  String.raw`join\s+(?:my|his|her|their)\s+(?:telegram|discord|whatsapp)\s+(?:group|channel|community)\b[^.]{0,40}?\b(?:course|coaching|mlm|mastermind|downline|trading|crypto|signals|business|sales|clients|promo|onlyfans|program)`,
   String.raw`sign\s+up\s+for\s+(?:my|his|her|their)\s+(?:newsletter|course|webinar|workshop|coaching|program|mastermind|community)`,
   String.raw`buy\s+(?:my|his|her|their)\s+(?:course|book|ebook|program|merch|coaching)`,
   String.raw`promot(?:ed|ing)\s+(?:an?\s+)?onlyfans`,
