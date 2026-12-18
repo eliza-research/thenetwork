@@ -145,6 +145,10 @@ test("a direct date plan refuses current holds and blocks even when they use an 
   expect(plan({ facets: [...input.facets, { ...signal, memberId: partner, tags: ["safety:scam_pattern"] }] })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === partner ? { ...member, state: "paused" } : member) })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === first ? { ...member, age: 17 } : member) })).toBeNull();
+  const conflict = { members: input.members.map(member => member.id === first ? { ...member, ageConflict: true } : member) };
+  expect(plan(conflict)).toBeNull();
+  const held = await runEngine({ ...input, ...conflict }, { ...LOVE_ENGINE_CONFIG, seed: 13 }, { pack: lovePack });
+  expect(held.proposals.some(proposal => proposal.participants.includes(first))).toBe(false);
 });
 
 test("a review clearance cannot turn contradictory checks across merged Love records into a required pass", async () => {

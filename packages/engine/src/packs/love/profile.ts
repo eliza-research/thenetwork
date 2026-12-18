@@ -1,5 +1,5 @@
 import type { City, Facet, MemberId, StructuredTagRecord, TagIdfTable } from "@thenetwork/core";
-import { ALLOW_USER_STATED_CULTURAL_PREF, buildTagIdfTable, canBeMatched, CITY_TZ, DAY, DAYTIME_ONLY_TOKENS, DRINKING_VALUE_NON_DRINKER_TOKENS, extractMemberRedLines, localParts, LOW_NOISE_TOKENS, LOW_WALKING_TOKENS, projectTagsForLane, STRICT_SOBER_TOKENS, temporaryPresenceWindow } from "@thenetwork/core";
+import { ALLOW_USER_STATED_CULTURAL_PREF, adultForMatching, buildTagIdfTable, CITY_TZ, DAY, DAYTIME_ONLY_TOKENS, DRINKING_VALUE_NON_DRINKER_TOKENS, extractMemberRedLines, localParts, LOW_NOISE_TOKENS, LOW_WALKING_TOKENS, projectTagsForLane, STRICT_SOBER_TOKENS, temporaryPresenceWindow } from "@thenetwork/core";
 import { loveContextualBlockAllowed, loveRecordedBlockContext } from "../../../../core/src/generated/loveRadius.ts";
 import { completedDateFeedbackMatches, completedDatePacingAt, completedMeetingSlot, loveCompletedDateCounts, loveNoShowCounts } from "../../../../core/src/generated/meetingSettlement.ts";
 import { presenceWindowContains } from "../../../../core/src/generated/travelPresence.ts";
@@ -177,7 +177,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     for (const m of sortedMembers) {
       const raw = rawEntityTags[m.id];
       if (!raw || raw.length === 0) continue;
-      const adult = canBeMatched(m.age);
+      const adult = adultForMatching(m);
       const projected = projectTagsForLane(raw, "Love", !adult, ALLOW_USER_STATED_CULTURAL_PREF);
       if (projected.length > 0) {
         projectedByMember.set(m.id, projected);
@@ -204,7 +204,8 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     const has = indexTagsByPrefix(cleanTags);
     const verification = [...new Set(has("verify:"))].sort();
     const ageVerified = has("verify:age:").length ? verificationPassed(verification, "age") : undefined;
-    const appearance = canRatePhotos({ age: m.age, ageVerified })
+    const adult = adultForMatching(m);
+    const appearance = adult && canRatePhotos({ age: m.age, ageVerified })
       ? parseAppearance(appearanceFacets.flatMap(f => f.tags)) : undefined;
     const appearanceSources = new Map<string, string>();
     if (appearance) for (const facet of appearanceFacets) for (const tag of facet.tags) {
@@ -256,7 +257,7 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
     });
     const daytimeOnly = coreRl.daytimeOnly || dealbreakers.some(d => DAYTIME_ONLY_TOKENS.has(d.trim().toLowerCase()));
     out.set(m.id, {
-      id: m.id, age: m.age, adult: canBeMatched(m.age), optedIn: m.prefs.romanceOptIn && m.prefs.categoriesOptIn.includes("romance"), paused: m.state === "paused",
+      id: m.id, age: m.age, adult, optedIn: m.prefs.romanceOptIn && m.prefs.categoriesOptIn.includes("romance"), paused: m.state === "paused",
       zip: zip && isKnownZip(zip) ? normalizeZip(zip) : zip, homeMarket: m.homeCity, cell, zipUnknown: !!zip && !cell,
       ...loveFacts,
       ageRange: age ? (age.split("-").map(Number) as [number, number]) : undefined,

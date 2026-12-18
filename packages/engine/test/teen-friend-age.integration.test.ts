@@ -117,6 +117,15 @@ test("a new age conflict, hold or inexact date invalidates a teen-ready alternat
   }
 });
 
+test("an unresolved age conflict also stops an otherwise adult roster at dispatch", () => {
+  const ages = { [a]: born(19990316), [b]: born(20010601) };
+  expect(sendTimeReason(worldOf(ages), a, [b], undefined, "social")).toBeNull();
+  const changed = worldOf({ ...ages, [b]: { ...ages[b], ageConflict: true } });
+  expect(candidateAgeReason(changed, intro([a, b]))).toBe("underage");
+  expect(sendTimeReason(changed, b, [], undefined, "social")).toBe("underage");
+  expect(sendTimeReason(changed, a, [b], undefined, "social")).toBe("underage");
+});
+
 test("a group with a minor holds only people who pass the pair rule with every other member", () => {
   const far = worldOf({ [a]: born(20120316), [b]: born(20110601), [c]: born(20100315) });
   expect(pairReason(far, a, b, "social", "Friend")).toBeNull();
@@ -647,6 +656,8 @@ test('friendship requires staff verification for an adult-only table (spec/frien
     }
   }
   expect(offers({ ...adultAges, [eighteen]: { ...adultAges[eighteen], teenBarred: true } }, input)).toContainEqual(wholeTable);
+  const conflicted = { ...adultAges, [eighteen]: { ...adultAges[eighteen], ageConflict: true } };
+  expect(offers(conflicted, input).flatMap(p => [...p.invited, ...p.alternates])).not.toContain(eighteen);
   const adultOffers = offers(adultAges, failedAgeCheck).flatMap(p => [...p.invited, ...p.alternates]);
   expect(adultOffers).not.toContain(eighteen);
 
