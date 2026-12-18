@@ -74,12 +74,79 @@ export function otherAgeStated(body: string): number | undefined {
   return lowest;
 }
 
+/**
+ * Every way a report names self-promotion, in one table: pitching or selling in any
+ * wording, recruiting for a scheme, team or program, funnelling the date to an audience,
+ * channel or offer, and being only here to sell, promote or recruit. Ordinary talk about
+ * work (he mentioned his startup, she works in sales, we talked about her business) has
+ * none of these cues and stays "other".
+ */
+const SELF_PROMOTION_CUES = [
+  String.raw`pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)`,
+  String.raw`tried\s+to\s+(?:sell|pitch)\s+(?:me|us)`,
+  String.raw`kept\s+pitching`,
+  String.raw`just\s+(?:a\s+)?sales\s+pitch`,
+  String.raw`turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch`,
+  String.raw`only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)`,
+  String.raw`recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)`,
+  String.raw`self[- ]?promot(?:ion|ing)`,
+  String.raw`pitch[- ]?slapp?(?:ed|ing)`,
+  // Pitching or selling in any wording.
+  String.raw`pitch(?:ed|ing)?\s+(?:me|us)\b[^.]{0,40}?\b(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting|newsletter|channel|podcast|book|ebook|webinar|workshop|community|brand|merch|program|mastermind)`,
+  String.raw`pitched\s+(?:his|her|their)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting|newsletter|channel|podcast|book|ebook|webinar|workshop|community|brand|merch|program|mastermind)`,
+  String.raw`(?:a|an|the|his|her|their)\s+(?:sales|elevator)\s+pitch`,
+  String.raw`sales\s+pitch`,
+  String.raw`hard\s+sell`,
+  String.raw`upsell(?:ing|ed)?\s+(?:me|us)`,
+  String.raw`(?:tried\s+to\s+)?sell\s+(?:me|us)\s+(?:his|her|their|a|an|the)\s+(?:product|course|coaching|program|book|ebook|services?|consulting|mastermind|webinar|workshop)`,
+  String.raw`selling\s+(?:his|her|their)\s+(?:product|course|coaching|program|book|ebook|services?|consulting|mastermind|webinar|workshop|merch)`,
+  String.raw`pushed\s+(?:his|her|their)\s+(?:product|course|coaching|program|business|services?|app|newsletter|channel)`,
+  String.raw`promot(?:ed|ing)\s+(?:his|her|their)\s+(?:business|course|coaching|channel|podcast|newsletter|brand|app|product|services?|onlyfans|instagram|tiktok|youtube|twitch|patreon|substack)`,
+  String.raw`advertis(?:ed|ing)\s+(?:his|her|their)\s+(?:business|course|services?|product|channel|app)`,
+  String.raw`plugging\s+(?:his|her|their)\s+(?:business|course|channel|podcast|newsletter|brand|app|product|onlyfans|instagram|tiktok|youtube)`,
+  String.raw`shameless\s+plug`,
+  String.raw`self[- ]?promotional`,
+  // Recruiting for a scheme, team or program.
+  String.raw`recruit(?:ed|ing)?\s+(?:me|us)\s+(?:for|into|to)`,
+  String.raw`tried\s+to\s+recruit\s+(?:me|us)`,
+  String.raw`recruiting\s+(?:for\s+)?(?:his|her|their)\s+(?:mlm|agency|coaching|mastermind|team|downline|program)`,
+  String.raw`join\s+(?:my|his|her|their)\s+(?:downline|mlm|mastermind|coaching\s+program)`,
+  String.raw`(?:an?\s+)?mlm\s+(?:pitch|recruiter|scheme)`,
+  String.raw`multi[- ]level\s+marketing`,
+  String.raw`soliciting\s+(?:clients|customers|business)`,
+  String.raw`(?:looking|hunting)\s+for\s+(?:clients|customers)\b[^.]{0,30}?\b(?:pitch|sell|sign|join|book)`,
+  String.raw`drumming\s+up\s+business`,
+  // Funnelling the date to an audience, channel or offer.
+  String.raw`(?:asked|told|wanted)\s+(?:me|us)\s+to\s+(?:follow|subscribe\s+to|sign\s+up\s+for|join|buy|check\s+out)\s+(?:my|his|her|their)\b`,
+  String.raw`follow\s+(?:me\s+on|my|his|her|their)\s+(?:instagram|insta|ig|tiktok|youtube|twitch|twitter|onlyfans|patreon|substack)`,
+  String.raw`subscribe\s+to\s+(?:my|his|her|their)\s+(?:channel|onlyfans|patreon|substack|newsletter|podcast|youtube)`,
+  String.raw`check\s+out\s+(?:my|his|her|their)\s+(?:onlyfans|instagram|insta|ig|tiktok|youtube|twitch|channel|podcast|newsletter|patreon|substack|website|store|shop)`,
+  String.raw`sent\s+(?:me|us)\s+(?:a\s+|the\s+|his\s+|her\s+|their\s+)?(?:onlyfans|affiliate|referral|sign[- ]?up|promo)\s+link`,
+  String.raw`(?:affiliate|referral)\s+link`,
+  String.raw`(?:promo|discount)\s+code\s+for\s+(?:his|her|their|the)`,
+  String.raw`use\s+(?:my|his|her|their)\s+(?:promo\s+)?code`,
+  String.raw`link\s+in\s+(?:my|his|her|their)\s+bio`,
+  String.raw`join\s+(?:my|his|her|their)\s+(?:telegram|discord|whatsapp)\s+(?:group|channel|community)`,
+  String.raw`sign\s+up\s+for\s+(?:my|his|her|their)\s+(?:newsletter|course|webinar|workshop|coaching|program|mastermind|community)`,
+  String.raw`buy\s+(?:my|his|her|their)\s+(?:course|book|ebook|program|merch|coaching)`,
+  String.raw`promot(?:ed|ing)\s+(?:an?\s+)?onlyfans`,
+  String.raw`(?:his|her|their)\s+onlyfans\s+(?:link|page|account)`,
+  // Only here to sell, promote or recruit.
+  String.raw`only\s+(?:here|on\s+(?:the\s+)?app)\s+to\s+(?:sell|pitch|promote|recruit|advertise)`,
+  String.raw`just\s+here\s+to\s+(?:sell|pitch|promote|recruit|advertise)`,
+  String.raw`here\s+to\s+(?:sell|promote|recruit)\b[^.]{0,30}?\b(?:course|product|business|services?|coaching|channel|onlyfans|mlm|program)`,
+  String.raw`using\s+(?:the\s+app|this\s+app|dates?|coffee|the\s+meetup)\s+to\s+(?:sell|pitch|promote|recruit|advertise|market)`,
+  String.raw`treated\s+(?:it|coffee|the\s+meetup|dinner|drinks|the\s+date)\s+as\s+a\s+(?:sales\s+call|marketing\s+opportunity|networking\s+event|business\s+meeting)`,
+  String.raw`turned\s+(?:it|coffee|the\s+meetup|dinner|drinks|the\s+date)\s+into\s+a\s+(?:sales\s+call|marketing\s+pitch|business\s+meeting|networking\s+event)`,
+];
+const SELF_PROMOTION = new RegExp(`\b(?:${SELF_PROMOTION_CUES.join("|")})\b`, "i");
+
 const KINDS: [ReportKind, RegExp][] = [
   ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
   ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
   ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
   ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
-  ["self_promotion", /\b(?:pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)|tried\s+to\s+(?:sell|pitch)\s+(?:me|us)|kept\s+pitching|just\s+(?:a\s+)?sales\s+pitch|turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch|only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)|recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)|self[- ]?promot(?:ion|ing)|pitch[- ]?slapp?(?:ed|ing))\b/i],
+  ["self_promotion", SELF_PROMOTION],
 ];
 
 const ACTIVE_DENIAL = /\b(?:not(?! only\b)|neither|never|nothing|without|no(?! way\b)|(?:is|are|was|were|did|do|would)n't|(?:no|don't|do not) need to)\s+(?:(?:at all|really|very|even|remotely|a bit|make me feel|feel|an?|be) +)*(?:[a-z]+ (?:or|nor) +)?$/i;
