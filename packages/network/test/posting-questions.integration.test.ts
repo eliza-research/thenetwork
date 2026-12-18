@@ -21,6 +21,37 @@ function world() {
 }
 
 describe("posting questions: progress reaches the read-back", () => {
+  test.each([
+    ["sponsorship available", "Yes, we aren't offering visa sponsorship", false],
+    ["sponsorship available", "Yes, we aren’t sponsoring", false],
+    ["no sponsorship", "Yes, we're offering sponsorship", true],
+    ["no sponsorship", "Yes, we’re now providing visa sponsorship", true],
+    ["no sponsorship", "Yes, we’re sponsoring visas", true],
+  ] as const)("a sponsorship correction needs a fresh confirmation: %s → %s", async (initial, correction, sponsors) => {
+    const { w, postings, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote, " + initial);
+    expect(last()).toContain(sponsors ? "Visa sponsorship: no." : "Visa sponsorship: yes.");
+    await w.say("mgr", correction);
+    expect(postings).toHaveLength(0);
+    expect(last()).toContain(sponsors ? "Visa sponsorship: yes." : "Visa sponsorship: no.");
+    await w.say("mgr", "yes");
+    expect(postings).toMatchObject([{ sponsors }]);
+  });
+
+  test("a mixed sponsorship reply cannot confirm the old refusal", async () => {
+    const { w, postings, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote, no sponsorship");
+    await w.say("mgr", "Yes, we are not providing sponsorship for interns. We offer sponsorship for this role.");
+    expect(postings).toHaveLength(0);
+    expect(last()).toContain("Reply yes to post it");
+    await w.say("mgr", "We offer sponsorship.");
+    expect(last()).toContain("Visa sponsorship: yes.");
+    await w.say("mgr", "yes");
+    expect(postings).toMatchObject([{ sponsors: true }]);
+  });
+
   test("a bare start answered field by field asks title, pay, then area and saves on the yes", async () => {
     const { w, postings, last } = world();
     await w.onboard("mgr");

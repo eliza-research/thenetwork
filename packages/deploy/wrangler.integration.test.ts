@@ -1,5 +1,5 @@
-// Exercise the operator wrapper as a child process with a recording pnpm command.
-// this test never loads Wrangler, reads credentials, authenticates or contacts Cloudflare.
+// Exercise the operator wrapper as a child process with recording package-manager commands.
+// This test never loads Wrangler, reads credentials, authenticates or contacts Cloudflare.
 import { findExecutable, spawnProcessSync } from "../core/src/runtime/process.ts";
 import { expect, test } from "vitest";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -12,11 +12,15 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
   const root = mkdtempSync(join(tmpdir(), "ntwrk wrangler cli-"));
   const home = "/synthetic-wrangler-home";
   try {
-    const cli = join(root, "pnpm");
-    writeFileSync(cli, '#!/bin/bash\nprintf \'context=%s\\naccount=%s\\n\' "${XDG_CONFIG_HOME-UNSET}" "$CLOUDFLARE_ACCOUNT_ID"\nprintf \'arg=%s\\n\' "$@"\n');
-    chmodSync(cli, 0o700);
+    // The wrapper prefers Corepack when installed. Intercept both paths so even
+    // a host with /usr/bin/corepack records argv without fetching a package.
+    for (const command of ["pnpm", "corepack"]) {
+      const cli = join(root, command);
+      writeFileSync(cli, '#!/bin/bash\nprintf \'context=%s\\naccount=%s\\n\' "${XDG_CONFIG_HOME-UNSET}" "$CLOUDFLARE_ACCOUNT_ID"\nprintf \'arg=%s\\n\' "$@"\n');
+      chmodSync(cli, 0o700);
+    }
     // Let Bash derive its own PATH from cwd: native Windows drive letters cannot
-    // be inserted into a colon-separated POSIX PATH. Keep only the recording CLI
+    // be inserted into a colon-separated POSIX PATH. Keep only the recording commands
     // and shell tools, with no inherited login files or provider environment.
     const invoke = (extra: Record<string, string>, args = ["whoami"]) => spawnProcessSync(
       [bash, "--noprofile", "--norc", "-c", 'export PATH="$PWD:/usr/bin:/bin"; exec bash "$@"', "wrangler-test",
@@ -24,7 +28,7 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       { cwd: root, env: { HOME: home, CLOUDFLARE_ACCOUNT_ID: "synthetic-account", ...extra } },
     );
     const normal = invoke({});
-    expect(normal.exitCode).toBe(0);
+    expect(normal.exitCode, normal.stderr.toString()).toBe(0);
     expect(normal.stdout.toString()).toContain(`context=${home}/.config/wrangler-ntwrk`);
     const os = invoke({ NTWRK_WRANGLER_USE_OS_SESSION: "1" });
     expect(os.exitCode).toBe(0);
@@ -64,6 +68,14 @@ test("Wrangler OS-session opt-in preserves context and account/deploy guards", (
       expect(invoke(choice, ["--help", "false", "deploy"]).exitCode).toBe(3);
       expect(invoke(choice, ["--help=false", "deploy"]).exitCode).toBe(3);
       expect(invoke(choice, ["dev", "--remote=1"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel=true"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel-name", "synthetic-tunnel", "--tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["pages", "dev", "--tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--no-tunnel", "--tunnel"]).exitCode).toBe(3);
+      expect(invoke(choice, ["dev", "--tunnel", "--no-tunnel"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--tunnel=false"]).exitCode).toBe(0);
+      expect(invoke(choice, ["dev", "--tunnel", "false"]).exitCode).toBe(0);
       expect(invoke(choice, ["--help", "deploy"]).exitCode).toBe(0);
     }
   } finally { rmSync(root, { recursive: true, force: true }); }

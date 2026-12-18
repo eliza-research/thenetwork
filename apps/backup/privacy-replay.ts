@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { publicAppId, toAppId } from "../../packages/core/src/types.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { hasPendingPlatformStopQueue, installPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
+import { hasPendingPlatformStopQueue } from "../../packages/core/src/runtime/platform-suppression.ts";
 import { managedReplayUsesOriginalReader, replaysErasure, replaysLeave, replaysPermanentProspectSuppression, replaysSourceRow, replaysStop, restoredText, type RestoredTextStatus } from "../../packages/core/src/generated/databaseRestore.ts";
 import { GATEWAY_WAITING, WAITING } from "../../packages/blooio/src/outbound-queue.ts";
 import { resolveConsent, type ConsentState } from "../../packages/platform/src/consent.ts";
@@ -237,7 +237,7 @@ export async function checkReplaySource(sourceUrl: string, managedFork?: { endpo
   } finally { await source.close(); }
 }
 
-async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<void> {
+async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<number> {
   const pending = await hasPendingPlatformStopQueue(source)
     ? await source<{ phone_hash: string; reason: string; requested_at: Date; retry_at: Date }[]>`
         select phone_hash, reason, requested_at, retry_at from marketing.pending_platform_stops
@@ -251,18 +251,17 @@ async function reconcilePendingPlatformStops(target: SQL, source: SQL): Promise<
       throw new Error(`Recovery found a phone assignment conflict in ${conflicts} pending Marketing STOP requests. Use a snapshot with current phone assignments.`);
     }
   }
-  if (!(await hasPendingPlatformStopQueue(target))) {
-    if (pending.length === 0) return;
-    await installPendingPlatformStopQueue(target);
-  }
-  await target`delete from marketing.pending_platform_stops`;
-  if (pending.length > 0) {
-    await target`
-      insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
-      select phone_hash, reason, requested_at, retry_at
-      from jsonb_populate_recordset(null::marketing.pending_platform_stops, ${JSON.stringify(pending)}::text::jsonb)
-    `;
-  }
+  if (await hasPendingPlatformStopQueue(target)) await target`delete from marketing.pending_platform_stops`;
+  if (pending.length === 0) return 0;
+  const inserted = await target`
+    insert into platform.suppression (phone_hash, reason, at)
+    select phone_hash, reason, requested_at
+    from jsonb_to_recordset(${JSON.stringify(pending)}::text::jsonb)
+      as pending(phone_hash text, reason text, requested_at timestamptz)
+    on conflict (phone_hash) do nothing
+    returning phone_hash
+  `;
+  return inserted.length;
 }
 
 export async function settleRestoredWorkWithoutSource(o: { targetUrl: string; at: Date }): Promise<RestoredTextsResult> {
@@ -304,7 +303,6 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
       const prospectSuppressions = await readProspectSuppressions(src, o.expectsProspectStorage ?? false);
       if (prospectSuppressions.length) await prepareProspectSuppressionTarget(target, o.targetUrl);
       return target.begin(async tx => {
-        await reconcilePendingPlatformStops(tx, src);
         // A restored snapshot may predate the app rename. Use the snapshot's ids for
         // consent scopes, membership comparisons and row-level access until it migrates.
         const [current] = await tx`select 1 from platform.apps where id = 'love'`;
@@ -332,6 +330,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
             or phone_hash in (select phone_hash from platform.people where id = ${typeof ban.person_id === "string" ? ban.person_id : null}::uuid and phone_hash is not null)`;
         }
         const suppressions = await copyMissing(src, tx, "suppression", "phone_hash");
+        const pendingStops = await reconcilePendingPlatformStops(tx, src);
 
         const ledgerHere = new Set((await tx`select id::text from platform.erasure_ledger` as { id: string }[]).map(r => r.id));
         const erasedAfter = [...new Set((await src`select id::text, person_id::text from platform.erasure_ledger order by id` as { id: string; person_id: string }[])
@@ -390,7 +389,7 @@ export async function replayPrivacy(o: { sourceUrl: string; targetUrl: string; q
         }
         const texts = await settleRestoredTexts(tx, src, o.queuedAt);
         const prospects = await replayProspectSuppressions(tx, prospectSuppressions, restoredApp("love"));
-        return { consentEvents: consent.length, bans: bans.length, suppressions: suppressions.length, erasures: erase.length, leaves: leave.length, stops: stop.length, ...texts, ...prospects };
+        return { consentEvents: consent.length, bans: bans.length, suppressions: suppressions.length + pendingStops, erasures: erase.length, leaves: leave.length, stops: stop.length, ...texts, ...prospects };
       });
     });
   } finally {

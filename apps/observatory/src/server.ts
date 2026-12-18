@@ -36,16 +36,7 @@ import { HIDDEN_MESSAGE, RealSource, type RealOptions } from "./sources/real.ts"
 import { isTimeout, PreviewUnavailableError, SERVICE_TIMEOUT, serviceFromEnv, ServiceUnreachableError } from "./sources/service.ts";
 import { historyQuery, type DataSource } from "./sources/source.ts";
 import type { AppHealth, AuditEntry, ControlCommand, ControlResult, EnvInfo, Mode, ObsCitySummary, ObsDelta, ObsEdge, ObsFeedItem, ObsMember, ObsOpportunity, ObsRequest, ObsState, ObsStats, RevealGrant, SafetyAction, SafetyInfo, SearchHit, StaffRole, StaffUser } from "./types.ts";
-import type { AgeEvidence, AutonomousCorporation } from "../../../packages/corporation/src/index.ts";
-import {
-  buildCorporationOverview,
-  ObservatoryCorporationRuntime,
-  type CorporationCycleOptions,
-  type CorporationOverview,
-} from "./corporation.ts";
 import { isValidNcmecSeverity, TsIncidentRunbook } from "./ts-runbook.ts";
-
-export { buildCorporationOverview, type CorporationOverview };
 
 export interface ServerOptions {
   port?: number;
@@ -72,7 +63,6 @@ export interface ServerOptions {
   staffRolesEveryMs?: number;
   mockServicesUrl?: string | false;
   tileUrl?: string;
-  corporation?: AutonomousCorporation;
 }
 
 export interface ObservatoryServer {
@@ -83,7 +73,6 @@ export interface ObservatoryServer {
   setMode(mode: Mode): Promise<void>;
   audit: AuditSink;
   lab: Lab;
-  corporation: AutonomousCorporation;
   stop(): Promise<void>;
 }
 
@@ -103,7 +92,6 @@ const DEDUPED_READS = new Set([
   "read_mock_state",
   "read_mock_fault",
   "read_mock_citizens",
-  "read_corporation_overview",
 ]);
 export const PERSON_REASON_MIN = 5;
 export const REVIEW_SECONDS_MAX = 1800;
@@ -366,28 +354,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
     timer.unref?.();
     expiryTimers.set(ws, timer);
   };
-  /** Every active named member of each (mode, app) as the source last sent them: the analyst view takes their names out of feed lines. */
-  const known = new Map<string, Map<string, ObsMember>>();
-  const keepKnown = (x: ObsMember) => !x.declined && !!x.name;
-  const syncKnown = (k: string, members: readonly ObsMember[]) => {
-    const next = new Map<string, ObsMember>();
-    for (const x of members) if (keepKnown(x)) next.set(x.id, x);
-    known.set(k, next);
-    return next;
-  };
   const broadcast = (m: Mode, app: AppId, d: ObsDelta) => {
-    const k = key(m, app);
-    let names = known.get(k);
-    if (d.reset) {
-      const src = sources.get(k);
-      names = src ? syncKnown(k, src.state().members) : syncKnown(k, d.members ?? []);
-    } else {
-      if (!names) { names = new Map<string, ObsMember>(); known.set(k, names); }
-      for (const x of d.members ?? []) {
-        if (keepKnown(x)) names.set(x.id, x);
-        else names.delete(x.id);
-      }
-    }
     if (m !== mode || !server) return;
     const clockOnly = !d.reset && !d.members && !d.edges && !d.opportunities && !d.feed && !d.stats && !d.engineRuns
       && !d.env && !d.removedOpportunities && !d.game && !d.requests && !d.network;
@@ -402,7 +369,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
       const viewKey = `${w.cls}|${w.truth}`;
       let msg = made.get(viewKey);
-      if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth, () => names.values())) }); made.set(viewKey, msg); }
+      if (!msg) { msg = JSON.stringify({ type: "delta", mode: m, app, delta: withAuth(shapeDelta(d, w.cls, w.truth)) }); made.set(viewKey, msg); }
       safeSend(ws, msg);
     }
   };
@@ -428,7 +395,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
             ...(opts.real?.appUrls?.[app] ? { appUrl: opts.real.appUrls[app] } : {}),
           });
       await s.init();
-      syncKnown(k, s.state().members);
       sources.set(k, s);
       unsub.set(k, s.subscribe(d => broadcast(m, app, d)));
       return s;
@@ -489,7 +455,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   if (adminToken) { const list = tokens.get(adminToken) ?? []; if (!list.some(g => g.role === "admin" && g.app === "*")) list.push({ role: "admin", app: "*" }); tokens.set(adminToken, list); }
   const cfAccessEnv = opts.platformEnv !== undefined ? { ...process.env, PLATFORM_ENV: opts.platformEnv } : process.env;
   const tileUrl = resolveTileUrl(opts.tileUrl);
-  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? process.env.MARKETING_MOCK_BASE_URL ?? "");
+  const rawMockUrl = opts.mockServicesUrl === false ? "" : (opts.mockServicesUrl ?? process.env.MOCK_SERVICES_URL ?? "");
   const devLoopbackMockUrl = isDevLoopbackAllowed(cfAccessEnv)
     ? (resolveDevLoopbackUrl(rawMockUrl, "", cfAccessEnv) || null)
     : null;
@@ -520,7 +486,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       }
       return undefined;
     }
-    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL ?? cfAccessEnv.MARKETING_MOCK_BASE_URL, cfAccessEnv);
+    const mockBase = devLoopbackUrl(cfAccessEnv.MOCK_SERVICES_URL, cfAccessEnv);
     return mockBase ? `${mockBase}/tiles/{z}/{x}/{y}.png` : undefined;
   })();
   const webRoutes: Record<string, () => Response | Promise<Response>> = { ...rawWebRoutes };
@@ -554,9 +520,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   const auth = { tokens, trustCfAccess, roles, access, stored };
   const audit: AuditSink = opts.audit && "write" in opts.audit ? opts.audit : createAudit(opts.audit as { url?: string; dir?: string } | undefined);
   const lab = new Lab({ ...opts.lab, clock, disabled: realOnly });
-  const corpRuntime = new ObservatoryCorporationRuntime({ corporation: opts.corporation });
-  if (!opts.corporation) await corpRuntime.seedInitialState();
-  const corporation = corpRuntime.corporation;
   const pUrl = opts.peopleUrl === false ? undefined : opts.peopleUrl ?? opts.real?.url ?? peopleUrl();
   let people: PeopleView | undefined;
   const costs = new CostView();
@@ -1012,413 +975,6 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
         }
         return json({ mode, apps: out });
       }),
-      "/api/corporation/overview": {
-        GET: global(async (_req, u) => {
-          const no = await record(u, undefined, { action: "read_corporation_overview", targetType: "corporation", ok: true });
-          if (no) return no;
-          return json(corpRuntime.buildOverview(mode));
-        }, ["analyst", "safety"]),
-      },
-      "/api/corporation/cycle": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<CorporationCycleOptions>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const b = parsed.body;
-          if (b.activeMau !== undefined && (typeof b.activeMau !== "number" || !Number.isFinite(b.activeMau) || b.activeMau < 0)) {
-            return json({ ok: false, code: "INVALID_MAU", error: "activeMau must be a non-negative finite number" }, 400);
-          }
-          if (b.baseRevenueCents !== undefined && (typeof b.baseRevenueCents !== "number" || !Number.isFinite(b.baseRevenueCents) || b.baseRevenueCents < 0)) {
-            return json({ ok: false, code: "INVALID_REVENUE", error: "baseRevenueCents must be a non-negative finite number" }, 400);
-          }
-          if (b.infraCostCents !== undefined && (typeof b.infraCostCents !== "number" || !Number.isFinite(b.infraCostCents) || b.infraCostCents < 0)) {
-            return json({ ok: false, code: "INVALID_COST", error: "infraCostCents must be a non-negative finite number" }, 400);
-          }
-          const no = await record(u, undefined, {
-            action: "corporation_cycle",
-            targetType: "corporation",
-            ok: true,
-            detail: { phase: "requested", ...(b.city ? { city: b.city } : {}), ...(b.activeMau !== undefined ? { activeMau: Math.trunc(b.activeMau) } : {}) },
-          });
-          if (no) return no;
-          const day = await corpRuntime.advanceDay(b);
-          await record(u, undefined, {
-            action: "corporation_cycle",
-            targetType: "corporation",
-            targetId: day.dayId,
-            ok: true,
-            detail: { phase: "result", dayKey: day.dayKey, activeMau: day.activeMau, treasuryCashCents: day.treasuryCashCents, generalInferenceRoute: day.generalInferenceRoute },
-          });
-          return json({ ok: true, day, overview: corpRuntime.buildOverview(mode) });
-        }, []),
-      },
-      "/api/corporation/evolution/signoff": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<{
-            proposalId?: string;
-            decision?: string;
-            reason?: string;
-            reviewer?: string;
-            reviewerAge?: number;
-            reviewerBirthDate?: string;
-            reviewerAgeEvidence?: AgeEvidence;
-            coApprover?: string;
-            coApproverAge?: number;
-            coApproverBirthDate?: string;
-            coApproverAgeEvidence?: AgeEvidence;
-          }>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const b = parsed.body;
-          const proposalId = typeof b.proposalId === "string" ? b.proposalId.trim() : "";
-          const decision = b.decision === "approve" || b.decision === "reject" ? b.decision : null;
-          const reason = typeof b.reason === "string" ? b.reason.trim() : "";
-          const reviewer = typeof b.reviewer === "string" && b.reviewer.trim() ? b.reviewer.trim() : u.id;
-          if (!proposalId) {
-            await record(u, undefined, { action: "corporation_evolution_signoff", targetType: "corporation", ok: false, detail: { code: "PROPOSAL_ID_REQUIRED" } });
-            return json({ ok: false, code: "PROPOSAL_ID_REQUIRED", error: "proposalId is required" }, 400);
-          }
-          if (!decision) {
-            await record(u, undefined, { action: "corporation_evolution_signoff", targetType: "corporation", targetId: proposalId, ok: false, detail: { code: "INVALID_DECISION" } });
-            return json({ ok: false, code: "INVALID_DECISION", error: "decision must be 'approve' or 'reject'" }, 400);
-          }
-          if (reason.length < PERSON_REASON_MIN) {
-            await record(u, undefined, { action: "corporation_evolution_signoff", targetType: "corporation", targetId: proposalId, ok: false, detail: { code: "REASON_REQUIRED" } });
-            return json({ ok: false, code: "REASON_REQUIRED", error: `reason must be at least ${PERSON_REASON_MIN} characters` }, 400);
-          }
-          const no = await record(u, undefined, {
-            action: "corporation_evolution_signoff",
-            targetType: "corporation",
-            targetId: proposalId,
-            reason,
-            ok: true,
-            detail: { phase: "requested", decision, reviewer },
-          });
-          if (no) return no;
-          const reviewerAgeEvidence: AgeEvidence | undefined =
-            b.reviewerAgeEvidence || b.reviewerAge !== undefined || b.reviewerBirthDate !== undefined
-              ? {
-                  ...b.reviewerAgeEvidence,
-                  personId: b.reviewerAgeEvidence?.personId ?? reviewer,
-                  ...(b.reviewerAge !== undefined ? { statedAge: b.reviewerAge } : {}),
-                  ...(b.reviewerBirthDate !== undefined ? { birthDate: b.reviewerBirthDate } : {}),
-                }
-              : undefined;
-          const coApprover = typeof b.coApprover === "string" && b.coApprover.trim() ? b.coApprover.trim() : undefined;
-          const coApproverAgeEvidence: AgeEvidence | undefined =
-            coApprover && (b.coApproverAgeEvidence || b.coApproverAge !== undefined || b.coApproverBirthDate !== undefined)
-              ? {
-                  ...b.coApproverAgeEvidence,
-                  personId: b.coApproverAgeEvidence?.personId ?? coApprover,
-                  ...(b.coApproverAge !== undefined ? { statedAge: b.coApproverAge } : {}),
-                  ...(b.coApproverBirthDate !== undefined ? { birthDate: b.coApproverBirthDate } : {}),
-                }
-              : undefined;
-          const result = corpRuntime.signoffEvolution({
-            proposalId,
-            decision,
-            reason,
-            reviewer,
-            reviewerAgeEvidence,
-            coApprover,
-            coApproverAgeEvidence,
-          });
-          if (!result.ok) {
-            await record(u, undefined, {
-              action: "corporation_evolution_signoff",
-              targetType: "corporation",
-              targetId: proposalId,
-              reason,
-              ok: false,
-              detail: { phase: "result", decision, code: result.code },
-            });
-            return json({ ok: false, code: result.code, error: result.reason, overview: corpRuntime.buildOverview(mode) }, result.status);
-          }
-          await record(u, undefined, {
-            action: "corporation_evolution_signoff",
-            targetType: "corporation",
-            targetId: proposalId,
-            reason,
-            ok: true,
-            detail: { phase: "result", decision: result.decision, reviewer, proposalPhase: result.proposal.state.phase },
-          });
-          return json({ ok: true, decision: result.decision, record: result.record, proposal: result.proposal, overview: corpRuntime.buildOverview(mode) });
-        }, []),
-      },
-      "/api/corporation/flywheel/shred": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<{
-            memberId?: string;
-            keyId?: string;
-            reason?: string;
-            memberAge?: number;
-            ageEvidence?: AgeEvidence;
-          }>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const b = parsed.body;
-          const memberId = typeof b.memberId === "string" ? b.memberId.trim() : "";
-          const keyId = typeof b.keyId === "string" ? b.keyId.trim() : "";
-          const reason = typeof b.reason === "string" && b.reason.trim() ? b.reason.trim() : "gdpr_key_erasure_shred";
-          const targetId = memberId || keyId || undefined;
-          if (!targetId) {
-            await record(u, undefined, { action: "corporation_flywheel_shred", targetType: "corporation", ok: false, detail: { code: "MEMBER_OR_KEY_REQUIRED" } });
-            return json({ ok: false, code: "MEMBER_OR_KEY_REQUIRED", error: "memberId or keyId is required" }, 400);
-          }
-          const no = await record(u, undefined, {
-            action: "corporation_flywheel_shred",
-            targetType: "corporation",
-            targetId,
-            reason,
-            ok: true,
-            detail: { phase: "requested", memberId: memberId || undefined, keyId: keyId || undefined },
-          });
-          if (no) return no;
-          const result = await corpRuntime.shredFlywheelMember({
-            memberId: memberId || undefined,
-            keyId: keyId || undefined,
-            memberAge: typeof b.memberAge === "number" ? b.memberAge : undefined,
-            ageEvidence: b.ageEvidence,
-          });
-          if (!result.ok) {
-            await record(u, undefined, {
-              action: "corporation_flywheel_shred",
-              targetType: "corporation",
-              targetId,
-              reason,
-              ok: false,
-              detail: { phase: "result", code: result.code },
-            });
-            return json({ ok: false, code: result.code, error: result.reason, overview: corpRuntime.buildOverview(mode) }, result.status);
-          }
-          await record(u, undefined, {
-            action: "corporation_flywheel_shred",
-            targetType: "corporation",
-            targetId: result.memberId,
-            reason,
-            ok: true,
-            detail: { phase: "result", keyId: result.keyId, purgedRecords: result.purgedRecords },
-          });
-          return json({
-            ok: true,
-            memberId: result.memberId,
-            keyId: result.keyId,
-            purgedRecords: result.purgedRecords,
-            shreddedAtMs: result.shreddedAtMs,
-            overview: corpRuntime.buildOverview(mode),
-          });
-        }, ["safety"]),
-      },
-      "/api/corporation/treasury/vote": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<{
-            proposalId?: string;
-            voterId?: string;
-            voterAge?: number;
-            birthDate?: string;
-            ageEvidence?: AgeEvidence;
-            tenureDays?: number;
-            hasVerifiedIrlOrWork?: boolean;
-            delegatedVoteBps?: number;
-            choice?: string;
-          }>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const b = parsed.body;
-          const proposalId = typeof b.proposalId === "string" ? b.proposalId.trim() : "";
-          const voterId = typeof b.voterId === "string" ? b.voterId.trim() : "";
-          const choice = b.choice === "for" || b.choice === "against" || b.choice === "abstain" ? b.choice : null;
-          if (!proposalId || !voterId || !choice) {
-            await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId || proposalId || undefined, ok: false, detail: { code: "INVALID_BALLOT" } });
-            return json({ ok: false, code: "INVALID_BALLOT", error: "proposalId, voterId, and choice ('for' | 'against' | 'abstain') are required" }, 400);
-          }
-          if (typeof b.voterAge !== "number" || !Number.isFinite(b.voterAge)) {
-            await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId, ok: false, detail: { code: "INVALID_VOTER_AGE" } });
-            return json({ ok: false, code: "INVALID_VOTER_AGE", error: "voterAge must be a finite number" }, 400);
-          }
-          if (typeof b.tenureDays !== "number" || !Number.isFinite(b.tenureDays)) {
-            await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId, ok: false, detail: { code: "INVALID_TENURE" } });
-            return json({ ok: false, code: "INVALID_TENURE", error: "tenureDays must be a finite number" }, 400);
-          }
-          if (typeof b.delegatedVoteBps !== "number" || !Number.isFinite(b.delegatedVoteBps)) {
-            await record(u, undefined, { action: "corporation_treasury_vote", targetType: "corporation", targetId: voterId, ok: false, detail: { code: "INVALID_VOTE_BPS" } });
-            return json({ ok: false, code: "INVALID_VOTE_BPS", error: "delegatedVoteBps must be a finite number" }, 400);
-          }
-          const no = await record(u, undefined, {
-            action: "corporation_treasury_vote",
-            targetType: "corporation",
-            targetId: `${proposalId}:${voterId}`,
-            ok: true,
-            detail: { phase: "requested", proposalId, voterId, choice, delegatedVoteBps: Math.trunc(b.delegatedVoteBps) },
-          });
-          if (no) return no;
-          const ageEvidence: AgeEvidence | undefined =
-            b.ageEvidence || b.birthDate
-              ? {
-                  ...b.ageEvidence,
-                  personId: b.ageEvidence?.personId ?? voterId,
-                  ...(b.birthDate ? { birthDate: b.birthDate } : {}),
-                }
-              : undefined;
-          const result = corpRuntime.castTreasuryVote({
-            proposalId,
-            voterId,
-            voterAge: b.voterAge,
-            ageEvidence,
-            tenureDays: b.tenureDays,
-            hasVerifiedIrlOrWork: b.hasVerifiedIrlOrWork === true,
-            delegatedVoteBps: b.delegatedVoteBps,
-            choice,
-          });
-          if (!result.ok) {
-            await record(u, undefined, {
-              action: "corporation_treasury_vote",
-              targetType: "corporation",
-              targetId: `${proposalId}:${voterId}`,
-              ok: false,
-              detail: { phase: "result", code: result.code },
-            });
-            return json({ ok: false, code: result.code, error: result.reason, overview: corpRuntime.buildOverview(mode) }, 400);
-          }
-          await record(u, undefined, {
-            action: "corporation_treasury_vote",
-            targetType: "corporation",
-            targetId: result.vote.voteId,
-            ok: true,
-            detail: { phase: "result", proposalId, voterId, choice: result.vote.choice, delegatedVoteBps: result.vote.delegatedVoteBps },
-          });
-          return json({ ok: true, vote: result.vote, overview: corpRuntime.buildOverview(mode) });
-        }, ["analyst", "safety"]),
-      },
-      "/api/corporation/hiring/info": {
-        GET: global(async (req, u) => {
-          const no = await record(u, undefined, { action: "read_ntwrk_work_info", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "GET",
-            path: "/api/corporation/hiring/info",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, ["analyst", "safety"]),
-      },
-      "/api/corporation/hiring/roles": {
-        GET: global(async (req, u) => {
-          const no = await record(u, undefined, { action: "read_ntwrk_work_roles", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "GET",
-            path: "/api/corporation/hiring/roles",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, ["analyst", "safety"]),
-      },
-      "/api/corporation/hiring/employers/intake": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const no = await record(u, undefined, { action: "ntwrk_work_employer_intake", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "POST",
-            path: "/api/corporation/hiring/employers/intake",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-            body: parsed.body,
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, []),
-      },
-      "/api/corporation/hiring/employers/billing": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const no = await record(u, undefined, { action: "ntwrk_work_employer_billing", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "POST",
-            path: "/api/corporation/hiring/employers/billing",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-            body: parsed.body,
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, []),
-      },
-      "/api/corporation/hiring/candidates/notice": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const no = await record(u, undefined, { action: "ntwrk_work_candidate_notice", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "POST",
-            path: "/api/corporation/hiring/candidates/notice",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-            body: parsed.body,
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, []),
-      },
-      "/api/corporation/hiring/candidates/opt-out": {
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const no = await record(u, undefined, { action: "ntwrk_work_candidate_opt_out", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "POST",
-            path: "/api/corporation/hiring/candidates/opt-out",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-            body: parsed.body,
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, []),
-      },
-      "/api/corporation/hiring/compliance/ll144-audit": {
-        GET: global(async (req, u) => {
-          const no = await record(u, undefined, { action: "read_ntwrk_work_ll144_audit", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "GET",
-            path: "/api/corporation/hiring/compliance/ll144-audit",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, ["analyst", "safety"]),
-        POST: global(async (req, u) => {
-          const parsed = await readJsonBody<Record<string, unknown>>(req, {});
-          if (parsed instanceof Response) return parsed;
-          const no = await record(u, undefined, { action: "record_ntwrk_work_ll144_audit", targetType: "corporation", ok: true });
-          if (no) return no;
-          const res = await corpRuntime.handleHiringPortalRequest({
-            method: "POST",
-            path: "/api/corporation/hiring/compliance/ll144-audit",
-            headers: {
-              origin: req.headers.get("origin") ?? undefined,
-              "x-sender-domain": req.headers.get("x-sender-domain") ?? undefined,
-            },
-            body: parsed.body,
-          });
-          return json(res?.body ?? { ok: false }, res?.status ?? 500);
-        }, []),
-      },
       "/api/levels": global(async () => {
         if (realOnly) return json([]);
         const [{ SCENARIOS }, { UNIFIED_SCENARIOS }] = await Promise.all([
@@ -2590,12 +2146,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
   if (!LOOPBACK.has(hostname)) console.warn(`Observatory: listening on ${hostname}, not only on this machine. Anyone with a token can use the API.`);
   const url = `http://${ANY_INTERFACE.has(hostname) ? "127.0.0.1" : hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname}:${server.port}`;
   return {
-    server, url, token: adminToken, openUrl: adminToken ? `${url}/#token=${encodeURIComponent(adminToken)}` : `${url}/`, mode: () => mode, source, setMode, audit, lab, corporation,
+    server, url, token: adminToken, openUrl: adminToken ? `${url}/#token=${encodeURIComponent(adminToken)}` : `${url}/`, mode: () => mode, source, setMode, audit, lab,
     async stop() {
       clearInterval(checkTimer);
       for (const timer of expiryTimers.values()) clearTimeout(timer);
       expiryTimers.clear();
-      known.clear();
       reveals.clear();
       tickets.clear();
       photoPreviews.clear();

@@ -12,11 +12,11 @@ export type Plan = {
   shards: readonly number[];
   shardSpecs: readonly ShardSpec[];
   sims: boolean;
-  matching: boolean;
+  packs: boolean;
   since: string;
   reason: string;
 };
-export type Trigger = { event: string; ref: string; baseRef: string; draft: boolean; before?: string };
+export type Trigger = { event: string; ref: string; before?: string };
 
 const ALL_SHARDS = [1, 2, 3, 4];
 const ALL_SHARD_SPECS: readonly ShardSpec[] = [
@@ -79,31 +79,21 @@ export function plan(
     shards: ALL_SHARDS,
     shardSpecs: ALL_SHARD_SPECS,
     sims: true,
-    matching: true,
+    packs: true,
     since,
   } as const;
-  const fastOnly = {
-    fast: true,
-    integration: "none",
-    shards: [],
-    shardSpecs: [],
-    sims: false,
-    matching: false,
-    since,
-  } as const;
-  if (trigger.event === "schedule" || trigger.event === "workflow_dispatch") return { ...everything, reason: `${trigger.event} runs everything` };
-  if (trigger.event === "push" && trigger.ref === "refs/heads/main") return { ...everything, reason: "a push to main runs everything" };
-  if (trigger.event !== "push" && trigger.baseRef === "main") return { ...everything, reason: "a pull request into main runs everything" };
-  if (trigger.event !== "push" && trigger.draft) return { ...fastOnly, reason: "a draft pull request runs the fast checks" };
-  const after = trigger.event === "push" ? { sims: true, matching: true } : { sims: false, matching: false };
-  const reaches = trigger.event === "push" ? "the commits since the last develop run that started reach" : "the change reaches";
+  if (trigger.event !== "push") return { ...everything, reason: `${trigger.event} runs everything` };
+  if (trigger.ref === "refs/heads/main") return { ...everything, reason: "a push to main runs everything" };
+  const develop = { sims: true, packs: false } as const;
   const changed = changes(since);
-  if (!changed) return { ...everything, ...after, reason: `${since} is not available to compare: the whole suite` };
+  if (!changed) return { ...everything, ...develop, reason: `${since} is not available to compare: the whole suite` };
   const code = changed.filter((file) => !docs.test(file));
-  if (!code.length) return { ...fastOnly, fast: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
+  if (!code.length) {
+    return { ...everything, fast: false, integration: "none", shards: [], shardSpecs: [], sims: false, packs: false, reason: `${changed.length} changed documentation file(s): nothing to run` };
+  }
   const forced = changed.find((file) => wholeSuiteTriggers.some((glob) => matchesGlob(file, glob)));
   if (forced) {
-    return { ...everything, ...after, reason: `${forced} is an input the module graph cannot see: the whole suite` };
+    return { ...everything, ...develop, reason: `${forced} is an input the module graph cannot see: the whole suite` };
   }
   const shardSpecs = changedShardSpecs(code, browserClosure);
   const shards = shardSpecs.map((_, idx) => idx + 1);
@@ -112,18 +102,18 @@ export function plan(
     integration: "changed",
     shards,
     shardSpecs,
-    ...after,
+    ...develop,
     since,
-    reason: `${code.length} changed file(s): the tests ${reaches} (${shardSpecs.map((s) => s.label).join(", ")})`,
+    reason: `${code.length} changed file(s): the tests the commits since the last develop run that started reach (${shardSpecs.map((s) => s.label).join(", ")})`,
   };
 }
 
 if (import.meta.main) {
   const env = process.env;
-  const result = plan({ event: env.EVENT ?? "", ref: env.GITHUB_REF ?? "", baseRef: env.BASE_REF ?? "", draft: env.DRAFT === "true", before: env.BEFORE });
-  console.error(`CI plan: ${result.reason}${result.matching ? "; the matching packs" : ""}`);
-  const networkHash = result.sims ? simBlockHash("network") : "";
-  const matchingHash = result.matching ? simBlockHash("matching") : "";
+  const result = plan({ event: env.EVENT ?? "", ref: env.GITHUB_REF ?? "", before: env.BEFORE });
+  console.error(`CI plan: ${result.reason}${result.packs ? "; the network simulation and the matching packs" : ""}`);
+  const networkHash = result.packs ? simBlockHash("network") : "";
+  const matchingHash = result.packs ? simBlockHash("matching") : "";
   const outputs = {
     fast: result.fast,
     integration: result.integration,
@@ -131,7 +121,7 @@ if (import.meta.main) {
     shard_matrix: JSON.stringify(result.shardSpecs),
     total: result.shards.length,
     sims: result.sims,
-    matching: result.matching,
+    packs: result.packs,
     since: result.since,
     network_hash: networkHash,
     matching_hash: matchingHash,

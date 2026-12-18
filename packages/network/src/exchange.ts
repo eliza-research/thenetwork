@@ -166,13 +166,21 @@ export function resolveMemberExchangeTarget<T extends Pick<ExchangeItem, "ref" |
     const picked = items[cmd.index - 1];
     return picked ? { ok: true, item: picked } : { ok: false, reason: "not_found" };
   }
-  const q = cmd.query?.trim().toLowerCase() ?? "";
+  const fold = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const q = fold(cmd.query?.trim() ?? "");
   if (!q) return { ok: false, reason: "not_found" };
-  const tokens = q.split(/\s+/).filter(t => t.length >= 2);
+  const tokens = q.split(/[^a-z0-9]+/).filter(t => t.length >= 2);
   if (!tokens.length) return { ok: false, reason: "not_found" };
   const matches = items.filter(item => {
-    const hay = `${item.title} ${item.subCategory.replace(/_/g, " ")}`.toLowerCase();
-    return tokens.every(tok => hay.includes(tok));
+    const words = new Set(
+      fold(`${item.title} ${item.subCategory.replace(/_/g, " ")}`).split(/[^a-z0-9]+/).filter(Boolean),
+    );
+    return tokens.every(tok =>
+      words.has(tok) || words.has(`${tok}s`) || words.has(`${tok}es`)
+      || (tok.endsWith("y") && words.has(`${tok.slice(0, -1)}ies`))
+      || (tok.endsWith("ies") && words.has(`${tok.slice(0, -3)}y`))
+      || (tok.endsWith("es") && words.has(tok.slice(0, -2)))
+      || (tok.endsWith("s") && words.has(tok.slice(0, -1))));
   });
   if (matches.length === 1) return { ok: true, item: matches[0]! };
   if (matches.length > 1) return { ok: false, reason: "ambiguous", matches };
@@ -222,7 +230,7 @@ const FREE_TAIL_TIME = `(?:\\s+(?:\\d{1,2}(?::[0-5]\\d)?\\s*(?:am|pm)?|${FREE_DA
 const FREE_TIME_REPLY_RE = new RegExp(`^free(?:\\s*[.!?]*$|\\s+${FREE_TIME}${FREE_TAIL_TIME}\\s*[.!?]*$)`, "i");
 const SPARE_SEAT_RE = /\b(?:spare\s+(?:seat|ticket)|extra\s+(?:seat|ticket)|plus[\s-]?one|face\s+value\s+ticket)\b/i;
 const SWAP_RE = /\b(?:swap(?:ping)?|barter(?:ing)?|trade\s+(?:my|for)|skill\s+swap|house\s+swap|apartment\s+swap)\b/i;
-const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
+const ISO_RE = /^(?:iso\b|in\s+search\s+of\b|wanted\b|looking\s+for\b|borrow(?:ing)?\b|need\s+(?:a|an|some)\b|anyone\s+(?:selling|giving|renting|have|got)\b)/i;
 const QUESTION_TO_AGENT_RE = /^(?:can|could|would|will|do|does|did|is|are|where|how|what|why|when|should|may)\b(?!\s+(?:anyone|anybody|someone|somebody)\b)[^.!?\n]*\?[\s?!]*$/i;
 const QUESTION_COURTESY_TAIL_RE = /\s+(?:thanks|thank you)(?:\s+(?:so much|very much|a lot|in advance))?[.!]*$/i;
 const HOUSING_OFFERING_CUE_RE = /\b(?:(?:my|our)\s+(?:spare|extra)\s+(?:bedroom|room)|(?:spare|extra)\s+(?:bedroom|room)\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:shared\s+)?room\s+in\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|share\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home)|(?:sublet|sublease)\s+(?:my|our)\b|(?:tenant|renter|subletter|roommate|housemate)\s+for\s+(?:my|our)\s+(?:apartment|apt|flat|house|place|home|spare|extra|shared\s+room|room|bedroom|lease))\b/gi;
@@ -236,10 +244,10 @@ function hasHousingOfferingCue(raw: string): boolean {
   return false;
 }
 
-const FREE_RE = /\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b)|giving\s+away|curb\s+alert|no\s+charge|\$0\b)/i;
+const FREE_RE = /(?:\b(?:(?<!-)free\b(?!\s+(?:delivery|parking|wi-?fi|breakfast|shipping|weights?)\b)|giving\s+away|curb\s+alert|no\s+charge)|^[^$]*\$\s*0(?:\.0{1,2})?(?![.,]\d)\b)/i;
 const FREE_PERK_RE = /\b(?<!-)free\s+(?:delivery|parking|wi-?fi|breakfast|shipping)\b/i;
 const SPLIT_COST_RE = /\b(?:split(?:ting)?\s+(?:the\s+)?(?:cost|court|studio|space|block|tab|rental)|group\s+buy)\b/i;
-const PRICE_RE = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(k)?\b/i;
+const PRICE_RE = /\$\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(k)?(?![\d]|[.,]\d)\b/i;
 const MAX_EXCHANGE_PRICE_CENTS = 2_147_483_647;
 const SHARED_GENDER_PREF_RE = /\b(?:(?:female|women|woman)\s+(?:roommate|housemate|only)|(?:male|men|man)\s+(?:roommate|housemate|only)|same[- ]gender\s+(?:roommate|housemate))\b/i;
 const VERB_DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow";
@@ -249,7 +257,7 @@ function isFreeListing(text: string): boolean {
   // A perk noun after "free" (free delivery/parking/...) only reads as a
   // perk when the offer carries its own price; unpriced, the noun can be
   // the item itself (free parking spot, free shipping boxes).
-  return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !PRICE_RE.test(text));
+  return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
 }
 
 function parsePriceCents(text: string): number | null {
@@ -335,7 +343,8 @@ function inferCityAndNeighborhood(text: string, defaultCity: City): { city: City
 }
 
 export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): ExchangeParseResult {
-  const raw = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  const message = text.normalize("NFKC").trim().replace(/\s+/g, " ");
+  const raw = message.replace(/[‘’]/g, "'");
   if (!raw) return { kind: "none" };
 
   const command = raw
@@ -568,7 +577,7 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
     ...(isSpareSeat ? ["event_type:spare_seat"] : []),
   ])].slice(0, 10);
 
-  const cleanedTitle = raw
+  const cleanedTitle = message
     .replace(/^(?:list|post|iso|in\s+search\s+of|wanted|swap|barter)\s*[:,-]?\s*/i, "")
     .trim()
     .slice(0, 120);
@@ -582,8 +591,8 @@ export function parseExchangeCommand(text: string, ctx: ExchangeParseContext): E
         category,
         subCategory,
         mode,
-        title: cleanedTitle || raw.slice(0, 120),
-        summary: raw.slice(0, 400),
+        title: cleanedTitle || message.slice(0, 120),
+        summary: message.slice(0, 400),
         city,
         ...(neighborhood ? { neighborhood } : {}),
         priceCents,

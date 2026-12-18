@@ -137,9 +137,13 @@ describe("staff roles, audit and PII reveal", () => {
     const ok = await control(TOK.reviewer, { type: "review", oppId: item.id, decision: "approve", secondsSpent: 30 });
     expect(ok.status).toBe(200);
     const reviewer = ((await (await as(TOK.reviewer, "/api/me")).json()) as StaffUser).id;
-    const afterFull = ((await (await as(TOK.reviewer, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
+    const reviewerState = (await (await as(TOK.reviewer, "/api/state")).json()) as ObsState;
+    const afterFull = reviewerState.opportunities.find(o => o.id === item.id)!;
+    expect(reviewerState.feed.some(f => f.opportunityId === item.id && f.text.includes(reviewer))).toBe(true);
     expect(afterFull.review).toMatchObject({ decision: "approve", reviewer, secondsSpent: 30 });
-    const afterCounts = ((await (await as(TOK.analyst, "/api/state")).json()) as ObsState).opportunities.find(o => o.id === item.id)!;
+    const analystState = (await (await as(TOK.analyst, "/api/state")).json()) as ObsState;
+    const afterCounts = analystState.opportunities.find(o => o.id === item.id)!;
+    expect(analystState.feed.some(f => f.text.includes(reviewer))).toBe(false);
     expect(afterCounts.review).toMatchObject({ decision: "approve", secondsSpent: 30 });
     expect(afterCounts.review?.reviewer).toBeUndefined();
     expect(afterCounts.review?.note).toBeUndefined();
@@ -1283,6 +1287,43 @@ describe("tokens, Access keys and the lab (OBS-11)", () => {
     expect(shaped.review?.note).toBeUndefined();
     expect(shaped.review?.judgeExplanation).toBeUndefined();
     expect(shaped.review?.reviewer).toBeUndefined();
+  });
+
+  test("counts snapshots and deltas hide private feed detail while full roles keep it", async () => {
+    const { shapeDelta, shapeState, viewClass } = await import("../src/shape.ts");
+    const { describe: describeEvent } = await import("../src/events.ts");
+    const { emptyCounters, Store } = await import("../src/store.ts");
+    const store = new Store({
+      mode: "real", label: "Local", dataset: "test",
+      capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true },
+    }, { now: 0, start: 0, day: 0, playing: false, speed: 1, waitingForPlayer: false });
+    store.upsertMember({ id: "m1", name: "Maya Rose", city: "nyc", state: "open", joined: true, minor: true, counters: emptyCounters() });
+    const age = describeEvent({
+      at: 0, type: "age_resolved", actor_type: "member", actor_id: "m1", object_type: "member", object_id: "m1",
+      payload: { memberId: "m1", minor: true },
+    });
+    store.pushFeed({ t: 0, kind: "feedback", text: 'Maya: "call me at maya@example.com"', members: ["m1"], opportunityId: "o1" });
+    store.pushFeed({ t: 0, kind: "join", text: "Maya joined the Network", members: ["m1"] });
+    store.pushFeed({ t: 0, kind: "trust", text: age.text, members: ["m1"] });
+    store.pushFeed({ t: 0, kind: "meeting", text: "Meeting set: Maya & José", members: ["m1", "m2"] });
+    store.pushFeed({ t: 0, kind: "outcome", text: "Meeting happened (2 showed)", members: ["m1", "m2"] });
+    store.pushFeed({ t: 0, kind: "engine", text: "engine-v1 · NYC: 4 proposals from 25 candidates (none)" });
+    store.removeMember("m1");
+    const state = store.snapshot(), delta = store.takeDelta();
+    const counts = viewClass(new Set(["analyst"])), full = viewClass(new Set(["safety"]));
+    const safe = shapeState(state, counts, false).feed;
+    expect(state.members).toEqual([]);
+    expect(safe.map(item => item.text)).toEqual([
+      "a member gave feedback", "a member joined the Network", "Member status updated",
+      "Meeting scheduled (2 members)", "Meeting happened (2 showed)", "Engine proposed 4 of 25 candidates",
+    ]);
+    expect(safe[0]).toMatchObject({ kind: "feedback", members: ["m1"], opportunityId: "o1" });
+    expect(shapeDelta(delta, counts, false).feed).toEqual(safe);
+    expect(shapeDelta(delta, full, false).feed).toEqual(state.feed);
+    expect(shapeState(state, full, false).feed.map(item => item.text)).toEqual([
+      'Maya: "call me at maya@example.com"', "Maya joined the Network", expect.stringContaining("under 18"),
+      "Meeting set: Maya & José", "Meeting happened (2 showed)", "engine-v1 · NYC: 4 proposals from 25 candidates (none)",
+    ]);
   });
 
   test("teen_stop resume (!cmd.stop) in game mode requires admin role while safety can stop", async () => {

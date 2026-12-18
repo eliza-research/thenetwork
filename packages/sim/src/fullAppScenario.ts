@@ -87,35 +87,6 @@ export async function runFullAppLifecycle(
   `;
   const publicEventsImported = Number(publicEventCountRow?.n ?? 0);
 
-  const bridgePing = await stack.marketingBridge.ping();
-
-  const discRes = await fetch(`${stack.marketing.url}/api/discovery`, {
-    method: "POST",
-    headers: stack.marketingHeaders,
-    body: JSON.stringify({
-      city: "nyc",
-      limitPerSource: 3,
-      autoPersist: true,
-      campaignId: stack.marketingCampaignId,
-    }),
-  });
-  const discBody = (await discRes.json()) as { leads?: unknown[] };
-  const marketingLeadsDiscovered = Array.isArray(discBody.leads) ? discBody.leads.length : 0;
-
-  await fetch(`${stack.marketing.url}/api/ads/campaigns`, {
-    method: "POST",
-    headers: stack.marketingHeaders,
-    body: JSON.stringify({
-      platform: "meta",
-      appId: "ntwrk",
-      city: "nyc",
-      name: "Full-App Sim NYC Meta Campaign",
-      dailyBudgetCents: 3500,
-      destinationUrl: "https://ntwrk.party/nyc",
-      campaignId: stack.marketingCampaignId,
-    }),
-  });
-
   const accessJwt = await stack.fleet.cfAccess.mintJwt({
     email: "ops@thenetwork.test",
   });
@@ -145,12 +116,6 @@ export async function runFullAppLifecycle(
     homeCity: "nyc",
     neighborhood: "Williamsburg",
     interests: ["coffee", "books", "running"],
-    attribution: {
-      utmSource: "sim-meta",
-      utmMedium: "paid",
-      utmCampaign: "nyc-launch",
-      entrySurface: "web",
-    },
   });
   if (!nadiaJoin.ok || !nadiaJoin.memberId) throw new Error(`Nadia join failed: ${JSON.stringify(nadiaJoin.body)}`);
   await stack.verifyMember("love", nadiaJoin.memberId);
@@ -164,12 +129,6 @@ export async function runFullAppLifecycle(
     homeCity: "nyc",
     neighborhood: "SoHo",
     interests: ["engineering", "systems", "typescript"],
-    attribution: {
-      utmSource: "sim-hn",
-      utmMedium: "organic",
-      utmCampaign: "career-nyc",
-      entrySurface: "web",
-    },
   });
   if (!marcusJoin.ok || !marcusJoin.memberId) throw new Error(`Marcus join failed: ${JSON.stringify(marcusJoin.body)}`);
   await stack.verifyMember("career", marcusJoin.memberId);
@@ -183,12 +142,6 @@ export async function runFullAppLifecycle(
     homeCity: "sf",
     neighborhood: "Mission",
     interests: ["pottery", "coffee", "hiking"],
-    attribution: {
-      utmSource: "sim-qr",
-      utmMedium: "poster",
-      utmCampaign: "sf-friendship",
-      entrySurface: "web",
-    },
   });
   if (!chloeJoin.ok || !chloeJoin.memberId) throw new Error(`Chloe join failed: ${JSON.stringify(chloeJoin.body)}`);
   await stack.verifyMember("friendship", chloeJoin.memberId);
@@ -202,12 +155,6 @@ export async function runFullAppLifecycle(
     homeCity: "chicago",
     neighborhood: "West Loop",
     interests: ["coffee", "music"],
-    attribution: {
-      utmSource: "sim-referral",
-      utmMedium: "web",
-      utmCampaign: "chicago-launch",
-      entrySurface: "web",
-    },
   });
   if (!owenJoin.ok || !owenJoin.memberId) throw new Error(`Owen join failed: ${JSON.stringify(owenJoin.body)}`);
   await stack.verifyMember("ntwrk", owenJoin.memberId);
@@ -378,17 +325,6 @@ export async function runFullAppLifecycle(
     (teenExt.recs.length > 0 || teenFeedbackRows.length > 0) &&
     teenExt.recs.every(r => r.vettedAllAges === true && r.kind === "ExtPublicMunicipalEvent" && r.domain === "friendship") &&
     teenFeedbackRows.every(r => r.provider === "municipal_opendata" && r.domain === "friendship");
-
-  let attributionEventsCount = 0;
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const attrRes = await fetch(`${stack.marketing.url}/api/attribution`, {
-      headers: stack.marketingHeaders,
-    });
-    const attrBody = (await attrRes.json()) as { events?: Array<{ eventKind: string }> };
-    attributionEventsCount = (attrBody.events ?? []).filter(e => e.eventKind === "signup_verified_adult").length;
-    if (attributionEventsCount >= 4) break;
-    await new Promise(resolve => setTimeout(resolve, 25));
-  }
 
   const mayaPhone = nextPhone();
   const mayaJoin = await stack.joinViaWeb({
@@ -1374,12 +1310,9 @@ export async function runFullAppLifecycle(
     phases: {
       phase0: {
         publicEventsImported,
-        marketingLeadsDiscovered,
-        marketingBridgeMode: bridgePing.mode,
       },
       phase1: {
         coldStartMembersJoined: 5,
-        attributionWebhookEvents: attributionEventsCount,
         lovePhotoId: photoBody.id,
         loveExternalRecsCount,
         careerExternalRecsCount,

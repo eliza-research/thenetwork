@@ -28,32 +28,32 @@ async function feedbackWorld(reply: string) {
   };
 }
 
-test("feedback that declines meeting again records no would-meet-again and no worthwhile", async () => {
+test("feedback that declines meeting again records no would-meet-again", async () => {
   const { feedback, post } = await feedbackWorld("It was fine, but I don't want to meet again");
   expect(feedback?.wouldMeetAgain).toBe(false);
-  expect(post?.worthwhile).not.toBe(true);
+  expect(post?.again).toBe(false);
 });
 
 test.each([
   "It was fine, but no need to meet again",
   "No plans to see her again.",
   "No intention to meet again",
-])("feedback that has no plans or need to meet again records no would-meet-again and no worthwhile: %s", async reply => {
+])("feedback that has no plans or need to meet again records no would-meet-again: %s", async reply => {
   const { feedback, post } = await feedbackWorld(reply);
   expect(feedback?.wouldMeetAgain).toBe(false);
-  expect(post?.worthwhile).not.toBe(true);
+  expect(post?.again).toBe(false);
 });
 
 test("feedback that asks to meet again still records would-meet-again", async () => {
   const { feedback, post } = await feedbackWorld("I'd meet again");
   expect(feedback?.wouldMeetAgain).toBe(true);
-  expect(post?.worthwhile).toBe(true);
+  expect(post?.again).toBe(true);
 });
 
-test("feedback that says the meeting was good records positive sentiment and worthwhile", async () => {
+test("feedback that says the meeting was good records positive sentiment", async () => {
   const { feedback, post } = await feedbackWorld("It was good.");
   expect(feedback?.sentiment).toBe("positive");
-  expect(post?.worthwhile).toBe(true);
+  expect(post?.came).toBe(true);
 });
 
 test("plain good and fun feedback reads as positive sentiment", () => {
@@ -77,7 +77,7 @@ test("plain good and fun feedback reads as positive sentiment", () => {
 test("feedback with a contraction about another clause still records would-meet-again", async () => {
   const { feedback, post } = await feedbackWorld("I can't make Saturday but would meet again");
   expect(feedback?.wouldMeetAgain).toBe(true);
-  expect(post?.worthwhile).toBe(true);
+  expect(post?.again).toBe(true);
 });
 
 test("gratitude alone does not record a meet-again yes", () => {
@@ -217,7 +217,7 @@ test.each(["Yes", "Yeah", "Definitely", "Yes please", "Yeah, definitely"])(
     expect(feedback?.wouldMeetAgain).toBe(true);
     expect(feedback?.repeatConsent).not.toBe(true);
     expect(post?.came).toBe(true);
-    expect(post?.worthwhile).toBe(true);
+    expect(post?.again).toBe(true);
   });
 
 test.each(["No", "Not really", "No thanks"])(
@@ -226,7 +226,7 @@ test.each(["No", "Not really", "No thanks"])(
     expect(feedback).toBeDefined();
     expect(feedback?.wouldMeetAgain).toBe(false);
     expect(post?.came).toBe(true);
-    expect(post?.worthwhile).not.toBe(true);
+    expect(post?.again).toBe(false);
   });
 
 test.each(["Thanks", "Got it", "Ok"])(
@@ -268,4 +268,39 @@ test("a standalone commitment answers the post-plan again question as yes", () =
     "don't sign me up",
     "sounds good, but not with them",
   ]) expect(planAgainOf(reply), reply).toBe("no");
+});
+
+test("opposition to another meeting declines both pair and group repeats", () => {
+  for (const reply of [
+    "I'm against meeting again", "I'm against seeing her again", "dead against doing it again",
+    "I'm against it", "I’m against another meeting", "I'd meet again. Actually I'm against meeting again.",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(false);
+    expect(planAgainOf(reply), reply).toBe("no");
+    expect(explicitRepeatRequest(reply), reply).toBe(false);
+  }
+  expect(feedbackOf("I'm against the venue").again).toBe(false);
+  for (const reply of [
+    "I was against the venue but I'd meet again",
+    "I was against the early start so I'd meet again later in the day",
+    "I was against the venue, I'd meet again elsewhere",
+    "I was against the venue and would meet again elsewhere",
+  ]) {
+    expect(feedbackOf(reply).again, reply).toBe(true);
+    expect(planAgainOf(reply), reply).toBe("yes");
+  }
+});
+
+test("a final refusal overrides an earlier repeat request in saved feedback", async () => {
+  const { feedback, post } = await feedbackWorld("I'd meet again. Actually I'm against meeting again.");
+  expect(feedback?.wouldMeetAgain).toBe(false);
+  expect(feedback?.repeatConsent).not.toBe(true);
+  expect(post?.again).toBe(false);
+});
+
+test("an objection to the venue leaves a separate repeat request intact", async () => {
+  const { feedback, post } = await feedbackWorld("I was against the venue. I'd meet again.");
+  expect(feedback?.wouldMeetAgain).toBe(true);
+  expect(feedback?.repeatConsent).toBe(true);
+  expect(post?.again).toBe(true);
 });

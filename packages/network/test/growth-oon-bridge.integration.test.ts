@@ -1,6 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { DAY, SimClock, type SanitizedExternalQuery } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
@@ -338,7 +336,7 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
     }
   });
 
-  test("contactHash conversion, firewalled career_external_referrals, zero-PII sourcing demand, once-only post-event invites, and marketing.supply_deficit_k5", async () => {
+  test("contactHash conversion, firewalled career_external_referrals, zero-PII sourcing demand, and once-only post-event invites", async () => {
     const url = await migratedDb("growth_oon_meetup_bridge");
     const sql = new SQL({ url, max: 4 });
     const store = new PgMeetupStore(sql);
@@ -518,41 +516,6 @@ describe.skipIf(!pgAvailable)("Wave 2 Track 3: Growth, OON Fallback, Exchange & 
       expect(await markExternalEventRsvpInvited(sql, candidatesBefore[0]!.rsvpId, NOW)).toBe(true);
       const candidatesAfter = await listCompletedExternalEventPostInviteCandidates(sql, "friendship", NOW);
       expect(candidatesAfter.length).toBe(0);
-
-      // 5. Verify marketing.supply_deficit_k5(text) compiles, runs without ambiguous column_id,
-      //    maps ntwrk -> elite_serendipity, aggregates k>=5 tags, and surfaces stale exchange_items -> local_services
-      const schemaSql = await readFile(resolve(process.cwd(), "apps/marketing/db/schema.sql"), "utf8");
-      await sql.unsafe(schemaSql);
-
-      await sql`
-        update platform.networks set matching_enabled = true
-        where app_id = 'ntwrk' and city = 'nyc'
-      `;
-      for (let i = 1; i <= 6; i += 1) {
-        const mid = `mem_ntwrk_def_${i}`;
-        await sql`
-          insert into network.members (app_id, id, name, home_city, age)
-          values ('ntwrk', ${mid}, ${`Adult ${i}`}, 'nyc', 28)
-        `;
-        await sql`
-          insert into network.intents (app_id, id, member_id, objective, category, status)
-          values ('ntwrk', ${`int_${i}`}, ${mid}, 'Meet founders', 'founders', 'active')
-        `;
-        await sql`
-          insert into network.exchange_items (
-            id, ref, app_id, member_id, side, category, sub_category, mode, title, summary, city, status, expires_at, created_at
-          ) values (
-            gen_random_uuid(), ${`EX-AAAAAAAAAAA${String.fromCharCode(65 + i)}`}, 'ntwrk', ${mid},
-            'seeking', 'services', 'services_general', 'iso', 'Need portrait photographer',
-            'Looking for weekend portrait session', 'nyc', 'active', now() + interval '7 days', now() - interval '48 hours'
-          )
-        `;
-      }
-      const deficitRows = await sql<{ app_id: string; desire_lane: string; top_tags: string[]; signal_source: string }[]>`
-        select app_id, desire_lane, top_tags, signal_source from marketing.supply_deficit_k5('nyc')
-      `;
-      expect(deficitRows.some((r) => r.app_id === "ntwrk" && r.desire_lane === "elite_serendipity" && r.top_tags.includes("founders"))).toBe(true);
-      expect(deficitRows.some((r) => r.app_id === "ntwrk" && r.desire_lane === "local_services" && r.signal_source === "exchange_unmet_k5")).toBe(true);
     } finally {
       await sql.end({ timeout: 2 });
       await dropDb(url);

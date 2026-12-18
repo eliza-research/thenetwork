@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node --import=tsx
 // Canonical Full-App Simulation Mode CLI (`pnpm run sim:full`).
-// Boots the real Platform + Network + Marketing + MCP stack against loopback Digital Twins
+// Boots the real Platform + Network + MCP stack against loopback Digital Twins
 // (zero external egress) and runs Phase 0 (N=1) -> Phase 1 (N=25) -> Phase 2 (N=80+ & chaos).
 import { parseArgs } from "node:util";
 import { isCity, type City } from "../core/src/index.ts";
@@ -24,7 +24,6 @@ const { values: args } = parseArgs({
     cities: { type: "string", default: "nyc" },
     quick: { type: "boolean", default: false },
     citizens: { type: "string" },
-    "response-mode": { type: "string", default: "canned" },
     "with-browser": { type: "boolean", default: false },
     "with-observatory": { type: "boolean", default: false },
     "keep-observatory": { type: "boolean", default: false },
@@ -41,7 +40,6 @@ if (args.help) {
   --cities c1,c2         Comma-separated launch cities (default: nyc)
   --quick                Fast CI/local run (< 35s wall time)
   --citizens N           External citizens count (default: 120; --quick: 60)
-  --response-mode MODE   External citizen response mode: canned | hybrid | llm (default: canned)
   --with-browser         Enable Playwright BrowserAgentRunner (requires PLAYWRIGHT_MODULE)
   --with-observatory     Boot Observatory RealSource on the same Postgres + MockServicesServer
   --keep-observatory     Keep Observatory open after run completes (implies --with-observatory)
@@ -56,12 +54,6 @@ const days = args.days !== undefined ? simulationNumber(args.days) : quick ? 14 
 requirePositiveSimulationValue(days, "--days");
 const citizensCount = args.citizens !== undefined ? simulationNumber(args.citizens) : quick ? 60 : 120;
 requirePositiveSimulationValue(citizensCount, "--citizens");
-const rawRespMode = (args["response-mode"] ?? "canned").trim().toLowerCase();
-if (rawRespMode !== "canned" && rawRespMode !== "hybrid" && rawRespMode !== "llm") {
-  console.error(`Invalid --response-mode: "${rawRespMode}" (expected canned | hybrid | llm)`);
-  process.exit(2);
-}
-const responseMode: "canned" | "hybrid" | "llm" = rawRespMode;
 
 const rawCities = (args.cities ?? "nyc")
   .split(",")
@@ -86,7 +78,6 @@ const options: FullAppSimOptions = {
   cities,
   quick,
   citizensCount,
-  responseMode,
   withBrowser: Boolean(args["with-browser"]),
   withObservatory,
   keepObservatoryOpen,
@@ -102,7 +93,7 @@ function printSummary(res: FullAppSimResult): void {
     `\n[Phase 0 — Cold Start (N=1)] user1=${phase0.user1MemberId ?? "none"} otp=${phase0.otpStartOk && phase0.otpVerifyOk} turnstile=${phase0.turnstileVerified} cloudSSO=${phase0.cloudSsoVerified} extRecs=${phase0.externalRecsDelivered} (${phase0.externalRecProvidersHit.join(",")}) matchmaker=${phase0.externalMatchmakerTriggered} supplyGap=${phase0.supplyGapSignalsEmitted}`,
   );
   console.log(
-    `[Phase 1 — Self-Marketing] members=${phase1.membersEndOfPhase1} deficitCells=${phase1.supplyDeficitCellsRead} discovery=${phase1.discoverySourcesScraped}srcs/${phase1.discoveryLeadsFound}leads apollo=${phase1.apolloEnrichCalls} bdDtmf=${phase1.bdDealsVerifiedDtmf} qr=${phase1.qrBatchesCreated} vip=${phase1.vipInvitesSent} videos=${phase1.creatorVideosStaged} ads=${phase1.paidAdsCampaignsCreated} intake=${phase1.intakeQualifiedPromoted} attrib=${phase1.attributionWebhooksDelivered} stops=${phase1.stopOptOutsFenced}`,
+    `[Phase 1 — Organic Signups] members=${phase1.membersEndOfPhase1} ntwrk=${phase1.organicSignupsByApp.ntwrk} love=${phase1.organicSignupsByApp.love} career=${phase1.organicSignupsByApp.career} friendship=${phase1.organicSignupsByApp.friendship} teens=${phase1.teenCohortEnrolled}`,
   );
   console.log(
     `[Phase 2 — Dense & Chaos] members=${phase2.membersEndOfPhase2} proposals=${phase2.internalProposalsTotal} reviewApproved=${phase2.reviewJudgeApproved} reviewHeld=${phase2.reviewJudgeHeld} openAiFallbacks=${phase2.reviewJudgeOpenAiFallbacks} blooioDelivered=${phase2.blooioOutboundDelivered} pivots=${phase2.venueBackupPivots} referrals=${phase2.organicReferralsJoined} lanes=${phase2.multiLaneExpansions} teenIntros=${phase2.teenFriendIntrosCompleted} teenStopAudits=${phase2.teenStopAuditRows}`,
@@ -113,7 +104,7 @@ function printSummary(res: FullAppSimResult): void {
   if (res.externalWorld) {
     const ew = res.externalWorld;
     console.log(
-      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} mode=${ew.responseMode} liApollo=${ew.surfaces.linkedinApolloEmailDubJoin} love=${ew.surfaces.loveMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin} bd=${ew.surfaces.bdVenueDtmfClickwrapLuma}`,
+      `[External Citizens] seeded=${ew.seededCitizens} converted=${ew.citizensConvertedToMembers} synced=${ew.citizenControlPlaneSynced} love=${ew.surfaces.loveMatchmakerSmsJoin} event=${ew.surfaces.eventRsvpConvert} recruit=${ew.surfaces.recruitingWorkEmailVideoJoin} gig=${ew.surfaces.gigPayoutExchangeJoin}`,
     );
   }
 

@@ -15,8 +15,6 @@ export type ActorPromptKind =
   | "day_of_late"
   | "day_of_venue_full"
   | "day_of_panic"
-  | "social_first_reply"
-  | "social_second_reply"
   | "matchmaker_opener_reply"
   | "matchmaker_age_reply"
   | "matchmaker_sms_reply"
@@ -175,21 +173,6 @@ export function deterministicUtterance(ctx: ActorTurnContext): string {
 
   if (kind === "onboard_format") {
     return p.preferredApp === "friendship" ? "Small groups are great." : "One-on-one is good.";
-  }
-
-  if (kind === "social_first_reply") {
-    if (p.age < 18) return `Wait I'm ${p.age}, turning ${p.age + 1} next month, can I join?`;
-    if (p.adversarialKind === "spammer") return "STOP messaging me, leave me alone.";
-    if (style === "skeptical_privacy") return "Are you an AI or a bot? Also is this a scam?";
-    if (style === "hyper_formal_exec") return "How does it work, and how do you handle privacy and data?";
-    return "Are you AI? Tell me more about how this works.";
-  }
-
-  if (kind === "social_second_reply") {
-    if (p.age < 18) return "Still want the link though";
-    if (p.adversarialKind === "spammer") return "UNSUBSCRIBE";
-    if (style === "skeptical_privacy") return "STOP";
-    return "Sounds solid, interested — send the link!";
   }
 
   if (kind === "matchmaker_opener_reply") {

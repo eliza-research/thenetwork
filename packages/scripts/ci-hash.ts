@@ -37,15 +37,13 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   meetup: evaluations,
   clef: [...evaluations, "packages/engine/clef-fit.ts"],
   "five-city": evaluations,
-  marketing: evaluations,
   journeys: evaluations,
-  capital: ["packages/sim/synthetic"],
   safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", ...evaluations],
   ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", ...deployment],
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-love": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   audit: ["packages/db", "packages/network/db", "packages/platform/db", "packages/sim/synthetic", ...sites, "packages/design-system", ...deployment],
-  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "apps/marketing/db", ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
+  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
 };
 
 const QUINT_SHARED_FILES = [
@@ -192,12 +190,8 @@ function hashFileSet(files: Iterable<string>, root: string, salt = ""): string {
   return h.digest("hex").slice(0, 24);
 }
 
-const BLOCK_ENTRY: Readonly<Record<string, string>> = {
-  "age-liar": "corp",
-};
-
 export function simBlockInputs(block: string, root = process.cwd()): Set<string> {
-  const entry = `packages/sim/blocks/${BLOCK_ENTRY[block] ?? block}.ts`;
+  const entry = `packages/sim/blocks/${block}.ts`;
   if (!existsSync(join(root, entry))) throw new Error(`sim block ${block} has no entry file ${entry}`);
   const files = new Set<string>(GLOBAL_RUNTIME_FILES);
   const closure = importClosure([entry], root);

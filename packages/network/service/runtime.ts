@@ -6,7 +6,7 @@
 //  - Every query on a network table runs in a transaction with `set_config('app.app_id', <app>, true)`
 //    (scoped()), so the service works under the network_service role, whose row-level security shows
 //    one app per transaction (audit network-service-M1). Every row also names its app explicitly.
-//  - What a unit produced (messages, events, blocks, engine runs, network capital events, opt-outs, a
+//  - What a unit produced (messages, events, blocks, engine runs, opt-outs, a
 //    forget) is written in the same transaction as the Network state. With the Blooio adapter the sends
 //    go into the persisted queue (platform.outbound) in that transaction too, and the queue delivers
 //    after the commit, checking the platform consent ledger, the member's opt-out and the person cap
@@ -58,7 +58,6 @@ import { lockPeerOpportunityContact } from "./peer-opportunity-admission.ts";
 import type { AppliedProfileFactEdit } from "./profile-fact-edits.ts";
 import { RELAY_SWAP_TTL_MS, SWAP_WITHDRAWN, type RelayCanonical } from "../src/relay.ts";
 import { loadRelayRows, PgStore, runStored, runTick, type NetworkStore } from "../src/store.ts";
-import { capitalWiring, replayCapitalEvents, type CapitalEvent } from "../src/capital.ts";
 import type { AppId, AppInfo } from "../../platform/src/apps.ts";
 import { applyVenueFeedbackPg, upsertWorkIntro } from "../../platform/src/venue-store.ts";
 import { automatedFacetPredicate, birthColumns, effectiveAgeOf, effectiveParticipation, facetOf, intentOf, loadSnapshot, presenceOf, type AgeRow } from "./snapshot.ts";
@@ -213,7 +212,6 @@ export interface Unit {
   events: EventRow[];
   blocks: [MemberId, MemberId][];
   runs: Row[];
-  capital: CapitalEvent[];
   optOut: Map<MemberId, boolean>;
   forget: Set<MemberId>;
   collected: Set<string>;
@@ -242,22 +240,7 @@ export interface Unit {
   pendingVenueHoldPivots: { oppId: string; failedVenueId: string; backupVenueId: string }[];
 }
 type StatedAge = { memberId: MemberId; age: number; birthDate?: number };
-const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], capital: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
-
-export type LifecycleMilestoneKind =
-  | "onboarding_completed"
-  | "first_proposal_received"
-  | "first_match_accepted"
-  | "irl_meeting_confirmed"
-  | "second_meetup_retained";
-
-export interface LifecycleMilestoneEvent {
-  readonly kind: LifecycleMilestoneKind;
-  readonly memberId: MemberId;
-  readonly city: string;
-  readonly at: number;
-  readonly dedupeKey: string;
-}
+const newUnit = (): Unit => ({ standingIntents: [], sends: [], events: [], blocks: [], runs: [], optOut: new Map(), forget: new Set(), collected: new Set(), postings: [], gigPostings: [], structuredTags: [], ages: [], minorSignals: [], teenBars: [], teenPairs: [], venueVisits: [], venueRejections: [], venueHolds: [], meetupArrivals: [], reliability: [], pendingWorkIntros: [], pendingVenueHoldPivots: [] });
 
 export interface RuntimeHost {
   sql: SQL;
@@ -295,8 +278,6 @@ export interface RuntimeHost {
   notificationClaimCurrent?(tx: SQL, row: QueueRow): Promise<boolean>;
   /** After a tick that ran on this instance (the review SLA alerts, the weekly bias monitor). Errors are logged; the tick still counts. */
   afterTick?(rt: NetworkRuntime): Promise<void>;
-  /** After a committed unit produces adult T3 lifecycle milestones (hashed attribution webhook). */
-  onLifecycleMilestone?(rt: NetworkRuntime, event: LifecycleMilestoneEvent): Promise<void>;
 }
 
 export interface RuntimeOptions {
@@ -310,7 +291,6 @@ export interface RuntimeOptions {
    */
   cities: readonly CityId[];
   matchingAllowed: boolean;
-  capitalLeversEnabled?: boolean;
   network?: Omit<NetworkOptions, "store" | "onEngineRun" | "app">;
   calendarScheduling?: CalendarSchedulingBridge;
   adapter?: ChannelAdapter | ((net: ConsentNetwork, rt: NetworkRuntime) => ChannelAdapter);
@@ -327,7 +307,6 @@ export class NetworkRuntime {
   readonly store: NetworkStore;
   readonly view: StateView;
   readonly adapter: ChannelAdapter;
-  readonly capital: ReturnType<typeof capitalWiring>;
   matchingAllowed: boolean;
   /** This app's engine pack, its engine config and its hooks (packs.ts). */
   readonly wiring: AppWiring;
@@ -389,8 +368,6 @@ export class NetworkRuntime {
   private flushingWorkIntros = false;
   private pendingVenueHoldPivots: Array<{ oppId: string; failedVenueId: string; backupVenueId: string }> = [];
   private flushingVenueHoldPivots = false;
-  private pendingLifecycleMilestones: LifecycleMilestoneEvent[] = [];
-  private flushingLifecycleMilestones = false;
   private coldStartLinks = new Map<string, readonly string[]>();
   lastTick?: { at: number; ran: boolean };
 
@@ -398,7 +375,6 @@ export class NetworkRuntime {
 
   constructor(private readonly host: RuntimeHost, o: RuntimeOptions) {
     this.id = o.id; this.app = o.app; this.city = o.city; this.cities = o.cities; this.matchingAllowed = o.matchingAllowed;
-    this.capital = capitalWiring(undefined, { reader: o.capitalLeversEnabled !== false });
     this.pg = new PgStore(host.sql, o.id);
     this.meetup = host.meetup ?? new PgMeetupStore(host.sql, host.clock);
     this.view = new StateView(o.id);
@@ -430,7 +406,6 @@ export class NetworkRuntime {
     this.net = new ConsentNetwork({
       matchingEnabled: false,
       ...(w.pack ? { pack: w.pack } : {}), ...(w.hooks ? { hooks: w.hooks } : {}), ...(w.plansConfig ? { plansConfig: w.plansConfig } : {}), ...(w.plans !== undefined ? { plans: w.plans } : {}),
-      ...(this.capital.capital ? { capital: this.capital.capital } : {}),
       ...o.network,
       ...(venueProviderAdapter ? { venueProvider: venueProviderAdapter } : {}),
       workIntroEmailOf: o.network?.workIntroEmailOf ?? (id => this.emailOf(id)),
@@ -459,7 +434,6 @@ export class NetworkRuntime {
         const s = summarizeRun(log, proposals, { at, city: this.city as City, wallMs: Math.round(log.timingsMs.total ?? 0) });
         this.unit.runs.push({ id: this.app.id === "ntwrk" ? s.id : `${this.app.id}.${s.id}`, app_id: this.app.id, at: new Date(at), city: this.city, engine_version: s.engineVersion, proposals: s.proposals, wall_ms: s.wallMs, summary: s });
       },
-      onLedger: e => { this.unit.capital.push(e); },
       onReliabilityChange: change => {
         const personId = this.reliabilityPeople.get(change.memberId);
         if (!personId || !this.host.accountsFor) return false;
@@ -1089,8 +1063,6 @@ export class NetworkRuntime {
    * about an opportunity that closed.
    */
   async start() {
-    const stored = await this.scoped(tx => tx<{ event: CapitalEvent | string }[]>`select event from network.capital_events where app_id = ${this.app.id} order by seq`);
-    replayCapitalEvents(this.capital, stored.map(r => (typeof r.event === "string" ? JSON.parse(r.event) : r.event) as CapitalEvent));
     // spec/runtimeUnit.md, "Runtime follow-up depends on the adapter and whether the tick ran"
     if (startupPlan(!!this.adapter.enqueue) === "RepairProjection") { await this.projectNotifications(); return; }
     const recovered = (await this.adapter.recover?.()) ?? 0;
@@ -1726,7 +1698,7 @@ export class NetworkRuntime {
 
   /** A directly requested result for this signed member. Source links grant only a per-reply contact exception. */
   collectedMemberReply(memberId: MemberId, id: string, body: string,
-    type: "solo_events" | "contribution_history" | "member_invitation_vouch" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason, publicLinks: readonly string[] = []) {
+    type: "solo_events" | "member_invitation_vouch" | "exchange" | "external_fallback" | "member_tags" | AtomicReplyReason, publicLinks: readonly string[] = []) {
     const turn = this.host.inboundTurn?.();
     if (turn?.app !== this.app.id || turn.memberId !== memberId
       || normalizeAddress(this.addressOf(memberId) ?? "") !== normalizeAddress(turn.from)) return;
@@ -2051,7 +2023,7 @@ export class NetworkRuntime {
       const reasons = await queue.collectedLeaks(tx, { id: s.id, ...(u.forget.has(s.memberId) ? {} : { memberId: s.memberId }), to: s.to, kind: s.kind, text: s.body, contactAllow });
       if (!collectedReplyMayLeave(reasons.length)) {
         u.collected.delete(s.id);
-        if (s.type === "solo_events" || s.type === "contribution_history" || s.type === "participation_controls"
+        if (s.type === "solo_events" || s.type === "participation_controls"
           || privateMemberMessage(s.type) || (u.atomicReply && s.type === u.atomicReply)) {
           // This result was authorized for the signed reply only.
           u.sends = u.sends.filter(message => message.id !== s.id);
@@ -2107,72 +2079,6 @@ export class NetworkRuntime {
     }
     const events = u.events.filter(e => !membersOf(e).some(id => u.forget.has(id))).map(e => ({ ...e, app_id: app, at: new Date(e.at) }));
     for (let i = 0; i < events.length; i += 500) await tx`insert into network.events ${tx(events.slice(i, i + 500))}`;
-    const capital = u.capital.filter(e => this.capital.onLedger(e)).filter(e => !u.forget.has((e as { member?: string }).member ?? "")).map(e => ({
-      app_id: app, id: e.id, type: e.type, member_id: (e as { member?: string }).member ?? null, t: new Date(e.t), event: e,
-    }));
-    for (let i = 0; i < capital.length; i += 500) await tx`insert into network.capital_events ${tx(capital.slice(i, i + 500))} on conflict (app_id, id) do nothing`;
-    if (this.host.onLifecycleMilestone) {
-      const adultEligible = (id: MemberId): boolean => {
-        if (!ok(id)) return false;
-        try {
-          const m = this.net.member(id);
-          return Boolean(m && !this.net.ageInDoubt(id) && (m.age === undefined || m.age >= 18));
-        } catch {
-          return false;
-        }
-      };
-      for (const ev of u.capital) {
-        if (ev.type === "member_activated" && adultEligible(ev.member)) {
-          this.pendingLifecycleMilestones.push({
-            kind: "onboarding_completed",
-            memberId: ev.member,
-            city: this.city,
-            at: ev.t,
-            dedupeKey: `t3:onboarding:${app}:${ev.member}`,
-          });
-        } else if (ev.type === "plan_accepted" && adultEligible(ev.member)) {
-          this.pendingLifecycleMilestones.push({
-            kind: "first_match_accepted",
-            memberId: ev.member,
-            city: this.city,
-            at: ev.t,
-            dedupeKey: `t3:accepted:${app}:${ev.member}:${ev.planId}`,
-          });
-        } else if (ev.type === "plan_attended" && adultEligible(ev.member)) {
-          const attendedCount = this.capital.ledger.internalEntries(ev.member).filter(e => e.category === "attendance").length;
-          const kind: LifecycleMilestoneKind = attendedCount >= 2 ? "second_meetup_retained" : "irl_meeting_confirmed";
-          this.pendingLifecycleMilestones.push({
-            kind,
-            memberId: ev.member,
-            city: this.city,
-            at: ev.t,
-            dedupeKey: `t3:${kind}:${app}:${ev.member}:${ev.planId}`,
-          });
-        }
-      }
-      for (const ev of u.events) {
-        if (ev.type === "proposal") {
-          const p = (ev.payload as { proposal?: { id?: string; participants?: string[] }; participants?: string[] } | undefined);
-          const participants = Array.isArray(p?.proposal?.participants)
-            ? p.proposal.participants
-            : Array.isArray(p?.participants)
-              ? p.participants
-              : [];
-          const evAtMs = typeof ev.at === "number" ? ev.at : new Date(ev.at).getTime();
-          for (const pid of participants) {
-            if (adultEligible(pid as MemberId)) {
-              this.pendingLifecycleMilestones.push({
-                kind: "first_proposal_received",
-                memberId: pid as MemberId,
-                city: this.city,
-                at: evAtMs,
-                dedupeKey: `t3:proposal:${app}:${pid}:${p?.proposal?.id ?? ev.object_id ?? evAtMs}`,
-              });
-            }
-          }
-        }
-      }
-    }
     const blocks = u.blocks.filter(([from, to]) => ok(from) && ok(to));
     if (blocks.length) {
       // Queue claims lock the same canonical people before reading pair safety.
@@ -2397,7 +2303,6 @@ export class NetworkRuntime {
         or coalesce(payload->'participants', '[]'::jsonb) @> to_jsonb(${id}::text) or coalesce(payload->'members', '[]'::jsonb) @> to_jsonb(${id}::text)
         or jsonb_exists(coalesce(payload->'attendance', '{}'::jsonb), ${id}))`;
       await tx`delete from network.review_judgments where app_id = ${app} and ${id} = any(member_ids)`;
-      await tx`delete from network.capital_events where app_id = ${app} and (member_id = ${id} or position(${`"${id}"`} in event::text) > 0)`;
       await tx`update network.matching_runs set summary = jsonb_set(summary, '{top}', coalesce((select jsonb_agg(t order by n) from jsonb_array_elements(summary->'top') with ordinality as x(t, n)
           where not coalesce(t->'participants', '[]'::jsonb) @> to_jsonb(${id}::text)), '[]'::jsonb))
         where app_id = ${app} and jsonb_typeof(summary->'top') = 'array' and position(${`"${id}"`} in (summary->'top')::text) > 0`;
@@ -2818,12 +2723,6 @@ export class NetworkRuntime {
     await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after tick failed (${this.id}): ${(e as Error).message}`));
     await this.storeStatuses(await this.adapter.flush());
     if (tickRepairsProjection(ran, !!this.adapter.enqueue)) await this.projectNotifications();
-    if (ran && this.capital.capital?.flags) {
-      const flags = this.capital.capital.flags(this.clock.now());
-      if (flags.length > 0) {
-        this.host.log(`[capital] gaming flags (${this.id}): ${flags.length} (${flags.slice(0, 3).map(f => f.kind).join(",")})`);
-      }
-    }
     if (tickRunsFollowup(ran, !!this.host.afterTick)) await this.host.afterTick?.(this).catch(e => this.host.log(`[tick] after-tick work failed (${this.id}): ${(e as Error).message}`));
     return ran;
   }
@@ -2841,25 +2740,7 @@ export class NetworkRuntime {
     await this.deliver().catch(e => this.host.log(`[deliver] delivery after a committed unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingWorkIntros().catch(e => this.host.log(`[work-comms] dispatch after unit failed (${this.id}): ${(e as Error).message}`));
     await this.flushPendingVenueHoldPivots().catch(e => this.host.log(`[meetup] backup hold pivot after unit failed (${this.id}): ${(e as Error).message}`));
-    await this.flushPendingLifecycleMilestones().catch(e => this.host.log(`[attribution] lifecycle flush failed (${this.id}): ${(e as Error).message}`));
     return out;
-  }
-
-  private async flushPendingLifecycleMilestones(): Promise<void> {
-    if (this.flushingLifecycleMilestones || !this.host.onLifecycleMilestone || this.pendingLifecycleMilestones.length === 0) return;
-    this.flushingLifecycleMilestones = true;
-    try {
-      while (this.pendingLifecycleMilestones.length > 0) {
-        const batch = this.pendingLifecycleMilestones.splice(0, 25);
-        for (const ev of batch) {
-          await this.host.onLifecycleMilestone(this, ev).catch(e =>
-            this.host.log(`[attribution] lifecycle milestone webhook skipped (${this.id} ${ev.kind}): ${(e as Error).message}`),
-          );
-        }
-      }
-    } finally {
-      this.flushingLifecycleMilestones = false;
-    }
   }
 
   async reviewUnitOfWork(fn: (n: ConsentNetwork) => ActionResult, scheduling?: Extract<CalendarSchedulingTarget, { kind: "review" }>): Promise<ActionResult> {
@@ -3101,13 +2982,12 @@ export class NetworkRuntime {
       where l.locktype = 'advisory' and l.granted and l.objsubid = 1
         and l.database = (select oid from pg_database where datname = current_database())
         and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext(${key})::bigint limit 1`;
-    const [saved, statuses, capital] = await this.scoped(async tx => [
+    const [saved, statuses] = await this.scoped(async tx => [
       (await tx`select saved_at from network.network_state where id = ${this.pg.id}`)[0],
       await tx`select msg.status, count(*)::int as n from network.messages msg
         join network.members m on m.app_id = msg.app_id and m.id = msg.member_id
         where msg.app_id = ${this.app.id} and msg.direction = 'outbound' and m.home_city = any(${tx.array([...this.cities], "TEXT")})
         group by msg.status`,
-      (await tx`select count(*)::int as n from network.capital_events where app_id = ${this.app.id}`)[0],
     ]);
     const state = await this.loadState();
     const now = this.clock.now();
@@ -3131,7 +3011,6 @@ export class NetworkRuntime {
         outboundWaiting: WAITING_STATUSES.reduce((n, st) => n + (byStatus[st] ?? 0), 0) + this.retry.length,
       },
       refusals: { sendRefused: state?.counters.sendRefused ?? 0, guardBlocked: state?.counters.guardBlocked ?? 0, channel },
-      capital: { stored: (capital as any)?.n ?? 0, rejected: this.capital.rejected() },
     };
   }
 }

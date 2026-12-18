@@ -7,7 +7,6 @@ builder = "DOCKERFILE"
 dockerfilePath = "apps/backend/Dockerfile"
 # Redeploy only when something the image contains changes.
 watchPatterns = [
-  "apps/marketing/db/schema.sql",
   "apps/observatory/package.json",
   "apps/observatory/tsconfig.json",
   "apps/observatory/src/**",
@@ -17,9 +16,7 @@ watchPatterns = [
   "package.json",
   "packages/*/package.json",
   "packages/blooio/**",
-  "packages/capital/**",
   "packages/core/**",
-  "packages/corporation/**",
   "packages/db/**",
   "packages/design-system/**",
   "packages/engine/**",

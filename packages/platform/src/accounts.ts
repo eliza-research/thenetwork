@@ -28,6 +28,7 @@ import {
 } from "../../core/src/generated/phoneChange.ts";
 import { declineEndsUnboundAccess, joinAgeFieldsValid, joinConsentEvidenceAllowed, joinFailureForgetsMembership, profileJoinAge, signupAccountViewMatches, step as stepEnrollment, typedJoinEntry, type Enrollment } from "../../core/src/generated/siteEnrollment.ts";
 import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
+import { sessionRowLive } from "../../core/src/generated/webSession.ts";
 import { adultAge, verifiedBrowserBirthMayBeKept } from "../../core/src/generated/memberAge.ts";
 import { canEnableDomain } from "../../core/src/generated/memberDomains.ts";
 import { canJoin, MIN_MEMBER_AGE, validAge } from "../../core/src/policy.ts";
@@ -213,6 +214,7 @@ interface JoinProfile {
 }
 
 export type JoinError = "under_age" | "invite_only" | "invalid_invitation" | "invalid" | "invalid_birthdate" | "review" | "consent_wording" | "account_changed";
+type JoinResult = { ok: true; membership: Membership; created: boolean } | { ok: false; error: JoinError; sessionEnded?: true };
 export class JoinReviewRequired extends Error {}
 
 export interface TeenAgeFacts { firstReadingExact: boolean; lineType: string | null; accountDays: number; apps: AppId[] }
@@ -269,7 +271,9 @@ export function parseAttribution(raw: unknown): SignupAttribution | undefined | 
     const trimmed = v.trim();
     if (!trimmed) continue;
     if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed) || attributionPiiLike(trimmed)) return "invalid";
-    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes(".."))) return "invalid";
+    // "//host/path" passed the safe-path regex but is a protocol-relative URL: stored
+    // attribution must stay a same-site path, never an off-site redirect target.
+    if (k === "landingPath" && (!SAFE_LANDING_PATH_RE.test(trimmed) || trimmed.includes("..") || trimmed.startsWith("//"))) return "invalid";
     out[k as keyof SignupAttribution] = trimmed;
   }
   if (!out.qrCode && out.qrBatch) out.qrCode = out.qrBatch;
@@ -1186,10 +1190,11 @@ export class Accounts {
     });
   }
 
-  private async recordReading(e164: string, person: Person | undefined, reading: AgeReading): Promise<void> {
+  private async recordReading(e164: string, person: Person | undefined, reading: AgeReading, requireEnrollmentOwner = false): Promise<void> {
     const phoneHash = this.phoneHash(e164);
-    const after = await this.store.recordAgeReading(person?.id ?? null, phoneHash, reading, this.now());
-    if (person && after !== undefined) {
+    const after = await this.store.recordAgeReading(person?.id ?? null, phoneHash, reading, this.now(), requireEnrollmentOwner ? e164 : undefined);
+    if (after === undefined) return;
+    if (person) {
       await this.revokeRestrictedDomainsForAge(person.id, after);
       await this.hooks.onAgeLowered?.({ personId: person.id, age: after });
     }
@@ -1272,7 +1277,7 @@ export class Accounts {
     return m;
   }
 
-  async join(app: AppInfo, who: Who, input: JoinInput, enrollment: Enrollment = typedJoinEntry, inviteToken?: string, signupView?: string): Promise<{ ok: true; membership: Membership; created: boolean } | { ok: false; error: JoinError }> {
+  async join(app: AppInfo, who: Who, input: JoinInput, enrollment: Enrollment = typedJoinEntry, inviteToken?: string | null, signupView?: string): Promise<JoinResult> {
     if (enrollment.phase !== "AwaitingConsent") return { ok: false, error: "invalid" };
     if (input.birthDate !== undefined && !joinBirthDateUsable(input.birthDate, this.now())) return { ok: false, error: "invalid_birthdate" };
     const consent = stepEnrollment(enrollment, { type: "confirmConsent", consentMatches: consentMatches(app, input.consent) });
@@ -1281,7 +1286,15 @@ export class Accounts {
     return this.store.withLock(`join:${who.e164}`, () => this.joinLocked(app, who, input, consent, inviteToken, signupView));
   }
 
-  private async joinLocked(app: AppInfo, who: Who, input: JoinInput, consent: Enrollment, inviteToken?: string, signupView?: string): Promise<{ ok: true; membership: Membership; created: boolean } | { ok: false; error: JoinError }> {
+  private async joinSessionCurrent(app: AppId, who: Who, person: Person | undefined): Promise<boolean> {
+    if (who.personId !== null && who.personId !== person?.id) return false;
+    if (!who.session) return true;
+    const s = await this.store.getSession(who.session);
+    return !!s && s.e164 === who.e164 && s.personId === (person?.id ?? null)
+      && sessionRowLive(s.app === app, s.expiresAt, s.revokedAt !== null, s.revokedAt ?? 0, this.now());
+  }
+
+  private async joinLocked(app: AppInfo, who: Who, input: JoinInput, consent: Enrollment, inviteToken?: string | null, signupView?: string): Promise<JoinResult> {
     const at = this.now();
     const held = (await this.seen(who.e164)) === "held";
     let person = held ? undefined : await this.personFor(who.e164);
@@ -1292,8 +1305,9 @@ export class Accounts {
     const existing = person && (await this.store.getMembership(person.id, app.id));
     const existingMember = !!existing && existing.state !== "removed" && existing.state !== "invited";
     const attemptedReferral = !existingMember && inviteToken !== undefined;
-    const referral = attemptedReferral && app.joinMode !== "waitlist" && this.hooks.commitReferredJoin
+    const referral = attemptedReferral && inviteToken !== null && app.joinMode !== "waitlist" && this.hooks.commitReferredJoin
       ? await this.hooks.findInvitation?.(app.id, inviteToken, at, who.e164) : undefined;
+    if (!await this.joinSessionCurrent(app.id, who, person)) return { ok: false, error: "account_changed" };
     const membershipCheck = stepEnrollment(eligibility, {
       type: "checkMembership",
       membershipFacts: {
@@ -1303,15 +1317,23 @@ export class Accounts {
         referral: referral ? "VerifiedReferral" : attemptedReferral ? "InvalidReferral" : "NoReferral",
       },
     });
-    if (membershipCheck.phase === "NeedsInvite") return { ok: false, error: "invite_only" };
     const statedAge = this.statedJoinAge(input, at);
     const enteredAge = readingAge(joinReading(input), at);
-    const signupBirth = input.birthDate !== undefined && verifiedBrowserBirthMayBeKept(true, enteredAge)
+    const invitationAvailable = inviteToken !== null && membershipCheck.phase === "AwaitingAge" && !membershipCheck.invalidReferral;
+    const signupBirth = input.birthDate !== undefined && verifiedBrowserBirthMayBeKept(invitationAvailable, enteredAge)
       ? privateSignupBirth(input.birthDate, enteredAge) : undefined;
     const profile = signupBirth ? joinProfileText(input) : undefined;
     const recordedAge = signupBirth ? lowestAge(...(profile ? this.hooks.profileAges?.(profile) ?? [] : [])) : statedAge;
     if (recordedAge !== undefined) await this.recordAge(who.e164, person, recordedAge);
     const known = await this.knownAges(who.e164, person);
+    if (membershipCheck.phase === "NeedsInvite" || inviteToken === null) {
+      const error = inviteToken === null ? "invalid_invitation" : "invite_only";
+      if (known.effective !== undefined && declineEndsUnboundAccess(known.effective)) {
+        await this.endUnderageJoin(who.e164, person, at);
+        if (!person) return { ok: false, error, sessionEnded: true };
+      }
+      return { ok: false, error };
+    }
     const age = joinAgeCheck(statedAge, known.effective, app);
     const memberMissing = membershipCheck.rejoin && age.ok && !!person && existing?.state === "active" && !!this.hooks.memberExists
       && !await this.hooks.memberExists({ app, personId: person.id, memberId: existing.memberId, e164: who.e164 });
@@ -1319,10 +1341,8 @@ export class Accounts {
     if (ageCheck.phase === "BelowJoinAge") {
       // Nothing is stored for this app: only the age, on the phone's age floor (and the person, if any).
       if (age.effective !== undefined && declineEndsUnboundAccess(age.effective)) {
-        await this.store.endUnboundAccess(who.e164, this.phoneHash(who.e164), at);
-        await this.declineUnderAge(who.e164, person);
-      }
-      if (!person) await this.store.forgetPersonlessSessions(who.e164);
+        await this.endUnderageJoin(who.e164, person, at);
+      } else if (!person) await this.store.forgetPersonlessSessions(who.e164);
       return { ok: false, error: "under_age" };
     }
     if (ageCheck.phase === "ReturnExisting" && existing) {
@@ -1380,7 +1400,15 @@ export class Accounts {
       if (signupBirth && !await this.store.saveSignupBirth(membership, who.e164, phoneHash, signupBirth, at)) throw new JoinReviewRequired();
     });
     const result = stepEnrollment(ageCheck, { type: "finishJoin", hookSucceeded: hook.ok });
-    if (result.phase === "JoinHookFailed" && !hook.ok) return this.undoFailedJoin(app, who.e164, person.id, membership.memberId, at, hook.error, !!referredJoin || !!commitBrowserSignup, suppressed);
+    if (result.phase === "JoinHookFailed" && !hook.ok) {
+      try {
+        return await this.undoFailedJoin(app, who.e164, person.id, membership.memberId, at, hook.error, !!referredJoin || !!commitBrowserSignup, suppressed);
+      } finally {
+        if (signupBirth && recordedAge !== statedAge && await this.joinSessionCurrent(app.id, who, person)) {
+          await this.recordReading(who.e164, person, { kind: "age", age: statedAge }, true);
+        }
+      }
+    }
     if (result.phase !== "Created") return { ok: false, error: "invalid" };
     const joinAge = age.effective ?? statedAge;
     if (joinAge < adultAge) await this.revokeRestrictedDomainsForAge(person.id, joinAge, at);
@@ -1535,6 +1563,12 @@ export class Accounts {
       await this.store.forgetMembership(person.id, m.app, at, m.memberId);
       await this.store.addConsent({ e164, app: m.app, state: "opted_out", source: "join_declined", at });
     }
+  }
+
+  private async endUnderageJoin(e164: string, person: Person | undefined, at: number): Promise<void> {
+    await this.store.endUnboundAccess(e164, this.phoneHash(e164), at);
+    await this.declineUnderAge(e164, person);
+    if (!person) await this.store.forgetPersonlessSessions(e164);
   }
 
   /** Record any consent event (keywords on a line, staff). `personId`: see PeopleStore.addConsent. */

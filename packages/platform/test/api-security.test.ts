@@ -89,8 +89,7 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
           // Whatever age was typed, the member gets the lowest age the phone ever stated.
           expect(c.joined.at(-1)!.age).toBe(Math.min(lowest, age));
         }
-        // Only an age the join read counts (an invite-only refusal never reads it).
-        if (res.status === 200 || res.body?.error === "under_age") lowest = Math.min(lowest, age);
+        if (res.status === 200 || res.body?.error === "under_age" || res.body?.error === "invite_only") lowest = Math.min(lowest, age);
         if (res.body?.error === "under_age") expect(lowest).toBeLessThan(13);
         if (res.status === 200) expect(lowest).toBeGreaterThanOrEqual(13);
         await c.api.accounts.leave(APPS[app], { e164: phone, personId: (await c.api.accounts.personFor(phone))?.id ?? null });
@@ -492,7 +491,6 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         YELP_API_KEY: "yelp-key",
         YELP_MCP_URL: "http://127.0.0.1:45555/mcp",
         YELP_MCP_USE_MOCK: "1",
-        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555",
         MOCK_SERVICES_URL: "http://127.0.0.1:45555",
         LUMA_API_BASE_URL: "http://127.0.0.1:45555",
         LUMA_API_KEY: "luma-key",
@@ -592,7 +590,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       expect(capturedUrl).toBe("https://places.googleapis.com/v1/places:searchNearby");
 
       const gNewNoKey = new GooglePlacesNewVenueProvider({
-        env: { ...baseEnv, MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555", GOOGLE_PLACES_BASE_URL: "http://127.0.0.1:45555/v1" },
+        env: { ...baseEnv, MOCK_SERVICES_URL: "http://127.0.0.1:45555", GOOGLE_PLACES_BASE_URL: "http://127.0.0.1:45555/v1" },
         fetchImpl: spyFetch,
       });
       expect(gNewNoKey.isConfigured()).toBe(false);
@@ -646,7 +644,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       const indeedProvider = new IndeedMcpJobsProvider();
       await indeedProvider.fetchCandidates({ ...baseQuery, domain: "career", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls.at(-1)?.startsWith("https://api.adzuna.com/v1/api/jobs/us/search/1")).toBe(true);
-      expect(indeedProvider.isConfigured({ ...baseEnv, INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555" })).toBe(false);
+      expect(indeedProvider.isConfigured({ ...baseEnv, INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs", MOCK_SERVICES_URL: "http://127.0.0.1:45555" })).toBe(false);
 
       await new HnHiringProvider().fetchCandidates({ ...baseQuery, domain: "career", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls.at(-1)?.startsWith("https://hn.algolia.com/api/v1/search_by_date")).toBe(true);
@@ -659,7 +657,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         ...baseEnv,
         TASKRABBIT_API_BASE_URL: "http://127.0.0.1:45555/exchange/taskrabbit/v1",
         THUMBTACK_API_BASE_URL: "http://127.0.0.1:45555/exchange/thumbtack/v1",
-        MARKETING_MOCK_BASE_URL: "http://127.0.0.1:45555",
+        MOCK_SERVICES_URL: "http://127.0.0.1:45555",
       })).toBe(false);
 
       await new MunicipalOpenDataProvider().fetchCandidates({ ...baseQuery, kind: "ExtPublicMunicipalEvent" }, extCtx);

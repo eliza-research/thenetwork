@@ -44,7 +44,7 @@ export function discretionGateOk(
   sharedGuildOptIn: boolean,
 ): boolean {
   if (!(candidateExtractionRisk <= 65)) return false;
-  if (targetEcon >= 90 || targetPublicity >= 65) {
+  if (!(targetEcon < 90) || !(targetPublicity < 65)) {
     if (!(candidateExtractionRisk <= 20)) return false;
     const minDiscretion = sharedGuildOptIn ? 65 : 85;
     if (!(candidateDiscretion >= minDiscretion)) return false;

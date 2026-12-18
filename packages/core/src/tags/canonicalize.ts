@@ -16,9 +16,18 @@ export function normalizeTagPhrase(raw: string): string {
   return raw
     .normalize("NFKC")
     .toLowerCase()
+    .replace(/ß/g, "ss")
+    .replace(/æ/g, "ae")
+    .replace(/œ/g, "oe")
+    .replace(/ø/g, "o")
+    .replace(/đ/g, "d")
+    .replace(/ł/g, "l")
+    .replace(/þ/g, "th")
+    .replace(/ð/g, "d")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]+/g, "")
     .replace(/[‘’ʼ`´]/g, "'")
+    .replace(/&/g, " and ")
     .replace(/[^a-z0-9'+]+/g, " ")
     .trim();
 }
@@ -248,7 +257,7 @@ const LEGACY_EXACT_MAP: Readonly<Record<string, string>> = {
 };
 
 export function canonicalizeLegacyTag(raw: string): string | null {
-  const low = raw.trim().toLowerCase();
+  const low = raw.trim().toLowerCase().replace(/\s*:\s*/g, ":").replace(/\s+/g, "_");
   if (!low) return null;
   if (TAG_BY_ID.has(low)) return low;
   const exact = Object.hasOwn(LEGACY_EXACT_MAP, low) ? LEGACY_EXACT_MAP[low] : undefined;
@@ -264,7 +273,7 @@ export function canonicalizeLegacyTag(raw: string): string | null {
   }
   if (low.startsWith("career:skill:") || low.startsWith("career:must:") || low.startsWith("career:nice:")) {
     const parts = low.split(":");
-    const skill = parts[2];
+    const skill = parts.length === 3 ? parts[2] : undefined;
     if (skill && TAG_BY_ID.has(`skill:${skill}`)) return `skill:${skill}`;
   }
   if (low.startsWith("dealbreaker:")) {
@@ -287,7 +296,7 @@ export function canonicalizeTagInput(
 ): AliasTarget | null {
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return null;
-  if (TAG_BY_ID.has(trimmed)) return { tagId: trimmed };
+  if (TAG_BY_ID.has(trimmed) && (!hintFacet || TAG_BY_ID.get(trimmed)?.facet === hintFacet)) return { tagId: trimmed };
   if (hintFacet) {
     const direct = `${hintFacet}:${trimmed.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")}`;
     if (TAG_BY_ID.has(direct)) return { tagId: direct };

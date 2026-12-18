@@ -1,6 +1,6 @@
 # Pilot and rollout
 
-The first pilot is slop.date in New York City. Enroll about 40–75 committed adults in a few nearby neighborhoods. A committed member completed onboarding and opted into proactive messages. An active member exchanged a message with the agent or took part in an opportunity in the last 30 days. The Network's own NYC pilot follows love. Open enrollment in friends and career does not authorize live matching or sends.
+The first pilot is slop.date in New York City. Enroll about 40–75 committed adults in a few nearby neighborhoods. A committed member completed onboarding and opted into proactive messages. An active member exchanged a message with the agent or took part in an opportunity in the last 30 days. The Network's own NYC pilot follows love. Open enrollment in friendship and career does not authorize live matching or sends.
 
 This is the build and acceptance plan for the [product spec](README.md). [Owner actions](https://github.com/eliza-research/thenetwork/issues/22), the [cutover issue](https://github.com/eliza-research/thenetwork/issues/126), and [PR evidence](../../CONTRIBUTING.md#122-evidence-checklist) carry changing evidence. Complete each gate with current evidence before promoting a release.
 
@@ -23,7 +23,7 @@ This is the build and acceptance plan for the [product spec](README.md). [Owner 
 | 12. Confirm costs and audit closure | Platform, engine and ops | 4, 5, 11 | Cost ledger and daily alert cover LLMs, Workers AI and carrier costs. Close P0 and love-relevant P1 audit findings or record their approved disposition. |
 | 13. Live from first deploy | Founder and ops | 1–12 | Confirm the committed adult cohort and track the precision baseline on live sends. The owner chose "Live from first deploy" on 2026-11-22: the production start command (`apps/backend/railway.toml`) has no `--dry-run`, so with `NETWORK_CHANNEL` and its credentials configured, the queued sends of every app are real from the first deploy. There is no shadow period. |
 
-Workstreams are the app packs and their worlds, and the platform and integrations. The pack sequence is the shared conformance core, love, local friends and career, then attention, plans and capital across apps. The cross-app platform can proceed in parallel with the love pack. Each pack runs on the shared engine with app-specific rules.
+Workstreams are the app packs and their worlds, and the platform and integrations. The pack sequence is the shared conformance core, love, local friendship and career, then attention and plans across apps. The cross-app platform can proceed in parallel with the love pack. Each pack runs on the shared engine with app-specific rules.
 
 The original estimate was about 35 engineer-days plus shadow. See [historical PRD §37](source/prd.md#37-mvp-build-plan-and-milestones) for the original milestones and estimates. Railway is the only backend target. Each Pages project forwards to the Railway backend through its signed router. The owner decision of 2026-11-22 (D19) removed the Cloudflare container backend that [PR #132](https://github.com/eliza-research/thenetwork/pull/132) proposed. The deployment itself still needs public signed API and real-client evidence. Keep one active send owner.
 

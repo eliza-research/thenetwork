@@ -162,6 +162,73 @@ describe("Canonicalization & 2-tier tag extraction", () => {
     expect(minor.tags.some(t => t.tagId === "lifestyle:420_friendly")).toBe(false);
     expect(minor.rejectedMinor).toContain("lifestyle:420_friendly");
   });
+
+  test("extractTagsDeterministic keeps the member's own tag before a third-party mention", () => {
+    const ids = (text: string) =>
+      extractTagsDeterministic(text, { lane: "Friend", isMinor: false }).tags.map(t => t.tagId);
+    expect(ids("bouldering with my friend")).toContain("interest:bouldering");
+    expect(ids("I go bouldering with my sister")).toContain("interest:bouldering");
+    expect(ids("I go bouldering and hiking with my sister")).toEqual(["interest:bouldering", "interest:hiking"]);
+    expect(ids("I speak Spanish with my friend")).toContain("language:spanish");
+    const mixed = ids("I love bouldering, my friend hates chess");
+    expect(mixed).toContain("interest:bouldering");
+    expect(mixed).not.toContain("interest:chess");
+    expect(ids("My sister loves jazz")).toEqual([]);
+    expect(ids("jazz is what my sister loves")).toEqual([]);
+    for (const report of [
+      "She goes bouldering with my sister",
+      "Alex hates dogs, my sister likes cats",
+      "My cousin speaks Spanish and my friend loves jazz",
+      "I heard Alex goes bouldering with my friend",
+      "I hate chess, she said",
+      "Only Spanish speakers, my friend said",
+      "Does Alex play chess with my friend?",
+      "Bouldering with my sister is what Alex likes",
+    ]) expect(ids(report)).toEqual([]);
+  });
+});
+
+describe("deterministic extraction dealbreaker dedupe", () => {
+  test("a later dealbreaker mention upgrades an earlier soft want, in either order", () => {
+    for (const text of [
+      "I want monogamy. I want monogamy only",
+      "I want monogamy only. I want monogamy",
+      "I want monogamy. I want monogamy, it's a dealbreaker",
+      "I want monogamy, it's a dealbreaker. I want monogamy",
+    ]) {
+      const tags = extractTagsDeterministic(text, {
+        lane: "Love",
+        isMinor: false,
+      }).tags.filter((tag) => tag.tagId === "love_preference:monogamous");
+      expect(tags).toMatchObject([{ polarity: "wants", filterMode: "hard" }]);
+    }
+  });
+
+  test("at capacity the hard mention supplies the evidence for the retained tag", () => {
+    for (const text of ["I want wine. I want natural wine only", "I want natural wine only. I want wine"]) {
+      const { tags } = extractTagsDeterministic(text, { lane: "Love", isMinor: false, maxTags: 1 });
+      expect(tags).toMatchObject([{ tagId: "interest:wine", polarity: "wants", filterMode: "hard", confidencePm: 930 }]);
+    }
+  });
+
+  test("a negated or quoted dealbreaker cannot strengthen a soft want", () => {
+    for (const suffix of [" - not a dealbreaker", " isn't a deal breaker", ", it's not a dealbreaker", ', "it’s a dealbreaker"']) {
+      const { tags } = extractTagsDeterministic("I want monogamy. I want monogamy" + suffix, { lane: "Love", isMinor: false });
+      expect(tags).toMatchObject([{ tagId: "love_preference:monogamous", polarity: "wants", filterMode: "soft" }]);
+    }
+  });
+
+  test("a direct confirmation applies only to the immediately preceding preference", () => {
+    const { tags } = extractTagsDeterministic("I want monogamy, I want wine, it’s a dealbreaker, love ceramics", {
+      lane: "Love",
+      isMinor: false,
+    });
+    expect(tags).toMatchObject([
+      { tagId: "love_preference:monogamous", filterMode: "soft" },
+      { tagId: "interest:wine", filterMode: "hard" },
+      { tagId: "interest:ceramics", filterMode: "soft" },
+    ]);
+  });
 });
 
 describe("Bitmasks, hard filters, FHA exemption & Zero-Tag-Invariant affinity", () => {

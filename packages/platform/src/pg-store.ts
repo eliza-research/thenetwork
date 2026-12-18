@@ -222,9 +222,12 @@ export class PgPeopleStore implements PeopleStore {
     const [r] = await this.sql`select * from platform.age_floor where phone_hash = ${phoneHash}`;
     return r ? ageFloorOf(r) : undefined;
   }
-  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number) {
-    const run = (tx: SQL) => writeAgeReading(tx, personId, phoneHash, stated, at);
-    return effectiveAgeAt(await (typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql)), at);
+  async recordAgeReading(personId: string | null, phoneHash: string, stated: AgeReading, at: number, enrollmentPhone?: string) {
+    const run = async (tx: SQL) => {
+      if (enrollmentPhone !== undefined && (!personId || !await this.enrollmentOwnerAllowed(tx, personId, enrollmentPhone, phoneHash, at))) return;
+      return effectiveAgeAt(await writeAgeReading(tx, personId, phoneHash, stated, at), at);
+    };
+    return typeof this.sql.begin === "function" ? this.sql.begin(run) : run(this.sql);
   }
   async saveSignupAge(member: Membership, e164: string, phoneHash: string, age: SignupAge, at: number, transaction?: SQL): Promise<boolean> {
     const save = async (tx: SQL) => {
@@ -1107,7 +1110,7 @@ export class PgPeopleStore implements PeopleStore {
           select (to_regclass('platform.calendar_invites') is not null and has_table_privilege('platform.calendar_invites', 'DELETE')) as can_del_cal,
                  (to_regclass('network.work_intros') is not null and has_table_privilege('network.work_intros', 'DELETE')) as can_del_wi,
                  (to_regclass('platform.seed_invitation_attributions') is not null and has_table_privilege('platform.seed_invitation_attributions', 'DELETE')) as can_del_seed_attr,
-                 (to_regclass('marketing.humans') is not null and has_table_privilege('marketing.humans', 'UPDATE')) as can_upd_mkt_humans
+                 has_table_privilege(to_regclass('marketing.humans'), 'UPDATE') as can_upd_mkt_humans
         `;
         if (privs?.can_del_cal) {
           await tx`

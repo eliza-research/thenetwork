@@ -27,10 +27,9 @@ import {
 } from "../src/index.ts";
 import { understandPrompt } from "../src/extract.ts";
 import { createRelayClefCache, relayClassifierFromEnv } from "../service/relay-endpoint.ts";
-import { resolveMarketingAttributionUrl } from "../service/service.ts";
 import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { seatIdOf } from "../src/jobs.ts";
-import { isDevLoopbackAllowed } from "../../core/src/dev-loopback.ts";
+import { isDevLoopbackAllowed, resolvePublicHttpsUrl } from "../../core/src/dev-loopback.ts";
 import { llmUsageForDay } from "../service/review-judge.ts";
 import { dayOf } from "../service/cost.ts";
 import { Mini, START } from "./mini.ts";
@@ -788,21 +787,22 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(orderSent.map(s => s.kind)).toEqual(["no_show_ping", "waiting_notice"]);
   });
 
-  test("resolveMarketingAttributionUrl enforces HTTPS without userinfo, blocks private/internal/NAT64 SSRF targets, and restricts loopback to dev", () => {
+  test("resolvePublicHttpsUrl enforces HTTPS without userinfo, blocks private/internal/NAT64 SSRF targets, and restricts loopback to dev", () => {
     const prodEnv = { PLATFORM_ENV: "production", NODE_ENV: "production" };
-    expect(resolveMarketingAttributionUrl("https://hooks.example.com/attribution", prodEnv))
+    const resolveHook = (url: string, env: Record<string, string>) => resolvePublicHttpsUrl(url, { allowDevLoopback: true, env });
+    expect(resolveHook("https://hooks.example.com/attribution", prodEnv))
       .toBe("https://hooks.example.com/attribution");
-    expect(resolveMarketingAttributionUrl("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
+    expect(resolveHook("http://hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
       .toBeUndefined();
-    expect(resolveMarketingAttributionUrl("https://user:pass@hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
+    expect(resolveHook("https://user:pass@hooks.example.com/attribution", { PLATFORM_ENV: "dev" }))
       .toBeUndefined();
-    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", prodEnv))
+    expect(resolveHook("http://127.0.0.1:4100/attribution", prodEnv))
       .toBeUndefined();
-    expect(resolveMarketingAttributionUrl("http://localhost:4100/attribution", {}))
+    expect(resolveHook("http://localhost:4100/attribution", {}))
       .toBeUndefined();
-    expect(resolveMarketingAttributionUrl("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
+    expect(resolveHook("http://127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
       .toBe("http://127.0.0.1:4100/attribution");
-    expect(resolveMarketingAttributionUrl("http://user@127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
+    expect(resolveHook("http://user@127.0.0.1:4100/attribution", { PLATFORM_ENV: "dev", NODE_ENV: "development" }))
       .toBeUndefined();
     for (const ssrf of [
       "https://169.254.169.254/latest/meta-data",
@@ -821,9 +821,8 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       "https://metadata.google.internal/computeMetadata/v1/",
       "https://intranet/hook",
     ]) {
-      expect(resolveMarketingAttributionUrl(ssrf, prodEnv), ssrf).toBeUndefined();
+      expect(resolveHook(ssrf, prodEnv), ssrf).toBeUndefined();
     }
-    expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", MARKETING_ENV: "production" })).toBe(false);
     expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NETWORK_ENV: "staging" })).toBe(false);
     expect(isDevLoopbackAllowed({ PLATFORM_ENV: "dev", NODE_ENV: "development" })).toBe(true);
   });

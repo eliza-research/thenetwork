@@ -302,6 +302,24 @@ describe("love extract steady-state selfAge gating and career criteria copy", ()
     expect(calls).toBe(1);
   });
 
+  test("a worker sees both ends of the confirmed gig rate down to the cent", () => {
+    const input = emptyInput();
+    input.members.push(baseMember("worker"), baseMember("gig:p1:1"));
+    input.facets.push(
+      facet("worker", 0, "fact", "Worker", ["career:entity:gig_worker", "career:gig_cat:dev_design"]),
+      facet("gig:p1:1", 0, "fact", "Design", ["career:entity:gig", "career:gig_cat:dev_design", "career:gig_rate:hourly:5001-5049", "career:mode:remote"]),
+    );
+    const w = new World(input, resolveConfig({}), localEmbed);
+    const cand: Candidate = {
+      key: "worker-gig", kind: "intro", generator: "career", category: "professional",
+      participants: ["worker", "gig:p1:1"], roles: { worker: "seeker", "gig:p1:1": "provider" }, format: "one_to_one",
+      objective: "Design", city: "nyc", channels: new Set(), evidence: {}, fit: 1, benefit: {},
+      warm: 0, alternates: [], exploration: false, safetyClass: "low", timeSensitive: false,
+      riskText: "design", lane: "Gig",
+    };
+    expect(careerLeadBits(w, cand, "worker")?.join(" ")).toContain("$50.01-$50.49/hr");
+  });
+
   test("careerLeadBits renders warm human-readable must-have summary for employers", () => {
     const input = emptyInput();
     input.members.push(baseMember("cand"), baseMember("job"));

@@ -37,6 +37,19 @@ export function jsonResponse(
   });
 }
 
+export function stableJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJsonStringify(item)).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJsonStringify(v)}`).join(",")}}`;
+}
+
 export function sha256Hex(raw: string | Uint8Array): string {
   return createHash("sha256").update(raw).digest("hex");
 }
@@ -47,6 +60,7 @@ export function md5Hex(raw: string | Uint8Array): string {
 
 export function escapeXml(raw: string): string {
   return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

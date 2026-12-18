@@ -1,6 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { createMarketingServer } from "../../../apps/marketing/src/server.ts";
-import { MemoryMarketingStore } from "../../../apps/marketing/src/store.ts";
 import { createServer as createObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import type { RealSource } from "../../../apps/observatory/src/sources/real.ts";
 import { emptyCounters } from "../../../apps/observatory/src/store.ts";
@@ -174,119 +172,9 @@ describe("MemoryHotCache capacity, expiry, numeric guards, and Pub/Sub isolation
     expect(await cache.get<FunnelResult>(funnelKey)).toBeUndefined();
   });
 
-  test("preserves MarketingAnalyticsRuntime and Observatory RealSource HTTP snapshot caches under capacity, expiry, and Pub/Sub churn", async ({ onTestFinished }) => {
+  test("preserves Observatory RealSource HTTP snapshot caches under capacity, expiry, and Pub/Sub churn", async ({ onTestFinished }) => {
     const start = Date.UTC(2026, 11, 7, 15, 0, 0);
     const clock = new SimClock(start);
-    const mktStore = new MemoryMarketingStore({ clock });
-    let cityAggReads = 0;
-    const origGetCityAggs = mktStore.getCityReadinessAggregates.bind(mktStore);
-    mktStore.getCityReadinessAggregates = async () => {
-      cityAggReads += 1;
-      return origGetCityAggs();
-    };
-
-    const mktServer = await createMarketingServer({
-      store: mktStore,
-      clock,
-      port: 0,
-      token: "hotcache-mkt-token-0123456789abcdef",
-      env: {
-        NODE_ENV: "test",
-        MARKETING_ENV: "test",
-        PLATFORM_HASH_KEY: "hotcache-journey-hash-key-32bytes!",
-      },
-    });
-    onTestFinished(() => mktServer.stop());
-    const mktHeaders = { authorization: `Bearer ${mktServer.token}` };
-
-    for (let i = 0; i < 6; i += 1) {
-      mktServer.analytics.ingestFunnelEvent({
-        eventId: `mkt-visit-${i}`,
-        occurredAt: start - 15 * MINUTE,
-        appId: "love",
-        city: "nyc",
-        stage: "site_visit",
-        actorKey: `mkt-adult-${i}`,
-        ageBand: "18+",
-        isAdultVerified: true,
-      });
-    }
-
-    // Prime MarketingAnalyticsRuntime.cache (maxEntries = 128) through live HTTP routes.
-    const citiesRes1 = await fetch(`${mktServer.url}/api/cities`, { headers: mktHeaders });
-    expect(citiesRes1.status).toBe(200);
-    expect(cityAggReads).toBe(1);
-
-    const lanesRes = await fetch(`${mktServer.url}/api/desire-lanes`, { headers: mktHeaders });
-    expect(lanesRes.status).toBe(200);
-
-    const funnelRes1 = await fetch(`${mktServer.url}/api/analytics/funnel?city=nyc&appId=love`, { headers: mktHeaders });
-    expect(funnelRes1.status).toBe(200);
-    const funnelBody1 = (await funnelRes1.json()) as FunnelResult;
-    expect(funnelBody1.steps.find(s => s.stage === "site_visit")?.count).toBe(6);
-
-    const cohortsRes = await fetch(`${mktServer.url}/api/analytics/cohorts?city=nyc&appId=love`, { headers: mktHeaders });
-    expect(cohortsRes.status).toBe(200);
-
-    const heatmapRes = await fetch(`${mktServer.url}/api/analytics/heatmap?city=nyc&appId=love`, { headers: mktHeaders });
-    expect(heatmapRes.status).toBe(200);
-
-    const tsRes = await fetch(`${mktServer.url}/api/analytics/timeseries?city=nyc&appId=love&granularity=day`, { headers: mktHeaders });
-    expect(tsRes.status).toBe(200);
-
-    // Fill the remaining slots of MarketingAnalyticsRuntime.cache up to its 128-entry LRU cap,
-    // leaving "cities_payload" at the oldest LRU position and a non-numeric fence entry on "rl:fence:nyc".
-    await mktServer.analytics.cache.set("rl:fence:nyc", "fence-marker", 60_000);
-    let slot = 0;
-    while (mktServer.analytics.cache.size() < 128) {
-      await mktServer.analytics.cache.set(`snap:fill:${slot}`, { slot }, 60_000);
-      slot += 1;
-    }
-    expect(mktServer.analytics.cache.size()).toBe(128);
-
-    // Overwriting "rl:fence:nyc" via incr() at capacity (128) must NOT evict live "cities_payload".
-    expect(await mktServer.analytics.cache.incr("rl:fence:nyc", 60_000)).toBe(1);
-    expect(mktServer.analytics.cache.size()).toBe(128);
-
-    const citiesRes2 = await fetch(`${mktServer.url}/api/cities`, { headers: mktHeaders });
-    expect(citiesRes2.status).toBe(200);
-    expect(cityAggReads).toBe(1);
-
-    // Duplicate and re-subscribed SSE/WS delta listeners sharing a callback on runtime.cache stay isolated.
-    const ssePayloads: string[] = [];
-    const onDelta = (payload: string) => {
-      ssePayloads.push(payload);
-    };
-    const disposeSseA = mktServer.analytics.cache.subscribe("marketing:sse", onDelta);
-    const disposeSseB = mktServer.analytics.cache.subscribe("marketing:sse", onDelta);
-    expect(await mktServer.analytics.cache.publish("marketing:sse", '{"city":"nyc"}')).toBe(2);
-    expect(ssePayloads).toHaveLength(2);
-    disposeSseA();
-    disposeSseB();
-    const disposeSseC = mktServer.analytics.cache.subscribe("marketing:sse", onDelta);
-    disposeSseA();
-    expect(await mktServer.analytics.cache.publish("marketing:sse", '{"city":"sf"}')).toBe(1);
-    disposeSseC();
-
-    // Advance past the 5,000ms snapshot TTL: delete() on expired "cities_payload" returns false,
-    // and newly ingested funnel events appear immediately over HTTP.
-    clock.advance(5_000);
-    expect(await mktServer.analytics.cache.delete("cities_payload")).toBe(false);
-
-    mktServer.analytics.ingestFunnelEvent({
-      eventId: "mkt-visit-6",
-      occurredAt: clock.now() - MINUTE,
-      appId: "love",
-      city: "nyc",
-      stage: "site_visit",
-      actorKey: "mkt-adult-6",
-      ageBand: "18+",
-      isAdultVerified: true,
-    });
-    const funnelRes2 = await fetch(`${mktServer.url}/api/analytics/funnel?city=nyc&appId=love`, { headers: mktHeaders });
-    expect(funnelRes2.status).toBe(200);
-    const funnelBody2 = (await funnelRes2.json()) as FunnelResult;
-    expect(funnelBody2.steps.find(s => s.stage === "site_visit")?.count).toBe(7);
 
     // Exercise Observatory RealSource + createObservatoryServer HTTP analytics bundle caching (maxEntries = 256, 5s TTL).
     const obsToken = "hotcache-obs-admin-token-0123456789abcdef";

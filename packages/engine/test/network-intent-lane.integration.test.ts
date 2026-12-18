@@ -32,6 +32,8 @@ function match(input: EngineInput) {
 
 test.each([
   ["Find a mentor", "Mentor someone earlier in their career", "Mentor", { asker: "seeker", partner: "provider" }],
+  ["Offer mentorship to junior engineers", "Find a mentor", "Mentor", { asker: "provider", partner: "seeker" }],
+  ["Offering mentorship", "Find mentorship", "Mentor", { asker: "provider", partner: "seeker" }],
   ["Raise money for my company", "Meet founders to invest in", "Invest", { asker: "seeker", partner: "provider" }],
   ["Meet people in my field while my cofounder travels", "Meet people doing similar work", "Intro", { asker: "peer", partner: "peer" }],
   ["Find investors", "Find investors", undefined, undefined],

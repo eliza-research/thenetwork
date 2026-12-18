@@ -31,8 +31,6 @@ export const wholeSuiteTriggers = [
   "**/packages/db/dev-pg.ts",
   "**/packages/design-system/build.ts",
   "**/packages/eliza-harness/**",
-  "**/packages/corporation/**",
-  "**/spec/corp*.md",
 ];
 
 export const browserTestDirs = [
@@ -41,7 +39,6 @@ export const browserTestDirs = [
   "packages/mock-services/e2e",
   "packages/mock-services/twins",
   "packages/mock-services/test",
-  "apps/marketing/test",
   "apps/site/test",
 ] as const;
 

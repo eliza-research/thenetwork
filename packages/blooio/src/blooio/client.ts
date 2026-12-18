@@ -4,8 +4,10 @@
 
 import { RealClock, resolveDevLoopbackUrl, type Clock, type DevLoopbackEnv } from "@thenetwork/core";
 import { ChannelSendError, type DeliveryStatus, type FailureClass, type SendReceipt, type SendRequest, type Transport } from "../types.ts";
+import { readCappedText } from "../../../platform/src/body.ts";
 
 export const BLOOIO_API_BASE = "https://api.blooio.com/v4";
+export const BLOOIO_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REAL_CLOCK = new RealClock();
 
@@ -98,11 +100,16 @@ export function classifyFailure(status: number, code: string | undefined, retryA
   return "invalid"; // 400, 404, 409 (idempotency key reused with a different body), 422
 }
 
+async function readResponseJson(res: Response): Promise<unknown> {
+  const text = await readCappedText(res, BLOOIO_MAX_RESPONSE_BYTES);
+  if (text !== "too_large") return JSON.parse(text);
+  if (res.body && !res.body.locked) await res.body.cancel().catch(() => {});
+  throw new Error("Blooio response exceeds the size limit");
+}
+
 async function readErrorBody(res: Response): Promise<{ code?: string; message?: string }> {
-  let text = "";
-  try { text = await res.text(); } catch { return {}; }
   try {
-    const body = JSON.parse(text) as Record<string, unknown>;
+    const body = await readResponseJson(res) as Record<string, unknown>;
     // v4: { error: { code, message } }   v2: { error: "code", message, code? }
     if (body.error && typeof body.error === "object") {
       const e = body.error as Record<string, unknown>;
@@ -193,7 +200,11 @@ export class BlooioClient {
       const { code, message } = await readErrorBody(res);
       throw new BlooioApiError(`Blooio GET ${path} -> ${res.status}${code ? ` ${code}` : ""}${message ? `: ${message}` : ""}`, res.status, code);
     }
-    return (await res.json()) as T;
+    try {
+      return await readResponseJson(res) as T;
+    } catch {
+      throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, res.status);
+    }
   }
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
@@ -252,7 +263,7 @@ export class BlooioClient {
     }
     let receipt: unknown;
     try {
-      receipt = await res.json();
+      receipt = await readResponseJson(res);
     } catch {
       // Accepted without a parseable receipt: treat as retryable; the idempotency key prevents a double send.
       throw new ChannelSendError("Blooio accepted send without a JSON receipt", "retryable", res.status);
@@ -285,13 +296,14 @@ export class BlooioClient {
   async #bestEffort(path: string, method: string, body?: unknown): Promise<void> {
     // Typing/read are presentation-only; failures must never break delivery.
     try {
-      await this.#fetch(`${this.baseUrl}${path}`, {
+      const res = await this.#fetch(`${this.baseUrl}${path}`, {
         method,
         headers: this.#headers(body ? { "Content-Type": "application/json" } : {}),
         body: body ? JSON.stringify(body) : undefined,
         redirect: "error",
         signal: AbortSignal.timeout(this.timeoutMs),
       });
+      await res.body?.cancel().catch(() => {});
     } catch { /* ignored by design */ }
   }
 }

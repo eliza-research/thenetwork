@@ -91,21 +91,32 @@ export class BiometricRetentionProhibitedError extends Error {
  * biometric templates. Throws `BiometricRetentionProhibitedError` on any violation.
  */
 export function assertZeroBiometricRetention(payload: unknown, depth = 0): void {
-  if (depth > 8 || payload === null || payload === undefined || typeof payload !== "object") return;
-  if (Array.isArray(payload)) {
-    for (const item of payload) assertZeroBiometricRetention(item, depth + 1);
-    return;
-  }
-  for (const [k, v] of Object.entries(payload as Record<string, unknown>)) {
-    const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-    const squashed = norm.replace(/_/g, "");
-    if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
-      throw new BiometricRetentionProhibitedError(k);
+  void depth; // kept for signature compatibility; the scan is iterative and has no depth cap
+  const seen = new WeakSet<object>();
+  const stack: Array<{ value: unknown; key: string }> = [{ value: payload, key: "(root)" }];
+  while (stack.length > 0) {
+    const { value, key } = stack.pop()!;
+    if (typeof value === "string") {
+      if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) {
+        throw new BiometricRetentionProhibitedError(key);
+      }
+      continue;
     }
-    if (typeof v === "string" && /^data:image\/[a-z0-9.+-]+;base64,/i.test(v)) {
-      throw new BiometricRetentionProhibitedError(k);
+    if (value === null || value === undefined || typeof value !== "object") continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) stack.push({ value: item, key });
+      continue;
     }
-    assertZeroBiometricRetention(v, depth + 1);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const norm = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+      const squashed = norm.replace(/_/g, "");
+      if (PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(norm) || PROHIBITED_BIOMETRIC_OR_ID_KEYS.has(squashed)) {
+        throw new BiometricRetentionProhibitedError(k);
+      }
+      stack.push({ value: v, key: k });
+    }
   }
 }
 

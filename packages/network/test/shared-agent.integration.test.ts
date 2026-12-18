@@ -8,10 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {afterAll, beforeAll, expect, test, vi} from "vitest";
 import {createHash, randomUUID} from "node:crypto";
 import {SQL} from "../../core/src/runtime/postgres.ts";
-import type { CapitalEvent } from "../../capital/src/index.ts";
-import { publicAppId, type AppId, ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal } from "@thenetwork/core";
-import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
-import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
+import {ALL_SEED_VENUES, CITY_TZ, SimClock, MINUTE, DAY, computeProspectHmacHash, fromLocal} from "@thenetwork/core";
 import {cloneTestDb, DEV_PG_PORT} from "../../db/dev-pg.ts";
 import {APPS, type AppInfo} from "../../platform/src/apps.ts";
 import {upsertVenue} from "../../platform/src/venue-store.ts";
@@ -732,7 +729,9 @@ test("signed solo concierge offers current public listings without recruiting an
       link: { url: `https://www.nycgovparks.org/events/2026/10/10/one-solo-event-${guid}` },
     });
     const event = (id: string, title: string, tags: string, start = "14", end = "15") => listing(id, title, tags, `2026-10-10T${start}:00:00`, `2026-10-10T${end}:00:00`);
-    const allAges = event("110", "Nature sketch walk", "Nature | All ages");
+    const allAges = event("110", "Nature sketch walk at the festival with 40+ food trucks", "Nature | All ages");
+    const ticketed = event("1150", "Nature talk 18+\nTickets available", "Nature | All ages");
+    const guestAge = event("1151", "Walk with 21+ guests", "Nature | All ages");
     const officialAge = "Open to all ages and abilities.";
     const descriptionEvidence = { ...event("118", "Park fitness walk", "Fitness", "15", "16"),
       description: 'Join the park walk.&nbsp;' + officialAge + '&nbsp;Questions: 202-555-0199.' };
@@ -752,7 +751,7 @@ test("signed solo concierge offers current public listings without recruiting an
       description: "Participants must be 60+ to attend this class.",
     };
     const listings = [
-      allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
+      guestAge, ticketed, allAges, event("111", "Public art tour", "Arts"), event("112", "Garden history tour", "History"), event("113", "Public chess group", "Chess"),
       event("114", "Evening music 21+", "Music | All ages"), event("115", "Early garden tour", "Nature | All ages", "09", "10"),
       listing("116", "Weekday walk", "Nature | All ages", "2026-10-12T14:00:00", "2026-10-12T15:00:00"),
       listing("117", "Chelsea garden sketching", "Arts | All ages", "2026-10-10T14:00:00", "2026-10-10T15:00:00", "Chelsea Market", "40.7479,-74.0014"),
@@ -762,7 +761,7 @@ test("signed solo concierge offers current public listings without recruiting an
       const url = new URL(input instanceof Request ? input.url : input);
       expect(url.searchParams.get("$select")?.split(",")).toContain("description");
       return Response.json(listings);
-    })).toEqual({ published: true, events: 16 });
+    })).toEqual({ published: true, events: 18 });
     const [matchingListing] = await readPublicEvents(sql, clock.now(), "nyc", "nyc-parks:118");
     expect(matchingListing).toMatchObject({ tags: ["fitness"] });
     expect(matchingListing).not.toHaveProperty("soloAllAges");
@@ -790,6 +789,8 @@ test("signed solo concierge offers current public listings without recruiting an
     expect(picks[0]).toContain("Nature sketch walk");
     expect(picks[0]).toContain("Fits one of your interests");
     expect(picks[0]).toContain(allAges.link.url);
+    expect(accepted.replies[0]).toContain(ticketed.link.url);
+    expect(accepted.replies[0]).not.toContain(guestAge.link.url);
     const [queued] = await sql`select status from platform.outbound where id = ${accepted.replyIds[0]}`;
     expect(queued?.status).toBe("collected");
     expect(picks.join(" ")).not.toMatch(/21\+|Early garden tour|Weekday walk|Workshop with description age floor/);
@@ -800,6 +801,8 @@ test("signed solo concierge offers current public listings without recruiting an
     const teenAnswer = (await teenResponse.json()).replies[0];
     expect(teenAnswer.split("\n")).toHaveLength(3);
     expect(teenAnswer).toContain("Nature sketch walk");
+    expect(teenAnswer).not.toContain(ticketed.link.url);
+    expect(teenAnswer).not.toContain(guestAge.link.url);
     expect(teenAnswer).toContain(descriptionEvidence.link.url);
     expect(teenAnswer).not.toMatch(/Workshop age question|Restricted workshop|Supervised workshop|Restricted admission workshop|Workshop with age conflict|202-555-0199/);
     const areaRequest = "Anything fun near chelsea market this weekend?";
@@ -1041,105 +1044,6 @@ test("signed solo concierge verifies linked venues across a minute boundary and 
   }
 }, 120_000);
 
-// spec/contributionHistory.md, "Show verified acts a page at a time"
-test("signed contribution history scopes verified acts to the current adult and app", async () => {
-  await server.stop(true);
-  await service.close();
-  await start(undefined, true);
-  try {
-    const adult = "+12125550167", teen = "+12125550168", stranger = "+12125550169";
-    const join = async (app: AppInfo, phone: string, age: number) => {
-      await service.accounts.invite(app, phone);
-      const person = (await service.accounts.personFor(phone))!;
-      const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
-        firstName: "Ari", age, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
-      });
-      if (!joined.ok) throw new Error("Contribution history fixture join failed");
-      return joined.membership.memberId;
-    };
-    const owner = await join(APPS.friendship, adult, 30);
-    await join(APPS.love, adult, 30);
-    const minor = await join(APPS.friendship, teen, 17);
-    const other = "contribution-other-member", invitee = "contribution-invitee", provider = "contribution-provider";
-    const planId = "contribution-private-plan", privateLabel = "private venue call 212-555-0101";
-    const t = clock.now() - DAY;
-    const seed = async (...events: CapitalEvent[]) => {
-      const rows = events.map(event => ({
-        app_id: "friendship", id: event.id, type: event.type, member_id: "member" in event ? event.member : null, t: new Date(event.t), event,
-      }));
-      await sql`insert into network.capital_events ${sql(rows)}`;
-    };
-    await seed(
-      ...[owner, minor, other, invitee, provider].map((member): CapitalEvent => ({
-        id: `contribution-joined:${member}`, type: "member_joined", member, age: 30, t,
-        ...(member === invitee ? { vouchedBy: owner } : {}),
-      })),
-      { id: "contribution-active", type: "member_activated", member: invitee, t: t + 1 },
-      { id: "contribution-value", type: "value_received", member: invitee, with: [provider], confirmedBy: [provider], t: t + 1 },
-      { id: "contribution-accepted", type: "plan_accepted", member: owner, planId, kind: "plan", startsAt: t + 4, t: t + 2 },
-      { id: "contribution-feedback", type: "feedback_given", member: owner, planId, t: t + 2 },
-      { id: "contribution-attended", type: "plan_attended", member: owner, planId, counterparts: [provider], verifiedBy: ["counterpart"], origin: "engine", publicVenue: true, t: t + 2 },
-      { id: "contribution-help", type: "help_given", helper: owner, recipient: other, helpId: "contribution-help-private", t: t + 3 },
-      { id: "contribution-useful", type: "help_confirmed", recipient: other, helpId: "contribution-help-private", useful: true, t: t + 3 },
-      { id: "contribution-organized", type: "organized", organizer: owner, planId, publicVenue: true, recurring: false, attendees: [invitee, provider], label: privateLabel, t: t + 4 },
-      { id: "contribution-need", type: "need_answered", member: owner, needId: "contribution-private-need", confirmedBy: "staff", t: t + 5 },
-      { id: "contribution-other", type: "review_completed", member: other, items: 1, t: t + 6 },
-      { id: "contribution-minor-history", type: "review_completed", member: minor, items: 1, t: t + 6 },
-    );
-
-    // Old exports can store a serialized event inside the JSONB column.
-    await sql`update network.capital_events set event = to_jsonb(event::text)
-      where app_id = 'friendship' and id = 'contribution-attended'`;
-
-    const text = "Show my contribution history";
-    const before = escaped;
-    const initial = turn("history-adult", adult, text, "friendship");
-    const first = await post(initial);
-    expect(first.status).toBe(200);
-    const firstPage = await first.json();
-    expect(firstPage).toMatchObject({ app: publicAppId("friendship"), memberId: owner, reason: "contribution_history", replyKind: "reply" });
-    const body = firstPage.replies[0];
-    expect(body.split("\n").filter((line: string) => line.startsWith("•"))).toHaveLength(5);
-    expect(body).toContain("Gave feedback");
-    expect(body).toContain("Organized a public plan");
-    expect(body).toContain("Helped a member");
-    expect(body).not.toContain("Helped review");
-    for (const hidden of [privateLabel, other, planId, invitee, provider]) expect(body).not.toContain(hidden);
-    expect(await (await post(initial)).json()).toEqual(firstPage);
-    const [queued] = await sql`select status from platform.outbound where id = ${firstPage.replyIds[0]}`;
-    expect(queued?.status).toBe("collected");
-    const second = await post(turn("history-page-two", adult, `${text} page 2`, "friendship"));
-    expect((await second.json()).replies[0]).toContain("Vouched for someone who became active");
-
-    const otherApp = await post(turn("history-other-app", adult, text, "love"));
-    expect(await otherApp.json()).toMatchObject({ app: publicAppId("love"), replies: [expect.stringContaining("No confirmed contributions")] });
-    for (const [id, phone] of [["history-minor", teen], ["history-nonmember", stranger]]) {
-      const denied = await post(turn(id!, phone!, text, "friendship"));
-      expect(denied.status).toBe(200);
-      expect(await denied.json()).toMatchObject({ reason: "contribution_history", replies: [] });
-    }
-    expect(await service.accounts.personFor(stranger)).toBeUndefined();
-
-    await seed({ id: "contribution-correction", type: "fraud_confirmed", members: [owner, other], t: t + 7 });
-    const stale = await post(initial);
-    expect(stale.status).toBe(409);
-    expect(await stale.json()).toEqual({ error: "turn_contribution_history_changed", retryable: false });
-    const refreshed = turn("history-refreshed", adult, text, "friendship");
-    const current = await post(refreshed);
-    expect(current.status).toBe(200);
-    expect((await current.json()).replies[0]).not.toContain("Helped a member");
-
-    expect((await post(turn("history-leave", adult, "leave friends", "friendship"))).status).toBe(200);
-    expect((await post(refreshed)).status).toBe(409);
-    expect(await service.accounts.activeMembership(APPS.love, { e164: adult, personId: null })).toBeDefined();
-    expect(escaped).toBe(before);
-  } finally {
-    await server.stop(true);
-    await service.close();
-    await start();
-  }
-}, 60_000);
-
 const prospectApi = (path: string, body: unknown, cookie?: string) => fetchWithHost(new URL(path, server.url), {
   method: "POST",
   headers: { host: "localhost:5104", "content-type": "application/json", ...(cookie ? { cookie } : {}) },
@@ -1195,8 +1099,8 @@ test("signed self-age correction purges linked external prospect data (spec/exte
     outbound: 0,
   });
   expect(await service.meetup.upsertExternalProspect("love", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
-  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(prospect.phoneHash)).toBe(true);
-  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(other.phoneHash)).toBe(false);
+  expect(await service.meetup.isPhoneHashSuppressed(prospect.phoneHash)).toBe(true);
+  expect(await service.meetup.isPhoneHashSuppressed(other.phoneHash)).toBe(false);
 }, 60_000);
 
 test.each([
@@ -1226,8 +1130,6 @@ test.each([
   ]);
   expect(await service.meetup.upsertExternalProspect("love", { ...prospect, phoneHash: null })).toEqual({ ok: false, reason: "suppressed" });
   expect(await service.meetup.isPhoneHashSuppressed(phoneHash)).toBe(true);
-  expect(await new PgMarketingStore(sql, { clock }).isPhoneHashSuppressed(phoneHash)).toBe(true);
-  expect(await new PgNetworkCoreBridge({ sql, clock, env: {} }).checkContactFence({ phoneHash })).toMatchObject({ allowed: false });
 }, 60_000);
 
 test("app leave keeps the phone-bound prospect in its own scope", async () => {
@@ -2488,18 +2390,40 @@ test("retention keeps a stuck signed turn until staff resolve it, then removes i
   expect(await sql`select id from platform.inbound where id=${id}`).toEqual([]);
 }, 60_000);
 
+test("retention keeps the sender key of a signed turn left processing until staff resolve it", async () => {
+  const at = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
+  await sql`insert into platform.inbound (id, received_at, arrived_at, lease_at, status, request_hash, sender_hash)
+    values ('msg:blooio:orphan-processing', ${at}, ${at}, ${at}, 'processing', 'fixture-orphan-hash', 'fixture-orphan-sender-key')`;
+  await service.purge();
+  const [kept] = await sql`select status,sender_hash from platform.inbound where id='msg:blooio:orphan-processing'`;
+  expect(kept).toEqual({ status: "unresolved", sender_hash: "fixture-orphan-sender-key" });
+  await service.purge();
+  expect(await service.inbox.resolve("msg:blooio:orphan-processing")).toBe(true);
+  await service.purge();
+  expect(await sql`select id from platform.inbound where id='msg:blooio:orphan-processing'`).toEqual([]);
+}, 60_000);
+
 test("account erasure clears the sender key of a signed turn that staff never resolved", async () => {
   const phone = "+12125550185";
   await joinFriendshipByText(phone, "erase-stuck");
   const person = (await service.accounts.personFor(phone))!;
   const at = new Date(clock.now() - DAY);
+  const expired = new Date(clock.now() - inboxKeepMs - turnTombstoneKeepMs - DAY);
+  const key = service.accounts.phoneHash(phone);
   await sql`insert into platform.inbound (id, received_at, arrived_at, status, request_hash, sender_hash)
-    values ('msg:blooio:erase-stuck', ${at}, ${at}, 'unresolved', 'fixture-erase-hash', ${service.accounts.phoneHash(phone)})`;
+    values ('msg:blooio:erase-stuck', ${at}, ${at}, 'unresolved', 'fixture-erase-hash', ${key}),
+      ('msg:blooio:erase-orphan', ${expired}, ${expired}, 'processing', 'fixture-erase-orphan-hash', ${key})`;
+  await service.purge();
+  expect(await sql`select status, sender_hash from platform.inbound where id='msg:blooio:erase-orphan'`)
+    .toEqual([{ status: "unresolved", sender_hash: key }]);
   expect(await service.accounts.deleteAll({ e164: phone, personId: person.id })).toBe(true);
   expect(await sql`select status, sender_hash, sender, event from platform.inbound where id='msg:blooio:erase-stuck'`)
     .toEqual([{ status: "unresolved", sender_hash: null, sender: null, event: null }]);
+  expect(await sql`select status, sender_hash, sender, event from platform.inbound where id='msg:blooio:erase-orphan'`)
+    .toEqual([{ status: "unresolved", sender_hash: null, sender: null, event: null }]);
   await service.purge();
-  expect(await sql`select id from platform.inbound where id='msg:blooio:erase-stuck'`).toEqual([{ id: "msg:blooio:erase-stuck" }]);
+  expect(await sql`select id from platform.inbound where id in ('msg:blooio:erase-stuck','msg:blooio:erase-orphan')`)
+    .toEqual([{ id: "msg:blooio:erase-stuck" }]);
 }, 60_000);
 
 // spec/memberAge.md, "Commit a stated age before projecting it across apps".

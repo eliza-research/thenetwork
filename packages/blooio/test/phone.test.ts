@@ -8,6 +8,21 @@ describe("phone normalization", () => {
     expect(normalizeAddress("0012125550101")).toBe("+12125550101");
   });
 
+  test("a parenthesised trunk 0 is not part of the international number", () => {
+    expect(toE164("+44 (0)20 7946 0958")).toBe("+442079460958");
+    expect(normalizeAddress("0044 (0)20 7946 0958")).toBe("+442079460958");
+    expect(toE164("+33 (0)1 42 68 53 00")).toBe("+33142685300");
+    expect(toE164("(0)20 7946 0958")).toBeNull();
+    expect(toE164("+1 (0)212 555 0101")).not.toBe("+12125550101");
+  });
+
+  test("significant zeros and digits inside a subscriber number remain part of the address", () => {
+    expect(toE164("+39 (0)6 1234 5678")).toBe("+390612345678");
+    expect(normalizeAddress("0039 (0)6 1234 5678")).toBe("+390612345678");
+    expect(toE164("+442(0) 7946 0958")).toBe("+442079460958");
+    expect(toE164("+44 (0)20 7946 0958")).toBe(toE164("+44 20 7946 0958"));
+  });
+
   test("a misplaced plus is not a spelling of the number it strips to", () => {
     for (const raw of ["212+5550101", "++12125550101", "+1+2125550101", "212 555 0101+", "00+12125550101"]) {
       expect(toE164(raw)).toBeNull();

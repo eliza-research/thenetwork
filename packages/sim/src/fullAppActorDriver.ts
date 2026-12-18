@@ -182,7 +182,6 @@ export interface FullAppActorDriverOptions {
   readonly sendInbound: (phone: string, text: string) => Promise<number>;
   readonly sendReceipt: (providerMessageId: string, chatId: string, status?: "delivered" | "failed") => Promise<number>;
   readonly onLovePhotoReady?: (actor: FullAppActorProfile, state: ActorConversationState) => Promise<boolean>;
-  readonly onStopOptOut?: (actor: FullAppActorProfile, state: ActorConversationState) => Promise<void>;
   readonly voiceEngine?: DualResponseEngine;
   readonly spotlightActorIds?: ReadonlySet<string>;
   readonly allowCanaryCheck?: boolean;
@@ -206,7 +205,6 @@ export class FullAppActorDriver {
   private readonly sendInboundFn: FullAppActorDriverOptions["sendInbound"];
   private readonly sendReceiptFn: FullAppActorDriverOptions["sendReceipt"];
   private readonly onLovePhotoReady?: FullAppActorDriverOptions["onLovePhotoReady"];
-  private readonly onStopOptOut?: FullAppActorDriverOptions["onStopOptOut"];
   private readonly voiceEngine?: DualResponseEngine;
   private readonly spotlightActorIds: ReadonlySet<string>;
 
@@ -235,7 +233,6 @@ export class FullAppActorDriver {
     this.sendInboundFn = opts.sendInbound;
     this.sendReceiptFn = opts.sendReceipt;
     this.onLovePhotoReady = opts.onLovePhotoReady;
-    this.onStopOptOut = opts.onStopOptOut;
     this.voiceEngine = opts.voiceEngine;
     this.spotlightActorIds = opts.spotlightActorIds ?? new Set();
     this.outboundLeakGuard = new LeakGuard({
@@ -751,7 +748,6 @@ export class FullAppActorDriver {
                 repliesSent += 1;
                 stopOptOuts += 1;
                 this.totalStopOptOuts += 1;
-                await this.onStopOptOut?.(st.actor, st);
               }
               break;
             }

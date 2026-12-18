@@ -1,5 +1,11 @@
 import type { TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
 
+export const SIM_TWILIO_VERIFY = {
+  accountSid: "ACSIM0000000000000000000000000001",
+  authToken: "sim-twilio-auth-token",
+  serviceSid: "VASIM0000000000000000000000000001",
+} as const;
+
 interface VerifyRequest {
   state: TwilioVerifyState;
   accountSid: string;
@@ -56,6 +62,25 @@ function payload(record: TwilioVerificationRecord) {
 
 function failure(status: number, code: number, message: string) {
   return { status, body: { code, status, message, more_info: `https://www.twilio.com/docs/errors/${code}` } };
+}
+
+export function twilioPreflight(
+  { accountSid, authToken, serviceSid }: Pick<TwilioVerifyState, "accountSid" | "authToken" | "serviceSid">,
+  authorization: string | null,
+  target: { account: string } | { service: string },
+) {
+  if (!accountSid || !/^AC[A-Za-z0-9_-]+$/.test(accountSid) || !authToken) return failure(401, 20003, "Authenticate");
+  if (authorization !== `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`) {
+    return failure(401, 20003, "Authenticate");
+  }
+  if ("account" in target) {
+    if (target.account !== accountSid) return failure(404, 20404, "Account not found");
+    return { status: 200, body: { sid: accountSid, status: "active" } };
+  }
+  if (!serviceSid || !/^VA[A-Za-z0-9_-]+$/.test(serviceSid) || target.service !== serviceSid) {
+    return failure(404, 20404, "Service not found");
+  }
+  return { status: 200, body: { sid: serviceSid, account_sid: accountSid } };
 }
 
 export function twilioVerify(request: VerifyRequest) {

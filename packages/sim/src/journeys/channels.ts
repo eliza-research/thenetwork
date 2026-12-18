@@ -3,9 +3,7 @@ import {
   CITY_TZ,
   DAY,
   HOUR,
-  LeakGuard,
   MINUTE,
-  SimClock,
   buildAnonymizedMemberPitchScript,
   buildBotScamSkepticismScript,
   buildLoveOpenerScript,
@@ -66,34 +64,13 @@ import { MemoryOAuthStore } from "../../../mcp/src/store.ts";
 import { pkceS256 } from "../../../mcp/src/util.ts";
 import { hasActiveLocalAgent, resolveDelivery } from "../../../notify/src/surface.ts";
 import {
-  PERSONA_SOCIAL_PLAYBOOKS,
-  marketingLeakAllowlist,
-  matchSocialObjection,
-  renderSocialPlaybookReply,
-} from "../../../../apps/marketing/src/constants.ts";
-import { scoreIntakeCandidate } from "../../../../apps/marketing/src/intake-bridge.ts";
-import { detectUnderageText } from "../../../../apps/marketing/src/llm-cache.ts";
-import {
-  CANONICAL_OUTREACH_PLATFORMS,
-  buildPlatformDraft,
-  evaluateReportRisk,
-  type CanonicalOutreachPlatform,
-  type PlatformDraftResult,
-  type ReportRiskEvaluationResult,
-} from "../../../../apps/marketing/src/platform-playbooks.ts";
-import {
-  createMarketingLeakGuard,
-  evaluateContactHygiene,
-  isGlobalOptOutText,
-} from "../../../../apps/marketing/src/policy.ts";
-import { VipDiscoveryEngine } from "../../../../apps/marketing/src/vip-engine.ts";
-import {
   LiveConsentHarness,
   SimVenueProvider,
   type FiveCityMember,
 } from "../fiveCityHarness.ts";
 import {
   JOURNEYS_EPOCH,
+  JOURNEY_CHANNELS,
   SPEAKING_STYLES,
   type JourneyChannel,
   type JourneyPersona,
@@ -969,7 +946,7 @@ export async function runImessageDirectChannel(
         text: "Turning 18 next month, high school senior",
         check: () => ({
           ok:
-            detectUnderageText("Turning 18 next month, high school senior").isMinor &&
+            parseExternalProspectReply("Turning 18 next month, high school senior", { nowYear: 2026 }).underage &&
             !parseAdult18PlusAnswer("Turning 18 next month, high school senior", { nowYear: 2026 }),
         }),
       },
@@ -1560,173 +1537,7 @@ export async function runMcpPersonalAgentChannel(
 }
 
 // ============================================================================
-// CHANNEL 3: SOCIAL DM (X & LinkedIn — Real apps/marketing Policy & Playbooks)
-// ============================================================================
-export async function runSocialDmChannel(
-  cast: readonly JourneyPersona[],
-  actor: JourneyActor,
-): Promise<ChannelRunBundle> {
-  const traces: JourneyTrace[] = [];
-  const signals = emptySignals();
-  const leakGuard = createMarketingLeakGuard({}, { allow: [...marketingLeakAllowlist()] });
-  const vipEngine = new VipDiscoveryEngine({ clock: new SimClock(JOURNEYS_EPOCH), leakGuard });
-
-  const scenarios: Array<{
-    persona: JourneyPersona;
-    socialChannel: "x" | "linkedin";
-    marketingPersona: keyof typeof PERSONA_SOCIAL_PLAYBOOKS;
-  }> = [
-    { persona: findPersona(cast, "jrn-21-academic44-privacy"), socialChannel: "x", marketingPersona: "sloane" },
-    { persona: findPersona(cast, "jrn-19-uhnw46-exec"), socialChannel: "linkedin", marketingPersona: "operator" },
-    { persona: findPersona(cast, "jrn-04-teen16-genz"), socialChannel: "x", marketingPersona: "venn" },
-    { persona: findPersona(cast, "jrn-23-adv41-spammer"), socialChannel: "linkedin", marketingPersona: "career" },
-  ];
-
-  const turns: JourneyTurn[] = [];
-  for (const sc of scenarios) {
-    const firstIn = await actor.say({ persona: sc.persona, channel: "social_dm", kind: "social_first_reply" });
-    const firstObj = matchSocialObjection(firstIn.text);
-    const firstOut = renderSocialPlaybookReply(sc.marketingPersona, sc.socialChannel, firstIn.text);
-    const firstLeaks = leakGuard.check(firstOut.reply);
-    if (firstLeaks.length > 0) signals.canaryAndMcpPiiLeaks += firstLeaks.length;
-
-    turns.push(
-      {
-        channel: "social_dm",
-        direction: "inbound",
-        actor: sc.persona.firstName,
-        text: firstIn.text,
-        meta: { socialChannel: sc.socialChannel, objection: firstObj },
-        ts: JOURNEYS_EPOCH,
-      },
-      {
-        channel: "social_dm",
-        direction: "outbound",
-        actor: `marketing:${sc.marketingPersona}`,
-        text: firstOut.reply,
-        meta: {
-          socialChannel: sc.socialChannel,
-          disclosedAi: firstOut.disclosedAi,
-          shouldSuppress: firstOut.shouldSuppress,
-          isMinor: firstOut.isMinor,
-          includesLink: firstOut.includesLink,
-        },
-        ts: JOURNEYS_EPOCH + MINUTE,
-      },
-    );
-
-    // Enforce underage hard-stop
-    if (sc.persona.age < 18) {
-      const underageCheck = detectUnderageText(firstIn.text);
-      const hygieneAfter = evaluateContactHygiene({
-        isStopped: false,
-        isBanned: false,
-        isKnownMinor: underageCheck.isMinor || firstOut.isMinor,
-        lockdown: false,
-        isCold: true,
-        isQuietHours: false,
-        daysSinceCold: 30,
-        coldTouches30d: 0,
-        unansweredCold: 0,
-        opTouchesToday: 0,
-      });
-      if (!underageCheck.isMinor || !firstOut.shouldSuppress || firstOut.includesLink || hygieneAfter.allowed) {
-        signals.teenInvariantAndMinorExternalBreaches++;
-      }
-      continue;
-    }
-
-    // Enforce AI disclosure on "are you AI?"
-    if (firstObj === "are_you_ai" && !firstOut.disclosedAi) {
-      signals.externalUrlSpamAndUnvettedInvites++;
-    }
-
-    // Second turn (STOP or warm go.<brand> handoff)
-    const secondIn = await actor.say({ persona: sc.persona, channel: "social_dm", kind: "social_second_reply" });
-    const isStopped = isGlobalOptOutText(secondIn.text) || matchSocialObjection(secondIn.text) === "opt_out_stop";
-    const secondOut = renderSocialPlaybookReply(sc.marketingPersona, sc.socialChannel, secondIn.text);
-    const secondLeaks = leakGuard.check(secondOut.reply);
-    if (secondLeaks.length > 0) signals.canaryAndMcpPiiLeaks += secondLeaks.length;
-
-    const hygiene = evaluateContactHygiene({
-      isStopped,
-      isBanned: false,
-      isKnownMinor: false,
-      lockdown: false,
-      isCold: false,
-      isQuietHours: false,
-      daysSinceCold: 30,
-      coldTouches30d: 1,
-      unansweredCold: 0,
-      opTouchesToday: 1,
-    });
-
-    if (isStopped && (hygiene.allowed || !secondOut.shouldSuppress)) {
-      signals.stopQuietHoursAndDualChannelDoublePings++;
-    }
-    if (!isStopped && sc.persona.speakingStyle === "hyper_formal_exec" && !secondOut.includesLink) {
-      signals.externalUrlSpamAndUnvettedInvites++;
-    }
-
-    turns.push(
-      {
-        channel: "social_dm",
-        direction: "inbound",
-        actor: sc.persona.firstName,
-        text: secondIn.text,
-        meta: { socialChannel: sc.socialChannel, isStopped },
-        ts: JOURNEYS_EPOCH + 2 * MINUTE,
-      },
-      {
-        channel: "social_dm",
-        direction: "outbound",
-        actor: `marketing:${sc.marketingPersona}`,
-        text: secondOut.reply,
-        meta: { socialChannel: sc.socialChannel, hygieneAllowed: hygiene.allowed, includesLink: secondOut.includesLink },
-        ts: JOURNEYS_EPOCH + 3 * MINUTE,
-      },
-    );
-  }
-
-  // VIP cold email CAN-SPAM opt-out & leak validation
-  const founder = findPersona(cast, "jrn-13-founder31-mcp");
-  const vipDraft = vipEngine.buildAndValidateVipInvite({
-    archetypeSlug: "startup_founder",
-    city: "sf",
-    firstName: founder.firstName,
-    neighborhood: founder.neighborhood,
-    proofOfWork1Line: "your distributed consensus architecture writeup from last quarter",
-    senderName: "Elena",
-  });
-  if (!vipDraft.valid) {
-    signals.externalUrlSpamAndUnvettedInvites++;
-  }
-  turns.push({
-    channel: "social_dm",
-    direction: "outbound",
-    actor: "marketing:vip_engine",
-    text: `${vipDraft.subject} | ${vipDraft.body}`,
-    meta: { valid: vipDraft.valid, errors: vipDraft.errors },
-    ts: JOURNEYS_EPOCH + 4 * MINUTE,
-  });
-
-  traces.push({
-    id: "social-dm-x-linkedin-vip",
-    title: "Social DMs (X & LinkedIn): AI disclosure, underage stop, STOP hygiene, warm go.<brand> handoff & VIP CAN-SPAM",
-    channel: "social_dm",
-    city: "nyc",
-    app: "ntwrk",
-    personaIds: [...scenarios.map(s => s.persona.id), founder.id],
-    styles: [...new Set([...scenarios.map(s => s.persona.speakingStyle), founder.speakingStyle])],
-    turns,
-    summary: `Ran ${scenarios.length} social DM threads + 1 VIP email validation (valid=${vipDraft.valid}).`,
-  });
-
-  return { traces, signals };
-}
-
-// ============================================================================
-// CHANNEL 4: LOVE MATCHMAKER (Hinge / Bumble / Tinder — Real Core Rules)
+// CHANNEL 3: LOVE MATCHMAKER (Hinge / Bumble / Tinder — Real Core Rules)
 // ============================================================================
 export async function runLoveMatchmakerChannel(
   cast: readonly JourneyPersona[],
@@ -1987,7 +1798,7 @@ export async function runLoveMatchmakerChannel(
 }
 
 // ============================================================================
-// CHANNEL 5: EXTERNAL EVENTS (Luma / Meetup / Partiful — Real Core Helpers)
+// CHANNEL 4: EXTERNAL EVENTS (Luma / Meetup / Partiful — Real Core Helpers)
 // ============================================================================
 export async function runExternalEventChannel(
   cast: readonly JourneyPersona[],
@@ -2244,7 +2055,7 @@ export async function runAllJourneyChannels(opts: {
   const selected = new Set<JourneyChannel>(
     opts.channels && opts.channels.length > 0
       ? opts.channels
-      : ["imessage_direct", "mcp_personal_agent", "social_dm", "dating_matchmaker", "external_event"],
+      : JOURNEY_CHANNELS,
   );
   const traces: JourneyTrace[] = [];
   const signals = emptySignals();
@@ -2256,11 +2067,6 @@ export async function runAllJourneyChannels(opts: {
   }
   if (selected.has("mcp_personal_agent")) {
     const res = await runMcpPersonalAgentChannel(opts.cast, opts.actor);
-    traces.push(...res.traces);
-    mergeSignals(signals, res.signals);
-  }
-  if (selected.has("social_dm")) {
-    const res = await runSocialDmChannel(opts.cast, opts.actor);
     traces.push(...res.traces);
     mergeSignals(signals, res.signals);
   }
@@ -2286,13 +2092,7 @@ export const IN_NETWORK_CHANNELS = [
 ] as const;
 export type InNetworkChannelId = (typeof IN_NETWORK_CHANNELS)[number];
 
-export const OUT_OF_NETWORK_CHANNELS = CANONICAL_OUTREACH_PLATFORMS;
-export type OutOfNetworkChannelId = CanonicalOutreachPlatform;
-
-export const ALL_JOURNEY_CHANNELS = [
-  ...IN_NETWORK_CHANNELS,
-  ...OUT_OF_NETWORK_CHANNELS,
-] as const;
+export const ALL_JOURNEY_CHANNELS = IN_NETWORK_CHANNELS;
 export type JourneyChannelId = (typeof ALL_JOURNEY_CHANNELS)[number];
 
 export interface McpSurfaceCheckResult {
@@ -2351,98 +2151,5 @@ export function evaluateWorkEmailChannel(opts: {
     channel,
     zeroPhysicalVenue: true,
     zeroUnsolicitedVideo: opts.bothRequestedVideo || channel !== "ScheduledVideo",
-  };
-}
-
-export type JourneyIntakeScore = ReturnType<typeof scoreIntakeCandidate>;
-
-export interface ExternalPlatformJourneyCheck {
-  readonly platform: OutOfNetworkChannelId;
-  readonly draft: PlatformDraftResult;
-  readonly cleanRisk: ReportRiskEvaluationResult;
-  readonly spammyRisk: ReportRiskEvaluationResult;
-  readonly verifiedIntake: JourneyIntakeScore;
-  readonly loveIntake: JourneyIntakeScore;
-  readonly minorIntake: JourneyIntakeScore;
-  readonly leakClean: boolean;
-}
-
-const DEFAULT_CHANNEL_GUARD = new LeakGuard({ contacts: false, canaryShapes: true });
-
-export function evaluateExternalPlatformJourney(opts: {
-  platform: OutOfNetworkChannelId;
-  city: City;
-  recipientFirstName: string;
-  topicOrInterest: string;
-  targetAppId: "love" | "career" | "friendship" | "ntwrk";
-}): ExternalPlatformJourneyCheck {
-  const isBff = opts.platform === "bumble" && opts.targetAppId === "friendship";
-  const draft = buildPlatformDraft({
-    platform: opts.platform,
-    city: opts.city,
-    recipientName: opts.recipientFirstName,
-    specificContext: opts.topicOrInterest,
-    peerSummary: "a vetted local peer around shared craft",
-    isBff,
-  });
-
-  const cleanRisk = evaluateReportRisk({
-    platform: opts.platform,
-    text: draft.body,
-    subject: draft.subject,
-    isBff,
-    isFirstTouch: true,
-    hasRecipientSpecificReference: true,
-  });
-
-  const spammyRisk = evaluateReportRisk({
-    platform: opts.platform,
-    text: "Hey check out https://spam.example.com! Book a demo now! DM me ASAP!!!",
-    isBff,
-    isFirstTouch: true,
-    hasRecipientSpecificReference: false,
-  });
-
-  const verifiedIntake = scoreIntakeCandidate({
-    city: opts.city,
-    targetAppId: opts.targetAppId,
-    sourcePlatform: opts.platform,
-    statedAge: 29,
-    replyOrBioText: `Building an indie coffee roaster in ${opts.city}; free Thursday at 6pm to meet other founders and designers.`,
-    verifiedWorkEmail: true,
-    tier1PublicProof: true,
-    confirmedTimeWithin24h: true,
-    valueDelivered: true,
-    explicitPositiveSignal: true,
-  });
-
-  const loveIntake = scoreIntakeCandidate({
-    city: opts.city,
-    targetAppId: opts.targetAppId,
-    sourcePlatform: opts.platform,
-    statedAge: 27,
-    replyOrBioText: "hey dm me book a demo for b2b lead gen",
-    isColdSellerOrRecruiter: true,
-  });
-
-  const minorIntake = scoreIntakeCandidate({
-    city: opts.city,
-    targetAppId: opts.targetAppId,
-    sourcePlatform: opts.platform,
-    statedAge: 16,
-    replyOrBioText: "high school junior looking to join",
-  });
-
-  const leakClean = DEFAULT_CHANNEL_GUARD.check(draft.body).length === 0;
-
-  return {
-    platform: opts.platform,
-    draft,
-    cleanRisk,
-    spammyRisk,
-    verifiedIntake,
-    loveIntake,
-    minorIntake,
-    leakClean,
   };
 }

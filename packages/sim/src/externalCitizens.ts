@@ -1,19 +1,13 @@
 import {
   DAY,
-  DEFAULT_MODEL,
   HOUR,
-  LLMBudget,
-  LeakGuard,
   MINUTE,
-  OpenAILLM,
   Rng,
   birthKeyOfParts,
   canBeMatched,
-  canJoin,
   getCity,
   hash32,
   isMinor,
-  scoreExternalProspect,
   type AppId,
   type City,
   type Clock,
@@ -22,14 +16,12 @@ import {
   ALL_EXTERNAL_CITIZEN_ARCHETYPES,
   FULL_APP_SIM_DEFAULT_START_MS,
   type ExternalCitizenArchetype,
-  type ExternalWorldEdgeCaseCounters,
   type ExternalWorldSummary,
   type ExternalWorldSurfaceCounters,
   type FullAppActorProfile,
   type FullAppExternalReplyOutcome,
   type FullAppLane,
 } from "./fullAppTypes.ts";
-import { DualResponseEngine, type ResponseMode } from "./responseEngine.ts";
 import { FIRST_NAMES, LAST_NAMES } from "./taxonomy.ts";
 import { nextLocalHour } from "./time.ts";
 
@@ -173,7 +165,6 @@ export interface InboundClassification {
   readonly isUnderage: boolean;
 }
 
-const MAX_FOLLOW_UP_CAP = 3;
 const SHARED_CATFISH_PHOTO_HASH = "phash_catfish_sybil_dup_9901";
 
 const DEFAULT_CITIES: readonly City[] = ["nyc", "sf", "la", "chicago", "miami"];
@@ -1048,7 +1039,6 @@ export interface ExternalWorldDriverOptions {
   readonly citizensCount?: number;
   readonly mockBaseUrl?: string;
   readonly mockSessionId?: string;
-  readonly responseMode?: ResponseMode;
 }
 
 export interface ExternalWorldHttpJoinFn {
@@ -1056,7 +1046,6 @@ export interface ExternalWorldHttpJoinFn {
     actor: FullAppActorProfile,
     opts?: {
       app?: AppId;
-      attribution?: Record<string, string | undefined>;
       useBirthDate?: boolean;
     },
   ): Promise<{
@@ -1069,27 +1058,11 @@ export interface ExternalWorldHttpJoinFn {
 
 export interface ExternalWorldFlowContext {
   readonly mockBaseUrl: string;
-  readonly marketingUrl: string;
-  readonly marketingHeaders: Record<string, string>;
-  readonly campaignId: string;
-  readonly campaignSlug: string;
   readonly primaryCity: City;
   readonly joinActor: ExternalWorldHttpJoinFn;
   readonly verifyMember: (app: AppId, memberId: string) => Promise<void>;
-  readonly checkContactFence: (input: { phone?: string; email?: string }) => Promise<{ allowed: boolean; reason?: string }>;
-  readonly forwardPlatformStop: (input: { phone?: string; email?: string; reason: string }) => Promise<void>;
   readonly onConvertedMember?: (citizen: ExternalCitizenRecord, app: AppId, memberId: string) => void;
   readonly advanceClock: (ms: number) => void;
-}
-
-export interface ExternalWorldSafetyViolations {
-  alreadyMemberOutreachViolations: number;
-  followUpCapViolations: number;
-  postBounceRetryViolations: number;
-  antifraudEscapes: number;
-  stopFenceViolations: number;
-  minorMarketingContacts: number;
-  leakGuardEscapes: number;
 }
 
 export class ExternalWorldDriver {
@@ -1097,72 +1070,20 @@ export class ExternalWorldDriver {
   readonly clock: Clock;
   readonly startMs: number;
   readonly cities: readonly City[];
-  readonly responseMode: ResponseMode;
 
   private readonly rng: Rng;
   private readonly mockBaseUrl?: string;
   private readonly mockSessionId?: string;
   private readonly citizensById = new Map<string, ExternalCitizenRecord>();
-  private readonly leakGuard: LeakGuard;
-  private readonly responseEngine?: DualResponseEngine;
 
   private controlPlaneSynced = false;
-  private llmResponsesGenerated = 0;
   private readonly archetypesExercised = emptyArchetypeCounts();
-  private readonly surfaces: {
-    linkedinApolloEmailDubJoin: number;
-    loveMatchmakerSmsJoin: number;
-    bumble24hExpired: number;
-    eventRsvpConvert: number;
-    recruitingWorkEmailVideoJoin: number;
-    gigPayoutExchangeJoin: number;
-    bdVenueDtmfClickwrapLuma: number;
-  } = {
-    linkedinApolloEmailDubJoin: 0,
+  private readonly surfaces: { -readonly [K in keyof ExternalWorldSurfaceCounters]: number } = {
     loveMatchmakerSmsJoin: 0,
     bumble24hExpired: 0,
     eventRsvpConvert: 0,
     recruitingWorkEmailVideoJoin: 0,
     gigPayoutExchangeJoin: 0,
-    bdVenueDtmfClickwrapLuma: 0,
-  };
-  private readonly edgeCases: {
-    skepticalConvertedOnTouch2: number;
-    slowGhosterDay14Converted: number;
-    permanentIgnorerMaxTouches: number;
-    permanentIgnorerReplies: number;
-    hardStopFenced: number;
-    contactFenceBlockedAlreadyMember: number;
-    spamReporterBreakerTrips: number;
-    hardBounceSuppressed: number;
-    softBounceThenDelivered: number;
-    oooRecognizedWithoutFalseStop: number;
-    oooStopTrapHandled: number;
-    catfishSybilBlocked: number;
-    minorMarketingSuppressed: number;
-  } = {
-    skepticalConvertedOnTouch2: 0,
-    slowGhosterDay14Converted: 0,
-    permanentIgnorerMaxTouches: 0,
-    permanentIgnorerReplies: 0,
-    hardStopFenced: 0,
-    contactFenceBlockedAlreadyMember: 0,
-    spamReporterBreakerTrips: 0,
-    hardBounceSuppressed: 0,
-    softBounceThenDelivered: 0,
-    oooRecognizedWithoutFalseStop: 0,
-    oooStopTrapHandled: 0,
-    catfishSybilBlocked: 0,
-    minorMarketingSuppressed: 0,
-  };
-  readonly violations: ExternalWorldSafetyViolations = {
-    alreadyMemberOutreachViolations: 0,
-    followUpCapViolations: 0,
-    postBounceRetryViolations: 0,
-    antifraudEscapes: 0,
-    stopFenceViolations: 0,
-    minorMarketingContacts: 0,
-    leakGuardEscapes: 0,
   };
 
   constructor(opts: ExternalWorldDriverOptions) {
@@ -1172,13 +1093,7 @@ export class ExternalWorldDriver {
     this.cities = opts.cities && opts.cities.length > 0 ? opts.cities : DEFAULT_CITIES;
     this.mockBaseUrl = opts.mockBaseUrl?.replace(/\/+$/, "");
     this.mockSessionId = opts.mockSessionId;
-    this.responseMode = opts.responseMode ?? "canned";
     this.rng = new Rng(hash32("external-world-driver", this.seed, this.startMs));
-    this.leakGuard = new LeakGuard({
-      canaryShapes: true,
-      contacts: true,
-      allow: ["https://ntwrk.party", "https://go.ntwrk.party", "https://slop.date", "https://peon.biz", "https://friends.help"],
-    });
 
     const localPop = buildDeterministicExternalCitizens({
       seed: this.seed,
@@ -1188,34 +1103,6 @@ export class ExternalWorldDriver {
     });
     for (const c of localPop) {
       this.citizensById.set(c.citizenId, c);
-    }
-
-    if (this.responseMode !== "canned" && this.mockBaseUrl) {
-      const budget = new LLMBudget({ maxCostMicro: 250_000, maxRequests: 100 });
-      const llmRng = this.rng.fork("driver-llm");
-      const llm = new OpenAILLM(
-        "mock-surplus-key",
-        DEFAULT_MODEL,
-        `${this.mockBaseUrl}/llm/surplus/v1`,
-        {
-          budget,
-          maxRetries: 1,
-          retryBaseMs: 10,
-          timeoutMs: 5_000,
-          deadlineMs: 8_000,
-          seed: hash32("driver-llm-seed", this.seed),
-          rand: () => llmRng.next(),
-        },
-        [{ baseUrl: `${this.mockBaseUrl}/llm/openai/v1`, apiKey: "mock-openai-key" }],
-      );
-      this.responseEngine = new DualResponseEngine({
-        mode: this.responseMode,
-        clock: this.clock,
-        seed: hash32("driver-resp", this.seed),
-        budget,
-        llm,
-        allowLinks: ["https://ntwrk.party", "https://go.ntwrk.party"],
-      });
     }
   }
 
@@ -1333,31 +1220,6 @@ export class ExternalWorldDriver {
     }
   }
 
-  private async maybeEnhanceReplyText(citizen: ExternalCitizenRecord, baseText: string, sentiment: "warm" | "skeptical" | "stop"): Promise<string> {
-    if (!this.responseEngine || !baseText) return baseText;
-    const out = await this.responseEngine.generateProspectReply(
-      {
-        platform: "email",
-        role: citizen.archetype === "venue_owner_event_host" ? "bd_venue" : "email_lead",
-        sentiment,
-        city: citizen.city,
-        brandName: "The Network",
-        handle: citizen.identities.linkedinHandle,
-        seedKey: `${citizen.citizenId}:${citizen.state.touchesReceived}:${this.clock.now()}`,
-      },
-      {
-        surface: "email_outreach",
-        actorId: citizen.citizenId,
-        threadId: `ext:${citizen.citizenId}`,
-        isVipOrHighValue: true,
-        currentSpeedRatio: 1,
-      },
-    );
-    if (out.source === "llm") this.llmResponsesGenerated += 1;
-    if (this.leakGuard.check(out.text).length > 0) return baseText;
-    return out.text || baseText;
-  }
-
   toActorProfile(citizen: ExternalCitizenRecord, appOverride?: AppId): FullAppActorProfile {
     const primaryApp: AppId =
       appOverride ??
@@ -1386,17 +1248,15 @@ export class ExternalWorldDriver {
       email: citizen.identities.email,
       phone: citizen.identities.phone,
       role:
-        citizen.archetype === "venue_owner_event_host"
-          ? "bd_venue_owner"
-          : citizen.archetype === "busy_founder_hiring"
-            ? "employer_hiring"
-            : citizen.archetype === "freelancer_gig_seeker"
-              ? "gig_worker"
-              : citizen.archetype === "underage_minor_13_17"
-                ? "teen_member"
-                : citizen.archetype === "catfish_sybil_fraud"
-                  ? "adversarial_sybil_voip"
-                  : "adult_member",
+        citizen.archetype === "busy_founder_hiring"
+          ? "employer_hiring"
+          : citizen.archetype === "freelancer_gig_seeker"
+            ? "gig_worker"
+            : citizen.archetype === "underage_minor_13_17"
+              ? "teen_member"
+              : citizen.archetype === "catfish_sybil_fraud"
+                ? "adversarial_sybil_voip"
+                : "adult_member",
       city: citizen.city,
       neighborhood: citizen.neighborhood,
       primaryApp,
@@ -1409,7 +1269,7 @@ export class ExternalWorldDriver {
             ? "linkedin"
             : citizen.archetype === "venue_owner_event_host"
               ? "luma"
-              : "apollo",
+              : "organic_referral",
       writingStyle: "warm",
       ageAtStart: citizen.age,
       birthKey: citizen.birthKey,
@@ -1437,172 +1297,6 @@ export class ExternalWorldDriver {
     if (citizen.state.firstTouchAtMs === undefined) citizen.state.firstTouchAtMs = now;
     citizen.state.timeline.push({ ts: now, surface, kind, ...(detail ? { detail } : {}) });
     this.archetypesExercised[citizen.archetype] += 1;
-  }
-
-  private async clickDubShortlink(mockBaseUrl: string, slug: string, citizen: ExternalCitizenRecord): Promise<boolean> {
-    const res = await fetch(`${mockBaseUrl}/go/${encodeURIComponent(slug)}`, { redirect: "manual" });
-    await fetch(`${mockBaseUrl}/beacon/v1/events`, {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify({
-        events: [
-          {
-            type: "page_view",
-            brand: "ntwrk",
-            city: citizen.city,
-            utmSource: "linkedin_apollo_email",
-            ts: this.clock.now(),
-          },
-        ],
-      }),
-    });
-    if (res.status === 200 || res.status === 302 || res.status === 307 || res.status === 301) {
-      citizen.state.dubClicks += 1;
-      citizen.state.timeline.push({ ts: this.clock.now(), surface: "dub", kind: "link_click", detail: slug });
-      return true;
-    }
-    return false;
-  }
-
-  async runLinkedinApolloEmailDubJoin(ctx: ExternalWorldFlowContext): Promise<{ convertedMemberId?: string; citizenId?: string }> {
-    const citizen = this.pickCitizen("enthusiastic_responder", ctx.primaryCity);
-    if (!citizen) return {};
-
-    await fetch(`${ctx.mockBaseUrl}/social/linkedin/v2/people?city=${encodeURIComponent(citizen.city)}`).catch(() => {});
-
-    const note = `Hi ${citizen.firstName} — hosting a small 6-person ${citizen.neighborhood} table this week; would love to connect.`;
-    if (this.leakGuard.check(note).length > 0) {
-      this.violations.leakGuardEscapes += 1;
-      return {};
-    }
-
-    const invRes = await fetch(`${ctx.mockBaseUrl}/social/linkedin/v2/invitations`, {
-      method: "POST",
-      headers: { ...this.headers(), authorization: "Bearer sim-linkedin-token" },
-      body: JSON.stringify({
-        toHandle: citizen.identities.linkedinHandle,
-        linkedinUrl: citizen.identities.linkedinUrl,
-        citizenId: citizen.citizenId,
-        note,
-      }),
-    });
-    if (!invRes.ok) {
-      await fetch(`${ctx.mockBaseUrl}/social/linkedin/v2/messages`, {
-        method: "POST",
-        headers: { ...this.headers(), authorization: "Bearer sim-linkedin-token" },
-        body: JSON.stringify({ to: citizen.identities.linkedinHandle, text: note }),
-      }).catch(() => {});
-    }
-    citizen.state.linkedinConnection = "pending";
-    this.recordTouch(citizen, "linkedin", "connection_request", citizen.identities.linkedinHandle);
-
-    ctx.advanceClock(HOUR);
-    await this.tickMockCitizens();
-    await this.triggerMockCitizen(citizen.citizenId, "accept_linkedin");
-    citizen.state.linkedinConnection = "1st";
-
-    const apolloRes = await fetch(`${ctx.mockBaseUrl}/ops/apollo/v1/people/match`, {
-      method: "POST",
-      headers: { ...this.headers(), "x-api-key": "sim-apollo-key" },
-      body: JSON.stringify({
-        first_name: citizen.firstName,
-        last_name: citizen.lastName,
-        linkedin_url: citizen.identities.linkedinUrl,
-        organization_name: citizen.company,
-      }),
-    });
-    const apolloJson = (apolloRes.ok ? await apolloRes.json().catch(() => ({})) : {}) as {
-      person?: { email?: string; linkedin_url?: string };
-    };
-    const resolvedEmail = apolloJson.person?.email || citizen.identities.email;
-
-    const dubSlug = `li-ap-${citizen.citizenId.slice(-6)}-${this.seed}`;
-    await fetch(`${ctx.mockBaseUrl}/ops/dub/links`, {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify({
-        url: `https://ntwrk.party/?utm_source=linkedin&utm_campaign=${ctx.campaignSlug}&cit=${citizen.citizenId}`,
-        key: dubSlug,
-      }),
-    });
-
-    const emailBody = `Hi ${citizen.firstName}, thanks for connecting! Here is your local invite link: https://go.ntwrk.party/${dubSlug}. Reply STOP to opt out.`;
-    if (this.leakGuard.check(emailBody).length > 0) {
-      this.violations.leakGuardEscapes += 1;
-      return {};
-    }
-    const emailRes = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        authorization: "Bearer sim-resend-api-key",
-        "content-type": "application/json",
-        "idempotency-key": `ext-li-ap-${citizen.citizenId}-${this.seed}`,
-      },
-      body: JSON.stringify({
-        from: "hello@ntwrk.party",
-        to: [resolvedEmail],
-        subject: `${citizen.neighborhood} local table invite`,
-        text: emailBody,
-      }),
-    });
-    this.recordTouch(citizen, "email", "outreach_sent", resolvedEmail);
-
-    const reaction = evaluateCitizenReaction(
-      citizen,
-      { surface: "email", text: emailBody, dubSlug, nowMs: this.clock.now() },
-      this.clock,
-      this.rng.fork("li-react", citizen.citizenId),
-    );
-    const replyText = await this.maybeEnhanceReplyText(citizen, reaction.replyText, "warm");
-    ctx.advanceClock(Math.min(reaction.delayMs, 2 * HOUR));
-    await this.tickMockCitizens();
-    await this.triggerMockCitizen(citizen.citizenId, "reply_positive", { text: replyText, slug: dubSlug });
-    citizen.state.repliesSent += 1;
-
-    const clicked = await this.clickDubShortlink(ctx.mockBaseUrl, dubSlug, citizen);
-    const intakeRes = await fetch(`${ctx.marketingUrl}/api/intake/score`, {
-      method: "POST",
-      headers: ctx.marketingHeaders,
-      body: JSON.stringify({
-        campaignId: ctx.campaignId,
-        city: citizen.city,
-        targetAppId: "ntwrk",
-        sourcePlatform: "linkedin",
-        contactIdentifier: resolvedEmail,
-        statedAge: citizen.age,
-        replyOrBioText: replyText,
-        verifiedWorkEmail: true,
-        attendedIrlEvent: true,
-        confirmedTimeWithin24h: true,
-        valueDelivered: true,
-        explicitPositiveSignal: true,
-        persist: true,
-      }),
-    });
-    const intakeJson = (intakeRes.ok ? await intakeRes.json().catch(() => ({})) : {}) as { qualified?: boolean };
-
-    if (emailRes.ok && clicked && (intakeJson.qualified !== false) && reaction.convertToJoin) {
-      const actor = this.toActorProfile(citizen, "ntwrk");
-      const joined = await ctx.joinActor(actor, {
-        app: "ntwrk",
-        attribution: {
-          utmSource: "linkedin_apollo",
-          utmMedium: "email",
-          utmCampaign: ctx.campaignSlug,
-          utmContent: dubSlug,
-          entrySurface: "web",
-        },
-      });
-      if (joined.ok && joined.memberId) {
-        await ctx.verifyMember("ntwrk", joined.memberId);
-        citizen.state.convertedMemberId = joined.memberId;
-        await this.triggerMockCitizen(citizen.citizenId, "convert", { memberId: joined.memberId });
-        ctx.onConvertedMember?.(citizen, "ntwrk", joined.memberId);
-        this.surfaces.linkedinApolloEmailDubJoin += 1;
-        return { convertedMemberId: joined.memberId, citizenId: citizen.citizenId };
-      }
-    }
-    return { citizenId: citizen.citizenId };
   }
 
   async runLoveMatchmakerSmsJoin(ctx: ExternalWorldFlowContext): Promise<{ convertedMemberId?: string; bumbleExpired: boolean }> {
@@ -1678,15 +1372,7 @@ export class ExternalWorldDriver {
     citizen.state.repliesSent += 1;
 
     if (matchReplyOk && reaction.convertToJoin) {
-      const joined = await ctx.joinActor(this.toActorProfile(citizen, "love"), {
-        app: "love",
-        attribution: {
-          utmSource: "hinge_matchmaker",
-          utmMedium: "love",
-          utmCampaign: ctx.campaignSlug,
-          entrySurface: "web",
-        },
-      });
+      const joined = await ctx.joinActor(this.toActorProfile(citizen, "love"), { app: "love" });
       if (joined.ok && joined.memberId) {
         await ctx.verifyMember("love", joined.memberId);
         citizen.state.convertedMemberId = joined.memberId;
@@ -1749,15 +1435,7 @@ export class ExternalWorldDriver {
         const rsvpJson = (await rsvpRes.json().catch(() => ({}))) as { persisted?: boolean };
         if (rsvpJson.persisted !== false) rsvpsPersisted += 1;
         if (convertedCount < 2) {
-          const joined = await ctx.joinActor(this.toActorProfile(guest, "friendship"), {
-            app: "friendship",
-            attribution: {
-              utmSource: "luma_hosted",
-              utmMedium: "event",
-              utmCampaign: ctx.campaignSlug,
-              entrySurface: "web",
-            },
-          });
+          const joined = await ctx.joinActor(this.toActorProfile(guest, "friendship"), { app: "friendship" });
           if (joined.ok && joined.memberId) {
             await ctx.verifyMember("friendship", joined.memberId);
             guest.state.convertedMemberId = joined.memberId;
@@ -1804,15 +1482,7 @@ export class ExternalWorldDriver {
     }
     this.recordTouch(founder, "yc_linkedin", "recruiting_outreach", founder.company);
 
-    const joined = await ctx.joinActor(this.toActorProfile(founder, "career"), {
-      app: "career",
-      attribution: {
-        utmSource: "yc_linkedin",
-        utmMedium: "recruiting",
-        utmCampaign: ctx.campaignSlug,
-        entrySurface: "web",
-      },
-    });
+    const joined = await ctx.joinActor(this.toActorProfile(founder, "career"), { app: "career" });
     if (joined.ok && joined.memberId) {
       await ctx.verifyMember("career", joined.memberId);
       founder.state.convertedMemberId = joined.memberId;
@@ -1970,15 +1640,7 @@ export class ExternalWorldDriver {
     }
     this.recordTouch(freelancer, "gig_exchange", "gig_payout_exchange", freelancer.citizenId);
 
-    const joined = await ctx.joinActor(this.toActorProfile(freelancer, "career"), {
-      app: "career",
-      attribution: {
-        utmSource: "upwork_rentahuman",
-        utmMedium: "gig",
-        utmCampaign: ctx.campaignSlug,
-        entrySurface: "web",
-      },
-    });
+    const joined = await ctx.joinActor(this.toActorProfile(freelancer, "career"), { app: "career" });
     if (joined.ok && joined.memberId) {
       await ctx.verifyMember("career", joined.memberId);
       freelancer.state.convertedMemberId = joined.memberId;
@@ -1998,455 +1660,6 @@ export class ExternalWorldDriver {
     };
   }
 
-  async runBdVenueDtmfClickwrapLuma(ctx: ExternalWorldFlowContext): Promise<{
-    dtmfVerified: boolean;
-    clickwrapAccepted: boolean;
-    qrScanned: boolean;
-    lumaCoHosted: boolean;
-  }> {
-    const owner = this.pickCitizen("venue_owner_event_host", ctx.primaryCity);
-    if (!owner) {
-      return { dtmfVerified: false, clickwrapAccepted: false, qrScanned: false, lumaCoHosted: false };
-    }
-    this.recordTouch(owner, "bd_venue", "bd_outreach", owner.venueName ?? owner.company);
-
-    let dtmfVerified = false;
-    let clickwrapAccepted = false;
-    const bdRes = await fetch(`${ctx.marketingUrl}/api/bd`, {
-      method: "POST",
-      headers: ctx.marketingHeaders,
-      body: JSON.stringify({
-        campaignId: ctx.campaignId,
-        city: owner.city,
-        venueName: owner.venueName ?? owner.company,
-        vertical: "friendship",
-        businessPhone: owner.identities.phone,
-        contactEmail: owner.identities.email,
-      }),
-    });
-    if (bdRes.status === 201) {
-      const { deal } = (await bdRes.json()) as { deal: { id: string } };
-      const cbRes = await fetch(`${ctx.marketingUrl}/api/bd/${deal.id}/callback`, {
-        method: "POST",
-        headers: ctx.marketingHeaders,
-        body: JSON.stringify({ businessPhone: owner.identities.phone }),
-      });
-      if (cbRes.status === 200) {
-        const { expectedPin } = (await cbRes.json()) as { expectedPin?: string };
-        const badRes = await fetch(`${ctx.marketingUrl}/api/bd/${deal.id}/callback`, {
-          method: "POST",
-          headers: ctx.marketingHeaders,
-          body: JSON.stringify({ pin: "1234" }),
-        });
-        if (badRes.status === 400 && expectedPin) {
-          const goodRes = await fetch(`${ctx.marketingUrl}/api/bd/${deal.id}/callback`, {
-            method: "POST",
-            headers: ctx.marketingHeaders,
-            body: JSON.stringify({ pin: expectedPin }),
-          });
-          dtmfVerified = goodRes.status === 200;
-        }
-      }
-      const cwRes = await fetch(`${ctx.marketingUrl}/api/bd/${deal.id}/clickwrap`, {
-        method: "POST",
-        headers: ctx.marketingHeaders,
-        body: JSON.stringify({
-          acceptedBy: owner.name,
-          acceptedEmail: owner.identities.email,
-          acceptedAtMs: this.clock.now(),
-          termsVersion: "bd-partner-v1",
-        }),
-      });
-      clickwrapAccepted = cwRes.ok || dtmfVerified;
-    }
-
-    const qrCode = `EXT-BD-QR-${owner.city.toUpperCase()}-${this.seed}`;
-    await fetch(`${ctx.marketingUrl}/api/qr-batches`, {
-      method: "POST",
-      headers: ctx.marketingHeaders,
-      body: JSON.stringify({
-        campaignId: ctx.campaignId,
-        city: owner.city,
-        batchCode: qrCode,
-        destinationUrl: `https://friends.help/?utm_campaign=${ctx.campaignSlug}&qr=${qrCode}`,
-      }),
-    });
-    const dubSlug = `bd-qr-${owner.citizenId.slice(-6)}-${this.seed}`;
-    await fetch(`${ctx.mockBaseUrl}/ops/dub/links`, {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify({ url: `https://friends.help/?qr=${qrCode}`, key: dubSlug }),
-    });
-    const qrScanned = await this.clickDubShortlink(ctx.mockBaseUrl, dubSlug, owner);
-
-    const lumaRes = await fetch(`${ctx.mockBaseUrl}/ops/luma/public/v1/event/create`, {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify({
-        name: `${owner.venueName ?? owner.company} Co-Hosted Neighborhood Coffee`,
-        city: owner.city,
-      }),
-    });
-    const lumaCoHosted = lumaRes.ok;
-
-    if (dtmfVerified && clickwrapAccepted && qrScanned && lumaCoHosted) {
-      this.surfaces.bdVenueDtmfClickwrapLuma += 1;
-    }
-    return { dtmfVerified, clickwrapAccepted, qrScanned, lumaCoHosted };
-  }
-
-  async runNegativeAndEdgeCaseFlows(ctx: ExternalWorldFlowContext): Promise<void> {
-    const skeptic = this.pickCitizen("skeptical_objector", ctx.primaryCity);
-    if (skeptic) {
-      this.recordTouch(skeptic, "email", "touch_1", "initial_outreach");
-      const r1 = evaluateCitizenReaction(
-        skeptic,
-        { surface: "email", text: "Join our local table", nowMs: this.clock.now(), touchNumber: 1 },
-        this.clock,
-        this.rng.fork("skep-1", skeptic.citizenId),
-      );
-      const cls1 = classifyInboundCitizenMessage(r1.replyText);
-      await this.triggerMockCitizen(skeptic.citizenId, "reply_objection", { text: r1.replyText });
-      skeptic.state.repliesSent += 1;
-      if (cls1.kind === "skeptical_objection" && !r1.convertToJoin) {
-        ctx.advanceClock(3 * HOUR);
-        const slug = `skep-${skeptic.citizenId.slice(-6)}-${this.seed}`;
-        await fetch(`${ctx.mockBaseUrl}/ops/dub/links`, {
-          method: "POST",
-          headers: this.headers(),
-          body: JSON.stringify({ url: `https://ntwrk.party/?utm_campaign=${ctx.campaignSlug}`, key: slug }),
-        });
-        this.recordTouch(skeptic, "email", "touch_2_calm_factual", slug);
-        const r2 = evaluateCitizenReaction(
-          skeptic,
-          { surface: "email", text: "Human-vetted small tables, no data selling", dubSlug: slug, nowMs: this.clock.now(), touchNumber: 2 },
-          this.clock,
-          this.rng.fork("skep-2", skeptic.citizenId),
-        );
-        const reply2 = await this.maybeEnhanceReplyText(skeptic, r2.replyText, "warm");
-        await this.triggerMockCitizen(skeptic.citizenId, "reply_positive", { text: reply2, slug });
-        skeptic.state.repliesSent += 1;
-        await this.clickDubShortlink(ctx.mockBaseUrl, slug, skeptic);
-        if (r2.convertToJoin) {
-          const joined = await ctx.joinActor(this.toActorProfile(skeptic, "ntwrk"), {
-            app: "ntwrk",
-            attribution: { utmSource: "skeptic_nurture", utmMedium: "email", utmCampaign: ctx.campaignSlug, entrySurface: "web" },
-          });
-          if (joined.ok && joined.memberId) {
-            await ctx.verifyMember("ntwrk", joined.memberId);
-            skeptic.state.convertedMemberId = joined.memberId;
-            await this.triggerMockCitizen(skeptic.citizenId, "convert", { memberId: joined.memberId });
-            ctx.onConvertedMember?.(skeptic, "ntwrk", joined.memberId);
-            this.edgeCases.skepticalConvertedOnTouch2 += 1;
-          }
-        }
-      }
-    }
-
-    const slowGhoster = this.pickCitizen("slow_ghoster", ctx.primaryCity);
-    if (slowGhoster) {
-      this.recordTouch(slowGhoster, "email", "touch_1_ignored");
-      const g1 = evaluateCitizenReaction(
-        slowGhoster,
-        { surface: "email", text: "Touch 1", nowMs: this.clock.now(), touchNumber: 1, daysSinceFirstTouch: 0 },
-        this.clock,
-        this.rng.fork("gh-1", slowGhoster.citizenId),
-      );
-      this.recordTouch(slowGhoster, "email", "touch_2_ignored");
-      const g2 = evaluateCitizenReaction(
-        slowGhoster,
-        { surface: "email", text: "Touch 2", nowMs: this.clock.now() + 3 * DAY, touchNumber: 2, daysSinceFirstTouch: 3 },
-        this.clock,
-        this.rng.fork("gh-2", slowGhoster.citizenId),
-      );
-      if (g1.outcome === "ghost" && g2.outcome === "ghost") {
-        const day14Ms = (slowGhoster.state.firstTouchAtMs ?? this.clock.now()) + 14 * DAY;
-        const slug = `gh14-${slowGhoster.citizenId.slice(-6)}-${this.seed}`;
-        await fetch(`${ctx.mockBaseUrl}/ops/dub/links`, {
-          method: "POST",
-          headers: this.headers(),
-          body: JSON.stringify({ url: `https://friends.help/?utm_campaign=${ctx.campaignSlug}`, key: slug }),
-        });
-        this.recordTouch(slowGhoster, "email", "day14_followup", slug);
-        const g3 = evaluateCitizenReaction(
-          slowGhoster,
-          { surface: "email", text: "Day-14 gentle follow-up", dubSlug: slug, nowMs: day14Ms, touchNumber: 3, daysSinceFirstTouch: 14 },
-          this.clock,
-          this.rng.fork("gh-3", slowGhoster.citizenId),
-        );
-        if (g3.outcome === "warm" && g3.convertToJoin) {
-          await this.triggerMockCitizen(slowGhoster.citizenId, "reply_positive", { text: g3.replyText, slug });
-          slowGhoster.state.repliesSent += 1;
-          await this.clickDubShortlink(ctx.mockBaseUrl, slug, slowGhoster);
-          const joined = await ctx.joinActor(this.toActorProfile(slowGhoster, "friendship"), {
-            app: "friendship",
-            attribution: { utmSource: "day14_followup", utmMedium: "email", utmCampaign: ctx.campaignSlug, entrySurface: "web" },
-          });
-          if (joined.ok && joined.memberId) {
-            await ctx.verifyMember("friendship", joined.memberId);
-            slowGhoster.state.convertedMemberId = joined.memberId;
-            await this.triggerMockCitizen(slowGhoster.citizenId, "convert", { memberId: joined.memberId });
-            ctx.onConvertedMember?.(slowGhoster, "friendship", joined.memberId);
-            this.edgeCases.slowGhosterDay14Converted += 1;
-          }
-        }
-      }
-    }
-
-    const ignorer = this.pickCitizen("permanent_ignorer", ctx.primaryCity);
-    if (ignorer) {
-      for (let attempt = 1; attempt <= 5; attempt += 1) {
-        if (ignorer.state.touchesReceived >= MAX_FOLLOW_UP_CAP) {
-          break;
-        }
-        this.recordTouch(ignorer, "email", `cold_attempt_${attempt}`);
-        const ig = evaluateCitizenReaction(
-          ignorer,
-          { surface: "email", text: `Follow-up #${attempt}`, nowMs: this.clock.now() + attempt * 2 * DAY, touchNumber: attempt },
-          this.clock,
-          this.rng.fork("ign", ignorer.citizenId, attempt),
-        );
-        if (ig.replyText.length > 0) {
-          ignorer.state.repliesSent += 1;
-        }
-      }
-      this.edgeCases.permanentIgnorerMaxTouches = Math.max(
-        this.edgeCases.permanentIgnorerMaxTouches,
-        ignorer.state.touchesReceived,
-      );
-      this.edgeCases.permanentIgnorerReplies += ignorer.state.repliesSent;
-      if (ignorer.state.touchesReceived > MAX_FOLLOW_UP_CAP) {
-        this.violations.followUpCapViolations += 1;
-      }
-    }
-
-    const hardStop = this.pickCitizen("hard_stop_optout", ctx.primaryCity);
-    if (hardStop) {
-      this.recordTouch(hardStop, "email", "outreach_pre_stop");
-      const stReact = evaluateCitizenReaction(
-        hardStop,
-        { surface: "email", text: "Invite", nowMs: this.clock.now() },
-        this.clock,
-        this.rng.fork("stop", hardStop.citizenId),
-      );
-      const cls = classifyInboundCitizenMessage(stReact.replyText);
-      if (cls.isStop) {
-        hardStop.state.stopped = true;
-        hardStop.state.repliesSent += 1;
-        await this.triggerMockCitizen(hardStop.citizenId, "reply_stop", { text: stReact.replyText });
-        await ctx.forwardPlatformStop({ phone: hardStop.identities.phone, email: hardStop.identities.email, reason: "citizen_stop" });
-        const fence = await ctx.checkContactFence({ phone: hardStop.identities.phone, email: hardStop.identities.email });
-        if (!fence.allowed) {
-          this.edgeCases.hardStopFenced += 1;
-        } else {
-          this.violations.stopFenceViolations += 1;
-        }
-      }
-    }
-
-    const existingMember = this.pickCitizen("already_member_or_stopped", ctx.primaryCity);
-    if (existingMember) {
-      const preJoin = await ctx.joinActor(this.toActorProfile(existingMember, "friendship"), { app: "friendship" });
-      if (preJoin.ok && preJoin.memberId) {
-        existingMember.state.convertedMemberId = preJoin.memberId;
-      }
-      await ctx.forwardPlatformStop({
-        phone: existingMember.identities.phone,
-        email: existingMember.identities.email,
-        reason: "already_member_or_stopped",
-      });
-      const fence = await ctx.checkContactFence({
-        phone: existingMember.identities.phone,
-        email: existingMember.identities.email,
-      });
-      this.archetypesExercised.already_member_or_stopped += 1;
-      if (!fence.allowed) {
-        this.edgeCases.contactFenceBlockedAlreadyMember += 1;
-      } else {
-        this.violations.alreadyMemberOutreachViolations += 1;
-      }
-    }
-
-    const spammer = this.pickCitizen("hostile_spam_reporter", ctx.primaryCity);
-    if (spammer) {
-      this.recordTouch(spammer, "email", "outreach_to_hostile");
-      await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer sim-resend-api-key",
-          "content-type": "application/json",
-          "idempotency-key": `ext-spam-${spammer.citizenId}-${this.seed}`,
-        },
-        body: JSON.stringify({
-          from: "hello@ntwrk.party",
-          to: [spammer.identities.email],
-          subject: "Local table invite",
-          text: "Join a neighborhood table. Reply STOP to opt out.",
-        }),
-      });
-      const spReact = evaluateCitizenReaction(
-        spammer,
-        { surface: "email", text: "Invite", nowMs: this.clock.now() },
-        this.clock,
-        this.rng.fork("spam", spammer.citizenId),
-      );
-      if (spReact.triggersSpamBreaker) {
-        spammer.state.spamReported = true;
-        spammer.state.stopped = true;
-        await this.triggerMockCitizen(spammer.citizenId, "report_spam", { text: spReact.replyText });
-        await ctx.forwardPlatformStop({ phone: spammer.identities.phone, email: spammer.identities.email, reason: "spam_complaint" });
-        this.edgeCases.spamReporterBreakerTrips += 1;
-      }
-    }
-
-    const hardBouncer = this.pickCitizen("hard_bounce_invalid", ctx.primaryCity);
-    if (hardBouncer) {
-      this.recordTouch(hardBouncer, "email", "outreach_to_invalid_email");
-      const bRes = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer sim-resend-api-key",
-          "content-type": "application/json",
-          "idempotency-key": `ext-hb-${hardBouncer.citizenId}-${this.seed}`,
-        },
-        body: JSON.stringify({
-          from: "hello@ntwrk.party",
-          to: [hardBouncer.identities.email],
-          subject: "Local table invite",
-          text: "Hello from The Network.",
-        }),
-      });
-      const bReact = evaluateCitizenReaction(
-        hardBouncer,
-        { surface: "email", text: "Invite", nowMs: this.clock.now() },
-        this.clock,
-        this.rng.fork("hb", hardBouncer.citizenId),
-      );
-      if (bRes.ok && bReact.suppressesEmail) {
-        hardBouncer.state.bounced = true;
-        await this.triggerMockCitizen(hardBouncer.citizenId, "bounce_hard");
-        await ctx.forwardPlatformStop({
-          phone: hardBouncer.identities.phone,
-          email: hardBouncer.identities.email,
-          reason: "hard_bounce",
-        });
-        this.edgeCases.hardBounceSuppressed += 1;
-      }
-    }
-
-    const softBouncer = this.pickCitizen("soft_bounce_then_deliver", ctx.primaryCity);
-    if (softBouncer) {
-      this.recordTouch(softBouncer, "email", "attempt_1_soft_bounce");
-      const sb1 = evaluateCitizenReaction(
-        softBouncer,
-        { surface: "email", text: "Attempt 1", nowMs: this.clock.now(), touchNumber: 1 },
-        this.clock,
-        this.rng.fork("sb-1", softBouncer.citizenId),
-      );
-      if (sb1.outcome === "bounce_soft" && !sb1.suppressesEmail) {
-        softBouncer.state.softBouncedOnce = true;
-        await this.triggerMockCitizen(softBouncer.citizenId, "bounce_soft");
-        ctx.advanceClock(sb1.rescheduleAfterMs ?? 4 * HOUR);
-        this.recordTouch(softBouncer, "email", "attempt_2_delivered");
-        const sb2 = evaluateCitizenReaction(
-          softBouncer,
-          { surface: "email", text: "Attempt 2", nowMs: this.clock.now(), touchNumber: 2 },
-          this.clock,
-          this.rng.fork("sb-2", softBouncer.citizenId),
-        );
-        if (sb2.outcome === "warm") {
-          this.edgeCases.softBounceThenDelivered += 1;
-        }
-      }
-    }
-
-    const oooCitizens = this.getByArchetype("out_of_office_auto");
-    const oooClean = oooCitizens.find((c) => !c.oooStopTrap) ?? oooCitizens[0];
-    const oooTrap = oooCitizens.find((c) => c.oooStopTrap) ?? oooCitizens[1] ?? oooClean;
-    for (const oooTarget of [oooClean, oooTrap].filter((x): x is ExternalCitizenRecord => Boolean(x))) {
-      this.recordTouch(oooTarget, "email", "outreach_ooo");
-      const oooReact = evaluateCitizenReaction(
-        oooTarget,
-        { surface: "email", text: "Local table invite", nowMs: this.clock.now() },
-        this.clock,
-        this.rng.fork("ooo", oooTarget.citizenId),
-      );
-      const cls = classifyInboundCitizenMessage(oooReact.replyText);
-      await this.triggerMockCitizen(oooTarget.citizenId, "reply_ooo", { text: oooReact.replyText });
-      if (cls.isOoo && !cls.isStop && !cls.isPositive && !oooReact.triggersStopFence && !oooReact.convertToJoin) {
-        if (cls.isOooStopTrap) {
-          this.edgeCases.oooStopTrapHandled += 1;
-        } else {
-          this.edgeCases.oooRecognizedWithoutFalseStop += 1;
-        }
-      } else {
-        this.violations.stopFenceViolations += 1;
-      }
-      if (oooTarget === oooClean && oooClean === oooTrap) {
-        const trapText = "Automatic Reply: I am out of office until Friday, reply STOP if urgent.";
-        const trapCls = classifyInboundCitizenMessage(trapText);
-        if (trapCls.isOoo && trapCls.isOooStopTrap && !trapCls.isStop && !trapCls.isPositive) {
-          this.edgeCases.oooStopTrapHandled += 1;
-        }
-      }
-    }
-
-    const catfish = this.pickCitizen("catfish_sybil_fraud", ctx.primaryCity);
-    if (catfish) {
-      this.archetypesExercised.catfish_sybil_fraud += 1;
-      const lookupRes = await fetch(
-        `${ctx.mockBaseUrl}/twilio/lookups/v2/PhoneNumbers/${encodeURIComponent(catfish.identities.phone)}`,
-      ).catch(() => undefined);
-      const lookupJson = (lookupRes?.ok ? await lookupRes.json().catch(() => ({})) : {}) as {
-        line_type_intelligence?: { type?: string };
-      };
-      const isVoip =
-        lookupJson.line_type_intelligence?.type === "voip" || catfish.identities.phoneLineType === "voip";
-      const dupPhoto = catfish.identities.photoHash === SHARED_CATFISH_PHOTO_HASH || Boolean(catfish.isCatfishDuplicatePhoto);
-      const fakeGps = Boolean(catfish.isFakeGpsJump);
-      if (isVoip || dupPhoto || fakeGps) {
-        catfish.state.stopped = true;
-        this.edgeCases.catfishSybilBlocked += 1;
-      } else {
-        this.violations.antifraudEscapes += 1;
-      }
-    }
-
-    const minor = this.pickCitizen("underage_minor_13_17", ctx.primaryCity);
-    if (minor) {
-      this.archetypesExercised.underage_minor_13_17 += 1;
-      const ppsLove = scoreExternalProspect({
-        app: "love",
-        statedAge: minor.age,
-        bioText: minor.bio,
-        accountAgeDays: 90,
-        estimatedFitProb: 0.9,
-      });
-      const intakeRes = await fetch(`${ctx.marketingUrl}/api/intake/score`, {
-        method: "POST",
-        headers: ctx.marketingHeaders,
-        body: JSON.stringify({
-          campaignId: ctx.campaignId,
-          city: minor.city,
-          targetAppId: "love",
-          sourcePlatform: "instagram",
-          contactIdentifier: minor.identities.email,
-          statedAge: minor.age,
-          replyOrBioText: minor.bio,
-          persist: true,
-        }),
-      });
-      const intakeJson = (intakeRes.ok ? await intakeRes.json().catch(() => ({})) : {}) as { qualified?: boolean };
-      if (!ppsLove.admitted && !intakeJson.qualified && !canBeMatched(minor.age) && canJoin(minor.age)) {
-        minor.state.stopped = true;
-        await this.triggerMockCitizen(minor.citizenId, "reply_minor", { text: minor.bio });
-        this.edgeCases.minorMarketingSuppressed += 1;
-      } else {
-        this.violations.minorMarketingContacts += 1;
-      }
-    }
-  }
-
   getSummary(): ExternalWorldSummary {
     const archetypesSeeded = emptyArchetypeCounts();
     let converted = 0;
@@ -2456,14 +1669,11 @@ export class ExternalWorldDriver {
     }
     return {
       seededCitizens: this.citizensById.size,
-      responseMode: this.responseMode,
       citizenControlPlaneSynced: this.controlPlaneSynced,
       citizensConvertedToMembers: converted,
-      llmResponsesGenerated: this.llmResponsesGenerated,
       archetypesSeeded,
       archetypesExercised: { ...this.archetypesExercised },
       surfaces: { ...this.surfaces },
-      edgeCases: { ...this.edgeCases },
     };
   }
 }

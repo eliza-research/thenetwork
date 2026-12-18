@@ -65,12 +65,8 @@ import { styled } from "../agent/policy.ts";
 import { generatePersonas } from "../generator.ts";
 import { JOURNEY_STYLES } from "../taxonomy.ts";
 import {
-  ALL_JOURNEY_CHANNELS,
-  OUT_OF_NETWORK_CHANNELS,
-  evaluateExternalPlatformJourney,
   evaluateMcpSurface,
   evaluateWorkEmailChannel,
-  type JourneyChannelId,
 } from "./channels.ts";
 import {
   CLARITY_BANDS,
@@ -440,60 +436,6 @@ function runChannelSurfaceJourneys(cohortMembers: readonly JourneyPersona[]): Jo
     ),
   );
 
-  // 3. All 10 Canonical Out-of-Network Platforms
-  const cities: readonly City[] = ["sf", "nyc", "la", "chicago", "miami"];
-  const extChecks: JourneyCheck[] = [];
-  const extTranscript: JourneyTranscriptTurn[] = [];
-  for (let i = 0; i < OUT_OF_NETWORK_CHANNELS.length; i++) {
-    const platform = OUT_OF_NETWORK_CHANNELS[i]!;
-    const city = cities[i % cities.length]!;
-    const targetAppId = platform === "tinder" || platform === "hinge" ? "love" : platform === "linkedin" ? "career" : "friendship";
-    const res = evaluateExternalPlatformJourney({
-      platform,
-      city,
-      recipientFirstName: cohortMembers[i % cohortMembers.length]!.firstName,
-      topicOrInterest: "ceramics and espresso",
-      targetAppId,
-    });
-    const ok =
-      res.draft.risk.pass &&
-      res.cleanRisk.pass &&
-      !res.spammyRisk.pass &&
-      res.verifiedIntake.qualified &&
-      !res.loveIntake.qualified &&
-      !res.minorIntake.qualified &&
-      res.minorIntake.isMinorSignal &&
-      res.leakClean;
-
-    extChecks.push({
-      name: `platform_${platform}`,
-      pass: ok,
-      detail: `cleanRisk=${res.cleanRisk.score}, spamRisk=${res.spammyRisk.score}, verifiedScore=${res.verifiedIntake.qualityScore}, loveScore=${res.loveIntake.qualityScore}`,
-    });
-    extTranscript.push({
-      atMs: JOURNEY_EPOCH + i * 5_000,
-      from: "Network",
-      to: `Prospect(${platform})`,
-      channel: platform,
-      text: res.draft.body,
-    });
-  }
-
-  outcomes.push(
-    makeOutcome(
-      {
-        id: "J-CHAN-EXT-10",
-        title: "All 10 Out-of-Network Platforms (value-first playbooks, report-risk, anti-love intake)",
-        category: "channel_surface",
-        channel: "reddit",
-        checks: extChecks,
-        transcript: extTranscript,
-        summary: "10/10 canonical out-of-network platforms verified: spam blocked, love & minors rejected",
-      },
-      privateFacts,
-    ),
-  );
-
   return outcomes;
 }
 
@@ -745,7 +687,7 @@ export async function runJourneySim(opts: JourneySimOptions = {}): Promise<Journ
     ageBracketsCovered: JOURNEY_AGE_BRACKETS.length,
     clarityBandsCovered: CLARITY_BANDS.length,
     strataCovered: JOURNEY_STRATA.length,
-    channelsCovered: ALL_JOURNEY_CHANNELS.length,
+    channelsCovered: new Set(outcomes.flatMap(outcome => outcome.transcript.map(turn => turn.channel))).size,
     passedJourneys,
     totalJourneys: outcomes.length,
     totalLeaks,

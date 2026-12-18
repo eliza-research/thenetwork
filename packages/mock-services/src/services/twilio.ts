@@ -1,4 +1,4 @@
-import { twilioVerify } from "./twilio-verify.ts";
+import { SIM_TWILIO_VERIFY, twilioPreflight, twilioVerify } from "./twilio-verify.ts";
 import { jsonResponse, parseFormBody, type ServiceContext, type ServiceResult } from "../http-helpers.ts";
 import type { MockSessionState, TwilioVerificationRecord, TwilioVerifyState } from "../state.ts";
 import { onCitizenOutboundTouch } from "./citizens.ts";
@@ -256,40 +256,30 @@ export async function handleTwilioRequest(
     };
   }
 
+  const verify = ctx.state.twilioVerify;
+  const binding = "accountSid" in verify || "authToken" in verify || "serviceSid" in verify ? verify : SIM_TWILIO_VERIFY;
+
+  if (req.method === "GET") {
+    const account = /^\/twilio\/2010-04-01\/Accounts\/(AC[A-Za-z0-9_-]+)\.json$/.exec(path)?.[1];
+    const service = /^\/twilio\/verify\/v2\/Services\/(VA[A-Za-z0-9_-]+)$/.exec(path)?.[1];
+    const target = account ? { account } : service ? { service } : undefined;
+    if (target) {
+      const result = twilioPreflight(binding, req.headers.get("authorization"), target);
+      if (result.status === 401) headers["www-authenticate"] = 'Basic realm="Twilio API"';
+      return { service: "twilio", response: jsonResponse(result.body, result.status, headers), rateLimit: rateMeta };
+    }
+  }
+
   // ── Twilio Verify v2 (Verifications & VerificationCheck) ────────────────
   const verifyMatch = /^\/twilio\/verify\/v2\/Services\/([^/]+)\/(Verifications|VerificationCheck)$/.exec(path);
   if (req.method === "POST" && verifyMatch) {
     const serviceSid = decodeURIComponent(verifyMatch[1]!);
     const endpoint = verifyMatch[2]!;
-    const vs = ctx.state.twilioVerify;
-    const auth = parseBasicAuth(req.headers.get("authorization"));
-    const authOk =
-      auth !== null &&
-      (vs.accountSid === undefined || auth.accountSid === vs.accountSid) &&
-      (vs.authToken === undefined || auth.authToken === vs.authToken);
-    if (!authOk) {
-      return {
-        service: "twilio",
-        response: jsonResponse(
-          {
-            code: 20003,
-            message: "Authenticate",
-            more_info: "https://www.twilio.com/docs/errors/20003",
-            status: 401,
-          },
-          401,
-          { ...headers, "www-authenticate": 'Basic realm="Twilio API"' },
-        ),
-        rateLimit: rateMeta,
-      };
-    }
-
-    if (!/^VA[A-Za-z0-9_-]+$/.test(serviceSid) || (vs.serviceSid !== undefined && serviceSid !== vs.serviceSid)) {
-      return {
-        service: "twilio",
-        response: jsonResponse({ code: 20404, message: "Service not found", status: 404 }, 404, headers),
-        rateLimit: rateMeta,
-      };
+    const access = twilioPreflight(binding, req.headers.get("authorization"), { service: serviceSid });
+    const accountSid = "account_sid" in access.body && access.body.account_sid;
+    if (!accountSid) {
+      if (access.status === 401) headers["www-authenticate"] = 'Basic realm="Twilio API"';
+      return { service: "twilio", response: jsonResponse(access.body, access.status, headers), rateLimit: rateMeta };
     }
 
     const ct = (req.headers.get("content-type") ?? "").toLowerCase();
@@ -306,8 +296,8 @@ export async function handleTwilioRequest(
     }
 
     const result = twilioVerify({
-      state: vs,
-      accountSid: auth.accountSid,
+      state: verify,
+      accountSid,
       serviceSid,
       endpoint,
       form: new URLSearchParams(await req.text()),

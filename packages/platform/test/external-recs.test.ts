@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  getCity,
   screenExternalRecommendation,
   SimClock,
   validateExternalUrl,
@@ -43,6 +42,7 @@ import {
   rankExternalRecommendations,
   scoreExternalRecommendation,
   singlesEventPassesRedLines,
+  stripInlineContacts,
   type ExternalRecFetchFn,
   type ExternalRecProvider,
 } from "../src/external-recs/index.ts";
@@ -54,7 +54,6 @@ import {
   requiresPrivateAddressVault,
   validateExchangeTierEligibility,
 } from "../../network/src/exchange.ts";
-import { getCityPack } from "../../../apps/marketing/src/city-registry.ts";
 import { ExternalFallbackOrchestrator } from "../../network/service/fallback.ts";
 
 const START_MS = Date.UTC(2026, 10, 15, 14, 0, 0);
@@ -80,6 +79,15 @@ describe("external-recs: snippet entity decoding", () => {
     expect(cleanExternalSnippet("Fish &amp;lt; Chips &amp;amp; Salsa", 260)).toBe("Fish &lt; Chips &amp; Salsa");
     expect(cleanExternalSnippet("&lt;p&gt;Build &amp; ship&lt;/p&gt;", 260)).toBe("Build & ship");
     expect(cleanExternalSnippet("bad &#xD800; and &#0; and &#x110000; refs", 260)).toBe("bad \uFFFD and \uFFFD and \uFFFD refs");
+  });
+});
+
+describe("external-recs: inline contact stripping", () => {
+  test("stripInlineContacts removes parenthesized and dotted handles", () => {
+    expect(stripInlineContacts("Gallery night (@aralie_jkt48) in Brooklyn")).toBe("Gallery night ( ) in Brooklyn");
+    expect(stripInlineContacts("Hosted by @john.doe at the park")).toBe("Hosted by at the park");
+    expect(stripInlineContacts("Meet @ noon at the park")).toBe("Meet @ noon at the park");
+    expect(stripInlineContacts("Book club (bring a friend)")).toBe("Book club (bring a friend)");
   });
 });
 
@@ -234,7 +242,7 @@ describe("external-recs: minor safety, screening, and caching", () => {
       providers: [new IndeedMcpJobsProvider()],
       fetchImpl: fetchMock,
       allowLiveNetwork: true,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" },
     });
 
     const callerA = await composite.query({
@@ -838,7 +846,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     // TaskRabbit + Thumbtack twin-configurable local gig provider
     const localGigs = await new TaskRabbitThumbtackGigProvider().fetchCandidates(
       { city: "nyc", domain: "career", kind: "ExtJobOrGig", publicTags: [], audienceCeiling: "AudienceAdult18", limit: 5 },
-      { ...ctx, env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4900" } },
+      { ...ctx, env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4900" } },
     );
     expect(localGigs.ok).toBe(true);
     expect(localGigs.candidates).toHaveLength(2);
@@ -951,7 +959,7 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
   });
 });
 
-describe("local exchange parser & marketing supply-gap bridge", () => {
+describe("local exchange parser", () => {
   test("parseExchangeCommand enforces thread-only, adult 18+, FHA safety event, contraband, childcare boundary, and tier caps", () => {
     const threadBlocked = parseExchangeCommand("subletting my sunny studio $2400/mo", {
       age: 28,
@@ -1064,18 +1072,6 @@ describe("local exchange parser & marketing supply-gap bridge", () => {
     expect(cityOf("LIST Chicagoan deep dish pan $20", "nyc")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Brooklyn", "sf")).toBe("nyc");
     expect(cityOf("LIST road bike $300, pickup in Chicago", "nyc")).toBe("chicago");
-  });
-
-  test("marketing city-registry aligns with core externalSlugs", async () => {
-    const cities: City[] = ["nyc", "sf", "la", "chicago", "miami"];
-    for (const code of cities) {
-      const core = getCity(code);
-      const pack = getCityPack(code);
-      expect(pack).toBeDefined();
-      expect(pack!.vendors.craigslistSubdomain).toBe(core?.externalSlugs?.craigslist);
-      expect(pack!.discovery.lumaUrl).toBe(`https://lu.ma/${core?.externalSlugs?.luma}`);
-      expect(pack!.discovery.eventbriteUrl).toBe(`https://www.eventbrite.com/d/${core?.externalSlugs?.eventbrite}/events/`);
-    }
   });
 
   test("Wave 5 security regressions: validateExternalUrl path locking, venue contact leak, AMBER HITL fail-closed, redirect error, and streaming cap", async () => {
@@ -1726,6 +1722,25 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(parseCompensationCents("$80/hr - $100/hr")).toBe(9_000);
     expect(parseCompensationCents("$100k/year - $150k/year")).toBe(Math.round((125_000 * 100) / 12));
     expect(parseCompensationCents("$80/hr - $100/day")).toBeUndefined();
+    expect(parseCompensationCents("$2k - $3k/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$1,000/week - $1,200/week")).toBe(Math.round((1_100 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500/week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500 per week")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500 weekly")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$2,500/wk")).toBe(Math.round((2_500 * 100 * 52) / 12));
+    expect(parseCompensationCents("$5,000/biweekly")).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$5,000 bi-weekly")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 every two weeks")).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(parseCompensationCents("$2k - $3k bi-weekly")).toBe(Math.round((2_500 * 100 * 26) / 12));
+    expect(parseCompensationCents("$6,000 monthly")).toBe(600_000);
+    expect(parseCompensationCents("$5,000 year-end bonus")).toBe(500_000);
+    expect(parseCompensationCents("$500 week one bonus")).toBe(50_000);
+    expect(parseCompensationCents("$2,500 a week")).toBe(1_083_333);
+    expect(parseCompensationCents("$2k to $3k / week")).toBe(1_083_333);
+    expect(parseCompensationCents("$5,000 / 2 weeks")).toBe(1_083_333);
+    expect(parseCompensationCents("$1,000/wk - $1,400 / month")).toBeUndefined();
+    expect(parseCompensationCents("$1000/week - $1200/bi-weekly")).toBeUndefined();
+    expect(parseCompensationCents("$2,500/week - $10,000/month")).toBeUndefined();
 
     const seenHnUrls: string[] = [];
     const fetchMock: ExternalRecFetchFn = async (input) => {
@@ -2166,6 +2181,88 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(seenUrls[1]).toContain("https://data.cityofnewyork.us/resource/w3wp-dpdi.json");
   });
 
+  test("MunicipalOpenDataProvider paginates past 5000 Socrata rows and ranks a match on the last page", async () => {
+    const rows = Array.from({ length: 5600 }, (_, i) => ({
+      guid: String(1000 + i),
+      title: i === 5599 ? "Washington Square Saturday Chess Meetup" : `Park Pavilion Notice ${i}`,
+      description: i === 5599
+        ? "Free outdoor rapid chess boards for all ages."
+        : "General community pavilion hours for all ages.",
+      location: i === 5599 ? "Washington Square Park" : "Central Park",
+      parknames: i === 5599 ? "Washington Square Park" : "Central Park",
+      starttime: i < 300 ? "2026-11-10T15:00:00.000" : "2026-11-18T15:00:00.000",
+      endtime: i < 300 ? "2026-11-10T17:00:00.000" : "2026-11-18T17:00:00.000",
+      categories: "Community|All Ages",
+      link: { url: `https://www.nycgovparks.org/events/2026/11/18/notice-${i}` },
+    }));
+    const seenUrls: string[] = [];
+    const fetchImpl = async (input: string | URL | Request) => {
+      seenUrls.push(String(input));
+      const url = new URL(String(input));
+      let out = [...rows];
+      const where = url.searchParams.get("$where");
+      const lowerBound = where?.match(/starttime >= '([^']+)'/)?.[1];
+      if (lowerBound) {
+        out = out.filter(row => !row.starttime || row.starttime >= lowerBound);
+      }
+      const order = url.searchParams.get("$order");
+      if (order) {
+        const fields = order.split(",").map(part => part.trim().split(/\s+/)).filter(parts => parts[0]);
+        out.sort((a, b) => {
+          for (const [field, direction] of fields) {
+            const av = String(a[field as keyof typeof a] ?? "");
+            const bv = String(b[field as keyof typeof b] ?? "");
+            if (av !== bv) return (av < bv ? -1 : 1) * (direction?.toUpperCase() === "DESC" ? -1 : 1);
+          }
+          return 0;
+        });
+      }
+      const offset = Number(url.searchParams.get("$offset") ?? 0) || 0;
+      const limit = Number(url.searchParams.get("$limit") ?? 1000) || 1000;
+      out = out.slice(offset, offset + limit);
+      const select = url.searchParams.get("$select");
+      const projected = select
+        ? out.map(row => Object.fromEntries(
+            select.split(",").map(field => field.trim()).filter(field => field in row)
+              .map(field => [field, row[field as keyof typeof row]]),
+          ))
+        : out;
+      return jsonResponse(projected);
+    };
+    const res = await new MunicipalOpenDataProvider().fetchCandidates(
+      {
+        city: "nyc",
+        domain: "friendship",
+        kind: "ExtPublicMunicipalEvent",
+        audienceCeiling: "AudienceAllAges",
+        publicTags: ["interest:chess"],
+        limit: 20,
+      },
+      {
+        clock: new SimClock(START_MS),
+        fetchImpl,
+        allowLiveNetwork: true,
+        timeoutMs: 5_000,
+        maxResponseBytes: 4_194_304,
+        userAgent: "TestAgent/1.0",
+        env: {},
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(res.candidates).toHaveLength(20);
+    expect(res.candidates[0]!.id).toBe("muni_nyc_6599");
+    expect(res.candidates[0]!.tags).toContain("interest:chess");
+    const pageUrls = seenUrls.map(u => new URL(u));
+    expect(pageUrls.map(u => u.searchParams.get("$offset"))).toEqual(
+      ["0", "1000", "2000", "3000", "4000", "5000"],
+    );
+    for (const pageUrl of pageUrls) {
+      expect(pageUrl.searchParams.get("$limit")).toBe("1000");
+      expect(pageUrl.searchParams.get("$order")).toBe("starttime,guid");
+      expect(pageUrl.searchParams.get("$where")).toContain("starttime >= '2026-11-15T09:00:00'");
+    }
+  });
+
   test("Eventbrite date-only startDate does not falsely trigger isAfterDark; Meetup keywordSearch passes lat/lon", async () => {
     const html = `<html><head><script type="application/ld+json">${JSON.stringify({
       "@context": "https://schema.org",
@@ -2282,6 +2379,24 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                 descriptionPlain: "TypeScript distributed services.",
                 salaryRange: { min: 180_000, max: 220_000, currency: "USD", interval: "per-year-salary" },
               },
+              {
+                id: "lv-2",
+                text: "Frontend TypeScript Engineer",
+                categories: { location: "New York, NY", allLocations: ["New York, NY"] },
+                workplaceType: "remote",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-2",
+                descriptionPlain: "TypeScript web services.",
+                salaryRange: { min: 2_000, max: 3_000, currency: "USD", interval: "per-week-salary" },
+              },
+              {
+                id: "lv-3",
+                text: "Platform TypeScript Engineer",
+                categories: { location: "New York, NY", allLocations: ["New York, NY"] },
+                workplaceType: "remote",
+                hostedUrl: "https://jobs.lever.co/plaid/lv-3",
+                descriptionPlain: "TypeScript platform services.",
+                salaryRange: { min: 4_000, max: 6_000, currency: "USD", interval: "per-bi-week-salary" },
+              },
             ]);
           }
           return jsonResponse({
@@ -2302,6 +2417,17 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
                   ],
                 },
               },
+              {
+                id: "ash-2",
+                title: "TypeScript Infrastructure Engineer",
+                location: "New York, NY",
+                jobUrl: "https://jobs.ashbyhq.com/linear/ash-2",
+                compensation: {
+                  summaryComponents: [
+                    { compensationType: "Salary", currencyCode: "USD", interval: "2 weeks", minValue: 5_000, maxValue: 5_000 },
+                  ],
+                },
+              },
             ],
           });
         },
@@ -2310,15 +2436,20 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
 
     expect(seenUrls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
     expect(res.ok).toBe(true);
-    expect(res.candidates).toHaveLength(3);
+    expect(res.candidates).toHaveLength(6);
     const gh = res.candidates.find(c => c.id.includes("greenhouse"))!;
     expect(gh.url).toBe("https://job-boards.greenhouse.io/stripe/jobs/8138044");
     expect(gh.summary).toContain("Build TypeScript APIs");
     expect(gh.summary).not.toContain("<p>");
     expect(gh.summary).not.toContain("<strong>");
-    const lv = res.candidates.find(c => c.id.includes("lever"))!;
+    const lv = res.candidates.find(c => c.id.includes("lv-1"))!;
     expect(lv.priceCents).toBe(Math.round((200_000 * 100) / 12));
-    const ash = res.candidates.find(c => c.id.includes("ashby"))!;
+    const lvWeek = res.candidates.find(c => c.id.includes("lv-2"))!;
+    expect(lvWeek.priceCents).toBe(Math.round((2_500 * 100 * 52) / 12));
+    const lvBiWeek = res.candidates.find(c => c.id.includes("lv-3"))!;
+    expect(lvBiWeek.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    expect(res.candidates.find(c => c.id.endsWith(":ash-2"))?.priceCents).toBe(Math.round((5_000 * 100 * 26) / 12));
+    const ash = res.candidates.find(c => c.id.endsWith(":ash-1"))!;
     // Must ignore EquityPercentage (0.5-1.5) and extract USD Salary ($210k/yr -> $17,500/mo)
     expect(ash.priceCents).toBe(Math.round((210_000 * 100) / 12));
   });
@@ -2561,7 +2692,7 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     // YC salaryMaxCents is annual cents: 2_400_000 ($24k/yr) is 200_000 cents/mo.
     const ycRes = await new YcCofounderAndStartupProvider().fetchCandidates(query, {
       ...ctxBase,
-      env: { PLATFORM_ENV: "dev", MARKETING_MOCK_BASE_URL: "http://127.0.0.1:4999" },
+      env: { PLATFORM_ENV: "dev", MOCK_SERVICES_URL: "http://127.0.0.1:4999" },
       fetchImpl: async (input) => {
         if (String(input).includes("/cofounders")) return jsonResponse({ cofounders: [] });
         return jsonResponse({
@@ -2645,4 +2776,18 @@ describe("external-recs: Wave 3A accuracy, real tags, past-event filtering, univ
     expect(liveThenDead.candidates.map(c => c.url)).toEqual(["https://lu.ma/rooftop-board-games"]);
     expect(liveThenDead.status).toBe(200);
   });
+
+
+    test("MunicipalOpenDataProvider does not mark plural alcohol rows as vetted all-ages", () => {
+      const rows = [
+        { event_id: "nyc-plural-1", event_name: "Cocktails in Bryant Park", description: "An evening of cocktails on the lawn.", location: "Bryant Park", start_time: "2026-11-20T20:00:00Z" },
+        { event_id: "nyc-plural-2", event_name: "Breweries of Brooklyn Tour", description: "Guided walk between local breweries.", location: "Williamsburg", start_time: "2026-11-21T18:00:00Z" },
+        { event_id: "nyc-plural-3", event_name: "Sketch class in the Park", description: "Sketching for all ages.", location: "Bryant Park", start_time: "2026-11-20T15:00:00Z" },
+      ];
+      const parsed = parseMunicipalOpenDataRows(rows, "nyc", START_MS, 10);
+      expect(parsed.length).toBe(3);
+      expect(parsed[0]!.vettedAllAges).toBe(false);
+      expect(parsed[1]!.vettedAllAges).toBe(false);
+      expect(parsed[2]!.vettedAllAges).toBe(true);
+    });
 });

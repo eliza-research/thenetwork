@@ -1,6 +1,6 @@
 import { canBeMatched } from "@thenetwork/core";
 import {
-  compatibilityQuestionDue, compatibilityTypeQuestionDue, requiredQuestionDue, loveQuestionSubject, loveQuestionTrack, widerRadiusQuestion, wideningPoolEligible,
+  compatibilityQuestionDue, compatibilityTypeQuestionDue, requiredQuestionDue, loveOptionalQuestionAllowed, loveQuestionSubject, loveQuestionTrack, widerRadiusQuestion, wideningPoolEligible,
 } from "../../../../core/src/generated/engineAsks.ts";
 import { DEFAULT_ATTENTION, GENERATOR_NAMES, resolveConfig, type AttentionConfig, type EngineConfig, type EngineConfigInput } from "../../config.ts";
 import type { AppPack, EligibilityPolicy } from "../../pack.ts";
@@ -87,10 +87,10 @@ export function makeLovePack(over: DeepPartial<LovePackOptions> = {}): AppPack &
       assign: (w, scored, ctx) => loveAssign(o, w, scored, ctx),
       askQuestions: LOVE_ASK_QUESTIONS,
       extraAsksEnabled: () => o.asks || o.compatAsks,
-      extraAsks: (w, id, _mi, lastAsk, add) => {
+      extraAsks: (w, id, mi, lastAsk, add) => {
         const p = loveProfiles(w.input).get(id);
         if (!p || !loveQuestionSubject(p.adult, p.optedIn, p.paused, w.holds.has(id)) || reviewReason(p, o)) return;
-        const intent = w.get(id)!.intents.find(i => i.category === LOVE_LANE);
+        const intent = mi.intents.find(i => i.category === LOVE_LANE);
         const fs = missingFields(p, o);
         if (loveQuestionTrack(fs.length > 0) === "RequiredQuestions") {
           for (const f of fs) {
@@ -99,11 +99,20 @@ export function makeLovePack(over: DeepPartial<LovePackOptions> = {}): AppPack &
           }
           return;
         }
-        if (wideningPoolEligible(o.widen.enabled, loveCandidateCount(w, id), o.widen.maxDegree)
-          && widerRadiusQuestion(limitMiles(p, o) ?? Infinity, o.widen.miles, !!p.askCounts.love_widen)) add("love_widen", intent?.id);
+        const degree = loveCandidateCount(w, id);
+        const hasCandidate = Number.isFinite(degree) && degree > 0;
+        const available = w.cfg.budgets[mi.m.state].limit - mi.recentProactive;
+        let planned = 0;
+        const offer = (reason: string) => {
+          if (!loveOptionalQuestionAllowed(hasCandidate, available, planned)) return;
+          add(reason, intent?.id);
+          planned++;
+        };
+        if (wideningPoolEligible(o.widen.enabled, degree, o.widen.maxDegree)
+          && widerRadiusQuestion(limitMiles(p, o) ?? Infinity, o.widen.miles, !!p.askCounts.love_widen)) offer("love_widen");
         if (!o.compatAsks) return;
-        if (needsBasics(p) && compatibilityQuestionDue(w.now - lastAsk(["love_basics"]))) add("love_basics", intent?.id);
-        if (compatibilityTypeQuestionDue(o.typeAsk, !p.wants || !p.self, w.now - lastAsk(["love_type"]))) add("love_type", intent?.id);
+        if (needsBasics(p) && compatibilityQuestionDue(w.now - lastAsk(["love_basics"]))) offer("love_basics");
+        if (compatibilityTypeQuestionDue(o.typeAsk, !p.wants || !p.self, w.now - lastAsk(["love_type"]))) offer("love_type");
       },
     },
     consent: {

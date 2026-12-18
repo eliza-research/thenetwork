@@ -17,7 +17,7 @@ import { BlooioClient, ChannelSendError, parseBlooioWebhook, SIGNATURE_HEADER, v
 import { SimClock, verifyLumaWebhookSignature } from "@thenetwork/core";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { ObjectStore } from "../../core/src/runtime/object-store.ts";
-import { signSvixPayload, startMockServices, type MockServicesServer } from "../src/index.ts";
+import { buildMockServicesEnv, signSvixPayload, startMockServices, type MockServicesServer } from "../src/index.ts";
 import { configureTwilioVerify, getLastTwilioOtp } from "../src/services/twilio.ts";
 
 describe("packages/mock-services external HTTP contracts", () => {
@@ -1198,9 +1198,11 @@ describe("packages/mock-services external HTTP contracts", () => {
   });
 
   it("keeps default 10m Twilio Verify OTP TTL and scales TTL via MOCK_TWILIO_VERIFY_TTL_MS / configureTwilioVerify", async () => {
-    const basicAuth = `Basic ${Buffer.from("ACsim000000000000000000000000000000:sim-twilio-auth-token").toString("base64")}`;
+    const env = buildMockServicesEnv(mock.url);
+    const basicAuth = `Basic ${btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`)}`;
+    const service = `${env.TWILIO_VERIFY_BASE_URL}/v2/Services/${env.TWILIO_VERIFY_SERVICE_SID}`;
     const startOtp = async (phone: string) => {
-      const res = await fetch(`${mock.url}/twilio/verify/v2/Services/VAsim000000000000000000000000000000/Verifications`, {
+      const res = await fetch(`${service}/Verifications`, {
         method: "POST",
         headers: {
           authorization: basicAuth,
@@ -1212,7 +1214,7 @@ describe("packages/mock-services external HTTP contracts", () => {
       return getLastTwilioOtp(mock.registry.session("default"), phone)!;
     };
     const checkOtp = async (phone: string, code: string) => {
-      const res = await fetch(`${mock.url}/twilio/verify/v2/Services/VAsim000000000000000000000000000000/VerificationCheck`, {
+      const res = await fetch(`${service}/VerificationCheck`, {
         method: "POST",
         headers: {
           authorization: basicAuth,

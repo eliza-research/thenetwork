@@ -20,7 +20,6 @@ export interface EmulateDevSmokeResult {
   readonly totalPeople: number;
   readonly tickOk: boolean;
   readonly backendHealthStatus: number;
-  readonly marketingHealthStatus: number;
   readonly observatoryStateStatus: number;
 }
 
@@ -44,11 +43,8 @@ export async function runEmulateSmoke(
       zeroEgressVerified = err instanceof TwinExternalLeakError;
     }
 
-    const [healthRes, mktHealthRes, worldStatusRes, obsStateRes] = await Promise.all([
+    const [healthRes, worldStatusRes, obsStateRes] = await Promise.all([
       fetch(`${stack.apiUrl}/healthz`),
-      fetch(`${stack.marketingUrl}/healthz`, {
-        headers: { authorization: `Bearer ${stack.tokens.marketing}` },
-      }),
       fetch(`${stack.mockUrl}/_mock/world/status`),
       fetch(`${stack.observatoryUrl}/api/state`, {
         headers: { authorization: `Bearer ${stack.tokens.observatory}` },
@@ -66,7 +62,6 @@ export async function runEmulateSmoke(
       ok:
         zeroEgressVerified &&
         healthRes.status === 200 &&
-        mktHealthRes.status === 200 &&
         obsStateRes.status === 200 &&
         worldStatus.enabled === true &&
         (worldStatus.totalPeople ?? 0) >= 100 &&
@@ -77,7 +72,6 @@ export async function runEmulateSmoke(
       totalPeople: worldStatus.totalPeople ?? 0,
       tickOk: tickRes.status === 200 && tickJson.ok === true,
       backendHealthStatus: healthRes.status,
-      marketingHealthStatus: mktHealthRes.status,
       observatoryStateStatus: obsStateRes.status,
     };
   } finally {
@@ -91,10 +85,8 @@ export interface EmulateDevCliConfig {
   readonly mockPort: number;
   readonly apiPort: number;
   readonly staffPort: number;
-  readonly marketingPort: number;
   readonly observatoryPort: number;
   readonly noSites: boolean;
-  readonly noMarketing: boolean;
   readonly noObservatory: boolean;
   readonly noWorld: boolean;
   readonly verbose: boolean;
@@ -125,16 +117,11 @@ export function parseEmulateDevCliArgs(
         type: "string",
         default: String(parseEmulatePort(env.NETWORK_SERVICE_PORT, EMULATE_DEFAULT_PORTS.staff)),
       },
-      "marketing-port": {
-        type: "string",
-        default: String(parseEmulatePort(env.MARKETING_PORT, EMULATE_DEFAULT_PORTS.marketing)),
-      },
       "observatory-port": {
         type: "string",
         default: String(parseEmulatePort(env.OBSERVATORY_PORT, EMULATE_DEFAULT_PORTS.observatory)),
       },
       "no-sites": { type: "boolean", default: false },
-      "no-marketing": { type: "boolean", default: false },
       "no-observatory": { type: "boolean", default: false },
       "no-world": { type: "boolean", default: false },
       verbose: { type: "boolean", default: false },
@@ -155,10 +142,8 @@ export function parseEmulateDevCliArgs(
     mockPort: parseEmulatePort(values["mock-port"], EMULATE_DEFAULT_PORTS.mock),
     apiPort: parseEmulatePort(values["api-port"], EMULATE_DEFAULT_PORTS.api),
     staffPort: parseEmulatePort(values["staff-port"], EMULATE_DEFAULT_PORTS.staff),
-    marketingPort: parseEmulatePort(values["marketing-port"], EMULATE_DEFAULT_PORTS.marketing),
     observatoryPort: parseEmulatePort(values["observatory-port"], EMULATE_DEFAULT_PORTS.observatory),
     noSites: Boolean(values["no-sites"]),
-    noMarketing: Boolean(values["no-marketing"]),
     noObservatory: Boolean(values["no-observatory"]),
     noWorld: Boolean(values["no-world"]),
     verbose: Boolean(values.verbose),
@@ -183,10 +168,8 @@ if (isDirectEntry) {
   --mock-port N         Shared MockServicesServer port (default: ${EMULATE_DEFAULT_PORTS.mock})
   --api-port N          Platform public API / MCP port (default: ${EMULATE_DEFAULT_PORTS.api})
   --staff-port N        Network Service staff API port (default: ${EMULATE_DEFAULT_PORTS.staff})
-  --marketing-port N    Marketing Engine port (default: ${EMULATE_DEFAULT_PORTS.marketing})
   --observatory-port N  Observatory port (default: ${EMULATE_DEFAULT_PORTS.observatory})
   --no-sites            Skip spawning the four local site servers
-  --no-marketing        Skip the Marketing Engine (interactive mode)
   --no-observatory      Skip the Observatory (interactive mode)
   --no-world            Disable the Living External World engine and world ticker (interactive mode)
   --verbose             Log every HTTP request (interactive mode)
@@ -208,10 +191,8 @@ if (isDirectEntry) {
     mockPort: cli.mockPort,
     apiPort: cli.apiPort,
     staffPort: cli.staffPort,
-    marketingPort: cli.marketingPort,
     observatoryPort: cli.observatoryPort,
     withSites: !cli.noSites,
-    withMarketing: !cli.noMarketing,
     withObservatory: !cli.noObservatory,
     withLivingWorld: !cli.noWorld,
     tickMs: cli.tickMs,
@@ -225,15 +206,13 @@ if (isDirectEntry) {
   const worldSummary = stack.livingWorldEnabled
     ? `Living World ON (tick=${stack.tickMs}ms, scale=${stack.timeScale}x)`
     : "Living World OFF (--no-world)";
-  const daemonSummary = stack.marketing?.daemon.getStatus().running ? "marketing daemon ON" : "marketing daemon OFF";
   console.log(
     [
       "",
-      `dev:emulate is up (${worldSummary}, ${daemonSummary}, zero external egress, zero live API keys)`,
+      `dev:emulate is up (${worldSummary}, zero external egress, zero live API keys)`,
       `  mock services ${stack.mockUrl}  (citizens: /__control/citizens, living-world: /_mock/world/status, health: /_mock/health)`,
       `  platform API  ${stack.apiUrl}  (/api/*, /webhooks/*, /mcp, /oauth/*, /healthz)`,
       `  staff API     ${stack.staffUrl}  (Authorization: Bearer ${stack.tokens.admin})`,
-      ...(stack.marketingUrl ? [`  marketing     ${stack.marketingUrl}/#token=${encodeURIComponent(stack.tokens.marketing)}`] : []),
       ...(stack.observatoryOpenUrl ? [`  observatory   ${stack.observatoryOpenUrl}`] : []),
       ...siteLines,
       "",

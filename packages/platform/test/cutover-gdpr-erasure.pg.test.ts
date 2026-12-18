@@ -7,7 +7,7 @@ import { createPublicApi } from "../src/api.ts";
 import { Accounts, parseAttribution } from "../src/accounts.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { replayPrivacy } from "../../../apps/backup/privacy-replay.ts";
-import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
+import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const pgUrls: string[] = [];
 afterAll(async () => {
@@ -523,6 +523,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
         insert into platform.seed_invitation_attributions (app_id, member_id, batch_id, issuer_id, home_city, redeemed_at)
         values ('ntwrk', ${memberId}, ${batchId}, 'issuer-0127', 'nyc', ${new Date(at)})
       `;
+      await createLegacyContacts(sql);
       await sql`
         insert into marketing.humans (id, contact_key, display_name, role, source_channel, city, email, contact_email, phone_hash, handle, metadata)
         values ('hum-0127', 'ck-0127', 'Real Name PII', 'applicant', 'referral', 'nyc', 'pii@example.com', 'pii2@example.com', ${phoneHash}, '@piihandle', '{"note":"secret"}'::jsonb)

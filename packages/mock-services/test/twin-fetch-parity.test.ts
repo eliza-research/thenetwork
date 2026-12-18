@@ -20,6 +20,22 @@ interface RuleProbe {
 }
 
 const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
+  channels_whatsapp: {
+    url: "https://graph.facebook.com/v21.0/10001/messages",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to: "+12125550199", type: "template", templateName: "welcome_v1" }),
+  },
+  channels_telegram: {
+    url: "https://api.telegram.org/bot123:abc/sendMessage",
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "tg_user_1", text: "Hello from Telegram twin" }),
+  },
+  channels: {
+    url: "https://channels.thenetwork.local/messages",
+    method: "GET",
+  },
   llm_surplus: {
     url: "https://api.surplusintelligence.ai/v1/chat/completions",
     method: "POST",
@@ -338,7 +354,7 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     method: "GET",
   },
   partiful_web: {
-    url: "https://partiful.com/e/demo-salon",
+    url: "https://partiful.com/e/nyc-supper-1",
     method: "GET",
   },
   nyc_parks_feed: {
@@ -499,58 +515,6 @@ const RULE_PROBES: Readonly<Record<string, RuleProbe>> = {
     url: "https://contra.com/discover?city=nyc",
     method: "GET",
   },
-  corp_video_avatar: {
-    url: "https://api.simli.ai/sessions",
-    method: "GET",
-  },
-  corp_sponsorship: {
-    url: "https://sponsorship.corp.thenetwork.local/cohorts",
-    method: "GET",
-  },
-  corp_compute_pool: {
-    url: "https://compute-pool.corp.thenetwork.local/batches",
-    method: "GET",
-  },
-  corp_missions: {
-    url: "https://missions.corp.thenetwork.local/campaigns",
-    method: "GET",
-  },
-  corp_evolution: {
-    url: "https://evolution.corp.thenetwork.local/proposals",
-    method: "GET",
-  },
-  corp_treasury: {
-    url: "https://api.mercury.com/accounts",
-    method: "GET",
-  },
-  corp_demand_exchange: {
-    url: "https://demand-exchange.corp.thenetwork.local/calibration",
-    method: "GET",
-  },
-  corp_channels_whatsapp: {
-    url: "https://graph.facebook.com/v21.0/10001/messages",
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ to: "+12125550199", type: "template", templateName: "welcome_v1" }),
-  },
-  corp_channels_telegram: {
-    url: "https://api.telegram.org/bot123:abc/sendMessage",
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chat_id: "tg_user_1", text: "Hello from Telegram twin" }),
-  },
-  corp_channels: {
-    url: "https://channels.corp.thenetwork.local/messages",
-    method: "GET",
-  },
-  corp_gpu: {
-    url: "https://api.runpod.ai/jobs",
-    method: "GET",
-  },
-  corp_github: {
-    url: "https://api.github.com/repos/thenetwork/core/pulls",
-    method: "GET",
-  },
 };
 
 describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
@@ -578,6 +542,11 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
   });
 
   it("covers 100% of BUILTIN_TWIN_REWRITE_RULES with zero HTTP 404 and zero HTTP 405 responses", async () => {
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid: "VA_PARITY_01",
+    });
     const ruleIds = BUILTIN_TWIN_REWRITE_RULES.map((r) => r.id);
     const probeIds = Object.keys(RULE_PROBES);
 
@@ -608,6 +577,25 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(failures).toEqual([]);
   });
 
+  it("serves only the requested Partiful event through its slug and local detail links", async () => {
+    const response = await twinFetch("https://partiful.com/e/nyc-vinyl-tea-2");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('data-event-id="evt_nyc_partiful_02"');
+    const directory = await (await twinFetch("https://partiful.com/")).text();
+    const ids = Array.from(directory.matchAll(/data-event-id="([^"]+)"/g), match => match[1]);
+    expect(ids).toContain("evt_nyc_partiful_02");
+    for (const id of ids) {
+      const detail = await fetch(`${mock.url}/web/partiful/events/${id}`);
+      expect(detail.status).toBe(200);
+      expect(await detail.text()).toContain(`data-event-id="${id}"`);
+    }
+    for (const slug of ["unlisted-supper", "evt_nyc_luma_01"]) {
+      const unknown = await twinFetch(`https://partiful.com/e/${slug}`);
+      expect(unknown.status).toBe(404);
+      expect(await unknown.text()).not.toContain("application/ld+json");
+    }
+  });
+
   it("supports both Luma v1 calendar list-events and Luma public/v1/event/create through twinFetch", async () => {
     const listRes = await twinFetch("https://public-api.luma.com/v1/calendar/list-events?city=nyc");
     expect(listRes.status).toBe(200);
@@ -631,8 +619,52 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(directOpsJson.entries.length).toBeGreaterThan(0);
   });
 
+  it.each([
+    {
+      url: "https://api.twilio.com/2010-04-01/Accounts/AC_PARITY_01.json",
+      expected: { sid: "AC_PARITY_01", status: "active" },
+    },
+    {
+      url: "https://verify.twilio.com/v2/Services/VA_PARITY_01",
+      expected: { sid: "VA_PARITY_01", account_sid: "AC_PARITY_01" },
+    },
+  ])("reads the Twilio preflight binding at $url without changing a pending OTP", async ({ url, expected }) => {
+    const state = mock.registry.session("default");
+    configureTwilioVerify(state, {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid: "VA_PARITY_01",
+    });
+    const start = await twinFetch("https://verify.twilio.com/v2/Services/VA_PARITY_01/Verifications", {
+      method: "POST",
+      headers: { authorization: TWILIO_TEST_BASIC },
+      body: new URLSearchParams({ To: "+12125550188", Channel: "sms" }),
+    });
+    expect(start.status).toBe(201);
+    const pending = structuredClone(state.twilioVerify.records);
+    expect(pending).toMatchObject([{ status: "pending", attempts: 0 }]);
+    const read = (target: string, authorization: string, session = "default") =>
+      twinFetch(target, { redirect: "error", headers: { authorization, "x-mock-session": session } });
+    const response = await read(url, TWILIO_TEST_BASIC);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(expected);
+    expect((await read(url.replace(expected.sid, `${expected.sid}_OTHER`), TWILIO_TEST_BASIC)).status).toBe(404);
+    expect((await twinFetch(url, { redirect: "error" })).status).toBe(401);
+    expect((await read(url, TWILIO_TEST_BASIC, "unconfigured")).status).toBe(401);
+    for (const pair of ["AC_OTHER:parity-secret-token", "AC_PARITY_01:wrong"]) {
+      expect((await read(url, `Basic ${Buffer.from(pair).toString("base64")}`)).status).toBe(401);
+    }
+    expect(state.twilioVerify.records).toEqual(pending);
+  });
+
   it("implements Twilio Verify v2 OTP lifecycle (201 create, /_mock/state/twilio OTP read, 5-attempt cap, 10m SimClock TTL)", async () => {
     const serviceSid = "VA_VERIFY_TEST_01";
+    configureTwilioVerify(mock.registry.session("default"), {
+      accountSid: "AC_PARITY_01",
+      authToken: "parity-secret-token",
+      serviceSid,
+      rejectCustomFriendlyName: true,
+    });
     const phone = "+12125550188";
     const verifyHeaders = {
       authorization: TWILIO_TEST_BASIC,
@@ -663,12 +695,6 @@ describe("BUILTIN_TWIN_REWRITE_RULES exhaustive route-parity contract", () => {
     expect(badServiceRes.status).toBe(404);
     expect(await badServiceRes.json()).toMatchObject({ code: 20404, status: 404 });
 
-    configureTwilioVerify(mock.registry.session("default"), {
-      accountSid: "AC_PARITY_01",
-      authToken: "parity-secret-token",
-      serviceSid,
-      rejectCustomFriendlyName: true,
-    });
     const wrongServiceRes = await twinFetch(`https://verify.twilio.com/v2/Services/VA_OTHER_99/Verifications`, {
       method: "POST",
       headers: verifyHeaders,

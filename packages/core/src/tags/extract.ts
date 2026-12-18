@@ -59,10 +59,13 @@ const ALIAS_TRIE = buildAliasTrie();
 const CLAUSE_SPLIT_RE = /\b(?:but|however|though|although|yet|except|whereas)\b|[.;!?\n]+/i;
 const NEGATION_RE = /\b(?:no|not|never|don'?t|dont|doesn'?t|cannot|can'?t|cant|won'?t|hate|hates|avoid|avoids|allergic\s+to|without|mustn'?t|hard\s+no|dealbreaker)\b/i;
 const HARD_FILTER_RE = /\b(?:dealbreaker|deal\s+breaker|must\s+have|must\s+be|strictly|only|hard\s+no|never|cannot|can'?t\s+do|allergic|required|mandatory|non[- ]?negotiable)\b/i;
+const NEGATED_DEALBREAKER_RE = /\b(?:not|no|never|isn['’]?t|wasn['’]?t|aren['’]?t)\s+(?:really\s+)?(?:a\s+)?deal[ -]?breaker\b/gi;
+const DEALBREAKER_AFTER_TAG_RE = /^\s*,\s*(?:it|that)(?:['’]s|\s+is)\s+a\s+deal[ -]?breaker(?:\s+for\s+me)?\s*(?:,|$)/i;
 const SEEK_RE = /\b(?:looking\s+for|seeking|iso|in\s+search\s+of|want|wants|wanting|need|needs|needing|hoping\s+to\s+find|learning|practicing|prefer|ideally)\b/i;
 const OFFER_RE = /\b(?:offering|offer|subletting|renting\s+out|hiring|selling|giving\s+away|i\s+teach|i\s+play|i\s+build|i\s+fix|available\s+for)\b/i;
 const THIRD_PARTY_RE = /\b(?:my\s+(?:friend|sister|brother|mom|dad|coworker|ex)|(?:she|he|they)\s+(?:said|says|told|loves?|likes?|wants?))\b/i;
-const LANGUAGE_REMOVAL_RE = /\b(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)\b/i;
+const SELF_TAG_RE = /^(?:i(?:'m| am) (?:into|learning|practicing)|i (?:(?:really|often|usually|never|don't|do not) )?(?:go|play|speak|love|enjoy|like|prefer|want|need|hate|avoid)) /;
+const LANGUAGE_REMOVAL_RE = /\b(?:(?:stopped|quit|no longer|don'?t|do not|doesn'?t|never)\s+(?:speak|speaks|speaking)|used\s+to\s+(?:speak|speaking)|formerly\s+(?:spoke|speaking))\b/i;
 const SELF_AVOIDANCE_TAGS = new Set([
   "pet:cat_allergy",
   "pet:dog_allergy",
@@ -89,9 +92,9 @@ function defaultPolarityFor(facet: TagFacetSlug, target: AliasTarget, beforeText
   return facet === "skill" || facet === "service_type" ? "offers" : "has";
 }
 
-function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string): TagFilterMode {
+function defaultFilterModeFor(polarity: TagPolarity, target: AliasTarget, clauseText: string, afterTag: string): TagFilterMode {
   if (target.defaultFilter) return target.defaultFilter;
-  if (HARD_FILTER_RE.test(clauseText)) return "hard";
+  if (HARD_FILTER_RE.test(clauseText.replace(NEGATED_DEALBREAKER_RE, "")) || DEALBREAKER_AFTER_TAG_RE.test(afterTag)) return "hard";
   if (polarity === "avoids") return "hard";
   return "soft";
 }
@@ -101,20 +104,32 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
   if (!trimmed) return { tags: [], rejectedProtected: [], rejectedMinor: [] };
 
   const culturalOptIn = ctx.culturalOptIn ?? ALLOW_USER_STATED_CULTURAL_PREF;
-  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, ctx.maxTags ?? maxActiveTagsPerMember));
+  const maxTags = Math.max(1, Math.min(maxActiveTagsPerMember, Number.isFinite(ctx.maxTags) ? ctx.maxTags! : maxActiveTagsPerMember));
   const quoteOpen = quoteOpenByLength(trimmed);
 
   const tags: StructuredTagRecord[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const rejectedProtected = new Set<string>();
   const rejectedMinor = new Set<string>();
 
   let cursor = 0;
-  for (const rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
+  for (let rawClause of trimmed.split(CLAUSE_SPLIT_RE)) {
     const clauseStart = trimmed.indexOf(rawClause, cursor);
     cursor = clauseStart + rawClause.length;
     if (clauseStart >= 0 && quoteOpen[clauseStart]) continue;
-    if (THIRD_PARTY_RE.test(rawClause)) continue;
+    const thirdParty = THIRD_PARTY_RE.exec(rawClause);
+    if (thirdParty) {
+      const beforeThirdParty = rawClause.slice(0, thirdParty.index);
+      const separator = /(?:,|\bwith|\band)\s*$/i.exec(beforeThirdParty);
+      const companion = rawClause.slice(thirdParty.index).trimEnd();
+      if (!separator || /\b(?:said|says|told|wrote|asked|texted)\b/i.test(companion)) continue;
+      rawClause = beforeThirdParty.slice(0, separator.index);
+      const claim = normalizeTagPhrase(rawClause);
+      const self = SELF_TAG_RE.exec(claim);
+      if (!self && (separator[0].trim().toLowerCase() !== "with" || companion !== thirdParty[0])) continue;
+      const aliases = claim.slice(self?.[0].length ?? 0);
+      if (!aliases.split(" and ").every(phrase => TAG_ALIASES.has(phrase))) continue;
+    }
 
     const norm = normalizeTagPhrase(rawClause);
     if (!norm) continue;
@@ -174,7 +189,8 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       }
 
       const polarity = defaultPolarityFor(nodeMeta.facet, best.target, beforeWindow, negationWindow);
-      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment);
+      const tagEnd = wordRawOffsets[best.end]! + words[best.end]!.length;
+      const filterMode = defaultFilterModeFor(polarity, best.target, commaSegment, rawClause.slice(tagEnd));
 
       const allowed = isTagAllowedInContext(
         nodeMeta.id,
@@ -192,8 +208,15 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
       }
 
       const key = `${nodeMeta.id}|${polarity}`;
-      if (!seen.has(key) && tags.length < maxTags) {
-        seen.add(key);
+      const existingAt = seen.get(key);
+      const confidencePm = best.end > i ? 930 : 880;
+      if (existingAt !== undefined) {
+        const existing = tags[existingAt]!;
+        if (filterMode === "hard" && existing.filterMode === "soft") {
+          tags[existingAt] = { ...existing, filterMode, confidencePm };
+        }
+      } else if (tags.length < maxTags) {
+        seen.set(key, tags.length);
         tags.push({
           tagId: nodeMeta.id,
           facet: nodeMeta.facet,
@@ -201,7 +224,7 @@ export function extractTagsDeterministic(text: string, ctx: TagExtractContext): 
           filterMode,
           privacyScope: privacyScopeForTag(nodeMeta.id),
           provenance: "explicit_user",
-          confidencePm: best.end > i ? 930 : 880,
+          confidencePm,
           confirmedByMember: false,
         });
       }

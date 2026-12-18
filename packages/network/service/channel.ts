@@ -1104,7 +1104,7 @@ function lineQueue(rt: NetworkRuntime, o: LineQueueOptions): OutboundQueue {
     return decision.ok && !await rt.view.isCurrent(tx) ? { ok: false, reason: "network_state_changed", retryAt: o.clock.now() } : decision;
   };
   return new OutboundQueue({
-    sql: rt.db, clock: o.clock, provider: o.provider, line: o.line, app: o.app, checks, instance: rt.instance,
+    sql: rt.db, clock: o.clock, provider: o.provider, line: o.line, app: o.app, network: rt.id, checks, instance: rt.instance,
     recipientWindowKey: rt.outboundRecipientKey,
     perLinePerDay: num("BLOOIO_LINE_DAILY_CAP"), newChatsPerLinePerDay: num("BLOOIO_LINE_NEW_CHATS_PER_DAY"), ...o.limits, leakAllow: OWN_DOMAINS,
     onAlert: (id, why) => o.log(`[blooio] alert ${why} on ${id} (${o.app})`),

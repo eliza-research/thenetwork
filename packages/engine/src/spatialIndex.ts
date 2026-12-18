@@ -1,5 +1,5 @@
 import type { City, Facet, Member, MemberId, Presence } from "@thenetwork/core";
-import { ADULT_AGE, canBeMatched, DAY, EngineRng, findNeighborhood, getCity } from "@thenetwork/core";
+import { ADULT_AGE, canBeMatched, DAY, EngineRng, findNeighborhood, getCity, MAX_AGE } from "@thenetwork/core";
 import { tokenize } from "./embed.ts";
 import { hood } from "./packs/friendship/geo.ts";
 import { MARKET_ANCHOR_ZIP, normalizeZip, zipCentroid, zipForArea } from "./packs/love/zips.ts";
@@ -23,8 +23,10 @@ export function agesOverlap(ageA: number, minA: number, maxA: number, ageB: numb
 
 export function ageRangesOverlap(loA: number, hiA: number, loB: number, hiB: number): boolean {
   if (!(loA <= hiA) || !(loB <= hiB)) return false;
-  if (!canBeMatched(hiA) || !canBeMatched(hiB)) return false;
-  return loA <= hiB && loB <= hiA;
+  const aLo = Math.max(loA, ADULT_AGE), aHi = Math.min(hiA, MAX_AGE);
+  const bLo = Math.max(loB, ADULT_AGE), bHi = Math.min(hiB, MAX_AGE);
+  if (aLo > aHi || bLo > bHi) return false;
+  return aLo <= bHi && bLo <= aHi;
 }
 
 export function shouldUseExactScan(shardSize: number, threshold: number): boolean {
@@ -55,7 +57,12 @@ export interface HexCell {
   key: string;
 }
 
-export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): HexCell {
+export function latLonToHex(rawLat: number, rawLon: number, res: HexResolution = 6): HexCell {
+  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLon)) {
+    throw new RangeError(`latLonToHex needs finite coordinates (got lat=${rawLat}, lon=${rawLon})`);
+  }
+  const lat = Math.max(-90, Math.min(90, rawLat));
+  const lon = ((((rawLon + 180) % 360) + 360) % 360) - 180;
   const edgeKm = HEX_EDGE_KM[res];
   const yKm = lat * 111.32;
   const xKm = lon * 111.32 * Math.cos(lat * DEG_TO_RAD);
@@ -82,7 +89,7 @@ export function latLonToHex(lat: number, lon: number, res: HexResolution = 6): H
 }
 
 export function hexGridDisk(center: HexCell, k: number): string[] {
-  const ring = Math.max(0, Math.floor(k));
+  const ring = Number.isFinite(k) ? Math.max(0, Math.floor(k)) : 0;
   const out: string[] = [];
   for (let dq = -ring; dq <= ring; dq++) {
     const rLo = Math.max(-ring, -dq - ring);
@@ -104,7 +111,7 @@ export function popcnt32(x: number): number {
 }
 
 const hourInQuiet = (h: number, [s, e]: [number, number]): boolean =>
-  s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
+  !Number.isFinite(s) || !Number.isFinite(e) ? true : s === e ? false : s < e ? h >= s && h < e : h >= s || h < e;
 
 function setHourBit(mask: Uint32Array, offset: number, day: number, hour: number): void {
   const bit = day * 24 + hour;
@@ -411,19 +418,14 @@ export class SpatialIndex {
       this.ages[slot] = safeAge;
       if (!item.romance) {
         this.ageMin[slot] = ADULT_AGE;
-        this.ageMax[slot] = 120;
+        this.ageMax[slot] = MAX_AGE;
       } else {
         const r = item.romance;
-        if (Number.isFinite(r.ageMin) && Number.isFinite(r.ageMax) && r.ageMin <= r.ageMax && canBeMatched(r.ageMax)) {
-          const lo = Math.min(30000, Math.max(ADULT_AGE, Math.ceil(r.ageMin)));
-          const hi = Math.min(30000, Math.floor(r.ageMax));
-          if (lo <= hi && canBeMatched(hi)) {
-            this.ageMin[slot] = lo;
-            this.ageMax[slot] = hi;
-          } else {
-            this.ageMin[slot] = 30000;
-            this.ageMax[slot] = 0;
-          }
+        const lo = Math.max(ADULT_AGE, Math.ceil(r.ageMin));
+        const hi = Math.min(MAX_AGE, Math.floor(r.ageMax));
+        if (Number.isFinite(r.ageMin) && Number.isFinite(r.ageMax) && r.ageMin <= r.ageMax && lo <= hi) {
+          this.ageMin[slot] = lo;
+          this.ageMax[slot] = hi;
         } else {
           this.ageMin[slot] = 30000;
           this.ageMax[slot] = 0;
@@ -635,10 +637,12 @@ export class SpatialIndex {
     if (opts.pool !== undefined) {
       if (shouldUseExactScan(opts.pool.length, EXACT_SCAN_THRESHOLD)) {
         const exactIds: MemberId[] = [];
+        const seenSlots = new Set<number>();
         for (let i = 0; i < opts.pool.length; i++) {
           const id = opts.pool[i]!;
           const slot = this.idToSlot.get(id);
-          if (slot === undefined) continue;
+          if (slot === undefined || seenSlots.has(slot)) continue;
+          seenSlots.add(slot);
           if (passesHardGates(slot)) exactIds.push(id);
         }
         return { ids: exactIds, exact: true };
@@ -646,7 +650,7 @@ export class SpatialIndex {
       poolMask = new Uint8Array(M);
       for (let i = 0; i < opts.pool.length; i++) {
         const slot = this.idToSlot.get(opts.pool[i]!);
-        if (slot !== undefined) {
+        if (slot !== undefined && !poolMask[slot]) {
           poolMask[slot] = 1;
           shardSlots.push(slot);
         }

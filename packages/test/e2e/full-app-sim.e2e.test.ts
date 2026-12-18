@@ -6,7 +6,6 @@
 // spec/publicEventCatalog.md, "Story: Keep the deployed catalog current"
 // spec/venueSelection.md, "Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores"
 // spec/photoRetention.md, "Story: Add and remove photos for private matching"
-// spec/marketingPolicy.md, "Story: Gate Apollo enrichment credits, 10-platform outreach risk, and out-of-network quality intake"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "../../mock-services/src/twin-fetch.ts";
 import {
@@ -50,16 +49,13 @@ describe.skipIf(!pgAvailable)("Full-App Simulation Mode E2E (N=0 -> N=1 -> N=2..
     expect(rows.every(r => r.matching_enabled)).toBe(true);
   });
 
-  test("Phase 0 (N=0): imports public events, runs Marketing discovery + real PG bridge with zero egress", () => {
+  test("Phase 0 (N=0): imports public events with zero egress", () => {
     expect(summary.phases.phase0.publicEventsImported).toBeGreaterThan(0);
-    expect(summary.phases.phase0.marketingLeadsDiscovered).toBeGreaterThan(0);
-    expect(summary.phases.phase0.marketingBridgeMode).toBe("platform_pg");
     expect(summary.externalEgressAttempts).toBe(0);
   });
 
-  test("Phase 1 (N=1): web join + attribution webhook + R2/Clef photo + all-4-lane external recs + teen-safe + under-13 declined", () => {
+  test("Phase 1 (N=1): web join + R2/Clef photo + all-4-lane external recs + teen-safe + under-13 declined", () => {
     expect(summary.phases.phase1.coldStartMembersJoined).toBe(5);
-    expect(summary.phases.phase1.attributionWebhookEvents).toBeGreaterThanOrEqual(4);
     expect(summary.phases.phase1.lovePhotoId).toBeTruthy();
     expect(summary.phases.phase1.loveExternalRecsCount).toBeGreaterThan(0);
     expect(summary.phases.phase1.careerExternalRecsCount).toBeGreaterThan(0);

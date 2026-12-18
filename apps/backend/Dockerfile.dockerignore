@@ -6,7 +6,6 @@
 !tsconfig.json
 !packages/
 !apps/observatory/
-!apps/marketing/db/schema.sql
 !apps/site/public/fonts/host-grotesk.woff2
 !apps/backend/
 **/node_modules

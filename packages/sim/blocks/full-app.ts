@@ -1,7 +1,7 @@
 // The full-app block (`pnpm run sim --only full-app`):
-// Boots the REAL Platform + Network + Marketing + MCP stack over a throwaway Postgres (:54339)
+// Boots the REAL Platform + Network + MCP stack over a throwaway Postgres (:54339)
 // and loopback Digital Twins (`bootSimulationMode` + strict zero-egress `createTwinFetch`),
-// running Phase 0 (N=1 cold start) -> Phase 1 (self-marketing -> N=25+) -> Phase 2
+// running Phase 0 (N=1 cold start) -> Phase 1 (organic signups -> N=25+) -> Phase 2
 // (multi-lane matching, teen safety & teenStop parity, venue closure pivot, referrals -> N=60-80+,
 // and 6 deterministic chaos waves).
 import { pgAvailable, runFullAppSimulation } from "../src/fullAppSim.ts";
@@ -26,7 +26,6 @@ export async function fullAppBlock(b: Block, opts: { quick: boolean }): Promise<
     quick: opts.quick,
     cities: ["nyc"],
     citizensCount: opts.quick ? 60 : 120,
-    responseMode: "canned",
     enableChaosWaves: true,
   });
 

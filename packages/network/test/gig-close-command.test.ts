@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { careerSeats } from "@thenetwork/engine";
-import { gigFacts, gigFilledTarget, isGigCommand, pickGigToClose, type GigPosting } from "../src/gigs.ts";
+import { gigFacts, gigFilledTarget, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting } from "../src/gigs.ts";
 import { Mini } from "./mini.ts";
 
 const person = (id: string, name: string) => ({
@@ -27,6 +27,120 @@ function world() {
   const last = () => w.to("mgr").at(-1)?.body ?? "";
   return { w, gigs, last };
 }
+
+describe("gig read-back corrections", () => {
+  test.each([
+    ["$50.95/hr", "$50.95", 5095, 5095],
+    ["$50.01-$50.49/hr", "$50.01-$50.49", 5001, 5049],
+    ["50.50 to 60.75 dollars an hour", "$50.5-$60.75", 5050, 6075],
+    ["$60-$80/hr", "$60-$80", 6000, 8000],
+  ] as const)("shows the exact rate in the confirmation and posting for %s", async (rate, amount, rateMinCents, rateMaxCents) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer in Brooklyn " + rate);
+    expect(last()).toContain(amount + " hourly");
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ rateMinCents, rateMaxCents }]);
+    expect(w.facets.map(f => f.value)).toContain("Rate " + amount + "/hr");
+  });
+
+  test("a count correction replaces the old slots only after fresh confirmation", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need 2 designers in Brooklyn $50/hr");
+    expect(last()).toContain("2 slots");
+    await w.say("mgr", "yes, 3 slots");
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain("3 slots");
+    await w.say("mgr", "yes, 3 slots");
+    expect(gigs).toMatchObject([{ slots: 3 }]);
+  });
+
+  test.each([["0", "two", 2], ["21", "20", 20]] as const)("an invalid count of %s asks for a valid count", async (invalid, correction, slots) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need " + invalid + " designers in Brooklyn $50/hr");
+    expect(last()).toContain("whole number from 1 to 20");
+    await w.say("mgr", correction);
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain(slots + " slots");
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ slots }]);
+  });
+
+  test("a yes with another fee, conflicting units or a changed deadline cannot save stale terms", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer in Brooklyn $50/hr");
+    await w.say("mgr", "yes, $75/hr");
+    expect(last()).toContain("$75 hourly");
+    await w.say("mgr", "yes, $60/hr-$80/day");
+    expect(last()).toContain("What is the pay rate");
+    await w.say("mgr", "$90/hr");
+    await w.say("mgr", "yes, tomorrow");
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain("$90 hourly");
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ rateMinCents: 9000, rateUnit: "hourly", turnaround: "48h" }]);
+  });
+});
+
+describe("gig location edits", () => {
+  test.each([
+    ["in Brooklyn", "yes, remote", "remote", "remote"],
+    ["remote", "yes, onsite in Brooklyn", "onsite in brooklyn", "onsite"],
+    ["in Brooklyn", "yes, hybrid", "hybrid in brooklyn", "hybrid"],
+    ["in Brooklyn", "no, remote", "remote", "remote"],
+    ["in Brooklyn", "yes, in Williamsburg", "onsite in williamsburg", "onsite"],
+  ])("reads back a workplace edit from %s before saving: %s", async (initial, reply, shown, mode) => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer " + initial + " $50/hr");
+    expect(last()).toMatch(/Ready to post gig: designer/);
+    await w.say("mgr", reply);
+    expect(gigs).toHaveLength(0);
+    expect(last()).toContain(shown);
+    await w.say("mgr", "yes");
+    expect(gigs).toMatchObject([{ mode }]);
+  });
+
+  test("a refusal of the current work mode cannot confirm it", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "Need a designer in Brooklyn $50/hr");
+    await w.say("mgr", "yes, not onsite");
+    expect(gigs).toHaveLength(0);
+    await w.say("mgr", "remote");
+    expect(last()).toContain("remote");
+    await w.say("mgr", "yes, remote");
+    expect(gigs).toMatchObject([{ mode: "remote" }]);
+  });
+
+  test("a refusal clears the home flag in the saved posting", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr at my apartment");
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "not at my apartment, venue only");
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]!.privateHome).toBeFalsy();
+    expect(w.facets.flatMap(f => f.tags)).not.toContain("career:gig_private_home");
+  });
+
+  test("a yes that adds a home stop needs fresh confirmation and retains the trust requirement", async () => {
+    const { w, gigs, last } = world();
+    await w.onboard("mgr");
+    await w.say("mgr", "need a mover in Brooklyn $50/hr at the venue");
+    await w.say("mgr", "yes, at the venue and at my apartment");
+    expect(gigs).toHaveLength(0);
+    expect(last()).toMatch(/Ready to post gig: mover/);
+    await w.say("mgr", "yes");
+    expect(gigs).toHaveLength(1);
+    expect(gigs[0]!.privateHome).toBe(true);
+    expect(w.facets.flatMap(f => f.tags)).toContain("career:gig_private_home");
+  });
+});
 
 describe("gig close command", () => {
   test("a close text reads the gig back and the yes closes it", async () => {
@@ -292,5 +406,20 @@ describe("gig close command", () => {
     await w.say("mgr", "close my mover gig");
     expect(last()).toBe("You have no open gig posts.");
     expect(gigs).toHaveLength(0);
+  });
+
+  test("a gig rate written with a k suffix reads as thousands, like the job and exchange parsers", () => {
+    expect(parseGigPosting("need a photographer in Brooklyn $1k-$2k"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 100_000, rateMaxCents: 200_000 });
+    expect(parseGigPosting("need a photographer in Brooklyn $1.5k fixed"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 150_000, rateMaxCents: 150_000 });
+    expect(parseGigPosting("need a mover in Brooklyn $2k/day"))
+      .toMatchObject({ rateUnit: "daily", rateMinCents: 200_000, rateMaxCents: 200_000 });
+    expect(parseGigPosting("need a photographer in Brooklyn $500-$1k"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 50_000, rateMaxCents: 100_000 });
+    expect(parseGigPosting("need a mover in Brooklyn $50/hr"))
+      .toMatchObject({ rateUnit: "hourly", rateMinCents: 5_000, rateMaxCents: 5_000 });
+    expect(parseGigPosting("need a photographer in Brooklyn $1,500 fixed"))
+      .toMatchObject({ rateUnit: "fixed", rateMinCents: 150_000, rateMaxCents: 150_000 });
   });
 });

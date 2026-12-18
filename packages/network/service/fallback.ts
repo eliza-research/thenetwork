@@ -181,57 +181,6 @@ export interface SupplyGapPocketSignal {
   readonly observedAt: number;
 }
 
-function desireLaneForSupplyGap(appId: AppId | undefined, domain: ExternalRecDomain): string {
-  if (domain === "love" || appId === "love") return "soulmate_dating";
-  if (domain === "career" || appId === "career") return "money_work";
-  if (domain === "exchange") return "local_services";
-  if (appId === "ntwrk") return "elite_serendipity";
-  return "ideal_friends";
-}
-
-/**
- * Persists an anonymized adult-only k>=5 (or explicit cold-start) supply-gap pocket into
- * marketing.supply_gap_signals when the marketing schema is installed. Never stores member IDs or PII.
- */
-export async function recordSupplyGapSignalToMarketing(
-  tx: SQL | null,
-  signal: SupplyGapPocketSignal,
-): Promise<boolean> {
-  if (!tx) return false;
-  const distinctAdults = Math.max(0, Math.floor(signal.distinctAdults));
-  const explicitColdStart = signal.explicitColdStart === true;
-  if (distinctAdults < 5 && !explicitColdStart) return false;
-  try {
-    const [reg] = await tx<{ rel: string | null }[]>`
-      select to_regclass('marketing.supply_gap_signals') as rel`;
-    if (!reg?.rel) return false;
-    const appId: AppId = signal.appId ?? (signal.domain === "love" ? "love" : signal.domain === "career" ? "career" : "friendship");
-    const city = signal.city.trim().toLowerCase();
-    const desireLane = desireLaneForSupplyGap(appId, signal.domain);
-    const cleanTags = [...new Set(signal.tags.map(t => t.trim().toLowerCase()).filter(t => t.length > 0 && t.length <= 40))].slice(0, 8);
-    const observedAt = new Date(signal.observedAt);
-    await tx`
-      insert into marketing.supply_gap_signals (
-        city, app_id, domain, desire_lane, distinct_adults, engagement_count, top_tags, explicit_cold_start, observed_at, updated_at
-      ) values (
-        ${city}, ${appId}, ${signal.domain}, ${desireLane}, ${distinctAdults}, ${Math.max(1, Math.floor(signal.engagementCount))},
-        ${tx.array(cleanTags, "TEXT")}, ${explicitColdStart}, ${observedAt}, ${observedAt}
-      )
-      on conflict (city, app_id, domain, desire_lane) do update set
-        distinct_adults = greatest(marketing.supply_gap_signals.distinct_adults, excluded.distinct_adults),
-        engagement_count = greatest(marketing.supply_gap_signals.engagement_count, excluded.engagement_count),
-        top_tags = case when coalesce(array_length(excluded.top_tags, 1), 0) > 0 then excluded.top_tags else marketing.supply_gap_signals.top_tags end,
-        explicit_cold_start = marketing.supply_gap_signals.explicit_cold_start or excluded.explicit_cold_start,
-        observed_at = greatest(marketing.supply_gap_signals.observed_at, excluded.observed_at),
-        updated_at = excluded.updated_at`;
-    return true;
-  } catch (err) {
-    const code = (err as { code?: string })?.code;
-    if (code === "42P01" || code === "42501" || code === "3F000") return false;
-    throw err;
-  }
-}
-
 export const FALLBACK_SMS_SESSION_TTL_MS = 2 * HOUR;
 
 export interface WarmExternalEventPeerGroup {

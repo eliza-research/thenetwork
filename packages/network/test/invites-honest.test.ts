@@ -3,6 +3,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE } from "@thenetwork/core";
 import { directInviteVouch, inviteVouchEvidence, memberInvitationLink, type MemberInviteRequest } from "../src/invitation.ts";
+import { memberInviteVouchWeak } from "../../core/src/generated/memberInvitation.ts";
 import { Mini } from "./mini.ts";
 
 describe("no invite link: an unmet request does not wait for a friend's name", () => {
@@ -19,6 +20,59 @@ describe("no invite link: an unmet request does not wait for a friend's name", (
     await w.say("r", "Bummer");
     expect(w.to("r", from).map(s => s.body).join(" ")).not.toMatch(/nothing went to|invite/i);
   });
+});
+
+test("inviteVouchEvidence reads a fraction of a unit at its stated length", () => {
+  expect(inviteVouchEvidence("half of a year, know her well")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("half of a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("a quarter of a year, know her well")).toEqual({ durationMonths: 3, depth: "well" });
+  expect(inviteVouchEvidence("a quarter of a month, know her well")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("three quarters of a year, know her well")).toEqual({ durationMonths: 9, depth: "well" });
+  expect(inviteVouchEvidence("three quarters of a decade, know her well")).toEqual({ durationMonths: 90, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and half a year, close")).toEqual({ durationMonths: 30, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a quarter of a year, close")).toEqual({ durationMonths: 27, depth: "well" });
+  expect(inviteVouchEvidence("known him for 2 and a quarter years, somewhat")).toEqual({ durationMonths: 27, depth: "somewhat" });
+  expect(inviteVouchEvidence("one and a quarter months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("one and three quarters of a year, close")).toEqual({ durationMonths: 21, depth: "well" });
+  expect(inviteVouchEvidence("one year and three quarters, close")).toEqual({ durationMonths: 21, depth: "well" });
+  expect(inviteVouchEvidence("a  quarter of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("three  quarters of a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("known her a dozen years, close")).toEqual({ durationMonths: 144, depth: "well" });
+  expect(inviteVouchEvidence("known her half a dozen years, close")).toEqual({ durationMonths: 72, depth: "well" });
+  expect(inviteVouchEvidence("known her a dozen months, close")).toEqual({ durationMonths: 12, depth: "well" });
+  expect(inviteVouchEvidence("known her half a dozen months, close")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and a dozen months, close")).toEqual({ durationMonths: 36, depth: "well" });
+  expect(inviteVouchEvidence("known her half of a dozen months, close")).toEqual({ durationMonths: 6, depth: "well" });
+  expect(inviteVouchEvidence("known her three quarters of a dozen months, close")).toEqual({ durationMonths: 9, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 years and half of a dozen months, close")).toEqual({ durationMonths: 30, depth: "well" });
+  const recent = inviteVouchEvidence("known her a quarter of a dozen weeks, close");
+  expect(recent).toEqual({ durationMonths: 0, depth: "well" });
+  expect(memberInviteVouchWeak(recent!.durationMonths, recent!.depth)).toBe(true);
+  expect(inviteVouchEvidence("known her a couple dozen years, close")).toEqual({ durationMonths: 288, depth: "well" });
+  expect(inviteVouchEvidence("known her two dozen years, close")).toEqual({ durationMonths: 288, depth: "well" });
+  expect(inviteVouchEvidence("known her 2 dozen months, close")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("known her dozens of years, close")).toBeUndefined();
+  expect(inviteVouchEvidence("3 weeks and three quarters of a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+});
+
+test("inviteVouchEvidence reads a duration stated as under its amount below that amount", () => {
+  expect(inviteVouchEvidence("less than a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("under a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("not even a month yet, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("haven't known her a month yet, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("almost a month, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("less than two months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("almost a year, close")).toEqual({ durationMonths: 11, depth: "well" });
+  expect(inviteVouchEvidence("a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("more than a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("less than 0 months, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("less than zero months, close")).toEqual({ durationMonths: 0, depth: "well" });
+  expect(inviteVouchEvidence("not less than a month, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("no fewer than 30 days, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("it isn't under a year, close")).toEqual({ durationMonths: 12, depth: "well" });
+  expect(inviteVouchEvidence("less than a couple of months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("almost one and a quarter months, close")).toEqual({ durationMonths: 1, depth: "well" });
+  expect(inviteVouchEvidence("less than 3 weeks and 9 days, close")).toEqual({ durationMonths: 0, depth: "well" });
 });
 
 test("a withheld join receipt rides the next real reply once, after restart and a fresh consent check", async () => {
@@ -345,6 +399,36 @@ test("single-meeting vouches with intervening or past-time detail hold for weak_
   expect(inviteVouchEvidence("Well, we've known each other for 2 years and know him well")).toEqual({ durationMonths: 24, depth: "well" });
 });
 
+test("inviteVouchEvidence reads best friends as a strong depth, negated as somewhat", () => {
+  expect(inviteVouchEvidence("5 years, we're best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("known her 5 years, she's my best friend")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they're my best friend")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they're my best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, they are my best friends")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("4 months, not best friends yet")).toEqual({ durationMonths: 4, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, we aren't best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say we're best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, he isn't my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, she's not my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, we've never been best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say she's my best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, she is not my best friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, she isn't my best friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, she is not her best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, he isn't his best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they are not their best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say he's her best friend")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they're not my best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, they aren't my best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 months, wouldn't say they're my best friends")).toEqual({ durationMonths: 5, depth: "somewhat" });
+  expect(inviteVouchEvidence("we’ve been best friends for 5 months")).toEqual({ durationMonths: 5, depth: "well" });
+  expect(inviteVouchEvidence("5 months, my best friend's sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, she’s his best friend")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, they're his best friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, they're my best friends' sister")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
+});
+
 test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
   expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });
@@ -354,6 +438,28 @@ test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("a year and a couple of months, know her well")).toEqual({ durationMonths: 14, depth: "well" });
   expect(inviteVouchEvidence("a couple of years, know her well")).toEqual({ durationMonths: 24, depth: "well" });
   expect(inviteVouchEvidence("2 years and 3 kids, close friends")).toEqual({ durationMonths: 24, depth: "well" });
+});
+
+test("inviteVouchEvidence reads spelled amounts past twelve at their stated length", () => {
+  expect(inviteVouchEvidence("fifteen years, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("twenty years, close friends")).toEqual({ durationMonths: 240, depth: "well" });
+  // A compound reads whole, never as its unit alone.
+  expect(inviteVouchEvidence("twenty-five years, know her well")).toEqual({ durationMonths: 300, depth: "well" });
+  expect(inviteVouchEvidence("twenty five and a half years, close friends")).toEqual({ durationMonths: 306, depth: "well" });
+  expect(inviteVouchEvidence("thirty years and six months, know her well")).toEqual({ durationMonths: 366, depth: "well" });
+  expect(inviteVouchEvidence("twelve years, know her well")).toEqual({ durationMonths: 144, depth: "well" });
+});
+
+test("inviteVouchEvidence reads decades as ten-year durations", () => {
+  expect(inviteVouchEvidence("a decade, know her well")).toEqual({ durationMonths: 120, depth: "well" });
+  expect(inviteVouchEvidence("two decades, close friends")).toEqual({ durationMonths: 240, depth: "well" });
+  expect(inviteVouchEvidence("half a decade, know her well")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("a decade and a half, know her well")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("one and a half decades, close friends")).toEqual({ durationMonths: 180, depth: "well" });
+  expect(inviteVouchEvidence("a couple of decades, know her well")).toEqual({ durationMonths: 240, depth: "well" });
+  expect(inviteVouchEvidence("a decade and 6 months, know her well")).toEqual({ durationMonths: 126, depth: "well" });
+  expect(inviteVouchEvidence("a decade and a quarter, know her well")).toEqual({ durationMonths: 150, depth: "well" });
+  expect(inviteVouchEvidence("fifteen years, know her well")).toEqual({ durationMonths: 180, depth: "well" });
 });
 
 test("inviteVouchEvidence does not count a bare couple tail or a past-time tail as a second duration", () => {
@@ -534,4 +640,35 @@ test("directInviteVouch reads a partner and an in-law as family", () => {
   expect(directInviteVouch("Invite my brother-in-law Ben")).toEqual({ firstName: "Ben", relationship: "family" });
   expect(directInviteVouch("Don't invite my partner Sam.")).toBeUndefined();
   expect(directInviteVouch("My partner Sam would love this.")).toBeUndefined();
+});
+
+test("directInviteVouch reads the remaining immediate family as family", () => {
+  expect(directInviteVouch("Invite my daughter-in-law Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my son-in-law Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my stepmother Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my stepfather Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my stepdaughter Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my stepson Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my granddaughter Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my grandson Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my grandparent Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my grandchild Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Don't invite my daughter-in-law Ana.")).toBeUndefined();
+  expect(directInviteVouch("My stepmother Ana would love this.")).toBeUndefined();
+});
+
+test("directInviteVouch reads a qualified sibling as family", () => {
+  expect(directInviteVouch("Invite my older sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my younger brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my little sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my big brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my twin sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my step-sister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my stepsister Ana")).toEqual({ firstName: "Ana", relationship: "family" });
+  expect(directInviteVouch("Invite my half-brother Ben")).toEqual({ firstName: "Ben", relationship: "family" });
+  expect(directInviteVouch("Invite my half-friend Ana")).toBeUndefined();
+  expect(directInviteVouch("Invite my step workmate Ben")).toBeUndefined();
+  expect(directInviteVouch("Invite my olderbrother Ben")).toBeUndefined();
+  expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
+  expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });

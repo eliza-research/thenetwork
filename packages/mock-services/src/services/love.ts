@@ -566,6 +566,12 @@ export async function handleLoveRequest(
         response: jsonResponse({ error: "match_not_found", app, matchId }, 404),
       };
     }
+    if (action === "unmatch" && match.unmatched) {
+      return {
+        service: "love",
+        response: jsonResponse({ error: "match_unmatched", matchId }, 410),
+      };
+    }
     const updated: SeedLoveMatch = {
       ...match,
       unmatched: action === "unmatch" ? true : match.unmatched,

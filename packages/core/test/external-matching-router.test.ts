@@ -189,6 +189,31 @@ describe("rankExternalRecs", () => {
     expect(ranked).toHaveLength(3);
     expect(new Set(ranked.slice(0, 2).map(r => r.rec.provider)).size).toBe(2);
   });
+
+  test("does not resolve a rec neighborhood from inside another word in the rec copy", () => {
+    const admission = makeRec({
+      id: "admission_open_house",
+      city: "sf",
+      title: "Admission open house",
+      summary: "Free admission to the museum, all welcome.",
+      venue: undefined,
+    });
+    const mission = makeRec({
+      id: "mission_open_house",
+      city: "sf",
+      title: "Open house in the Mission",
+      summary: "Come by the Mission District studio.",
+      venue: undefined,
+    });
+    const ranked = rankExternalRecs(
+      [admission, mission],
+      { city: "sf", age: 30, neighborhood: "Richmond District", maxTravelMinutes: 45 },
+      NOW,
+    );
+    expect(ranked.map(r => r.rec.id)).toEqual(["mission_open_house", "admission_open_house"]);
+    expect(ranked[0]!.components.proximity).toBeGreaterThan(500);
+    expect(ranked[1]!.components.proximity).toBe(500);
+  });
 });
 
 describe("evaluateOpportunityRoute across N=1, 5, 15, 50", () => {

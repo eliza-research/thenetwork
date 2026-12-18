@@ -75,6 +75,10 @@ describe.skipIf(!pgAvailable)("member number change (Postgres)", () => {
     await b.login(A);
     const hashA = t.api.accounts.phoneHash(A), hashB = t.api.accounts.phoneHash(B);
     const requestedAt = new Date(t.now());
+    await sql`create schema marketing`;
+    await sql`create table marketing.pending_platform_stops (
+      phone_hash text primary key, reason text not null, requested_at timestamptz not null, retry_at timestamptz not null
+    )`;
     await sql`insert into marketing.pending_platform_stops (phone_hash, reason, requested_at, retry_at)
       values (${hashA}, 'operator_stop', ${requestedAt}, ${requestedAt}), (${hashB}, 'operator_stop', ${requestedAt}, ${requestedAt})`;
     expect((await t.join(b)).status).toBe(200);

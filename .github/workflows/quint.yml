@@ -1,8 +1,9 @@
 name: Whole-flow Quint
 
 on:
-  pull_request:
-    paths: &quint-paths
+  push:
+    branches: [main, develop]
+    paths:
       - 'spec/models/*.md'
       - '!spec/models/README.md'
       - 'packages/scripts/quint-check.ts'
@@ -20,9 +21,6 @@ on:
       - '.github/workflows/quint.yml'
       - '.github/actions/setup-pnpm-cache/**'
       - '.github/actions/setup-quint/**'
-  push:
-    branches: [main, develop]
-    paths: *quint-paths
   workflow_dispatch:
 
 permissions:
@@ -30,7 +28,7 @@ permissions:
 
 concurrency:
   group: quint-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   plan:
@@ -55,7 +53,7 @@ jobs:
         id: plan
         shell: bash
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.before }}
         run: |
           if [[ "$BASE" =~ ^[0-9a-f]{40}$ && ! "$BASE" =~ ^0+$ ]] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             timeout --kill-after=5s 20s git fetch --no-tags --depth=1 origin "$BASE" || true

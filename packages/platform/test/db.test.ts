@@ -17,12 +17,36 @@ const member = (sql: SQL, app: string, id: string) =>
   sql`insert into network.members (id, app_id, name, home_city, account_status) values (${id}, ${app}, ${id}, 'nyc', 'active')`;
 
 describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
+  test("retiring the legacy service preserves outstanding opt-outs and existing suppressions", async () => {
+    const url = await migratedDb("retire_queue");
+    urls.push(url);
+    const sql = new SQL({ url, max: 1 });
+    try {
+      await sql`create schema marketing`;
+      await sql`create table marketing.pending_platform_stops (
+        phone_hash text primary key, reason text not null, requested_at timestamptz not null
+      )`;
+      await sql`insert into platform.suppression values ('first', 'existing', '2026-01-01T00:00:00Z')`;
+      await sql`insert into marketing.pending_platform_stops values
+        ('first', 'operator_stop', '2026-02-01T00:00:00Z'), ('second', 'operator_stop', '2026-03-01T00:00:00Z')`;
+      await sql`update public.__migrations set id = '0134_retire_marketing' where id = '0135_retire_marketing'`;
+      expect((await migrate(url)).applied).toEqual(["0135_retire_marketing"]);
+      expect(await sql`select phone_hash, reason, at from platform.suppression order by phone_hash`).toEqual([
+        { phone_hash: "first", reason: "existing", at: new Date("2026-01-01T00:00:00Z") },
+        { phone_hash: "second", reason: "operator_stop", at: new Date("2026-03-01T00:00:00Z") },
+      ]);
+      expect(await sql`select * from marketing.pending_platform_stops`).toEqual([]);
+      expect(await sql`select platform.is_suppressed_phone_hash('second') as stopped`).toEqual([{ stopped: true }]);
+    } finally { await sql.close(); }
+  }, T);
+
   test("apply twice cleanly on a fresh database; the second run applies nothing", async () => {
     const url = await emptyDb("twice"); urls.push(url);
     const first = await migrate(url);
     // The list comes from the migrations folder (platform-M4): a new file needs no test change.
     expect(first.applied).toEqual(migrations().map(m => m.id));
     expect(first.applied).toContain("0134_concept_ids");
+    expect(first.applied).toContain("0135_retire_marketing");
     const second = await migrate(url);
     expect(second.applied).toEqual([]);
     const sql = new SQL({ url, max: 1 });
@@ -702,7 +726,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       }
     });
 
-    test("0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY and marketing tables enforce RLS", async () => {
+    test("0129 catalog: zero RLS-enabled tables lack FORCE ROW LEVEL SECURITY", async () => {
       const missingForce = await sql<{ fqname: string }[]>`
         select n.nspname || '.' || c.relname as fqname
         from pg_class c
@@ -715,16 +739,7 @@ describe.skipIf(!pgAvailable)("migrations (Postgres)", () => {
       `;
       expect(missingForce).toEqual([]);
 
-      const unprotectedMarketing = await sql<{ fqname: string }[]>`
-        select n.nspname || '.' || c.relname as fqname
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where c.relkind in ('r', 'p')
-          and n.nspname = 'marketing'
-          and (c.relrowsecurity = false or c.relforcerowsecurity = false)
-        order by 1
-      `;
-      expect(unprotectedMarketing).toEqual([]);
+      expect(await sql`select to_regnamespace('marketing') as schema`).toEqual([{ schema: null }]);
     });
   });
 });

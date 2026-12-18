@@ -11,6 +11,7 @@ import {
   DAY,
   DEFAULT_MATCHMAKER_REGISTRY,
   detectExternalPromptInjection,
+  devMockServicesBaseUrl,
   evaluateContactExternalProspect,
   ExternalProspectCache,
   getCity,
@@ -23,6 +24,7 @@ import {
   prospectConsentSingleOnly,
   RealClock,
   recruitingChannelToProspectPlatform,
+  resolvePublicHttpsUrl,
   scoreExternalProspect,
   transitionSourcingTicket,
   validateMatchmakerOutboundScript,
@@ -348,6 +350,7 @@ export interface ExternalMatchmakerRunnerOptions {
   readonly registry?: CityMatchmakerRegistry;
   readonly prospectCache?: ExternalProspectCache;
   readonly hmacSecret?: string;
+  readonly platformPhoneHash?: (phoneE164: string) => string;
   readonly adapters?: readonly ExternalPlatformAdapter[];
   readonly perPlatformHourlyLimit?: number;
   readonly perPlatformDailyCap?: number;
@@ -357,6 +360,17 @@ export interface ExternalMatchmakerRunnerOptions {
 
 function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/, "");
+}
+
+function resolveCredentialBaseUrl(
+  override: string | undefined,
+  env: Record<string, string | undefined>,
+): string | undefined {
+  const validated = resolvePublicHttpsUrl(override, { allowDevLoopback: true, env });
+  if (!validated) return undefined;
+  const parsed = new URL(validated);
+  if (parsed.search || parsed.hash) return undefined;
+  return stripTrailingSlashes(validated);
 }
 
 function parsePositiveIntEnv(
@@ -409,7 +423,7 @@ export class LoveTwinAdapter implements ExternalPlatformAdapter {
     if (this.explicitBaseUrl?.trim()) {
       return stripTrailingSlashes(this.explicitBaseUrl.trim());
     }
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/love/${this.channel}/v1`;
     }
@@ -593,12 +607,10 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
   readonly supportedApps: readonly AppId[] = ["career"];
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string {
-    if (env.UPWORK_API_BASE_URL?.trim()) {
-      return `${stripTrailingSlashes(env.UPWORK_API_BASE_URL.trim())}/v1`;
-    }
-    if (env.MOCK_SERVICES_URL?.trim()) {
-      return `${stripTrailingSlashes(env.MOCK_SERVICES_URL.trim())}/exchange/upwork/v1`;
-    }
+    const override = resolveCredentialBaseUrl(env.UPWORK_API_BASE_URL, env);
+    if (override) return `${override}/v1`;
+    const mockRoot = devMockServicesBaseUrl(env);
+    if (mockRoot) return `${mockRoot}/exchange/upwork/v1`;
     return "https://api.upwork.com/api/v1";
   }
 
@@ -610,6 +622,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
       if (queryStr) qs.set("q", queryStr);
       const res = await ctx.fetchImpl(`${base}/jobs?${qs.toString()}`, {
         method: "GET",
+        redirect: "error",
         headers: {
           accept: "application/json",
           ...(ctx.env.UPWORK_API_TOKEN ? { authorization: `Bearer ${ctx.env.UPWORK_API_TOKEN}` } : {}),
@@ -665,6 +678,7 @@ export class UpworkTwinAdapter implements ExternalPlatformAdapter {
     const bidCents = typeof candidate.metadata?.budgetCents === "number" ? candidate.metadata.budgetCents : 50_000;
     const res = await ctx.fetchImpl(`${base}/proposals`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
@@ -720,12 +734,10 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
   readonly supportedApps: readonly AppId[] = ["career"];
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string {
-    if (env.YC_API_BASE_URL?.trim()) {
-      return `${stripTrailingSlashes(env.YC_API_BASE_URL.trim())}/v1`;
-    }
-    if (env.MOCK_SERVICES_URL?.trim()) {
-      return `${stripTrailingSlashes(env.MOCK_SERVICES_URL.trim())}/jobs/yc/v1`;
-    }
+    const override = resolveCredentialBaseUrl(env.YC_API_BASE_URL, env);
+    if (override) return `${override}/v1`;
+    const mockRoot = devMockServicesBaseUrl(env);
+    if (mockRoot) return `${mockRoot}/jobs/yc/v1`;
     return "https://api.ycombinator.com/v1";
   }
 
@@ -737,6 +749,7 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
       if (queryStr) qs.set("q", queryStr);
       const res = await ctx.fetchImpl(`${base}/cofounders?${qs.toString()}`, {
         method: "GET",
+        redirect: "error",
         headers: {
           accept: "application/json",
           ...(ctx.env.YC_API_TOKEN ? { authorization: `Bearer ${ctx.env.YC_API_TOKEN}` } : {}),
@@ -791,6 +804,7 @@ export class YCombinatorTwinAdapter implements ExternalPlatformAdapter {
     const base = this.resolveBaseUrl(ctx.env);
     const res = await ctx.fetchImpl(`${base}/intros`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
@@ -850,7 +864,7 @@ export class ExchangeTwinAdapter implements ExternalPlatformAdapter {
   }
 
   private resolveBaseUrl(env: Record<string, string | undefined>): string | null {
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/exchange`;
     }
@@ -1000,7 +1014,7 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
   readonly supportedApps: readonly AppId[] = ["career", "friendship", "ntwrk"];
 
   private resolveLinkedInBase(env: Record<string, string | undefined>): string {
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/social/linkedin`;
     }
@@ -1008,7 +1022,7 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
   }
 
   private resolveApolloBase(env: Record<string, string | undefined>): string {
-    const mockRoot = env.MOCK_SERVICES_URL?.trim() || env.MARKETING_MOCK_BASE_URL?.trim();
+    const mockRoot = devMockServicesBaseUrl(env);
     if (mockRoot) {
       return `${stripTrailingSlashes(mockRoot)}/apollo/api/v1`;
     }
@@ -1032,6 +1046,7 @@ export class LinkedInTwinAdapter implements ExternalPlatformAdapter {
     const cityLabel = CITY_LOCATION_LABELS[req.city] ?? getCity(req.city)?.name ?? req.city;
     const searchRes = await ctx.fetchImpl(`${apolloBase}/mixed_people/search`, {
       method: "POST",
+      redirect: "error",
       headers: {
         "content-type": "application/json",
         accept: "application/json",
@@ -1173,6 +1188,7 @@ export class ExternalMatchmakerRunner {
   readonly registry: CityMatchmakerRegistry;
   readonly prospectCache: ExternalProspectCache;
   private readonly hmacSecret: string;
+  private readonly platformPhoneHash: (phoneE164: string) => string | Promise<string>;
   private readonly adapters = new Map<ExternalRecruitingChannel, ExternalPlatformAdapter>();
   private readonly perPlatformHourlyLimit: number;
   private readonly perPlatformDailyCap: number;
@@ -1204,6 +1220,7 @@ export class ExternalMatchmakerRunner {
       throw new Error("ExternalMatchmakerRunner requires PLATFORM_HASH_KEY (at least 16 characters)");
     }
     this.hmacSecret = resolvedSecret;
+    this.platformPhoneHash = opts.platformPhoneHash ?? (phone => computeProspectHmacHash(this.hmacSecret, `phone:${phone}`));
     this.prospectCache = opts.prospectCache ?? new ExternalProspectCache(this.hmacSecret);
     this.perPlatformHourlyLimit = opts.perPlatformHourlyLimit
       ?? parsePositiveIntEnv(this.env, "NETWORK_EXTERNAL_MATCHMAKER_PLATFORM_HOURLY_LIMIT", 10);
@@ -1288,18 +1305,22 @@ export class ExternalMatchmakerRunner {
     const now = this.clock.now();
     const dedupeHash = await this.computeDedupeHash(input.channel, input.externalHandle);
     const phoneHash = input.phoneE164 ? await this.computePhoneHash(input.phoneE164) : undefined;
-    return this.isHashSuppressed(dedupeHash, phoneHash, now);
+    return this.isHashSuppressed(dedupeHash, phoneHash, now, input.phoneE164);
   }
 
   private async isHashSuppressed(
     dedupeHash: string,
     phoneHash: string | undefined,
     now: number,
+    phoneE164?: string,
   ): Promise<boolean> {
     if (this.prospectCache.isSuppressed(dedupeHash, phoneHash, now)) return true;
     if (this.meetup) {
-      if (phoneHash && await this.meetup.isPhoneHashSuppressed(phoneHash).catch(() => false)) {
-        return true;
+      // Existing prospects use an unprefixed hash. Platform opt-outs use the phone: namespace.
+      if (phoneHash && await this.meetup.isPhoneHashSuppressed(phoneHash)) return true;
+      if (phoneE164) {
+        const platformHash = await this.platformPhoneHash(phoneE164.replace(/\s+/g, ""));
+        if (await this.meetup.isPhoneHashSuppressed(platformHash)) return true;
       }
       const rows = await this.meetup.sql<{ dedupe_hash: string }[]>`
         select dedupe_hash from platform.external_prospect_suppressions
@@ -2160,6 +2181,20 @@ export class ExternalMatchmakerRunner {
         };
         this.ticketStore.set(ticketId, awaitingRec);
         processedTickets.push(awaitingRec);
+        continue;
+      }
+
+      // A phone can first become available in the reply, after the handle-only check.
+      if (effectivePhone && await this.isHashSuppressed(selectedDedupeHash, phoneHash, this.clock.now(), effectivePhone)) {
+        blocked.push({
+          reason: "suppressed_tombstone",
+          channel: selectedCandidate.channel,
+          candidateId: selectedCandidate.platformCandidateId,
+          memberId: req.memberId,
+          ticketId,
+          timestampMs: this.clock.now(),
+        });
+        await advance("closed", { closedReason: "suppressed" });
         continue;
       }
 

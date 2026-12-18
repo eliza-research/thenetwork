@@ -4,7 +4,7 @@ The runtime commands below use the current project entrypoints. The [pre-migrati
 
 The [product spec](../README.md) and its [stories](../stories.md) and [pilot plan](../pilot.md) carry the operative requirements. This source preserves the earlier decisions, research and requirements by original section number. Some sections reflect earlier policy and delivery plans.
 
-Exported from [The Network PRD in Google Docs](https://docs.google.com/document/d/1lLQAZNAMSC_yHCkUBVbp1CCwvyR17PuvV7TnpfuY8Xc/edit) on 2026-11-12. The export's three images are local attachments here.
+Exported from [The Network PRD in Google Docs](https://docs.google.com/document/d/1lLQAZNAMSC_yHCkUBVbp1CCwvyR17PuvV7TnpfuY8Xc/edit) on 2026-11-12. The two diagrams are local attachments.
 
 ---
 
@@ -18,7 +18,7 @@ Exported from [The Network PRD in Google Docs](https://docs.google.com/document/
 
 *The Network is an intelligence for discovering and activating the latent potential between people. It creates the conditions for useful, surprising, meaningful things to happen \- without requiring people to spend more of their lives managing social coordination.*
 
-*Version 0.2 (October 5, 2026). This revision resolves every review comment, adds a precise MVP definition (Section 28), all user flows (29), an Eliza platform gap analysis (30), MVP architecture and subsystem specs (31-33), the testing and simulation strategy (34), the admin and analytics console (35), the remaining launch requirements (36), the MVP build plan (37), and the review decision log (38). Sections 18-19 (business model and Commons) are explicitly deferred until after MVP. Section 40 (October 8, 2026\) adds the multi-app platform: three apps for work, friendship and love, powered by The Network.*
+*Version 0.2 (October 5, 2026). This revision resolves every review comment, adds a precise MVP definition (Section 28), all user flows (29), an Eliza platform gap analysis (30), MVP architecture and subsystem specs (31-33), the testing and simulation strategy (34), the admin and analytics console (35), the remaining launch requirements (36), the MVP build plan (37), and the review decision log (38). Section 40 (October 8, 2026\) adds the multi-app platform: three apps for work, friendship and love, powered by The Network.*
 
 # **Contents**
 
@@ -29,8 +29,6 @@ Exported from [The Network PRD in Google Docs](https://docs.google.com/document/
 3\. Product vision, goals, and non-goals
 
 4\. Foundational product principles
-
-5\. Capital as a vector
 
 6\. The opportunity model: engineered synchronicity
 
@@ -56,17 +54,13 @@ Exported from [The Network PRD in Google Docs](https://docs.google.com/document/
 
 17\. Privacy, consent, safety, and inference boundaries
 
-18\. Regenerative business model \- no monthly membership fee
-
-19\. Network Commons and capital regeneration
-
 20\. Validation plan: social hypotheses and mechanical tests
 
 21\. Metrics and instrumentation
 
 22\. Technical architecture and implementation requirements
 
-23\. Human operations, governance, and stewardship
+23\. Human operations and stewardship
 
 24\. Failure modes and mitigations
 
@@ -98,7 +92,7 @@ Exported from [The Network PRD in Google Docs](https://docs.google.com/document/
 
 38\. Review decisions and comment resolution log
 
-39\. Growth, network capital, and member ownership
+39\. Matching opportunities and growth
 
 40\. Work, friendship, love: the multi-app platform
 
@@ -120,9 +114,9 @@ The Network is a real-world social intelligence layer. It learns what people car
 
 The Network is not primarily a dating product, friendship product, services marketplace, professional network, volunteer app, event platform, or mutual-aid marketplace. It must be general enough to produce all of those outcomes without defining itself by any one of them. The three apps in Section 40 are lenses on the same network, not a narrowing of it. Its unit of value is an opportunity: a plausible configuration of people and circumstances that can make a life larger, easier, more connected, more useful, more surprising, or more meaningful.
 
-The product should feel like engineered synchronicity. The member does not receive a stream of assigned tasks. Instead, the agent occasionally notices that something interesting has become possible: someone nearby needs exactly the kind of help the member likes giving; two people have a reason to meet; a friend-of-a-friend has a capability that could unlock a problem; an underused room plus an organizer plus six curious people could become a dinner; a business has unused capacity that can become a community experience; a person is already going somewhere and someone else would enjoy joining.
+The product should feel like engineered synchronicity. The member does not receive a stream of assigned tasks. Instead, the agent occasionally notices that something interesting has become possible: someone nearby needs exactly the kind of help the member likes giving; two people have a reason to meet; a friend-of-a-friend has a capability that could unlock a problem; an underused room plus an organizer plus six curious people could become a dinner; a person is already going somewhere and someone else would enjoy joining.
 
-The Network is valuable when it increases the reachable possibility of a person's life while decreasing the effort required to coordinate it. It should create surface area, not screen time. It should make people more capable outside the product, not more dependent on it. The goal is to grow the network's capability: more people, skills, knowledge, trust, and warm paths within reach. Members build the Network and, after the MVP, will own it (Section 39); introductions are one output among several. The Network powers three apps that share one engine, one database, one admin panel and one phone login: work (peon.biz), friendship (friends.help) and love (slop.date). slop.date launches first, with ntwrk.party as the home page (Section 40).
+The Network is valuable when it increases the reachable possibility of a person's life while decreasing the effort required to coordinate it. It should create surface area, not screen time. It should make people more capable outside the product, not more dependent on it. The goal is to grow the network's capability: more people, skills, knowledge, trust, and warm paths within reach. The Network powers three apps that share one engine, one database, one admin panel and one phone login: work (peon.biz), friendship (friends.help) and love (slop.date). slop.date launches first, with ntwrk.party as the home page (Section 40).
 
 *Network effects matter: by Metcalfe's law, a network's value grows roughly with the square of its connected members, which is why density within each city matters more than total size (Section 25.1).*
 
@@ -133,7 +127,6 @@ The Network is valuable when it increases the reachable possibility of a person'
 * **For the member:** more chances to matter, receive support, meet people for real reasons, try things, and encounter a wider life without managing an endless social calendar.
 * **For the network:** every good interaction creates new edges, information, trust, capability, and future possibilities.
 * **For the agent:** solve things itself when possible; ask a human only when human participation creates meaningful additional value.
-* **For the company:** make money when new economic value or new capacity is created, while returning a defined share of that value to the network's future capability.
 
 ## **1.2 What must be true for this to work**
 
@@ -153,11 +146,11 @@ The Network is valuable when it increases the reachable possibility of a person'
 
 8\. It must work through ordinary channels \- especially phone and existing AI assistants \- rather than requiring constant app engagement. It must not build profiles of people who have not joined: no scraped or shadow profiles. Growth comes from a carefully invited seed of high-quality members, and early value comes from single-player concierge help (events, places, plans) until the graph is dense enough for high-conviction introductions.
 
-9\. Its economic model must not let money buy social rank, preferential access to people, or algorithmic favoritism.
+9\. Money must never buy social rank, preferential access to people, or algorithmic favoritism.
 
 ## **1.3 MVP at a glance**
 
-The MVP is slop.date in New York City, the first app on The Network's shared platform (Section 40). People join by texting the one Blooio iMessage line ("love") or through their own AI assistant, which reads the site's skill file and submits a profile through the MCP server (28.3). Adults are matched by lowest stated age (18+); members aged 13-17 may join but are never matched. The engine with the love pack proposes pairs, and a human reviews every proposal before the first anonymous probe, which contains no photo. On mutual yes the agent books a first date at a public venue, and anything the two exchange (messages, numbers, photos) goes through the agent with consent per item. The four sites are on Cloudflare Pages and the shared backend runs on Railway. The team runs it from the admin console (the Observatory) and validates it with simulations, integration tests and end-to-end tests (Section 34). The Network's own matching follows in New York; San Francisco comes after the expansion gates (25.6). Payments, the Commons, the native app and hosted-assistant connectors beyond onboarding come later.
+The MVP is slop.date in New York City, the first app on The Network's shared platform (Section 40). People join by texting the one Blooio iMessage line ("love") or through their own AI assistant, which reads the site's skill file and submits a profile through the MCP server (28.3). Adults are matched by lowest stated age (18+); members aged 13-17 may join but are never matched. The engine with the love pack proposes pairs, and a human reviews every proposal before the first anonymous probe, which contains no photo. On mutual yes the agent books a first date at a public venue, and anything the two exchange (messages, numbers, photos) goes through the agent with consent per item. The four sites are on Cloudflare Pages and the shared backend runs on Railway. The team runs it from the admin console (the Observatory) and validates it with simulations, integration tests and end-to-end tests (Section 34). The Network's own matching follows in New York; San Francisco comes after the expansion gates (25.6). Payments, the native app and hosted-assistant connectors beyond onboarding come later.
 
 # **2\. Problem: why lives contract**
 
@@ -172,7 +165,7 @@ People often say they do not have time. Clock time is real, especially during de
 | Low social energy | "A new person might be great, but I cannot handle an awkward night." | Use warm paths, context, bounded duration, group formats, and easy exits. |
 | Opportunity-cost anxiety | "I could spend that evening recovering or seeing someone I already love." | Only interrupt when expected value is high; attach opportunities to existing plans. |
 | Convenience and efficiency | Delivery, remote work, streaming, and direct-to-door services remove incidental encounters. | Create low-friction real-world collisions around existing routines. |
-| Weakening repeated contact | Friendship move, have children, change jobs, or become logistically distant. | Support second and third encounters and local recurring patterns. |
+| Weakening repeated contact | Friends move, have children, change jobs, or become logistically distant. | Support second and third encounters and local recurring patterns. |
 | Fear of imposing | People avoid asking for help and avoid offering it. | Normalize both giving and receiving; make scope explicit and consent-based. |
 | Identity hardening | "I am not someone who does that." | Introduce carefully chosen expansion opportunities outside the user's usual pattern. |
 | Exhaustion | An interesting plan loses to the couch. | Sometimes give time back before asking for more time. |
@@ -193,7 +186,7 @@ Examples include pairing people who are already going to the same museum, findin
 
 ## **3.1 Vision**
 
-Build a network that becomes increasingly capable of creating useful, surprising, and meaningful outcomes as its members, relationships, locations, resources, and economic capacity grow. The product should make members feel that they are part of something that learns with them, remembers what matters, and becomes more useful because they helped build it.
+Build a network that becomes increasingly capable of creating useful, surprising, and meaningful outcomes as its members, relationships, locations, and resources grow. The product should make members feel that they are part of something that learns with them, remembers what matters, and becomes more useful because they helped build it.
 
 ## **3.2 Overarching goals**
 
@@ -204,7 +197,6 @@ Build a network that becomes increasingly capable of creating useful, surprising
 * Build a high-quality local social graph that understands who knows whom, who has met, and the contexts in which people interact well.
 * Let the system use extended personal networks through permissioned warm forwarding rather than shadow profiling nonmembers.
 * Become portable across SMS/voice, native app, web, and third-party AI assistants.
-* Generate revenue without a monthly member fee and use commercial activity to increase the network's future capacity.
 * Make members more autonomous and connected outside the product over time.
 
 ## **3.3 Explicit non-goals**
@@ -224,9 +216,9 @@ Build a network that becomes increasingly capable of creating useful, surprising
 | 1\. Create conditions, not outcomes. | The Network can create a reason to meet; it cannot promise friendship, romance, fulfillment, or success. |
 | 2\. Human attention is scarce. | AI, search, local knowledge, and existing resources should be exhausted before asking people for help unless the human interaction is itself the value. This also applies to learning about members: use what the member has connected or already said before asking them a question. |
 | 3\. Nothing happening is a valid state. | The product should be willing to say "nothing needs your attention right now." Silence increases trust in interruptions. |
-| 4\. Belonging is not subscription-gated. | No recurring consumer membership fee. A member's place in the Network is not conditional on paying monthly dues. (A voluntary paid governance membership, discussed in Sections 19 and 27 (earlier idea, superseded by 39.4), would confer voice only, never belonging or social priority.) |
-| 5\. Money buys capacity, never people. | Commercial spending can fund venues, transport, tools, professional work, childcare, materials, or experiences; it cannot buy social rank or obligation. |
-| 6\. Capital is multidimensional. | Time, attention, social reach, skill, space, knowledge, and money are different forms of capacity and must not be collapsed into one score. Internally the system does keep contextual estimates (for example, reliability for a type of commitment, or confidence in a claimed skill) on an open, extensible ontology. These are never collapsed into one universal score and are never shown to members. |
+| 4\. Belonging is not subscription-gated. | No recurring consumer membership fee. A member's place in the Network is not conditional on paying monthly dues. |
+| 5\. Matching is independent of payment. | No one can buy access to a member or a higher rank in matching. |
+| 6\. Match on relevant evidence. | Keep confidence in skills and reliability for each type of commitment private and separate. Never combine them into a universal score. |
 | 7\. Declining is healthy behavior. | A no protects the network from resentment and burnout. Declining an opportunity never reduces reliability. |
 | 8\. Reliability is contextual. | Follow-through on an accepted commitment matters; "good person" scores do not. |
 | 9\. Participation has seasons. | Open, Normal, Quiet, and Receiving states allow members to change capacity without being treated as churn. These are not online/away statuses. They describe how much proactive contact a member wants and about what (Section 7.2). |
@@ -235,47 +227,10 @@ Build a network that becomes increasingly capable of creating useful, surprising
 | 12\. Expansion matters alongside fit. | The system should sometimes offer a carefully chosen experience outside the user's existing pattern. |
 | 13\. Privacy includes inference. | Do not use one person's private information in a way that reveals it indirectly to another. |
 | 14\. The product should disappear when it succeeds. | People who become friends, collaborators, or direct contacts should not need the Network to mediate forever. |
-| 15\. The Network itself should regenerate. | Economic activity and participation should increase future network capacity, not merely extract value from it. |
-
-# **5\. Capital as a vector**
-
-The Network should model wealth as a vector of heterogeneous forms of capital. This is a conceptual and technical foundation, not a member score. The network is powerful because different forms of capital can combine and transform into one another.
-
-![Capital-vector diagram showing financial, social, human, physical, cultural, attention, and time capital combining into an opportunity.](capital-vector.png)
-
-## **5.1 Core capital dimensions**
-
-| Dimension | Definition | Examples | Typical constraints |
-| :---- | :---- | :---- | :---- |
-| Financial capital (F) | Actual money that can fund activity or remove a barrier. | Cash, sponsorship, grants, paid transactions. | Budget, purpose restrictions, legal/tax treatment. |
-| Social capital (S) | Permissioned relationships and reachable trust paths. | Friendship, colleagues, family, warm introductions, community ties. | Consent, tie strength, privacy, reciprocity, social risk. |
-| Human capital (H) | Skills, knowledge, judgment, lived experience, and practiced capability. | Cooking, design, local knowledge, mentoring, languages. | Qualification, willingness, context, professional boundaries. |
-| Physical capital (P) | Things and spaces that can enable an outcome. | Rooms, rooftops, cars, tools, equipment, spare tickets. | Ownership, insurance, scheduling, access. |
-| Cultural capital (K) | Traditions, taste, local context, rituals, stories, norms, and scene knowledge. | Knowing the neighborhood, hosting traditions, music scenes, cultural fluency. | Appropriateness, consent, community boundaries. |
-| Attention (A) | Willingness and capacity to notice, listen, think, care, or coordinate. | Listening for 20 minutes, reviewing a plan, making an introduction. | Fatigue, frequency, emotional load. |
-| Time (T) | Available human capacity over a specific interval. | 15 minutes tonight, two hours Saturday, monthly hosting. | Schedule, energy, unpredictability, travel. |
-
-## **5.2 Formal model**
-
-For a member i at time t, define a conceptual capital state: C\_i(t) \= \[F\_i, S\_i, H\_i, P\_i, K\_i, A\_i, T\_i\]. Each component is itself structured rather than a scalar. For example, H\_i contains capability categories and confidence; S\_i is fundamentally a permissioned relationship graph; T\_i varies by time window; P\_i includes resources with availability and access constraints.
-
-An opportunity o has a required capital profile R\_o and an expected created-capital profile G\_o. Matching seeks a configuration of participants whose permissioned contribution vectors complement R\_o while keeping activation cost, social risk, privacy risk, and load acceptable. The goal is not to maximize \|\|C\_i\|\|. There is no meaningful notion that one member is simply "wealthier" because their vector is larger.
-
-*Capital is a vector, not a score. Opportunity comes from complementarity, not rank.*
-
-## **5.3 Capital transformation**
-
-Financial capital is especially useful because it can transform into other forms: paying for a room creates physical capacity; paying for transport or childcare creates time; paying an organizer creates attention; underwriting a workshop creates cultural and human capital; funding a shared dinner can create new social edges. This is the foundation for a regenerative business model.
-
-The product should eventually track network-level capital deltas for major programs. The goal is not to assign fake dollar values to friendship. The goal is to observe whether spending created durable new capacity: more available hosts, more reachable neighborhoods, more recurring relationships, more bookable space, more members with practiced facilitation skills, or lower participation friction.
-
-## **5.4 What members see**
-
-Members should not see an abstract capital score. They can see human-readable inventories such as "things I like helping with," "things I am open to sharing," "people I am comfortable forwarding to," "places I can sometimes host," "what I want more of," and "my current capacity." At the network level, members may see collective capability stories: "The Network can now reliably welcome newcomers in five neighborhoods" or "we have enough musicians to assemble a small band."
 
 # **6\. The opportunity model: engineered synchronicity**
 
-Opportunity is the core product object. An opportunity is a proposed configuration of people, resources, timing, place, context, and intent that could create meaningful net value if activated. It may originate from a direct request, an offer, a desire, an event in the world, a relationship path, unused commercial capacity, or the agent's recognition of a pattern nobody explicitly asked it to find.
+Opportunity is the core product object. An opportunity is a proposed configuration of people, resources, timing, place, context, and intent that could create meaningful net value if activated. It may originate from a direct request, an offer, a desire, an event in the world, a relationship path, or the agent's recognition of a pattern nobody explicitly asked it to find.
 
 ![Opportunity lifecycle diagram: Notice, Compose, Permission, Match, Invite, Interact, and Learn.](opportunity-lifecycle.png)
 
@@ -289,14 +244,13 @@ Opportunity is the core product object. An opportunity is a proposed configurati
 | Extended network | "My cousin works in theater." | Ask the member to forward; do not shadow-profile the cousin. |
 | Place/event | Several compatible members are already near the same public event. | Attach to existing time; high serendipity potential. |
 | Cause | A local garden needs four people Saturday. | Must align with member's stated cause interest and capacity. |
-| Unused physical/commercial capacity | A studio has three empty seats Tuesday. | Can become sponsored or paid opportunity inventory. |
 | Network need | A new neighborhood cluster lacks a host. | The Network may create opportunities that strengthen its topology. |
 | Standing intent | "I want to start a band with people who like rock." "I want to meet climate founders." "I am open to love." | Overt, durable wants that the member has made room for. Matched asynchronously as new members and events arrive. Capacity is checked on both sides before anyone is contacted. |
 | Romantic interest (opt-in) | A member has opted in to romance and described what they are looking for. | Only between adult members who both opted in; delivered as dinners, activities, or friend-of-a-friend introductions rather than swipe-style matches. |
 | Professional goal | "I am hiring a designer." "I want a cofounder." "I want to meet people in biotech." | Common early demand; often satisfiable by intros between members with shareable work context. |
 | Fun / play | "Surprise me this weekend." A karaoke night with two open spots. | Synchronicity for its own sake: playful, low-stakes, time-bounded invitations. |
 | External world (single-player) | Luma, Partiful, Eventbrite, Cerebral Valley, venue calendars, listings. | The agent recommends events and places directly, and turns them into opportunities when two or more compatible members are going or would go. |
-| Member introduction | "You would really like my friend Theo." | Members are encouraged to introduce people; the Network handles both sides privately. A primary growth and social-capital mechanism. |
+| Member introduction | "You would really like my friend Theo." | Members are encouraged to introduce people. The Network handles both sides privately. |
 | Network growth | A cluster lacks a host; a newcomer has no edges yet; a member knows someone who would add a missing capability. | The Network asks members to bring in specific kinds of people they can vouch for, and creates welcome opportunities for new members. |
 | All-member gathering | Monthly open event per city. | Creates density, warm ties, and natural second encounters (Section 32.16). |
 
@@ -304,7 +258,7 @@ The member experience of sources should be invisible: members never pick a "sour
 
 ## **6.2 Opportunity object**
 
-Every opportunity must be structured, even when the member sees conversational language. Minimum fields: objective; origin; beneficiary or initiator; required and optional participants; relevant capital requirements; location and travel radius; time window and flexibility; estimated effort; social format; privacy class; safety class; financial mode; completion condition; cancellation policy; expected value hypotheses; matching explanation; and follow-up policy. Scheduling is a first-class part of the object: proposed time options, each participant's availability evidence, the confirmed time, venue, reschedule history, reminder plan, day-of check-in plan, attendance per participant, and replacement policy if someone drops.
+Every opportunity must be structured, even when the member sees conversational language. Minimum fields: objective; origin; beneficiary or initiator; required and optional participants; required skills and resources; location and travel radius; time window and flexibility; estimated effort; social format; privacy class; safety class; financial mode; completion condition; cancellation policy; expected value hypotheses; matching explanation; and follow-up policy. Scheduling is a first-class part of the object: proposed time options, each participant's availability evidence, the confirmed time, venue, reschedule history, reminder plan, day-of check-in plan, attendance per participant, and replacement policy if someone drops.
 
 ## **6.3 Opportunity language**
 
@@ -326,7 +280,6 @@ A successful one-off interaction should create an edge in the graph, not a finis
 | Host | Member willing to bring people together in an approved setting. | Host small events; may receive additional planning tools. |
 | Steward | Trained human supporting onboarding, conflicts, safety, and local network health. | Operational access with audited, role-limited permissions. |
 | External participant | Nonmember who joins one opportunity via a private link or forwarded invitation. | Only sees the minimum necessary; may later be invited to join. |
-| Partner | Venue, business, nonprofit, or institution contributing capacity. | Provide inventory, funding, events, or services; cannot buy social priority. |
 
 ## **7.2 Participation states**
 
@@ -440,8 +393,8 @@ Onboarding should deliberately remain incomplete. The richest model should come 
 | Possibilities | Broader, lower-interruption opportunities to browse intentionally. | Sort by nearby, useful, surprising, causes, people, time. |
 | People | People the member actually knows/met through the Network, with private context and mutual-contact controls. | No follower counts or popularity ranking. |
 | Map | Optional local view of opportunities, places, and current opt-in presence zones. (Post-MVP. Later ideas include Bluetooth proximity at festivals or large events, similar to an app a friend of the team built for music festivals.) | Coarse by default; exact locations only when necessary. |
-| Network | Collective capability and stories: what the network can do now, neighborhood growth, Commons projects. | Belonging without exposing sensitive topology. |
-| Me | Wants, gifts, participation state, boundaries, availability, connected assistants, privacy controls, commercial modes. | Editable, transparent, exportable. |
+| Network | Collective capability and stories: what the network can do now, neighborhood growth. | Belonging without exposing sensitive topology. |
+| Me | Wants, gifts, participation state, boundaries, availability, connected assistants, privacy controls. | Editable, transparent, exportable. |
 
 ## **10.2 UI principles**
 
@@ -450,7 +403,6 @@ Onboarding should deliberately remain incomplete. The richest model should come 
 * Boundaries and availability are always one tap away.
 * Completion flows ask factual questions before subjective ones.
 * People are never reduced to star ratings.
-* Commercial/sponsored opportunities are clearly labeled and cannot masquerade as organic recommendations.
 * Network stories should emphasize what became possible, not who is most popular.
 
 ## **10.3 Example opportunity card**
@@ -607,7 +559,7 @@ Ontology principle (v0.2): keep the core small and generic, and push specificity
 * **Edge:** directional, typed relationship with evidence (Section 13.2), including key people the member mentions (partner, best friend, boss) as private stubs.
 * **Opportunity, Participation, Thread/Message, Event, Feedback, Consent, Audit event.**
 
-Overkill for MVP: separate Capability/Resource/Cultural-capital tables, a full capital-vector store, organization/partner objects, and a graph database. The capital vector (Section 5\) remains a conceptual lens implemented as facet kinds. The entity table below is the long-term conceptual model. In the MVP, Capability, Desire/Need, Resource and Trust evidence are facet kinds, and Organization/Partner is not built (Section 32.4).
+The entity table below describes the long-term model. The MVP stores capabilities, needs, resources and trust evidence as facets (Section 32.4).
 
 | Entity | Selected fields |
 | :---- | :---- |
@@ -619,7 +571,6 @@ Overkill for MVP: separate Capability/Resource/Cultural-capital tables, a full c
 | Interaction | participants, origin opportunity, time/place, completion, follow-up consent |
 | Opportunity | structured object described in Section 6 |
 | Place | public/private class, coordinates/geohash, accessibility, travel-time metadata |
-| Organization / Partner | type, capacity supplied, contractual/safety terms |
 | Consent | subject, object, scope, purpose, duration, revocation |
 | Trust evidence | context-specific evidence; never a universal human rating |
 | Event log | immutable product events for workflow, audits, analytics, and model evaluation |
@@ -640,7 +591,7 @@ Important social facts should be captured as immutable events: invite issued, op
 
 # **14\. Matching and opportunity engine**
 
-The matching problem is not "find the most similar person." It is a constrained configuration problem over people, relationships, capital vectors, time, location, privacy, trust, and expected social value. Many opportunities require a small set of participants rather than a pair, making the problem closer to hypergraph matching than simple recommendation.
+The matching problem is not "find the most similar person." It is a constrained configuration problem over people, relationships, skills and needs, time, location, privacy, trust, and expected social value. Many opportunities require a small set of participants rather than a pair, making the problem closer to hypergraph matching than simple recommendation.
 
 Empty states are normal early on. When the engine finds nothing good for a member, the agent says so honestly ("nobody quite fits yet"), and turns the gap into progress: it asks what else the member is into or would try, suggests events and places it can find itself, asks whether they want to go out this weekend, and asks if they know someone who would make the Network better for them (a vouch-based invite). It never lowers the bar to manufacture a match. The detailed v1 design is in Section 33\.
 
@@ -648,7 +599,7 @@ Empty states are normal early on. When the engine finds nothing good for a membe
 
 1\. Opportunity detection: identify a need, desire, offer, world event, relationship possibility, underused resource, or network-health gap.
 
-2\. Opportunity composition: create a structured opportunity object and estimate what capital is required and what capital may be created.
+2\. Opportunity composition: describe the opportunity, the roles to fill and the expected outcome.
 
 3\. Policy filter: classify risk, allowed participant types, commercial mode, sensitive categories, and consent requirements.
 
@@ -670,7 +621,7 @@ Empty states are normal early on. When the engine finds nothing good for a membe
 
 | Channel | Purpose |
 | :---- | :---- |
-| Capability match | Who can plausibly contribute the required human capital? |
+| Capability match | Who can plausibly provide the required skills? |
 | Desire match | Who would personally value this, even if they are not "needed"? |
 | Graph path | Who is reachable through an appropriate warm relationship? |
 | Location/travel time | Who can participate with low friction? |
@@ -802,95 +753,6 @@ V1 should not casually coordinate childcare, unsupervised minor interactions, ho
 * Members can export their own data and direct contacts acquired with mutual consent.
 * The Network should deliberately make members more capable outside the product.
 
-# **18\. Regenerative business model \- no monthly membership fee**
-
-*Status (v0.2): deferred. For the MVP we ignore the business model and focus on growth and quality. Nothing in Sections 18-19 is built in the MVP. Members handle any money between themselves outside the Network (Venmo, cash, etc.); the agent may help them agree on it. These sections are retained as direction for later. The ownership direction (a member-owned protocol and treasury governed through decision markets, post-MVP) is in Section 39.4.*
-
-*Hard constraint: no recurring consumer membership fee. Belonging is free once invited. The Network earns when it creates new economic value, mobilizes underused capacity, or is underwritten to create public/shared value. (Open question, Section 27, earlier idea superseded by 39.4: a voluntary paid governance membership, which confers voice but never social priority, is being discussed and would not contradict this constraint as long as belonging stays free.)*
-
-## **18.1 Economic constitution**
-
-* Money cannot buy social rank, more desirable people, priority access to human generosity, or a higher chance of being matched socially.
-* No sale of personal data, social-graph data, inferred vulnerability, or relationship data.
-* No hidden sponsored ranking. Commercial influence is always labeled and policy-bounded.
-* Fees should primarily attach to transactions where money is already appropriate: professional services, tickets, reservations, goods, logistics, or funded experiences.
-* A defined portion of commercial surplus should increase Network capacity through the Network Commons or equivalent reinvestment mechanism.
-* Gift interactions remain gift interactions; The Network does not insert a fee into kindness.
-
-## **18.2 Revenue streams**
-
-| Revenue stream | Mechanism | Why aligned | Primary risk / guardrail |
-| :---- | :---- | :---- | :---- |
-| Paid member-to-member professional services | A member explicitly marks a capability as paid/professional; The Network may facilitate payment and take a transparent transaction fee. Later (not MVP): a member account and balance for paying people back, splitting meals and event costs, and paid services, with Stripe as the processor and transparent fees well below typical marketplace take rates. | Revenue exists only when real economic value is created. | Never silently convert informal help into paid lead generation; member controls mode. |
-| Local commerce / booking referral | Commission or revenue share on restaurants, classes, tickets, transport, travel, tools, or services booked through the agent. | The system can reduce friction while capturing value from transactions that would occur anyway. | Organic recommendation quality must not be corrupted by higher commissions. |
-| Underwritten opportunities | A venue, brand, donor, institution, or individual funds an experience or removes a barrier. | Financial capital becomes time, space, materials, access, or cultural/social capital. | Sponsor cannot select vulnerable targets or buy member data. |
-| Unused-capacity marketplace | Businesses contribute off-peak tables, empty seats, rooms, inventory, or classes; The Network fills them and shares resulting revenue. | Turns latent commercial capacity into social capacity. | Avoid dumping low-quality inventory; opportunity still needs member fit. |
-| Institutional launch / outcome contracts | Universities, employers, cities, residential communities, or nonprofits pay setup, usage, or outcome-based fees for a cohort. | An institution underwrites member access and local network-building. | Institution receives aggregate outcomes only, never personal graph or private need data. |
-| Network-produced experiences | Ticketed dinners, workshops, trips, or events with transparent margin. | Paid experiences can cross-subsidize free community opportunities. | Do not let the product become merely an events company. |
-| Patronage / grants / philanthropy | Voluntary one-time contributions to specific capacity-building funds or Commons projects. | Money directly increases shared capability. | Patronage confers no social privilege. |
-| B2B coordination services | Partners pay The Network to organize volunteer participation, community activation, or distributed local tasks where members explicitly opt in. | Leverages coordination engine and can fund the Commons. | Must not convert members into an on-demand labor pool without fair terms. |
-
-## **18.3 What is prohibited**
-
-* No paid tier for better social matching.
-* No subscription required to keep one's relationships or place in the Network.
-* No auctioning access to high-status members.
-* No sale of "warm introductions" to unwilling humans. There are no targeted ads. A member may opt in to an explicitly labeled "deals and offers relevant to me" category later; it is off by default and never mixed into social opportunities.
-* No compensation scheme that rewards recruiting people primarily for revenue.
-* No manipulative advertising disguised as synchronicity.
-* No monetization that depends on maximizing time in app.
-
-## **18.4 Monetization sequence**
-
-1\. Prove social value without monetization in a concierge pilot.
-
-2\. Add simple paid professional/service transactions only where members explicitly request commerce.
-
-3\. Add local booking/referral economics with recommendation-integrity tests.
-
-4\. Pilot underwritten opportunities and unused-capacity partnerships.
-
-5\. Create the Network Commons with transparent inflows/outflows once revenue is meaningful.
-
-6\. Only later evaluate institutional contracts and ownership/governance mechanisms at scale.
-
-# **19\. Network Commons and capital regeneration**
-
-*Status (v0.2): not MVP. Abuse risk is real and must be tested at small scale first. One governance direction discussed earlier (earlier idea, superseded by 39.4): an open-source non-profit governed by members who choose to pay a membership fee; fees first fund the app and inference, and any surplus flows into the Commons pool. DAO governance experiments are worth studying for what to copy and what to avoid. Another idea for later: members contribute compute (with PII scrubbed so contributors cannot see what is computed) in exchange for points or ownership in the network. The current ownership direction is in Section 39.4: after the MVP, a member-owned protocol and treasury, with treasury decisions made through decision markets.*
-
-The Network Commons is a proposed pool of financial capital dedicated to removing barriers and increasing future shared capability. It is not a loyalty program and not a pool that members can cash out based on popularity.
-
-## **19.1 Example uses**
-
-* Transport for a member who otherwise cannot participate.
-* Childcare or care support that creates time for an important opportunity.
-* Food for people helping someone move or volunteering together.
-* Room rental, permits, or insurance for a community gathering.
-* Materials for a workshop or neighborhood project.
-* Tickets or access that turn unused capacity into a shared experience.
-* Microgrants for member-proposed experiments that could create durable new Network capacity.
-* Training for hosts, facilitators, or stewards so human capital increases.
-
-## **19.2 Capital regeneration test**
-
-A spending decision is regenerative when it plausibly creates durable capacity beyond the immediate consumption event. For example, buying dinner may simply consume financial capital. Funding a recurring host training dinner may convert financial capital into human, cultural, and social capital that creates future opportunities. The system should record these intended transformations and later test whether they occurred.
-
-## **19.3 Example economic flow**
-
-| Step | Capital movement |
-| :---- | :---- |
-| 1\. Local venue has unused Tuesday capacity | Physical capacity exists but is idle. |
-| 2\. Venue offers 12 seats at low marginal cost | Physical capital becomes permissioned opportunity inventory. |
-| 3\. Sponsor funds food; Network contributes coordination | Financial capital becomes space, food, and attention. |
-| 4\. Agent invites a carefully composed group | Social/human/cultural vectors are combined. |
-| 5\. Members meet and form repeat connections | New social capital is created. |
-| 6\. Network earns a coordination margin | Financial capital is replenished. |
-| 7\. A defined share funds the Commons | Revenue increases the probability of future opportunities. |
-
-## **19.4 Governance direction**
-
-Long-term ownership and governance should be designed so members who create the network's value are not treated purely as data-producing users. Options to explore include a public-benefit company with binding mission commitments, a community trust or member pool holding equity/economic rights, or eventually cooperative elements. Platform cooperative models provide examples of shared stakeholder ownership and governance, but this PRD does not commit the company to a cooperative structure at launch.\[6\] Current direction (2026-10-07): after the MVP, The Network becomes a protocol and treasury owned by its members (founders included), governed through gasless voting and Umia-style decision markets (Section 39.4).
-
 # **20\. Validation plan: social hypotheses and mechanical tests**
 
 Many of the hardest questions cannot be answered by software tests alone. The founding team must explicitly separate social hypotheses from mechanical implementation assumptions. Each major social claim should have a low-cost real-world experiment and a measurable gate before scaling.
@@ -912,13 +774,11 @@ Before building a sophisticated graph engine, run a human-in-the-loop concierge 
 | Receiving can feel dignified. | Recruit members with real current needs and do not require prior contribution. | Request rate, fulfillment, shame/comfort interview data, return participation. |
 | Generous members can be protected from overload. | Impose contribution caps even when operators know a "perfect" helper. | Top-10% contribution concentration and burnout/quiet-mode rates stay bounded. |
 | The agent can solve enough itself to protect attention. | Classify requests by self-serve vs human-value-added. | Share of requests resolved without human interruption; member satisfaction by route. |
-| Regenerative money increases participation rather than distorting it. (Post-MVP.) | Fund transport, childcare, meals, venue, or materials for otherwise viable opportunities. | Incremental completion and inclusion relative to unfunded comparable cases; trust remains unchanged. |
 
 ## **20.3 Validation gates before scaling**
 
 * Do not launch a second city until the first city has repeat interaction, not merely signups. (v0.2: superseded for SF and NYC, which launch together (Section 25.1); the gate applies to any third city.)
 * Do not automate proactive matching until human-selected opportunities have a clear precision baseline.
-* Do not expose paid partner inventory until the team can demonstrate recommendation integrity.
 * Do not add precise live location until members show clear value from coarse location and ephemeral presence.
 * Do not add broad friend-of-friend reach until forwarding and privacy expectations are validated.
 * Do not create visible progression/status systems until the team knows they improve belonging rather than hierarchy.
@@ -947,11 +807,9 @@ This is not a single perfect number. The product should use a balanced scorecard
 | Cross-cluster bridge rate | Share of interactions that connect previously weakly connected graph clusters. |
 | Life-expansion rate | Share of accepted opportunities members describe as outside their normal pattern but worthwhile. |
 | Receiving dignity | Comfort and willingness to ask again after receiving support. |
-| Regenerative spend effect | Incremental outcomes enabled by Commons or partner-funded barrier removal. |
 | Network capability created | Per city: new members who activate, new recurring crews, new skills and knowledge within reach, newly connected clusters (39.5). |
 | Vouch quality | Share of vouched members who activate, get value, and have no safety flags within 90 days. |
 | Member-created opportunities | Share of opportunities started by members (asks, crews, member intros, missions) rather than the engine. |
-| Network capital fairness | Outcome gap between NC deciles and NC Gini; gaming detection rate and time (39.2). |
 | Per-app success metrics | slop.date: mutual-yes rate, dates held, second-date rate, time to first date. friends.help: repeat-meetup rate, crews formed. peon.biz: intro-to-interview, hires, 90-day retention. Anti-metrics and launch gates per app: Section 40\. |
 
 ## **21.3 Anti-metrics**
@@ -967,7 +825,7 @@ Daily active users, minutes in app, notifications opened, and message volume may
 
 # **22\. Technical architecture and implementation requirements**
 
-*Decision (v0.2): The Network is built on the existing Eliza stack: Eliza Cloud (Cloudflare Workers API, Railway Postgres via Hyperdrive, webhook gateway), the Eliza shared agent for all member conversations, and the eliza.app website and Capacitor app. No sandbox or per-member container agents. All matching and opportunity processing is asynchronous over data in Postgres; the engine's output is turned into messages that the agent sends. Section 31 supersedes the generic stack below where they differ. Superseded for the pilot (2026-10-08): the shared backend runs on Railway as its own service (deploy/backend) and the sites on Cloudflare Pages; see the Section 31 status note.*
+*Decision (v0.2): The Network is built on the existing Eliza stack: Eliza Cloud (Cloudflare Workers API, Railway Postgres via Hyperdrive, webhook gateway), the Eliza shared agent for all member conversations, and the eliza.app website and Capacitor app. No sandbox or per-member container agents. All matching and opportunity processing is asynchronous over data in Postgres; the engine's output is turned into messages that the agent sends. Section 31 supersedes the generic stack below where they differ. Superseded for the pilot (2026-10-08): the shared backend runs on Railway as its own service (apps/backend) and the sites on Cloudflare Pages; see the Section 31 status note.*
 
 ![System architecture diagram showing phone/SMS, native app, web, AI connectors, and operations console through the Network Gateway and agent orchestrator into opportunity, matching, search, relay, safety, database, vector, graph, audit, and analytics services.](early-system-architecture.png)
 
@@ -990,14 +848,13 @@ Daily active users, minutes in app, notifications opened, and message volume may
 ## **22.2 Core services**
 
 * **Identity Service: member IDs, phone verification (the only login method), web sessions, and agent keys for skills and connectors (Section 11.5). (Agent keys ship with the connector, post-MVP; passkeys, if added, are a second factor only.)**
-* **Profile/Capital Service:** structured wants, capabilities, resources, participation state, permissions, and current capacity.
+* **Profile Service:** structured wants, capabilities, resources, participation state, permissions, and current capacity.
 * **Graph Service:** relationship edges, interaction history, warm paths, cluster/topology features.
 * **Opportunity Service:** create, classify, state-transition, complete, cancel, and archive opportunities.
 * **Matching Service:** candidate retrieval, configuration ranking, load balancing, confidence calibration.
 * **Policy/Consent Service:** ABAC-style authorization, privacy scopes, safety restrictions, disclosure checks.
 * **Relay Service:** mediated messaging, temporary identifiers, disclosure handshake.
-* **World Service:** web search, maps, local entities, events, career/venue capacity, external resources.
-* **Economic Service:** paid transactions, partner inventory, Commons ledger, sponsorship rules; separate from social rank. (Not built in MVP. In v0.2 these services are modules of one Network service package, not separate deployables, Section 31.1.)
+* **World Service:** web search, maps, local entities, events, business/venue capacity, external resources.
 * **Ops/Safety Console:** human review, steward queues, explanations, reports, overrides, audit.
 
 ## **22.3 Opportunity state machine**
@@ -1007,7 +864,7 @@ Suggested canonical states: DRAFT \-\> POLICY\_CLEARED \-\> MATCHING \-\> CANDID
 ## **22.4 AI architecture**
 
 * LLMs parse, summarize, draft, reason about soft fit, and explain suggestions. The Network agent is an Eliza agent. Members reach it from the messaging app they already use: iMessage and SMS in the MVP, then Signal, Telegram, and WhatsApp so it is inclusive. Later it can be invited into existing group chats.
-* Deterministic services enforce privacy, consent, safety, commercial rules, state transitions, and money movement.
+* Deterministic services enforce privacy, consent, safety and state transitions.
 * Model output should be structured and schema-validated before becoming product state.
 * Prompts/tools should use least privilege; a matching model does not need raw payment credentials, and an external assistant does not need the full graph.
 * Use offline evaluation sets built from accepted/declined/completed opportunities plus steward judgments.
@@ -1015,7 +872,7 @@ Suggested canonical states: DRAFT \-\> POLICY\_CLEARED \-\> MATCHING \-\> CANDID
 
 ## **22.5 Search and world intelligence**
 
-The agent should have strong web/local search so it does not bother humans with questions the internet can answer. World search should return provenance and confidence. Local recommendations should separate commercial inventory from organic relevance. The product may cache high-quality local knowledge but should not invent real-time facts such as opening hours or event availability.
+The agent should have strong web/local search so it does not bother humans with questions the internet can answer. World search should return provenance and confidence. The product may cache high-quality local knowledge but should not invent real-time facts such as opening hours or event availability.
 
 ## **22.6 Security requirements**
 
@@ -1029,9 +886,9 @@ The agent should have strong web/local search so it does not bother humans with 
 | SEC-006 | Threat-model prompt injection and malicious member text as untrusted input; tools authorize independently of model instructions. |
 | SEC-007 | Financial workflows use established payment processors; The Network should not store card data directly. (Stripe.) |
 
-# **23\. Human operations, governance, and stewardship**
+# **23\. Human operations and stewardship**
 
-Humans running parts of the Network is not the end state, but it produces the best early results and creates training data. Humans (founders and, later, members) set direction, goals, capital allocation, and team; automation handles the day-to-day.
+Humans running parts of the Network is not the end state, but it produces the best early results and creates training data. Humans (founders and, later, members) set direction, goals, and team; automation handles the day-to-day.
 
 The first Network will be partly software and partly invisible human stewardship. This is a feature, not a failure. Human operators create training data, understand edge cases, resolve conflicts, and protect the social system while automated confidence is immature.
 
@@ -1041,19 +898,17 @@ The first Network will be partly software and partly invisible human stewardship
 * High-value opportunities below automated confidence threshold.
 * New-member welcome and ambiguous onboarding. (Automatic by default with an internal soft-approval score; only flagged cases are queued.)
 * Safety reports and blocked interactions.
-* Commercial opportunity integrity review. (Not MVP.)
-* Commons funding requests and unusual barrier-removal decisions. (Not MVP.)
 * Network topology concerns: isolated members, overused connectors, single-cluster dominance. Extensive data analysis and visualization tools for this are part of the MVP (Section 35).
 
 Staffing: review queues can be staffed by trained contract reviewers (for example, a small team in the Philippines) working from a written rubric. Their decisions are labeled training data. Reviewers see PII-scrubbed views by default and work under confidentiality agreements; access is role-limited and audited.
 
-## **23.2 Governance rules**
+## **23.2 Safety and oversight**
 
 * Consequential rules are written and visible, not merely embedded in prompts.
-* Founders and major funders cannot bypass safety or consent policy.
-* Commercial partners cannot inspect individual member data beyond what a member explicitly shares in a transaction.
+* Founders cannot bypass safety or consent policy.
+* External parties can see only what a member explicitly agrees to share.
 * Appeals exist for restrictions or removals that materially affect participation.
-* As scale grows, add independent/member representation to policy and safety governance.
+* As the network grows, include independent reviewers and members in safety policy reviews.
 
 # **24\. Failure modes and mitigations**
 
@@ -1073,7 +928,6 @@ The Network is unusually powerful because it sits between people, relationships,
 | Filter bubble | Model overfits past choices and makes life smaller. | Separate fit from expansion; bounded serendipity budget. |
 | Dependence on Network | Members outsource social judgment and lose autonomy. | Encourage direct contact and outside relationships; exportability; easy exit. |
 | Authority creep | Agent starts defining what a "good" member should do. | No ideology, no moral score, consent-first language, written low-control constitution. |
-| Commercial corruption | Higher-paying partners distort opportunities. | Hard separation of relevance ranking and economics; explicit labels; audit tests. |
 | Paid access to people | Wealthy members buy better social opportunities. | Prohibit social matching tiers; money funds infrastructure, not human priority. |
 | Commodification of kindness | Every interaction turns into a transaction. | Gift mode remains outside fees; paid mode is explicit and member-controlled. |
 | Unpaid professional exploitation | Members are repeatedly asked to donate costly expertise. | Per-capability modes: gift, informal, exchange, paid, do-not-ask. |
@@ -1088,7 +942,6 @@ The Network is unusually powerful because it sits between people, relationships,
 | Over-automation | Algorithm sends socially risky messages without human judgment. | Confidence gates, human review, deterministic policy service. |
 | Safety theater | Invitation is mistaken for proof someone is safe. | Progressive trust, role-specific verification, clear reporting, equal enforcement. |
 | Data breach | Social graph and vulnerabilities are exposed. | Data minimization, encryption, least privilege, segmented access, audits, incident plan. |
-| Economic capture | Investors/partners pressure company toward extraction. | Mission constraints, economic constitution, Commons allocation, governance evolution. |
 | False synchronicity | The Network overstates meaning or manipulates people with mystical framing. | Ground suggestions in explainable reasons; respect randomness and uncertainty. |
 | Social rejection harm | Repeated nonresponse or declined introductions feels like personal rejection. | Do not expose candidate failures; only show opportunities after necessary private opt-ins. |
 | Hidden internal caste | Internal signals (reliability, engagement, data richness) quietly filter out good people who are new, quiet, or unusual. | Exposure floors for new and low-data members, exploration budget, periodic audits of exposure distribution by cohort, and no single composite internal score. |
@@ -1125,16 +978,11 @@ Launch one city first, not two. NYC and San Francisco are both plausible, but th
 * Automated high-confidence opportunities for low-risk categories.
 * Location/travel-time features and ephemeral "around tonight" presence. (v0.2: travel-time estimates are in MVP, Sections 32.12 and 33.5; device location and 'around tonight' remain later.)
 * Second-encounter/relationship continuation logic. (v0.2: basic second encounters are in MVP, flow F19.)
-* Partner inventory pilot: venues/classes/tickets with strict commercial labeling.
-* First paid professional-service transactions and transparent transaction fee.
-* Create small Network Commons and test barrier-removal spending.
 
 ## **25.5 Stage 3 \- Network-level intelligence (9-18 months)**
 
 * Graph topology optimization: bridges, cluster health, host development.
 * Multi-party group formation and capability coverage modeling. (v0.2: small groups of 3-6 are in MVP, Section 33.7; capability-coverage modeling remains later.)
-* Institutional underwriters with aggregate-only reporting.
-* Regenerative capital dashboard and Commons governance.
 * Expansion beyond SF and NYC only after both cities meet the expansion gates in 25.6.
 
 ## **25.6 Expansion gates**
@@ -1145,7 +993,6 @@ Launch one city first, not two. NYC and San Francisco are both plausible, but th
 | Relationship formation | Meaningful percentage of new edges recur or continue directly. |
 | Operational safety | Reporting, investigation, blocking, and appeals workflows proven in practice. |
 | Load health | Contribution is not concentrated in a small exhausted core. |
-| Economic integrity | First revenue streams do not reduce recommendation trust. |
 | Local density | Most members have multiple reachable people/opportunities within normal travel tolerance. |
 
 # **26\. Team and resourcing**
@@ -1154,13 +1001,12 @@ Launch one city first, not two. NYC and San Francisco are both plausible, but th
 
 | Function | Early responsibility |
 | :---- | :---- |
-| Product / founder | Thesis, member interviews, opportunity quality, partner model, governance. |
+| Product / founder | Thesis, member interviews, and opportunity quality. |
 | Engineering lead | Core backend, identity, messaging, graph/event model, connector gateway, security. (Connector gateway is post-MVP.) |
 | Product engineer(s) | SMS/voice flows, native/web client, ops tools, matching prototypes. |
 | Community / stewardship lead | Onboarding, opportunity curation, safety operations, local density, host development. |
 | Design / research | Phone \+ app experience, privacy comprehension, social comfort, experimental research. |
 | Safety / legal advisors | Messaging consent, privacy, marketplace/payment issues, background/screening policy, high-risk categories. |
-| Partnerships (later) | Venues, local capacity, sponsors, institutions, Commons underwriters. |
 
 ## **26.2 Do not understaff operations**
 
@@ -1173,14 +1019,9 @@ A purely technical founding plan is insufficient. The product is a social system
 | NYC or San Francisco first? | Decided (v0.2): both, each with a dense neighborhood seed and its own activation threshold. (Superseded: New York City only for the pilot, slop.date first; San Francisco after the expansion gates, 25.6.) | Decided. |
 | Should the product use XP/levels? | Only private, optional, role-based progression; no universal hierarchy. | After qualitative pilot proves motivation need. |
 | How many invites does each member get? | MVP default: 3 per member per month, adjustable by network need (Section 32.15); not a recruiting reward. | Tune weekly during pilot (Section 36.5). |
-| Should there be any member-visible "capital" view? | Show inventories/capabilities and collective growth, not a score, and only when the member opts in. Never show scores directly. | Design prototype. |
 | Should current location ever be continuous? | No by default; start coarse and ephemeral. (v0.2: collection may be as precise as the member allows; sharing is never precise (SEC-004); continuous device location is post-MVP.) | Only after demonstrated value and security review. |
-| What percentage of commercial margin goes to Commons? | Must exist as a policy once revenue is meaningful; exact formula is not set yet (post-MVP, Section 18). | Before first material commercial scale. |
-| Long-term ownership structure? | Explore PBC \+ community/economic participation mechanisms; no early commitment to full cooperative form. | Financing / post-product-market-fit. |
-| Can sponsors name the experiences they fund? | Yes if clearly labeled and if funding adds real capacity; no control over private member targeting. | Partner pilot. |
 | How much external-network information may be stored? | Minimal member-described relationship metadata until the external person consents. | Before friend-of-friend pilot. |
 | How should model vendors be selected? | Task-based evaluation; vendor-neutral gateway. | Implementation. |
-| Voluntary paid governance membership? (earlier idea, superseded by 39.4) | Was under discussion: belonging stays free; a paid governance membership could fund inference and the Commons and confer voice, never social priority. | Before any monetization (post-MVP). |
 | No-show consequences | MVP: one forgiven no-show, then held from group and time-sensitive opportunities until a lower-stakes commitment is completed. Refundable deposits are a post-MVP experiment. | Revisit after first 100 completed meetups. |
 | ID verification | Not required for MVP members (vouch \+ phone \+ age attestation (13+); under-18 members are single-player only). Required for hosts of home-based events when that ships. (Section 40.5: slop.date has no ID or liveness check for now; phone login is the identity check.) | Before home hosting. |
 | Profiles of non-members | No. No scraped or third-party profiles; growth is invite and vouch only. | Decided. |
@@ -1241,8 +1082,7 @@ Status (2026-10-08): the first pilot is slop.date in New York City, on the share
 | Member web | "What the Network knows about me" review and edit, states and preferences, connected sources, invites, history, export and delete. | 32.17 |
 | Admin and analytics | The admin console, first built as the Observatory (apps/observatory). It has: review queue with SLA; member 360; member-perspective timeline (messages plus system decisions); social-graph explorer; opportunity pipeline; matching-run inspector with shadow runs; safety console; requests and demand; growth; metrics and health alerts; audit log; simulation lab. Staff sign in with SSO and a second factor and have roles. Views are PII-scrubbed by default, and every reveal and staff read is logged. The console reads a read-only replica; staff actions go through the Network admin API. | 35 |
 | Testing | Simulations, integration tests and end-to-end tests: pnpm run sim checks blocking and tracked gates and pack conformance; pnpm run test:integration checks real Postgres and HTTP flows and includes the security suite; pnpm run test:e2e checks full service flows. Unit and smoke tests are not kept. Shadow mode checks real data (34). | 34 |
-| Network capital (internal) | Private ledger built from events the MVP already records (vouches, attendance, feedback, confirmed help, organizing). Drives agent effort tiers, vouch capacity, and organizing reach; private "what you've built" view. Never visible to others, never used in anyone else's ranking, no cash value. | 39.2 |
-| App memberships and keyword routing | One person per verified phone with a membership per app (ntwrk, love, friends, career). One Blooio iMessage line for every app; the first message is routed by keyword; with no keyword the person joins The Network and the agent enrolls them in the apps they want. Members 13+ may join every app; matching is 18+. Cross-app privacy and blocks across apps. | 40.3 |
+| App memberships and keyword routing | One person per verified phone with a membership per app (ntwrk, love, friendship, career). One Blooio iMessage line for every app; the first message is routed by keyword; with no keyword the person joins The Network and the agent enrolls them in the apps they want. Members 13+ may join every app; matching is 18+. Cross-app privacy and blocks across apps. | 40.3 |
 | App packs | One engine with a pack per app (ontology, filters, scoring, consent, geo, oracle, sims). Core invariants no pack can loosen; networkPack byte-identical to today; shared conformance suite. | 40.4 |
 | slop.date pack and sim | Stated preferences as filters, reciprocal scoring with congestion and exposure caps, probe first then a booked first date, radius or city geo with distance bands, safety basics; sim world with adversaries and launch gates. | 40.5, 40.8 |
 | Admin app switcher | One admin panel with an app switcher, per-app roles and review queues, and an audited cross-app person view for safety only. | 35, 40.3 |
@@ -1260,19 +1100,16 @@ Status (2026-10-08): the first pilot is slop.date in New York City, on the share
 | Telegram, WhatsApp, Signal channels; agent in existing group chats | Telegram and WhatsApp adapters exist in the cloud gateway, so these are fast follows; Signal has no connector. | Channel gateway, identity linking |
 | Forwarding opportunities to non-members via private links | Validation gate in 20.3 (forwarding and privacy expectations). | Invitations, consent workflow |
 | Gmail, Instagram, and broader data import | Sensitive; prove value with lighter sources first. | Enrichment pipeline with provenance |
-| Payments, balances, splitting costs, paid professional services | Career model deferred (18). | Opportunity commercial\_mode, Stripe in Eliza Cloud |
+| Payments, balances, splitting costs, paid professional services | Members settle costs outside the Network during the pilot. | Opportunity commercial\_mode, Stripe in Eliza Cloud |
 | Refundable no-show deposits | Needs payments and careful testing. | Reliability evidence, attendance records |
-| Network Commons, sponsorship, partner inventory, institutional contracts | Deferred (18-19). | Opportunity object, world knowledge |
-| Governance, paid governance membership, member ownership, protocol tokens, and decision-market governance | Decide after product-market fit; needs legal review and token design first (39.4). | Admin metrics, audit log, network capital ledger |
 | ID verification | MVP relies on vouch, phone, and age attestation (13+). Needed first for home hosting. slop.date has no ID or liveness check for now; phone login is the identity check (40.5). | Safety subsystem |
 | Home-hosted events, childcare, money custody, regulated services | High risk (17.5). Home hosting comes after light-touch opportunities prove out (39.3). | Safety classes |
 | Learned ranking models and learned joint embeddings | Need labeled outcomes from MVP first. | Review labels, outcome data, matching logs |
 | Graph topology optimization, capability-coverage modeling | Need scale. | Graph analytics in admin |
 | Private progression, roles, gamification | Validation gate (20.3). | Feedback and edge history |
 | Cities beyond New York City, San Francisco included (slop.date markets: Section 40.5) | Expansion gates (25.6). | Multi-city presence model |
-| Spendable network capital (time-bank style requests between members) | Needs the internal ledger, fairness and gaming results, and legal review first (39.2). | Network capital ledger, effort tiers |
 | Borrowing, lending, rental, and a marketplace | Goods changing hands need custody, disputes, and safety design (39.3). | Opportunity object, reliability evidence |
-| Group purchases and collective buying | Needs payments and money custody (18, 39.3). | Intents, small-group composition |
+| Group purchases and collective buying | Needs payments and money custody (39.3). | Intents, small-group composition |
 | Live matching and sends for peon.biz and friends.help | slop.date launches first. Their sites are on Pages, but their matching and sends run locally until the founder approves; their packs already pass their sim gates (40.6). | App packs, shared platform, local sim worlds |
 | Legal and compliance backlog (NYC LL144 bias audit, love-safety notices, 10DLC registration and others) | Not a launch blocker for now (founder decision 2026-10-08); the safety guards stay (40.7). | Audit log, consent ledger, relay log |
 
@@ -1331,9 +1168,6 @@ Each flow lists the trigger, the steps, the systems involved, and the main edge 
 | L5 | Pay someone back, split costs, paid services | Later | Payments |
 | L6 | Commitment deposit for high-demand events | Later | Payments, reliability |
 | L7 | Host a home event (with ID verification) | Later | Safety, events |
-| L8 | Commons grant to remove a barrier | Later | Commons |
-| L9 | Partner or sponsored opportunity | Later | Partner inventory |
-| L10 | Governance vote | Later | Governance |
 
 ## **29.2 MVP flows in detail**
 
@@ -1462,7 +1296,7 @@ Invitations expire (default 48h; same-day opportunities 2-4h). Partial acceptanc
 | Web (eliza.app) | Web chat with the agent, profile review, privacy, states, invites, history, export | Richer views | Phone number \+ text-code login |
 | Native app | Not required | Location, presence, push, map | Capacitor Eliza app |
 | AI assistants | Not in MVP | Four-tool connector | Server-side policy only |
-| Admin console | Team operations | Steward and member governance tools | Section 35 |
+| Admin console | Team operations | Steward tools | Section 35 |
 
 # **30\. Eliza platform analysis: what exists vs. what The Network needs**
 
@@ -1543,7 +1377,7 @@ Soulmates is an elizaOS WhatsApp dating matchmaker ("Ori") with a separate batch
 
 # **31\. MVP system architecture**
 
-Status (2026-10-08): superseded for the pilot where it differs. As built, one backend service (deploy/backend/server.ts, wrapping packages/network/service) runs on Railway at api.ntwrk.party with Railway Postgres. It serves the platform API, the signed Blooio webhook for the one shared line, keyword routing, the MCP server for agent-first onboarding, and a private staff API for review, safety and the matching switch. The engine runs inside the service's one-minute tick. The four sites are Cloudflare Pages projects whose router forwards /api, /mcp and the OAuth paths to the backend. The admin console is the Observatory on Railway behind Cloudflare Access. Eliza Cloud, the Eliza shared agent and the Twilio SMS path are not on the live path; whether the conversation moves to the Eliza agent is an open founder decision (27). The principles below still hold.
+Status (2026-10-08): superseded for the pilot where it differs. As built, one backend service (apps/backend/server.ts, wrapping packages/network/service) runs on Railway at api.ntwrk.party with Railway Postgres. It serves the platform API, the signed Blooio webhook for the one shared line, keyword routing, the MCP server for agent-first onboarding, and a private staff API for review, safety and the matching switch. The engine runs inside the service's one-minute tick. The four sites are Cloudflare Pages projects whose router forwards /api, /mcp and the OAuth paths to the backend. The admin console is the Observatory on Railway behind Cloudflare Access. Eliza Cloud, the Eliza shared agent and the Twilio SMS path are not on the live path; whether the conversation moves to the Eliza agent is an open founder decision (27). The principles below still hold.
 
 ## **31.1 Architectural principles**
 
@@ -1820,21 +1654,21 @@ Status (founder decisions, October 2026): validation uses simulations, integrati
 
 ## **34.1 pnpm run sim**
 
-pnpm run sim (scripts/sim.ts) runs the simulation gates. It clears provider keys, except for the explicit \--llm onboarding arm, and exits 1 on any blocking gate failure. Tracked gates are printed and do not fail the run. The safety, ops, pipeline and audit blocks use local Postgres; CI sets REQUIRE\_PG=1 and fails on a database skip. Flags include \--only \<block\>, \--quick, \--json \<file\>, and \--with-capital. Also run pnpm run test:integration and pnpm run test:e2e.
+pnpm run sim (packages/sim/run.ts) runs the simulation gates. It clears provider keys, except for the explicit \--llm onboarding arm, and exits 1 on any blocking gate failure. Tracked gates are printed and do not fail the run. The safety, ops, pipeline and audit blocks use local Postgres; CI sets REQUIRE\_PG=1 and fails on a database skip. Flags include \--only \<block\>, \--quick and \--json \<file\>. Also run pnpm run test:integration and pnpm run test:e2e.
 
 | Block | Pinned run | Blocking gates | Tracked (never fail) |
 | :---- | :---- | :---- | :---- |
-| evals | The corpora in evals/ | Every corpus gate (24): replies, opt-out, the leak guard, the MCP output leak gate | None |
+| evals | The corpora in packages/sim/evals/ | Every corpus gate (24): replies, opt-out, the leak guard, the MCP output leak gate | None |
 | network | Invariants on seed 3 for 10 days; consent against push on seeds 1-3 for 21 days; every NYC scenario | 61, including networkPack conformance and the attention and plans invariants | Run fingerprints |
 | love | Seeds 13-16, 4 weeks, 300 per city; no photo in the probe and the rater on | 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 leaks and no rating text, the quality gates that pass on the pinned seeds, love conformance | Dates per member-month at least 0.9x random (0.82), age-liar contact cut at least 90% (82%), adversary-contact cut at least 90% (47%), smallest gender or orientation group at least 0.7x (0.33), harm-event cut at least 90% (87%) |
 | career | Seeds 13-16, 8 weeks | The official gate set (10), sealed-attribute invariance, the four-fifths negative control, conformance | Run fingerprint |
-| friends | Seeds 5-8, 8 weeks | The official gate set (8), harness caps, conformance (no romance, no minors in plans) | Undetected-adversary harm (1.67x against 0.5x), run fingerprint |
+| friendship | Seeds 5-8, 8 weeks | The official gate set (8), harness caps, conformance (no romance, no minors in plans) | Undetected-adversary harm (1.67x against 0.5x), run fingerprint |
 
-On 2026-10-08 the full run passed 152 of 152 blocking gates, with 7 tracked gates off target. Conformance (scripts/sim/conformance.ts) runs the core rules for every pack on its own worlds: minors in no role, blocks win, consent before reveal, the member-facing leak gate, and the judge cannot undo a hard filter.
+On 2026-10-08 the full run passed 152 of 152 blocking gates, with 7 tracked gates off target. Conformance (packages/sim/blocks/conformance.ts) runs the core rules for every pack on its own worlds: minors in no role, blocks win, consent before reveal, the member-facing leak gate, and the judge cannot undo a hard filter.
 
 ## **34.2 Evals, the security suite and what is still missing**
 
-* Corpora are evals: the replies, opt-out and leak-guard rows that used to be unit tests live in evals/ and run as the evals block.
+* Corpora are evals: the replies, opt-out and leak-guard rows that used to be unit tests live in packages/sim/evals/ and run as the evals block.
 * The security suite is kept. pnpm run security runs the subset listed in docs/tests-policy.md. The same files run in pnpm run test:integration and its blocking CI job, with real Postgres. This closes the security-suite decision in Section 27\.
 * Still missing before the slop.date pilot (docs/mvp-gaps.md section 4): a world that runs the real message pipeline end to end (signed Blooio webhook in, the Blooio adapter out with a fake provider, the persisted queue, Postgres, the simulated clock) for 30 simulated days; LLM persona agents sending free text through the platform, where a no read as a yes must be 0; adversarial scenarios against the live agent (scammer in relay, harasser after the reveal, age liar, catfish, prompt injection for a number or a rating, ban evader, bot farm) with 0 rating or contact leaks and scammer reach at most 1; the real photo rater interface with a fake Workers AI; and a two-app persona through the real routing.
 * The live pilot gates and rollback triggers are in 37.3.
@@ -1867,7 +1701,7 @@ A simulated city of persona agents that use The Network exactly as real members 
 
 * Deterministic rules first (length, one question at a time, no contact details, opt-out language present, no banned phrases).
 * LLM judges with written rubrics for tone, clarity, explanation quality, appropriateness of timing, and privacy; judges use a different model family than the agent (during prototyping: OpenAI gpt-6-luna for judges; Cerebras qwen-3.8-27b for the engine, agent, and simulated personas); judge agreement is spot-checked by humans weekly.
-* Reports in JSONL and an admin dashboard; CI runs pnpm run sim on every push; \--quick is the fast subset and \--nightly adds the capital block.
+* Reports in JSONL and an admin dashboard; CI runs pnpm run sim on every push; \--quick is the fast subset.
 
 ## **34.6 Shadow mode and pilot evaluation**
 
@@ -1982,22 +1816,22 @@ Indicative sequence assuming a small team (2-3 engineers, 1 product/community le
 
 | Phase | Scope | Owner | Exit criteria |
 | :---- | :---- | :---- | :---- |
-| Phase 0\. App packs core | AppPack interface; open core types; networkPack as a facade, then threaded through the engine one module at a time; geo seam; one conformance suite for every pack. | Engine and packs | Golden replays (engine, attention, plans, capital, judge, network) byte-identical under networkPack on a pinned clean commit; conformance suite green for networkPack. |
+| Phase 0\. App packs core | AppPack interface; open core types; networkPack as a facade, then threaded through the engine one module at a time; geo seam; one conformance suite for every pack. | Engine and packs | Golden replays (engine, attention, plans, judge, network) byte-identical under networkPack on a pinned clean commit; conformance suite green for networkPack. |
 | Phase 1\. slop.date pack, sim and local pilot readiness | lovePack: mutual hard filters, radius geo, reciprocal scoring with congestion and exposure caps, probe first then a booked first date, dating judge rubric, safety basics (40.5); dater personas, oracle, adversaries and scenarios. | Engine and packs | Conformance green; slop.date sim gates (40.8) pass over several seeds; end to end on local Postgres with test phones and dry-run sends; reviewers trained; shadow mode with human review of every intro. |
 | Phase 2\. Platform backend (in parallel) | Migration runner; platform schema (people, phone identities, memberships, consent events, share grants, blocks, staff roles, audit); app id on engine tables; one line with keyword routing and no-keyword enrollment; phone login; per-app personas; admin app switcher and per-app roles. | Platform | A test phone joins two apps by keyword and one through no-keyword enrollment; STOP and leaving one app work; export and delete per app; the ntwrk 21-day sim gives the same results after migration; cross\_app\_leak \= 0\. |
 | Phase 3\. friends.help pack and sim (local) | friendshipPack: groups first, quorum, plans and crews, neighborhood geo, affinity tables; personas and oracle. | Engine and packs | Conformance green; friends.help sim gates (40.8); runs locally only. |
 | Phase 4\. peon.biz pack and sim (local) | careerPack: org and job entities with capacity, two-way retrieval, candidate-first consent, unranked slates, sealed protected attributes, proxy scrubbing; hiring personas and oracle. | Engine and packs | Conformance including protected-attribute invariance; peon.biz sim gates (40.8); runs locally only. |
-| Phase 5\. Attention, plans and capital across apps | Person-level cap across apps; attention budget, plan allowance and crews per pack; network capital per app or shared (to decide). | Engine and packs, with platform | No send over any per-app or person-level cap in a multi-app sim; the network capital fairness gate (39.2) holds per app. |
+| Phase 5\. Attention and plans across apps | Person-level cap across apps; attention budget, plan allowance and crews per pack. | Engine and packs, with platform | No send over any per-app or person-level cap in a multi-app sim. |
 
 Phases 0-4 are built and pass their sim gates in pnpm run sim (since the cleanup, run fingerprints replace the golden files). slop.date goes live after the critical path in 37.1, two weeks of shadow and the founder's approval of live sends. The peon.biz and friends.help sites are on Pages; their matching and sends go live only by a later founder decision (28.4).
 
 ## **37.1 Critical path to the slop.date pilot (2026-10-08)**
 
-Owners: E is engine and packs (packages/core, engine, sim, capital); P is platform (packages/network, platform, blooio, mcp, observatory, deploy, sites). Estimates are engineer-days for one agent-assisted engineer. Detail: docs/mvp-gaps.md.
+Owners: E is engine and packs (packages/core, engine, sim); P is platform (packages/network, platform, blooio, mcp, observatory, deploy, sites). Estimates are engineer-days for one agent-assisted engineer. Detail: docs/mvp-gaps.md.
 
 | \# | Piece | Owner | Days | Needs | What is missing |
 | :---- | :---- | :---- | :---- | :---- | :---- |
-| 0 | Founder decisions | Founder | 1 | none | Decided: Eliza gateway ingress, Eliza shared-agent conversation, open joins for career and friends, the retained security suite, and ratings ON. Remaining: ban-evasion policy, real Clef calibration, pilot staffing and the remaining operating targets (27). |
+| 0 | Founder decisions | Founder | 1 | none | Decided: Eliza gateway ingress, Eliza shared-agent conversation, open joins for career and friendship, the retained security suite, and ratings ON. Remaining: ban-evasion policy, real Clef calibration, pilot staffing and the remaining operating targets (27). |
 | 1 | Backend deploy, staging then production | P | 2 | 0 | Railway project, Postgres and logins, secrets, api.ntwrk.party DNS, a private staff port, logins per app role. |
 | 2 | Migrations on Railway | P | 1 | 1 | A reviewed migration path for a non-local host; backups on and one restore tested. |
 | 3 | Blooio in and out on the live line | P | 3 | 1, 2 | The Eliza gateway owns the webhook and calls the backend's signed /internal/turn. The backend sends through Eliza Cloud /api/internal/network/deliver. Qualify persistence, counters, consent fences and test-phone delivery with explicit live-send approval. |
@@ -2054,12 +1888,12 @@ Weekly during the pilot (40.5, 28.2):
 
 # **38\. Review decisions and comment resolution log**
 
-This section records the decisions made while resolving the October 4-5, 2026 review comments, so the reasoning survives after the comment threads are closed. Founder decisions from October 9 and 11 supersede earlier rows where they differ: Eliza runs the conversation; career and friends have open joins; phone bans apply across all entry paths; the relay persists; ratings stay private and on; and probes have no photos. The founder approved the one-time eliza.app notice, eliza.app home copy, join ask, SHARE link notice, web opt-in and per-app STOP, START, HELP and after-STOP replies as written on October 11\. Legal review of compliance text remains separate (40.7). Hosted assistants use OAuth 2.1 with phone-code sign-in; code-in-chat is only for local agents and unlisted connectors.
+This section records the decisions made while resolving the October 4-5, 2026 review comments, so the reasoning survives after the comment threads are closed. Founder decisions from October 9 and 11 supersede earlier rows where they differ: Eliza runs the conversation; career and friendship have open joins; phone bans apply across all entry paths; the relay persists; ratings stay private and on; and probes have no photos. The founder approved the one-time eliza.app notice, eliza.app home copy, join ask, SHARE link notice, web opt-in and per-app STOP, START, HELP and after-STOP replies as written on October 11\. Legal review of compliance text remains separate (40.7). Hosted assistants use OAuth 2.1 with phone-code sign-in; code-in-chat is only for local agents and unlisted connectors.
 
 | Topic | Decision | Where reflected |
 | :---- | :---- | :---- |
 | Internal scoring of people | No universal or visible scores. Contextual internal estimates (reliability per commitment type, confidence in skills) on an open, extensible ontology are allowed and needed for quality. | 4, 15.2, 33.8 |
-| Human operation early on | Humans review matches and run safety while the network is small; humans set direction, goals, capital allocation, and team; automation handles day-to-day. Contract reviewers (for example, in the Philippines) can staff queues; their decisions are training data. | 23, 32.8, 36.7 |
+| Human operation early on | Humans review matches and run safety while the network is small; humans set direction, goals, and team; automation handles day-to-day. Contract reviewers (for example, in the Philippines) can staff queues; their decisions are training data. | 23, 32.8, 36.7 |
 | Standing intents and outside options | Overt wants are stored as intents and matched asynchronously; capacity checked on both sides. When nobody fits, the agent can suggest outside options (listings, events, public profiles of organizations) labeled as outside the Network. | 12.2, 29 F9 |
 | Profiles of non-members | No scraped or third-party profiles; invite-only, high-quality seed; very high conviction before messaging. | 1.2, 13.3, 27 |
 | Participation states | Not online status: proactive-contact appetite by category, quiet hours, and "only when I ask"; automatic pause after two unanswered proactive messages. | 7.2, 8.3, 32.9 |
@@ -2067,9 +1901,7 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | Opportunity state machine | Added reschedule, replacement, and cancellation transitions. | 22.3, 32.10 |
 | Ontology flexibility and travel | Small generic core (members, facets, intents, presence, edges) with time-bounded presence for multi-city members ("if you are in SF this weekend"). | 13.1, 29 F26 |
 | Bluetooth/proximity idea | Interesting for festivals and large events; post-MVP. | 10.1, 28.4 |
-| Gift mode | Help given freely with no fee. Voluntary donations by members who get value are patronage, separate from gift mode. | B.1, 18 |
-| Commons and governance | Not MVP. Earlier direction (superseded by 39.4): open-source non-profit governed by members who choose to pay a governance membership; fees first fund the app and inference, surplus to the Commons; learn from DAO successes and failures. | 19, 27 |
-| Career model | Ignored for MVP; focus on growth. Members settle money outside the Network. Later: accounts, balances, splitting, paid services via Stripe with transparent low fees. | 18, 28.4 |
+| Gift mode | Help given freely with no fee. | B.1 |
 | Tech stack | Eliza backend, shared agent, Eliza Cloud infrastructure, eliza.app web, Capacitor app; no sandbox agents; asynchronous engine over Postgres. | 22, 30, 31 |
 | pgvector and learned representations | pgvector for MVP; a learned, JEPA-like joint embedding trained on outcomes is a post-MVP upgrade. (Comment read as "maybe a CLIP- or JEPA-like model here"; please correct if something else was meant.) | 22.1, 33.11 |
 | Randomness | Exploration budget of 10-15% with explicit novelty picks. | 14.5, 33.8 |
@@ -2078,7 +1910,6 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | No-shows | One forgiven no-show, then held from group and time-sensitive opportunities until a lower-stakes commitment is completed; the flaked-on person is supported. Deposits paid to those affected are a post-MVP experiment. | 15.2, 27 |
 | Internal caste risk | Exposure floors, exploration, fairness audits, no composite member score. | 24, 33.8 |
 | Cities | Launch SF and NYC together, each with a dense seed and its own activation threshold. (Superseded in part by Section 40: slop.date launches first.) | 25, 27, 36.5 |
-| Ads | No targeted ads; an opt-in labeled offers category is a possible later feature. | 18.3 |
 | Scheduling and flaking | Scheduling is first-class: calendar connection, proposals, confirmations, reminders, day-of check-ins, replacement without blame. | 2.1, 6.2, 32.12 |
 | Frictionless data collection | Progressive, mostly passive, single-player valuable; connected sources; guess-and-confirm. Tokens/XP not in MVP. | 3.2, 9.3, 32.5 |
 | Anti-spam | No member cold outreach; rate limits; transparent restrictions with reasons and appeals. | 3.3, 24 |
@@ -2097,22 +1928,20 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 | Onboarding approval | Automatic with soft approval; only flagged cases queued. | 8.1, 23.1 |
 | Analytics and visualization | Extensive data analysis and visualization tools are MVP. | 35 |
 | Monthly events | Monthly all-member gathering per city in MVP. | 25.3, 32.16 |
-| Introductions | Encourage members to introduce people; it builds social capital. | 6.1, A.3 |
+| Introductions | Encourage members to introduce people. | 6.1, A.3 |
 | Channels | Blooio (iMessage) and Twilio (SMS/voice) first; then Telegram, WhatsApp, Signal; later group chats. | 22.1, 22.4, 28.4 |
 | Login and agent verification | All login is by phone number and a text-message code; no passwords, email, or magic links. Agents using the skill or connector verify the member's number by texted code and receive a scoped, revocable agent key, kept for the session in chat assistants or stored locally by agents on a computer. | 9.1, 11.1, 11.5, 22.2, 29.3, 32.1, B.3 |
-| Member ownership | Post-MVP: a member-owned protocol and treasury. Tokens are an ownership stake, held virtually against the member's phone and agent with an open claim to self-custody; gasless voting; Umia-style decision markets for treasury decisions. Amounts decided by the founding team at launch; on chain when the time is right. | 1, 18, 19.4, 28.4, 39.4 |
-| Founders are members | Everyone, including the founders, is just a member. No founding cohort or special status. Invites are vouches. | 8.1, 39 |
-| Network capital | MVP-lite: internal ledger, effort tiers, vouch capacity, and a private "what you've built" view. No visible score, no cash value, no promised conversion. A spendable currency comes later. | 28.3, 28.4, 39.2 |
+| Founders are members | Everyone, including the founders, is just a member. No founding cohort or special status. Invites are vouches. | 8.1 |
 | MVP opportunity mix | Favor light-touch opportunities: asks, work intros, light help, public-venue groups, plans and crews, events, and information missions. Home hosting, borrowing, rental, marketplace, and group buying come later. | 28.4, 39.3 |
 | Three apps on one network (2026-10-08) | Work, friendship and love: peon.biz, friends.help and slop.date, all powered by The Network. One engine with app packs, one database, one admin panel, phone-verified login. Each app has its own onboarding, ontology, landing page and agent persona. A person can join one app or several. | 1, 28, 40.1-40.4 |
-| App names and ids (2026-10-08) | peon.biz (career), friends.help (friends; renamed from buddies.nyc), slop.date (love). The Network itself (ntwrk) is the umbrella. | 40.2 |
+| App names and ids (2026-10-08) | peon.biz (career), friends.help (friendship; renamed from buddies.nyc), slop.date (love). The Network itself (ntwrk) is the umbrella. | 40.2 |
 | One iMessage line (2026-10-08) | One Blooio line for every app. The first message is routed by keyword ("join slop.date", "career", "friendship"). With no keyword the person joins The Network; the agent asks what they are looking for and enrolls them in the matching apps. | 27, 31.5, 32.2, 36.1, 40.3 |
 | Home page (2026-10-08) | ntwrk.party is the home page for the whole concept. ntwrk.club belongs to someone else. | 36.10, 40.1 |
 | Launch order (2026-10-08) | slop.date launches first. The peon.biz and friends.help sites are on Pages, but their matching and sends run locally only for now. | 1.3, 28.1, 28.4, 37, 40.9 |
 | Ages across apps (2026-10-08) | Minimum age 13\. Members aged 13-17 may join every app but are never matched or connected to anyone. Matching is 18+ everywhere. | 28.3, 40.3 |
 | Compliance (2026-10-08) | Not a launch blocker for now. The existing safety guards stay. Legal and compliance items (for example NYC LL144, love-safety notices, 10DLC) are a deferred backlog, not gates. | 28.5, 36.1, 36.2, 40.7 |
 | Cross-app privacy (2026-10-08) | Love membership and data are never visible to the other apps by default. Only a base profile crosses apps, with consent. Blocks apply across every app. | 40.3 |
-| Earlier decisions stay (2026-10-08) | The attention budget (lunchtime learned send times, always probe first, only initial invites count against the cap, booked-plan reveal), plans with a separate plan allowance, crews after one great plan, network capital MVP-lite and post-MVP ownership apply in every app. | 39, 40.4 |
+| Earlier decisions stay (2026-10-08) | The attention budget (lunchtime learned send times, always probe first, only initial invites count against the cap, booked-plan reveal), plans with a separate plan allowance, and crews after one great plan apply in every app. | 40.4 |
 | Photos and attractiveness rating (2026-10-08) | Members upload photos. A private rater (Workers AI "Clef" plus a learned scoring layer) rates face, body, overall and body type for slop.date matching: a soft similarity term plus body-type preference. Scores are never shared, shown, used in member-facing text or logged. Rated only when the lowest stated age is 18+ (no ID check; unknown age fails closed, 40.3); members aged 13-17 and unknown ages are never rated. A weekly bias monitor reports outcome ratios by group. | 40.5 |
 | No photo in the probe (2026-10-11) | No member sees another member's photo or profile in a probe or profile view. Ratings stay private and help pair people of similar attractiveness. A member may choose to send a photo through the relay thread; that voluntary item still uses the relay consent and review path. | 40.5, 40.9 |
 | Exchange through the agent (2026-10-08) | After a match, messages, numbers and photos pass only through the agent ("send them my number"), with consent per item. Each side learns only what the agent tells them: the other's first name and what they chose to share. | 40.5 |
@@ -2128,90 +1957,7 @@ This section records the decisions made while resolving the October 4-5, 2026 re
 
 Comments that were agreement or emphasis (for example on contraction, activation energy, silence as a valid state, anti-metrics, examples, and LGTMs) were acknowledged and closed without changes; the text they endorsed is unchanged.
 
-# **39\. Growth, network capital, and member ownership**
-
-Status (2026-10-07): network capital has an MVP version and a later version; member ownership is post-MVP. Everyone, including the founders, is just a member, with no founding cohort or special status. Invites are vouches.
-
-## **39.1 Framing**
-
-The goal is to grow the network: more members, but above all more capability, meaning more people who can help, more skills and knowledge within reach, more recurring groups, more warm paths, more cities, and more trust. Introductions are one way that capability gets used; they are not the product.
-
-The pitch is a network its members build and, after the MVP, own, not "an AI that introduces you to people". Each member's agent puts the network's capital to work for them, and each member grows that capital by taking part.
-
-Capital comes in many forms (Section 5), and they convert into each other more liquidly here than through money: an hour of advice becomes a warm introduction, a vouch becomes a new member who can teach something, and showing up reliably becomes trust that opens better opportunities. Money markets handle these conversions badly; The Network handles them with an agent and a shared ledger.
-
-## **39.2 Network capital**
-
-### **39.2.1 What it is and is not**
-
-Network capital (NC) is a member's account of what they have put into and taken out of the Network: the internal unit for deciding where to spend the Network's scarce resources (AI effort, reviewer time, invites, proactive reach). It is earned by growing the network and lost through behavior that damages it.
-
-It is not a public score, a rank, or a measure of worth. It never buys access to a specific person or changes how you appear or rank for others. Principles 5 and 6 still apply: money buys capacity, never people, and no single score is shown to others.
-
-### **39.2.2 Earning and losing**
-
-| Earn | Lose |
-| :---- | :---- |
-| A vouch that works out: the invitee activates, gets value within 30 days, and has no safety flags | A vouched member removed for serious abuse within 90 days (bounded stake) |
-| Showing up to an accepted intro, group, plan, or event; giving feedback | A no-show after confirming, beyond the forgiven one (15.2); ghosting after accepting |
-| Helping: answering an ask, giving advice, making an introduction, sharing knowledge, confirmed by the recipient | Confirmed spam, harassment, scams, or policy violations (alongside safety action) |
-| Organizing at public venues: starting or leading a recurring crew, plan, or volunteer outing | Gaming: clawback of credit found to be fraudulent |
-| Answering the Network's needs list ("we need someone who knows X") |  |
-| Reviewing and stewarding (staff, later trained members) |  |
-
-Never earned or lost: declining, being in Quiet, Receiving, or Paused, inactivity, sharing more personal data (rewarding it would pressure privacy), or anything an invitee does short of serious abuse.
-
-### **39.2.3 What NC changes**
-
-In the MVP:
-
-* **Agent effort.** Effort tiers set how much AI is spent on the member (deep judge passes, research depth, how often standing intents are re-searched). Everyone gets a high floor, with diminishing returns at the top.
-* **Vouch capacity.** Invite allowance grows with good vouches and shrinks after bad ones.
-* **Organizing reach.** Members with good history can start crews and plans that reach more people; invitees still opt in and budgets still apply.
-* **Reviewer context** (staff only): helps decide whether to approve a member-initiated request.
-
-NC never gives priority for a specific person, ranking in anyone else's results, visibility to others, romance advantage, or a way around any safety rule, budget, or review.
-
-### **39.2.4 What members see**
-
-* **MVP:** a private, itemized "what you've built" history in the member web and by text ("you've vouched for 3 people who are now active; you organized 2 climbing nights"). No number is shown (20.3: no visible progression until it is shown to improve belonging, not hierarchy).
-* **Later:** a visible balance, if the pilot shows it helps and doesn't hurt.
-
-### **39.2.5 Strengths**
-
-| Strength | Why it matters |
-| :---- | :---- |
-| Aligns incentives with growth | Good vouches, showing up, helping, and organizing are rewarded. |
-| Makes vouching mean something | An invite puts a bounded stake behind someone, so quality matters more than quantity. |
-| Principled basis for AI spend | Spend more AI where it creates more value. |
-| Rewards non-monetary contribution | Time, attention, knowledge, and introductions count, and help given in one form can be returned in another. |
-| Bridge to ownership | NC history records who built the network, an input the founding team can use for ownership post-MVP (no promised conversion). |
-
-### **39.2.6 Risks and mitigations**
-
-| Risk | Mitigation |
-| :---- | :---- |
-| Hidden caste (24): more NC brings more AI, better outcomes, and more NC | High baseline for everyone; diminishing returns; capped top tier; other members' matching never reads NC; audits by NC decile. |
-| Conflict with Principle 6 (one number collapses capital) | Itemized ledger with categories; reliability stays contextual and separate; NC never shown to others or used in their ranking. |
-| Gaming: vouch rings, staged meetups, help farming | Counterpart confirmation plus a real outcome; diminishing credit per pair and period; anomaly detection; spot checks; clawback. |
-| Punishing people for life (illness, caregiving, volatile work) | Free cancellation before a cutoff; one forgiven no-show; declines never cost; Quiet, Receiving, and Paused never decay NC. |
-| Vouch liability chills inviting | Bounded stake, lost only for serious confirmed violations within about 90 days. |
-| Crowding out kindness; loss of dignity in receiving | No per-act pricing shown; gifts stay gifts (18.1); Receiving and safety support never depend on NC; asking never costs NC. |
-| Coercion to say yes | Only follow-through on accepted commitments counts. |
-| Legal (security, taxable reward, stored value) | In the MVP, NC is non-transferable, has no cash value, and carries no promise of conversion; securities and tax counsel before any link to tokens. |
-| Privacy, inference, and minors | Entries visible only to the member and audited staff; no private facts in entries (17.2); under-18s excluded. |
-
-### **39.2.7 MVP and later**
-
-| MVP | Later |
-| :---- | :---- |
-| Internal ledger built from events the MVP already records (vouches, attendance, feedback, help confirmations, organizing) | NC as a spendable currency between members: time-bank style requests, with the helper earning what the requester spends |
-| Effort tiers, vouch capacity, and organizing reach driven by NC | Visible balance, categories, and transfers |
-| Private "what you've built" view | NC history as one input to ownership allocation (founding team decides) |
-| Bounded vouch stake; flake and abuse deductions with grace rules | Commons-funded missions that pay out NC |
-| Simulation of NC dynamics, gaming, and inequality before launch |  |
-
-Before launch, the simulated world (34) adds invitees, flaky personas, and gaming adversaries, and measures NC inequality, gaming success and detection time, vouch quality, and penalties on life-driven cancellations. Launch gate: the bottom NC decile's V14 is at least 80% of the top decile's, and no gaming strategy in the scenario library yields more than a small bounded gain.
+# **39\. Matching opportunities and growth**
 
 ## **39.3 Lower-lift MVP opportunities vs later**
 
@@ -2224,44 +1970,10 @@ The MVP favors opportunities that need little physical resource, money, or risk 
 | Light help: a 15-minute call, resume or pitch feedback, a question answered | High value per unit of attention; bounded | Group purchases and collective buying |
 | One-to-one intros and small groups at public venues | The core MVP | Payments, splits, and paid services |
 | Plans and recurring crews at public venues (run club, climbing, dinner) | Creates repeat relationships with no hosting burden | Childcare and care swaps |
-| Event co-attendance, including volunteer events | Missions with zero resource draw | Partner inventory and unused-capacity deals |
-| Vouch invites plus the Network's needs list | Growth with quality | The Commons and funded missions |
-| Monthly all-member gathering per city | Already MVP | The ownership protocol |
+| Event co-attendance, including volunteer events | Missions with zero resource draw |  |
+| Vouch invites plus the Network's needs list | Growth with quality |  |
+| Monthly all-member gathering per city | Already MVP |  |
 | Information missions: curate or map something useful ("quiet cafes to work from in the Mission") | Builds shared knowledge |  |
-
-## **39.4 Member ownership (post-MVP)**
-
-### **39.4.1 Direction**
-
-After the MVP, The Network becomes a protocol whose treasury and governance are owned by its members, founders included. Tokens represent an ownership stake in the protocol and treasury; amounts are decided by the founding team at launch. It goes on chain when the time is right; nothing is on chain in the MVP.
-
-### **39.4.2 Virtual ownership and the open claim**
-
-* **Virtual ownership by default:** each member's stake is held for them, tied to their phone number and Network account. No wallet, seed phrase, or gas.
-* **Open claim:** any member can claim their tokens and self-custody them at any time, subject to eligibility checks.
-* **Governance from the phone or the agent:** members direct their voting power by text or through their agent. The agent acts only on explicit authorization for each decision, or on a standing instruction the member set and can revoke.
-* **Gasless voting:** votes are signed and relayed, so members never pay transaction fees.
-
-### **39.4.3 Decision markets for the treasury**
-
-Treasury allocation and major protocol decisions use Umia-style decision markets: participants trade on conditional outcomes ("if this passes, what happens to metric M?"), and the forecast informs or decides the result. Metrics are network-health measures from Section 21 (V14, repeat relationships, capability coverage, safety) plus treasury health. Members take part with their virtual holdings, from their phone or agent.
-
-### **39.4.4 Guardrails**
-
-* **Belonging stays free.** Ownership never buys social priority, matching rank, or access to people (18.1, 18.3).
-* **Legal first.** Securities, tax, money transmission, and consumer protection review per jurisdiction before launch. Ownership and claims are for members 18 and over.
-* **Identity and security.** Phone control is exposed to SIM swaps, so claims and large votes need stronger authentication, cooling-off periods, and recovery.
-* **Agent authority.** The agent votes only within the member's explicit instructions; every agent vote is logged and visible to the member.
-* **Anti-capture.** Caps, delegation limits, and vesting against concentration and vote buying; safeguards against market manipulation.
-* **Data.** Governance never exposes personal or graph data; proposals and markets use aggregate metrics only.
-* **Relationship to NC.** NC history may inform allocation, with no promised conversion rate; MVP NC has no cash value.
-
-### **39.4.5 Sequence**
-
-1. MVP: no ownership mechanics; record the NC ledger.
-2. After product-market fit: legal structure, token design, and allocation decided by the founding team; build the virtual ownership ledger and gasless voting.
-3. Launch governance with decision markets on a small part of the treasury; expand as safeguards prove out.
-4. Open claims and self-custody once custody, compliance, and recovery are ready.
 
 ## **39.5 Metrics**
 
@@ -2270,7 +1982,6 @@ Added to Section 21.2:
 * **Network capability created** per city: new members who activate, new recurring crews, new skills and knowledge within reach, newly connected clusters.
 * **Vouch quality:** share of vouched members who activate, get value, and have no safety flags within 90 days.
 * **Member-created opportunities:** share of opportunities started by members (asks, crews, member intros, missions) rather than the engine.
-* **NC fairness:** outcome gap between NC deciles, NC Gini, and gaming detection rate and time.
 
 # **40\. Work, friendship, love: the multi-app platform**
 
@@ -2290,7 +2001,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 | Attribute | slop.date (love) | friends.help (friendship) | peon.biz (work) | The Network (umbrella) |
 | :---- | :---- | :---- | :---- | :---- |
-| App id | love | friends | career | ntwrk |
+| App id | love | friendship | career | ntwrk |
 | Domain | slop.date | friends.help (renamed from buddies.nyc) | peon.biz | ntwrk.party (home page for all apps) |
 | Goal | Two adults who would each say yes meet safely for a first date and want a second. | People keep seeing the same few people: repeat meetups and small crews near home. | Qualified candidates and verified employers reach an interview quickly; hires stick. | The general network of Sections 1-39. |
 | Matching style | Reciprocal pairs (harmonic mean or minimum of both directions) with congestion and exposure caps. | Groups first (3-6, least misery plus social-energy balance); activity partners second. | Reciprocal but asymmetric; employers see small unranked slates checked against stated must-haves. | Today's engine, as networkPack. |
@@ -2311,7 +2022,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **Recycled numbers.** A number not seen for 12 months waits for staff review before a new membership attaches to the old person. A carrier lookup (VoIP, landline, recent port or SIM change) is planned, not built.
 
-**Memberships.** A membership per app (ntwrk, love, friends, career), each with its own state, profile, facets, intents, agent memory and member ID. A member ID belongs to one app, so engine data is separated by construction (composite keys, an app argument in every query, row-level security on console roles).
+**Memberships.** A membership per app (ntwrk, love, friendship, career), each with its own state, profile, facets, intents, agent memory and member ID. A member ID belongs to one app, so engine data is separated by construction (composite keys, an app argument in every query, row-level security on console roles).
 
 **Ages.** The minimum age is 13 on every app. Members aged 13-17 may join every app and get the personal agent, but are never matched, probed, introduced, placed in a plan, group or slate, or connected to anyone. Matching is 18+ everywhere.
 
@@ -2342,7 +2053,7 @@ The Network is the umbrella: one network of people, one engine, one database, on
 
 **Agent personas. One shared Eliza agent with a persona, copy and STOP/HELP text per app. The host sets the app from routing, never from model output. Today the Network service speaks for every app with these personas (32.3).**
 
-**Admin panel. One admin panel (Section 35\) with an app switcher (ntwrk, love, friends, career, all). Every view and action is for one app. Staff roles are per app (reviewer@love) or for all apps (reviewer@\*), so a hiring reviewer never sees dating items. New roles: engineer (simulated worlds only, never real data) and cross\_app\_safety (the cross-app person view only). Each app has its own review reasons and review deadline: love adds 'preference mismatch' and 'safety concern' (6 hours); career adds 'not qualified' and 'role closed' (24 hours); The Network and friends keep the Section 32.8 list (12 hours); the founder is to confirm these (27). The cross-app person view shows memberships, states, holds and blocks, never a phone or a name. Only cross\_app\_safety and admins of all apps can open it. Each app's panel opens only with a typed reason, and the audit row is written before any data is read. The reviewer of record is the signed-in person. One append-only audit log carries the app on every row.**
+**Admin panel. One admin panel (Section 35\) with an app switcher (ntwrk, love, friendship, career, all). Every view and action is for one app. Staff roles are per app (reviewer@love) or for all apps (reviewer@\*), so a hiring reviewer never sees dating items. New roles: engineer (simulated worlds only, never real data) and cross\_app\_safety (the cross-app person view only). Each app has its own review reasons and review deadline: love adds 'preference mismatch' and 'safety concern' (6 hours); career adds 'not qualified' and 'role closed' (24 hours); The Network and friendship keep the Section 32.8 list (12 hours); the founder is to confirm these (27). The cross-app person view shows memberships, states, holds and blocks, never a phone or a name. Only cross\_app\_safety and admins of all apps can open it. Each app's panel opens only with a typed reason, and the audit row is written before any data is read. The reviewer of record is the signed-in person. One append-only audit log carries the app on every row.**
 
 ## **40.4 The engine with app packs**
 
@@ -2358,13 +2069,13 @@ One engine runs every app; each app is a pack the engine loads. The core owns in
 * quiet hours, the two-unanswered rule, and human review of proactive matches under \~1,000 members per app;
 * determinism (seeded, stable ordering, no clock reads).
 
-**Per pack:** ontology (entities, roles, lanes, opportunity kinds, typed constraints, never-used attributes), hard filters, generators and retrieval, scoring and selection, consent flow, attention settings and copy, judge rubric and explanations, geo model, plans and capital settings, and a sim pack (personas with hidden truth, oracle, adversaries, scenarios, launch gates).
+**Per pack:** ontology (entities, roles, lanes, opportunity kinds, typed constraints, never-used attributes), hard filters, generators and retrieval, scoring and selection, consent flow, attention settings and copy, judge rubric and explanations, geo model, plan settings, and a sim pack (personas with hidden truth, oracle, adversaries, scenarios, launch gates).
 
-**networkPack** is today's engine behind the pack interface, with byte-identical golden replays of engine, attention, plans, capital and judge results.
+**networkPack** is today's engine behind the pack interface, with byte-identical golden replays of engine, attention, plans and judge results.
 
 **Conformance suite.** Every pack passes one shared suite before it runs anywhere: age, blocks and holds, consent order, leaks with canaries, protected-attribute invariance, determinism, judge cannot undo filters, attention caps and quiet hours, geo (mutual radius, bucketed distances, no coordinates) and cross\_app\_leak \= 0\. Each pack must also pass its own simulation launch gates (40.8).
 
-**Carried over to every app.** The attention budget: rolling sends at a learned send time (default lunchtime, 12:00 local, then learned from replies); always probe first; only initial invites count against the cap (2 per 7 days in Normal); the reveal is the booked plan. Plans with a separate plan allowance (1 initial plan invite per 7 days); crews after one great plan; network capital MVP-lite; post-MVP member ownership (39). A person-level cap of at most 3 proactive messages a day across all apps is built (40.3).
+**Carried over to every app.** The attention budget: rolling sends at a learned send time (default lunchtime, 12:00 local, then learned from replies); always probe first; only initial invites count against the cap (2 per 7 days in Normal); the reveal is the booked plan. Plans with a separate plan allowance (1 initial plan invite per 7 days); crews after one great plan. A person-level cap of at most 3 proactive messages a day across all apps is built (40.3).
 
 ## **40.5 slop.date MVP**
 
@@ -2450,7 +2161,7 @@ Two workstreams, engine and packs, and platform. Section 37 has owners and exit 
 * Phase 2 (parallel): platform backend (people, memberships, keyword routing, login, admin app switcher).
 * Phase 3: friends.help pack and sim, local.
 * Phase 4: peon.biz pack and sim, local.
-* Phase 5: attention, plans and capital across apps.
+* Phase 5: attention and plans across apps.
 
 slop.date goes live when Phases 0-2 meet their exit criteria and the founder approves live sends. Phases 0-4 are built and pass their sim gates; the critical path, the remaining prototypes and the pilot gates are in 37.1-37.3. Join mode for peon.biz and friends.help is open. The timing of The Network's own NYC matching remains a founder decision (San Francisco only after the expansion gates, 25.6).
 
@@ -2511,7 +2222,7 @@ V14 is the share of active members (tenure 14 days or more, not paused) who had 
 
 Agent \-\> Member: "I thought of you for something slightly ridiculous. Someone one connection away is turning 30 tonight and their plans fell apart. You are four blocks away, you told me you love singing, and three members are already going. They need someone willing to show up around 9:15 and sing an unnecessarily dramatic Happy Birthday. About 20 minutes unless you want to stay. Interested?"
 
-The value is not the song. The song creates a reason for five people to share a moment without pretending they were algorithmically selected to become friendship.
+The value is not the song. The song creates a reason for five people to share a moment without pretending they were algorithmically selected to become friends.
 
 ## **A.2 The table move that becomes a relationship**
 
@@ -2519,7 +2230,7 @@ Member: "I need to move a heavy table Saturday." Agent first checks whether deli
 
 ## **A.3 Love without a dating match**
 
-A member says they would like to meet someone romantically but dislikes app-style matching. The Network does not assign a date. It creates more relevant social context: dinners, activities, introductions to connectors, and situations where friends can form informed opinions. A member later says, "You would really like my friend Theo." The agent then asks the first member privately whether they are open to the introduction, then independently asks Theo. No one is exposed to an unreciprocated rejection. The Network should actively encourage this: introducing people is one of the main ways members build social capital, and the agent should make it effortless.
+A member says they would like to meet someone romantically but dislikes app-style matching. The Network does not assign a date. It creates more relevant social context: dinners, activities, introductions to connectors, and situations where friends can form informed opinions. A member later says, "You would really like my friend Theo." The agent then asks the first member privately whether they are open to the introduction, then independently asks Theo. No one is exposed to an unreciprocated rejection. The agent should make these introductions easy.
 
 ## **A.4 The extended network**
 
@@ -2529,10 +2240,6 @@ Agent \-\> Connector: "Slightly random question. You once mentioned your father 
 
 Member: "Where can I find an obscure cable near Union Square?" The Network searches stores and availability. It does not notify engineers. Only if the task becomes genuinely experiential \- for example, diagnosing a strange hardware problem that search cannot resolve \- does it consider asking a technically inclined member who opted into that kind of help.
 
-## **A.6 Money as capital transformation**
-
-A parent wants to attend a small community dinner but has no childcare and does not want to ask another member to babysit. A Commons microgrant pays a vetted childcare provider for two hours. Financial capital creates time; the dinner creates social capital; the parent later becomes a host in another context. The system records this as a barrier-removal experiment, not as proof that every funded dinner creates durable connection. (Illustrative; not MVP.)
-
 # **Appendix B. Core data objects and tool contracts**
 
 ## **B.1 Opportunity pseudo-schema**
@@ -2540,17 +2247,15 @@ A parent wants to attend a small community dinner but has no childcare and does 
 | Field | Type / notes |
 | :---- | :---- |
 | opportunity\_id | UUID |
-| origin\_type | need, desire, offer, standing\_intent, world\_event, member\_introduction, network\_growth, newcomer\_welcome, second\_encounter, exploration, partner\_capacity (post-MVP); plus generator name and exploration flag |
-| originator | member/partner/system reference |
+| origin\_type | need, desire, offer, standing\_intent, world\_event, member\_introduction, network\_growth, newcomer\_welcome, second\_encounter, exploration; plus generator name and exploration flag |
+| originator | member/system reference |
 | objective | structured text \+ category |
-| required\_capital | vector requirements and constraints |
-| created\_capital\_hypothesis | expected vector deltas |
 | participants | roles, min/max count |
 | place | public/private class, geospatial constraints |
 | time | window, duration, recurrence, flexibility |
 | privacy\_class | agent-private/matchable/shareable/opportunity-specific |
 | safety\_class | low/medium/high \+ policy rules |
-| commercial\_mode | gift \| reimbursed \| paid \| sponsored \| partner\_inventory. Post-MVP: in the MVP every opportunity is gift (free) or self-pay (each person pays their own way outside the Network). "Gift" means help given freely with no fee. |
+| commercial\_mode | In the MVP, every opportunity is gift (free) or self-pay (each person pays their own way outside the Network). |
 | status | state machine |
 | completion\_condition | explicit |
 | matching\_explanation\_inputs | only shareable reasons |
@@ -2596,7 +2301,7 @@ Platform schema (one per deployment, shared by every app): apps, cities, network
 
 # **Appendix C. Validation experiment matrix**
 
-Experiments on Commons transport, partner capacity, and the assistant connector are post-MVP (Section 28.4). The others can run during the MVP pilot.
+The assistant connector experiment is post-MVP (Section 28.4). The others can run during the MVP pilot.
 
 | Experiment | Setup | Success signal | Failure interpretation / next move |
 | :---- | :---- | :---- | :---- |
@@ -2608,8 +2313,6 @@ Experiments on Commons transport, partner capacity, and the assistant connector 
 | Second encounter | After positive first interaction, offer natural second context to subset. | Higher durable-edge formation than control. | If it feels forced, require stronger contextual trigger. |
 | Expansion budget | 10-20% of suggestions intentionally outside dominant preference cluster. (MVP engine setting: 10-15%, Section 33.8.) | A meaningful minority rated surprisingly worthwhile without higher annoyance. | Reduce exploration or improve novelty targeting. |
 | Contribution cap | Artificially cap asks to top helpers and route to next-best candidates. | Completion remains acceptable while concentration improves. | If completion collapses, invest in capability development. |
-| Commons transport | Fund transport only when travel cost is the blocking factor. | Incremental participation and no perceived stigma. | If uptake low, funding method may feel conspicuous. |
-| Partner capacity | One venue supplies off-peak inventory; no ranking boost. | Good member fit and partner economics without trust decline. | If quality drops, tighten partner eligibility and recommendation separation. |
 | Assistant connector | Small group links Network to existing AI client. | Members successfully invoke Network tools without confusion about identity/permissions. | Simplify scope model and action confirmations. |
 
 # **Appendix D. Research and standards notes**
@@ -2626,8 +2329,6 @@ These sources support a small number of external facts referenced in the PRD. Th
 
 **\[5\] xAI \- Grok custom connectors / Remote MCP tools.** https\://docs.x.ai/grok/connectors
 
-**\[6\] Platform Cooperativism Consortium \- platform cooperative concepts and shared stakeholder ownership.** https\://platform.coop/
-
 ## **D.1 Notes on external-assistant integration**
 
 The assistant ecosystem is changing quickly. The PRD therefore treats MCP as a current interoperability mechanism rather than a permanent dependency. The Network should keep its own typed API, policy engine, and identity model so any future assistant can be supported through an adapter without giving that assistant ownership of the member relationship or graph.
@@ -2638,6 +2339,6 @@ No cited source establishes that engineered synchronicity will increase belongin
 
 # **Founding product statement**
 
-*The Network expands the reachable possibility of a person's life. It understands the latent capacity contained in people, relationships, places, resources, time, attention, culture, and money \- and creates the conditions under which that capacity can become real. It is successful when people's lives become larger while demanding less coordination from them. Its economy is successful when money earned by the system helps create more future possibility rather than buying privileged access to people.*
+*The Network expands the reachable possibility of a person's life. It understands the latent capacity contained in people, relationships, places, resources, time, attention, and culture \- and creates the conditions under which that capacity can become real. It is successful when people's lives become larger while demanding less coordination from them.*
 
-The first version should be judged by whether a small group of real people begins to say some version of: "Interesting things happen because I am part of this," "I have people I can turn to," and "I get chances to matter that I would not otherwise have had." Everything else \- graph sophistication, model quality, connector breadth, monetization, and expansion \- exists to make those statements more reliably true.
+The first version should be judged by whether a small group of real people begins to say some version of: "Interesting things happen because I am part of this," "I have people I can turn to," and "I get chances to matter that I would not otherwise have had." Everything else \- graph sophistication, model quality, connector breadth, and expansion \- exists to make those statements more reliably true.

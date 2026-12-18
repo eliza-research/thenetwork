@@ -449,10 +449,31 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(await fetchMediaCapped(hosted.httpUrl, 1024, { PLATFORM_ENV: "staging" })).toBeUndefined();
   });
 
+  test("Twilio Verify preflight returns only the authenticated service binding", async () => {
+    const { accountSid, authToken, serviceSid, baseUrl } = fleet.twilioVerify;
+    const read = (sid: string, token: string) =>
+      fetch(`${baseUrl}/v2/Services/${sid}`, {
+        redirect: "error",
+        headers: { authorization: `Basic ${Buffer.from(`${accountSid}:${token}`).toString("base64")}` },
+      });
+    const response = await read(serviceSid, authToken);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ sid: serviceSid, account_sid: accountSid });
+    expect((await read("VA_OTHER", authToken)).status).toBe(404);
+    expect((await read(serviceSid, "wrong")).status).toBe(401);
+    expect(fleet.twilioVerify.verifications()).toEqual([]);
+  });
+
   test("Twilio Verify v2 twin via TwilioVerifyProvider with TWILIO_VERIFY_BASE_URL: auth, 403/60204, 429, stateful check & cap", async () => {
     const env = { ...devEnv(), OTP_PROVIDER: "twilio" };
 
-    const badProvider = new TwilioVerifyProvider({ ...env, TWILIO_AUTH_TOKEN: "wrong-token" });
+    for (const key of ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"]) {
+      const send = async () => new TwilioVerifyProvider({ ...env, [key]: " \t " }).send("+15551002000", APPS.ntwrk);
+      await expect(send()).rejects.toThrow(key);
+    }
+    expect(fleet.traffic("twilio-verify")).toHaveLength(0);
+
+    const badProvider = new TwilioVerifyProvider({ ...env, TWILIO_AUTH_TOKEN: ` ${fleet.twilioVerify.authToken} ` });
     await expect(badProvider.send("+15551002000", APPS.ntwrk)).rejects.toThrow(/401/);
 
     fleet.twilioVerify.setRejectCustomFriendlyName(true);
@@ -551,7 +572,6 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
       {
         PLATFORM_ENV: env.PLATFORM_ENV,
         NODE_ENV: "test",
-        MARKETING_ENV: undefined,
         NETWORK_ENV: undefined,
         LLM_SELF_HOSTED_ALLOWLIST: undefined,
         SURPLUS_BASE_URL: env.SURPLUS_BASE_URL,
@@ -1458,7 +1478,7 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(await verifier.verify(validJwt)).toEqual({ error: "unknown signing key" });
   });
 
-  test("Webhooks Sink twin via webhookPoster, ops heartbeat, HTTPS backup heartbeat, and attribution sink", async () => {
+  test("Webhooks Sink twin via webhookPoster, ops heartbeat, and HTTPS backup heartbeat", async () => {
     const poster = webhookPoster(fleet.webhooksSink.alertWebhookUrl);
     expect(await poster({ text: "alert", source: "the-network-backend", env: "dev", alerts: [] })).toBe(true);
     expect(await poster({ text: "slack only alert" })).toBe(true);
@@ -1471,15 +1491,6 @@ describe("External Service Digital Twin Fleet contract fidelity", () => {
     expect(hbOk.status).toBe(204);
     expect(fleet.webhooksSink.backupHeartbeats).toHaveLength(1);
     await expect(fetch(fleet.webhooksSink.backupHeartbeatUrl)).rejects.toThrow();
-
-    const attrRes = await fetch(fleet.webhooksSink.marketingAttributionUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ app: "ntwrk", memberId: "m_1", isAdultVerified: true }),
-    });
-    expect(attrRes.status).toBe(200);
-    expect(fleet.webhooksSink.attributions).toHaveLength(1);
-    expect(fleet.webhooksSink.attributions[0]!.body).toMatchObject({ app: "ntwrk", memberId: "m_1" });
   });
 
   test("External-recs and 5-city municipal twins via real production providers over loopback HTTP", async () => {

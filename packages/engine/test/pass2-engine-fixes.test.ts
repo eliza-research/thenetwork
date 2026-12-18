@@ -31,15 +31,15 @@ import {
   validateLoveReading,
   type LoveReader,
 } from "../src/packs/love/extract.ts";
-import { latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
+import { ageRangesOverlap, latLonToHex, SpatialIndex, type SpatialMemberInput } from "../src/spatialIndex.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import type { Candidate } from "../src/types.ts";
 import { World } from "../src/world.ts";
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0, 0);
 
-function makeSpatialInput(id: string, city: City, areas: string[]): SpatialMemberInput {
-  const m = baseMember(id, { homeCity: city, age: 28 });
+function makeSpatialInput(id: string, city: City, areas: string[], age = 28, romance?: SpatialMemberInput["romance"]): SpatialMemberInput {
+  const m = baseMember(id, { homeCity: city, age });
   const vec = localEmbed(`${id} climbing coffee`);
   return {
     m,
@@ -48,6 +48,7 @@ function makeSpatialInput(id: string, city: City, areas: string[]): SpatialMembe
     profileEmb: vec,
     capEmb: vec,
     desireEmb: vec,
+    ...(romance === undefined ? {} : { romance }),
     presence: [{ memberId: id, city, type: "home", areas }],
     allFacets: [],
     lowExposureOrNew: false,
@@ -95,6 +96,36 @@ describe("Pass 2 engine fixes", () => {
     const nycMidtownKey = latLonToHex(hood("Midtown")!.lat, hood("Midtown")!.lng, 6).key;
     const miamiMidtownSlot = index.idToSlot.get("mia-midtown")!;
     expect(index.memberHex6.get(miamiMidtownSlot)![0]!.key).not.toBe(nycMidtownKey);
+  });
+
+  test("spatialIndex mutual-age gate admits the oldest matchable age and clamps range bounds above it", () => {
+    // spec/memberAge.md, "Matching requires a usable age of at least 18"
+    // spec/candidateSearch.md, "Mutual acceptance masks never drop a pair the pack rules admit"
+    expect(ageRangesOverlap(18, 120, 120, 124)).toBe(true);
+    expect(ageRangesOverlap(100, 200, 18, 120)).toBe(true);
+    expect(ageRangesOverlap(121, 130, 18, 120)).toBe(false);
+    expect(ageRangesOverlap(10, 17, 18, 120)).toBe(false);
+    expect(ageRangesOverlap(18, 25, 26, 30)).toBe(false);
+    expect(ageRangesOverlap(30, 20, 18, 120)).toBe(false);
+
+    const dim = localEmbed("dim").length;
+    const index = new SpatialIndex(
+      [
+        makeSpatialInput("anchor-30", "sf", [], 30, { is: [], seeks: [], ageMin: 18, ageMax: 200 }),
+        makeSpatialInput("candidate-120", "sf", [], 120, { is: [], seeks: [], ageMin: 18, ageMax: 200 }),
+        makeSpatialInput("candidate-outside", "sf", [], 40, { is: [], seeks: [], ageMin: 121, ageMax: 130 }),
+      ],
+      { now: NOW, windowDays: 14, adultMin: 18, dim, seed: 42 },
+    );
+    expect(index.idToSlot.has("candidate-120")).toBe(true);
+    const result = index.queryCandidates({
+      queryVec: localEmbed("candidate-120 climbing coffee"),
+      channel: "match",
+      pool: ["candidate-120", "candidate-outside"],
+      anchorId: "anchor-30",
+      enforceMutualAges: true,
+    });
+    expect(result).toEqual({ ids: ["candidate-120"], exact: true });
   });
 
   test("humanVector computes real latLonToHex homeH3 and derives transitMode from CitySpec primaryMode", () => {

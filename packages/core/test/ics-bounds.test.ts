@@ -16,6 +16,17 @@ describe("ics bounds and calendar URL hardening", () => {
     expect(ics).toContain(`DTEND:${expectedEnd}`);
   });
 
+  it("uses the default duration when the end renders in the start second", () => {
+    const startMs = 1_700_000_000_000;
+    const base = { uid: "meetup-1", dtstampMs: startMs, startMs, summary: "Coffee", location: "Cafe" };
+    const sameSecond = buildMeetupIcs({ ...base, endMs: startMs + 500 });
+    const expectedDefault = new Date(startMs + CALENDAR_DEFAULT_DURATION_MS).toISOString().replace(/[-:]|\.\d{3}/g, "");
+    expect(sameSecond).toContain(`DTEND:${expectedDefault}`);
+    const laterSecond = buildMeetupIcs({ ...base, endMs: startMs + 1500 });
+    const expectedLater = new Date(startMs + 1500).toISOString().replace(/[-:]|\.\d{3}/g, "");
+    expect(laterSecond).toContain(`DTEND:${expectedLater}`);
+  });
+
   it("leak-checks the location while keeping an allowlisted venue address", () => {
     const startMs = 1_700_000_000_000;
     expect(() => buildMeetupIcs({

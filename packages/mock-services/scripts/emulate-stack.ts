@@ -35,14 +35,6 @@ import { photoStorageFromEnv } from "../../platform/src/photos.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import { dropDb, migratedDb } from "../../platform/test/pg.ts";
 import { createBackend, ipOf, loadConfig, MAX_PUBLIC_BODY_BYTES, type Logger } from "../../../apps/backend/backend.ts";
-import { seedCityLaunch } from "../../../apps/marketing/src/city-launch-engine.ts";
-import { PgNetworkCoreBridge } from "../../../apps/marketing/src/network-bridge.ts";
-import {
-  createEmulatedFiatDestinations,
-  createEmulatedFiatPayoutTransport,
-  createMarketingServer,
-} from "../../../apps/marketing/src/server.ts";
-import { PgMarketingStore } from "../../../apps/marketing/src/store.ts";
 import { upsertSeedVenues } from "../../../apps/observatory/db/seed.ts";
 import { createServer as createObservatoryServer, type ObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";
@@ -82,20 +74,16 @@ const LIVE_PROVIDER_ENV_KEYS = [
 
 const DEFAULT_PROXY_SECRET = "emulate-dev-proxy-secret-0123456789abcdef0123456789abcdef";
 const DEFAULT_HASH_KEY = "emulate-dev-platform-hash-key-32b";
-const DEFAULT_ATTRIBUTION_SECRET = "emulate-dev-attribution-secret-32b";
-const DEFAULT_UNSUBSCRIBE_SECRET = "emulate-dev-unsubscribe-secret-32b";
 const DEFAULT_ADMIN_TOKEN = "emulate-dev-admin-token-0123456789abcdef";
 const DEFAULT_REVIEWER_TOKEN = "emulate-dev-reviewer-token-0123456789abc";
 const DEFAULT_SAFETY_TOKEN = "emulate-dev-safety-token-0123456789abcde";
 const DEFAULT_ANALYST_TOKEN = "emulate-dev-analyst-token-0123456789abcd";
-const DEFAULT_MARKETING_TOKEN = "emulate-dev-marketing-token-0123456789ab";
 const DEFAULT_OBSERVATORY_TOKEN = "emulate-dev-observatory-token-0123456789";
 
 export const EMULATE_DEFAULT_PORTS = {
   mock: 4999,
   api: 8790,
   staff: 4848,
-  marketing: 4949,
   observatory: 4747,
 } as const;
 
@@ -157,10 +145,8 @@ export interface EmulateStackTokens {
   readonly reviewer: string;
   readonly safety: string;
   readonly analyst: string;
-  readonly marketing: string;
   readonly observatory: string;
   readonly proxySecret: string;
-  readonly attributionSecret: string;
 }
 
 export interface EmulateSiteHandle {
@@ -180,17 +166,14 @@ export interface BootEmulateStackOptions {
   readonly mockPort?: number;
   readonly apiPort?: number;
   readonly staffPort?: number;
-  readonly marketingPort?: number;
   readonly observatoryPort?: number;
   readonly withSites?: boolean;
-  readonly withMarketing?: boolean;
   readonly withObservatory?: boolean;
   readonly withLivingWorld?: boolean;
   readonly reuseBuiltSites?: boolean;
   readonly cities?: readonly SeedCity[];
   readonly verbose?: boolean;
   readonly startTicks?: boolean;
-  readonly startMarketingDaemon?: boolean;
   readonly tickMs?: number;
   readonly timeScale?: number;
   readonly autonomousMatchmaker?: boolean;
@@ -207,7 +190,6 @@ export interface EmulateStackHandle {
   readonly cloudOrigin: string;
   readonly apiUrl: string;
   readonly staffUrl: string;
-  readonly marketingUrl: string | null;
   readonly observatoryUrl: string | null;
   readonly observatoryOpenUrl: string | null;
   readonly livingWorldEnabled: boolean;
@@ -218,14 +200,13 @@ export interface EmulateStackHandle {
   readonly env: Readonly<Record<string, string>>;
   readonly simMode: SimulationModeRuntime;
   readonly svc: NetworkService;
-  readonly marketing: Awaited<ReturnType<typeof createMarketingServer>> | null;
   readonly observatory: ObservatoryServer | null;
   readonly fallbacks: readonly FallbackInfo[];
   stop: () => Promise<void>;
 }
 
 function assertNonDeployedEnvironment(env: NodeJS.ProcessEnv): void {
-  for (const key of ["NODE_ENV", "PLATFORM_ENV", "MARKETING_ENV", "NETWORK_ENV"] as const) {
+  for (const key of ["NODE_ENV", "PLATFORM_ENV", "NETWORK_ENV"] as const) {
     const val = env[key]?.trim().toLowerCase();
     if (val && DEPLOYED_ENV_VALUES.has(val)) {
       throw new Error(`Emulate mode refused in deployed environment (${key}=${env[key]})`);
@@ -273,55 +254,31 @@ async function registerStackWebhooks(
   mockUrl: string,
   targets: {
     apiUrl: string;
-    marketingUrl: string | null;
     env: Record<string, string>;
   },
 ): Promise<void> {
   const cleanMock = mockUrl.replace(/\/+$/, "");
   const cleanApi = targets.apiUrl.replace(/\/+$/, "");
-  const defaultSecret = targets.env.MARKETING_WEBHOOK_SECRET || DEFAULT_ATTRIBUTION_SECRET;
-  const registrations: Array<{ id: string; service: string; url: string; secret: string }> = [
+  const registrations: Array<{ id: string; service: string; url: string; secret: string | undefined }> = [
     {
       id: "wh-net-blooio",
       service: "blooio",
       url: `${cleanApi}/webhooks/blooio`,
-      secret: targets.env.BLOOIO_WEBHOOK_SECRET || defaultSecret,
+      secret: targets.env.BLOOIO_WEBHOOK_SECRET,
     },
     {
       id: "wh-net-luma",
       service: "luma",
       url: `${cleanApi}/webhooks/luma`,
-      secret: targets.env.LUMA_WEBHOOK_SECRET || defaultSecret,
+      secret: targets.env.LUMA_WEBHOOK_SECRET,
     },
     {
       id: "wh-net-work-comms",
       service: "work_comms",
       url: `${cleanApi}/webhooks/work-email`,
-      secret: targets.env.WORK_EMAIL_WEBHOOK_SECRET || defaultSecret,
+      secret: targets.env.WORK_EMAIL_WEBHOOK_SECRET,
     },
   ];
-  if (targets.marketingUrl) {
-    const cleanMkt = targets.marketingUrl.replace(/\/+$/, "");
-    registrations.push(
-      { id: "wh-mkt-twilio", service: "twilio", url: `${cleanMkt}/api/webhooks/twilio`, secret: targets.env.TWILIO_AUTH_TOKEN || defaultSecret },
-      { id: "wh-mkt-stripe", service: "stripe", url: `${cleanMkt}/api/webhooks/stripe`, secret: targets.env.STRIPE_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-resend", service: "resend", url: `${cleanMkt}/api/webhooks/email/resend`, secret: targets.env.RESEND_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-sendgrid", service: "sendgrid", url: `${cleanMkt}/api/webhooks/email/sendgrid`, secret: targets.env.SENDGRID_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-postmark", service: "postmark", url: `${cleanMkt}/api/webhooks/email/postmark`, secret: targets.env.POSTMARK_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-blooio", service: "blooio", url: `${cleanMkt}/api/webhooks/blooio`, secret: targets.env.BLOOIO_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-dub", service: "dub", url: `${cleanMkt}/api/webhooks/dub`, secret: targets.env.DUB_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-luma", service: "luma", url: `${cleanMkt}/api/webhooks/luma`, secret: targets.env.LUMA_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-tremendous", service: "tremendous", url: `${cleanMkt}/api/webhooks/tremendous`, secret: targets.env.TREMENDOUS_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-rentahuman", service: "rentahuman", url: `${cleanMkt}/api/webhooks/rentahuman`, secret: targets.env.RENTAHUMAN_WEBHOOK_SECRET || defaultSecret },
-      { id: "wh-mkt-x", service: "x", url: `${cleanMkt}/api/webhooks/social/x`, secret: defaultSecret },
-      { id: "wh-mkt-instagram", service: "instagram", url: `${cleanMkt}/api/webhooks/social/instagram`, secret: defaultSecret },
-      { id: "wh-mkt-tiktok", service: "tiktok", url: `${cleanMkt}/api/webhooks/social/tiktok`, secret: defaultSecret },
-      { id: "wh-mkt-reddit", service: "reddit", url: `${cleanMkt}/api/webhooks/social/reddit`, secret: defaultSecret },
-      { id: "wh-mkt-linkedin", service: "linkedin", url: `${cleanMkt}/api/webhooks/social/linkedin`, secret: defaultSecret },
-      { id: "wh-mkt-discord", service: "discord", url: `${cleanMkt}/api/webhooks/social/discord`, secret: defaultSecret },
-      { id: "wh-mkt-love", service: "love", url: `${cleanMkt}/api/webhooks/social/love`, secret: defaultSecret },
-    );
-  }
   await Promise.all(
     registrations.map((reg) =>
       fetch(`${cleanMock}/_mock/webhooks/register`, {
@@ -342,11 +299,9 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const seed = opts.seed ?? 1;
   const clock: Clock = opts.clock ?? new RealClock();
   const withSites = opts.withSites !== false;
-  const withMarketing = opts.withMarketing !== false;
   const withObservatory = opts.withObservatory !== false;
   const withLivingWorld = opts.withLivingWorld !== false;
   const startTicks = opts.startTicks ?? !ephemeral;
-  const startMarketingDaemon = opts.startMarketingDaemon ?? startTicks;
   const tickMs = Math.max(
     50,
     typeof opts.tickMs === "number" && Number.isFinite(opts.tickMs) ? Math.round(opts.tickMs) : EMULATE_DEFAULT_TICK_MS,
@@ -367,10 +322,8 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
     reviewer: opts.tokens?.reviewer ?? DEFAULT_REVIEWER_TOKEN,
     safety: opts.tokens?.safety ?? DEFAULT_SAFETY_TOKEN,
     analyst: opts.tokens?.analyst ?? DEFAULT_ANALYST_TOKEN,
-    marketing: opts.tokens?.marketing ?? DEFAULT_MARKETING_TOKEN,
     observatory: opts.tokens?.observatory ?? DEFAULT_OBSERVATORY_TOKEN,
     proxySecret: opts.tokens?.proxySecret ?? DEFAULT_PROXY_SECRET,
-    attributionSecret: opts.tokens?.attributionSecret ?? DEFAULT_ATTRIBUTION_SECRET,
   };
 
   const savedEnv = new Map<string, string | undefined>();
@@ -434,15 +387,10 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       MOCK_TWILIO_VERIFY_TTL_MS: String(twilioVerifyTtlMs),
       NODE_ENV: ephemeral ? "test" : "development",
       PLATFORM_ENV: "dev",
-      MARKETING_ENV: "dev",
       NETWORK_ENV: "dev",
       NETWORK_EMULATE: "1",
-      MARKETING_EMULATE: "1",
       SIMULATION_MODE: "1",
       MOCK_SERVICES_URL: simMode.mock.url,
-      MARKETING_MOCK_BASE_URL: simMode.mock.url,
-      MARKETING_MOCK_LLM: "1",
-      MARKETING_LIVE_SEND: "1",
       PLATFORM_PROXY_SECRET: tokens.proxySecret,
       PLATFORM_HASH_KEY: DEFAULT_HASH_KEY,
       OTP_PROVIDER: "twilio",
@@ -456,19 +404,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       NETWORK_EXTERNAL_MATCHMAKER_AUTONOMOUS: autonomousMatchmaker ? "1" : "0",
       NETWORK_CLOUD_AUTH_MODE: "staging-local",
       NETWORK_CLOUD_AUTH_SITE_ORIGIN: "http://127.0.0.1:5103",
-      MARKETING_TOKEN: tokens.marketing,
-      MARKETING_ATTRIBUTION_SECRET: tokens.attributionSecret,
-      MARKETING_ATTRIBUTION_TOKEN: tokens.marketing,
-      MARKETING_WEBHOOK_SECRET: tokens.attributionSecret,
-      MARKETING_UNSUBSCRIBE_SECRET: DEFAULT_UNSUBSCRIBE_SECRET,
-      SENDGRID_WEBHOOK_SECRET: "emulate-dev-sendgrid-webhook-secret",
-      POSTMARK_WEBHOOK_SECRET: "emulate-dev-postmark-webhook-secret",
-      RENTAHUMAN_WEBHOOK_SECRET: tokens.attributionSecret,
-      ELEVENLABS_API_KEY: "sim-elevenlabs-api-key",
-      HEDRA_API_KEY: "sim-hedra-api-key",
-      PRINTFUL_API_KEY: "sim-printful-api-key",
-      META_AD_ACCOUNT_ID: "act_emulate_dev",
-      MARKETING_GMAIL_ACCOUNT: "ops@ntwrk.local",
       OBSERVATORY_TOKEN: tokens.observatory,
       OBSERVATORY_TILE_URL: "/api/tiles/{z}/{x}/{y}.svg",
     };
@@ -513,44 +448,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       await upsertSeedVenues(seedSql);
     } finally {
       await seedSql.close();
-    }
-
-    let marketing: Awaited<ReturnType<typeof createMarketingServer>> | null = null;
-    let mktSql: SQL | null = null;
-    if (withMarketing) {
-      mktSql = new SQL({ url: dbUrl, max: 6 });
-      cleanupSteps.push(() => mktSql!.close());
-      const mktStore = new PgMarketingStore(mktSql, {
-        clock,
-        hashKey: DEFAULT_HASH_KEY,
-        verifiedFiatDestinations: createEmulatedFiatDestinations(),
-      });
-      const existingCampaigns = await mktStore.listCampaigns();
-      if (existingCampaigns.length === 0) {
-        const seeded = await seedCityLaunch(mktStore, "nyc", { env: stackEnv });
-        if (!seeded.campaign.billingArmed) {
-          await mktStore.setRiskDial(seeded.campaign.id, seeded.campaign.riskDial, true);
-        }
-      }
-      const bridge = new PgNetworkCoreBridge({ sql: mktSql, clock, env: stackEnv });
-      const marketingPort =
-        opts.marketingPort ??
-        (ephemeral ? 0 : parseEmulatePort(process.env.MARKETING_PORT, EMULATE_DEFAULT_PORTS.marketing));
-      marketing = await createMarketingServer({
-        store: mktStore,
-        clock,
-        port: marketingPort,
-        hostname: HOST,
-        token: tokens.marketing,
-        bridge,
-        emulate: true,
-        mockBaseUrl: simMode.mock.url,
-        fiatPayoutTransport: createEmulatedFiatPayoutTransport(simMode.mock.url),
-        env: stackEnv,
-      });
-      cleanupSteps.push(() => marketing!.stop());
-      stackEnv.MARKETING_ATTRIBUTION_URL = `${marketing.url}/api/webhooks/network-attribution`;
-      setManagedEnv("MARKETING_ATTRIBUTION_URL", stackEnv.MARKETING_ATTRIBUTION_URL);
     }
 
     const hostMap: Record<string, AppId> = {
@@ -754,7 +651,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
 
     await registerStackWebhooks(simMode.mock.url, {
       apiUrl,
-      marketingUrl: marketing?.url ?? null,
       env: stackEnv,
     });
 
@@ -788,11 +684,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
         },
       });
       cleanupSteps.push(() => observatory!.stop());
-    }
-
-    if (marketing && startMarketingDaemon) {
-      marketing.daemon.start();
-      cleanupSteps.push(() => marketing!.daemon.stop());
     }
 
     if (withLivingWorld && startTicks) {
@@ -834,7 +725,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       cloudOrigin: simMode.cloudOrigin,
       apiUrl,
       staffUrl,
-      marketingUrl: marketing?.url ?? null,
       observatoryUrl: observatory?.url ?? null,
       observatoryOpenUrl: observatory?.openUrl ?? null,
       livingWorldEnabled: withLivingWorld,
@@ -845,7 +735,6 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       env: stackEnv,
       simMode,
       svc,
-      marketing,
       observatory,
       fallbacks,
       stop: async () => {

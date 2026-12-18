@@ -40,7 +40,7 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
 
   test("all local href, src, and url() references in prototype/ resolve inside prototype/", () => {
     const files = readdirSync(PROTO_DIR).filter((f) => /\.(html|css)$/.test(f));
-    expect(files.length).toBeGreaterThanOrEqual(6);
+    expect(files).toEqual(expect.arrayContaining(["auth.html", "index.html", "join.html", "observatory.html", "tokens.css"]));
     const broken: string[] = [];
 
     for (const file of files) {
@@ -93,28 +93,16 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
     expect(broken).toEqual([]);
   });
 
-  test("observatory and marketing prototypes stay synced with recent control-plane surfaces", () => {
+  test("observatory prototype stays synced with recent control-plane surfaces", () => {
     const obsHtml = readFileSync(join(PROTO_DIR, "observatory.html"), "utf8");
     expect(obsHtml).toContain("held-photo-preview-card");
     expect(obsHtml).toContain("obs-emulate-control-plane");
     expect(obsHtml).toContain("Fault Armory");
-
-    const mktHtml = readFileSync(join(PROTO_DIR, "marketing.html"), "utf8");
-    expect(mktHtml).toContain("cmd-core-pressure");
-    expect(mktHtml).toContain("cmd-attribution-webhook");
-    expect(mktHtml).toContain("field-luma-bridge");
-    expect(mktHtml).toContain("fleet-emulator-control");
-    expect(mktHtml).toContain("SimClock");
   });
 
-  test("escapes memberSayText and intake candidate fields and syncs legal copy in prototype/index.html", () => {
+  test("escapes memberSayText and syncs legal copy in prototype/index.html", () => {
     const obsHtml = readFileSync(join(PROTO_DIR, "observatory.html"), "utf8");
     expect(obsHtml).toContain("P.escapeHtml(state.memberSayText.trim())");
-
-    const mktHtml = readFileSync(join(PROTO_DIR, "marketing.html"), "utf8");
-    expect(mktHtml).toContain("${P.escapeHtml(c.platform)}");
-    expect(mktHtml).toContain('${P.escapeHtml(String(c.city || "").toUpperCase())}');
-    expect(mktHtml).toContain("${P.escapeHtml(c.targetApp)}");
 
     const indexHtml = readFileSync(join(PROTO_DIR, "index.html"), "utf8");
     expect(indexHtml).toContain("Effective November 22, 2026.");
@@ -135,99 +123,5 @@ describe("Prototype design-system parity and Studio asset resolution", () => {
     expect(obsHtml).toContain('if (isAdmin()) tabs.push("Cities")');
     expect(obsHtml).toContain('if (isAdmin() || can("safety")) tabs.push("Venues")');
     expect(obsHtml).toContain('if (isAdmin() || can("reviewer")) tabs.push("Events")');
-  });
-
-  test("corporation.html enforces minimal-crypto fiat-first parity across all 8 views, compute TUI, and opaque-origin safety", () => {
-    const corpHtml = readFileSync(join(PROTO_DIR, "corporation.html"), "utf8");
-
-    // All 8 data-proto-id views (#treasury through #flywheel) and headers
-    for (const viewId of [
-      "treasury",
-      "sponsorship",
-      "exchange",
-      "compute",
-      "missions",
-      "video",
-      "evolution",
-      "flywheel",
-    ]) {
-      expect(corpHtml).toContain(`data-proto-id="corp-view-${viewId}"`);
-      expect(corpHtml).toContain(`data-proto-id="corp-${viewId}-header"`);
-    }
-
-    // Compute TUI surface and double-pay / TOS guards
-    expect(corpHtml).toContain('id="corp-compute-tui"');
-    expect(corpHtml).toContain('data-proto-id="corp-compute-tui"');
-    expect(corpHtml).toContain("CloudGPU");
-    expect(corpHtml).toContain("VerifiedBounty");
-    expect(corpHtml).toContain("ConsumerOAuthPool");
-    expect(corpHtml).toContain("DOUBLE_PAY_BLOCKED");
-
-    // Minimal-crypto fiat-first parity surfaces across F65–F72
-    expect(corpHtml).toContain("Perpetual Purpose Trust");
-    expect(corpHtml).toContain("Digital Member Assembly");
-    expect(corpHtml).toContain("Stripe Connect Express");
-    expect(corpHtml).toContain("Tremendous");
-    expect(corpHtml).toContain("IntlOssStablecoinOptIn");
-    expect(corpHtml).toContain("Reg A+");
-    expect(corpHtml).toContain("RULE_152_COOLDOWN_BLOCKED");
-    expect(corpHtml).toContain("VenueAdult21");
-    expect(corpHtml).toContain("SponsorAlcoholRestricted");
-    expect(corpHtml).toContain("corp-exchange-holdout-toggle");
-    expect(corpHtml).toContain("10% Permanent Organic Holdout");
-    expect(corpHtml).toContain("Tier 4 · D30 Sustained");
-    expect(corpHtml).toContain("REG_D_506B_HUMAN_ONLY_BLOCKED");
-    expect(corpHtml).toContain("EU AI Act Art. 50");
-    for (const tier2Class of [
-      "AgePolicy",
-      "ConsentOrLeak",
-      "BillingOrTreasury",
-      "SelfEvolutionSpec",
-      "CiOrLockfile",
-      "PromptOrWeights",
-    ]) {
-      expect(corpHtml).toContain(tier2Class);
-    }
-    expect(corpHtml).toContain(".github/workflows/ci.yml");
-    expect(corpHtml).toContain("pnpm-lock.yaml");
-    expect(corpHtml).toContain("spec/corpSelfEvolution.md");
-    expect(corpHtml).toContain("packages/core/src/policy.ts");
-    expect(corpHtml).toContain("Key-Erasure Shredding");
-    expect(corpHtml).toContain("FriendshipPrivateDm");
-    expect(corpHtml).toContain("LovePrivateDm");
-    expect(corpHtml).toContain("ApprovedAdultCoordinationOutcome");
-    expect(corpHtml).toContain("f.mau > 60000");
-    expect(corpHtml).not.toContain("f.mau >= 60000");
-    expect(corpHtml).not.toContain("state.flywheel.mau >= 60000");
-
-    // State mode selector (Live Demo | Empty State | Error/Fault State)
-    expect(corpHtml).toContain('data-proto-id="corp-state-mode"');
-    expect(corpHtml).toContain("Empty State");
-    expect(corpHtml).toContain("Error/Fault State");
-
-    // Zero forbidden Web3/crypto UI terms
-    for (const forbiddenTerm of [
-      "WY DUNA",
-      "Wyoming DUNA",
-      "W.S. 17-32-101",
-      "Futarchy",
-      "DePIN",
-      "slop.cash",
-      "Akash",
-      "Prime Intellect",
-      "Crypto-Shred",
-    ]) {
-      expect(corpHtml, `corporation.html must not contain forbidden Web3 term "${forbiddenTerm}"`).not.toContain(forbiddenTerm);
-    }
-
-    // Zero forbidden browser storage / history APIs (opaque-origin safety)
-    for (const forbiddenApi of [
-      "localStorage",
-      "sessionStorage",
-      "history.pushState",
-      "history.replaceState",
-    ]) {
-      expect(corpHtml, `corporation.html must not use "${forbiddenApi}"`).not.toContain(forbiddenApi);
-    }
   });
 });

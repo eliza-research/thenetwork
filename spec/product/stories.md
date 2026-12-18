@@ -168,7 +168,7 @@ Admit a circle only when its size is inside the lane's circle bounds, every pair
 
 ### A group with a minor is small, fits every pair and meets at an all-ages place
 
-A friends.help group plan, table, crew or circle, or an ntwrk `Friend` circle, can include a minor only when it has 2 to 6 people (participants, alternates and host), every member is aged 13 to 18 with an exact birth date, every minor is within 2 calendar years of every other member, and, on friends.help, the activity and the place carry the all-ages mark. A bar, a private home, alcohol or an adult door policy is never all-ages. A group with a minor gets no organizing reach, no replacement and no fallback; when a member stops passing the rule, the whole group closes with a notice that names nobody. ntwrk plans and gatherings never seat a minor. Changed (owner decision 2026-11-22, answers A2 to A5): small teen groups are new, because the owner chose "Also small teen groups".
+A friends.help group plan, table, crew or circle, or an ntwrk `Friend` circle, can include a minor only when it has 2 to 6 people (participants, alternates and host), every member is aged 13 to 18 with an exact birth date, every minor is within 2 calendar years of every other member, and, on friends.help, the activity and the place carry the all-ages mark. A bar, a private home, alcohol or an adult door policy is never all-ages. A group with a minor gets no replacement and no fallback. When a member stops passing the rule, the whole group closes with a notice that names nobody. ntwrk plans and gatherings never seat a minor. Changed (owner decision 2026-11-22, answers A2 to A5): small teen groups are new, because the owner chose "Also small teen groups".
 
 Models: [group formation](../groupFormation.md), [reciprocal pair value](../pairValue.md), [relationship lanes](../matchLane.md), [candidate pool](../models/candidate_pool.md).
 
@@ -242,7 +242,7 @@ Models: [meeting settlement](../meetingSettlement.md), [booked group replacement
 
 Ask factual questions first, then whether it was worthwhile and whether the person wants to meet again. Update contextual reliability, intent and edges. Offer a second encounter when mutual evidence and current policy support it. Keep negative feedback private. Sample whether an interruption was worthwhile under the one-open-question rule.
 
-Models: [interruption feedback](../interruptionFeedback.md), [repeat encounters](../repeatEncounter.md), [opportunity](../models/opportunity.md), [profile learning](../models/profile_learning.md), [notification and capital](../models/notify_capital.md).
+Models: [interruption feedback](../interruptionFeedback.md), [repeat encounters](../repeatEncounter.md), [opportunity](../models/opportunity.md), [profile learning](../models/profile_learning.md), [notifications](../models/notify.md).
 
 ## Story F20 — Set my participation
 
@@ -344,7 +344,7 @@ Models: [staff review and plan preview](../staffReview.md), [review desk](../mod
 
 Count an invitation when it expires or reaches 72 hours unanswered. After two in succession, accept only requested opportunities and permitted notices or logistics. An eligible later inbound turn may offer to resume. A tightly limited high-value re-engagement follows carrier rules and the [delivery policy](policies.md#interruption-and-delivery).
 
-Models: [unanswered outreach and re-engagement](../outreachPolicy.md#pause-new-offers-after-two-unanswered-invitations), [outbound queue](../models/outbound_queue.md), [turn consent](../models/turn_consent.md).
+Models: [unanswered outreach and re-engagement](../outreachPolicy.md#story-pause-new-offers-after-two-unanswered-invitations), [outbound queue](../models/outbound_queue.md), [turn consent](../models/turn_consent.md).
 
 ## Story F29 — Close an expired or underfilled opportunity
 
@@ -401,16 +401,6 @@ Models: [Career job search](../careerCandidateSearch.md), [Career hiring dispatc
 Pair an employer seat with a candidate in the `Hire` lane only when each side reaches the lane's utility floor for the other and the gap between role level and candidate level stays inside the lane's band plus both uncertainties, so a slate holds neither a role far above the candidate nor a candidate far above the role; the role level is a staff-reviewed property of the posting, and the level gap is a pass-or-fail filter that never orders the slate.
 
 Models: [relationship lanes](../matchLane.md), [reciprocal pair value](../pairValue.md), [private member standing](../memberStanding.md), [candidate pool](../models/candidate_pool.md).
-
-## Story F34 — See my contribution history
-
-> As an adult member, I want to know what I have contributed without competing for a visible rank.
-
-### Contributions have evidence and limited effects
-
-Record vouches, attendance, feedback, confirmed help and organizing. Show the member their itemized history in conversation. Apply effort, invite and organizing limits privately. Maintain a baseline of access and separate contextual reliability. Do not penalize declines, pause or inactivity.
-
-Models: [private contribution history](../contributionHistory.md), [notification and capital](../models/notify_capital.md).
 
 ## Story F35 — Inspect a member's experience as staff
 
@@ -833,39 +823,6 @@ Acceptance:
 
 Models: [manage my lanes page](../lanesPage.md), [member domains](../memberDomains.md), [one-step pages](../oneStepPage.md), [tag policy](../tagPolicy.md), [local exchange](../localExchange.md).
 
-## Story F59 — Enforce marketing policy, spend caps, anti-fraud, brand isolation, and Craigslist zero-outbound rules
-
-> As a campaign operator, I want marketing spend, human proofs, payouts, BD deals, bandit arms, supply reporting, and discovery channels to fail closed on every safety and compliance boundary.
-
-### Marketing operations stay inside adult-only, capped, FTC-verified, brand-isolated, and zero-outbound rules
-
-Paid marketing participants must be verified adults aged 18 to 120. Tier 3 and Tier 4 spend requires `billingArmed` and `lockdown == false`, and `slop.cash` stays locked off except for approved open-source developer bounties. Proof approval requires evidence, FTC `#Ad` disclosure, valid geolocation and time, verified signups or completed shift, and signed commercial likeness releases where required. Anti-fraud checks block VoIP lines, cap prepaid/MVNO and lifetime consumer bonuses, require W-9 above $500 annually, and quarantine duplicate media or Sybil clusters. BD venue deals require a 6-digit DTMF callback PIN and signed contract before shipping kits or going live. `slop.date` and `peon.biz` stay strictly air-gapped. Supply and demand reporting suppresses any cell with fewer than 5 adults or any minor (`k >= 5`). Craigslist stays strictly read-only with zero automated outbound contact.
-
-Acceptance:
-
-- Emergency lockdown halts Tier 3/4 spend, automated outreach, paid ad dispatch, and autopilot actions across the Command Center.
-- Proof approval stays disabled whenever FTC disclosure is missing.
-- Bandit arms report CPA against target CPA, STOP rate, and FTC fail counts, and stop spend when ceilings break.
-- Craigslist discovery never sends automated replies, emails, or scraped-contact outreach.
-
-Models: [marketing policy](../marketingPolicy.md), [marketing campaign flow](../models/marketing_campaign.md).
-
-## Story F60 — Keep local marketing devices and sessions safe under warm-up and human takeover rules
-
-> As an operator running local device and Gmail sessions, I want single-holder leases, progressive warm-up caps, thermal and battery guards, and zero-click human takeover so no device or account is abused or locked out.
-
-### Local devices obey lease ownership, progressive warm-up, thermal limits, and explicit takeover resolution
-
-Each registered device accepts one lease holder at a time, enforces a 14-day progressive daily action cap, and stops when battery drops below floor or temperature exceeds limit. Any CAPTCHA, 2FA challenge, security lock, or session failure pauses automation immediately into `needs_takeover` with zero automated bypass attempts. An operator clears takeover explicitly in live mode (`POST /api/devices/:id/resolve-takeover`) or simulation mode after resolving the prompt by hand.
-
-Acceptance:
-
-- No device runs automated actions while in `needs_takeover`, `thermal_cooldown`, or without an active lease.
-- No automated script attempts to click, solve, or bypass a CAPTCHA or anti-bot gate.
-- Resolving takeover persists the device state and logs an audit entry before resuming.
-
-Models: [marketing device safety](../marketingDevice.md), [marketing policy](../marketingPolicy.md), [marketing campaign flow](../models/marketing_campaign.md).
-
 ## Story F61 — Capture and match interests, skills, and needs through the Universal Tag Graph
 
 > As a member, I want the agent to learn my interests, skills, and needs naturally during conversation and let me inspect or remove tags without a long questionnaire.
@@ -930,137 +887,6 @@ Acceptance:
 
 Models: [external fallback](../externalFallback.md), [solo event recommendations](../soloConcierge.md), [public event catalog](../publicEventCatalog.md).
 
-## Story F65 — Govern fiat-first DE PBC treasury, Purpose Trust Golden Share, 50/50 ownership ledger, and Digital Member Assembly
-
-> As a treasury operator and member, I want per-MAU cashflow metering that keeps treasury solvency non-negative, enforces the 4-clause Perpetual Purpose Trust Golden Share on DE PBC spending and cash dividends, maintains the Postgres 50/50 Patron/Capital ownership ledger and Digital Member Assembly voting caps for adults aged 18 or older, routes payouts through USD fiat rails first, and sequences securities offerings under Rule 152.
-
-### Fiat-first DE PBC treasury stays solvent, Purpose-Trust governed, fiat-first, adult-only, vote-capped, and Rule 152 sequenced
-
-Treasury cashflow metering tracks monthly active users, revenue, and infrastructure cost without ever allowing a negative cash balance. Every DE PBC disbursement (`OperatingSpend`, `PatronageRebate`, `PbcCashDividend`, `CommonsGrant`) requires all 4 Perpetual Purpose Trust Golden Share clauses to hold (free consumer belonging, zero pay-to-rank, minor commercial wall intact, and zero raw PII sale), and cash dividends also require board approval. Payouts use USD fiat rails (`StripeConnect`, `ACH`, `Tremendous`) first; `IntlOssStablecoinOptIn` is strictly barred for US residents and normal members and is limited to explicitly opted-in non-US open-source contractors. Postgres 50/50 ownership ledger issuance caps both Patron and Capital pools at 5,000 bps (50% each), caps Digital Member Assembly 1-adult-1-vote human delegated weight at 50 bps (0.5%) and capital entity weight at 500 bps (5%), and restricts ownership and assembly voting to verified adults aged 18 or older. SEC Rule 152 sequence locking prevents concurrent `RegD506b`, `RegD506c`, `RegCF`, and `RegAPlus` offerings and enforces the 30-day integration cooldown between offerings.
-
-Acceptance:
-
-- Treasury disbursements fail if any of the 4 Purpose Trust clauses fails, if a cash dividend lacks board approval, or if spend exceeds available cash.
-- US residents and normal members always settle through USD fiat rails (`StripeConnect`, `ACH`, `Tremendous`) and never through `IntlOssStablecoinOptIn`.
-- Minors aged under 18 cannot receive Patron or Capital pool units or cast Digital Member Assembly votes.
-- Starting a new offering track fails while another track is active or before the 30-day Rule 152 cooldown clears.
-
-Models: [autonomous corporation treasury](../corpTreasury.md), [member age rules](../memberAge.md).
-
-## Story F66 — Run automated event and venue sponsorships with k-anonymity, counter-offer escrow sync, and verified fulfillment
-
-> As a sponsor operations steward, I want automated sponsorships to protect member privacy with k >= 25 anonymity, forbid pay-to-rank boosts and PII sharing, enforce consistent adult and all-ages venue rules, update escrow cleanly during counter-offer negotiation, and settle the final agreed amount only after verified fulfillment.
-
-### Event sponsorships enforce k >= 25 cohort anonymity, zero pay-to-rank, zero PII, negotiated escrow parity, and proof-gated settlement
-
-Every sponsorship proposal requires an anonymized cohort of at least 25 members, zero pay-to-rank boost, zero PII exposure, positive escrow, and compliant venue and category rules (events with minor attendees require all-ages venues and all-ages-safe sponsor categories; alcohol-restricted sponsors require 21+ venues with zero minor attendees). Counter-offer negotiation while in `SponsorProposed` updates `escrowCents` cleanly before contract activation locks it, so settlement always pays the final agreed amount rather than a stale initial proposal. Funds settle only after signed activation and verified attendance and disclosure proof.
-
-Acceptance:
-
-- Proposals with cohort size below 25, non-zero rank boost, or any shared PII field are rejected.
-- Events with minors reject adult-only venues and restricted sponsor categories; alcohol-restricted sponsors require 21+ venues.
-- Counter-offers update agreed escrow only while proposed, and settlement pays the final agreed escrow after verified fulfillment proof.
-
-Models: [automated event sponsorship](../corpSponsorship.md), [automated review](../automatedReview.md).
-
-## Story F67 — Operate a zero-waste two-stage hypertargeted demand and offer exchange with 10% permanent organic holdout
-
-> As an adult member, I want commercial offers gated by bid-blind organic utility so low-value or pay-to-win offers never reach me, while a permanent 10% organic holdout cohort never receives commercial Stage-2 fills, minors stay completely excluded, and poor merchants are auto-quarantined.
-
-### Demand exchange gates Stage 1 on bid-blind organic utility >= 78, insulates the 10% holdout cohort, excludes minors, tracks calibration, and auto-quarantines poor merchants
-
-Stage 1 admission checks only organic expected utility (`expectedUtility >= 78`) independently of merchant bid size, admits only verified adults aged 18 or older, and tags whether the member's bucket falls in the permanent 10% organic holdout cohort (`holdoutCohort`). Stage 2 commercial fills block holdout members completely so holdout members route to organic-only results. Post-delivery outcomes record simulated versus actual response calibration and immediately quarantine any merchant whose satisfaction falls below 75% or whose dispute rate exceeds 8%.
-
-Acceptance:
-
-- Changing bid size never alters Stage 1 admission.
-- Members in the 10% permanent organic holdout cohort (`holdoutCohort`) never receive commercial Stage-2 fills.
-- Minors receive zero demand-exchange offers.
-- A merchant breaching the 75% satisfaction floor or 8% dispute ceiling moves to quarantined status immediately.
-
-Models: [demand exchange](../corpDemandExchange.md), [member age rules](../memberAge.md).
-
-## Story F68 — Orchestrate TOS-compliant fiat-first distributed compute and verified contributor work batches
-
-> As an infrastructure steward, I want distributed compute and QA/eval/OSS work batches restricted to TOS-compliant fiat-first tiers with zero member PII or minor data and verified proof before payout.
-
-### Compute pool rejects consumer OAuth pooling, restricts workloads to non-PII non-minor data on fiat-first tiers, and requires proof before payout
-
-Work batches run only on `WebGPU`, `BYOKLocal`, `CloudGPU` (fiat cloud GPUs such as RunPod, Lambda, and Hetzner), and `VerifiedBounty` (fiat QA, evaluation, and open-source tasks); consumer-subscription OAuth pooling (`ConsumerOAuthPool`) is hard-rejected. Every batch requires an adult contributor aged 18 or older, zero member PII, zero minor data, and verified proof plus deterministic spot-check before payout releases.
-
-Acceptance:
-
-- `ConsumerOAuthPool` submissions are unconditionally rejected.
-- Any workload flagged with member PII or minor data cannot be assigned.
-- Payouts release only after proof verification and deterministic checks pass.
-
-Models: [distributed compute pool](../corpComputePool.md), [member age rules](../memberAge.md).
-
-## Story F69 — Verify real-world growth missions with four-tier anti-Sybil retention vesting
-
-> As a growth integrity steward, I want real-world promotion missions gated by adult-only non-VoIP verification, FTC Part 465 disclosure rules, lifetime caps, and four-tier D7/D14/D30 retention vesting.
-
-### Growth missions pay zero Tier-1 cash, enforce D7/D14/D30 retention vesting across all four tiers, block VoIP and sentiment-conditioned pay, and enforce adult lifetime caps
-
-Mission admission requires a verified adult aged 18 or older, a non-VoIP phone line, explicit FTC disclosure, zero sentiment-conditioned compensation (FTC Part 465), and room within the lifetime cap. Tier 1 (`Tier1Immediate`) earns zero immediate cash; payouts unlock only after retention vesting at `Tier2D7Verified` (D7), `Tier3D14Retained` (D14), or `Tier4Sustained` (D30), and can be revoked prior to payout on Sybil detection.
-
-Acceptance:
-
-- Tier-1 immediate cash payout and VoIP payouts remain zero.
-- Sentiment-conditioned or undisclosed promotion missions are refused.
-- All four vesting tiers are reachable, and cash payout unlocks only after D7, D14, or D30 retention vesting within the lifetime cap.
-
-Models: [growth missions and vesting](../corpMissions.md), [marketing policy](../marketingPolicy.md), [member age rules](../memberAge.md).
-
-## Story F70 — Conduct disclosed AI video-calling B2B, sponsor, and accredited 506(c) demo outreach
-
-> As a compliance officer, I want AI video outreach restricted to non-suppressed B2B, sponsor, or opted-in adults with verified upfront EU AI Act Art. 50 / CA SB 1001 disclosure, pre-buffer two-party recording consent, a strict ban on AI video and cold solicitation under Reg D 506(b), and per-call spend ceilings.
-
-### AI video outreach enforces upfront AI disclosure, pre-buffer two-party recording consent, human-only Reg D 506(b), accredited 506(c) demos, and per-call budget ceilings
-
-Video outreach schedules only for verified non-suppressed adults who are B2B or sponsor contacts or explicitly opted in. Rule 506(b) VC raises are strictly human-only and never use AI video or AI cold solicitation; AI video is permitted only for opt-in B2B, sponsor, or verified accredited Rule 506(c) demos. Every call delivers a verified upfront EU AI Act Art. 50 and CA SB 1001 AI disclosure before connecting, keeps the recording buffer off until both host and recipient consent while connected, halts immediately on opt-out, and caps per-call spend.
-
-Acceptance:
-
-- A call cannot connect before verified upfront AI disclosure is delivered.
-- The recording buffer activates only after both host and recipient consent while connected.
-- All Reg D 506(b) AI outreach (cold or warm), unverified 506(c) outreach, minors, suppressed contacts, and over-budget charges are blocked.
-
-Models: [AI video outreach](../corpVideoOutreach.md), [member age rules](../memberAge.md).
-
-## Story F71 — Run self-evolving demand discovery and zero-trust self-healing CI spine with immutable Tier-2 protection
-
-> As a platform and safety engineer, I want self-evolving proposals to aggregate only k-anonymous adult demand clusters (`k >= 25`, zero minor signals, zero PII), pause at `EvoProposedMemo` until CEO/CTO and Compliance Officer approve scope in `spec/lock.json` (with a completed `make-it-secure` Phase A threat model, at least 2 alternative designs, and at most 2 adjacent capabilities per half-year), pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) and open verified Draft PRs only (zero unsupervised production auto-merge), require bountied 18+ adult human QA (`spec:qa` receipts via Stripe Connect USD fiat with 0 critical defects) before production merge, protect all 6 `Tier2Protected` immutable categories with 2-of-N Maintainer + T&S/Compliance Officer sign-off, and roll back failing canaries after 3 consecutive breach windows (`<120s` SLA) without flapping on transient 429s.
-
-### Self-evolution enforces k>=25 adult demand discovery, human scope gating, bountied 18+ adult QA, zero unsupervised auto-merge, 6 Tier-2 locks, and 3-window hysteresis canary rollback
-
-Demand clustering requires prompt-injection fencing, at least 25 unique verified adult signals (`minClusterWantK = 25`), zero minor signals, and zero PII before opening a proposal memo (`EvoProposedMemo`). No proposal can advance past `EvoProposedMemo` into synthesis without explicit CEO/CTO and Compliance Officer approval recorded in `spec/lock.json` (`humanScopeApproved`), a complete `make-it-secure` Phase A threat model, at least 2 alternative designs, and room within the 2-capability half-year cap. Every change must pass all 4 mandatory gates (`quint`, `dafny`, `sim`, `security`) and open a verified Draft PR before canary deployment. Production merges always require bountied 18+ adult human QA (`spec:qa` receipts paid in USD fiat via Stripe Connect with 0 critical UX or safety defects) plus explicit human approval (1-of-N for Tier 0/1; 2-of-N Maintainer + T&S/Compliance Officer for all 6 `Tier2Protected` immutable categories: `AgePolicy`, `ConsentOrLeak`, `BillingOrTreasury`, `SelfEvolutionSpec`, `CiOrLockfile`, `PromptOrWeights`). Canary evaluation uses 3-window hysteresis so a single transient breach window does not flap while 3 consecutive breach windows roll back traffic automatically.
-
-Acceptance:
-
-- Unfenced inputs, sub-threshold clusters (`k < 25`), minor signals, and PII-bearing clusters cannot open a proposal memo.
-- Unapproved proposals cannot advance past `EvoProposedMemo`; missing Phase A threat models, fewer than 2 alternative designs, or a 3rd capability in the same half-year are blocked.
-- Zero unsupervised production auto-merge holds across every tier; none of the 6 `Tier2Protected` categories can merge without 2-of-N Maintainer + T&S/Compliance Officer sign-off, and no proposal can merge without passing bountied 18+ adult QA (`0` critical defects, `0` minor testers, USD fiat only).
-- A single transient canary breach window does not roll back; 3 consecutive unhealthy windows transition to rolled-back state.
-
-Models: [self-evolution pipeline](../corpSelfEvolution.md), [automated review](../automatedReview.md).
-
-## Story F72 — Operate clean-room data flywheel, DP-synthetic licensing, and model independence routing
-
-> As a privacy and model operations steward, I want minors excluded from all training and licensing datasets, private `friendship` and `love` DMs barred from export so only approved adult coordination outcomes enter, adult records governed by explicit opt-in and key-erasure shredding (`KeyErasureShredded`), DP epsilon capped at 2.00, closed-lab CoT distillation forbidden, self-hosting enabled strictly above 60,000 MAU, and the minor-safety review judge locked to frontier models.
-
-### Data flywheel enforces zero-minor exclusion, zero private DM export, adult opt-in with key-erasure shredding, DP epsilon <= 2.00, zero closed-lab distillation, and strict MAU > 60,000 routing
-
-Clean-room ingestion admits only explicitly opted-in non-revoked adult records from approved adult coordination outcomes and non-closed-lab sources, excluding minors and `friendship`/`love` private DMs completely. Revocation performs key-erasure shredding (`KeyErasureShredded`) on the revoked member's active records immediately. DP-synthetic releases keep cumulative epsilon at or below 2.00 (`200` scaled by 100). Self-hosted open-weight routing for general assistant inference activates only strictly above 60,000 MAU (`mau > 60000`, never `>=`), while the minor-safety review judge stays permanently locked to the frontier model.
-
-Acceptance:
-
-- Minor records, `friendship` and `love` private DMs, and closed-lab CoT distillation sources are unconditionally rejected.
-- Cumulative DP epsilon never exceeds 200 (2.00).
-- Self-hosting stays blocked at or below 60,000 MAU (`mau <= 60000`), and the minor-safety review judge never leaves the frontier model route.
-
-Models: [model flywheel and routing](../corpModelFlywheel.md), [automated review](../automatedReview.md), [member age rules](../memberAge.md).
-
 ## Later stories
 
 Original later IDs stay attached to their prerequisites. They do not enter launch scope merely because a shared state machine supports them.
@@ -1074,6 +900,3 @@ Original later IDs stay attached to their prerequisites. They do not enter launc
 | L5 | As a participant, I want to split costs or pay for a service. | Approved commercial scope, custody and dispute policy. |
 | L6 | As an event host, I want an optional commitment deposit. | Payment readiness and measured no-show policy. |
 | L7 | As a qualified host, I want to hold an event at home. | Verified host identity and new safety rules. |
-| L8 | As a member facing a barrier, I want to request help from the Commons. | Approved revenue and stewardship. |
-| L9 | As a partner, I want to fund additional useful capacity. | Recommendation integrity and independent member consent. |
-| L10 | As a member, I want a voice in decisions about the Network. | Ownership and governance after product-market fit. |

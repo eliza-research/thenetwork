@@ -299,7 +299,7 @@ export class Inbox {
     const sealed = await this.o.sql`update platform.inbound set status='unresolved',response=null,replies='[]'::jsonb,receipt=null,receipt_hash=null,action_receipts='{}'::jsonb,
       sender=null,event=null,sender_hash=null,member_id=null,app_id=null
       where request_hash is not null and status='done' and handled_at<${new Date(before)} returning id`;
-    const orphans = await this.o.sql`update platform.inbound set status='unresolved',sender=null,event=null,sender_hash=null,member_id=null,app_id=null,replies='[]'::jsonb
+    const orphans = await this.o.sql`update platform.inbound set status='unresolved',sender=null,event=null,member_id=null,app_id=null,replies='[]'::jsonb
       where request_hash is not null and status='processing' and coalesce(lease_at,arrived_at)<${new Date(before)} returning id`;
     const removed = await this.o.sql`delete from platform.inbound where request_hash is null and status not in ('pending','processing','unresolved') and arrived_at < ${new Date(before)} returning id`;
     const tombstones = await this.o.sql`delete from platform.inbound where request_hash is not null and status='unresolved' and sender_hash is null and arrived_at < ${new Date(before - turnTombstoneKeepMs)} returning id`;

@@ -18,8 +18,6 @@
 //  - Plans (plans v1.1). The engine planner runs Monday and Thursday; each plan is one review item;
 //    anonymous plan probes go through a separate plan lane (1 per member per 7 days); quorum books
 //    the plan and only then names people; fallbacks, would_interact_again edges and crews (plans.ts).
-//  - Network capital. Every NC ledger event goes to one typed emitter (onLedger); the levers are read
-//    through an optional reader (capital.ts); gaming flags wait in the review queue as "fraud" items.
 import {
   ADULT_AGE, ALCOHOL_CENTRIC_CATEGORIES, ALL_SEED_VENUES, canBeMatched, canJoin, checkExternalEventT24Quorum, checkPublishExternalEvent, chooseGigIntroChannel,
   CITY_TZ, cityTimezone, computeFollowupTimestamp, DAY, directAgreementIdiom, evaluateArrivalRelaySafe, evaluateBackupPivotV2, evaluateContactExternalProspect, evaluateDensityTier,
@@ -57,7 +55,7 @@ import {
   deliveredInvitee, feedbackDelayHours, feedbackHistorySeat, initial as initialMeetingSettlement, organizerCanVerify, requestAttendanceSatisfied,
   dayBeforeReminderDue, dayBeforeReminderWindow, dayOfCheckInAnswerCurrent, dayOfCheckInDue, dayOfCheckInWindow, dayOfReplyAccepted, nearMeetingReminderLeadMs, nearMeetingReminderWindow,
   meetingFeedbackCandidate, meetingFeedbackCanSettle, meetingFeedbackReplyAllowed, meetingFeedbackWindow, pairedFeedbackAbsence, restoreAttendance,
-  settlementDelayDays, silentConfirmationDue, step as stepMeetingSettlement, type AttendanceMark, verifiedMeetingValueAllowed,
+  settlementDelayDays, silentConfirmationDue, step as stepMeetingSettlement, type AttendanceMark,
 } from "../../core/src/generated/meetingSettlement.ts";
 import { numberAsk, relayThreadOpen } from "../../core/src/generated/relayDecision.ts";
 import { lateArrivalBookingCurrent, lateArrivalBookingReceiptCurrent, lateArrivalMayDispatch, lateArrivalMayReport, lateArrivalReportTimeCurrent, lateArrivalText } from "../../core/src/generated/groupLateArrival.ts";
@@ -83,14 +81,13 @@ import type { GatheringNoticeKind } from "../../core/src/generated/monthlyGather
 import { boundedHelpRoute, openHomeHelpCase } from "../../core/src/generated/boundedHelp.ts";
 import { asksChildCare, isHomeEntry, riskTerms } from "../../engine/src/filters.ts";
 import { bookedNeedsSyntheticAcceptance, bookedOccupies, bookedRecordOccupies, closeUnbookedItems, careerAcceptedHistoryAt, careerFeedbackRetainsAcceptance } from "../../core/src/generated/careerCapacity.ts";
+import { gigSlotsAllowed, gigSlotsMax, gigSlotsMin } from "../../core/src/generated/careerGig.ts";
 import { hireAnswerAllowed, hireClosedProbeReply, hireContactAllowed, hireProbeWasDeclined, managerQuestionDeadline, managerQuestionMayOpen } from "../../core/src/generated/careerHireDispatch.ts";
 import { initial as initialPlanDispatch, pendingPlanInviteDecision, planInvitationOpen, planProbeReplyCurrent, planTurnDue, step as stepPlanDispatch } from "../../core/src/generated/planDispatch.ts";
 import { clarifiedProbeTimeReading, lateProbeRoute, probeClarificationMayAsk, probeNeedsExplicitTimeChoice, weakProbeAcknowledgementAllowed } from "../../core/src/generated/probeReply.ts";
 import { engineQuestionDeliveryPrefix, queuedEngineQuestionAllowed } from "../../core/src/generated/engineAsks.ts";
 import { isPlanAlternate, weeklyCheckinEvidence, weeklyCheckinEvidenceMs } from "../../core/src/generated/planFormation.ts";
 import { poolEligible } from "../../core/src/generated/groupFormation.ts";
-import { noPairValue } from "../../core/src/generated/pairValue.ts";
-import { organizingReachSeatTaken } from "../../core/src/generated/capitalLevers.ts";
 import { currentFriendPlanSeatFits, friendshipPartnerPlanFits, planBookingConsented } from "../../core/src/generated/planDecision.ts";
 import {
   alternateAllowed, canRecordReply, groupMayRemainWithoutAlternate, mayTryAlternate, mayUsePriorIntent, needsOtherTimes,
@@ -188,7 +185,6 @@ import { APPEARANCE_PREFIX, appearanceLeak } from "../../engine/src/packs/love/a
 import { loveFactsOf, loveStatementOf, type LoveFacts } from "../../engine/src/packs/love/profile.ts";
 import { mutuallyOpen } from "../../core/src/generated/mutualOpenness.ts";
 import { allowedAt, ASK_KINDS, LANE_BUDGETS, localDateParts, NEVER_REPLY, nextAt, NY, OUTREACH, PRD_BUDGETS, SLOT_KINDS, tzForCity, type SendKind } from "./outreach.ts";
-import { BASE_REACH, FLOOR_EFFORT, type CapitalEvent, type CapitalEventInput, type CapitalReader, type GamingFlag, type NetworkEffort } from "./capital.ts";
 import { activityHints, BOOKING_GAP, PLAN_VENUE_AGES, PLAN_VENUES, planLedger, planVenueAgesForCity, planVenuesForCity, statedWindows } from "./plans.ts";
 import {
   canonicalStandingReference, STANDING_COPY, standingIntentReference,
@@ -201,22 +197,13 @@ import { HOLD, Trust, type TrustLevel, type TrustState } from "./trust.ts";
 import { appTagFacet, type AppHooks, type AppTag, type HookOpp } from "./apphooks.ts";
 import { confirmPosting, inboundMayCommand, postingDraftCurrent } from "../../core/src/generated/postingPolicy.ts";
 import { isPostingCommand, postingDetailsChanged, postingFromDraft, postingFromFacts, postingProblem, postingReplyQualified, postingRevision, postingsOf, POSTING_COPY, readPostingText, seatIdOf, seatOwnerOf, SEAT_COPY, type JobPosting, type PostingDraft } from "./jobs.ts";
-import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { detectGigScam, gigCloseTarget, gigFilledTarget, gigFromFacts, GIG_COPY, gigProblem, gigRateInRange, gigSlotAnswer, isGigCommand, parseGigPosting, pickGigToClose, type GigPosting, type GigPostingDraft } from "./gigs.ts";
+import { gigRateAmount } from "@thenetwork/engine/src/packs/career/copy.ts";
 import { GIG_INTENT, T } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { gigSeatIdOf, isAnyCareerSeatId, isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
 import { hireSeatCurrent, readHireEvidence, type HireSeat } from "./career-hire-dispatch.ts";
 import { inlineEngine, type EngineStep } from "./tick-engine.ts";
 import { checkInConcern, checkInReport, checkInSafetyChoice, directFeedbackAbsence, groupFeedbackAbsence, emergencyCheckInReportKind, reportKindOf, statesImmediateDanger, URGENT_REPORTS, type ReportKind, type SafetyReport } from "./reports.ts";
-
-/** A ledger event as the Network builds it: the emitter adds the id and the Clock time. */
-type LedgerInput = CapitalEventInput extends infer E ? (E extends CapitalEventInput ? Omit<E, "t"> : never) : never;
-type LedgerField = LedgerInput extends infer E ? (E extends LedgerInput ? keyof E : never) : never;
-const LEDGER_FIELD_NAMES_MEMBER = {
-  type: false, member: true, age: false, vouchedBy: true, with: true, confirmedBy: true, verifiedBy: false, serious: false, reason: false, kind: false,
-  planId: false, startsAt: false, counterparts: true, origin: false, publicVenue: false, confirmers: true, helper: true, recipient: true, helpId: false,
-  useful: false, organizer: true, recurring: false, attendees: true, label: false, needId: false, items: false, members: true, note: false, state: false,
-} as const satisfies Record<LedgerField, boolean>;
-const LEDGER_MEMBER_FIELDS: ReadonlySet<string> = new Set(Object.entries(LEDGER_FIELD_NAMES_MEMBER).filter(([, member]) => member).map(([field]) => field));
 
 export interface PendingReportChoice { askedAt: number; targetId: MemberId; kind: ReportKind }
 
@@ -360,17 +347,10 @@ interface ReviewException { verdict: Exclude<JudgeVerdictName, "approve">; reaso
  * "reroll" swaps a participant for the best eligible alternate and keeps the item in the queue.
  */
 export type ReviewDecision = "approve" | "reject" | "edit" | "reroll";
-/**
- * One item waiting for a reviewer. `kind` "fraud": a gaming flag from the NC ledger (rings, staged
- * meetups, help farming). approve = confirm (a `fraud_confirmed` ledger event), reject = dismiss.
- * Its `proposal` only lists the flagged members; nobody is contacted either way.
- */
 export interface ReviewItem {
-  oppId: string; proposal: Proposal; origin: Origin | "fraud"; queuedAt: number; deadline: number; rerolls: number;
+  oppId: string; proposal: Proposal; origin: Origin; queuedAt: number; deadline: number; rerolls: number;
   /** The review revision the reviewer sees; a staff decision carries it back (ReviewOptions.revision). */
   revision: number;
-  kind?: "opportunity" | "fraud";
-  fraud?: { flag: GamingFlag["kind"]; members: MemberId[]; evidence: Record<string, number> };
   teen?: { members: TeenReviewMember[] };
   exception?: ReviewException;
 }
@@ -390,11 +370,6 @@ export interface ReviewProbePreview {
 }
 export const REVEAL_PLACE_PLACEHOLDER = "[place chosen at booking]";
 export const REVEAL_TIME_PLACEHOLDER = "[time chosen at booking]";
-export interface FraudItem {
-  id: string; flag: GamingFlag; queuedAt: number; deadline: number;
-  status: "review" | "confirmed" | "dismissed" | "expired";
-  decidedAt?: number; reviewer?: string; note?: string; reason?: string;
-}
 /** A crew offered after one great plan (>= 3 attendees would do it again); each person opts in. */
 export interface CrewOffer { crew: plans.Crew; planId: string; at: number; offered: MemberId[]; yes: MemberId[]; no: MemberId[]; resolved?: boolean }
 function crewOfferState(offer: CrewOffer): CrewOfferState {
@@ -562,19 +537,7 @@ export interface NetworkOptions {
   matchingEnabled?: boolean;
   /** Where runTick() and runStored() load and save the Network's state (store.ts). */
   store?: NetworkStore;
-  /**
-   * Network capital: every ledger event (packages/capital CapitalEvent) goes to this one typed
-   * emitter, with a unique id and the Clock time, in time order. Optional: nothing changes without it.
-   */
-  onLedger?: (e: CapitalEvent) => void;
   onReliabilityChange?: (change: MemberReliabilityChange) => boolean;
-  /**
-   * The NC levers, read at run time: vouch capacity at invite time, organizing reach for crew
-   * sessions, the per-member effort overlay, and gaming flags for the review queue. Optional:
-   * without it the Network uses the floor (3 invites per 30 days, reach 8, research depth 3,
-   * re-search every 3 days, 3 plan options) and queues no fraud items.
-   */
-  capital?: CapitalReader;
   /** The planner and the plan lane (plans v1.1, default true). */
   plans?: boolean;
   /** Plans config overrides (engine DEFAULT_PLANS, plans-v1.1.0). */
@@ -835,8 +798,6 @@ interface MemberState {
   planDay?: string;
   /** A short note folded into the next message ("That plan didn't come together this time."), never sent alone. */
   note?: { text: string; at: number };
-  /** Ledger events already emitted once for this member (member_joined, member_activated). */
-  joinedLedger?: boolean; activated?: boolean;
   /** Profile tags the app's onboarding loop learned from what the member said (AppHooks.onboarding): engine facets, never shown. */
   appTags?: AppTag[];
   /** The app's onboarding state (AppHooks.onboarding), plain JSON the Network never reads inside. */
@@ -1241,10 +1202,9 @@ interface Opp {
   fallbackOf?: string;
   /** When the booked plan reached each member, who confirmed it in words, and who confirmed by silence (48 h). */
   bookedAt?: Record<MemberId, number>; explicit?: MemberId[]; confirmed?: MemberId[];
-  /** Private post-meeting facts and whether the member valued the experience. */
+  /** Private attendance reports and repeat consent. */
   post?: Record<MemberId, { came: boolean; again: boolean; otherNoShow: boolean; named: MemberId[]; missing?: MemberId[];
-    worthwhile?: true; confirmedRoster?: true; repeatProof?: { revision: number; settledBooking?: true } }>;
-  /** Attendance resolved and the ledger told (plan_attended / plan_no_show / plan_ghosted). */
+    repeatProof?: { revision: number; settledBooking?: true } }>;
   finalized?: boolean;
   /** Members whose no-show `finalize` counted: a late feedback answer does not count it again (SD-328). */
   noShowCounted?: MemberId[];
@@ -1593,11 +1553,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private lastPlanRunDay = "";
   /** Attendees of a plan who both said they'd do it again: would_interact_again edges for the engine and the planner. */
   private planAgain = new Map<string, number>();
-  /** Gaming flags waiting for (or decided by) a reviewer. */
-  private fraud: FraudItem[] = [];
-  private fraudSeq = 0;
-  readonly plansCounters = { plansProposed: 0, planProbes: 0, planInvitesAllowance: 0, planInvitesIntroCap: 0, planYes: 0, planNo: 0, plansBooked: 0, planLateJoins: 0, planFallbacks: 0, planConflictsDropped: 0, crewOffers: 0, crewsFormed: 0, crewSessions: 0, reachExtra: 0 };
-  readonly ledgerCounts: Record<string, number> = {};
+  readonly plansCounters = { plansProposed: 0, planProbes: 0, planInvitesAllowance: 0, planInvitesIntroCap: 0, planYes: 0, planNo: 0, plansBooked: 0, planLateJoins: 0, planFallbacks: 0, planConflictsDropped: 0, crewOffers: 0, crewsFormed: 0, crewSessions: 0 };
   /** The app this Network serves, and its member-facing copy. */
   readonly app: AppInfo;
   private readonly copy: Copy;
@@ -1605,8 +1561,8 @@ export class ConsentNetwork implements NetworkUnderTest {
   readonly judgeReviewer: string;
   private flagged = new Map<string, { reason: JudgeReasonCode; at: number }>();
   private snapAvoid?: { snap: WorldSnapshot; set: Set<string> };
-  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onLedger" | "onReliabilityChange" | "capital" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
-    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onLedger" | "onReliabilityChange" | "capital" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
+  private opts: Required<Omit<NetworkOptions, "inlineJudge" | "judgeReviewer" | "app" | "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "plansConfig" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueClosureReport" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "allowedCategories" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "venues" | "memberVenueHistory" | "concurrentHeadcountByVenue" | "calendarLinkFor" | "probeOrder">>
+    & Pick<NetworkOptions, "engine" | "onEngineRun" | "store" | "onReliabilityChange" | "understand" | "workIntroEmailOf" | "stageWorkEmail" | "stageVideoMeeting" | "stageVideoMeetingUpdate" | "venueProvider" | "onVenueVisit" | "onVenueRejection" | "onMeetupArrival" | "arrivalBriefs" | "onAgeStated" | "onMinorSignal" | "onTeenBar" | "onTeenPairAvoid" | "engineLLM" | "refreshBookingVenueContext" | "pack" | "hooks" | "onPosting" | "onGigPosting" | "onStructuredTags" | "issueMemberInvite" | "memberInviteTurnAllowed" | "lateArrivalTurnAllowed" | "calendarFreeBusy" | "onPrivateInviteTurn" | "homeHelpIntakePrompt" | "calendarLinkFor" | "probeOrder">;
   private venueRuntimeCtx: VenueRuntimeContext = {};
   /** The categories this app may start opportunities in (ALLOWED_CATEGORIES). */
   readonly allowedCategories: ReadonlySet<Category>;
@@ -1626,7 +1582,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       minScore: opts.minScore ?? 0, minKnowledge: opts.minKnowledge ?? 2, minWantMet: opts.minWantMet ?? 0.8, minResponsiveness: opts.minResponsiveness ?? 0.6, runHour: opts.runHour ?? 9, growth: opts.growth ?? true,
       invitesPerMonth: opts.invitesPerMonth ?? defaultMemberInviteCapacity, maxGrowthAsksPerDay: opts.maxGrowthAsksPerDay ?? 8, onboardingRequests: opts.onboardingRequests ?? false,
       reviewSlaHours: opts.reviewSlaHours ?? 12, matchingEnabled: opts.matchingEnabled ?? true,
-      engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onLedger: opts.onLedger, onReliabilityChange: opts.onReliabilityChange, capital: opts.capital, plans: opts.plans ?? true,
+      engine: opts.engine, onEngineRun: opts.onEngineRun, store: opts.store, onReliabilityChange: opts.onReliabilityChange, plans: opts.plans ?? true,
       understand: opts.understand, workIntroEmailOf: opts.workIntroEmailOf,
       stageWorkEmail: opts.stageWorkEmail, stageVideoMeeting: opts.stageVideoMeeting, stageVideoMeetingUpdate: opts.stageVideoMeetingUpdate,
       venueProvider: opts.venueProvider,
@@ -2000,8 +1956,8 @@ export class ConsentNetwork implements NetworkUnderTest {
     } else {
       // A stated age resolves a missing record age: 13-17 stays a minor, 18 or more is an adult
       // (unless something else they said reads like a minor).
-      if (attested === undefined && m.minor && !isMinor(known) && !m.minorSignal && !m.ageConflict && !m.minorReported) { m.minor = false; this.ledgerAge(m); }
-      if (m.ageUnknown) { m.ageUnknown = false; this.ctx.log("age_resolved", { memberId: m.id, minor: m.minor }); if (m.stage !== "new") this.ledgerJoined(m); }
+      if (attested === undefined && m.minor && !isMinor(known) && !m.minorSignal && !m.ageConflict && !m.minorReported) m.minor = false;
+      if (m.ageUnknown) { m.ageUnknown = false; this.ctx.log("age_resolved", { memberId: m.id, minor: m.minor }); }
     }
     const age = lowestAge(attested, statedNow);
     if ((isMinor(age) || c.minorSignal || m.minor) && !wasMinor) {
@@ -2457,7 +2413,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     }
     const isRequest = c.kind === "people_request" || c.kind === "plans_request";
-    const factualFeedback = c.kind === "other" && this.explicitlyConfirmsAttendance(body, true);
+    const factualFeedback = c.kind === "other" && this.explicitlyConfirmsAttendance(body);
     const feedbackOpp = aw?.kind === "feedback" ? this.opps.get(aw.oppId!) : undefined;
     const answersFeedback = aw?.kind === "feedback" && c.kind !== "invite_friend" &&
       (!isRequest || (c.kind === "people_request" && !c.directPeopleAsk && feedbackOpp &&
@@ -2538,8 +2494,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!stated.area && this.understood?.area) { stated.area = this.understood.area; delete stated.areaUnknown; }
     // Only a home statement teaches the home area here: a place named in a request ("Any plans near Chelsea?") is where to meet, not where the member lives.
     if (/\b(?:i (?:just )?(?:moved|relocated) to|just (?:moved|relocated) to|i live|i'?m living|living in|based (?:in|out of)|my (?:place|apartment|apt|neighborhood|hood|home|area) is|i stay in|now live)\b/i.test(body)) this.learnArea(m, stated, intakeCity);
-    if (!isRequest && m.stage !== "active") this.activate(m); // onboarding stalled; carry on
-    if (isRequest && m.stage !== "active") { this.activate(m); m.awaiting = undefined; }
+    if (m.stage !== "active") {
+      m.stage = "active";
+      if (isRequest) m.awaiting = undefined;
+    }
     const lastSentBody = m.lastSent?.body;
     const afterTeenWelcome =
       lastSentBody !== undefined &&
@@ -2828,10 +2786,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.dayBeforeReminded = undefined;
     o.confirmed = [...draft.roster];
     o.explicit = [...draft.roster];
-    for (const id of draft.roster) {
-      this.emit({ type: "plan_accepted", member: id, planId: o.id, kind: this.planKind(o), startsAt: draft.proposedAt }, `${o.id}:${id}:r${o.scheduleRevision}`);
-      this.emit({ type: "plan_confirmed", member: id, planId: o.id }, `${o.id}:${id}:r${o.scheduleRevision}`);
-    }
     if (o.plan && o.planRun) {
       const duration = o.plan.window.end - o.plan.window.start;
       o.plan = { ...o.plan, window: { start: draft.proposedAt, end: draft.proposedAt + duration } };
@@ -2982,7 +2936,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!validAge(m.age)) {
       this.dirty = true;
       const a = this.snapshotCached().members.find(x => x.id === m.id)?.age;
-      if (validAge(a)) { m.age = a; if (!m.minor && isMinor(a)) { m.minor = true; this.ledgerAge(m); } }
+      if (validAge(a)) { m.age = a; if (isMinor(a)) m.minor = true; }
     }
     return validAge(m.age) ? m.age : undefined;
   }
@@ -3018,7 +2972,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     m.minor = true;
     if (opensSignal) { m.minorSignal = true; this.opts.onMinorSignal?.(m.id); }
     if (wasMinor) return;
-    this.ledgerAge(m);
     this.minorAfterContact(m.id);
     this.dropMember(m.id, "minors policy");
     // The adult interview stops: a minor is onboarded as "active", like welcome() does.
@@ -3143,7 +3096,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       c.offered = offered; c.yes = yes; c.no = no;
       c.crew.members = c.crew.members.filter(x => x !== id);
     }
-    this.fraud = this.fraud.filter(x => !x.flag.members.includes(id));
     this.dirty = true;
   }
 
@@ -3156,7 +3108,6 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private welcome(m: MemberState) {
     this.dirty = true;
-    this.ledgerJoined(m);
     const snapMember = this.snapshotCached().members.find(x => x.id === m.id);
     if (m.ageUnknown) {
       m.stage = "age";
@@ -3485,7 +3436,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const silentMcp = this.turnSilentMcp;
     // An app with its own onboarding loop takes over after the first answer.
     if (m.stage === "q1" && this.opts.hooks?.onboarding && !m.minor) {
-      this.activate(m);
+      m.stage = "active";
       if (!silentMcp && !this.onboardNext(m, [])) this.ack(m, copy.ackLearned);
       return;
     }
@@ -3503,17 +3454,17 @@ export class ConsentNetwork implements NetworkUnderTest {
         return ask("q2", q2Text);
       }
       if (!hasQ3) return ask("q3", copy.interview.format);
-      this.activate(m);
+      m.stage = "active";
       if (!silentMcp) this.ack(m, copy.ackLearned);
       return;
     }
     if (m.stage === "q2") {
       if (!hasQ3) return ask("q3", copy.interview.format);
-      this.activate(m);
+      m.stage = "active";
       if (!silentMcp) this.ack(m, copy.ackLearned);
       return;
     }
-    if (m.stage === "q3") this.activate(m);
+    if (m.stage === "q3") m.stage = "active";
     if (!silentMcp) this.ack(m, copy.ackLearned);
   }
 
@@ -3531,7 +3482,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const hasQ3 = m.learned.groups !== undefined;
       if (hasQ2 && hasQ3) {
         m.awaiting = undefined;
-        this.activate(m);
+        m.stage = "active";
       } else if (hasQ2 && m.stage === "q1") {
         m.stage = "q2";
       }
@@ -3629,7 +3580,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const m = this.members.get(id);
     this.ctx.log("trust", { memberId: id, from, to, why, score: this.trust.get(id).score });
     if (to === "watch") this.counters.watches++;
-    if (to !== "ok") { this.emit({ type: "safety_flag", member: id, serious: to === "hold" }, `${id}:${to}:${this.now()}`); this.dropMember(id, `trust ${to}`); }
+    if (to !== "ok") this.dropMember(id, `trust ${to}`);
     if (to === "hold") {
       const c = this.openCase(id);
       if (c) c.status = CASE_STATUS[stepSafetyCase({ phase: CASE_PHASE[c.status] }, { type: "markCaseHeld" }).phase];
@@ -3707,13 +3658,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     c.closedAt = this.now(); c.closedBy = actor;
     const held = this.trust.level(c.memberId) === "hold";
     this.ctx.log("safety_action", { action: "close_case", caseId, memberId: c.memberId, actor, note: note ?? null, held });
-    if (held) {
-      // A confirmed hold: confirmed abuse, and the member is removed (the voucher's stake, NC 2.4).
-      const kinds = c.events.map(e => e.kind).join(" ");
-      const kind = /scam|money|contact/.test(kinds) ? "scam" : /harass|block_abuse|report/.test(kinds) ? "harassment" : /spam|promo|sales/.test(kinds) ? "spam" : "policy";
-      this.emit({ type: "abuse_confirmed", member: c.memberId, kind }, caseId);
-      this.emit({ type: "member_removed", member: c.memberId, reason: "serious_abuse" }, caseId);
-    }
     return { ok: true };
   }
 
@@ -4085,7 +4029,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       return;
     }
     target.minor = true; target.minorSignal = true; target.minorReported = true;
-    this.ledgerAge(target);
     this.minorAfterContact(target.id);
     this.dropMember(target.id, "minors policy");
   }
@@ -4105,7 +4048,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!m) return { ok: false, reason: "unknown_member" };
     m.minor = false; m.minorSignal = false; m.minorReported = false; m.ageConflict = false;
     m.minorClearedAt = this.now();
-    this.ledgerAge(m);
     this.dirty = true;
     const c = this.openCase(memberId);
     this.caseEvent(memberId, { at: this.now(), kind: "minor_signal_cleared", points: 0 });
@@ -4796,11 +4738,10 @@ export class ConsentNetwork implements NetworkUnderTest {
       r.memberId === m.id, r.kind === "people", (r.desireId ?? r.category) === (c.desireId ?? c.category), !!r.withdrawn, !!r.closed, r.outcome ?? "",
     ));
     const probing = prior?.outcome === "probing";
-    // The re-search interval is the member's effort overlay (NC; the floor is 3 days).
     const categoryAllowed = this.allowedCategories.has(category) && this.allowsMatchCategory(m.id, category);
     const admission = stepMemberRequest(initialMemberRequest, {
       type: "checkRequestAdmission",
-      repeat: categoryAllowed && !!prior && requestInReuseWindow(probing, now - prior.at, probing ? 0 : this.effort(m.id).intentReSearchDays * DAY),
+      repeat: categoryAllowed && !!prior && requestInReuseWindow(probing, now - prior.at, probing ? 0 : 3 * DAY),
       categoryAllowed,
     });
     if (admission.phase === "RequestRepeated" && prior) {
@@ -4831,7 +4772,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.counters.requests++;
     const req: Request = { id: this.sid(`rq${++this.reqSeq}`), memberId: m.id, at: now, kind: "people", category, desireId: c.desireId, tags: c.tags };
     this.requests.push(req);
-    this.emit({ type: "help_asked", member: m.id }, req.id);
     if (c.desireId) m.learned.desires.set(c.desireId, now);
     c.tags.forEach(t => m.learned.interests.add(t));
     this.dirty = true;
@@ -4982,9 +4922,8 @@ export class ConsentNetwork implements NetworkUnderTest {
       const travel = mins === undefined ? 0 : 0.2 * (1 - mins / 45);
       out.push({ id: x.id, score: fit + travel - 0.08 * (load.get(x.id) ?? 0), fit, why, whyBack, tie: seededTie(this.opts.seed, m.id, x.id) });
     }
-    // Research depth is the member's effort overlay (NC): the best candidate plus `depth` alternates (floor 3).
     // Ties break on a seeded hash, never on id order (the same low ids would win every time).
-    return out.sort((a, b) => b.score - a.score || a.tie - b.tie).slice(0, 1 + this.effort(m.id).conciergeResearchDepth)
+    return out.sort((a, b) => b.score - a.score || a.tie - b.tie).slice(0, 4)
       .map(({ tie: _, ...x }) => x);
   }
 
@@ -5069,7 +5008,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const tags = [...c.tags, ...(known ? [...known.interests] : [])].slice(0, 4);
     // New ideas on a repeat ask: venues suggested in the last week or visited/rejected are left out (nothing new: no list).
     const exclude = new Set([...this.recentVenues(m), ...this.venues.excludedIdsFor([m.id])]);
-    const venues = nearbyVenues(place.area ?? m.area, tags, this.effort(m.id).planBuildingOptions, exclude, city, m.minor);
+    const venues = nearbyVenues(place.area ?? m.area, tags, 3, exclude, city, m.minor);
     // spec/newMatchParticipation.md, "Recheck the member and category before a new contact"
     const offer = !m.minor && this.eligible(m.id) && this.opts.matchingEnabled && this.allowsMatchCategory(m.id, "events");
     if (venues.length) {
@@ -5144,7 +5083,6 @@ export class ConsentNetwork implements NetworkUnderTest {
         return { oppId: o.id, proposal: this.toProposal(o), origin: o.origin, queuedAt: o.review!.queuedAt, deadline: o.review!.deadline, rerolls: o.review!.rerolls?.length ?? 0,
           revision: reviewRevision(o), exception: { ...o.review!.exception! }, ...(teen ? { teen } : {}) };
       })
-      .concat(this.fraud.filter(x => x.status === "review").map(x => this.fraudItem(x)))
       .sort((a, b) => a.queuedAt - b.queuedAt);
   }
 
@@ -5460,8 +5398,6 @@ export class ConsentNetwork implements NetworkUnderTest {
    * as "review_stale" and changes nothing.
    */
   decide(oppId: string, decision: ReviewDecision, opts: ReviewOptions = {}): ActionResult {
-    const fi = this.fraud.find(x => x.id === oppId);
-    if (fi) return this.decideFraud(fi, decision, opts);
     const o = this.opps.get(oppId);
     if (!o || o.stage !== "review" || !o.review) return { ok: false, reason: "not_in_review" };
     // An item past its SLA expires unsent (PRD 28.3, 32.8), even when no tick has run since its
@@ -5487,9 +5423,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     const seconds = typeof opts.secondsSpent === "number" && Number.isFinite(opts.secondsSpent) && opts.secondsSpent >= 0 ? opts.secondsSpent : undefined;
     if (seconds !== undefined) o.review.secondsSpent = (o.review.secondsSpent ?? 0) + seconds;
     const logged = { oppId, reason: opts.reason ?? null, note: opts.note ?? null, reviewer, ...(seconds !== undefined ? { secondsSpent: seconds } : {}) };
-    // A member who reviews (trained stewards, later) earns review credit (NC review_completed).
-    // One credit per (item, reviewer), however many times it is decided (capital-m4).
-    if (this.members.has(reviewer)) this.emit({ type: "review_completed", member: reviewer, items: 1 }, `${oppId}:${reviewer}`);
     if (decision === "reroll") return this.reroll(o, opts, reviewer, logged, state);
     let edited: string[] | undefined;
     if (decision === "edit") {
@@ -6305,7 +6238,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (isGatheringRepeat(o) && needsOtherTimes(offeredTimes, pickedTimes)) return this.closeNoCommonTime(o, m.id);
       pendingAck = { text: "Great, thanks.", direct: false };
     } else if (answered.phase === "Unavailable") {
-      this.counters.probeNo++; this.emit({ type: "declined", member: m.id, planId: o.id }, `${o.id}:${m.id}`);
+      this.counters.probeNo++;
       // A no is remembered for the pair (network-consent-5): never probed again for a while, from any path.
       this.markDeclined(o.participants, this.now(), m.id);
       if (o.requester === m.id) {
@@ -6330,7 +6263,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       // Check the plan receipt independently of the unanswered ledger, which an earlier message can clear.
       this.sampleInterruption(m, o.id, true);
       this.ctx.log("probe_answer", { oppId: o.id, memberId: m.id, yes, plan: true });
-      if (yes) this.counters.probeYes++; else { this.counters.probeNo++; this.emit({ type: "declined", member: m.id, planId: o.id }, `${o.id}:${m.id}`); }
+      if (yes) this.counters.probeYes++; else this.counters.probeNo++;
       if (picks) {
         o.picks = { ...o.picks, [m.id]: picks.map(slot => slot.start) };
         if (yes) m.availHistory = [...(m.availHistory ?? []), ...picks.map(slot => ({ at: slot.start, outcome: "accepted" as const }))].slice(-availabilityHistoryLimit);
@@ -6351,7 +6284,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   }
 
   /**
-   * The pre-plan confirmation step (NC asks): a member confirms a booked plan in words ("yes", "see
+   * The pre-plan confirmation step: a member confirms a booked plan in words ("yes", "see
    * you there"), or by silence: the booked plan's 48-hour opt-out (or the meeting start) passed
    * without a "can't". Each is recorded once as plan_confirmed; `explicit` keeps who said it.
    */
@@ -6364,7 +6297,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     // A revealed member's decision (matching-e2e-7): a yes in words or by 48 hours of silence.
     this.counters.revealYes++;
     this.ctx.log("plan_confirmed", { oppId: o.id, memberId: id, how: explicit ? "said" : "silence" });
-    this.emit({ type: "plan_confirmed", member: id, planId: o.id }, `${o.id}:${id}`);
   }
 
   /** Swap an unavailable participant for an alternate (never the requester), or close quietly. */
@@ -7129,8 +7061,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     o.status.set(m.id, "dropped");
     this.meetups.removeMember(m.id, o.id);
     this.counters.bookedCancelled++;
-    // The member called it off (they told us, or opted out): plan_cancelled. Free with notice (NC flake rules).
-    if (o.bookedAt?.[m.id] !== undefined && (ack || m.optedOut)) this.emit({ type: "plan_cancelled", member: m.id, planId: o.id }, `${o.id}:${m.id}`);
     if (!minorClose && o.meetingAt !== undefined && o.meetingAt > now && acceptedAndTold) {
       const leadMs = o.meetingAt - now;
       if (leadMs < 4 * HOUR) {
@@ -7456,11 +7386,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     return receipt?.kind === "accepted" ? receipt.at : undefined;
   }
 
-  private explicitlyConfirmsAttendance(body: string, pair: boolean): boolean {
+  private explicitlyConfirmsAttendance(body: string): boolean {
     return (body.match(/[^.!?]+[.!?]?/g) ?? []).some(part => {
       const clause = part.trim().replace(/[.!]$/, "").replace(/^yes,?\s+/i, "");
       if (/^(?:(?:everyone|we all|all of us) (?:came|made it|showed up|met(?: up)?)|everyone was there|(?:we all|all of us) were there)$/i.test(clause)) return true;
-      return pair && /^(?:we(?: both)?|both of us) (?:came|made it|showed up|met(?: up)?|were there)$/i.test(clause);
+      return /^(?:we(?: both)?|both of us) (?:came|made it|showed up|met(?: up)?|were there)$/i.test(clause);
     });
   }
 
@@ -7546,12 +7476,9 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (attendanceOpen) {
       if (!o.plan) o.post = { ...o.post, [m.id]: post };
       const own = o.post?.[m.id];
-      if (own?.came && !otherMissing) {
-        if (f.sentiment === "positive" || own.again) own.worthwhile = true;
-        if (this.explicitlyConfirmsAttendance(body, others.length === 1)) own.confirmedRoster = true;
-        if (isFriendshipDomain(this.app.id) && o.plan && own.again) own.repeatProof = { revision: o.scheduleRevision ?? 0 };
+      if (own?.came && !otherMissing && isFriendshipDomain(this.app.id) && o.plan && own.again) {
+        own.repeatProof = { revision: o.scheduleRevision ?? 0 };
       }
-      if (!counterpartAbsence) this.helpFeedback(m, o, f);
       if (f.selfNoShow) {
         if (!o.noShowCounted?.includes(m.id)) {
           const hadNoShow = m.noShows > 0;
@@ -7751,12 +7678,11 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   private canInvite(m: MemberState) {
     const now = this.now();
-    const limit = this.opts.capital ? this.opts.capital.vouchCapacity(m.id, now) : this.opts.invitesPerMonth;
     const record = this.record(m.id);
     const adult = !m.minor && !m.minorSignal && canBeMatched(this.ageOf(m));
     const accountEligible = !!record && !m.account && !["invited", "removed"].includes(record.accountStatus ?? "");
     const used = m.invites.filter(t => memberInviteWithinWindow(now - t)).length;
-    return memberMayRequestInvite(adult, accountEligible, !m.optedOut, this.trust.ok(m.id) && !this.reportHeld(m.id), now, m.invitesBlockedUntil, used, limit);
+    return memberMayRequestInvite(adult, accountEligible, !m.optedOut, this.trust.ok(m.id) && !this.reportHeld(m.id), now, m.invitesBlockedUntil, used, this.opts.invitesPerMonth);
   }
 
   /** True when viral growth invitations are enabled in either simulation (`ctx.invite`) or production (`issueMemberInvite`). */
@@ -7799,7 +7725,7 @@ export class ConsentNetwork implements NetworkUnderTest {
   private isPrivateInviteTurn(msg: InboundMessage): boolean {
     if (!this.opts.issueMemberInvite || msg.keyword || msg.source === "mcp") return false;
     const body = msg.body.trim();
-    if (directInviteVouch(body) || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
+    if (directInviteVouch(body, "privacy") || /^(?:confirm|cancel) invite\s*[.!]?$/i.test(body)) return true;
     const bring = parseBringAFriendCommand(body);
     if (bring?.friendName) return true;
     const m = this.members.get(msg.memberId);
@@ -7984,80 +7910,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     return this.send(m, body, { type: "growth_ask", proactive: false }, "growth", { hook: { t: "growth", kind } });
   }
 
-  // ================================================================== network capital (NC)
-  /**
-   * The one ledger emitter (NC integration ask 1). Every event gets a unique, stable id
-   * (`<type>:<key>`, so a replay after a restart is idempotent) and the Clock time.
-   */
-  private emit(e: LedgerInput, key: string) {
-    if (this.ledgerNamesTeen(e)) return;
-    this.ledgerCounts[e.type] = (this.ledgerCounts[e.type] ?? 0) + 1;
-    this.opts.onLedger?.({ ...e, id: `${e.type}:${key}`, t: this.now() } as CapitalEvent);
-  }
-  private ledgerNamesTeen(e: LedgerInput): boolean {
-    const ids = Object.entries(e).filter(([field]) => LEDGER_MEMBER_FIELDS.has(field))
-      .flatMap(([, v]) => (typeof v === "string" ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []));
-    if (!ids.some(id => this.members.get(id)?.minor === true)) return false;
-    return [...this.opps.values()].some(o => o.teenRuleAt !== undefined && ids.some(id => this.oppRoster(o).includes(id)));
-  }
-  /** This member's effort overlay (the floor without a capital reader). Applies to their own asks only. */
-  private effort(id: MemberId): NetworkEffort { return this.opts.capital?.effort(id, this.now()) ?? FLOOR_EFFORT; }
-
-  /** The age the ledger gets: null for a member treated as a minor or with no known age (the ledger excludes them). */
-  private ledgerAgeOf(m: MemberState): number | null {
-    const lowest = this.ageOf(m);
-    return m.minor || lowest === undefined ? null : lowest;
-  }
-
-  /** member_joined, once, when the age is known. */
-  private ledgerJoined(m: MemberState) {
-    if (m.joinedLedger || m.ageUnknown) return;
-    m.joinedLedger = true;
-    this.emit({ type: "member_joined", member: m.id, age: this.ledgerAgeOf(m), ...(m.invitedBy ? { vouchedBy: m.invitedBy } : {}) }, m.id);
-  }
-
-  /** age_updated when a joined member becomes, or stops being, a minor: eligibility in the ledger follows (capital-4). */
-  private ledgerAge(m: MemberState) {
-    if (!m.joinedLedger) return;
-    const age = this.ledgerAgeOf(m);
-    this.emit({ type: "age_updated", member: m.id, age }, `${m.id}:${age ?? "minor"}:${this.now()}`);
-  }
-
-  /** Onboarding is done: the member is active (member_activated, once, for adults). */
-  private activate(m: MemberState) {
-    m.stage = "active";
-    if (m.activated || m.minor) return;
-    m.activated = true;
-    this.ledgerJoined(m);
-    this.emit({ type: "member_activated", member: m.id }, m.id);
-  }
-
-  /**
-   * Who started the plan (NC: staged-meetup and ring detection count member-started plans only).
-   * "member": the members chose each other (a second encounter both asked for). A request is
-   * Network-made: the member asked, but the Network chose who. Crew sessions are organizer-led.
-   */
-  private originOf(o: Opp): "engine" | "member" | "organizer" {
-    if (o.plan?.crewId) return "organizer";
-    return o.origin === "second_encounter" ? "member" : "engine";
-  }
-  private planKind(o: Opp): "intro" | "group" | "plan" | "event" | "crew" {
-    if (o.plan) return o.plan.crewId ? "crew" : "plan";
-    return o.kind === "group" ? "group" : o.kind === "event_coattend" ? "event" : "intro";
-  }
-
-  /**
-   * After a meeting (NC asks: attendance verification, the organizer's check-in, ghosting): resolve
-   * each booked member once, from the post-meeting answers.
-   *  - Present: the member said they came, a counterpart who came confirms them (named them, or
-   *    reported nobody missing: the mutual check-in), or the host checked them in.
-   *    plan_attended lists how it was verified; then feedback_given if they answered.
-   *  - Said they could not make it: plan_no_show.
-   *  - Reported missing by the other person of a pair, with no word from them since the booked plan
-   *    reached them (no confirmation in words, no feedback): plan_ghosted; with a word: plan_no_show.
-   *  - Nothing known: nothing is emitted.
-   * A hosted plan whose host came: organized, with the host's check-in list.
-   */
   private finalize(o: Opp) {
     if (o.finalized || o.meetingAt === undefined) return;
     o.finalized = true;
@@ -8083,7 +7935,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     const confirms = going.filter(p => counterpartConfirmsAttendance(!!said(p)?.came, !!said(p)?.otherNoShow));
     const findings = going.map(p => {
       const reply = said(p);
-      const vouchers = confirms.filter(x => x !== p);
       const organizerVerified = checkIn.includes(p);
       const promptAt = this.feedbackReceiptAt(o, p);
       const feedbackAnchor = o.workIntro ? (o.workIntro.followupDueAt ?? o.meetingAt!) : o.meetingAt!;
@@ -8094,44 +7945,26 @@ export class ConsentNetwork implements NetworkUnderTest {
       );
       const finding = countAttendance({
         saidAttended: reply?.came === true, saidAbsent: reply?.came === false, hasFeedback: !!reply,
-        counterpartVerified: vouchers.length > 0, organizerVerified, pairMeeting: going.length === 2,
+        counterpartVerified: confirms.some(x => x !== p), organizerVerified, pairMeeting: going.length === 2,
         reportedMissing: foundMissing.some(x => x !== p && reportedAbsenceIdentifiesMember(going.length === 2, said(x)?.missing?.includes(p) === true)), explicitReply: (o.explicit ?? []).includes(p),
         receivedFeedbackPrompt,
       });
-      return { p, vouchers, organizerVerified, finding };
+      return { p, finding };
     });
     o.settledAttendance = Object.fromEntries(findings.map(({ p, finding }) => [p, finding.mark]));
     const present = findings.filter(({ finding }) => finding.mark === "Attended").map(({ p }) => p);
-    const origin = this.originOf(o);
     const friendshipPlan = isFriendshipDomain(this.app.id) && !!o.plan;
-    for (const { p, vouchers, organizerVerified, finding } of findings) {
-      const key = `${o.id}:${p}`;
-      const confirmers = vouchers.filter(x => said(x)?.confirmedRoster);
+    for (const { p, finding } of findings) {
       // spec/meetingSettlement.md, "A settled Friends plan teaches the actual booked time"
       const availability = friendshipPlanAttendanceAvailability(friendshipPlan, finding.mark, o.meetingAt);
       const member = availability.recorded ? this.members.get(p) : undefined;
       if (member) {
         member.availHistory = [...(member.availHistory ?? []), { at: availability.at, outcome: "attended" as const }].slice(-availabilityHistoryLimit);
       }
-      // spec/meetingSettlement.md, "Verified value needs an independent attendance confirmation"
-      if (verifiedMeetingValueAllowed(finding.mark === "Attended", !!said(p)?.worthwhile, confirmers.length)) {
-        this.emit({ type: "value_received", member: p, with: confirmers, confirmedBy: confirmers }, key);
-      }
       if (finding.mark === "Attended") {
         const repeatProof = said(p)?.repeatProof;
         if (repeatProof?.revision === (o.scheduleRevision ?? 0)) repeatProof.settledBooking = true;
-        const verifiedBy: ("counterpart" | "organizer")[] = [...(vouchers.length ? ["counterpart" as const] : []), ...(organizerVerified ? ["organizer" as const] : [])];
-        this.emit({ type: "plan_attended", member: p, planId: o.id, counterparts: present.filter(x => x !== p), verifiedBy, origin, publicVenue: true, confirmers: [...vouchers, ...(organizerVerified && host ? [host] : [])] }, key);
-        if (finding.logFeedback) this.emit({ type: "feedback_given", member: p, planId: o.id }, key);
-      } else if (finding.mark === "Absent") {
-        this.emit({ type: "plan_no_show", member: p, planId: o.id }, key);
-      } else if (finding.mark === "Ghosted") {
-        this.emit({ type: "plan_ghosted", member: p, planId: o.id }, key);
       }
-    }
-    if (host && o.plan) {
-      const a = plans.activityById.get(o.plan.activityId);
-      this.emit({ type: "organized", organizer: host, planId: o.id, publicVenue: true, recurring: !!o.plan.crewId, attendees: checkIn.filter(p => present.includes(p)), label: a?.label ?? "a plan" }, o.id);
     }
     // A reported no-show counts only when corroborated (network-consent-17): the member said they did
     // not come, or they were asked how it went and stayed silent (finalize runs 4 days after).
@@ -8172,69 +8005,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     this.ctx.log("attendance", { oppId: o.id, booked: going.length, present: present.length, answered: going.filter(p => said(p)).length, checkIn: checkIn.length });
   }
-
-  /**
-   * Help (NC: help_given, then the recipient's help_confirmed): the requester of a member request
-   * whose want needs a skill the other person has. A standing request that was retried (it was on
-   * the Network's needs list) is need_answered instead, confirmed by the requester.
-   */
-  private helpFeedback(m: MemberState, o: Opp, f: { sentiment: string; selfNoShow: boolean; otherNoShow: boolean }) {
-    if (o.origin !== "request" || o.requester !== m.id || o.participants.length !== 2 || f.selfNoShow || f.otherNoShow) return;
-    const helper = o.participants.find(p => p !== m.id)!;
-    const r = this.requests.find(x => x.oppId === o.id && x.memberId === m.id);
-    const def = r?.desireId ? allDesireById.get(r.desireId) : undefined;
-    const useful = f.sentiment === "positive";
-    if (o.retry && r) {
-      if (useful) this.emit({ type: "need_answered", member: helper, needId: r.id, confirmedBy: m.id, ...(def ? { label: def.text } : {}) }, `${r.id}:${helper}`);
-      return;
-    }
-    if (!def?.needsSkills.some(sk => this.knownProfiles().get(helper)?.skills.has(sk))) return;
-    this.emit({ type: "help_given", helper, recipient: m.id, helpId: o.id }, o.id);
-    this.emit({ type: "help_confirmed", helpId: o.id, recipient: m.id, useful }, o.id);
-  }
-
-  // ------------------------------------------------------------------ fraud review (NC ask 4)
-  /** Gaming flags from the ledger become review items (kind "fraud"). The same members and kind are not queued again within 14 days. */
-  private queueFraudFlags(now: number) {
-    const keyOf = (f: GamingFlag) => `${f.kind}|${[...f.members].sort().join(",")}`;
-    for (const f of this.opts.capital?.flags?.(now) ?? []) {
-      if (f.members.some(id => this.declinedIds.has(id))) continue;
-      const k = keyOf(f);
-      if (this.fraud.some(x => keyOf(x.flag) === k && (x.status === "review" || now - (x.decidedAt ?? x.queuedAt) < 14 * DAY))) continue;
-      const item: FraudItem = { id: `fraud-${++this.fraudSeq}`, flag: { ...f, members: [...f.members], evidence: { ...f.evidence } }, queuedAt: now, deadline: now + 14 * DAY, status: "review" };
-      this.fraud.push(item);
-      this.ctx.log("fraud_queued", { fraudId: item.id, flag: f.kind, members: [...f.members], evidence: { ...f.evidence } });
-    }
-    for (const x of this.fraud) if (x.status === "review" && now >= x.deadline) { x.status = "expired"; x.decidedAt = now; this.ctx.log("fraud_expired", { fraudId: x.id }); }
-  }
-
-  private fraudItem(x: FraudItem): ReviewItem {
-    const proposal: Proposal = {
-      id: x.id, kind: "group", participants: [...x.flag.members], alternates: [], objective: `review: possible ${x.flag.kind.replace(/_/g, " ")}`, category: "social", city: this.networkCity(),
-      window: { start: x.queuedAt, end: x.deadline }, score: 0, components: ZERO, exploration: false,
-      explanations: Object.fromEntries(x.flag.members.map(id => [id, Object.entries(x.flag.evidence).map(([k, v]) => `${k} ${v}`).join(", ")])), generator: "nc_detection", createdAt: x.queuedAt,
-    };
-    return { oppId: x.id, proposal, origin: "fraud", kind: "fraud", queuedAt: x.queuedAt, deadline: x.deadline, rerolls: 0, revision: 0, fraud: { flag: x.flag.kind, members: [...x.flag.members], evidence: { ...x.flag.evidence } } };
-  }
-
-  /** A reviewer's decision on a fraud item: approve = confirmed (fraud_confirmed: the ledger claws back), reject = dismissed. Nobody is messaged. */
-  private decideFraud(x: FraudItem, decision: ReviewDecision, opts: ReviewOptions): ActionResult {
-    const refuse = (reason: string): ActionResult => { this.ctx.log("review_refused", { oppId: x.id, decision, reason }); return { ok: false, reason }; };
-    if (x.status !== "review") return { ok: false, reason: "not_in_review" };
-    if (!REVIEW_DECISIONS.has(decision)) return refuse("unknown_decision");
-    if (decision === "edit" || decision === "reroll") return refuse("not_applicable");
-    if (opts.reason === "other" && !opts.note?.trim()) return refuse("note_required");
-    const reviewer = opts.reviewer ?? "reviewer";
-    const status = decision === "approve" ? "confirmed" as const : "dismissed" as const;
-    Object.assign(x, { status, decidedAt: this.now(), reviewer, note: opts.note, reason: opts.reason });
-    this.ctx.log("fraud_decision", { fraudId: x.id, decision: status, reviewer, flag: x.flag.kind, members: [...x.flag.members], note: opts.note ?? null });
-    if (status === "confirmed") this.emit({ type: "fraud_confirmed", members: [...x.flag.members], ...(opts.note ? { note: opts.note } : {}) }, x.id);
-    if (this.members.has(reviewer)) this.emit({ type: "review_completed", member: reviewer, items: 1 }, `${x.id}:${reviewer}`);
-    return { ok: true };
-  }
-
-  /** Fraud items for staff (all statuses), oldest first. */
-  fraudItems(): FraudItem[] { return this.fraud.map(x => ({ ...x, flag: { ...x.flag, members: [...x.flag.members] } })); }
 
   // ================================================================== plans (plans v1.1)
   private plansOn() { return this.opts.plans && this.opts.matchingEnabled; }
@@ -8277,7 +8047,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     return false;
   }
 
-  /** When each member last met someone through the Network (exposure floor for organizing reach). */
+  /** When each member last met someone through the Network. */
   private lastParticipation(now: number): Map<MemberId, number> {
     const out = new Map<MemberId, number>();
     for (const o of this.opps.values()) {
@@ -8620,18 +8390,10 @@ export class ConsentNetwork implements NetworkUnderTest {
     return (this.adultMember(m.id) || this.teenPlanSeat(m.id)) && !m.account && !m.optedOut && m.stage === "active" && !m.onlyWhenAsked && this.trust.ok(m.id) && !this.reportHeld(m.id) && (!!o.busyOk || !this.busy(m.id, exceptOpp, false, o.opps));
   }
 
-  private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], mode: "discovery" | "existingPlan", ongoing?: Opp): boolean {
+  private planFriendSeatFits(world: EngineWorld, id: MemberId, peers: readonly MemberId[], ongoing?: Opp): boolean {
     if (peers.some(peer => !this.pairAllowed(id, peer, ongoing))) return false;
-    if (mode === "existingPlan") {
-      const values = existingFriendPlanPairValues(world, id, peers);
-      return currentFriendPlanSeatFits(values !== undefined, values ?? []);
-    }
-    const profile = world.match.profileIn(id, "Friend");
-    const peerValues = profile ? peers.map(peer => {
-      const other = world.match.profileIn(peer, "Friend");
-      return other ? world.match.value(profile, other) : noPairValue;
-    }) : [];
-    return currentFriendPlanSeatFits(!!profile, peerValues);
+    const values = existingFriendPlanPairValues(world, id, peers);
+    return currentFriendPlanSeatFits(values !== undefined, values ?? []);
   }
 
   private planFriendPartnerFits(world: EngineWorld, roster: readonly MemberId[], category: Category, ongoing?: Opp): boolean {
@@ -8642,7 +8404,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     });
     const pairEligible = first !== undefined && second !== undefined
       && friendshipKit.friendshipPartnerEligible(world, first, second, category, { requireGroupAttendance: true })
-      && this.planFriendSeatFits(world, first, [second], "existingPlan", ongoing);
+      && this.planFriendSeatFits(world, first, [second], ongoing);
     return friendshipPartnerPlanFits(currentSeats, pairEligible);
   }
 
@@ -8793,7 +8555,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         && record.age >= Math.max(activity.ageMin, venue.ageMin) && record.prefs.categoriesOptIn.includes(plan.category)
         && record.prefs.formats.includes("small_group") && plans.planMemberReason(world, id) === null
         && friendshipKit.transitMinutesInCity(planCity, friend.home, dest) <= friend.tolerance * DEFAULT_FRIENDSHIP_POLICY.toleranceSlack
-        && this.planFriendSeatFits(world, id, plan.invited.filter(peer => peer !== id), "existingPlan");
+        && this.planFriendSeatFits(world, id, plan.invited.filter(peer => peer !== id));
     });
   }
 
@@ -8813,7 +8575,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         && record.age >= Math.max(activity.ageMin, venue.ageMin) && record.prefs.categoriesOptIn.includes(plan.category)
         && record.prefs.formats.includes("small_group") && plans.planMemberReason(world, id) === null
         && (plans.activityFit(world, id, this.pcfg, member.hints).get(plan.activityId) ?? 0) >= this.pcfg.minFit
-        && this.planFriendSeatFits(world, id, roster.filter(peer => peer !== id), "existingPlan");
+        && this.planFriendSeatFits(world, id, roster.filter(peer => peer !== id));
     });
   }
 
@@ -9007,7 +8769,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     // spec/planDispatch.md, "A missing seat or an absence rules out the invitation"
     const eligible = this.planSeatOk(m, o.id, { busyOk: true }) && (friendPartner
       ? this.planFriendPartnerFits(this.planWorld(now, true, [], o), about, o.plan.category, o)
-      : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true, [], o), id, about.filter(peer => peer !== id), "existingPlan", o));
+      : !friendReplacement || this.planFriendSeatFits(this.planWorld(now, true, [], o), id, about.filter(peer => peer !== id), o));
     const seat = stepPlanDispatch(initialPlanDispatch, { type: "checkSeat", eligible });
     if (seat.phase !== "CheckingPresence") return this.planAnswer(o, id, false, true);
     const city = this.networkCity(), tz = this.cityTz();
@@ -9063,7 +8825,6 @@ export class ConsentNetwork implements NetworkUnderTest {
     }
     const budget = stepPlanDispatch(window, { type: "checkAllowance", admitted });
     if (budget.phase !== "RenderingInvite") return this.planDefer(o, id, allowanceReason, now);
-    // A crew session's extra seats (organizing reach) go to people outside the crew: they get the plain plan probe.
     const inCrew = !o.plan.crewId || !!this.crews.find(c => c.id === o.plan!.crewId)?.members.includes(id);
     const text = plans.buildPlanProbe(this.planWorld(now), inCrew ? invitationPlan : { ...invitationPlan, crewId: undefined }, id, tz, planVenueAgesForCity(city), options);
     // spec/planDispatch.md, "A usable message must be sent before the daily record changes"
@@ -9127,7 +8888,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (!this.planSeatOk(this.members.get(alternate)!, o.id, { busyOk: true })) return false;
       const peers = o.participants.filter(peer => peer !== alternate && (peer !== id || yes) && activeOpportunityParticipant(o, peer));
       world ??= this.planWorld(now, true, [], o);
-      return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, "existingPlan", o));
+      return isPlanAlternate(ageOk, this.planFriendSeatFits(world, alternate, peers, o));
     };
     const seatAvailable = new Set(o.participants.filter(memberId => o.status.get(memberId) === "yes")).size < o.planRun.plan.size.max;
     const { run, action } = plans.recordPlanAnswer(o.planRun, id, yes, now, this.pcfg, { canMatch, seatAvailable });
@@ -9246,7 +9007,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       const chk = this.checkRecipient(id, "reveal", { about: [...seated, id], reply: false, opp: o });
       const why = !chk.ok ? chk.reason : attention.canSendLogistics({ outboundSinceInbound: this.member(id).outbound ?? 0 }) ? undefined : "conversation_streak";
       if (why) { this.refuse(id, "reveal", why); o.status.set(id, "unavailable"); left.push(id); continue; }
-      if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, "existingPlan", o))) {
+      if (!friendPartnerEligible || (friendWorld && !plan.partner && !this.planFriendSeatFits(friendWorld, id, seated, o))) {
         o.status.set(id, "unavailable");
         left.push(id);
         continue;
@@ -9362,7 +9123,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const now = this.now();
     if (this.bookedNear(id, plan.window.start, o.id) || !this.calendarAllows([id], plan.window, now)
       || !this.checkRecipient(id, "reveal", { about: [...going, id], reply: false, opp: o }).ok
-      || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true, [], o), id, going, "existingPlan", o))) {
+      || (!!this.appPack() && isFriendshipDomain(this.appPack()!.id) && !this.planFriendSeatFits(this.planWorld(now, true, [], o), id, going, o))) {
       o.status.set(id, "unavailable");
       return;
     }
@@ -9610,9 +9371,7 @@ export class ConsentNetwork implements NetworkUnderTest {
 
   /**
    * Crew sessions (plans ask 8): weekly, same time and place, each session opt-in and reviewed like
-   * any plan; the host rotates; the Network hands the crew off after 3 sessions reach feedback. The host's organizing
-   * reach (NC ask 3) may add members: every slot above the base 8 is reserved for members with the
-   * least recent participation who fit the activity (the exposure floor).
+   * any plan; the host rotates; the Network hands the crew off after 3 sessions reach feedback.
    */
   private crewSessions(now: number) {
     for (const offer of this.crewOffers) {
@@ -9644,48 +9403,17 @@ export class ConsentNetwork implements NetworkUnderTest {
       const members = eligible.filter(id => selected.has(id));
       if (members.length < this.pcfg.crews.minMembers) continue;
       world ??= this.planWorld(now, true);
-      const next = plans.crewSessionPlan(world, { ...crew, members, hostRotation: crew.hostRotation.filter(h => members.includes(h)).length ? crew.hostRotation.filter(h => members.includes(h)) : members }, now, venue, this.pcfg);
-      if (!next || crew.sessions.includes(next.id)) continue;
+      const plan = plans.crewSessionPlan(world, { ...crew, members, hostRotation: crew.hostRotation.filter(h => members.includes(h)).length ? crew.hostRotation.filter(h => members.includes(h)) : members }, now, venue, this.pcfg);
+      if (!plan || crew.sessions.includes(plan.id)) continue;
       // spec/crewOffer.md, "A new recurring session uses a current public venue"
-      const open = plans.venueOpenForSlot(venue, next.window, activity.durationMin, world.cfg.timezones[crew.city] ?? NY);
+      const open = plans.venueOpenForSlot(venue, plan.window, activity.durationMin, world.cfg.timezones[crew.city] ?? NY);
       if (!crewSessionVenueAllowed(venue.public, venue.city === crew.city, venue.activities.includes(activity.id), open)
-        || !members.every(id => this.crewWindowAvailable(this.member(id), next.window, now))) continue;
-      const plan = this.withReach(next, now);
+        || !members.every(id => this.crewWindowAvailable(this.member(id), plan.window, now))) continue;
       if (!this.submitPlan(plan, now)) continue;
       crew.sessions.push(plan.id);
       this.plansCounters.crewSessions++;
       this.ctx.log("crew_session", { crewId: crew.id, session: crew.sessions.length, invited: plan.invited.length });
     }
-  }
-
-  /** Organizing reach for a hosted plan (NC ask 3): base slots for the host's circle, reserved slots above the base 8 for the least-exposed members who fit. */
-  private withReach(plan: plans.Plan, now: number): plans.Plan {
-    const host = plan.hostId;
-    if (!host || !this.opts.capital || teenRosterWithHost({ participants: plan.invited, alternates: [], plan }).some(id => !this.adultMember(id))) return plan;
-    const reach = this.opts.capital.organizingReach(host, now);
-    const invited = plan.invited.slice(0, Math.max(1, Math.min(plan.invited.length, reach.max, BASE_REACH)));
-    const extra = Math.min(reach.reservedForLowExposure, reach.max - invited.length);
-    if (extra <= 0) return { ...plan, invited };
-    const w = this.planWorld(now);
-    const a = plans.activityById.get(plan.activityId)!;
-    const last = this.lastParticipation(now);
-    const friendship = isFriendshipDomain(w.pack.id);
-    const ranked = [...this.members.values()]
-      .filter(m => !invited.includes(m.id) && !plan.alternates.includes(m.id) && this.adultMember(m.id) && this.planSeatOk(m) && (m.age ?? this.statedToday(m) ?? 0) >= a.ageMin && this.crewWindowAvailable(m, plan.window, now)
-        && (plans.activityFit(w, m.id, this.pcfg).get(plan.activityId) ?? 0) >= this.pcfg.minFit)
-      .sort((x, y) => ((last.get(x.id) ?? -Infinity) - (last.get(y.id) ?? -Infinity)) || (x.id < y.id ? -1 : 1));
-    const add: MemberId[] = [];
-    // spec/capitalLevers.md, "Earned organizing reach reserves the extra slots for low exposure"
-    for (const { id } of ranked) {
-      if (add.length >= extra) break;
-      const seated = [...new Set([host, ...invited, ...plan.alternates, ...add])];
-      const seatFits = seated.every(other => this.pairAllowed(other, id))
-        && (!friendship || this.planFriendSeatFits(w, id, [...invited, ...add], "discovery"));
-      if (organizingReachSeatTaken(add.length, extra, seatFits)) add.push(id);
-    }
-    this.plansCounters.reachExtra += add.length;
-    this.ctx.log("organizing_reach", { planId: plan.id, host, max: reach.max, reserved: reach.reservedForLowExposure, added: add.length });
-    return { ...plan, invited: [...invited, ...add], size: { ...plan.size, target: invited.length + add.length, max: Math.max(plan.size.max, invited.length + add.length) } };
   }
 
   // ================================================================== tick
@@ -9774,7 +9502,6 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (this.opts.matchingEnabled) { this.retryRequests(now); await this.dailyRun(now, p.day, engine); }
         this.localEncounters(now);
         this.reengage(now);
-        this.queueFraudFlags(now);
       } else if (this.opts.matchingEnabled) await this.recheckStandingIntents(now, p.day, engine);
     }
     // Plans: the planner (Mondays and Thursdays) and crew sessions, after the daily engine run.
@@ -10152,7 +9879,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         }
       }
     }
-    // Attendance is resolved once everyone booked answered, or 4 days after the meeting (NC events).
+    // Attendance is resolved once everyone booked answered, or 4 days after the meeting.
     if (o.stage === "done" && o.meetingAt !== undefined) {
       const current = restoreAttendance(!!o.finalized);
       if (current.phase !== "AwaitingAttendance") return;
@@ -10238,6 +9965,13 @@ export class ConsentNetwork implements NetworkUnderTest {
       }
     } else this.matchingJudgeCaches = undefined;
     const deps: EngineDeps = { llm, pack, ...this.matchingJudgeCaches?.caches };
+    if (pack?.selection.extraAsks) {
+      const singleQuestionRecipients = input.standingIntentSearch ? [] : input.members.flatMap(({ id }) => {
+        const member = this.members.get(id);
+        return member && this.canSendEngineQuestion(member, now) ? [id] : [];
+      });
+      input = { ...input, singleQuestionRecipients };
+    }
     // spec/runtimeUnit.md, "The engine runs on a snapshot outside the store lock"
     const key = `${input.standingIntentSearch ? "recheck" : "daily"}:${localDateParts(now, this.cityTz()).day}`;
     const { proposals, asks, runLog, memberStanding } = await engine({ key, input: { ...input, memberStanding: this.memberStanding }, config, deps });
@@ -10325,6 +10059,11 @@ export class ConsentNetwork implements NetworkUnderTest {
       && this.trust.level(m.id) !== "hold" && !this.reportHeld(m.id);
   }
 
+  private canSendEngineQuestion(m: MemberState, now: number): boolean {
+    return this.engineQuestionEligible(m) && !m.awaiting && now - this.lastAsk(m.id) >= ASK_EVERY_DAYS * DAY
+      && !this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "ask" && d.o.hook.engineQuestion);
+  }
+
   /**
    * Engine questions for members it cannot match well yet (EngineResult.asks). At most one per
    * member per ASK_EVERY_DAYS. An ask is not an initial invite, so it does not count on the intro
@@ -10337,8 +10076,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     const done = new Set<MemberId>();
     for (const a of asks) {
       const m = this.members.get(a.memberId);
-      if (!m || done.has(m.id) || !this.engineQuestionEligible(m) || m.awaiting || now - this.lastAsk(m.id) < ASK_EVERY_DAYS * DAY
-        || this.deferred.some(d => d.memberId === m.id && d.o.hook?.t === "ask" && d.o.hook.engineQuestion)) continue;
+      if (!m || done.has(m.id) || !this.canSendEngineQuestion(m, now)) continue;
       done.add(m.id);
       // An app with an onboarding loop asks its own next question (one at a time); the engine's text when the loop has none left.
       const nx = hooks?.onboarding?.next(m.onboarding, { age: this.ageOf(m) });
@@ -11836,10 +11574,8 @@ export class ConsentNetwork implements NetworkUnderTest {
           if (!o) return;
           this.expect(m, { kind: "booked", oppId: o.id, at: now() });
           o.bookedTold = [...(o.bookedTold ?? []), h.id]; this.counters.reveals++;
-          // The member accepted a plan at this time (NC plan_accepted; silence for 48 hours confirms it).
           o.bookedAt = { ...o.bookedAt, [h.id]: now() };
           if (!this.ctx.initialInviteReceipt) this.captureLoveIntroductions([o]);
-          this.emit({ type: "plan_accepted", member: h.id, planId: o.id, kind: this.planKind(o), startsAt: o.meetingAt ?? now() }, `${o.id}:${h.id}`);
           if (!m.offerMade && !m.minor) { m.offerMade = true; this.ctx.log("availability_offer", { memberId: m.id }); }
         },
         // The plan cannot stand without them: it is off, and whoever was told hears so (never why).
@@ -12501,27 +12237,24 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (r) {
       const q = r.prefs?.quietHours;
       if (q && (q[0] !== m.quietHours[0] || q[1] !== m.quietHours[1])) m.quietHours = [q[0], q[1]];
-      if (r.state && r.state !== m.state) {
-        m.state = r.state;
-        if (["open", "normal", "quiet", "receiving", "paused"].includes(r.state)) this.emit({ type: "state_changed", member: m.id, state: r.state as "open" }, `${m.id}:${r.state}:${this.now()}`);
-      }
+      if (r.state) m.state = r.state;
       if (r.invitedBy && r.invitedBy !== m.invitedBy) m.invitedBy = r.invitedBy;
       const acct = r.accountStatus === "paused" || r.accountStatus === "restricted" ? r.accountStatus : undefined;
       if (acct !== m.account) { if (acct) m.account = acct; else delete m.account; }
       if (validAge(r.age) && r.age !== m.age) m.age = r.age;
       const youthEvidence = !!(m.minorSignal || m.minorReported || m.ageConflict || m.ageUnknown)
         || (validAge(m.statedAge) && isMinor(m.statedAge));
-      if (m.minor && mayClearMaturedSignupMinor(r.maturedSignup === true, canBeMatched(r.age), youthEvidence)) { m.minor = false; this.ledgerAge(m); }
-      if (validAge(r.age) && isMinor(r.age) && !m.minor) { m.minor = true; this.ledgerAge(m); this.ctx.log("minor_record", { memberId: m.id }); this.minorAfterContact(m.id); }
+      if (m.minor && mayClearMaturedSignupMinor(r.maturedSignup === true, canBeMatched(r.age), youthEvidence)) m.minor = false;
+      if (validAge(r.age) && isMinor(r.age) && !m.minor) { m.minor = true; this.ctx.log("minor_record", { memberId: m.id }); this.minorAfterContact(m.id); }
       if (recordMinorSignalOpen(r, m) && !m.minorSignal) {
         const wasMinor = m.minor;
         m.minor = true; m.minorSignal = true;
         this.ctx.log("minor_signal", { memberId: m.id, person: true });
-        if (!wasMinor) { this.ledgerAge(m); this.minorAfterContact(m.id); }
+        if (!wasMinor) this.minorAfterContact(m.id);
       }
       if (m.minor && !m.minorSignal && !m.minorReported && !m.olderReported && !m.ageConflict && !m.ageUnknown && r.ageConflict !== true
         && canBeMatched(r.age) && !recordMinorSignalOpen(r, m) && canBeMatched(this.ageOf(m))) {
-        m.minor = false; this.ledgerAge(m);
+        m.minor = false;
         this.ctx.log("minor_aged_up", { memberId: m.id });
       }
     }
@@ -12984,9 +12717,23 @@ export class ConsentNetwork implements NetworkUnderTest {
       return reply(GIG_COPY.scamBlocked);
     }
 
+    const parsed = parseGigPosting(body);
+    if (waiting?.asked === "slots" && parsed.slots === undefined) parsed.slots = gigSlotAnswer(body);
+    const editsHome = parsed.privateHome !== undefined && parsed.privateHome !== !!waiting?.privateHome;
     if (waiting && !isGigCommand(body)) {
       const yn = this.yesNoOf(body);
-      if (waiting.ready && yn === "yes") {
+      const editsWorkplace = (parsed.mode !== undefined && parsed.mode !== (waiting.mode ?? "onsite"))
+        || (parsed.area !== undefined && parsed.area !== waiting.area)
+        || (parsed.city !== undefined && parsed.city !== waiting.city);
+      const editsSlots = parsed.slots !== undefined && parsed.slots !== (waiting.slots ?? 1);
+      const editsRate = parsed.rateConflict || (parsed.rateMinCents !== undefined && (parsed.rateMinCents !== waiting.rateMinCents
+        || parsed.rateMaxCents !== waiting.rateMaxCents || parsed.rateUnit !== waiting.rateUnit));
+      const edited = editsSlots || editsRate || editsHome || editsWorkplace
+        || (parsed.title !== undefined && parsed.title !== waiting.title)
+        || (parsed.turnaround !== undefined && parsed.turnaround !== waiting.turnaround)
+        || (parsed.category !== undefined && parsed.category !== waiting.category)
+        || parsed.skills?.some(skill => !waiting.skills?.includes(skill));
+      if (waiting.ready && yn === "yes" && !edited && !postingReplyQualified(body, { mode: waiting.mode })) {
         clear();
         const now = this.now();
         const gig: GigPosting = {
@@ -13014,13 +12761,12 @@ export class ConsentNetwork implements NetworkUnderTest {
         if (!r.ok) return reply(r.reason === "adults_only" ? GIG_COPY.adultsOnly : r.reason === "gig_scam_blocked" ? GIG_COPY.scamBlocked : POSTING_COPY.notReady);
         return reply(GIG_COPY.saved(gig.title));
       }
-      if (yn === "no") {
+      if (yn === "no" && !editsWorkplace && !editsSlots) {
         clear();
         return reply(POSTING_COPY.dropped);
       }
     }
 
-    const parsed = parseGigPosting(body);
     const plainTitle = !parsed.title && !waiting?.title && waiting?.asked === "title"
       ? body.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "").toLowerCase().slice(0, 60)
       : undefined;
@@ -13038,17 +12784,18 @@ export class ConsentNetwork implements NetworkUnderTest {
       ...(parsed.skills?.length ? { skills: [...new Set([...(waiting?.skills ?? []), ...parsed.skills])] } : {}),
       ...(parsed.slots !== undefined ? { slots: parsed.slots } : {}),
       ...(parsed.turnaround ? { turnaround: parsed.turnaround } : {}),
-      ...(parsed.privateHome ? { privateHome: true } : {}),
+      ...(parsed.privateHome !== undefined ? { privateHome: parsed.privateHome } : {}),
     };
     const isInlineEdit = Boolean(
       waiting?.ready
-      && (parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
+      && (editsHome || parsed.title || parsed.rateMinCents !== undefined || parsed.area || parsed.mode || parsed.slots !== undefined),
     );
     const asks = isInlineEdit ? (waiting?.asks ?? 1) : (waiting?.asks ?? 0) + 1;
     const missingTitle = !merged.title;
     const missingRate = !merged.rateMinCents || merged.rateMinCents <= 0;
     const missingArea = (merged.mode ?? "onsite") !== "remote" && !merged.area;
-    if (asks > 3 && (missingTitle || missingRate || missingArea || !gigRateInRange(merged))) {
+    const invalidSlots = merged.slots !== undefined && !gigSlotsAllowed(merged.slots);
+    if (asks > 3 && (missingTitle || missingRate || missingArea || invalidSlots || !gigRateInRange(merged))) {
       clear();
       return reply(POSTING_COPY.dropped);
     }
@@ -13073,13 +12820,17 @@ export class ConsentNetwork implements NetworkUnderTest {
         : `Got it — share ${prompts.join(" and ")} in one reply so I can read it back.`;
       return reply(question);
     }
-    const rateLabel = merged.rateMinCents === merged.rateMaxCents || !merged.rateMaxCents
-      ? `$${Math.round(merged.rateMinCents! / 100)} ${merged.rateUnit ?? "fixed"}`
-      : `$${Math.round(merged.rateMinCents! / 100)}-$${Math.round(merged.rateMaxCents / 100)} ${merged.rateUnit ?? "fixed"}`;
-    const whereLabel = (merged.mode ?? "onsite") === "remote" ? "remote" : (merged.area ?? "local").replace(/_/g, " ");
+    if (invalidSlots) {
+      m.gigPosting = { ...merged, asks, asked: "slots", ready: false };
+      m.awaiting = { kind: "gig_posting", at: this.now() };
+      return reply(`How many slots are there? Give a whole number from ${gigSlotsMin} to ${gigSlotsMax}.`);
+    }
+    const slotLabel = merged.slots === undefined ? "" : `, ${merged.slots} ${merged.slots === 1 ? "slot" : "slots"}`;
+    const rateLabel = `${gigRateAmount(merged.rateMinCents!, merged.rateMaxCents)} ${merged.rateUnit ?? "fixed"}`;
+    const whereLabel = merged.mode === "remote" ? "remote" : `${merged.mode ?? "onsite"} in ${(merged.area ?? "local").replace(/_/g, " ")}`;
     m.gigPosting = { ...merged, asks, ready: true };
     m.awaiting = { kind: "gig_posting", at: this.now() };
-    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}). Reply yes to post, edit a detail, or no to cancel.`);
+    return reply(`Ready to post gig: ${merged.title} (${rateLabel}, ${whereLabel}${slotLabel}). Reply yes to post, edit a detail, or no to cancel.`);
   }
 
   /**
@@ -13195,7 +12946,7 @@ export class ConsentNetwork implements NetworkUnderTest {
         crews: this.crews, crewOffers: this.crewOffers, carry: this.planCarry, lastPlannedAt: [...this.lastPlannedAt], lastRunDay: this.lastPlanRunDay,
         again: [...this.planAgain], counters: this.plansCounters,
       },
-      fraud: this.fraud, fraudSeq: this.fraudSeq, exposureDebt: this.exposureDebt,
+      exposureDebt: this.exposureDebt,
       ...(this.memberStanding.length ? { memberStanding: this.memberStanding } : {}),
       relay: this.relayDesk.exportState(false),
       venues: this.venues.exportState(),
@@ -13258,13 +13009,11 @@ export class ConsentNetwork implements NetworkUnderTest {
     this.lastRunDay = st.lastRunDay; this.lastTick = st.lastTick; this.tickGap = st.tickGap;
     this.standingIntentSearch = st.standingIntentSearch;
     this.seq = st.seq; this.oppSeq = st.oppSeq; this.reqSeq = st.reqSeq;
-    // Plans and fraud review (added later; a state saved before them has none).
     this.crews.length = 0; this.crews.push(...(st.plans?.crews ?? []));
     this.crewOffers = st.plans?.crewOffers ?? []; this.planCarry = st.plans?.carry ?? [];
     this.lastPlannedAt = new Map(st.plans?.lastPlannedAt ?? []); this.lastPlanRunDay = st.plans?.lastRunDay ?? "";
     this.planAgain = new Map(st.plans?.again ?? []);
     for (const k of Object.keys(this.plansCounters) as (keyof typeof this.plansCounters)[]) this.plansCounters[k] = st.plans?.counters?.[k] ?? 0;
-    this.fraud = st.fraud ?? []; this.fraudSeq = st.fraudSeq ?? 0;
     this.exposureDebt = { ...(st.exposureDebt ?? {}) };
     this.memberStanding = Array.isArray(st.memberStanding) ? st.memberStanding : [];
     this.relayDesk.importState(st.relay, false);
@@ -14907,7 +14656,6 @@ export interface NetworkState {
     crews: plans.Crew[]; crewOffers: CrewOffer[]; carry: { memberId: MemberId; activityId: string; until: number }[];
     lastPlannedAt: [MemberId, number][]; lastRunDay: string; again: [string, number][]; counters: ConsentNetwork["plansCounters"];
   };
-  fraud?: FraudItem[]; fraudSeq?: number;
   /** Reports about members (added later; older states have none). */
   reports?: (SafetyReport & { met: boolean })[]; reportSeq?: number;
   /** Engine exposure debt carried between runs (added later; older states have none). */

@@ -19,7 +19,6 @@ const turboTasks = [
   "//#typecheck:observatory",
   "//#typecheck:observatory-deploy",
   "//#typecheck:alchemy",
-  "//#typecheck:marketing",
   "@thenetwork/site#typecheck",
   "@thenetwork/ui#typecheck",
 ];
@@ -41,7 +40,6 @@ const targets: readonly { name: string; args: readonly string[] }[] = [
   { name: "sites", args: ["--noEmit", "-p", "apps/site/tsconfig.tools.json"] },
   { name: "site", args: ["--noEmit", "-p", "apps/site"] },
   { name: "ui", args: ["--noEmit", "-p", "packages/ui"] },
-  { name: "marketing", args: ["--noEmit", "-p", "apps/marketing/tsconfig.json"] },
 ];
 
 const results = await Promise.all(
