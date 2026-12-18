@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { parseArgs } from "./city-seed.ts";
 
 function run(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -33,3 +34,9 @@ test("city-seed refuses contradictory, unknown and valueless arguments before it
     expect(res.stderr).toContain(message);
   }
 }, 120_000);
+
+test("city-seed normalizes city ids to lowercase and dedupes case variants", () => {
+  expect(parseArgs(["--city", "NYC"]).cities).toEqual(["nyc"]);
+  expect(parseArgs(["--city", "nyc,NYC"]).cities).toEqual(["nyc"]);
+  expect(parseArgs(["--city", " NyC , nyc "]).cities).toEqual(["nyc"]);
+});
