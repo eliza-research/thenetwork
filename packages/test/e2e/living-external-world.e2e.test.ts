@@ -1,7 +1,7 @@
 // End-to-end verification of the Living External World Engine across ALL surfaces,
 // ALL behavioral dispositions, real Postgres (:54339), real NetworkService + Platform +
 // MockServicesServer (guardNodeHttp: true, strict zero-egress),
-// Playwright BrowserAgentRunner, and `packages/mock-services/scripts/emulate-dev.ts --smoke`.
+// Playwright BrowserAgentRunner, and `packages/test/emulation/emulate-dev.ts --smoke`.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   DAY,
@@ -34,7 +34,7 @@ import { turnstileFromEnv } from "../../platform/src/turnstile.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { ALL_TEEN_GATE_NAMES, emptyTeenGates } from "../../sim/src/fullAppTypes.ts";
 import { createBackend, ipOf, loadConfig } from "../../../apps/backend/backend.ts";
-import { runEmulateSmoke } from "../../mock-services/scripts/emulate-dev.ts";
+import { runEmulateSmoke } from "../emulation/emulate-dev.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
   throw new Error("packages/test/e2e/living-external-world.e2e.test.ts needs Postgres (REQUIRE_PG=1)");
@@ -783,7 +783,7 @@ describe.skipIf(!pgAvailable)("Living External World E2E (Real PG + Full Stack +
   );
 
   test(
-    "5. packages/mock-services/scripts/emulate-dev.ts --smoke boots full local stack, ticks LivingWorldEngine, verifies 0 egress, and shuts down cleanly",
+    "5. packages/test/emulation/emulate-dev.ts --smoke boots full local stack, ticks LivingWorldEngine, verifies 0 egress, and shuts down cleanly",
     async () => {
       // Temporarily release outer twin-fetch while emulate-dev boots its own isolated SimulationModeRuntime.
       simMode.restoreFetch();

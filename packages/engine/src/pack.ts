@@ -177,6 +177,7 @@ export interface ScoringPolicy {
 
 // ---------------------------------------------------------------------------------------- selection
 export interface SelectionPolicy {
+  priority?(w: World, values: ReadonlyMap<Scored, number>, ctx: Pick<AssignContext, "exclude" | "extraProactive">): ReadonlyMap<Scored, number>;
   /**
    * Optional pack refusal at selection time (careerPack: a job's slate cap and a candidate's weekly
    * cap). Returning -Infinity is a hard refusal: no phase, exploration included, reserves the

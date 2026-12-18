@@ -1,15 +1,15 @@
 # Test agents against external services
 
 The Network runs its backend, MCP, four sites and Postgres locally. The
-[shared Vibestack provider](https://github.com/lalalune/vibestack-emulators/tree/3573a11f9a4d46aa1287b9b4e5f7b2829990558c/emulators/thenetwork)
+[shared Vibestack provider](https://github.com/lalalune/vibestack-emulators/tree/37250b3134e11be037369b76d60981ce2838431e/emulators/thenetwork)
 supplies the API, browser sites and synthetic people for the 67 services in
 [our manifest](emulators/manifest.json). Each session shares state across the
 browser and API. A job application submitted in the browser appears in the API
 for the same session.
 
-Keep service implementations, captures and routes in the provider repository.
-The Network owns the [integration tests](twins/provider/) and
-[application journeys](../test/e2e/). The [root package](../../package.json)
+Keep service implementations, captures, routes and standalone provider tests in the provider repository. The consumer runs that test suite against the pinned dependency.
+The Network owns the [integration tests](provider/) and
+[application journeys](../e2e/). The [root package](../../../package.json)
 pins `@vibestack/thenetwork` to a Git commit. Run the commands below from
 the repository root with Node 26 and pnpm 10.24.0.
 
@@ -48,7 +48,7 @@ use `startMockServices({ tls: true })`.
 ```bash
 pnpm run spec:emulate audit --json
 pnpm run spec:emulate status --json
-pnpm exec vitest run --project integration packages/mock-services/twins/provider/emulate-parity.test.ts packages/mock-services/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts
+pnpm exec vitest run --project integration packages/test/emulation/provider/emulate-parity.test.ts packages/test/emulation/contract.test.ts packages/platform/test/event-date-only.integration.test.ts
 ```
 
 The shared package owns the minimized provider captures under `captures/<service>`
@@ -115,7 +115,7 @@ pnpm run typecheck:root
 pnpm run sim:full --quick --seed 1 --json /tmp/network-emu-simulation-result.json
 pnpm run test:browser-agents --maxWorkers=1
 REQUIRE_PG=1 pnpm exec vitest run --project e2e packages/test/e2e/full-local-emulation.e2e.test.ts --maxWorkers=1
-REQUIRE_PG=1 pnpm exec vitest run --project integration packages/mock-services/twins/provider/ packages/mock-services/twins/contract.test.ts packages/platform/test/event-date-only.integration.test.ts packages/mock-services/scripts/emulate-dev.test.ts apps/observatory/test/emulate-control-plane.integration.test.ts packages/sim/test/full-app-traffic.integration.test.ts --maxWorkers=2 --no-isolate --testTimeout=180000 --hookTimeout=300000
+REQUIRE_PG=1 pnpm exec vitest run --project integration packages/test/emulation/provider/ packages/test/emulation/contract.test.ts packages/platform/test/event-date-only.integration.test.ts packages/test/emulation/emulate-dev.test.ts apps/observatory/test/emulate-control-plane.integration.test.ts packages/sim/test/full-app-traffic.integration.test.ts --maxWorkers=2 --no-isolate --testTimeout=180000 --hookTimeout=300000
 ```
 
 The root type check passed. The initial integration run passed 294 checks in
@@ -124,7 +124,7 @@ live clock stack test exceeded the 180-second limit. All four cases in its
 file passed on a separate run with a longer timeout.
 
 ```sh
-REQUIRE_PG=1 pnpm exec vitest run --project integration packages/mock-services/scripts/emulate-dev.test.ts --maxWorkers=1 --testTimeout=600000 --hookTimeout=600000
+REQUIRE_PG=1 pnpm exec vitest run --project integration packages/test/emulation/emulate-dev.test.ts --maxWorkers=1 --testTimeout=600000 --hookTimeout=600000
 ```
 
 The six browser suites passed 19 checks. All three local stack checks passed with

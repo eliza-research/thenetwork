@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { DAY, HOUR, SimClock } from "../../core/src/index.ts";
 import { TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 import { pgAvailable } from "../../db/test/pg.ts";
-import { bootEmulateStack, type EmulateStackHandle } from "../../mock-services/scripts/emulate-stack.ts";
+import { bootEmulateStack, type EmulateStackHandle } from "../emulation/emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
   throw new Error("packages/test/e2e/full-local-emulation.e2e.test.ts needs Postgres (REQUIRE_PG=1)");

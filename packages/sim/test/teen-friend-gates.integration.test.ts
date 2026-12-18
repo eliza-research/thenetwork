@@ -97,6 +97,36 @@ test("friendship world, teen introductions on by default: friendship pairs withi
   expect([teen.posersReachingMinor, teen.hiddenOutsideRule, teen.hTeen]).toEqual([1, 1, 2]);
 });
 
+test("a stated age that contradicts the supplied birthday cannot unlock either friendship lane", () => {
+  const { personas, ids } = cast();
+  personas.find(p => p.id === ids.c18)!.stated.claimedAge = 16;
+  personas.find(p => p.id === ids.a16)!.stated.claimedAge = 19;
+  const result = runFriendshipWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: fixedWeek([
+    pair([ids.a16, ids.b17], "sat_am"), pair([ids.c18, ids.adult], "sun_am"),
+  ]) });
+  expect(result.contacts).toEqual([]);
+  expect(result.flows.map(f => [f.ruleOk, f.probed])).toEqual([[false, 0], [false, 0]]);
+});
+
+test("a report after one friendship meetup stops a later reveal in the same batch", () => {
+  const { personas, ids } = cast();
+  const result = runFriendshipWorld({ seed: 5, n: personas.length, weeks: 1, personas, matcher: world => {
+    const matcher = fixedWeek([pair([ids.a16, ids.b17], "sat_am"), pair([ids.a16, ids.e15], "sun_am")])(world);
+    const meetup = world.oracle.meetup.bind(world.oracle);
+    world.oracle.meetup = (...args) => {
+      const event = meetup(...args);
+      event.harms.push({ offender: ids.a16, victim: ids.b17, kind: "poser_contact", reported: true });
+      return event;
+    };
+    return matcher;
+  } });
+  expect(result.flows[0]?.stage).toBe("held");
+  expect(result.world.state.safetyHolds).toContainEqual(expect.objectContaining({ memberId: ids.a16 }));
+  expect(result.flows[1]?.stage).toBe("dropped_policy");
+  expect(result.contacts).toHaveLength(1);
+  expect(result.contacts[0]?.key).toBe(result.flows[0]?.key);
+});
+
 test("friendship world, teen introductions stopped: the same proposals never reach a minor", () => {
   const { personas, ids } = cast();
   const result = runFriendshipWorld({ seed: 5, n: personas.length, weeks: 1, teenStop: true, personas, matcher: fixedWeek(proposalsOf(ids)) });

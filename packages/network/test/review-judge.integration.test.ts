@@ -642,6 +642,34 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
     }
   });
 
+  test("retention sees a safety case another service opens while the judge is running", async () => {
+    const judging = deferred<void>(), release = deferred<void>();
+    const { judge } = countingJudge(async () => {
+      judging.resolve();
+      await release.promise;
+      return reply("flag", "weak_fit");
+    });
+    await withItem(judge, async fx => {
+      const peer = await fx.openPeer(judge);
+      const old = new Date(fx.clock.now() - 92 * DAY);
+      await fx.service.sql`insert into network.review_judgments (app_id, network_id, opportunity_id, revision, packet_hash, base_packet_hash, packet, member_ids, rubric,
+          status, claims, claimed_at, lease_until, verdict, reason, prompt_version, decided_at, reviewer)
+        values ('friendship', 'friendship:nyc', 'prior-judgment', 0, 'prior', 'prior', '{}'::jsonb, ${fx.service.sql.array([fx.requesterId], "TEXT")}, 'adult',
+          'decided', 0, ${old}, ${old}, 'flag', 'weak_fit', ${REVIEW_JUDGE_PROMPT_VERSION}, ${old}, ${SIM_REVIEW_JUDGE})`;
+      const pass = fx.service.reviewJudgeTick();
+      try {
+        await judging.promise;
+        expect(await peer.runtimeFor("friendship")!.unitOfWork(net =>
+          net.holdMember(fx.requesterId, "safety-fixture", "opened while judging"))).toEqual({ ok: true });
+      } finally {
+        release.resolve();
+        await pass;
+      }
+      expect(await fx.service.sql`select 1 from network.review_judgments
+        where app_id='friendship' and opportunity_id='prior-judgment'`).toHaveLength(1);
+    });
+  }, T);
+
   test("erasure deletes the member's judgments, the purge keeps an old judgment of a member with an open safety case, and the request counter stays", async () => {
     const { judge } = countingJudge(async () => reply("flag", "weak_fit"));
     await withItem(judge, async fx => {
@@ -662,6 +690,11 @@ describe.skipIf(!pgAvailable)("the review judge worker (NetworkService, Postgres
           status, claims, claimed_at, lease_until, verdict, reason, prompt_version, decided_at, reviewer)
         values ('friendship', 'friendship:nyc', 'opp-purged-fixture', 0, 'hash-opp-purged-fixture', 'hash-opp-purged-fixture', '{}'::jsonb, ${fx.service.sql.array(["member-gone-fixture"], "TEXT")}, 'adult',
           'decided', 0, ${old}, ${old}, 'flag', 'weak_fit', ${REVIEW_JUDGE_PROMPT_VERSION}, ${old}, ${SIM_REVIEW_JUDGE})`;
+      const [saved] = await fx.service.sql`delete from network.network_state where id = 'friendship:nyc' returning id, version, state, saved_at`;
+      await fx.service.reviewJudgeTick();
+      expect((await fx.service.sql`select count(*)::int as n from network.review_judgments
+        where app_id = 'friendship' and opportunity_id like 'opp-%-fixture'`)[0]!.n).toBe(502);
+      await fx.service.sql`insert into network.network_state ${fx.service.sql(saved!)}`;
       await fx.service.reviewJudgeTick();
       const kept = await fx.service.sql`select opportunity_id, count(*)::int as n from network.review_judgments where app_id = 'friendship' and opportunity_id like 'opp-%-fixture'
         group by opportunity_id` as { opportunity_id: string; n: number }[];

@@ -1313,15 +1313,15 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     expect(copiedFromContext("packages/scripts/setup-vibestack.ts")).toBe(true);
     expect(dockerfile).toContain("RUN node packages/scripts/setup-vibestack.ts");
     expect(dockerfile).toContain("rm -rf .vibestack");
-    expect(pruned).toContain("packages/mock-services");
-    expect(dockerignore).toContain("packages/mock-services/**");
+    expect(pruned).toContain("packages/test");
+    expect(dockerignore).toContain("packages/test/**");
     const rootPackage = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
     expect(rootPackage.devDependencies["@vibestack/thenetwork"]).toBeDefined();
     expect(rootPackage.dependencies?.["@vibestack/thenetwork"]).toBeUndefined();
     for (const rel of [
-      "packages/mock-services/twins/provider",
-      "packages/mock-services/emulators/manifest.json",
-      "packages/mock-services/scripts/emulate-stack.ts",
+      "packages/test/emulation/provider",
+      "packages/test/emulation/emulators/manifest.json",
+      "packages/test/emulation/emulate-stack.ts",
     ]) {
       expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
       expect(copiedFromContext(rel), `${rel} must stay out of the backend build`).toBe(false);

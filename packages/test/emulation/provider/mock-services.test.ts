@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-import { EMULATOR_MANIFEST, REPO_ROOT } from "../../scripts/vibestack-emulate.ts";
+import { EMULATOR_MANIFEST, REPO_ROOT } from "../vibestack-emulate.ts";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -660,7 +660,7 @@ describe("Vibestack external HTTP contracts", () => {
     expect(await betaStillAlive.text()).toBe("beta-data");
   });
 
-  it("validates packages/mock-services/emulators/manifest.json mock-services coverage and passes diffShapes + assertNoSecrets parity", async () => {
+  it("validates packages/test/emulation/emulators/manifest.json mock-services coverage and passes diffShapes + assertNoSecrets parity", async () => {
     const manifest = readManifest(REPO_ROOT, EMULATOR_MANIFEST);
     const status = manifestStatus(REPO_ROOT, EMULATOR_MANIFEST);
 
