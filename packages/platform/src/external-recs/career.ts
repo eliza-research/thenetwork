@@ -645,8 +645,14 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         const summary = compSummary
           ? stripInlineContacts(cleanExternalSnippet(`${baseSummary} — ${compSummary}`, 240))
           : (baseSummary || `${title} at ${company}`);
-        const tags = extractCareerTags([title, department, descriptionText || baseSummary, location], board.system, "Hire");
-        const relevance = scoreJobTagRelevance(tags, title, `${department} ${descriptionText || baseSummary}`, query.publicTags);
+        // Skills usually sit past the opening paragraphs, far beyond the
+        // 400-character snippet above; tag and score relevance from the whole
+        // description so a matching job is not dropped by the relevance gate.
+        const fullDescriptionText = stripInlineContacts(
+          cleanExternalSnippet(rawDescription, 32_768),
+        );
+        const tags = extractCareerTags([title, department, fullDescriptionText || baseSummary, location], board.system, "Hire");
+        const relevance = scoreJobTagRelevance(tags, title, `${department} ${fullDescriptionText || baseSummary}`, query.publicTags);
         if (query.publicTags.length > 0 && relevance <= 0) continue;
         const priceCents = board.system === "ashby"
           ? extractAshbyCompCents(job, compSummary, descriptionText)
