@@ -15,7 +15,8 @@ function diffRecord(a: Record<string, number | number[]>, b: Record<string, numb
   return out;
 }
 
-const configKey = (t: EngineRunSummary["top"][number]) => [...t.participants].sort().join(",");
+// JSON keeps the participant boundary: a comma inside one id cannot forge another set.
+const configKey = (t: EngineRunSummary["top"][number]) => JSON.stringify([...t.participants].sort());
 
 export function runDiff(a: EngineRunSummary, b: EngineRunSummary): RunDiff {
   const head = (r: EngineRunSummary) => ({ id: r.id, at: r.at, ...(r.city ? { city: r.city } : {}), engineVersion: r.engineVersion, proposals: r.proposals });
