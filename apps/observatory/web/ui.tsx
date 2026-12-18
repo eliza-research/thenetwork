@@ -27,8 +27,10 @@ export const localTime = (t: number, city?: City) => fmt({ hour: "numeric", minu
 export const localDate = (t: number, city?: City) => fmt({ weekday: "short", month: "short", day: "numeric" }, city).format(t).replace(",", "");
 export const shortDate = (t: number, city?: City) => fmt({ month: "short", day: "numeric" }, city).format(t);
 export const stamp = (t: number, city?: City) => fmt({ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, city).format(t);
-export const pct = (x: number, d = 0) => `${(x * 100).toFixed(d)}%`;
-export const num = (x: number) => x.toLocaleString("en-US");
+/** A share as a percent; an unmeasured share (NaN/Infinity from an empty denominator) reads as missing, not "NaN%". */
+export const pct = (x: number, d = 0) =>
+  Number.isFinite(x) ? `${(x * 100).toFixed(Number.isFinite(d) ? Math.min(10, Math.max(0, Math.trunc(d))) : 0)}%` : "—";
+export const num = (x: number) => (Number.isFinite(x) ? x.toLocaleString("en-US") : "—");
 export const humanize = (s: string) => s.replace(/_/g, " ").toLowerCase();
 export const sentence = (s: string) => { const h = humanize(s); return h.charAt(0).toUpperCase() + h.slice(1); };
 /** Compact duration: "45m", "4h 12m", "2d 3h". */
