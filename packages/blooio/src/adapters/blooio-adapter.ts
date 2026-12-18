@@ -82,14 +82,12 @@ export class BlooioAdapter implements ChannelAdapter {
     }
     const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const data = (obj.data && typeof obj.data === "object" ? obj.data : obj) as Record<string, unknown>;
-    const providerMessageId =
-      typeof data.id === "string" && data.id
-        ? data.id
-        : typeof data.message_id === "string" && data.message_id
-          ? data.message_id
-          : messageId;
-    const resolvedChatId =
-      typeof data.chat_id === "string" && data.chat_id ? data.chat_id : chatId;
+    // Ids are stored and later matched exactly (webhook status lookup by provider id), so a padded
+    // or blank id from the provider must not replace the known one: trim like status/transport above.
+    const cleanId = (v: unknown): string | undefined =>
+      typeof v === "string" && v.trim() ? v.trim() : undefined;
+    const providerMessageId = cleanId(data.id) ?? cleanId(data.message_id) ?? messageId;
+    const resolvedChatId = cleanId(data.chat_id) ?? chatId;
     const status = normalizeReceiptStatus(data.status);
     if (!status) {
       throw new ChannelSendError("Blooio receipt lookup returned no known status", "retryable");

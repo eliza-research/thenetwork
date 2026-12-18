@@ -43,4 +43,26 @@ describe("BlooioAdapter receipt lookup", () => {
     expect(err).toBeInstanceOf(ChannelSendError);
     expect(err.code).toBe("not_found");
   });
+
+  test("padded provider ids are trimmed and blank ids keep the known ids", async () => {
+    const padded = new BlooioAdapter({
+      async getMessageStatus() {
+        return { data: { id: "  msg_123  ", chat_id: " chat_abc ", status: "delivered" } };
+      },
+    } as never);
+    await expect(padded.receipt({
+      to: "+12125550101", text: "hello", idempotencyKey: "tn:row-2",
+      providerMessageId: "msg_123", chatId: "chat_abc",
+    })).resolves.toMatchObject({ providerMessageId: "msg_123", chatId: "chat_abc", status: "delivered" });
+
+    const blank = new BlooioAdapter({
+      async getMessageStatus() {
+        return { data: { id: "   ", message_id: " ", chat_id: "  ", status: "sent" } };
+      },
+    } as never);
+    await expect(blank.receipt({
+      to: "+12125550101", text: "hello", idempotencyKey: "tn:row-3",
+      providerMessageId: "msg_9", chatId: "chat_9",
+    })).resolves.toMatchObject({ providerMessageId: "msg_9", chatId: "chat_9", status: "sent" });
+  });
 });
