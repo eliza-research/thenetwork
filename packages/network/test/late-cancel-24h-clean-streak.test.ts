@@ -2,10 +2,6 @@ import { expect, test } from "vitest";
 import { HOUR } from "@thenetwork/core";
 import { Mini } from "./mini.ts";
 
-// spec/qualityAndLeague.md, "Weighted strikes preserve first-no-show grace and decay
-// after two clean attendances": decay counts clean attendances after the last strike.
-// A late cancellation inside 24 hours adds a strike, so the clean streak that came
-// before it must not decay that new strike (the projected record already resets it).
 async function bookedPairCancellingAt(leadHours: number) {
   const pair = ["a", "b"];
   const w = new Mini(pair.map(id => ({

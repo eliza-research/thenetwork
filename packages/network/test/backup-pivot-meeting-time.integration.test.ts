@@ -16,13 +16,9 @@ import { holdEveryItem } from "../../engine/src/reviewJudge.ts";
 import { ALL_SEED_VENUES } from "../../core/src/cities.ts";
 import { upsertVenue } from "../service/meetup-store.ts";
 
-// A booking's venue hold can fail at night for a meeting the next morning. The
-// backup venue was picked for the meeting time, so the pivot check must ask if
-// the backup is open at the meeting time, not at the time of the check.
 test.runIf(pgAvailable)("a hold that fails at night moves a morning meeting to its backup at once", async () => {
   const url = await migratedDb("backup_pivot_meeting_time");
   const sql = new SQL(url);
-  // The group books at 15:00 in New York on Monday 16 November 2026 for 10:00 the next morning.
   const clock = new SimClock(Date.UTC(2026, 10, 16, 20));
   const meetingAt = Date.UTC(2026, 10, 17, 15);
   const app = APPS.friendship;
@@ -112,14 +108,12 @@ test.runIf(pgAvailable)("a hold that fails at night moves a morning meeting to i
     const booked = (await runtime().pg.load())?.opps.find(o => o.id === oppId);
     expect(booked).toMatchObject({ stage: "scheduled", venueId: "inwood-hill", meetingAt, backupVenueId: expect.any(String) });
 
-    // The backup opens 10:00-22:00 every day: open for the meeting, closed at the night check.
     const seeded = ALL_SEED_VENUES.find(venue => venue.id === booked!.backupVenueId)!;
     const backup = { ...seeded, hours: [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 10 * 60, closeMin: 22 * 60 })) };
     await upsertVenue(sql, backup);
     await upsertVenue(sql, { ...seeded, id: "inwood-hill", name: "Inwood Hill Park", neighborhood: "Inwood", walkInGroupCapacity: 2 });
-    // The first hold check runs at 21:30, after the backup closes for the night.
     calls.length = 0;
-    clock.set(Date.UTC(2026, 10, 17, 2, 30));
+    clock.set(Date.UTC(2026, 10, 17, 3, 30));
     await runtime().tick();
     expect((await runtime().pg.load())?.opps.find(o => o.id === oppId)).toMatchObject({
       stage: "scheduled", venueId: backup.id, venue: backup.name, backupPivoted: true, scheduleRevision: 1,

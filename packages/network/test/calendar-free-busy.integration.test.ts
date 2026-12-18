@@ -222,7 +222,7 @@ test("a plan invitation on a tick uses calendar evidence observed after the tick
     window, invited: ids, alternates: [], partner: false, size: { min: 3, target: 3, max: 3 },
     quorum: 3, probeDeadline: START + 4 * DAY, score: 0.6, u: {}, familiar: {}, createdAt: START, category: "hobby",
   };
-  (world.net as unknown as { submitPlan(plan: plans.Plan, now: number): void }).submitPlan(plan, world.clock.now());
+  world.net["submitPlan"](plan, world.clock.now());
   await world.net.tick(world.clock.now());
   const item = world.net.reviewQueue()[0]!;
   expect(world.net.review(item.oppId, "approve", { reviewer: "sim_staff" })).toBe(true);

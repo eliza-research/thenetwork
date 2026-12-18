@@ -8,8 +8,6 @@ import { World } from "../src/world.ts";
 
 const NOW = fromLocal(2026, 11, 16, 10, "America/New_York");
 
-// A newcomer, an eligible host, one ineligible guest who ranks into the
-// welcome group, and two eligible guests behind them.
 function welcomeWorld(ineligible: "only_when_asked" | "unanswered_proactive") {
   const input = emptyInput(NOW);
   const joinedOld = NOW - 90 * DAY;
