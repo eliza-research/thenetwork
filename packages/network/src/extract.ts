@@ -255,7 +255,7 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x =
 
 const WORK_MODES = new Set(["jobs", "gigs", "cofounder"]);
 const WORK_SIDES = new Set(["seeking", "offering", "both"]);
-const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "career", "generalist"]);
+const WORK_ROLES = new Set(["technical", "product", "design", "gtm", "ops", "career", "generalist", "copywriter"]);
 const WORK_COMMITMENTS = new Set(["full_time", "nights_and_weekends", "nights_weekends", "exploring"]);
 const WORK_STAGES = new Set(["idea", "prototype", "launched", "revenue"]);
 
@@ -282,7 +282,7 @@ function validateWork(raw: unknown): UnderstoodWork | undefined {
   const role = enumSpelling(w.role);
   if (role !== undefined && role !== null) {
     if (typeof role !== "string" || !WORK_ROLES.has(role)) throw new Error("bad_work_role");
-    out.role = (role === "generalist" ? "career" : role) as UnderstoodWork["role"];
+    out.role = (role === "generalist" ? "career" : role === "copywriter" ? "design" : role) as UnderstoodWork["role"];
   }
   const commitment = enumSpelling(w.commitment);
   if (commitment !== undefined && commitment !== null) {
