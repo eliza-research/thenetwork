@@ -351,7 +351,9 @@ function arrivalCueMatch(t: string, pattern: RegExp): RegExpExecArray | null {
   const global = new RegExp(pattern.source, "gi");
   let match: RegExpExecArray | null;
   while ((match = global.exec(t)) !== null) {
-    if (!arrivalCueNegated(t, match.index)) return match;
+    const before = t.slice(0, match.index);
+    const after = t.slice(match.index + match[0].length);
+    if (!arrivalCueNegated(t, match.index) && !PAST_ARRIVAL_LEAD.test(before) && !PAST_ARRIVAL_TAIL.test(after)) return match;
     if (match[0].length === 0) global.lastIndex++;
   }
   return null;
