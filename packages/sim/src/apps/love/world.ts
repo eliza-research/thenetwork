@@ -1,7 +1,7 @@
 // The Love harness: weekly rounds over a population. Each week the matcher reads ONLY the
 // snapshot (plus its typed reader, visible.ts) and returns date proposals; the harness runs the
-// probe-first flow with the booked-plan reveal (docs/design/2026-10-07-experience-design.md 1.8;
-// docs/results/2026-10-07-attention-budget.md iteration 4, design (c) pre-commit):
+// probe-first flow with the booked-plan reveal (archived 2026-10-07 experience design report 1.8;
+// archived 2026-10-07 attention budget report iteration 4, design (c) pre-commit):
 //   1. probe the first member (the one with the live want) with 2-3 time options;
 //   2. on a yes, probe the partner with the slots the first member picked;
 //   3. on both yeses, the reveal IS the booked plan ("You're both in: meet Sam, Thu 7pm. Reply if

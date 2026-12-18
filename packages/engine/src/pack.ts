@@ -1,5 +1,5 @@
-// The AppPack contract: one engine, four apps (docs/research/2026-10-08-engine-generalization.md
-// section 2; docs/research/2026-10-08-platform-architecture.md 6.2).
+// The AppPack contract: one engine, four apps (archived 2026-10-08 engine generalization report
+// section 2; archived 2026-10-08 platform architecture report 6.2).
 //
 //   ntwrk        networkPack
 //   love         lovePack

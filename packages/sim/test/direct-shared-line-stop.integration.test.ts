@@ -33,6 +33,10 @@ test.each([
   { text: "Stop career", stops: false, leave: "career" },
   { text: "Stop friendship", stops: false, leave: "friendship" },
   { text: "leave slop.date", stops: false, leave: "love" },
+  { text: "Stop slop.date", stops: false, leave: "love" },
+  { text: "leave friendship", stops: false, leave: "friendship" },
+  { text: "leave friends.help", stops: false, leave: "friendship" },
+  { text: "Stop peon.biz", stops: false, leave: "career" },
 ])("the shared line honors the scope of $text", ({ text, stops, leave }) => {
   const phone = "+12125550111";
   const now = Date.UTC(2026, 10, 22, 17);

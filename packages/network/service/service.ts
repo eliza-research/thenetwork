@@ -1348,7 +1348,7 @@ export class NetworkService implements RuntimeHost {
   /**
    * RuntimeHost.afterTick: after a tick that ran on this instance, the review SLA alerts and, once a
    * week, the bias monitor of a network whose app takes photos. Each logs "[alert] ..." lines that the
-   * host's log alerts pick up (docs/deploy.md); a failure is logged and never stops the tick.
+   * host's log alerts pick up (archived deployment guide); a failure is logged and never stops the tick.
    */
   async afterTick(rt: NetworkRuntime): Promise<void> {
     await this.recoverInvitationJoins(rt);
@@ -7783,7 +7783,7 @@ export class NetworkService implements RuntimeHost {
       if (path === "/safety/hold" || path === "/safety/ban" || path === "/safety/dismiss") {
         const b = await body(req) as Record<string, any> | undefined;
         if (!b) return json({ ok: false, error: "invalid_json" }, 400);
-        // A decision note of 5 or more characters (docs/admin-console.md 3.7.1).
+        // A decision note of 5 or more characters (archived admin console guide 3.7.1).
         if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000) return json({ ok: false, error: "note_required" }, 400);
         if (b.reportId !== undefined && (typeof b.reportId !== "string" || b.reportId.length > 200)) return json({ ok: false, error: "invalid_report" }, 400);
         if (path === "/safety/dismiss") return typeof b.reportId === "string" ? result(await this.dismissReport(user, rt, b.reportId, b.note)) : json({ ok: false, error: "reportId_required" }, 400);

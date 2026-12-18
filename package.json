@@ -84,7 +84,7 @@
     "@thenetwork/ui": "workspace:*",
     "@types/node": "26.6.6",
     "@types/ws": "8.18.2",
-    "@vibestack/thenetwork": "github:lalalune/vibestack-emulators#4d550d90fec34270a76ab70df2fe4e3b0fae47c3&path:/emulators/thenetwork",
+    "@vibestack/thenetwork": "github:lalalune/vibestack-emulators#3573a11f9a4d46aa1287b9b4e5f7b2829990558c&path:/emulators/thenetwork",
     "ajv": "8.20.0",
     "alchemy": "catalog:",
     "effect": "catalog:",

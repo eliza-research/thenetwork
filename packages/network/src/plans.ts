@@ -1,4 +1,4 @@
-// Plans in the ConsentNetwork (docs/results/2026-10-08-plans.md, iteration 2 and 1 integration
+// Plans in the ConsentNetwork (archived 2026-10-08 plans report, iteration 2 and 1 integration
 // asks). The planner itself is the engine's (packages/engine/src/plans.ts); this file holds the
 // Network-side parts it needs: the curated public venue table for New York, the weekly check-in
 // answer as stated windows, and the plan-only ledger for the plan allowance.

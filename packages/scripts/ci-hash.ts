@@ -17,6 +17,7 @@ const GLOBAL_RUNTIME_FILES = [
   "packages/scripts/ci-hash.ts",
 ] as const;
 
+const database = ["packages/db", "packages/network/db", "packages/mcp/db", "packages/notify/db"];
 const deployment = ["apps/backend", "apps/backup", "packages/deploy", "apps/site/deploy"];
 const sites = ["apps/site", "apps/ntwrk.party", "apps/peon.biz", "apps/friends.help", "apps/slop.date"];
 const evaluations = ["packages/sim/evals", "packages/network/service/qualified.json", "packages/engine/src/clef-relay-weights.json"];
@@ -37,12 +38,12 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   clef: [...evaluations, "packages/sim/clef-fit.ts"],
   "five-city": evaluations,
   journeys: evaluations,
-  safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", ...evaluations],
-  ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", ...deployment],
-  pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
-  "pipeline-love": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
-  audit: ["packages/db", "packages/network/db", "packages/platform/db", "packages/sim/synthetic", ...sites, "packages/design-system", ...deployment],
-  "full-app": ["packages/plugin-network/src", "packages/plugin-network/spec/network", "packages/db", "packages/network/db", "packages/platform/db", ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
+  safety: [...database, "apps/observatory/db", ...evaluations],
+  ops: [...database, "apps/observatory/db", ...deployment],
+  pipeline: [...database, "packages/mcp/src/pages"],
+  "pipeline-love": [...database, "packages/mcp/src/pages"],
+  audit: [...database, "packages/sim/synthetic", ...sites, "packages/design-system", ...deployment],
+  "full-app": ["packages/plugin-network/src", "packages/plugin-network/spec/network", ...database, ...sites, "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", ...deployment],
 };
 
 interface WorkspacePackage {
