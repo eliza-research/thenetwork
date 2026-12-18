@@ -33,9 +33,9 @@ export const TURNSTILE_SCRIPT_URL_PLACEHOLDER = "{{TURNSTILE_SCRIPT_URL}}";
 
 export function assemble(template: string, rendered: RenderedPage): string {
   const filled = template
-    .replace('<html lang="en">', `<html lang="en" data-brand="${rendered.brandId}">`)
-    .replace("<!--app-head-->", rendered.head)
-    .replace('<div id="root"><!--app-html--></div>', `<div id="root"${rendered.rootAttributes}>${rendered.html}</div>`);
+    .replace('<html lang="en">', () => `<html lang="en" data-brand="${rendered.brandId}">`)
+    .replace("<!--app-head-->", () => rendered.head)
+    .replace('<div id="root"><!--app-html--></div>', () => `<div id="root"${rendered.rootAttributes}>${rendered.html}</div>`);
   return rendered.script ? filled : filled.replace(/\s*<script type="module"[^>]*><\/script>/g, "").replace(/\s*<link rel="modulepreload"[^>]*>/g, "");
 }
 
