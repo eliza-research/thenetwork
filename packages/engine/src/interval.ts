@@ -21,7 +21,9 @@ export function intersect(a: Interval[], b: Interval[]): Interval[] {
   const out: Interval[] = [];
   for (const [s1, e1] of a) for (const [s2, e2] of b) {
     const s = Math.max(s1, s2), e = Math.min(e1, e2);
-    if (e > s) out.push([s, e]);
+    // Closed intervals: a point [5, 5] inside [0, 10] is a real intersection (union keeps
+    // point intervals), so an endpoint touch counts instead of vanishing.
+    if (e >= s) out.push([s, e]);
   }
   return union(out);
 }
