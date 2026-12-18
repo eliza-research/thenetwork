@@ -487,6 +487,7 @@ export class CompositeExternalRecProvider {
       }
 
       const startMs = this.clock.now();
+      providersCalled.push(provider.id);
       let result;
       try {
         result = await provider.fetchCandidates({ ...query, limit: CACHE_POOL_LIMIT }, ctx);
@@ -503,7 +504,6 @@ export class CompositeExternalRecProvider {
         continue;
       }
 
-      providersCalled.push(provider.id);
       const latencyMs = Math.max(0, this.clock.now() - startMs);
 
       if (result.captchaOrBlockDetected) {
