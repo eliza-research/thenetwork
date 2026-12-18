@@ -23,6 +23,13 @@ export function toE164(raw: string): string | null {
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
+  // NANP numbers (a bare 10 digits, or 11 starting with the country code 1) never use an
+  // N11 service code (211, 311, ..., 911) as the area code or the exchange: "911-555-0101"
+  // and "212-911-0101" are not plausible phone numbers. Same rule as the platform's
+  // normalizePhone and the browser join validation.
+  const nanp = !plus && digits.length === 10 ? digits
+    : digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : null;
+  if (nanp && (/^[2-9]11/.test(nanp) || /^[2-9]11/.test(nanp.slice(3)))) return null;
   let out: string;
   if (plus) out = `+${digits}`;
   else if (digits.length === 10) out = `+1${digits}`;
