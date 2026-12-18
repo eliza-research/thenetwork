@@ -11,7 +11,12 @@ import { applySchema, DEV_PG_URL, devPgUp } from "../../../packages/db/dev-pg.ts
 import { pgArray, rowsFromDataset, rowsFromGame, writeRows, type NetworkRows } from "./writer.ts";
 
 export function isLocalUrl(url: string): boolean {
-  try { return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(url).hostname); } catch { return false; }
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+    if (host === "localhost" || host === "::1" || host === "[::1]" || host === "[::ffff:7f00:1]" || host === "0.0.0.0" || host === "127.1" || host === "127.0.1") return true;
+    const parts = host.split(".");
+    return parts.length === 4 && parts.every((p) => /^\d+$/.test(p) && Number(p) <= 255) && Number(parts[0]) === 127;
+  } catch { return false; }
 }
 
 function toDbVenueStatus(status: VenueStatus): string {
