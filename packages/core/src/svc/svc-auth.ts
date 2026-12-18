@@ -84,7 +84,10 @@ export async function svcSign(
 ): Promise<Record<string, string>> {
   assertSecret(secret);
   assertRequestId(req.id);
-  const ts = req.nowS ?? Math.floor((req.clock ?? defaultClock).now() / 1000);
+  // The verifier reads whole unix seconds (SVC_TS_RE): floor here so a fractional
+  // nowS or clock does not sign a timestamp spelling the verifier refuses as missing.
+  const ts = Math.floor(req.nowS ?? (req.clock ?? defaultClock).now() / 1000);
+  if (!Number.isFinite(ts)) throw new Error("svc timestamp must be a finite number");
   const sig = await hmacHex(
     secret,
     await svcCanonical(req.method, req.path, ts, req.id, req.body),
