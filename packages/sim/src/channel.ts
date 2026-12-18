@@ -4,6 +4,7 @@
 // per-recipient log. The Network under test talks to members only through this.
 import { HELP_TEXT, isDirectSharedLineStop, KEYWORDS, keywordKey, STOP_CONFIRMATION, type Clock, type MemberId } from "@thenetwork/core";
 import { Rng } from "@thenetwork/core";
+import { requireSimulationShare } from "./input.ts";
 
 export type { ChannelKind, DeliveryStatus, Direction, Keyword, MenuOption, Reaction, SimItem, SimMessage, SimMeta, TimeOption } from "@thenetwork/core";
 export { REACTION_TEXT } from "@thenetwork/core";
@@ -38,6 +39,7 @@ export class SimChannel {
   private networkListeners: ((m: SimMessage) => void)[] = [];
 
   constructor(private clock: Clock, private opts: ChannelOptions = {}) {
+    requireSimulationShare(opts.failureRate, "channel failure rate");
     this.rng = new Rng(`channel:${opts.seed ?? 0}`);
   }
 
