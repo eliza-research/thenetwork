@@ -109,16 +109,45 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Every strong-friendship adjective that states well depth, in one table instead
+// of one pattern per adjective. "closer than family" is the same statement without
+// the word friends. Negating one of these reads as somewhat, except closest and
+// closer than family, whose negation stays unread as in their original patterns.
+// A negated say/think hedge ("can't say we're", "cannot say we're", "don't think
+// we're") is a negation too: it reads as somewhat for the table adjectives and
+// must never fall through to the well pattern for closest / closer than family.
+const strongFriendAdjectives = [
+  "best", "closest", "treasured", "cherished", "beloved", "adored", "prized",
+  "esteemed", "respected", "admired", "appreciated", "revered", "honored",
+  "dearest", "precious",
+] as const;
+const strongFriendAdjective = strongFriendAdjectives.join("|");
+const negatedStrongFriendAdjective = strongFriendAdjectives.filter(adjective => adjective !== "closest").join("|");
+const negatedSayThink = String.raw`(?:(?:do|would|could)(?:n['’]?t| not)|can(?:['’]?t| not)|cannot)\s+(?:really\s+)?(?:say|think)\s+`;
+const negatedStrongFriendDepth = new RegExp(
+  String.raw`\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|${negatedSayThink}(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:(?:${negatedStrongFriendAdjective})\s+friends?|besties|bestie|inseparable)\b(?!['’])`,
+  "i",
+);
+// Clause-start bare or my forms, we/they forms, and possessive-singular forms
+// (he's/she is/they're my ... friend). The possessive guard keeps a following
+// relative ("my best friends' sister") from reading as the depth itself, and the
+// lookbehind keeps a negated say/think hedge from reading as well depth.
+const strongFriendDepth = new RegExp(
+  String.raw`(?:^|[.!;,\n])\s*(?:my\s+)?(?:${strongFriendAdjective})\s+friends?\b(?!['’])` +
+  String.raw`|(?<!${negatedSayThink})\b(?:we|they)(?:['’]?re| are|['’]?ve been| have been)\s+(?:very\s+|really\s+)?(?:(?:${strongFriendAdjective})\s+friends|closer\s+than\s+family)\b(?!['’])` +
+  String.raw`|(?<!${negatedSayThink})\b(?:(?:he|she)(?:['’]?s| is)|they(?:['’]?re| are))\s+my\s+(?:${strongFriendAdjective})\s+friends?\b(?!['’])`,
+  "i",
+);
 const likeFamily = String.raw`(?:like (?:family|a (?:sister|brother) to me)|ride or die|thick as thieves|joined at the hip)`;
 const knowInsideOut = String.raw`know (?:him|her|them|each other|one another) (?:inside (?:and )?out|like the back of my hand)`;
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [new RegExp(String.raw`\b(?:not|never|hardly|barely|(?:do|is|are)n['’]?t) (?:really )?(?:${likeFamily}|${knowInsideOut})\b`, "i"), "somewhat"],
   [negatedStrongDepth, "somewhat"],
-  [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
+  [negatedStrongFriendDepth, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
-  [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [strongFriendDepth, "well"],
   [new RegExp(String.raw`(?:^|[.!;,\n])\s*(?:(?:(?:(?:he|she)(?:['’]?s| is)|(?:we|they)(?:['’]?re| are)) )?${likeFamily}|(?:i|we) ${knowInsideOut})[.!]*\s*$`, "i"), "well"],
 ] as const;
 
