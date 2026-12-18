@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { publicAppId, ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity } from "@thenetwork/core";
+import { publicAppId, ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock, seedVenuesForCity, registerCityTimezone, unregisterCityTimezone } from "@thenetwork/core";
 import { createBackend, loadConfig } from "../../../apps/backend/backend.ts";
 import { serveSite } from "../../../apps/site/dev.ts";
 import { site } from "../../../apps/site/sites.ts";
@@ -945,6 +945,35 @@ test.skipIf(!pgAvailable)("calendar invites honor multi-city local timezones (SF
     const loveRes = await sendTurn("love", teenPhone, "cal-sf-love-teen", "calendar invite");
     const loveJson = await loveRes.json() as { reason?: string; replies: string[] };
     expect(loveJson.replies.join(" ")).not.toContain("/api/calendar/invite?code=");
+
+    // A registered city outside CITY_TZ keeps its own timezone too: Austin
+    // (America/Chicago) at 14:00 is 15:00 in New York, so selecting by the
+    // New York time must refuse and selecting by Austin time must match.
+    registerCityTimezone("austin", "America/Chicago");
+    try {
+      const austinSlot = Date.UTC(2026, 10, 20, 20, 0); // 2026-11-20 14:00 Austin
+      await sfRt.unitOfWork((net) => {
+        const st = net.exportState();
+        net.importState({
+          ...st,
+          opps: [
+            ...st.opps,
+            {
+              ...makeOpp("opp-austin-teen", [teenId, peerId], austinSlot, clock.now()),
+              city: "austin",
+              objective: "Teen Austin meetup",
+              venue: "Austin Games",
+            } as unknown as (typeof st.opps)[number],
+          ],
+        });
+      });
+      const austinNycWrong = await (await sendTurn("friendship", teenPhone, "cal-austin-wrong-tz", "calendar invite on 2026-11-20 at 15:00")).json() as { replies: string[] };
+      expect(austinNycWrong.replies[0]).toContain("couldn't find a confirmed upcoming meeting");
+      const austinExact = await (await sendTurn("friendship", teenPhone, "cal-austin-exact-tz", "calendar invite on 2026-11-20 at 14:00")).json() as { replies: string[] };
+      expect(austinExact.replies[0]).toContain("https://friends.help/api/calendar/invite?code=");
+    } finally {
+      unregisterCityTimezone("austin");
+    }
   } finally {
     await sfService.close();
     await sql.close();

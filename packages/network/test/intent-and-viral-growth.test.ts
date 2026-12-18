@@ -447,3 +447,30 @@ describe("Production viral invitesWork, growth-reply vouch handoff, and adult-on
   });
 
 });
+
+describe("natural Peon job search pay floor", () => {
+  test("does not read an hourly rate as annual pay", () => {
+    for (const phrase of [
+      "I'm looking for a remote software engineer job paying $80 an hour",
+      "I'm looking for a remote software engineer job paying $80/hour",
+      "I'm looking for a remote software engineer job paying $80 per hour",
+      "I'm looking for a remote software engineer job paying $2,000 a week",
+      "I'm looking for a remote software engineer job paying $3,000 a month",
+    ]) {
+      expect(peonSearchCommand(phrase), phrase).toMatchObject({
+        kind: "draft",
+        terms: { floorCents: 0 },
+      });
+    }
+    expect(
+      peonSearchCommand(
+        "I'm looking for a remote software engineer job paying $150k a year",
+      ),
+    ).toMatchObject({ kind: "draft", terms: { floorCents: 15_000_000 } });
+    expect(
+      peonSearchCommand(
+        "I'm looking for a remote software engineer job paying $150,000",
+      ),
+    ).toMatchObject({ kind: "draft", terms: { floorCents: 15_000_000 } });
+  });
+});
