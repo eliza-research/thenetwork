@@ -129,6 +129,7 @@ export async function relayBlock(b: Block): Promise<void> {
       "I'm free 10/10/27.",
       "They put me on the schedule for 10/10/27.",
       "I'm free 8/10/25.",
+      "They put me at 9/10/26 for the waitlist.",
     ]) expect([body, relayItem(text(body), baseCtx()).decision]).toEqual([body, "pass"]);
   });
 

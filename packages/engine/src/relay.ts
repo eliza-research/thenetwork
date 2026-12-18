@@ -145,7 +145,7 @@ const numericGrade = /(?:(?:solid|perfect|strong) )?(?:[1-9](?:\.\d+)?|10|one|tw
 const gradeEnd = /(?=$|[!?,;)]|\.(?!\d)| (?:and(?! a half)|while|out of|each|according to|for (?:my|your|looks)|though|tbh|lol)\b)/;
 const assignedMark = R(`${gradeRecipient.source} (?:both |each )?(?:an? )?${numericGrade.source}${gradeEnd.source}`);
 const describedAs = /(?:(?:call(?:ed)?|pegged|classified|label(?:l?ed)?) (?:me|you|her|him|us|them)(?: as)?|(?:put|placed|have|has|had) (?:me|you|her|him|us|them) (?:down as|at|as)|i am|i'?m|you are|you'?re|(?:he|she) is|(?:he|she)'?s)/;
-const outOfTen = /(?<!\b(?:on|for|until|by|from) )\d{1,2}(?:\.\d+)?\s*\/\s*10/;
+const outOfTen = /(?<![\d/])(?<!\b(?:on|for|until|by|from) )\d{1,2}(?:\.\d+)?\s*\/\s*10(?!\s*\/\s*\d)/;
 const relativeRank = R(`(?:above|below|higher|lower|better|worse|out of (?:10|ten)|${outOfTen.source}|looks?[- ]?wise|same (?:league|tier|bracket)|out of (?:my|your|our) league)`);
 const explicitGrade = R(`(?:an? [a-df](?=[+-]|$|[.!?,;]| (?:plus|minus)\\b)|${outOfTen.source}|(?:one|two|three|four|five)[- ]stars?|(?:100|\\d{1,2})(?=%(?:$|[!?,.])))`);
 const personalScale = R(`(?:(?:one|1)(?: *[-–—] *|[- ]to[- ])(?:ten|10)|(?:out of|scale of) (?:ten|10)|${outOfTen.source})`);
