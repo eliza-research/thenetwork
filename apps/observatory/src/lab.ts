@@ -1,12 +1,12 @@
 // Simulation lab (admin-console 3.13, gap 12): start background runs of the experiment arms, watch
 // their status, and read the results (everyone-yes, accept, meetings, judge invariants, canary leaks,
-// minor contacts). Each seed is one child process of packages/network/harness/experiment.ts (the
+// minor contacts). Each seed is one child process of packages/sim/harness/experiment.ts (the
 // same arms and the same judge numbers as the results docs), at most 2 at a time; the rest wait in a
 // queue. Each run is saved to runs/lab/<id>.json and loaded again when the server starts.
 import { RealClock, type Clock } from "@thenetwork/core";
-import { labHasQueueCapacity } from "../../../packages/core/src/generated/labQueue.ts";
-import { spawnProcess } from "../../../packages/core/src/runtime/process.ts";
-import { labAcceptsWork, labRunInterrupted } from "../../../packages/core/src/generated/consolePanels.ts";
+import { labHasQueueCapacity } from "@thenetwork/core/rules/labQueue";
+import { spawnProcess } from "@thenetwork/core/runtime/process";
+import { labAcceptsWork, labRunInterrupted } from "@thenetwork/core/rules/consolePanels";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ export function labEnv(env: Record<string, string | undefined> = process.env): R
 export interface LabOptions {
   /** Where results are saved (default runs/lab). */
   dir?: string;
-  /** The child script (default packages/network/harness/experiment.ts). It gets --app, --only, --days and --seed and prints { results: [...] } JSON. */
+  /** The child script (default packages/sim/harness/experiment.ts). It gets --app, --only, --days and --seed and prints { results: [...] } JSON. */
   script?: string;
   concurrency?: number;
   disabled?: boolean;
@@ -102,7 +102,7 @@ export class Lab {
 
   constructor(o: LabOptions = {}) {
     this.dir = o.dir ?? join(REPO, "runs", "lab");
-    this.script = o.script ?? join(REPO, "packages", "network", "harness", "experiment.ts");
+    this.script = o.script ?? join(REPO, "packages", "sim", "harness", "experiment.ts");
     this.concurrency = o.concurrency ?? LAB_LIMITS.concurrency;
     this.clock = o.clock ?? new RealClock();
     this.loaded = o.disabled ? Promise.resolve() : this.load();

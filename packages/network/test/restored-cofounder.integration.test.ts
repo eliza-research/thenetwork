@@ -3,7 +3,7 @@ import { MemoryStore, runStored } from "../src/store.ts";
 import { Mini } from "./mini.ts";
 
 test("a restored cofounder reply saves only stated details and opens no goal", async () => {
-  const w = new Mini([{ id: "a", name: "Amira Lynn", age: 33 }], { app: "peon" });
+  const w = new Mini([{ id: "a", name: "Amira Lynn", age: 33 }], { app: "career" });
   await w.onboard("a");
   const store = new MemoryStore();
   const saved = w.net.exportState();

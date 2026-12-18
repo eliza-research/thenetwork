@@ -1,10 +1,10 @@
-import { observatoryCompletionBooking, observatoryMeetingHeld } from "../../../packages/core/src/generated/observatoryRoster.ts";
+import { observatoryCompletionBooking, observatoryMeetingHeld } from "@thenetwork/core/rules/observatoryRoster";
 // Health alerts (admin-console 3.10), the PRD 28.2 scorecard and growth, computed the same way in
 // both modes. Each source gathers the inputs (game: run records and the Network; real: rows and
 // events) and these functions do the arithmetic, so the two modes cannot drift apart.
-import { matcherHeartbeatMillis, millisPerHour, missedMatcherHeartbeat, nearReviewDeadline, safetyDueAt, safetyOverdue, waitExceedsSla } from "../../../packages/core/src/generated/operationsTiming.ts";
-import { reviewLate } from "../../../packages/core/src/generated/reviewDeadline.ts";
-import { confirmsProactiveDelivery, interruptionProxyWindowMs, observedMembershipMs, stopRejectsInterruption } from "../../../packages/core/src/generated/consolePanels.ts";
+import { matcherHeartbeatMillis, millisPerHour, missedMatcherHeartbeat, nearReviewDeadline, safetyDueAt, safetyOverdue, waitExceedsSla } from "@thenetwork/core/rules/operationsTiming";
+import { reviewLate } from "@thenetwork/core/rules/reviewDeadline";
+import { confirmsProactiveDelivery, interruptionProxyWindowMs, observedMembershipMs, stopRejectsInterruption } from "@thenetwork/core/rules/consolePanels";
 import { DAY, HOUR, type MemberId } from "@thenetwork/core";
 import { URGENT_REPORTS } from "@thenetwork/network";
 import { ENJOYED } from "./projector.ts";

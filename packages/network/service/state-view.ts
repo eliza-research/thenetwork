@@ -1,5 +1,5 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { viewPolicy } from "../../core/src/generated/outboundAdmission.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { viewPolicy } from "@thenetwork/core/rules/outboundAdmission";
 
 export class StateView {
   private loaded = "";

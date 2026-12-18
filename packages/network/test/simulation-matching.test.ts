@@ -21,7 +21,7 @@ describe("simulationMatching app lock enforcement", () => {
     const w = new Mini([
       { id: "a", name: "Ana", age: 29, area: "Williamsburg", interests: ["coffee", "hiking"] },
       { id: "b", name: "Ben", age: 30, area: "Williamsburg", interests: ["coffee", "hiking"] },
-    ], { app: "friends", matchingEnabled: false, plans: false, growth: false });
+    ], { app: "friendship", matchingEnabled: false, plans: false, growth: false });
 
     await w.onboard("a", "b");
     expect(w.net.memberList().filter(m => m.stage === "active")).toHaveLength(2);

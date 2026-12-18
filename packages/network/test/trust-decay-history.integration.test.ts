@@ -46,7 +46,7 @@ describe.skipIf(!pgAvailable)("trust decay history (NetworkService, Postgres)", 
   test("decay survives restarts with a balanced history and never reopens a closed case", async () => {
     const clock = new SimClock(START);
     const make = () => new NetworkService({
-      url: URL_, clock, instance: "trust-decay", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friends:nyc" }],
+      url: URL_, clock, instance: "trust-decay", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "friendship:nyc" }],
       tokens: `safety:${SAFETY}`, webhookSecret: SECRET, network: { seed: 1, matchingEnabled: false }, photoStorage: null, notify: false,
       adapter: () => new DryRunAdapter(() => {}),
     });
@@ -60,16 +60,16 @@ describe.skipIf(!pgAvailable)("trust decay history (NetworkService, Postgres)", 
       await res.text();
       clock.advance(MINUTE);
     };
-    const state = () => s.runtimeFor("friends")!.readState(n => n.exportState());
+    const state = () => s.runtimeFor("friendship")!.readState(n => n.exportState());
     const restart = async () => { await s.close(); s = svc = make(); await s.start(); };
     const tickAt = async (day: number) => { clock.set(START + day * DAY); await s.tick(); return state(); };
 
     const ids: string[] = [];
     for (let i = 0; i < 4; i++) {
       const phone = `+1212555018${i}`;
-      await text(phone, "friends");
+      await text(phone, "friendship");
       await text(phone, `${["Ari", "Bea", "Cy", "Dee"][i]}, 34`);
-      const [row] = await sql`select m.id from network.members m join platform.phone_identities p on p.person_id = m.person_id where m.app_id = 'friends' and p.e164 = ${phone}`;
+      const [row] = await sql`select m.id from network.members m join platform.phone_identities p on p.person_id = m.person_id where m.app_id = 'friendship' and p.e164 = ${phone}`;
       ids.push(row!.id as string);
       if (i < 3) await text(phone, SPAM);
       if (i === 2) await text(phone, SPAM);
@@ -79,7 +79,7 @@ describe.skipIf(!pgAvailable)("trust decay history (NetworkService, Postgres)", 
     expect(ids.map(id => initial.trust.find(t => t.id === id)?.score ?? 0)).toEqual([3, 3, 6, 0]);
 
     const closedCase = initial.cases.find(c => c.memberId === closed)!;
-    const close = await s.fetch(new Request("http://127.0.0.1:4848/apps/friends/safety/close", { method: "POST",
+    const close = await s.fetch(new Request("http://127.0.0.1:4848/apps/friendship/safety/close", { method: "POST",
       headers: { authorization: `Bearer ${SAFETY}`, "content-type": "application/json" }, body: JSON.stringify({ caseId: closedCase.id, note: "review complete" }) }));
     expect(close.status).toBe(200);
     expect(await close.json()).toEqual({ ok: true });

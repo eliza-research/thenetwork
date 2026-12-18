@@ -1,5 +1,5 @@
 // spec/photoUploadPage.md, "The server answer decides between saved, refused, closed and a retry"
-import type { PhotoAnswer, PhotoAnswerKind, PhotoBatch, PhotoLinkStatus, PhotoLinkStatusKind } from "../../../core/src/generated/photoUploadPage.ts";
+import type { PhotoAnswer, PhotoAnswerKind, PhotoBatch, PhotoLinkStatus, PhotoLinkStatusKind } from "@thenetwork/core/rules/photoUploadPage";
 import { type StepAnswer, stepCall } from "./stepPages.ts";
 
 /** The refusal of one photo that the page shows. A server reason that the page does not know is `other`. */

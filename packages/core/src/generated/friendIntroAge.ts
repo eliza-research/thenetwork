@@ -61,7 +61,7 @@ export function lawAnyDoubtMakesUnready(birthExact: boolean, ageConflict: boolea
 
 /** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
 //@ pure
-export function friendsVerifyPasses(withMinor: boolean, teenReady: boolean, staffVerified: boolean): boolean {
+export function friendshipVerifyPasses(withMinor: boolean, teenReady: boolean, staffVerified: boolean): boolean {
   return staffVerified || (withMinor && teenReady);
 }
 
@@ -69,21 +69,21 @@ export function friendsVerifyPasses(withMinor: boolean, teenReady: boolean, staf
 //@ pure
 export function lawTeenReadyNeedsNoStaffVerify(staffVerified: boolean): boolean {
   //@ ensures \result === true
-  return friendsVerifyPasses(true, true, staffVerified);
+  return friendshipVerifyPasses(true, true, staffVerified);
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
 //@ pure
 export function lawUnreadyNeedsStaffVerify(withMinor: boolean, staffVerified: boolean): boolean {
   //@ ensures \result === true
-  return friendsVerifyPasses(withMinor, false, staffVerified) === staffVerified;
+  return friendshipVerifyPasses(withMinor, false, staffVerified) === staffVerified;
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / A teen-ready person in a roster with a minor needs no staff verification on friends.help (spec/friendIntroAge.md) @throws {never} */
 //@ pure
 export function lawAdultRosterNeedsStaffVerify(teenReady: boolean, staffVerified: boolean): boolean {
   //@ ensures \result === true
-  return friendsVerifyPasses(false, teenReady, staffVerified) === staffVerified;
+  return friendshipVerifyPasses(false, teenReady, staffVerified) === staffVerified;
 }
 
 /** Story: Introduce a minor for friendship only to people close in age / A pair with a minor needs teen introductions not stopped, a friendship lane and the age rule (spec/friendIntroAge.md) @throws {never} */

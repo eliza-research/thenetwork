@@ -1,6 +1,6 @@
-import type { AppId } from "../../platform/src/apps.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { carriedTrustHoldRecordAllowed, durableStaffHoldCoversApp, durableStaffHoldLiftAllowed } from "../../core/src/generated/staffSafetyService.ts";
+import type { AppId } from "@thenetwork/platform/apps";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { carriedTrustHoldRecordAllowed, durableStaffHoldCoversApp, durableStaffHoldLiftAllowed } from "@thenetwork/core/rules/staffSafetyService";
 
 export class StaffHoldStateChanged extends Error {}
 

@@ -44,7 +44,7 @@ describe("operations timing: reviews, safety queues, and matcher heartbeat", () 
     expect(waitExceedsSla(NOW, NOW - 4 * HOUR - 1, 4 * HOUR)).toBe(true);
 
     const alerts = healthAlerts(baseAlertInput({
-      sla: { app: "slop", hours: 4 },
+      sla: { app: "love", hours: 4 },
       reviewOpen: [
         { deadline: NOW, queuedAt: NOW - 12 * HOUR }, // overdue at exact deadline (not near)
         { deadline: NOW - 10 * MINUTE, queuedAt: NOW - 12 * HOUR }, // overdue past deadline
@@ -83,7 +83,7 @@ describe("operations timing: reviews, safety queues, and matcher heartbeat", () 
     });
     const state: ObsState = {
       version: 1,
-      env: { mode: "real", app: "slop", label: "REAL", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true } },
+      env: { mode: "real", app: "love", label: "REAL", dataset: "pg", capabilities: { canStep: false, canIntervene: false, hiddenTruth: false, readOnly: true } },
       clock: { now: NOW, start: NOW - DAY, day: 1, playing: false, speed: 0, waitingForPlayer: false },
       members: [],
       edges: [],
@@ -103,7 +103,7 @@ describe("operations timing: reviews, safety queues, and matcher heartbeat", () 
         alerts: healthAlerts(baseAlertInput({ reviewExpired: 2 })),
       },
     };
-    expect(appHealth("slop", state, 4)).toMatchObject({ reviewBacklog: 2, slaMisses: 3, slaHours: 4, worst: "bad" });
+    expect(appHealth("love", state, 4)).toMatchObject({ reviewBacklog: 2, slaMisses: 3, slaHours: 4, worst: "bad" });
   });
 
   test("the all-apps line counts the same held review items as the app's Overview", () => {

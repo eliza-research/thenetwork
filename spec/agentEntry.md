@@ -22,23 +22,23 @@ type McpEndpoint = NoEndpoint | SiteEndpoint | OpenAiEndpoint
 
 pure val endpointHost: AppKey = Ntwrk
 
-pure def pluginListsSkill(plugin: Plugin, app: AppKey): bool = plugin == ClaudePlugin or app != Slop
+pure def pluginListsSkill(plugin: Plugin, app: AppKey): bool = plugin == ClaudePlugin or app != Love
 
 pure def pluginEndpoint(plugin: Plugin, app: AppKey): McpEndpoint =
   if (plugin == ClaudePlugin) SiteEndpoint
-  else if (app == Slop) NoEndpoint
+  else if (app == Love) NoEndpoint
   else OpenAiEndpoint
 
 pure def appEndpointPath(app: AppKey): str =
   if (app == Ntwrk) "/mcp"
-  else if (app == Slop) "/mcp/slop"
-  else if (app == Peon) "/mcp/peon"
+  else if (app == Love) "/mcp/slop"
+  else if (app == Career) "/mcp/peon"
   else "/mcp/friends"
 
 pure def appOpenAiEndpointPath(app: AppKey): str =
   if (app == Ntwrk) "/mcp/openai"
-  else if (app == Slop) "/mcp/slop/openai"
-  else if (app == Peon) "/mcp/peon/openai"
+  else if (app == Love) "/mcp/slop/openai"
+  else if (app == Career) "/mcp/peon/openai"
   else "/mcp/friends/openai"
 
 pure def endpointPath(endpoint: McpEndpoint, app: AppKey): str =
@@ -62,12 +62,12 @@ pure def lawOpenAiManifestServerIsAListedApp(app: AppKey): bool =
 pure def lawClaudePluginListsEverySkill(app: AppKey): bool =
   pluginListsSkill(ClaudePlugin, app) and pluginEndpoint(ClaudePlugin, app) == SiteEndpoint
 
-pure def lawOpenAiPluginNeverUsesTheSlopEndpoint(app: AppKey): bool =
-  endpointPath(pluginEndpoint(OpenAiPlugin, app), app) != appOpenAiEndpointPath(Slop)
+pure def lawOpenAiPluginNeverUsesTheLoveEndpoint(app: AppKey): bool =
+  endpointPath(pluginEndpoint(OpenAiPlugin, app), app) != appOpenAiEndpointPath(Love)
 
-pure def lawOpenAiPluginOmitsSlop(app: AppKey): bool =
-  (pluginListsSkill(OpenAiPlugin, app) iff app != Slop) and
-  ((pluginEndpoint(OpenAiPlugin, app) == NoEndpoint) iff app == Slop)
+pure def lawOpenAiPluginOmitsLove(app: AppKey): bool =
+  (pluginListsSkill(OpenAiPlugin, app) iff app != Love) and
+  ((pluginEndpoint(OpenAiPlugin, app) == NoEndpoint) iff app == Love)
 ```
 
 ### The entry decides the route, and the agent loads only the app's own skill
@@ -90,7 +90,7 @@ pure def skillFor(app: AppKey): str = brandFor(app).skillName
 pure def routeFor(entryKind: EntryKind, app: AppKey): Route =
   if (entryKind == NoEntry) NoRoute
   else if (entryKind == FromUpdateLink) UpdatesRoute
-  else if (entryKind == FromOpenAiPlugin and app == Slop) NoRoute
+  else if (entryKind == FromOpenAiPlugin and app == Love) NoRoute
   else SkillRoute
 
 pure def canArrive(s: Entry, entryKind: EntryKind): bool = s.phase == NotArrived and entryKind != NoEntry
@@ -105,8 +105,8 @@ pure def resolveSkill(s: Entry, wantsSignup: bool): Entry =
   else { ...s, skill: skillFor(s.app),
          phase: if (wantsSignup or s.entry == FromSite) FollowingSkill else Explaining }
 
-pure def lawOpenAiPluginHasNoSlopRoute(entryKind: EntryKind): bool =
-  (entryKind == FromOpenAiPlugin) implies routeFor(entryKind, Slop) == NoRoute
+pure def lawOpenAiPluginHasNoLoveRoute(entryKind: EntryKind): bool =
+  (entryKind == FromOpenAiPlugin) implies routeFor(entryKind, Love) == NoRoute
 
 pure def lawRouteNeedsAPluginSkill(app: AppKey): bool =
   (routeFor(FromOpenAiPlugin, app) == SkillRoute) iff pluginListsSkill(OpenAiPlugin, app)
@@ -119,8 +119,8 @@ pure def alwaysSkillOnlyAfterResolution(s: Entry): bool =
 pure def alwaysSkillMatchesApp(s: Entry): bool =
   (s.phase == FollowingSkill or s.phase == Explaining) implies s.skill == skillFor(s.app)
 
-pure def alwaysOpenAiPluginNeverReachesSlop(s: Entry): bool =
-  s.entry == FromOpenAiPlugin implies s.skill != skillFor(Slop)
+pure def alwaysOpenAiPluginNeverReachesLove(s: Entry): bool =
+  s.entry == FromOpenAiPlugin implies s.skill != skillFor(Love)
 
 pure def alwaysSitePromptStartsSignup(s: Entry): bool =
   s.entry == FromSite implies s.phase != Explaining
