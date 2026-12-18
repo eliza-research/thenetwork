@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ageWrite } from "../src/age.ts";
+import { ageWrite, floorAfterErasure } from "../src/age.ts";
 
 const at = Date.UTC(2026, 11, 13, 12);
 const standing = { person: undefined, floor: undefined };
@@ -12,5 +12,12 @@ describe("ageWrite birth-date canonicalisation", () => {
   });
   test("a real birth date still writes", () => {
     expect(ageWrite(standing, { kind: "birthDate", birthDate: 19900504 }, at)).toBeDefined();
+  });
+});
+
+describe("floorAfterErasure", () => {
+  test("a known age of 0 is preserved as the age floor", () => {
+    const floor = { age: 0, at, readings: null, firstExact: false };
+    expect(floorAfterErasure({ person: undefined, floor }, at)).toMatchObject({ age: 0, at });
   });
 });
