@@ -4,6 +4,7 @@ import { TwinExternalLeakError } from "@vibestack/thenetwork";
 import { pgAvailable } from "../../db/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
+  assertEmulateStackTokens,
   assertLocalDevPostgresUrl,
   bootEmulateStack,
   EMULATE_DEFAULT_PORTS,
@@ -64,6 +65,30 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(() => assertLocalDevPostgresUrl("http://127.0.0.1:54341/network", customEnv)).toThrow(/postgres:\/\//i);
     expect(() => assertLocalDevPostgresUrl("postgres://dev@127.0.0.1:54341/bad-db!", customEnv)).toThrow(/Invalid database name/i);
     expect(() => resolveAllowedDevPgPort({ OBSERVATORY_PG_PORT: "99999" })).toThrow(/Invalid OBSERVATORY_PG_PORT/i);
+  });
+
+  test("refuses staff tokens that would not round-trip and tokens reused across roles", () => {
+    const base = {
+      admin: "admin-token-0123456789abcdef",
+      reviewer: "reviewer-token-0123456789abc",
+      safety: "safety-token-0123456789abcdef",
+      analyst: "analyst-token-0123456789abcde",
+      observatory: "observatory-token-0123456789ab",
+      proxySecret: "proxy-secret-0123456789abcdef0",
+    };
+    expect(() => assertEmulateStackTokens(base)).not.toThrow();
+    expect(() => assertEmulateStackTokens({ ...base, admin: "chosen,admin:second-chosen" })).toThrow(
+      /admin token must not contain a comma/,
+    );
+    expect(() => assertEmulateStackTokens({ ...base, analyst: " padded-token " })).toThrow(
+      /analyst token must not contain a comma or leading\/trailing whitespace/,
+    );
+    expect(() => assertEmulateStackTokens({ ...base, analyst: base.admin })).toThrow(
+      /admin and analyst tokens must differ/,
+    );
+    expect(() => assertEmulateStackTokens({ ...base, observatory: base.proxySecret })).toThrow(
+      /observatory and proxySecret tokens must differ/,
+    );
   });
 
   test("unifies CLI defaults with EMULATE_DEFAULT_PORTS and parses --no-world, --tick-ms, --time-scale", () => {
