@@ -139,7 +139,7 @@ function generateWorld(opts: GeneratorOptions): { personas: Persona[]; latent?: 
     opts.cities && opts.cities.length > 0
       ? Object.fromEntries(opts.cities.map(c => [c, 1 / opts.cities!.length]))
       : { sf: 0.5, nyc: 0.5 };
-  const cityW = { ...baseCityW, ...opts.cityWeights };
+  const cityW = Object.fromEntries(activeCities.map(c => [c, opts.cityWeights?.[c] ?? baseCityW[c] ?? 0]));
   const mix = { ...ARCHETYPE_MIX, ...opts.archetypeMix };
   const advRate = opts.adversarialRate ?? 0.06;
   const disclosureRate = opts.disclosureRate ?? 0.3;
