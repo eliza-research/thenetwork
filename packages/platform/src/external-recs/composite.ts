@@ -8,6 +8,7 @@ import {
   externalRecAllowedForAge,
   externalRecAllowedInApp,
   fullJitterDelayMs,
+  isQuarantinedHost,
   HierarchicalGcraLimiter,
   MultiSignalCircuitBreaker,
   rankExternalRecs,
@@ -600,7 +601,7 @@ export class CompositeExternalRecProvider {
       if (this.quarantinedSimHashes.has(item.simHashHex.toLowerCase())) return false;
       try {
         const host = new URL(item.url).hostname.toLowerCase();
-        if (this.quarantinedDomains.has(host)) return false;
+        if (isQuarantinedHost(host, this.quarantinedDomains)) return false;
       } catch {
         return false;
       }
