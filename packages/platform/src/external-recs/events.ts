@@ -62,6 +62,12 @@ export function extractJsonLdEvents(html: string): Array<Record<string, unknown>
         if (!node || typeof node !== "object") continue;
         const obj = node as Record<string, unknown>;
         if (Array.isArray(obj["@graph"])) queue.push(...obj["@graph"]);
+        // schema.org subEvent (single object or array) is how festival and
+        // conference pages list their sessions; walk it like @graph so the
+        // sessions are extracted, not just the parent event.
+        const subEvent = obj.subEvent;
+        if (Array.isArray(subEvent)) queue.push(...subEvent);
+        else if (subEvent && typeof subEvent === "object") queue.push(subEvent);
         if (Array.isArray(obj.itemListElement)) {
           for (const el of obj.itemListElement) {
             if (el && typeof el === "object") {
