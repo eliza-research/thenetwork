@@ -468,7 +468,22 @@ export async function runThenetworkEmulateCli(
     }
 
     if (subcommand === "refresh-hashes") {
-      const allowVerified = rest.includes("--allow-verified");
+      if (rest.includes("--help") || rest.includes("-h")) {
+          out("Usage: refresh-hashes [--downgrade-verified | --allow-verified] [--manifest <path>] [--json]\n  Recompute contractHash for every entry in the emulator manifest from disk.\n  Refuses (exit 1, nothing written) when a verified entry's files changed since verification.");
+          return 0;
+        }
+        for (let i = 0; i < rest.length; i += 1) {
+          const arg = rest[i]!;
+          if (arg === "--allow-verified" || arg === "--downgrade-verified" || arg === "--json") continue;
+          if (arg === "--manifest") {
+            if (!rest[i + 1] || rest[i + 1]!.startsWith("--")) throw new Error("refresh-hashes: --manifest requires a path value");
+            i += 1;
+            continue;
+          }
+          if (arg.startsWith("--manifest=") && arg.length > "--manifest=".length) continue;
+          throw new Error(`refresh-hashes: unknown argument "${arg}"`);
+        }
+        const allowVerified = rest.includes("--allow-verified");
       const downgradeVerified = rest.includes("--downgrade-verified");
       if (allowVerified && downgradeVerified) {
         throw new Error("refresh-hashes: --allow-verified and --downgrade-verified are mutually exclusive");
