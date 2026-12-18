@@ -8,7 +8,7 @@ import { dirname, join, relative } from "node:path";
 import { build as buildWorker, formatMessages } from "esbuild";
 import { parse as parseYaml } from "yaml";
 import { mcpUrlFor, skillsConfig } from "./skills.config.ts";
-import { isDevLoopbackAllowed } from "../../packages/core/src/dev-loopback.ts";
+import { isDevLoopbackAllowed, isLoopbackHostname } from "../../packages/core/src/dev-loopback.ts";
 import { RUN_WORKER_FIRST, SITE_KEYS } from "./deploy/router.ts";
 import { APP_IDS, APPS, PAGES_PROJECT, stagingSiteOrigins } from "../../packages/platform/src/apps.ts";
 import { siteApp } from "./prerender.ts";
@@ -64,7 +64,7 @@ export function turnstileScriptUrl(env: Record<string, string | undefined> = pro
   if (!raw) return "";
   try {
     const parsed = new URL(raw);
-    const loopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
+    const loopback = isLoopbackHostname(parsed.hostname);
     if (parsed.protocol !== "http:" || !loopback || parsed.username || parsed.password || parsed.hash) return "";
     if (parsed.pathname !== "/turnstile/v0/api.js") return "";
     return `${parsed.origin}${parsed.pathname}`;
