@@ -284,10 +284,22 @@ export function extractRuntimeConfigDiffsFromPatch(
   const found: RuntimeConfigDiff[] = [];
   const seen = new Set<string>();
   let currentFile = changedPaths[0] ?? "unknown";
+  let pendingOldFile: string | undefined;
 
   for (const rawLine of diffText.split(/\r?\n/)) {
+    if (rawLine.startsWith("--- a/")) {
+      pendingOldFile = normalizeRepoPath(rawLine.slice(6)).normalized || rawLine.slice(6);
+      continue;
+    }
     if (rawLine.startsWith("+++ b/")) {
       currentFile = normalizeRepoPath(rawLine.slice(6)).normalized || rawLine.slice(6);
+      pendingOldFile = undefined;
+      continue;
+    }
+    if (rawLine === "+++ /dev/null") {
+      // A deleted file has no +++ b/ header; its removed lines belong to the --- a/ path.
+      if (pendingOldFile) currentFile = pendingOldFile;
+      pendingOldFile = undefined;
       continue;
     }
     if (rawLine.startsWith("+++ ") || rawLine.startsWith("--- ")) continue;
