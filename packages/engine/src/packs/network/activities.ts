@@ -98,10 +98,20 @@ export const activityAllAges = (a: Pick<ActivityType, "allAges" | "ageMin" | "ri
 
 export const venueAllAges = (v: Pick<Venue, "allAges" | "ageMin">): boolean => v.allAges === true && allAgesMarkValid(true, v.ageMin, true, false);
 
-/** Activities whose tags include an event's tag (public listings become plan activities with a fixed venue and time). */
+/**
+ * Activities whose tags include an event's tag (public listings become plan activities with a fixed
+ * venue and time), best tag match first: the planner takes the first activity for a listed event, so
+ * a cleanup tagged volunteering/gardening/dogs must resolve to park_cleanup, not to the earlier
+ * food_bank_shift that shares only "volunteering" (and would mislabel the shift and raise its age
+ * floor to 18). Ties keep taxonomy order.
+ */
 export function activitiesForTags(tags: readonly string[]): ActivityType[] {
   const ts = new Set(tags.map(t => t.toLowerCase()));
-  return ACTIVITIES.filter(a => a.tags.some(t => ts.has(t)));
+  return ACTIVITIES
+    .map((activity, index) => ({ activity, index, matches: new Set(activity.tags.filter(t => ts.has(t))).size }))
+    .filter(entry => entry.matches > 0)
+    .sort((a, b) => b.matches - a.matches || a.index - b.index)
+    .map(entry => entry.activity);
 }
 
 /**
