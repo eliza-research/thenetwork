@@ -277,7 +277,7 @@ export function parseCitedFacts(x: unknown, max = 12): CitedFact[] {
   for (const e of x) {
     if (!e || typeof e !== "object") continue;
     const o = e as Record<string, unknown>;
-    const fact = str(o.fact, 300);
+    const fact = str(o.fact, 300) || str(o.clause, 300);
     if (!fact) continue;
     out.push({ ref: str(o.ref, 12), field: str(o.field, 80), fact });
     if (out.length >= max) break;
