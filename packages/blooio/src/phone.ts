@@ -23,6 +23,12 @@ export function toE164(raw: string): string | null {
   let digits = body.replace(/\D/g, "");
   if (s.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
+  // NANP numbers (a bare 10 digits, or 11 starting with the country code 1) also have a
+  // central-office (exchange) code whose first digit is 2-9, like the area code: a 0 or 1
+  // there ("212-155-0101") is not a plausible phone number either.
+  const nanp = !plus && digits.length === 10 ? digits
+    : digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : null;
+  if (nanp && /[01]/.test(nanp[3]!)) return null;
   let out: string;
   if (plus) out = `+${digits}`;
   else if (digits.length === 10) out = `+1${digits}`;
