@@ -388,6 +388,39 @@ describe("5 new adult-only OON career/gig/cofounder/talent providers", () => {
     expect(minor.items).toEqual([]);
   });
 
+  test("Upwork non-USD money is not presented as USD priceCents", async () => {
+    const upwork = new UpworkGigProvider();
+    let requestBody = "";
+    const res = await upwork.fetchCandidates(
+      makeQuery({ publicTags: ["typescript"] }),
+      {
+        clock: fixedClock,
+        env: { PLATFORM_ENV: "production", UPWORK_API_TOKEN: "upw_oauth_tok" },
+        userAgent: "TheNetworkTest/1.0",
+        timeoutMs: 5_000,
+        maxResponseBytes: 256 * 1024,
+        allowLiveNetwork: true,
+        fetchImpl: async (_input, init) => {
+          requestBody = String(init?.body ?? "");
+          return new Response(JSON.stringify({
+            data: {
+              marketplaceJobPostings: {
+                edges: [
+                  { node: { id: "eur1", ciphertext: "~01eur", title: "TypeScript API", description: "Build resolvers.", amount: { rawValue: "1500", currency: "EUR" }, skills: [] } },
+                  { node: { id: "gbp1", ciphertext: "~01gbp", title: "TypeScript API", description: "Build resolvers.", hourlyBudgetMin: { rawValue: "60", currency: "GBP" }, hourlyBudgetMax: { rawValue: "80", currency: "GBP" }, skills: [] } },
+                  { node: { id: "usd1", ciphertext: "~01usd", title: "TypeScript API", description: "Build resolvers.", amount: { rawValue: "1500", currency: "USD" }, skills: [] } },
+                ],
+              },
+            },
+          }), { status: 200 });
+        },
+      },
+    );
+    expect(res.ok).toBe(true);
+    expect(requestBody).toContain("hourlyBudgetMax { rawValue currency }");
+    expect(res.candidates.map(c => c.priceCents)).toEqual([undefined, undefined, 150_000]);
+  });
+
   test("RentAHuman uses RENTAHUMAN_API_KEY + X-API-Key + /api/bounties; Upwork supports POST /graphql; YC converts annual salaryMaxCents; HN does 2-step story_ lookup", async () => {
     // 1. RentAHuman REST /api/bounties + X-API-Key from RENTAHUMAN_API_KEY
     const rah = new RentAHumanBountiesProvider();
