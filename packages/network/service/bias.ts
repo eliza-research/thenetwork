@@ -39,13 +39,13 @@ export function biasRows(members: readonly BiasMember[], opps: readonly BiasOpp[
   const reached = opps.filter(o => biasOpportunityInWindow(o.createdAt, from, now) && biasOpportunityReached(o.stage, o.closedFrom ?? ""));
   const held = opps.filter(o => biasDateHeld(o.stage, o.meetingAt !== undefined, o.meetingAt ?? 0, from, now));
   const pairDates = new Map<string, number>();
-  for (const o of held) if (biasSinglePair(o.participants.length)) { const k = [...o.participants].sort().join("|"); pairDates.set(k, (pairDates.get(k) ?? 0) + 1); }
+  for (const o of held) { const pair = [...new Set(o.participants)].sort(); if (biasSinglePair(pair.length)) { const k = JSON.stringify(pair); pairDates.set(k, (pairDates.get(k) ?? 0) + 1); } }
   return adults.map(m => ({
     group: quintile.get(m.id) ?? "unrated",
     memberMonths: (now - Math.max(m.joinedAt!, from)) / MONTH,
     proposals: reached.filter(o => o.participants.includes(m.id)).length,
     dates: held.filter(o => o.participants.includes(m.id)).length,
-    secondDates: [...pairDates].filter(([k, n]) => biasPairMetAgain(n) && k.split("|").includes(m.id)).length,
+    secondDates: [...pairDates].filter(([k, n]) => biasPairMetAgain(n) && (JSON.parse(k) as string[]).includes(m.id)).length,
   }));
 }
 
