@@ -68,7 +68,7 @@ async function teenSnapshotAfter(seed: number): Promise<FriendshipSnapshot> {
 export async function friendshipScheduleGates(b: Block): Promise<void> {
   await friendshipReachableVenueGate(b);
   await friendshipActivityDurationGate(b);
-  await b.run("friends repeat plans keep the local weekday and time across DST, with the minimum lead", () => {
+  await b.run("friendship repeat plans keep the local weekday and time across DST, with the minimum lead", () => {
     const s = friendshipSnapshotAfter(1);
     // Replay a positive meetup from the seeded world at the clock changes, plus an ordinary week.
     // Inspect the real planner's timestamps before the harness rounds them to weekly slot indices.
@@ -306,7 +306,7 @@ export async function friendshipScheduleGates(b: Block): Promise<void> {
 }
 
 export async function friendshipReachableVenueGate(b: Block): Promise<void> {
-  await b.run("Friends planning prefers the open public venue that fits both partners' travel limits", () => {
+  await b.run("Friendship planning prefers the open public venue that fits both partners' travel limits", () => {
     const venues = PLAN_VENUES.filter(venue => venue.id === "pier-45" || venue.id === "central-reservoir");
     const ids = ["a", "b"];
     const slot = Date.UTC(2026, 9, 10, 14);
@@ -338,7 +338,7 @@ export async function friendshipReachableVenueGate(b: Block): Promise<void> {
 }
 
 export async function friendshipActivityDurationGate(b: Block): Promise<void> {
-  await b.run("Friends checks availability through the end of the actual activity", () => {
+  await b.run("Friendship checks availability through the end of the actual activity", () => {
     const venue = PLAN_VENUES.find(v => v.id === "inwood-hill")!;
     const ids = ["a", "b", "c"];
     const mini = new Mini(ids.map((id, index) => ({ id, name: ["Ada", "Bev", "Cam"][index]!, age: 30, area: "Inwood", interests: ["hiking"] })));

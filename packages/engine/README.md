@@ -33,7 +33,7 @@ The [Clef CLI](../sim/clef-fit.ts) runs the [fitter](src/packs/love/clef-fit/ind
 | `networkPack` | The Network | `src/packs/network/` (also holds the member vocabulary, `vocabulary.ts`) | [app packs core](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-app-packs-core.md) |
 | `lovePack` | slop.date | `src/packs/love/` | [love pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-love-pack.md) |
 | `careerPack` | peon.biz | `src/packs/career/` | [career pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-career-pack.md) |
-| `friendshipPack` | friends.help | `src/packs/friendship/` | [friends pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md) |
+| `friendshipPack` | friends.help | `src/packs/friendship/` | [friendship pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md) |
 
 Import each pack from `@thenetwork/engine`. Platform uses [`@thenetwork/engine/photos`](src/photos.ts) for screening and rating and owns upload validation and storage.
 
@@ -160,7 +160,7 @@ can introduce a person aged 13 to 17 for friendship.
 - Each other person in the roster is aged 13 to 18 and is teen ready. The birth date of each other person is at most 2 calendar years from the birth date of the minor.
 - `World.minDay` and `World.maxDay` are the earliest and the latest civil date at `input.now`.
 - The pack declares the lanes with `LaneDef.minors`. `validatePack` refuses `"teenFriendship"` outside those categories.
-- `candidateAgeReason` also needs a teen generator (`teenGenerator`). These are ntwrk `intent_to_capability` and `group_composer`, friends `friend_circle` and `activity_partner`, member requests and friends plans.
+- `candidateAgeReason` also needs a teen generator (`teenGenerator`). These are ntwrk `intent_to_capability` and `group_composer`, friendship `friend_circle` and `activity_partner`, member requests and friends plans.
 - `candidateAgeReason` also needs the shape of a friendship meeting (`teenIntroShape`). Every person has a teen role, the meeting is one-to-one or a small group, there is no `via` and no event anchor.
 - A roster with a minor has at most 6 people (`teenRosterSizeAllowed`).
 - A roster with a minor that has no generator, format or roles fails `candidateAgeReason`.
