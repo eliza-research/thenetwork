@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { Children, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../../lib/cn.ts";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "../Table.tsx";
 import { VisuallyHidden } from "../VisuallyHidden.tsx";
@@ -29,6 +29,7 @@ export type DataTableProps = ComponentProps<"table"> & {
 
 /** Records that share their fields, under one row of column names. */
 export function DataTable({ columns, caption, empty, className, children, ...props }: DataTableProps) {
+  const hasRows = Children.toArray(children).length > 0;
   return (
     <Table className={className} {...props}>
       {caption ? <TableCaption>{caption}</TableCaption> : null}
@@ -43,7 +44,7 @@ export function DataTable({ columns, caption, empty, className, children, ...pro
       </TableHeader>
       <TableBody>
         {children}
-        {empty ? (
+        {empty && !hasRows ? (
           <TableRow>
             <TableCell colSpan={columns.length} className="text-muted-foreground">
               {empty}
