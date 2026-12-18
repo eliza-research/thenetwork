@@ -10,7 +10,7 @@ import { readCapped } from "@thenetwork/core/body";
 import { PgPeopleStore } from "./pg-store.ts";
 import { keyedHash } from "./phone.ts";
 import { privateJson } from "./photo-pages.ts";
-import { LIVE_MEMBERSHIP, newPhotoBatchId, PHOTO_APPS, PHOTO_CONSENT, PHOTO_MAX_BYTES, RATER_MAX_PHOTOS, type PhotoRefusal, type PhotoService } from "./photos.ts";
+import { LIVE_MEMBERSHIP, newPhotoBatchId, PHOTO_APPS, PHOTO_CONSENT, PHOTO_MAX_BYTES, RATER_MAX_PHOTOS, sniffType, stripMetadata, type PhotoRefusal, type PhotoService } from "./photos.ts";
 
 export const PHOTO_UPLOAD_PATH = "/api/photos/upload";
 const PHOTO_UPLOAD_LINK_HEADER = "x-photo-upload-link";
@@ -134,12 +134,25 @@ export class PhotoUploadLinks {
       const before = linkOf(row);
       if (before.phase !== "UploadLinkOpen") return { refused: "link_unavailable" as const };
       if (uploadLinkUsable(before, holder, row.app_id === app, at) && !consented && !consentGiven) return { refused: "consent_required" as const };
+      // A batch with no readable photo (for example an HEIC phone photo) is refused
+      // before the link is spent, like the consent refusal above, so the member can
+      // retry with a readable file on the same link instead of asking for a new one.
+      if (uploadLinkUsable(before, holder, row.app_id === app, at)) {
+        const screened = photos.map((bytes): PhotoRefusal | undefined => {
+          const type = sniffType(bytes);
+          if (!type) return "bad_type";
+          try { stripMetadata(bytes, type); } catch { return "bad_image"; }
+          return undefined;
+        });
+        if (screened.every(reason => reason !== undefined)) return { refusedFiles: screened as PhotoRefusal[] };
+      }
       const after = stepLink(before, { type: "redeemUploadLink", holder, sameApp: row.app_id === app, at });
       const spent = after.phase === "UploadLinkSpent" && (consented || await writePhotoConsent(tx, personId, app, at, "link"));
       await tx`update platform.photo_upload_links set used_at = ${new Date(at)}, outcome = ${spent ? "uploaded" : "refused"} where id = ${this.id(token)}`;
       if (!spent) return { refused: "link_unavailable" as const };
       return { personId, linkApp: row.app_id as AppId };
     });
+    if ("refusedFiles" in outcome) return privateJson(422, { ok: false, stored: 0, refused: outcome.refusedFiles });
     if ("refused" in outcome) return outcome.refused === "consent_required" ? privateJson(400, { ok: false, error: "consent_required" }) : privateJson(410, { ok: false, error: "link_unavailable" });
     const stored: string[] = [], refused: PhotoRefusal[] = [];
     const holderRefused = () => this.o.sql.begin(async tx => {
