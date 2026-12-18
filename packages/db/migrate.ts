@@ -123,8 +123,16 @@ export const RENUMBERED: ReadonlyArray<readonly [string, string]> = [
 
 const checksum = (text: string) => createHash("sha256").update(text).digest("hex");
 
+function stripSqlCommentsAndStrings(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .replace(/'(?:''|[^'])*'/g, "''")
+    .replace(/"(?:""|[^"])*"/g, '""');
+}
+
 export function assertMigrationTextAllowed(text: string, id: string): void {
-  if (/\bdrop\s+schema\b/i.test(text)) throw new Error(`migration ${id} drops a schema and is refused before connecting`);
+  if (/\bdrop\s+schema\b/i.test(stripSqlCommentsAndStrings(text))) throw new Error(`migration ${id} drops a schema and is refused before connecting`);
 }
 
 export interface MigrateResult { applied: string[]; skipped: string[] }
