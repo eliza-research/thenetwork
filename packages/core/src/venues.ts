@@ -540,7 +540,9 @@ export function rankVenuesForMatch(
   }
 
   const ranked: VenueCandidateResult[] = [];
+  const rankedVenueIds = new Set<string>();
   for (const venue of venues) {
+    if (rankedVenueIds.has(venue.id)) continue;
     if (venue.city.trim().toLowerCase() !== cityKey || isNameOnlyVenueListing(venue)) continue;
 
     const travelTimes =
@@ -666,6 +668,7 @@ export function rankVenuesForMatch(
       midpointBonus,
     });
 
+    rankedVenueIds.add(venue.id);
     ranked.push({
       venue,
       score,
