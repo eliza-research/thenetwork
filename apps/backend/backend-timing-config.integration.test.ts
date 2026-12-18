@@ -122,3 +122,14 @@ describe.skipIf(!pgAvailable)("deployed backend timing numbers (SD-370)", () => 
     }
   }, 120_000);
 });
+
+describe("backend tick config bounds", () => {
+  test("a tick above the largest setInterval delay stops the boot instead of ticking every 1 ms", () => {
+    const base = { PLATFORM_ENV: "dev", DATABASE_URL: URL_ };
+    for (const bad of ["2147483648", "2592000000"]) {
+      expect(() => loadConfig({ ...base, TICK_MS: bad })).toThrow(/TICK_MS must be a whole number of milliseconds of 1 or more and 2147483647 or less/);
+    }
+    expect(loadConfig({ ...base, TICK_MS: "2147483647" }).tickMs).toBe(2147483647);
+    expect(loadConfig({ ...base, TICK_MS: "60000" }).tickMs).toBe(60000);
+  });
+});
