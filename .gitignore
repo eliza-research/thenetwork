@@ -23,3 +23,6 @@ _apalache-out/
 /.eliza
 **/test/__traces__/bombadil/
 evals/review/judge-answers.jsonl
+
+# Local captures await review before import into vibestack-emulators.
+/emulators/captures/

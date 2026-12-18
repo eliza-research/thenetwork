@@ -3,19 +3,19 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { isMinor, SimClock, verifyLumaWebhookSignature } from "../../packages/core/src/index.ts";
 import { serveHttp, type HttpServer } from "../../packages/core/src/runtime/http.ts";
-import { startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
 import {
   BrowserAgentRunner,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
-} from "../../packages/mock-services/src/browser-agent.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
 
 const runBrowserSuite =
   Boolean(process.env.PLAYWRIGHT_MODULE) || process.env.REQUIRE_BROWSER_AGENTS === "1";
 const describeBrowser = runBrowserSuite ? describe : describe.skip;
 
 describeBrowser("Browser Agent E2E — Events Twins (Luma Signed Webhook, Meetup, Partiful, Eventbrite, Parks, 0 Timeleft)", () => {
-  let mock: MockServicesServer;
+  let mock: EmulatorProcess;
   let webhookReceiver: HttpServer;
   let clock: SimClock;
   let browser: PlaywrightBrowserLike;
@@ -36,7 +36,7 @@ describeBrowser("Browser Agent E2E — Events Twins (Luma Signed Webhook, Meetup
         return Response.json({ ok: true });
       },
     });
-    mock = await startMockServices({ port: 0, clock, seed: 303 });
+    mock = await startEmulatorProcess({ startMs: clock.now(), seed: 303 });
     const pw = await loadPlaywrightModule();
     browser = await pw.chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] });
   });

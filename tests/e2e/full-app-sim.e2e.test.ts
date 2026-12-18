@@ -7,7 +7,7 @@
 // spec/venueSelection.md, "Story: Maintain catalog freshness, closure quarantine, and deterministic venue scores"
 // spec/photoRetention.md, "Story: Add and remove photos for private matching"
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { TwinExternalLeakError } from "../../packages/mock-services/src/twin-fetch.ts";
+import { TwinExternalLeakError } from "@vibestack/thenetwork/twin-fetch.ts";
 import {
   ALL_TWENTY_NETWORKS,
   CORE_TWIN_SERVICES,

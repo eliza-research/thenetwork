@@ -20,7 +20,6 @@ export const wholeSuiteTriggers = [
   "**/sites/**",
   "**/packages/ui/src/**",
   "**/packages/design-system/**",
-  "**/packages/mock-services/src/**",
   "**/test/twins/**",
   "**/emulators/**",
   "**/packages/platform/src/env.ts",

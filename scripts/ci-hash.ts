@@ -37,7 +37,7 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   "pipeline-love": ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
   audit: ["packages/db", "packages/network/db", "packages/platform/db", "data/synthetic", "sites", "apps/site", "packages/design-system", "deploy"],
-  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "sites", "apps/site", "packages/design-system", "packages/mcp/src/pages", "packages/mock-services", "test/twins", "deploy"],
+  "full-app": ["packages/db", "packages/network/db", "packages/platform/db", "sites", "apps/site", "packages/design-system", "packages/mcp/src/pages", "emulators/manifest.json", "test/twins", "deploy"],
 };
 
 const QUINT_SHARED_FILES = [
@@ -224,7 +224,6 @@ export function quintShardHash(models: readonly string[], root = process.cwd()):
 const BROWSER_TEST_DIRS = [
   "tests/e2e",
   "tests/qa",
-  "packages/mock-services/test",
   "sites/test",
   "test",
 ] as const;

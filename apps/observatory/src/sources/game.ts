@@ -15,10 +15,9 @@ import {
 } from "@thenetwork/core";
 import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore } from "@thenetwork/core/trajectory";
 import type { RunRecord } from "@thenetwork/core";
-import { startMockServices, type MockServicesServer } from "@thenetwork/mock-services";
 import {
-  computeMetrics, DEFAULT_START, DualResponseEngine, generatePersonas, PolicyPersonaAgent, StubNetwork, UNIFIED_SCENARIO_MAP, UnifiedSimCoordinator, World,
-  type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
+  computeMetrics, DEFAULT_START, DualResponseEngine, generatePersonas, PolicyPersonaAgent, startEmulatorProcess, StubNetwork, UNIFIED_SCENARIO_MAP, UnifiedSimCoordinator, World,
+  type EmulatorProcess, type Persona, type ResponseMode, type SimSpeedPreset, type SimStepPreset, type UnifiedChaosRule, type UnifiedFunnelEvent, type UnifiedScenarioId,
 } from "@thenetwork/sim";
 import {
   buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scrubSqlRows, validateReadOnlyAnalyticsSql,
@@ -174,8 +173,8 @@ export class GameSource implements DataSource {
   private speedPreset: Exclude<SimSpeedPreset, "paused"> = "60x";
   private teenStop = false;
   private chaosRules = new Map<string, UnifiedChaosRule>();
-  private mockServer?: MockServicesServer;
-  private mockStarting?: Promise<MockServicesServer>;
+  private mockServer?: EmulatorProcess;
+  private mockStarting?: Promise<EmulatorProcess>;
   private externalMockUrl?: string;
   private ownsMockServer = false;
   private unified?: UnifiedSimCoordinator;
@@ -447,9 +446,9 @@ export class GameSource implements DataSource {
     this.draining = false;
   }
 
-  private async ensureMockServer(): Promise<MockServicesServer> {
+  private async ensureMockServer(): Promise<EmulatorProcess> {
     if (this.mockServer) return this.mockServer;
-    this.mockStarting ??= startMockServices({ port: 0, hostname: "127.0.0.1", seed: this.opts.seed, startMs: this.start })
+    this.mockStarting ??= startEmulatorProcess({ seed: this.opts.seed, startMs: this.start })
       .then(handle => {
         this.mockServer = handle;
         this.ownsMockServer = true;

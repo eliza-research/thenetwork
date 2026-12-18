@@ -86,7 +86,7 @@ import {
   BrowserAgentRunner,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
-} from "../../mock-services/src/browser-agent.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
 import {
   bootSimulationMode,
   mintCfAccessJwt,
@@ -94,8 +94,8 @@ import {
   TwinExternalLeakError,
   type SimulationModeRuntime,
   type TrafficLog,
-} from "../../mock-services/src/index.ts";
-import { getLastTwilioOtp } from "../../mock-services/src/services/twilio.ts";
+} from "@vibestack/thenetwork";
+import { getLastTwilioOtp } from "@vibestack/thenetwork/services/twilio.ts";
 import { calendarSchedulingBridgeFromEnv } from "@thenetwork/network/service/calendar-scheduling";
 import { BlooioAdapter } from "@thenetwork/network/service/channel";
 import { formatExternalRecsSms } from "@thenetwork/network/service/fallback";

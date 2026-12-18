@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DAY, Rng, SimClock, canBeMatched, canJoin, hash32, isMinor } from "@thenetwork/core";
-import { startMockServices } from "../../mock-services/src/index.ts";
+import { startMockServices } from "@vibestack/thenetwork";
 import {
   ALL_EXTERNAL_CITIZEN_ARCHETYPES,
   FULL_APP_SIM_DEFAULT_START_MS,

@@ -18,13 +18,13 @@ import {
   BrowserAgentRunner,
   loadPlaywrightModule,
   resolveChromiumExecutablePath,
-} from "../../packages/mock-services/src/browser-agent.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
 import {
   bootSimulationMode,
   TwinExternalLeakError,
   type SimulationModeRuntime,
-} from "../../packages/mock-services/src/index.ts";
-import { getLastTwilioOtp } from "../../packages/mock-services/src/services/twilio.ts";
+} from "@vibestack/thenetwork";
+import { getLastTwilioOtp } from "@vibestack/thenetwork/services/twilio.ts";
 import { BlooioAdapter } from "../../packages/network/service/channel.ts";
 import { NetworkService, WEBHOOK_PATH, WORK_EMAIL_WEBHOOK_PATH } from "../../packages/network/service/service.ts";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";

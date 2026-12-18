@@ -10,21 +10,22 @@ import {
   buildVenueReservationDeepLink,
   GooglePlacesNewVenueProvider,
 } from "../../packages/platform/src/venue-provider.ts";
-import { buildMockServicesEnv, startMockServices, type MockServicesServer } from "../../packages/mock-services/src/index.ts";
-import { DEFAULT_CLOUD_STAGING_TOKEN } from "../../packages/mock-services/src/services/cloud-auth.ts";
-import { createTwinFetch } from "../../packages/mock-services/src/twin-fetch.ts";
+import { buildMockServicesEnv } from "@vibestack/thenetwork/twin-env.ts";
+import { startEmulatorProcess, type EmulatorProcess } from "@vibestack/thenetwork/process.ts";
+import { DEFAULT_CLOUD_STAGING_TOKEN } from "@vibestack/thenetwork/services/cloud-auth.ts";
+import { createTwinFetch } from "@vibestack/thenetwork/twin-fetch.ts";
 import {
   BrowserAgentRunner,
   loadPlaywrightModule,
   type PlaywrightBrowserLike,
-} from "../../packages/mock-services/src/browser-agent.ts";
+} from "@vibestack/thenetwork/browser-agent.ts";
 
 const runBrowserSuite =
   Boolean(process.env.PLAYWRIGHT_MODULE) || process.env.REQUIRE_BROWSER_AGENTS === "1";
 const describeBrowser = runBrowserSuite ? describe : describe.skip;
 
 describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reservation Deep-Links & Cloud SSO PKCE Handoff", () => {
-  let mock: MockServicesServer;
+  let mock: EmulatorProcess;
   let callbackServer: HttpServer;
   let clock: SimClock;
   let browser: PlaywrightBrowserLike;
@@ -50,7 +51,7 @@ describeBrowser("Browser Agent E2E — Google Places Closure Quarantine, Reserva
         return new Response("Not found", { status: 404 });
       },
     });
-    mock = await startMockServices({ port: 0, clock, seed: 505 });
+    mock = await startEmulatorProcess({ startMs: clock.now(), seed: 505 });
     const pw = await loadPlaywrightModule();
     browser = await pw.chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-gpu"] });
   });

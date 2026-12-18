@@ -14,7 +14,7 @@ import {
   type LLM,
 } from "@thenetwork/core";
 import { BufferedTrajectoryWriter, MemoryTrajectoryKeyRing, MemoryTrajectoryManifestStore, R2TrajectoryBlobStore } from "@thenetwork/core/trajectory";
-import { startMockServices } from "../../mock-services/src/index.ts";
+import { startMockServices } from "@vibestack/thenetwork";
 import {
   DualResponseEngine,
   SimClockController,
