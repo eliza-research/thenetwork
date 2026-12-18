@@ -228,7 +228,7 @@ test("packages/mock-services/emulators/manifest.json passes readManifest, manife
   const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files));
   for (const directory of ["services", "twins/services"]) {
     const services = `node_modules/@vibestack/thenetwork/${directory}`;
-    const sources = readdirSync(path.join(REPO_ROOT, services)).filter((file) => file.endsWith(".ts") && !file.startsWith("corp-"));
+    const sources = readdirSync(path.join(REPO_ROOT, services)).filter((file) => file.endsWith(".ts"));
     expect(sources.length).toBeGreaterThan(0);
     for (const file of sources) expect(registeredFiles).toContain(`${services}/${file}`);
   }

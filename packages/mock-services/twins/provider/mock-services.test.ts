@@ -671,7 +671,7 @@ describe("Vibestack external HTTP contracts", () => {
     const registeredFiles = new Set(manifest.entries.flatMap((e) => e.files)
       .filter((file) => file.startsWith(`${serviceDir}/`) && file.endsWith(".ts")));
     const serviceFiles = readdirSync(path.join(REPO_ROOT, serviceDir))
-      .filter((f) => f.endsWith(".ts") && !f.startsWith("corp-"))
+      .filter((f) => f.endsWith(".ts"))
       .map((f) => `${serviceDir}/${f}`);
     expect(registeredFiles).toEqual(new Set(serviceFiles));
 
