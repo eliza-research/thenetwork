@@ -81,6 +81,24 @@ function presenceRow(p: PresenceRecord | import("@thenetwork/core").Presence): R
   return { member_id: p.memberId, city: p.city, type: p.type, areas: pgArray(p.areas), from_at: date(p.from), to_at: date(p.to) };
 }
 
+/**
+ * The consent Network's stored state with every declined-at-join member taken out. rowsFromGame
+ * keeps only a tombstone member row for them (nothing kept, docs/network.md 6.3), so the state
+ * written beside it must not carry their member, trust, case, deferred-send or request entries
+ * either. Other state fields pass through unchanged.
+ */
+export function stateWithoutDeclined<T extends object>(state: T, gone: ReadonlySet<string>): T {
+  if (!gone.size) return state;
+  const raw = state as Record<string, unknown>;
+  const without = (rows: unknown, key: string) =>
+    Array.isArray(rows) ? rows.filter(row => !(row && typeof row === "object" && gone.has(String((row as Record<string, unknown>)[key])))) : rows;
+  const out: Record<string, unknown> = { ...raw };
+  for (const [field, key] of [["members", "id"], ["trust", "id"], ["cases", "memberId"], ["deferred", "memberId"], ["requests", "memberId"]] as const) {
+    if (Array.isArray(raw[field])) out[field] = without(raw[field], key);
+  }
+  return out as T;
+}
+
 /** Rows from a live game world: everything the simulation produced so far. */
 export function rowsFromGame(g: GameSource): NetworkRows {
   const r = empty();
@@ -172,7 +190,7 @@ export function rowsFromGame(g: GameSource): NetworkRows {
   for (const run of s.runs) r.matching_runs.push({ id: run.id, at: date(run.at), city: run.city ?? null, engine_version: run.engineVersion, proposals: run.proposals, wall_ms: run.wallMs, summary: run });
   // The consent Network's stored state and its request rows, written per actual city network (<app>:<city>).
   if (g.consent) {
-    const state = g.consent.exportState();
+    const state = stateWithoutDeclined(g.consent.exportState(), gone);
     for (const q of consoleRows(state).requests) if (kept(q.member_id as string)) r.requests.push(q);
     const memberCity = new Map<string, City>();
     for (const m of s.members.values()) if (!gone.has(m.id) && isCity(m.city)) memberCity.set(m.id, m.city);
