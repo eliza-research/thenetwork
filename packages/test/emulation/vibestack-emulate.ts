@@ -261,6 +261,15 @@ export function auditThenetworkExternalServices(
   const resolvedRoot = path.resolve(root);
   const manifestPath = options?.manifestPath ?? EMULATOR_MANIFEST;
   const scanDirs = options?.scanDirs ?? PRODUCTION_SCAN_DIRS;
+  if (scanDirs.length === 0) {
+    throw new Error("audit scanDirs must not be empty: an audit of no directories would pass without scanning production code");
+  }
+  for (const dir of scanDirs) {
+    const fullDir = path.resolve(resolvedRoot, dir);
+    if (!dir.trim() || !fs.existsSync(fullDir) || !fs.statSync(fullDir).isDirectory()) {
+      throw new Error(`audit scanDir does not exist or is not a directory: ${JSON.stringify(dir)}`);
+    }
+  }
 
   const rawAudit = auditExternalServices(resolvedRoot, { manifestPath, scanDirs });
   const extendedRefs = scanExtendedEnvReferences(resolvedRoot, scanDirs);
