@@ -3300,37 +3300,53 @@ export function availabilityTags(body: string, now?: number, tz: string = "Ameri
   for (const [d, parts] of refusedDayParts) refused.set(d, new Set(parts));
   const defaults = new Set<number>();
   const give = (ds: number[], p: string) => ds.forEach(d => (out.get(d) ?? out.set(d, new Set()).get(d)!).add(p));
-  let pending: number[] = [], group: number[] = [], prevPart = false;
-  const lead: string[] = [];
+  let pending: number[] = [], pendingGroups: number[][] = [], group: number[] = [], prevPart = false;
+  const lead: string[] = [], leadBound: boolean[] = [];
   for (let i = 0; i < toks.length; i++) {
     const k = toks[i]!;
     if (k.days) {
       if (prevPart) group = [];
       pending.push(...k.days);
+      if (k.days.length) pendingGroups.push(k.days);
       prevPart = false;
     } else if (k.part) {
       const leading = /^(?:mornings?|afternoons?|lunch|evenings?|nights?|after work)(?:\s*(?:,|and|&|\/)\s*(?:mornings?|afternoons?|lunch|evenings?|nights?|after work))?\s+on\s+/.test(t.slice(k.at));
       const dayAhead = toks.slice(i + 1).some(x => x.days?.length);
+      if (pending.length && lead.length && pendingGroups.length > 1 && !leading && !k.refused) {
+        const last = pendingGroups[pendingGroups.length - 1]!;
+        lead.forEach(p => give(pending.slice(0, pending.length - last.length), p));
+        give(last, k.part);
+        group = last; pending = []; pendingGroups = []; lead.length = 0; leadBound.length = 0;
+        prevPart = true;
+        continue;
+      }
       if (pending.length && lead.length && (leading || dayAhead)) {
         lead.forEach(p => give(pending, p));
         pending = [];
+        pendingGroups = [];
         group = [];
-        lead.length = 0;
+        lead.length = 0; leadBound.length = 0;
         if (k.refused) refusedLead.add(k.part);
-        else lead.push(k.part);
+        else { lead.push(k.part); leadBound.push(leading); }
         prevPart = true;
         continue;
       }
       const ds = pending.length ? pending : prevPart && !leading ? group : [];
       if (ds.length) {
-        group = ds; pending = [];
+        if (pending.length && lead.length && pendingGroups.length === 1) {
+          lead.forEach((part, j) => { if (leadBound[j]) give(ds, part); });
+          const unbound = lead.filter((_, j) => !leadBound[j]);
+          lead.length = 0; lead.push(...unbound);
+          leadBound.length = 0; leadBound.push(...unbound.map(() => false));
+        }
+        group = ds; pending = []; pendingGroups = [];
         if (k.refused) for (const d of ds) {
           (refused.get(d) ?? refused.set(d, new Set()).get(d)!).add(k.part);
           defaults.add(d);
         }
         else give(ds, k.part);
       } else if (k.refused) refusedLead.add(k.part);
-      else lead.push(k.part);
+      else { lead.push(k.part); leadBound.push(leading); }
       prevPart = true;
     }
   }

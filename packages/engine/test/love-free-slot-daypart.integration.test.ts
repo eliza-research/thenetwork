@@ -28,4 +28,15 @@ test("a stated day part stays with its day group in free slots", () => {
   expect(freeSlots(["I am free weekdays, mornings"])).toEqual([]);
   expect(freeSlots(["I am free weekday mornings, and evenings"])).toEqual(weeknights);
   expect(freeSlots(["I am free weekend mornings, and evenings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
+  expect(freeSlots(["I am free mornings on Saturday and Sunday evenings"])).toEqual(["sat_day", "sun_eve"]);
+  expect(freeSlots(["I am free evenings on Saturday and Sunday mornings"])).toEqual(["sat_eve", "sun_day"]);
+  expect(freeSlots(["I am free mornings on Monday and Tuesday evenings"])).toEqual(["tue_eve"]);
+  expect(freeSlots(["I am free mornings on Saturday and Sunday evenings and Monday mornings"])).toEqual(["sat_day", "sun_eve"]);
+  // One multi-day token (weekends/weekdays) is a single group: a lead part and a
+  // trailing part both belong to every day it expands to, never split across them.
+  expect(freeSlots(["I am free mornings on weekends evenings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
+  expect(freeSlots(["I am free mornings on weekends and evenings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
+  expect(freeSlots(["I am free evenings on weekends and mornings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
+  expect(freeSlots(["I am free mornings on the weekend and evenings"])).toEqual(["sat_day", "sat_eve", "sun_day", "sun_eve"]);
+  expect(freeSlots(["I am free mornings on weekdays and evenings"])).toEqual(weeknights);
 });
