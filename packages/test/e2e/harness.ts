@@ -1,4 +1,4 @@
-// The whole platform in one process, wired as in production (docs/runbook-platform.md section 2):
+// The whole platform in one process, wired as in production (README.md#run-it):
 //   four site servers (the built static files, and the production router code, apps/site/deploy/router.ts, for
 //   /api/*, /mcp, /oauth/* and /.well-known/oauth-*)  ->  the shared backend (apps/backend
 //   createBackend, the Network service, the platform API, the MCP server)  ->  Postgres (:54339, a

@@ -2,7 +2,7 @@
 // unranked slates with must-have checkmarks, no scores to employers, pay range on every job,
 // verified employers, current-employer blocking, an employer scam check, and a protected-attribute
 // firewall (sealed attributes never enter a snapshot; proxies are never read).
-// Design and results: docs/results/2026-10-08-career-pack.md.
+// Design and results: archived 2026-10-08 career pack report.
 //
 //   entities   candidates (members) and job seats (one member per open job, capacity = openings; schema.ts)
 //              (the service builds seats from job postings and keeps their capacity: seats.ts)

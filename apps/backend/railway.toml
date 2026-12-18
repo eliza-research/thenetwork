@@ -1,6 +1,6 @@
-# Railway config as code for the shared backend service (docs/deploy.md, section 2).
+# Railway config as code for the shared backend service (README.md#deployment).
 # In the service settings, set "Config-as-code path" to /apps/backend/railway.toml.
-# Environment variables are not set here: they live in the Railway service (docs/deploy.md, section 2.3).
+# Environment variables are not set here: they live in the Railway service (.env.example).
 
 [build]
 builder = "DOCKERFILE"

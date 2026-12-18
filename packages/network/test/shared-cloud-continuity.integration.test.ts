@@ -243,7 +243,7 @@ test.skipIf(!pgAvailable)("signed iMessage, Cloud web sign-in and MCP keep the s
     expect(webReturn.status).toBe(303);
     expect(webReturn.headers.get("location")).toBe("/phone");
     const webToken = web.jar.get("__Host-sid");
-    if (!webToken) throw new Error("The Friends browser callback did not set a session");
+    if (!webToken) throw new Error("The Friendship browser callback did not set a session");
     const webSession = await network.people.getSession(tokenHash(webToken, env.PLATFORM_SESSION_SECRET));
     expect(webSession).toMatchObject({ app, personId: person.id, revokedAt: null });
     const webMe = await request("/api/me", {}, web);

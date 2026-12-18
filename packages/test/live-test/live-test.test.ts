@@ -1235,7 +1235,7 @@ describe("LT-CORE-17 signed Friendship qualification", () => {
     expect(preflight.cases[0]?.classification).toBe("blocked");
   });
 
-  it("checks local Friends and named fixtures independently of a database URL", async () => {
+  it("checks local Friendship and named fixtures independently of a database URL", async () => {
     const friendship = getCaseById("LT-CORE-17")!;
     const generic = getCaseById("LT-CORE-07")!;
     const listener = createServer();

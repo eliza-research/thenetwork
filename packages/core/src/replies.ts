@@ -1,6 +1,6 @@
 import { coordinatedStopClause, matchesSpokenAppDomain, refusalStopsLine, sharedLineStopStatementStops, stopWordAllowsCourtesy, textRefusalStops, type StopConjunct } from "./generated/carrierConsent.ts";
 import { participationWithdrawalReading } from "./generated/probeReply.ts";
-import { isDomainId } from "./types.ts";
+import { isDomainId, toAppId } from "./types.ts";
 
 // Member reply understanding (audit 2026-10-08 network-consent-2, plugin-prototypes-12).
 // Deterministic, no model. One shared parser for "did the member say yes?" and "does the member
@@ -1014,7 +1014,8 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
   if (o.apps?.some(a => {
     const domain = a.toLowerCase();
     const id = domain.split(".")[0];
-    return (leave && (appLeaveNamesDomain(leave, domain) || leave.name === id))
+    const canonical = toAppId(id);
+    return (leave && (appLeaveNamesDomain(leave, domain) || leave.name === id || (canonical && toAppId(leave.name) === canonical)))
       || (app && (domain === app || id === app.split(".")[0]));
   })) return { match: "likely", scope: "app", lang };
   const clauses = optOutClauses(raw, norm, clause => readsTextRefusal(clause)

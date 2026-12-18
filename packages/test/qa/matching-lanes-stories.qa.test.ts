@@ -210,7 +210,7 @@ import {
 } from "../../core/src/generated/venueSelection.ts";
 import { defineStoryFlow } from "./qa-helpers.ts";
 
-describe("Matching, Outreach, Venues, Groups, Friends, Love, Career, and Photo Policy Story QA", () => {
+describe("Matching, Outreach, Venues, Groups, Friendship, Love, Career, and Photo Policy Story QA", () => {
   test("matchLane, matchingBudgets, matchingHistory, and opportunityLifecycle govern lane symmetry, budgets, and review-before-probe", async () => {
     const flow = defineStoryFlow({
       id: "qa-matching-lanes-budgets-lifecycle",

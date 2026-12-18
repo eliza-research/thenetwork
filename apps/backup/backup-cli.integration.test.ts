@@ -1,4 +1,4 @@
-// The backup command line (docs/deploy.md section 8) on the dev Postgres, run as the operator
+// The backup command line on the dev Postgres, run as the operator
 // runs it: `node --import tsx apps/backup/backup.ts` in a child process. A local S3-compatible
 // stub stands in for R2 (no real bucket, no network). The dump holds member data, so the files the
 // job keeps must be the files its log says it keeps.

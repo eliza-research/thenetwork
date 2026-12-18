@@ -419,7 +419,7 @@ export function headersFile(app: AppKey, env?: Record<string, string | undefined
 }
 
 /**
- * The agent skill files (docs/research/2026-10-08-skills-plugins-deploy.md 2.2): the site's own skill at
+ * The agent skill files (spec/agentEntry.md): the site's own skill at
  * /SKILL.md and /.well-known/agent-skills/<name>/SKILL.md, and an index with a sha256 digest of the
  * exact bytes. ntwrk.party is the hub: its index lists every app's skill.
  */

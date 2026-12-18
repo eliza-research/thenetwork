@@ -1,4 +1,4 @@
-// The Clef relay classifier: live evaluation and calibration (operator CLI). docs/results/2026-10-09-relay.md section 6.
+// The Clef relay classifier: live evaluation and calibration (operator CLI). See the archived 2026-10-09 relay report section 6.
 // Only `--live` calls Cloudflare Workers AI, and only with CLOUDFLARE_AI_TOKEN and CLOUDFLARE_ACCOUNT_ID
 // set. Every Clef answer is cached in packages/sim/evals/relay/clef-answers.jsonl (keyed by a hash; no text), so a
 // second run, the fit and `pnpm run sim` read the cache. Reports are aggregates only: no message text.
@@ -117,7 +117,7 @@ if (has("max-false-hold")) die("--max-false-hold is now --max-false-block: relay
 const headFalseHold = num("max-false-block", 0.02), l2 = num("l2", 0.003);
 // A mode is eligible only when rules + Clef block at most the same share of honest rows as each head's threshold
 // targets (--max-false-block, 2%; the engine field falseHold is this share). With the earlier 5% limit, direct (2.7% in CV) won and stopped 15.4% of benign-adult
-// texts live (docs/results/2026-10-11-clef-relay-live.md).
+// texts live (archived 2026-10-11 clef relay live report).
 const cmp = compareRelayClefModes(tune.rows, { l2, headFalseHold, maxFalseHold: headFalseHold });
 const fitted: Record<RelayClefMode, RelayClefWeights> = Object.fromEntries(RELAY_CLEF_MODES.map(m => [m, fitRelayClefWeights(tune.rows, { mode: m, l2, maxFalseHold: headFalseHold })])) as Record<RelayClefMode, RelayClefWeights>;
 const report = (label: string, w: RelayClefWeights, cv?: (typeof cmp.modes)[number]) => {
