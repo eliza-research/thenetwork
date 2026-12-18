@@ -648,11 +648,17 @@ export class PublicAtsJobsProvider implements ExternalRecProvider {
         const tags = extractCareerTags([title, department, descriptionText || baseSummary, location], board.system, "Hire");
         const relevance = scoreJobTagRelevance(tags, title, `${department} ${descriptionText || baseSummary}`, query.publicTags);
         if (query.publicTags.length > 0 && relevance <= 0) continue;
+        // Pay ranges usually sit at the end of a full job description, far past
+        // the 400-character snippet above; parse compensation from the whole
+        // description so a stated range still reaches priceCents.
+        const compensationText = stripInlineContacts(
+          cleanExternalSnippet(rawDescription, 32_768),
+        );
         const priceCents = board.system === "ashby"
-          ? extractAshbyCompCents(job, compSummary, descriptionText)
+          ? extractAshbyCompCents(job, compSummary, compensationText)
           : board.system === "lever"
-            ? extractLeverSalaryCents(job, `${compSummary} ${descriptionText}`)
-            : parseCompensationCents(`${compSummary} ${descriptionText}`);
+            ? extractLeverSalaryCents(job, `${compSummary} ${compensationText}`)
+            : parseCompensationCents(`${compSummary} ${compensationText}`);
         const postedAt = parseTimestampMs(
           job.publishedAt ?? job.updated_at ?? job.first_published ?? job.updatedAt ?? job.createdAt ?? job.created_at,
         );
