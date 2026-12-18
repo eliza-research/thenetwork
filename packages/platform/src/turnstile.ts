@@ -38,7 +38,11 @@ export class CloudflareTurnstile implements TurnstileVerifier {
       const r = await Promise.race([call, timeout]);
       if (r.success !== true) return false;
       const normHost = (h: string) => h.trim().toLowerCase().replace(/\.$/, "");
-      if (hostnames?.length && !(typeof r.hostname === "string" && hostnames.map(normHost).includes(normHost(r.hostname)))) return false;
+      // A blank allowlist entry (an unset env var split into [""]) or a blank hostname
+      // in the siteverify answer must not match each other: "" is not a host anyone
+      // allowlisted, and accepting it waves the OTP gate through unchecked.
+      const allowedHosts = (hostnames ?? []).map(normHost).filter(h => h !== "");
+      if (hostnames?.length && !(typeof r.hostname === "string" && normHost(r.hostname) !== "" && allowedHosts.includes(normHost(r.hostname)))) return false;
       if (expectedAction && (typeof r.action !== "string" || r.action !== expectedAction)) return false;
       return true;
     } catch {
