@@ -305,11 +305,24 @@ export interface PlannerInput {
 
 export const venueOpenForSlot = (v: Venue, slot: TimeSlot, durMin: number, tz: string, att: AttentionConfig = DEFAULT_ATTENTION) => {
   const lp = localParts(slot.start, tz);
-  const [o, c] = att.sendTime.weekendDays.includes((lp.weekday + 1) % 7) ? v.hours.weekend : v.hours.weekday;
-  const end = lp.hour + lp.minute / 60 + durMin / 60;
-  if (c > o) return lp.hour >= o && end <= c;
-  // Closes after midnight (e.g. 18-2, engine-attention-plans-21): open from o to c the next day.
-  return (lp.hour >= o && end <= c + 24) || (lp.hour < c && end <= c);
+  const hoursFor = (weekday: number) =>
+    att.sendTime.weekendDays.includes((weekday + 1) % 7) ? v.hours.weekend : v.hours.weekday;
+  const start = lp.hour + lp.minute / 60;
+  const end = start + durMin / 60;
+  const [o, c] = hoursFor(lp.weekday);
+  if (c > o) {
+    if (start >= o && end <= c) return true;
+  } else if (start >= o && end <= c + 24) {
+    // Closes after midnight (e.g. 18-2, engine-attention-plans-21): open from o to c the next day.
+    return true;
+  }
+  // Early morning belongs to the previous day's slot when that slot closes
+  // after midnight. The previous day may use the other hours profile
+  // (Friday night into Saturday, Sunday night into Monday), so reading the
+  // current day's close here both misses a still-open Friday slot on
+  // Saturday and invents one on Monday from a Sunday daytime profile.
+  const [po, pc] = hoursFor((lp.weekday + 6) % 7);
+  return pc <= po && start < pc && end <= pc;
 };
 
 interface Cand { plan: Plan; rank: number }
