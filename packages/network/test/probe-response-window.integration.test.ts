@@ -142,7 +142,8 @@ describe("probeDispatch: A reply or an expired deadline settles the probe", () =
   test.each([
     "I'd be up for it, but none of those times work.", "I'd be up for it, but neither of those works for me.",
     "I'm up for it but none of those work for me", "Yes, I'd be up for that, but those times don't work for me.",
-    "I'm so in, but neither works this week, sorry.",
+    "I'm so in, but neither works this week, sorry.", "I’D BE UP FOR IT, BUT NONE OF THOSE SLOTS WORK!",
+    "I'd be up for it, but those times won't work.",
   ])("%j keeps the yes and offers other times", async text => {
     const { w, id, other } = await probedPair("ntwrk");
     const offered = (lastAsk(w, id, "probe").meta.timeOptions ?? []).map(o => o.start);
@@ -156,12 +157,17 @@ describe("probeDispatch: A reply or an expired deadline settles the probe", () =
     const opp = [...w.net.opps.values()][0]!;
     expect(opp.declinedTimes).toEqual(offered);
     expect(opp.picks?.[id]?.some(t => offered.includes(t))).toBe(false);
+    await w.say(other, "Yes");
+    await w.run(HOUR);
+    expect(w.meetings).toHaveLength(1);
+    expect(offered).not.toContain(w.meetings[0]!.at);
   });
 
   test.each([
     "She said she'd be up for it, but none of those times work.", "I was up for it, but none of those times work.",
     "I'd be up for this job, but none of those times work.", "I'd be up for it, but none of those times work?",
     "I'd be up for it if none of those times work", "I'd be up for it, but none of those times work. Can we do Friday?",
+    "I'd be up for it, but those days don't work.", "I'd be up for it, but these times will not work for me.",
   ])("%j stays open", async text => {
     const { w, id, other } = await probedPair("ntwrk");
     const mark = w.mark();
