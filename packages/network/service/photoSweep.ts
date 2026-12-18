@@ -1,8 +1,8 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgesOf } from "./snapshot.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { PHOTO_APPS, type PhotoHolder, type PhotoService } from "../../platform/src/photos.ts";
+import type { AppId } from "@thenetwork/platform/apps";
+import { PHOTO_APPS, type PhotoHolder, type PhotoService } from "@thenetwork/platform/photos";
 import { LIVE_MEMBERSHIP_STATES } from "./photoIntake.ts";
 
 interface PhotoSweepRuntime { app: { id: AppId }; scoped<T>(fn: (tx: SQL) => Promise<T>): Promise<T> }

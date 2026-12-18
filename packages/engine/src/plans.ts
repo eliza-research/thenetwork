@@ -184,7 +184,7 @@ export function planMemberReason(w: World, id: MemberId, role: Role = "guest"): 
   return r === "interruption_budget" || (r === "contribution_budget" && role !== "host") ? null : r;
 }
 
-export const teenPlanSeat = (w: World, id: MemberId): boolean => teenGroupPlanApp(isFriendshipDomain(w.pack.id) ? "friends" : w.pack.id) && teenCandidateIn(w, id, plansOf(w).lane);
+export const teenPlanSeat = (w: World, id: MemberId): boolean => teenGroupPlanApp(isFriendshipDomain(w.pack.id) ? "friendship" : w.pack.id) && teenCandidateIn(w, id, plansOf(w).lane);
 
 export const planActivityOffered = (rosterHasMinor: boolean, a: ActivityType): boolean =>
   teenActivityOffered(rosterHasMinor, activityAllAges(a), a.adultPlans);
@@ -266,7 +266,7 @@ export interface Plan {
   /** Public place shown in the probe: venue or event name and area. */
   place: { name: string; area?: string };
   window: TimeSlot;
-  /** Exact candidate windows at this venue on a weekly Friends partner review. */
+  /** Exact candidate windows at this venue on a weekly Friendship partner review. */
   reviewedOptions?: TimeSlot[];
   /** Members probed (primary group, plus alternates once backfilled). */
   invited: MemberId[];

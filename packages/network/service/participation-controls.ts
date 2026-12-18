@@ -3,10 +3,10 @@ import {
   changeParticipationCategory, controlRomanceOptIn, pauseUntilWeekdayDaysAhead,
   participationCategoryAllowed, participationControlAllowed, participationControlState,
   quietHoursCommandComplete, quietHoursEmpty, quietHoursOffHour,
-} from "../../core/src/generated/participationControls.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import { canMatchInApp } from "../../platform/src/age.ts";
+} from "@thenetwork/core/rules/participationControls";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import { canMatchInApp } from "@thenetwork/platform/age";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 
 type ParticipationCommand = { kind: "mode"; pause: boolean; durationDays?: number; untilWeekday?: number; untilTomorrow?: boolean }
@@ -17,13 +17,13 @@ const WEEKDAYS: Record<string, number> = { monday: 0, tuesday: 1, wednesday: 2, 
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 const CATEGORY_NAMES = new Map<string, Category>([
-  ["social", "social"], ["friend", "social"], ["friends", "social"], ["friendship", "social"],
+  ["social", "social"], ["friend", "social"], ["friendship", "social"], ["friendship", "social"],
   ["professional", "professional"], ["work", "professional"], ["jobs", "professional"], ["career", "professional"], ["networking", "professional"],
-  ["romance", "romance"], ["dating", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
+  ["romance", "romance"], ["love", "romance"], ["dates", "romance"], ["hobby", "hobby"], ["hobbies", "hobby"],
   ["help", "help"], ["event", "events"], ["events", "events"], ["growth", "growth"], ["invitations", "growth"],
 ]);
 const CATEGORY_LABELS: Record<Category, string> = {
-  social: "Friendship", professional: "Work", romance: "Dating", hobby: "Hobby", help: "Help", events: "Event", growth: "Growth",
+  social: "Friendship", professional: "Work", romance: "Love", hobby: "Hobby", help: "Help", events: "Event", growth: "Growth",
 };
 
 function hourOf(text: string): number | undefined {

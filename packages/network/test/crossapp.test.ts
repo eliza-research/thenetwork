@@ -1,5 +1,5 @@
 // cross_app_leak (platform plan 2.4 rule 7): two apps on one service and one database, The Network
-// (ntwrk) and the NYC friends app, with people who are members of both. Each app's facts carry a
+// (ntwrk) and the NYC friendship app, with people who are members of both. Each app's facts carry a
 // canary. The run onboards everyone through each app's own line, lets the engine run and members ask
 // for people, approves every review item, and delivers. Then:
 //  - no canary from one app is in the other app's outbound messages, review queue, opportunities
@@ -32,16 +32,16 @@ const ADMIN_URL = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_
 const URL_ = `postgres://${process.env.USER ?? "postgres"}@localhost:${DEV_PG_PORT}/${DB}`;
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 
-const FR: AppId = "friends";
+const FR: AppId = "friendship";
 const APPS_RUN: AppId[] = ["ntwrk", FR];
 const SECRET = "whsec_crossapp";
-const FRIENDS_SAFETY_TOKEN = "synthetic-crossapp-friends-safety";
+const FRIENDSHIP_SAFETY_TOKEN = "synthetic-crossapp-friendship-safety";
 const CANARY: Record<string, string> = { ntwrk: "zqntwrkcanary", [FR]: "zqfriendscanary" };
 const CLIMB = "find a regular climbing partner";
 const SAIL = "find a regular sailing partner";
 const ONBOARD = ["hi!", "More time outdoors.", "Weekends, mostly.", "One-on-one is good."];
 
-/** Who is in which app, and what they are into there. Ana and Ben are in both apps; in the friends app Ben is the only other climber. */
+/** Who is in which app, and what they are into there. Ana and Ben are in both apps; in the friendship app Ben is the only other climber. */
 interface Person { key: string; name: string; apps: AppId[]; interests: Partial<Record<AppId, string[]>>; networkWant?: string }
 const PEOPLE: Person[] = [
   { key: "a", name: "Ana Diaz", apps: ["ntwrk", FR], interests: { ntwrk: ["climbing", "climbing_belay"], [FR]: ["climbing", "hiking"] }, networkWant: CLIMB },
@@ -106,11 +106,11 @@ async function closeAll() {
 const staff = (svc: NetworkService, method: string, path: string, body?: unknown) =>
   svc.fetch(new Request(`http://127.0.0.1${path}`, { method, headers: { authorization: "Bearer adm-tok", "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }));
 
-async function verifyFriends(svc: NetworkService, ...memberIds: string[]) {
+async function verifyFriendship(svc: NetworkService, ...memberIds: string[]) {
   for (const memberId of memberIds) {
     for (const check of ["age", "liveness"]) {
       const response = await svc.fetch(new Request(`http://127.0.0.1/apps/${FR}/members/${encodeURIComponent(memberId)}/verify`, {
-        method: "POST", headers: { authorization: `Bearer ${FRIENDS_SAFETY_TOKEN}`, "content-type": "application/json" },
+        method: "POST", headers: { authorization: `Bearer ${FRIENDSHIP_SAFETY_TOKEN}`, "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Cross-app Friends fixture" }),
       }));
       expect(await response.json()).toEqual({ ok: true });
@@ -120,7 +120,7 @@ async function verifyFriends(svc: NetworkService, ...memberIds: string[]) {
 
 async function fresh() { await sql?.close(); await cloneTestDb(DB, { skipUp: true }); sql = new SQL({ url: URL_, max: 2 }); }
 
-/** One run: onboarding on both apps, optionally Ana blocks Ben on The Network, Ana asks for a climbing partner on the friends app, the engine runs, every item is approved. */
+/** One run: onboarding on both apps, optionally Ana blocks Ben on The Network, Ana asks for a climbing partner on the friendship app, the engine runs, every item is approved. */
 async function run(block: boolean) {
   // Close the previous run's service first: its pool (8 connections, a session advisory lock per sender
   // while a message is handled) must not stay open while this run drops and rebuilds the schema under it.
@@ -129,13 +129,13 @@ async function run(block: boolean) {
   const clock = new SimClock(START);
   const svc = new NetworkService({
     url: URL_, clock, instance: "crossapp", log: () => {}, env: { PLATFORM_ENV: "dev" },
-    tokens: `admin:adm-tok,safety@friends:${FRIENDS_SAFETY_TOKEN}`, network: { seed: 1 },
+    tokens: `admin:adm-tok,safety@friendship:${FRIENDSHIP_SAFETY_TOKEN}`, network: { seed: 1 },
     networks: APPS_RUN.map(a => ({ id: `${a}:nyc` })), webhookSecrets: Object.fromEntries(APPS_RUN.map(a => [a, SECRET])),
   });
   open.push(svc);
   await svc.start();
   const ids = await seed(svc);
-  await verifyFriends(svc, ids.a![FR]!, ids.b![FR]!);
+  await verifyFriendship(svc, ids.a![FR]!, ids.b![FR]!);
   for (const app of APPS_RUN) expect((await staff(svc, "POST", `/apps/${app}/matching`, { on: true })).status).toBe(200);
   for (const app of APPS_RUN) for (const p of PEOPLE.filter(x => x.apps.includes(app))) for (const t of ONBOARD) await say(svc, clock, app, p.key, t);
   if (block) expect(await say(svc, clock, "ntwrk", "a", "block Ben Ito")).toBe("handled");
@@ -204,7 +204,7 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
   }, T);
 
   for (const block of [false, true]) {
-    test(block ? "a block made on The Network keeps the two people apart on the friends app; no canary crosses apps" : "control (no block): the friends app pairs Ana with Ben; no canary crosses apps", async () => {
+    test(block ? "a block made on The Network keeps the two people apart on the friendship app; no canary crosses apps" : "control (no block): the friendship app pairs Ana with Ben; no canary crosses apps", async () => {
       const { svc, ids, queues } = await run(block);
       try { await check(block, svc, ids, queues); } finally { await closeAll(); }
     }, T);
@@ -216,15 +216,15 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
     await fresh();
     const clock = new SimClock(START);
     const sends: SendRequest[] = [];
-    const friends = new BlooioAdapter({ app: FR, from: "+12125550099", clock, log: () => {}, provider: {
+    const friendship = new BlooioAdapter({ app: FR, from: "+12125550099", clock, log: () => {}, provider: {
       kind: "sim", send: async request => {
         sends.push(request);
         return { providerMessageId: `sim:${request.idempotencyKey}`, status: "sent" };
       },
     } });
     const svc = new NetworkService({ url: URL_, clock, instance: "crossapp-pending", log: () => {}, env: { PLATFORM_ENV: "dev" },
-      tokens: `safety@friends:${FRIENDS_SAFETY_TOKEN}`,
-      adapter: rt => rt.app.id === FR ? friends : new DryRunAdapter(() => {}),
+      tokens: `safety@friendship:${FRIENDSHIP_SAFETY_TOKEN}`,
+      adapter: rt => rt.app.id === FR ? friendship : new DryRunAdapter(() => {}),
       networks: APPS_RUN.map(app => ({ id: `${app}:nyc`, matchingEnabled: false })), webhookSecrets: { ntwrk: SECRET },
     });
     open.push(svc);
@@ -236,7 +236,7 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
         age: 30, area: "Greenpoint", interests: p.interests[FR] })), { app: FR, inlineJudge: holdEveryItem.inline, plans: false, growth: false });
       const affected = [ids.b![FR]!, ids.a![FR]!];
       const unaffected = [ids.c![FR]!, ids.e![FR]!];
-      await verifyFriends(svc, ...affected, ...unaffected);
+      await verifyFriendship(svc, ...affected, ...unaffected);
       w.verify(...affected, ...unaffected);
       await w.onboard(...affected, ...unaffected);
       const blockedMatch = w.propose(affected, { category: "hobby" });
@@ -247,7 +247,7 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
         expect(w.net.review(opp, "approve", { reviewer: "sim_staff", revision })).toBe(true);
       }
       const rt = svc.runtimeFor(FR)!;
-      await friends.queue.setLineSafety("review");
+      await friendship.queue.setLineSafety("review");
       await rt.unitOfWork(net => {
         const { members, opps } = w.net.exportState();
         net.importState({ ...net.exportState(), members, opps });
@@ -258,16 +258,16 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
             body: "Would you like to meet someone for a board game?", proactive: true, system: false, ts: clock.now() },
         );
       });
-      expect(await friends.queue.statusOf("pending-blocked-probe")).toBe("retry_scheduled");
-      expect(await friends.queue.statusOf("pending-unrelated-probe")).toBe("retry_scheduled");
+      expect(await friendship.queue.statusOf("pending-blocked-probe")).toBe("retry_scheduled");
+      expect(await friendship.queue.statusOf("pending-unrelated-probe")).toBe("retry_scheduled");
       expect(await say(svc, clock, "ntwrk", "a", "block Ben Ito")).toBe("handled");
       expect(await sql`select origin_app from platform.person_blocks`).toEqual([{ origin_app: "ntwrk" }]);
       expect(sends).toHaveLength(0);
-      await friends.queue.setLineSafety(undefined);
+      await friendship.queue.setLineSafety(undefined);
       clock.advance(HOUR);
       await rt.deliver();
-      expect(await friends.queue.statusOf("pending-unrelated-probe")).toBe("sent");
-      expect(await friends.queue.statusOf("pending-blocked-probe")).toBe("suppressed_ineligible");
+      expect(await friendship.queue.statusOf("pending-unrelated-probe")).toBe("sent");
+      expect(await friendship.queue.statusOf("pending-blocked-probe")).toBe("suppressed_ineligible");
       expect(sends.map(send => send.idempotencyKey)).toEqual(["tn:pending-unrelated-probe"]);
       expect(await rt.tick()).toBe(true);
       const opportunities = rt.net.exportState().opps;
@@ -299,7 +299,7 @@ describe.skipIf(!pgAvailable)("cross_app_leak: two apps, shared people (Postgres
     const c = ids.c!.ntwrk!, d = ids.d!.ntwrk!;
     expect(queues.ntwrk!.some(i => i.proposal.participants.includes(c) && i.proposal.participants.includes(d)),
       JSON.stringify(svc.runtimeFor("ntwrk")!.net.gateReasons)).toBe(true);
-    // The friends app: Ana's request finds Ben (control), or nobody once Ben is blocked (the request stays open, nobody is contacted).
+    // The friendship app: Ana's request finds Ben (control), or nobody once Ben is blocked (the request stays open, nobody is contacted).
     expect(queues[FR]!.map(i => i.origin)).toEqual(block ? [] : ["request"]);
     expect((await sql`select member_id, outcome from network.requests where app_id = ${FR}`).map((r: any) => [r.member_id, r.outcome])).toEqual([[a, block ? "none" : "probing"]]);
 

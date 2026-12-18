@@ -1,4 +1,4 @@
-import { declaredEnvironment, devShortcuts, minimumSecretLength, networkBoot, networkBootRefused, productionDeclared, type Environment } from "../../core/src/generated/bootPolicy.ts";
+import { declaredEnvironment, devShortcuts, minimumSecretLength, networkBoot, networkBootRefused, productionDeclared, type Environment } from "@thenetwork/core/rules/bootPolicy";
 import { otpConfigProblems } from "./otp-config.ts";
 import { providerKeyPresent } from "../../core/src/llm.ts";
 export type Env = Record<string, string | undefined>;

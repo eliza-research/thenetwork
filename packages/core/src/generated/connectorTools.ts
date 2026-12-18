@@ -2,7 +2,7 @@
 //@ backend dafny
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
-export type AppId = "Ntwrk" | "Slop" | "Peon" | "Friends";
+export type AppId = "Ntwrk" | "Love" | "Career" | "Friendship";
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
 export type Surface = "FullSurface" | "OpenAiSurface";
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) */
@@ -93,7 +93,7 @@ export function inv(current: Connection): boolean {
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
 //@ pure
 export function appOffered(surface: Surface, app: AppId): boolean {
-  return (surface === "FullSurface" || surface === "OpenAiSurface") && (app === "Ntwrk" || app === "Slop" || app === "Peon" || app === "Friends");
+  return (surface === "FullSurface" || surface === "OpenAiSurface") && (app === "Ntwrk" || app === "Love" || app === "Career" || app === "Friendship");
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
@@ -130,14 +130,14 @@ export function preferenceTool(tool: ToolName): boolean {
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
 //@ pure
 export function toolListed(host: AppId, surface: Surface, tool: ToolName): boolean {
-  return hostServes(surface, host) && (!photoTool(tool) || (host === "Slop" && surface === "FullSurface"));
+  return hostServes(surface, host) && (!photoTool(tool) || (host === "Love" && surface === "FullSurface"));
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
 //@ pure
-export function lawPhotoToolsOnlyOnSlop(host: AppId, surface: Surface, tool: ToolName): boolean {
+export function lawPhotoToolsOnlyOnLove(host: AppId, surface: Surface, tool: ToolName): boolean {
   //@ ensures \result === true
-  return !(photoTool(tool) && toolListed(host, surface, tool)) || (host === "Slop" && surface === "FullSurface");
+  return !(photoTool(tool) && toolListed(host, surface, tool)) || (host === "Love" && surface === "FullSurface");
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
@@ -164,14 +164,14 @@ export function lawOpenAiOffersEveryApp(app: AppId): boolean {
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
 //@ pure
 export function appListed(surface: Surface, host: AppId, app: AppId): boolean {
-  return appOffered(surface, app) && (surface === "FullSurface" || app !== "Slop" || host === "Slop");
+  return appOffered(surface, app) && (surface === "FullSurface" || app !== "Love" || host === "Love");
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
 //@ pure
-export function lawOpenAiListsSlopOnlyAtItsOwnEndpoint(host: AppId): boolean {
+export function lawOpenAiListsLoveOnlyAtItsOwnEndpoint(host: AppId): boolean {
   //@ ensures \result === true
-  return appListed("OpenAiSurface", host, "Slop") === (host === "Slop");
+  return appListed("OpenAiSurface", host, "Love") === (host === "Love");
 }
 
 /** Story: Use my app's connector from my agent / Each surface serves every app, and only the slop.date endpoint of the OpenAI surface names slop.date (spec/connectorTools.md) @throws {never} */
@@ -197,7 +197,7 @@ export function hostBindsApp(host: AppId, app: AppId): boolean {
 /** Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app (spec/connectorTools.md) @throws {never} */
 //@ pure
 export function siteOffersOpenAi(site: AppId, app: AppId): boolean {
-  return hostBindsApp(site, app) && (site === hubHost || app !== "Slop");
+  return hostBindsApp(site, app) && (site === hubHost || app !== "Love");
 }
 
 /** Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app (spec/connectorTools.md) @throws {never} */
@@ -229,9 +229,9 @@ export function lawHubOffersOpenAiForEveryApp(app: AppId): boolean {
 
 /** Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app (spec/connectorTools.md) @throws {never} */
 //@ pure
-export function lawSlopSiteKeepsNoOpenAiSurface(app: AppId): boolean {
+export function lawLoveSiteKeepsNoOpenAiSurface(app: AppId): boolean {
   //@ ensures \result === true
-  return !siteOffersOpenAi("Slop", app);
+  return !siteOffersOpenAi("Love", app);
 }
 
 /** Story: Use my app's connector from my agent / The ntwrk.party host serves every app at its own path, and a grant covers only its own app (spec/connectorTools.md) @throws {never} */
@@ -504,9 +504,9 @@ export function lawUnregisteredAppIsNotAvailable(c: Connection, tool: ToolName, 
 
 /** Story: Use my app's connector from my agent / A connection binds to one host on one surface, and the person connects it in the browser (spec/connectorTools.md) @throws {never} */
 //@ pure
-export function lawOpenAiPluginServerNeverNamesSlop(c: Connection, tool: ToolName): boolean {
+export function lawOpenAiPluginServerNeverNamesLove(c: Connection, tool: ToolName): boolean {
   //@ ensures \result === true
-  return !(c.surface === "OpenAiSurface" && c.host !== "Slop") || callPublicTool(c, tool, "Slop", true).lastResult === "AppNotAvailable";
+  return !(c.surface === "OpenAiSurface" && c.host !== "Love") || callPublicTool(c, tool, "Love", true).lastResult === "AppNotAvailable";
 }
 
 /** Story: Use my app's connector from my agent / A connection binds to one host on one surface, and the person connects it in the browser (spec/connectorTools.md) @throws {never} */
@@ -873,7 +873,7 @@ export function callPhotoTool(c: Connection, tool: ToolName, currentMembership: 
 /** Story: Use my app's connector from my agent / The agent sees the person's photo list and asks to send a photo, but never sees a photo and never confirms a send (spec/connectorTools.md) @throws {never} */
 //@ pure
 export function stepPhotoToolNeedsPhotosScopeAndActive(before: Connection, via: string, after: Connection): boolean {
-  return !((after.lastResult === "PhotoListShown" || after.lastResult === "PhotoRequestAnswered") && after.lastResult !== before.lastResult) || (via === "callPhotoTool" && before.phase === "Connected" && before.hasPhotos && before.status === "Active" && before.host === "Slop");
+  return !((after.lastResult === "PhotoListShown" || after.lastResult === "PhotoRequestAnswered") && after.lastResult !== before.lastResult) || (via === "callPhotoTool" && before.phase === "Connected" && before.hasPhotos && before.status === "Active" && before.host === "Love");
 }
 
 /** Story: Use my app's connector from my agent / The agent sees the person's photo list and asks to send a photo, but never sees a photo and never confirms a send (spec/connectorTools.md) @throws {never} */
@@ -1412,9 +1412,9 @@ export function parseEvent(x: unknown): Event | undefined {
     if (typeof x !== "object" || x === null || Array.isArray(x)) return undefined;
     const raw = x as Record<string, unknown>;
     const type = Object.hasOwn(raw, "type") ? raw.type : undefined;
-    if (type === "connect") { const r0 = Object.hasOwn(raw, "host") ? raw["host"] : undefined; const p0 = (r0 === "Ntwrk" || r0 === "Slop" || r0 === "Peon" || r0 === "Friends") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "surface") ? raw["surface"] : undefined; const p1 = (r1 === "FullSurface" || r1 === "OpenAiSurface") ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "openAiEnabled") ? raw["openAiEnabled"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "connect", host: p0, surface: p1, openAiEnabled: p2 }; }
+    if (type === "connect") { const r0 = Object.hasOwn(raw, "host") ? raw["host"] : undefined; const p0 = (r0 === "Ntwrk" || r0 === "Love" || r0 === "Career" || r0 === "Friendship") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "surface") ? raw["surface"] : undefined; const p1 = (r1 === "FullSurface" || r1 === "OpenAiSurface") ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "openAiEnabled") ? raw["openAiEnabled"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "connect", host: p0, surface: p1, openAiEnabled: p2 }; }
     if (type === "authorize") { const r0 = Object.hasOwn(raw, "withWrite") ? raw["withWrite"] : undefined; const p0 = typeof r0 === "boolean" ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "withProfileRead") ? raw["withProfileRead"] : undefined; const p1 = typeof r1 === "boolean" ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "withPhotos") ? raw["withPhotos"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "authorize", withWrite: p0, withProfileRead: p1, withPhotos: p2 }; }
-    if (type === "callPublicTool") { const r0 = Object.hasOwn(raw, "tool") ? raw["tool"] : undefined; const p0 = (r0 === "AppInfoTool" || r0 === "StartSignupTool" || r0 === "PrepareSignupTool" || r0 === "CheckStatusTool" || r0 === "ReadProfileTool" || r0 === "SubmitProfileTool" || r0 === "GetUpdatesTool" || r0 === "GetContextTool" || r0 === "SetAvailabilityTool" || r0 === "SetRedLinesTool" || r0 === "ManageDomainsTool" || r0 === "ListLookingForTool" || r0 === "PauseLookingForTool" || r0 === "ResumeLookingForTool" || r0 === "MyPhotosTool" || r0 === "PhotoRequestTool") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p1 = (r1 === "Ntwrk" || r1 === "Slop" || r1 === "Peon" || r1 === "Friends") ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "appRegistered") ? raw["appRegistered"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "callPublicTool", tool: p0, app: p1, appRegistered: p2 }; }
+    if (type === "callPublicTool") { const r0 = Object.hasOwn(raw, "tool") ? raw["tool"] : undefined; const p0 = (r0 === "AppInfoTool" || r0 === "StartSignupTool" || r0 === "PrepareSignupTool" || r0 === "CheckStatusTool" || r0 === "ReadProfileTool" || r0 === "SubmitProfileTool" || r0 === "GetUpdatesTool" || r0 === "GetContextTool" || r0 === "SetAvailabilityTool" || r0 === "SetRedLinesTool" || r0 === "ManageDomainsTool" || r0 === "ListLookingForTool" || r0 === "PauseLookingForTool" || r0 === "ResumeLookingForTool" || r0 === "MyPhotosTool" || r0 === "PhotoRequestTool") ? r0 : undefined; if (p0 === undefined) return undefined; const r1 = Object.hasOwn(raw, "app") ? raw["app"] : undefined; const p1 = (r1 === "Ntwrk" || r1 === "Love" || r1 === "Career" || r1 === "Friendship") ? r1 : undefined; if (p1 === undefined) return undefined; const r2 = Object.hasOwn(raw, "appRegistered") ? raw["appRegistered"] : undefined; const p2 = typeof r2 === "boolean" ? r2 : undefined; if (p2 === undefined) return undefined; return { type: "callPublicTool", tool: p0, app: p1, appRegistered: p2 }; }
     if (type === "callWithoutAccess") { const r0 = Object.hasOwn(raw, "tool") ? raw["tool"] : undefined; const p0 = (r0 === "AppInfoTool" || r0 === "StartSignupTool" || r0 === "PrepareSignupTool" || r0 === "CheckStatusTool" || r0 === "ReadProfileTool" || r0 === "SubmitProfileTool" || r0 === "GetUpdatesTool" || r0 === "GetContextTool" || r0 === "SetAvailabilityTool" || r0 === "SetRedLinesTool" || r0 === "ManageDomainsTool" || r0 === "ListLookingForTool" || r0 === "PauseLookingForTool" || r0 === "ResumeLookingForTool" || r0 === "MyPhotosTool" || r0 === "PhotoRequestTool") ? r0 : undefined; if (p0 === undefined) return undefined; return { type: "callWithoutAccess", tool: p0 }; }
     if (type === "callAfterOwnerChange") return { type: "callAfterOwnerChange" };
     if (type === "callCheckStatus") return { type: "callCheckStatus" };
@@ -1445,7 +1445,7 @@ export function parseEvent(x: unknown): Event | undefined {
 //@ skip
 export function parseState(x: unknown): Connection | undefined {
   try {
-    const parse_Connection = (v: unknown): Connection | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 15) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unbound" || f0_r0 === "Unavailable" || f0_r0 === "Anonymous" || f0_r0 === "Connected" || f0_r0 === "Revoked") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "host") ? o0["host"] : undefined; const f0_v1 = (f0_r1 === "Ntwrk" || f0_r1 === "Slop" || f0_r1 === "Peon" || f0_r1 === "Friends") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "surface") ? o0["surface"] : undefined; const f0_v2 = (f0_r2 === "FullSurface" || f0_r2 === "OpenAiSurface") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "hasWrite") ? o0["hasWrite"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "hasProfileRead") ? o0["hasProfileRead"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "hasPhotos") ? o0["hasPhotos"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "status") ? o0["status"] : undefined; const f0_v6 = (f0_r6 === "NotJoined" || f0_r6 === "Invited" || f0_r6 === "Onboarding" || f0_r6 === "Active" || f0_r6 === "Stopped" || f0_r6 === "OnHold") ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "profileApproved") ? o0["profileApproved"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "profileSent") ? o0["profileSent"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; const f0_r9 = Object.hasOwn(o0, "sentToday") ? o0["sentToday"] : undefined; const f0_v9 = typeof f0_r9 === "number" && Number.isSafeInteger(f0_r9) ? f0_r9 + 0 : undefined; if (f0_v9 === undefined) return undefined; const f0_r10 = Object.hasOwn(o0, "draftPrepared") ? o0["draftPrepared"] : undefined; const f0_v10 = typeof f0_r10 === "boolean" ? f0_r10 : undefined; if (f0_v10 === undefined) return undefined; const f0_r11 = Object.hasOwn(o0, "tokenUnseen") ? o0["tokenUnseen"] : undefined; const f0_v11 = typeof f0_r11 === "boolean" ? f0_r11 : undefined; if (f0_v11 === undefined) return undefined; const f0_r12 = Object.hasOwn(o0, "otherUnseen") ? o0["otherUnseen"] : undefined; const f0_v12 = typeof f0_r12 === "boolean" ? f0_r12 : undefined; if (f0_v12 === undefined) return undefined; const f0_r13 = Object.hasOwn(o0, "lastShown") ? o0["lastShown"] : undefined; const f0_v13 = typeof f0_r13 === "number" && Number.isSafeInteger(f0_r13) ? f0_r13 + 0 : undefined; if (f0_v13 === undefined) return undefined; const f0_r14 = Object.hasOwn(o0, "lastResult") ? o0["lastResult"] : undefined; const f0_v14 = (f0_r14 === "NoResult" || f0_r14 === "PublicFacts" || f0_r14 === "AppNotAvailable" || f0_r14 === "SignInNeeded" || f0_r14 === "StatusShown" || f0_r14 === "ContextShown" || f0_r14 === "ProfileAccepted" || f0_r14 === "ProfileNotForStatus" || f0_r14 === "PreferencesSaved" || f0_r14 === "PreferencesNotForStatus" || f0_r14 === "DraftSaved" || f0_r14 === "DraftRefused" || f0_r14 === "UpdatesShown" || f0_r14 === "TooManyToday" || f0_r14 === "SavedProfileShown" || f0_r14 === "SavedProfileUnavailable" || f0_r14 === "LookingForUnavailable" || f0_r14 === "LookingForShown" || f0_r14 === "LookingForChanged" || f0_r14 === "LookingForUnchanged" || f0_r14 === "PhotoListShown" || f0_r14 === "PhotoRequestAnswered" || f0_r14 === "PhotoToolUnavailable") ? f0_r14 : undefined; if (f0_v14 === undefined) return undefined; return { phase: f0_v0, host: f0_v1, surface: f0_v2, hasWrite: f0_v3, hasProfileRead: f0_v4, hasPhotos: f0_v5, status: f0_v6, profileApproved: f0_v7, profileSent: f0_v8, sentToday: f0_v9, draftPrepared: f0_v10, tokenUnseen: f0_v11, otherUnseen: f0_v12, lastShown: f0_v13, lastResult: f0_v14 }; };
+    const parse_Connection = (v: unknown): Connection | undefined => { if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined; const o0 = v as Record<string, unknown>; if (Object.keys(o0).length !== 15) return undefined; const f0_r0 = Object.hasOwn(o0, "phase") ? o0["phase"] : undefined; const f0_v0 = (f0_r0 === "Unbound" || f0_r0 === "Unavailable" || f0_r0 === "Anonymous" || f0_r0 === "Connected" || f0_r0 === "Revoked") ? f0_r0 : undefined; if (f0_v0 === undefined) return undefined; const f0_r1 = Object.hasOwn(o0, "host") ? o0["host"] : undefined; const f0_v1 = (f0_r1 === "Ntwrk" || f0_r1 === "Love" || f0_r1 === "Career" || f0_r1 === "Friendship") ? f0_r1 : undefined; if (f0_v1 === undefined) return undefined; const f0_r2 = Object.hasOwn(o0, "surface") ? o0["surface"] : undefined; const f0_v2 = (f0_r2 === "FullSurface" || f0_r2 === "OpenAiSurface") ? f0_r2 : undefined; if (f0_v2 === undefined) return undefined; const f0_r3 = Object.hasOwn(o0, "hasWrite") ? o0["hasWrite"] : undefined; const f0_v3 = typeof f0_r3 === "boolean" ? f0_r3 : undefined; if (f0_v3 === undefined) return undefined; const f0_r4 = Object.hasOwn(o0, "hasProfileRead") ? o0["hasProfileRead"] : undefined; const f0_v4 = typeof f0_r4 === "boolean" ? f0_r4 : undefined; if (f0_v4 === undefined) return undefined; const f0_r5 = Object.hasOwn(o0, "hasPhotos") ? o0["hasPhotos"] : undefined; const f0_v5 = typeof f0_r5 === "boolean" ? f0_r5 : undefined; if (f0_v5 === undefined) return undefined; const f0_r6 = Object.hasOwn(o0, "status") ? o0["status"] : undefined; const f0_v6 = (f0_r6 === "NotJoined" || f0_r6 === "Invited" || f0_r6 === "Onboarding" || f0_r6 === "Active" || f0_r6 === "Stopped" || f0_r6 === "OnHold") ? f0_r6 : undefined; if (f0_v6 === undefined) return undefined; const f0_r7 = Object.hasOwn(o0, "profileApproved") ? o0["profileApproved"] : undefined; const f0_v7 = typeof f0_r7 === "boolean" ? f0_r7 : undefined; if (f0_v7 === undefined) return undefined; const f0_r8 = Object.hasOwn(o0, "profileSent") ? o0["profileSent"] : undefined; const f0_v8 = typeof f0_r8 === "boolean" ? f0_r8 : undefined; if (f0_v8 === undefined) return undefined; const f0_r9 = Object.hasOwn(o0, "sentToday") ? o0["sentToday"] : undefined; const f0_v9 = typeof f0_r9 === "number" && Number.isSafeInteger(f0_r9) ? f0_r9 + 0 : undefined; if (f0_v9 === undefined) return undefined; const f0_r10 = Object.hasOwn(o0, "draftPrepared") ? o0["draftPrepared"] : undefined; const f0_v10 = typeof f0_r10 === "boolean" ? f0_r10 : undefined; if (f0_v10 === undefined) return undefined; const f0_r11 = Object.hasOwn(o0, "tokenUnseen") ? o0["tokenUnseen"] : undefined; const f0_v11 = typeof f0_r11 === "boolean" ? f0_r11 : undefined; if (f0_v11 === undefined) return undefined; const f0_r12 = Object.hasOwn(o0, "otherUnseen") ? o0["otherUnseen"] : undefined; const f0_v12 = typeof f0_r12 === "boolean" ? f0_r12 : undefined; if (f0_v12 === undefined) return undefined; const f0_r13 = Object.hasOwn(o0, "lastShown") ? o0["lastShown"] : undefined; const f0_v13 = typeof f0_r13 === "number" && Number.isSafeInteger(f0_r13) ? f0_r13 + 0 : undefined; if (f0_v13 === undefined) return undefined; const f0_r14 = Object.hasOwn(o0, "lastResult") ? o0["lastResult"] : undefined; const f0_v14 = (f0_r14 === "NoResult" || f0_r14 === "PublicFacts" || f0_r14 === "AppNotAvailable" || f0_r14 === "SignInNeeded" || f0_r14 === "StatusShown" || f0_r14 === "ContextShown" || f0_r14 === "ProfileAccepted" || f0_r14 === "ProfileNotForStatus" || f0_r14 === "PreferencesSaved" || f0_r14 === "PreferencesNotForStatus" || f0_r14 === "DraftSaved" || f0_r14 === "DraftRefused" || f0_r14 === "UpdatesShown" || f0_r14 === "TooManyToday" || f0_r14 === "SavedProfileShown" || f0_r14 === "SavedProfileUnavailable" || f0_r14 === "LookingForUnavailable" || f0_r14 === "LookingForShown" || f0_r14 === "LookingForChanged" || f0_r14 === "LookingForUnchanged" || f0_r14 === "PhotoListShown" || f0_r14 === "PhotoRequestAnswered" || f0_r14 === "PhotoToolUnavailable") ? f0_r14 : undefined; if (f0_v14 === undefined) return undefined; return { phase: f0_v0, host: f0_v1, surface: f0_v2, hasWrite: f0_v3, hasProfileRead: f0_v4, hasPhotos: f0_v5, status: f0_v6, profileApproved: f0_v7, profileSent: f0_v8, sentToday: f0_v9, draftPrepared: f0_v10, tokenUnseen: f0_v11, otherUnseen: f0_v12, lastShown: f0_v13, lastResult: f0_v14 }; };
     const parsed: Connection | undefined = parse_Connection(x);
     return parsed !== undefined && inv(parsed) ? parsed : undefined;
   } catch {

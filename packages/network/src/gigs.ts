@@ -1,19 +1,19 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/peonGig.ts";
-import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "@thenetwork/core/rules/careerGig";
+import { postingNeedsArea } from "@thenetwork/core/rules/postingPolicy";
 import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
-import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/business/copy.ts";
+import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/career/copy.ts";
 import {
   GIG_CATEGORIES,
   GIG_INTENT,
   GIG_RATE_UNIT_SLUGS,
   GIG_TURNAROUNDS,
   T,
-  type BusinessMode,
+  type CareerMode,
   type GigCategory,
   type GigRateUnitSlug,
   type GigTurnaround,
-} from "../../engine/src/packs/business/schema.ts";
+} from "../../engine/src/packs/career/schema.ts";
 import { knownAreaTerms, resolveKnownArea } from "./extract.ts";
 
 export interface GigPosting {
@@ -24,7 +24,7 @@ export interface GigPosting {
   rateUnit: GigRateUnitSlug;
   rateMinCents: number;
   rateMaxCents: number;
-  mode: BusinessMode;
+  mode: CareerMode;
   area?: string;
   city?: City;
   skills: string[];
@@ -50,7 +50,7 @@ export interface GigPostingDraft {
   rateMinCents?: number;
   rateMaxCents?: number;
   rateConflict?: boolean;
-  mode?: BusinessMode;
+  mode?: CareerMode;
   area?: string;
   city?: City;
   skills?: string[];
@@ -135,7 +135,7 @@ export interface NaturalGigIntent {
   readonly rateMinCents?: number;
   readonly rateMaxCents?: number;
   readonly turnaround?: GigTurnaround;
-  readonly mode?: BusinessMode;
+  readonly mode?: CareerMode;
   readonly area?: string;
   readonly city?: City;
   readonly skills: readonly string[];
@@ -147,7 +147,7 @@ const NATURAL_GIG_OFFERER_RE = /\b(?:(?:i'?m|i\s+am|im)\s+an?\s+(?:photographer|
 
 /**
  * Parse natural-language gig seeking ("I need to make $500 this weekend") or service offering
- * ("I'm a photographer selling portraits") into structured Peon gig intent. Blocks scam cues.
+ * ("I'm a photographer selling portraits") into structured Career gig intent. Blocks scam cues.
  */
 export function parseNaturalGigIntent(body: string): NaturalGigIntent | undefined {
   const t = body.replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
@@ -539,7 +539,7 @@ export function gigFromFacts(intent: Intent, facets: readonly Facet[]): GigPosti
     rateUnit,
     rateMinCents: Number.isFinite(rateMinCents) ? rateMinCents : 0,
     rateMaxCents: Number.isFinite(rateMaxCents) ? rateMaxCents : 0,
-    mode: (one(T.mode) ?? "onsite") as BusinessMode,
+    mode: (one(T.mode) ?? "onsite") as CareerMode,
     ...(one(T.area) ? { area: one(T.area)! } : {}),
     ...(city ? { city } : {}),
     skills,

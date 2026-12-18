@@ -33,7 +33,7 @@ test("postal codes and job titles do not imply working hours", () => {
 test("an explicit schedule reaches the confirmed job", async () => {
   const jobs: JobPosting[] = [];
   const w = new Mini([{ id: "mgr", name: "Morgan Lee", age: 30 }], {
-    app: "peon", plans: false, hooks: { postings: true }, onPosting: job => jobs.push(job),
+    app: "career", plans: false, hooks: { postings: true }, onPosting: job => jobs.push(job),
   });
   await w.onboard("mgr");
   await w.say("mgr", "We're hiring a data analyst, $90k-$120k, remote, 9am-5pm ET");

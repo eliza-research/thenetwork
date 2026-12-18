@@ -21,11 +21,11 @@ export const matchmakerPersonaMale: number = 1;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
 export const matchmakerAppNtwrk: number = 0;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
-export const matchmakerAppSlop: number = 1;
+export const matchmakerAppLove: number = 1;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
-export const matchmakerAppPeon: number = 2;
+export const matchmakerAppCareer: number = 2;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
-export const matchmakerAppFriends: number = 3;
+export const matchmakerAppFriendship: number = 3;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
 export const genderWoman: number = 0;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) */
@@ -60,7 +60,7 @@ export const prospectExpirySuppressionDays: number = 30;
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function routeMatchmakerPersona(req: RouteMatchmakerPersonaInput): number {
-  return req.existingLockPersona === matchmakerPersonaFemale ? matchmakerPersonaFemale : (req.existingLockPersona >= matchmakerPersonaMale ? matchmakerPersonaMale : (req.appCode === matchmakerAppSlop ? (req.targetProspectGender === genderMan ? (req.memberGender === genderMan ? matchmakerPersonaMale : matchmakerPersonaFemale) : (req.targetProspectGender === genderWoman ? (req.memberGender === genderWoman ? matchmakerPersonaFemale : matchmakerPersonaMale) : (req.memberGender === genderWoman ? matchmakerPersonaFemale : (req.memberGender === genderMan ? matchmakerPersonaMale : (req.tieBreakBit === 0 ? matchmakerPersonaFemale : matchmakerPersonaMale))))) : (req.tieBreakBit === 0 ? matchmakerPersonaFemale : matchmakerPersonaMale)));
+  return req.existingLockPersona === matchmakerPersonaFemale ? matchmakerPersonaFemale : (req.existingLockPersona >= matchmakerPersonaMale ? matchmakerPersonaMale : (req.appCode === matchmakerAppLove ? (req.targetProspectGender === genderMan ? (req.memberGender === genderMan ? matchmakerPersonaMale : matchmakerPersonaFemale) : (req.targetProspectGender === genderWoman ? (req.memberGender === genderWoman ? matchmakerPersonaFemale : matchmakerPersonaMale) : (req.memberGender === genderWoman ? matchmakerPersonaFemale : (req.memberGender === genderMan ? matchmakerPersonaMale : (req.tieBreakBit === 0 ? matchmakerPersonaFemale : matchmakerPersonaMale))))) : (req.tieBreakBit === 0 ? matchmakerPersonaFemale : matchmakerPersonaMale)));
 }
 
 /** Story: Route personas consistently and trigger external sourcing only when local supply is sparse / Route each prospect deterministically to one locked matchmaker persona (spec/externalMatchmaker.md) @throws {never} */
@@ -195,17 +195,17 @@ export function lawNetworkInviteBlocksFlagsMinorsAndDuplicates(safetyOrRedFlag: 
   return !local_12 || (!safetyOrRedFlag && statedAge >= 18 && statedAge <= 120 && inviteAttempts === 0);
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon` (spec/externalMatchmaker.md) @throws {never} */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `love` and block `career` (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
 export function canReadExternalProspectInApp(appCode: number): boolean {
-  return appCode === matchmakerAppSlop;
+  return appCode === matchmakerAppLove;
 }
 
-/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `slop` and block `peon` (spec/externalMatchmaker.md) @throws {never} */
+/** Story: Enforce outreach safety, privacy retention, quality-gated onboarding, and app isolation / Isolate external dating prospects strictly inside `love` and block `career` (spec/externalMatchmaker.md) @throws {never} */
 //@ pure
-export function lawPeonCannotReadExternalProspects(appCode: number): boolean {
+export function lawCareerCannotReadExternalProspects(appCode: number): boolean {
   //@ ensures \result === true
-  return !canReadExternalProspectInApp(matchmakerAppPeon) && canReadExternalProspectInApp(appCode) === (appCode === matchmakerAppSlop);
+  return !canReadExternalProspectInApp(matchmakerAppCareer) && canReadExternalProspectInApp(appCode) === (appCode === matchmakerAppLove);
 }
 
 /** Whole-number division as Quint does it: towards zero. */

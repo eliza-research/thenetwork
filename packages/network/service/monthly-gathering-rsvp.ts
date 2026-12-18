@@ -2,11 +2,11 @@ import type { ParticipationState } from "@thenetwork/core";
 import {
   gatheringInvitationPriority, gatheringRsvpAttendanceAllowed, gatheringRsvpGroupingAllowed,
   gatheringRsvpHasSeat, gatheringRsvpNeedsListingCheck, gatheringRsvpReplaces, gatheringRsvpRosterAllowed, gatheringRsvpWindow,
-} from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { lowestAge } from "../../platform/src/age.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
+} from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { lowestAge } from "@thenetwork/platform/age";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
 import type { MemberCommandOwner } from "./member-command.ts";
 import { gatheringVenueStillCurrent, type StoredGatheringVenue } from "./monthly-gatherings.ts";
 import { lockPublicEventCatalog } from "./public-events.ts";

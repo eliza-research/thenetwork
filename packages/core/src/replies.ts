@@ -1,5 +1,6 @@
 import { coordinatedStopClause, matchesSpokenAppDomain, refusalStopsLine, sharedLineStopStatementStops, stopWordAllowsCourtesy, textRefusalStops, type StopConjunct } from "./generated/carrierConsent.ts";
 import { participationWithdrawalReading } from "./generated/probeReply.ts";
+import { isDomainId } from "./types.ts";
 
 // Member reply understanding (audit 2026-10-08 network-consent-2, plugin-prototypes-12).
 // Deterministic, no model. One shared parser for "did the member say yes?" and "does the member
@@ -603,7 +604,7 @@ export function planAgainOf(body: string): "yes" | "no" | "unclear" {
 export interface OptOutReading {
   /** "exact": a carrier keyword alone (STOP, UNSUBSCRIBE, PARAR...). "likely": a free-text opt-out. */
   match: "exact" | "likely" | "none";
-  /** Opt out of everything, or of one app only ("leave slop"). */
+  /** Opt out of everything, or of one app only ("leave love"). */
   scope: "all" | "app";
   lang: "en" | "es";
 }
@@ -864,6 +865,8 @@ export function readAppLeaveName(text: string): AppLeaveName | undefined {
     if (next === name) break;
     name = next;
   }
+  // “Remove me from love” pauses matching. A public site or an explicit “app” names the membership to leave.
+  if (verb === "remove me from" && isDomainId(name) && !/\bapp\b/.test(app)) return undefined;
   return { name, ambiguousArticle };
 }
 
@@ -1005,7 +1008,7 @@ export function parseOptOut(text: string, o: { apps?: readonly string[] } = {}):
   const stopStatement = readSharedLineStopStatement(raw);
   if (stopStatement !== undefined) return { match: stopStatement ? "likely" : "none", scope: "all", lang };
   if (/^stop (?:it|this)\b.*\b(?:love|lol|haha|lmao|omg|amazing|cute|funny|so good|too good)\b/.test(t)) return { match: "none", scope: "all", lang };
-  // "leave slop" / "stop slop": one app only (when the caller names its apps).
+  // "leave love" / "stop love": one app only (when the caller names its apps).
   const leave = o.apps?.length ? readAppLeaveName(raw) : undefined;
   const app = t.match(/^(?:leave|stop|quit|salir de|dejar) ([a-z0-9.]+)$/)?.[1];
   if (o.apps?.some(a => {
@@ -1151,7 +1154,7 @@ const OPT_OUT_ES: RegExp[] = [
 
 /**
  * True when a short message asks, in the person's own words, to stop getting texts. `isLeave`: a
- * caller's per-app leave reading ("unsubscribe from peon", "stop slop"), which is a leave of that app
+ * caller's per-app leave reading ("unsubscribe from career", "stop love"), which is a leave of that app
  * only, never a stop of everything.
  */
 export function optOutPhrase(text: string, isLeave: (text: string) => boolean = () => false): boolean {

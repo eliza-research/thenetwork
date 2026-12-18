@@ -258,9 +258,16 @@ function ownsRelayEstimate(text: string, start: number, end: number): boolean {
   return !!closed && closed.mark === text[last] && quoteDelimiter(text, last, true);
 }
 
+// Keep birthday qualifiers attached before textVariants can turn “y.o.” into “yo.”.
+export function relayAgeVariants(normalized: string, variants?: string[]): string[] {
+  const lower = normalized.toLowerCase();
+  const ageText = normalizeAgeInitialism(lower);
+  return variants && ageText === lower ? variants : textVariants(ageText);
+}
+
 function relayAgeReadings(text: string): string[] {
   const readings = new Set<string>();
-  for (const variant of textVariants(text)) {
+  for (const variant of relayAgeVariants(text)) {
     const folded = asciiDigits(variant);
     readings.add(folded);
     readings.add(folded.replace(/\b\d(?:[ \t]\d)+\b/g, spaced => spaced.replace(/[ \t]/g, "")));
