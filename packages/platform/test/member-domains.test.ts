@@ -483,6 +483,34 @@ for (const s of stores) {
       expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "friendship"]);
     });
 
+    test("a join refused at admission leaves the Network fallback as it was", async () => {
+      const c = makeCtx(store);
+      const phone = newPhone();
+      const person = await c.api.accounts.createPerson(phone, "otp_sms", 26);
+      await store.putMembership({
+        app: "ntwrk", personId: person.id, memberId: `ntwrk_${person.id}`, state: "active", review: null,
+        firstName: "Noa", profile: {}, joinedAt: c.clock.t, leftAt: null,
+      });
+      const loveCookie = await login(c, "love", phone);
+      // A staff ban lands while the join runs: the admission check refuses it.
+      const admit = store.admitMembership;
+      store.admitMembership = async (...args) => {
+        await store.ban({ id: `ban_mid_join_${person.id}`, scope: "person", personId: person.id, phoneHash: c.api.accounts.phoneHash(phone), reason: "test", reportId: null, bannedBy: "staff", at: c.clock.t });
+        return admit.apply(store, args);
+      };
+      try {
+        const joined = await callApi(c, "love", "POST", "/api/join", {
+          firstName: "Noa", age: 26, consent: consentOf("love"), domains: ["love"],
+        }, loveCookie);
+        expect(joined.body).toMatchObject({ ok: false, error: "review" });
+      } finally {
+        store.admitMembership = admit;
+      }
+      expect(await store.listMemberDomains(person.id)).toMatchObject([{ domain: "friendship", enabled: true, source: "membership_fallback" }]);
+      expect(await c.api.accounts.leave(APPS.ntwrk, { e164: phone, personId: person.id })).toBe(true);
+      expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual([]);
+    });
+
     test("cross-brand GET and POST /api/me/domains enable lanes without re-joining while /api/me stays app-scoped", async () => {
       const c = makeCtx(store);
       const phone = newPhone();
