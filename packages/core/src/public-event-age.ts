@@ -53,8 +53,15 @@ export function listedEventMinimumAge(
   const explicit = EXPLICIT_EVENT_MIN_AGES.flatMap(re => [...words.matchAll(re)].map(m => Number(m[1])));
   const ranged = [...words.matchAll(EVENT_AGE_RANGE)]
     .flatMap(m => Number(m[1]) <= Number(m[2]) ? [Number(m[1])] : []);
-  const spelledMin = /\btwenty[ -]one\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 21
-    : /\beighteen\s+(?:(?:and|or)\s+(?:older|up|over)|plus)\b/i.test(words) ? 18 : 0;
+  const spelledGate = (age: string) => new RegExp(
+    `\\b${age}\\s+(?:(?:and|or)\\s+(?:older|up|over)|plus)\\b`
+    + `|\\b(?:strictly\\s+)?(?:over|above)[ -]${age}\\b(?![ -]+(?:people|guests?|attendees|members?|players?|tickets?|vendors?|artists?|booths?|songs?|books?|items?|characters?|minutes?|hours?|days?|weeks?|months?|miles?|km|dollars?|percent|words?)\\b)`
+    + `|\\bno(?:\\s+one|body)?\\s+under[ -]${age}\\b`
+    + `|\\bunder[ -]${age}(?:\\s+will)?\\s+(?:not|never)\\s+(?:be\\s+)?(?:admitted|allowed|permitted)\\b`
+    + `|\\bmust\\s+be\\s+(?:at\\s+least\\s+)?${age}(?:[ -]+years?[ -]+old)?(?:\\s+to\\s+(?:enter|attend|get\\s+in))?\\b`,
+    "i",
+  ).test(words);
+  const spelledMin = spelledGate("twenty[ -]one") ? 21 : spelledGate("eighteen") ? 18 : 0;
   const cueMin = Math.max(spelledMin, ADULT_21_CUES.test(words) ? 21 : ADULT_18_CUES.test(words) ? 18 : 0);
   return Math.max(cueMin, ...explicit, ...ranged);
 }
