@@ -37,4 +37,4 @@ jobs:
       - run: pnpm eliza
       - run: pnpm run typecheck
       - run: pnpm run lint:ui
-      - run: pnpm exec vitest run --project integration apps/site/deploy/router.test.ts packages/platform/test/proxy.test.ts packages/core/test/contract-mirror.test.ts packages/scripts/ci-tier-guard.test.ts
+      - run: pnpm exec vitest run --project integration apps/site/deploy/router.test.ts packages/platform/test/proxy.test.ts packages/core/test/contract-mirror.test.ts packages/scripts/ci-tier-guard.test.ts packages/sim/harness/appearanceFreeReceipt.test.ts

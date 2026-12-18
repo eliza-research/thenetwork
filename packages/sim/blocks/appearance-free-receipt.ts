@@ -1,0 +1,253 @@
+import { readFileSync } from "node:fs";
+import {
+  MATCH_RECEIPT_CAVEAT,
+  MATCH_RECEIPT_MODEL,
+  MATCH_RECEIPT_SCHEMA,
+  ReceiptPrivacyError,
+  buildAppearanceFreeMatchReceipt,
+  canonicalJson,
+  receiptMissList,
+  verifyAppearanceFreeMatchReceipt,
+  type NonPrivateRunInput,
+} from "../harness/appearanceFreeReceipt.ts";
+import { Block, digest, expect } from "./gate.ts";
+
+const SAMPLE: NonPrivateRunInput = {
+  run_id: "run_001",
+  seed: 7,
+  days: 14,
+  app: "ntwrk.party",
+  matches: [
+    { match_id: "m-002", lane: "friend", member_a: "p002", member_b: "p009", outcome: "scheduled" },
+    { match_id: "m-001", lane: "intro", member_a: "p001", member_b: "p004", outcome: "completed" },
+  ],
+};
+const FORBIDDEN_BODY_TERMS = [
+  "appearance",
+  "body_type",
+  "bodytype",
+  "date_lane",
+  "datelane",
+  "date-lane",
+  "date-lane standing",
+  "standing",
+  "looks",
+  "photo",
+  "attractiveness",
+  "_hash",
+  "hash",
+];
+const FORBIDDEN_SOURCE = /node:fs|writeFile|\bfetch\s*\(|node:http|node:net|Math\.random|Date\.now/;
+
+function rejectsBuild(input: unknown): boolean {
+  try {
+    buildAppearanceFreeMatchReceipt(input as NonPrivateRunInput);
+    return false;
+  } catch (error) {
+    return error instanceof ReceiptPrivacyError;
+  }
+}
+
+function buildRejections(): [string, unknown][] {
+  const match = SAMPLE.matches[0]!;
+  const base = { ...SAMPLE, matches: [{ ...match }] };
+  return [
+    ["match appearance", { ...base, matches: [{ ...match, appearance: 7 }] }],
+    ["match body_type", { ...base, matches: [{ ...match, body_type: "athletic" }] }],
+    ["match date_lane_standing", { ...base, matches: [{ ...match, date_lane_standing: "high" }] }],
+    ["match appearance_hash", { ...base, matches: [{ ...match, appearance_hash: "a".repeat(64) }] }],
+    ["match bodyTypeHash", { ...base, matches: [{ ...match, bodyTypeHash: "b".repeat(64) }] }],
+    ["match hex match_id", { ...base, matches: [{ ...match, match_id: "c".repeat(64) }] }],
+    ["match unknown key", { ...base, matches: [{ ...match, extra: 1 }] }],
+    ["match non-pseudonymous member", { ...base, matches: [{ ...match, member_a: "Alice" }] }],
+    ["match self match", { ...base, matches: [{ ...match, member_b: match.member_a }] }],
+    ["match bad lane", { ...base, matches: [{ ...match, lane: "romance" }] }],
+    ["match bad outcome", { ...base, matches: [{ ...match, outcome: "matched" }] }],
+    ["body appearance", { ...SAMPLE, appearance: "hidden" }],
+    ["body body_type", { ...SAMPLE, body_type: "x" }],
+    ["body date_lane_standing", { ...SAMPLE, date_lane_standing: "x" }],
+    ["body private_standing", { ...SAMPLE, private_standing: "x" }],
+    ["body appearance_hash", { ...SAMPLE, appearance_hash: "d".repeat(64) }],
+    ["body extra key", { ...SAMPLE, extra: "x" }],
+    ["body bad days", { ...SAMPLE, days: 0 }],
+    ["body bad run_id", { ...SAMPLE, run_id: "!" }],
+    ["body non-array matches", { ...SAMPLE, matches: {} }],
+  ];
+}
+
+function verifierRejections(base: ReturnType<typeof buildAppearanceFreeMatchReceipt>): [string, unknown][] {
+  const withBody = (key: string, value: unknown) => {
+    const r = structuredClone(base) as unknown as { body: Record<string, unknown> };
+    r.body[key] = value;
+    return r;
+  };
+  const withMatch = (key: string, value: unknown) => {
+    const r = structuredClone(base);
+    (r.body.matches[0] as unknown as Record<string, unknown>)[key] = value;
+    return r;
+  };
+  return [
+    ["body appearance", withBody("appearance", "hidden")],
+    ["body body_type", withBody("body_type", "athletic")],
+    ["body date_lane_standing", withBody("date_lane_standing", "high")],
+    ["body appearance_hash", withBody("appearance_hash", "e".repeat(64))],
+    ["match private standing", withMatch("private_standing", "top")],
+    ["top-level chain", { ...base, chain: "0xabc" }],
+    ["top-level token", { ...base, token: "abc" }],
+    ["top-level extra seed", { ...base, seed: 1 }],
+    ["top-level unknown", { ...base, extra: true }],
+  ];
+}
+
+function flippedFields(base: ReturnType<typeof buildAppearanceFreeMatchReceipt>): [string, unknown][] {
+  const flip = (mutate: (r: typeof base) => void): unknown => {
+    const r = structuredClone(base);
+    mutate(r);
+    return r;
+  };
+  const setHash = (key: "model_hash" | "input_hash" | "output_hash" | "body_hash") => flip(r => { r[key] = "0".repeat(64); });
+  return [
+    ["outcome", flip(r => { r.body.matches[0]!.outcome = "no_show"; })],
+    ["member_a", flip(r => { r.body.matches[0]!.member_a = "p003"; })],
+    ["member_b", flip(r => { r.body.matches[0]!.member_b = "p008"; })],
+    ["swap members", flip(r => {
+      const m = r.body.matches[0]!;
+      const a = m.member_a;
+      m.member_a = m.member_b;
+      m.member_b = a;
+    })],
+    ["lane", flip(r => { r.body.matches[0]!.lane = "work"; })],
+    ["match_id", flip(r => { r.body.matches[0]!.match_id = "m-999"; })],
+    ["added match", flip(r => { r.body.matches.push({ match_id: "m-003", lane: "date", member_a: "p005", member_b: "p006", outcome: "pending" }); })],
+    ["removed match", flip(r => { r.body.matches.pop(); })],
+    ["body.seed", flip(r => { r.body.seed = 8; })],
+    ["body.days", flip(r => { r.body.days = 15; })],
+    ["body.app", flip(r => { r.body.app = "other.app"; })],
+    ["body.run_id", flip(r => { r.body.run_id = "run_002"; })],
+    ["schema", flip(r => { (r as unknown as Record<string, unknown>).schema = "other"; })],
+    ["kind", flip(r => { (r as unknown as Record<string, unknown>).kind = "other"; })],
+    ["scope", flip(r => { (r as unknown as Record<string, unknown>).scope = "private-run"; })],
+    ["model", flip(r => { (r as unknown as Record<string, unknown>).model = "other"; })],
+    ["caveat", flip(r => { (r as unknown as Record<string, unknown>).caveat = "self-run"; })],
+    ["model_hash", setHash("model_hash")],
+    ["input_hash", setHash("input_hash")],
+    ["output_hash", setHash("output_hash")],
+    ["body_hash", setHash("body_hash")],
+    ["top-level extra key", flip(r => { (r as unknown as Record<string, unknown>).seed = 999; })],
+  ];
+}
+
+export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
+  const base = buildAppearanceFreeMatchReceipt(SAMPLE);
+  const reordered = buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: [...SAMPLE.matches].reverse() });
+  const firstVerify = verifyAppearanceFreeMatchReceipt(base);
+
+  b.gate(
+    "appearance-free receipt is deterministic independent of match order",
+    digest(base) === digest(reordered) && canonicalJson(base) === canonicalJson(reordered),
+    `digest=${digest(base)}`,
+  );
+  b.gate(
+    "appearance-free receipt verifier recomputes model, input, output and body hashes",
+    firstVerify.ok &&
+      firstVerify.errors.length === 0 &&
+      firstVerify.computed?.model_hash === base.model_hash &&
+      firstVerify.computed?.input_hash === base.input_hash &&
+      firstVerify.computed?.output_hash === base.output_hash &&
+      firstVerify.computed?.body_hash === base.body_hash,
+    firstVerify.errors.join(",") || `body_hash=${firstVerify.computed?.body_hash}`,
+  );
+  b.gate(
+    "appearance-free receipt reports schema, kind, scope, model and self-run caveat",
+    base.schema === MATCH_RECEIPT_SCHEMA &&
+      base.kind === "match-receipt" &&
+      base.scope === "non-private-run" &&
+      base.model === MATCH_RECEIPT_MODEL &&
+      base.caveat === MATCH_RECEIPT_CAVEAT &&
+      /self-run/.test(base.caveat) &&
+      /non-private run/.test(base.caveat) &&
+      /no chain/.test(base.caveat) &&
+      /no token/.test(base.caveat),
+    `${base.schema}; ${base.kind}; ${base.scope}; ${base.caveat}`,
+  );
+
+  const bodyBytes = canonicalJson(base.body);
+  const bodyLower = bodyBytes.toLowerCase();
+  const bodyHits = FORBIDDEN_BODY_TERMS.filter(term => bodyLower.includes(term));
+  const hexHits = bodyBytes.match(/[0-9a-f]{32,128}/gi) ?? [];
+  b.gate(
+    "appearance-free receipt replay bytes carry no appearance, body type, Date-lane standing or hashes of them",
+    bodyHits.length === 0 && hexHits.length === 0,
+    [...bodyHits, ...hexHits].join(",") || `bytes=${bodyBytes.length}`,
+  );
+
+  const withoutCaveat = JSON.stringify({ ...base, caveat: "" });
+  b.gate(
+    "appearance-free receipt carries no chain or token fields outside the caveat",
+    !withoutCaveat.includes("chain") && !withoutCaveat.includes("token"),
+    `bytes=${withoutCaveat.length}`,
+  );
+
+  const buildCases = buildRejections();
+  const buildPassed = buildCases.filter(([, input]) => rejectsBuild(input)).map(([label]) => label);
+  b.gate(
+    "appearance-free receipt build rejects private, hash, unknown, non-pseudonymous and malformed fields",
+    buildPassed.length === buildCases.length,
+    buildCases.map(([label]) => label).filter(label => !buildPassed.includes(label)).join(",") || `${buildPassed.length}/${buildCases.length}`,
+  );
+
+  const verifyCases = verifierRejections(base);
+  const verifyPassed = verifyCases.filter(([, receipt]) => {
+    const result = verifyAppearanceFreeMatchReceipt(receipt);
+    return !result.ok && result.errors.length > 0 && receiptMissList(receipt).length > 0;
+  }).map(([label]) => label);
+  b.gate(
+    "appearance-free receipt verifier rejects injected private, chain, token and extra fields",
+    verifyPassed.length === verifyCases.length,
+    verifyCases.map(([label]) => label).filter(label => !verifyPassed.includes(label)).join(",") || `${verifyPassed.length}/${verifyCases.length}`,
+  );
+
+  const flips = flippedFields(base);
+  const flipFailures = flips.filter(([, receipt]) => verifyAppearanceFreeMatchReceipt(receipt).ok).map(([label]) => label);
+  b.gate(
+    "appearance-free receipt rejects every single flipped field",
+    flipFailures.length === 0,
+    flipFailures.join(",") || `${flips.length}/${flips.length}`,
+  );
+
+  const missBase = receiptMissList(base);
+  const tampered = verifyCases[0]![1];
+  const tamperedVerify = verifyAppearanceFreeMatchReceipt(tampered);
+  const tamperedMiss = receiptMissList(tampered);
+  b.gate(
+    "appearance-free receipt miss list is empty for valid receipts and matches verifier errors otherwise",
+    missBase.length === 0 &&
+      JSON.stringify(tamperedMiss) === JSON.stringify(tamperedVerify.errors) &&
+      tamperedMiss.length === tamperedVerify.errors.length,
+    `valid=${missBase.length} tampered=${tamperedMiss.length}`,
+  );
+
+  const source = readFileSync(new URL("../harness/appearanceFreeReceipt.ts", import.meta.url), "utf8");
+  b.gate("appearance-free receipt harness has no I/O, network, wall clock or Math.random", !FORBIDDEN_SOURCE.test(source));
+
+  await b.run("appearance-free receipt handles an empty match list", () => {
+    const empty = buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: [] });
+    const verified = verifyAppearanceFreeMatchReceipt(empty);
+    expect(empty.body.matches).toEqual([]);
+    expect(verified.ok).toBe(true);
+    expect(verified.errors).toEqual([]);
+    expect(empty.output_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  await b.run("appearance-free receipt rejects non-object receipts", () => {
+    expect(verifyAppearanceFreeMatchReceipt(null).ok).toBe(false);
+    expect(verifyAppearanceFreeMatchReceipt([]).ok).toBe(false);
+    expect(verifyAppearanceFreeMatchReceipt("receipt").ok).toBe(false);
+  });
+
+  b.track(
+    "appearance-free receipt public replay has no appearance standing fields",
+    bodyHits.length === 0 && hexHits.length === 0,
+    `matches=${base.body.matches.length} bytes=${bodyBytes.length}`,
+  );
+}
