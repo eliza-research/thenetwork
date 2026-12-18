@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
@@ -56,7 +56,7 @@ test.runIf(pgAvailable)("two yeses of a group plan that closes at its probe dead
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const say = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
