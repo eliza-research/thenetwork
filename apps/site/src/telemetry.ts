@@ -37,10 +37,13 @@ function safeReferrerHost(): string | undefined {
   if (typeof document === "undefined" || !document.referrer) return undefined;
   try {
     const refUrl = new URL(document.referrer);
-    if (typeof window !== "undefined" && refUrl.hostname === window.location.hostname) {
+    // A root dot names the same host: "ntwrk.party." is this site, not an external
+    // referrer, and "example.com." is the same referrer as "example.com".
+    const host = (h: string) => h.toLowerCase().replace(/\.+$/, "");
+    if (typeof window !== "undefined" && host(refUrl.hostname) === host(window.location.hostname)) {
       return undefined;
     }
-    return cleanParam(refUrl.hostname);
+    return cleanParam(host(refUrl.hostname));
   } catch {
     return undefined;
   }
