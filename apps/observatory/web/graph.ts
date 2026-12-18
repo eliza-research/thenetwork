@@ -271,7 +271,10 @@ export class GraphView {
     c.addEventListener("pointerleave", () => { this.hover = null; this.onHover?.(null, 0, 0); });
     c.addEventListener("wheel", e => {
       e.preventDefault();
-      const f = Math.exp(-e.deltaY * 0.0015);
+      // deltaY is in pixels, lines or pages depending on deltaMode (Firefox reports lines for a
+      // mouse wheel); normalise to pixels so one notch zooms the same in every browser.
+      const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.h || 400 : 1);
+      const f = Math.exp(-delta * 0.0015);
       const k = Math.min(8, Math.max(0.15, this.view.k * f));
       const p = this.toWorld(e.offsetX, e.offsetY);
       this.view = { k, x: e.offsetX - p.x * k, y: e.offsetY - p.y * k };
