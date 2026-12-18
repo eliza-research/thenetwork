@@ -262,7 +262,7 @@ const COOKIE_HDR_RE = /\b((?:Set-)?Cookie:\s*)[^\r\n;]+/gi;
 const API_KEY_RE =
   /\b(?:sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{12,}|rk_(?:live|test)_[A-Za-z0-9_-]{12,}|pk_(?:live|test)_[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g;
 const ENV_SECRET_ASSIGN_RE =
-  /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|COOKIE)[A-Z0-9_]*=)([^\s"'`&]+)/g;
+  /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|COOKIE)[A-Z0-9_]*\s*=\s*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*(?:"|(?=\r|\n|$))|'[^'\r\n]*'|`[^`\r\n]*`|[^\s"'`&]+)/g;
 
 export function redactText(input: string): string {
   return input
