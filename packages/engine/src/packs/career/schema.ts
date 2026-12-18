@@ -118,10 +118,15 @@ export const SEARCH_INTENT = "career:search";
 export const JOB_INTENT = "career:job";
 export const GIG_INTENT = "career:gig";
 export const GIG_SEARCH_INTENT = "career:gig_search";
-export const isCareerSearchDetails = (details = "") => details.startsWith(SEARCH_INTENT);
-export const isCareerJobDetails = (details = "") => details.startsWith(JOB_INTENT);
-export const isCareerGigDetails = (details = "") => details.startsWith(GIG_INTENT) && !isCareerGigSearchDetails(details);
-export const isCareerGigSearchDetails = (details = "") => details.startsWith(GIG_SEARCH_INTENT);
+// Details are the exact intent or the intent plus a space suffix ("career:job
+// openings"). A bare prefix also reads lookalike tags as postings and searches:
+// "career:job_type:full_time" as a job posting, "career:gig_worker" and
+// "career:gig_rate:..." as gig postings, "career:searching" as a search.
+const hasIntentDetails = (details: string, intent: string) => details === intent || details.startsWith(`${intent} `);
+export const isCareerSearchDetails = (details = "") => hasIntentDetails(details, SEARCH_INTENT);
+export const isCareerJobDetails = (details = "") => hasIntentDetails(details, JOB_INTENT);
+export const isCareerGigDetails = (details = "") => hasIntentDetails(details, GIG_INTENT) && !isCareerGigSearchDetails(details);
+export const isCareerGigSearchDetails = (details = "") => hasIntentDetails(details, GIG_SEARCH_INTENT);
 
 /** Employers and candidate exclusions use the same key, including existing verified employer rows. */
 export const careerCompanyKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
