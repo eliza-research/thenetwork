@@ -3,7 +3,9 @@ export const simulationNumber = (value: string | undefined): number => Number(va
 
 export function simulationSeed(value: string | undefined): number {
   const seed = simulationNumber(value);
-  if (!Number.isFinite(seed)) throw new RangeError("--seed must be a finite number.");
+  if (!Number.isInteger(seed) || seed < 0 || seed > 4_294_967_295) {
+    throw new RangeError("--seed must be a finite number (an integer from 0 to 4294967295).");
+  }
   return seed;
 }
 
