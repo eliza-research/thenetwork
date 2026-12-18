@@ -306,6 +306,13 @@ const HEDGE_WHEN_NEGATED = /^(?:sure|certain|definitely|100%|positive|absolutely
 /** Benign "if" clauses that do not condition the yes ("if that works for them"). */
 const BENIGN_COND = /^(?:if (?:(?:that|it|this) works|so|possible|needed|you (?:want|like|need|can|think)|they (?:want|like|can)|(?:that's|it's|thats|its) (?:ok|okay|fine|cool|alright)|you'd like|you would like|everyone)|si (?:quieres|puedes|te parece))/;
 const CONTRAST = /\b(?:but|though|tho|although|however|except|pero|aunque|excepto)\b/;
+/** Another time offered right after a refused one ("but Friday works"), with or without a comma:
+ * the weak-yes rule only reads "works" at a comma/sentence start, so a comma-less counter-offer
+ * would otherwise read as a plain refusal. The day must touch the yes word, so "Friday doesn't
+ * work" / "Friday is bad" never match. */
+const OTHER_TIME_OFFERED = new RegExp(
+  String.raw`\b(?:(?:but|pero)\s+)?(?:el\s+|los\s+|la\s+)?${DAY}\s+(?:works|perfect|great|awesome|cool|nice|fine|perfecto|genial|bueno|listo)\b(?!\s+not\b)`,
+);
 
 interface Signal { kind: Kind; at: number; end: number; strong: boolean; sentence: number; text: string; bare?: boolean; condTime?: boolean; condSpan?: [number, number] }
 
@@ -467,7 +474,8 @@ export function parseReply(text: string): ParsedReply {
   if (first.kind === "timeNeg") {
     for (const s of timeNegs) constraints.push({ kind: "time", text: s.text });
     // "Not Thursday, but Friday works" offers another time; "Not this week, thanks" is a no.
-    const laterYes = sig.some(s => after(s) && s.kind === "yes");
+    // The comma is optional: "not Thursday but Friday works" offers Friday too.
+    const laterYes = sig.some(s => after(s) && s.kind === "yes") || OTHER_TIME_OFFERED.test(t.slice(first.end));
     if (laterYes) return done("unsure", "time_refused_other_offered", { counter: true, leaning: "yes" });
     return done("no", "time_refusal", { counter });
   }
