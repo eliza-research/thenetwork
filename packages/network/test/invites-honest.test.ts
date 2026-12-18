@@ -429,6 +429,71 @@ test("inviteVouchEvidence reads best friends as a strong depth, negated as somew
   expect(inviteVouchEvidence("5 months, met once, my best friend’s sister")).toEqual({ durationMonths: 5, depth: "met_once" });
 });
 
+test("inviteVouchEvidence reads every strong-friend adjective as well depth", () => {
+  const adjectives = [
+    "best", "closest", "treasured", "cherished", "beloved", "adored", "prized",
+    "esteemed", "respected", "admired", "appreciated", "revered", "honored",
+    "dearest", "precious",
+  ] as const;
+  for (const adjective of adjectives) {
+    expect(inviteVouchEvidence(`5 years, we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, we’re ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`2 years, they are ${adjective} friends`)).toEqual({ durationMonths: 24, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, we've been ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, my ${adjective} friend`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, he's my ${adjective} friend`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, she is my ${adjective} friend`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, they're my ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, we're ${adjective} friends' sister`)).toBeUndefined();
+    expect(inviteVouchEvidence(`5 years, we’re ${adjective} friends’ sister`)).toBeUndefined();
+    expect(inviteVouchEvidence(`5 years, my ${adjective} friend's sister`)).toBeUndefined();
+  }
+  expect(inviteVouchEvidence("5 years, we're closer than family")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we’re closer than family")).toEqual({ durationMonths: 60, depth: "well" });
+  expect(inviteVouchEvidence("2 years, they are closer than family")).toEqual({ durationMonths: 24, depth: "well" });
+  expect(inviteVouchEvidence("5 years, we've been closer than family")).toEqual({ durationMonths: 60, depth: "well" });
+});
+
+test("inviteVouchEvidence reads negated strong-friend adjectives as somewhat, closest unread", () => {
+  const adjectives = [
+    "best", "treasured", "cherished", "beloved", "adored", "prized", "esteemed",
+    "respected", "admired", "appreciated", "revered", "honored", "dearest", "precious",
+  ] as const;
+  for (const adjective of adjectives) {
+    expect(inviteVouchEvidence(`5 months, we aren't ${adjective} friends`)).toEqual({ durationMonths: 5, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 months, we aren’t ${adjective} friends`)).toEqual({ durationMonths: 5, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, wouldn't say we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, we are not ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 months, she's not my ${adjective} friend`)).toEqual({ durationMonths: 5, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I can't say we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I cannot say we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I can't really say we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I can’t say we’re ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I don't think we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I don’t think we’re ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I do not think we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+    expect(inviteVouchEvidence(`5 years, I can say we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+    expect(inviteVouchEvidence(`5 years, I think we're ${adjective} friends`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  expect(inviteVouchEvidence("5 months, we aren't closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, we aren’t closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, we are not closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, we aren't closer than family")).toBeUndefined();
+  expect(inviteVouchEvidence("5 months, we aren’t closer than family")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, we are not closer than family")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I can't say we're closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I cannot say we're closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I don't think we're closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I wouldn't say we're closest friends")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I don't think she's my closest friend")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I can't say we're closer than family")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I cannot say we're closer than family")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I don't think we're closer than family")).toBeUndefined();
+  expect(inviteVouchEvidence("5 years, I don't think she's my treasured friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+  expect(inviteVouchEvidence("5 years, I can't say she's my treasured friend")).toEqual({ durationMonths: 60, depth: "somewhat" });
+});
+
 test("inviteVouchEvidence adds a second duration after and", () => {
   expect(inviteVouchEvidence("a year and 6 months, know her well")).toEqual({ durationMonths: 18, depth: "well" });
   expect(inviteVouchEvidence("a year and three months, know her well")).toEqual({ durationMonths: 15, depth: "well" });
