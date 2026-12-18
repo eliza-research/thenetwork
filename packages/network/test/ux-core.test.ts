@@ -10,7 +10,7 @@ import {
   groupWarmSharedExternalEventPeers,
   parseFallbackSmsCommand,
 } from "../service/fallback.ts";
-import { parseMemberTagCommand } from "../service/service.ts";
+import { deriveFallbackMemberFilters, parseMemberTagCommand } from "../service/service.ts";
 import { budgetTierToMaxCents, normalizeBudgetTier } from "../service/solo-concierge.ts";
 
 const START_MS = Date.UTC(2026, 10, 20, 15, 0, 0);
@@ -661,5 +661,38 @@ describe("Wave 2B ux-core: natural tag & exchange commands, 2h fallback TTL, war
     expect(reloadCap(1)).toBe(2_500);
     expect(reloadCap(3)).toBe(15_000);
     expect(reloadCap(4)).toBeUndefined();
+  });
+
+  test('service-level "more" reload derives filters from stored facets', () => {
+    // Stored-shape confirmed facets, as fallbackMemberFilters selects them.
+    const facets = [
+      { kind: "boundary", tags: ["peon:exclude:Acme Corp"], value: "never work at Acme Corp" },
+      { kind: "boundary", tags: ["redline:strict_sober"], value: "strict sober" },
+      { kind: "preference", tags: [], value: "events under $20 please" },
+      { kind: "availability_pattern", tags: ["redline:daytime_only"], value: "daytime only" },
+    ];
+    const filters = deriveFallbackMemberFilters(
+      facets,
+      { home_area: "Astoria", prefs: {} },
+      ["low_walking"],
+      31,
+    );
+    expect(filters.memberNeighborhood).toBe("Astoria");
+    expect(filters.excludedEmployers).toEqual(["Acme Corp"]);
+    // strict_sober from facet tags, low_walking from profile red lines;
+    // availability_pattern facets do not contribute red lines.
+    expect(filters.redLines).toEqual({ strictSober: true, nonDrinker: true, lowWalking: true });
+    // Facet budget ($20) is stricter than the tier-2 default ($75) and wins.
+    expect(filters.maxBudgetCents).toBe(2_000);
+
+    // No stored tier and no budget facet: the solo tier-2 default ($75)
+    // applies on "more" in every domain, so page 2 is never less screened
+    // than the solo first page. Tier 4 stays uncapped.
+    expect(deriveFallbackMemberFilters([], { home_area: null, prefs: null }, [], 31).maxBudgetCents).toBe(7_500);
+    expect(deriveFallbackMemberFilters([], { home_area: null, prefs: { maxBudgetTier: 4 } }, [], 31).maxBudgetCents).toBeUndefined();
+
+    // Minors reload strict-sober/non-drinker even with no stored red lines.
+    expect(deriveFallbackMemberFilters([], { home_area: null, prefs: {} }, "not-an-array", 16).redLines)
+      .toEqual({ strictSober: true, nonDrinker: true });
   });
 });

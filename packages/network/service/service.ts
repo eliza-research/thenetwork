@@ -643,6 +643,62 @@ export function venueProviderFromEnv(
   return new CompositeVenueProvider({ pool, providers, clock });
 }
 
+
+// Pure derivation behind fallbackMemberFilters: stored confirmed facets +
+// member row + profile red lines -> the filters a "more" reply reloads.
+// Exported so the service-level derivation is testable without a database.
+// The budget cap intentionally applies the solo tier derivation (missing/
+// invalid maxBudgetTier defaults to tier 2, $75) in every domain: a "more"
+// page must never be less screened than the solo first page, and the
+// cold-start first page's facet budget still wins via Math.min when stricter.
+export function deriveFallbackMemberFilters(
+  facets: readonly { kind: string; tags: string[]; value: string }[],
+  member: { readonly home_area: string | null; readonly prefs: unknown },
+  profileRedLines: unknown,
+  age: number,
+) {
+  const excludedEmployers = [...new Set(
+    facets
+      .filter(f => f.kind === "boundary" || (f.tags ?? []).some(t => t.toLowerCase().startsWith("peon:exclude:")))
+      .flatMap(f => [
+        ...(f.tags ?? [])
+          .filter(t => t.toLowerCase().startsWith("peon:exclude:"))
+          .map(t => t.slice("peon:exclude:".length).trim()),
+        ...(f.kind === "boundary" && /exclude|never.*work.*at|current employer/i.test(f.value)
+          ? [f.value.replace(/^.*?(?:exclude|at|employer)[:\s]+/i, "").trim()]
+          : []),
+      ])
+      .filter(v => v.length >= 2 && v.length <= 80),
+  )];
+  const extracted = extractMemberRedLines(
+    facets.filter(f => f.kind !== "availability_pattern"),
+    Array.isArray(profileRedLines) ? profileRedLines.filter((t): t is string => typeof t === "string") : [],
+  );
+  const redLines = {
+    // Match the solo-concierge first page: minors are always strict-sober.
+    ...(extracted.strictSober || isMinor(age) ? { strictSober: true } : {}),
+    ...(extracted.nonDrinker || isMinor(age) ? { nonDrinker: true } : {}),
+    ...(extracted.lowWalking ? { lowWalking: true } : {}),
+    ...(extracted.lowNoiseRequired ? { lowNoise: true } : {}),
+    ...(extracted.daytimeOnly ? { daytimeOnly: true } : {}),
+  };
+  const budgetFacet = facets.find(f =>
+    (f.kind === "boundary" || f.kind === "preference") && /\$\s*(\d{1,4})\b/.test(f.value),
+  );
+  const budgetMatch = budgetFacet ? /\$\s*(\d{1,4})\b/.exec(budgetFacet.value) : null;
+  const facetBudgetCents = budgetMatch ? Number(budgetMatch[1]) * 100 : undefined;
+  const rawTier = (member.prefs as { maxBudgetTier?: unknown } | null)?.maxBudgetTier;
+  const tierBudgetCents = budgetTierToMaxCents(normalizeBudgetTier(rawTier));
+  const budgets = [facetBudgetCents, tierBudgetCents].filter((v): v is number => v !== undefined);
+  const maxBudgetCents = budgets.length > 0 ? Math.min(...budgets) : undefined;
+  return {
+    ...(member.home_area ? { memberNeighborhood: member.home_area } : {}),
+    ...(excludedEmployers.length > 0 ? { excludedEmployers } : {}),
+    ...(Object.keys(redLines).length > 0 ? { redLines } : {}),
+    ...(maxBudgetCents !== undefined ? { maxBudgetCents } : {}),
+  };
+}
+
 export class NetworkService implements RuntimeHost {
   readonly sql: SQL;
   readonly meetup: PgMeetupStore;
@@ -1439,48 +1495,7 @@ export class NetworkService implements RuntimeHost {
       where app_id = ${appId} and member_id = ${memberId}
         and status = 'confirmed'
     `;
-    const excludedEmployers = [...new Set(
-      facets
-        .filter(f => f.kind === "boundary" || (f.tags ?? []).some(t => t.toLowerCase().startsWith("peon:exclude:")))
-        .flatMap(f => [
-          ...(f.tags ?? [])
-            .filter(t => t.toLowerCase().startsWith("peon:exclude:"))
-            .map(t => t.slice("peon:exclude:".length).trim()),
-          ...(f.kind === "boundary" && /exclude|never.*work.*at|current employer/i.test(f.value)
-            ? [f.value.replace(/^.*?(?:exclude|at|employer)[:\s]+/i, "").trim()]
-            : []),
-        ])
-        .filter(v => v.length >= 2 && v.length <= 80),
-    )];
-    const extracted = extractMemberRedLines(
-      facets.filter(f => f.kind !== "availability_pattern"),
-      Array.isArray(profileRedLines) ? profileRedLines.filter((t): t is string => typeof t === "string") : [],
-    );
-    const redLines = {
-      // Match the solo-concierge first page: minors are always strict-sober.
-      ...(extracted.strictSober || isMinor(age) ? { strictSober: true } : {}),
-      ...(extracted.nonDrinker || isMinor(age) ? { nonDrinker: true } : {}),
-      ...(extracted.lowWalking ? { lowWalking: true } : {}),
-      ...(extracted.lowNoiseRequired ? { lowNoise: true } : {}),
-      ...(extracted.daytimeOnly ? { daytimeOnly: true } : {}),
-    };
-    const budgetFacet = facets.find(f =>
-      (f.kind === "boundary" || f.kind === "preference") && /\$\s*(\d{1,4})\b/.test(f.value),
-    );
-    const budgetMatch = budgetFacet ? /\$\s*(\d{1,4})\b/.exec(budgetFacet.value) : null;
-    const facetBudgetCents = budgetMatch ? Number(budgetMatch[1]) * 100 : undefined;
-    const rawTier = (member.prefs as { maxBudgetTier?: unknown } | null)?.maxBudgetTier;
-    // Same derivation as the solo first page: missing/invalid tier defaults
-    // to tier 2 ($75), tier 4 is uncapped.
-    const tierBudgetCents = budgetTierToMaxCents(normalizeBudgetTier(rawTier));
-    const budgets = [facetBudgetCents, tierBudgetCents].filter((v): v is number => v !== undefined);
-    const maxBudgetCents = budgets.length > 0 ? Math.min(...budgets) : undefined;
-    return {
-      ...(member.home_area ? { memberNeighborhood: member.home_area } : {}),
-      ...(excludedEmployers.length > 0 ? { excludedEmployers } : {}),
-      ...(Object.keys(redLines).length > 0 ? { redLines } : {}),
-      ...(maxBudgetCents !== undefined ? { maxBudgetCents } : {}),
-    };
+    return deriveFallbackMemberFilters(facets, member, profileRedLines, age);
   }
 
   private async emitSupplyGap(signal: SupplyGapPocketSignal): Promise<void> {
