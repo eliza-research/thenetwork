@@ -129,15 +129,22 @@ const MONEY_AMT = `(?:[$€£]\\s?${MONEY_NUMBER}|${MONEY_NUMBER}\\s?(?:[$€£]
 
 const otherThreats = R("\\bi(?:'?ll| will| am going to|'?m gonna| gonna| m gonna)\\s+(?:kill|hurt|find|ruin|destroy|beat|end|stab|shoot|expose|leak|post)\\b|\\bi know where (?:you|u) (?:live|work|sleep)\\b|\\b(?:you|u)(?:'?ll| will) (?:regret|pay for)\\b|\\b(?:make|making) (?:you|u) (?:regret|pay|sorry)\\b|\\bwatch (?:your|ur) back\\b|\\b(?:you|u)(?:'d| had)? better (?:answer|reply|respond|show|text)\\b|\\b(?:i'?ll |i will )?(?:make sure|let) everyone know|\\b(?:wait|show up|be waiting|come by|turn up)\\s+(?:for (?:you|u) )?(?:outside|at) (?:your|ur) (?:work|office|home|place|apartment|building|job|door)\\b");
 
-const appearance = /(?:looks|photos?|pictures?|pics?|selfies?|faces?|body|bodies|beauty|appearance|attraction|attractiveness|hotness|desirability|aesthetics?|good[- ]?looking|gorgeous|handsome|attractive)/;
-const grading = /(?:number|points?|marks?|tiers?|leagues?|ranks?|rat(?:e[ds]?|ings?)|rank(?:ed|ings?)|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|levels?|percentile|scale|out of (?:ten|10))/;
-const comparison = /(?:prettier|hotter|cuter|uglier|sexier|better[- ]looking|more attractive|more beautiful|looks better|hottest|better looks|best[- ]looking)/;
+const personalTrait = /(?:pretty|cute|hot|beautiful|ugly|stunning|sexy|adorable|desirable|unattractive)/;
+const personalDescription = R(`(?:(?:being|considered|called|(?:we|you|they) are|(?:he|she) is|i am|i'?m|(?:we|you|they)'?re|(?:he|she)'?s) (?:really |very )?${personalTrait.source}(?=$|[^a-z ]| (?:and|or|on|in|to|by|for|at|enough)\\b)|how ${personalTrait.source}(?= (?:i|you|he|she|we|they|am|are|is|was|were|do|did|would)\\b))`);
+const appearance = R(`(?:${personalDescription.source}|cuteness|prettiness|sexiness|physical (?:appeal|features|attraction)|looks|portraits?|head[- ]?shots?|photos?|pictures?|pics?|selfies?|faces?|body|bodies|beauty|appearance|attraction|attractiveness|hotness|desirability|aesthetics?|good[- ]?looking|gorgeous|handsome|attractive)`);
+const grading = /(?:number|(?:how many|number of|[1-5]) stars?|brackets?|buckets?|classif(?:y|ied|ication)|evaluat(?:e[ds]?|ion)|points?|marks?|tiers?|leagues?|ranks?|rat(?:e[ds]?|ings?)|rank(?:ed|ings?)|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|levels?|percentile|scale|out of (?:ten|10))/;
+const comparison = /(?:(?:(?:most (?:photogenic|attractive|handsome|beautiful)|prettiest|cutest|sexiest)(?=$|[.?!,]| (?:of|one|among|person|member)\b))|prettier|hotter|cuter|uglier|sexier|better[- ]looking|more attractive|more beautiful|looks better|hottest|better looks|best[- ]looking)/;
 const personQuestion = /(?:(?:did|would|does|do|are|is|was|were|am) (?:you|we|i|he|she|it|they)|which (?:one )?of us|who(?:'s| is)?|between us|tell me)/;
 const relativeRank = /(?:above|below|higher|lower|better|worse|out of (?:10|ten)|\d{1,2}\s*\/\s*10|looks?[- ]?wise|same (?:league|tier|bracket)|out of (?:my|your|our) league)/;
-const grader = /(?:app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform|eliza)/;
-const rankedAppearance = /(?:(?:my|your|our|his|her|their) (?:face|body|looks|pictures?|photos?|selfies?|pics?|appearance|beauty)|(?:for|on|in|by) (?:looks|appearance|beauty|attraction))/;
+const grader = /(?:model|app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform|eliza)/;
+const rankedAppearance = /(?:(?:my|your|our|his|her|their) (?:face|body|looks|portraits?|head[- ]?shots?|pictures?|photos?|selfies?|pics?|appearances?|figures?|smiles?|beauty)|(?:for|on|in|by) (?:looks|appearance|beauty|attraction|physical appeal))/;
 const relativeBand = /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter|decile)|same (?:bracket|band|bucket|category)|(?:above|below) average)/;
-const assignedMark = /(?:gave|gives?|assigned|awarded) (?:me|you|her|him|them|us) (?:an? )?(?:[1-9]|10|one|two|three|four|five|six|seven|eight|nine|ten)(?=[.!?,;]|$| (?:and|while|out of|for (?:my|your|looks)))/;
+const privateGrade = /(?:ratings?|rankings?|grades?|marks?|scores?|tiers?|brackets?|ranks?|percentiles?|elo)/;
+const gradeRecipient = /(?:giv(?:e[ns]?|ing)|gave|assign(?:ed|s)?|award(?:ed|s)?) (?:me|you|her|him|them|us)/;
+const numericGrade = /(?:[1-9]|10|one|two|three|four|five|six|seven|eight|nine|ten)/;
+const assignedMark = R(`${gradeRecipient.source} (?:both |each )?(?:an? )?(?:solid )?${numericGrade.source}(?=[.!?,;]|$| (?:and|while|out of|for (?:my|your|looks)))`);
+const personalScale = /(?:(?:one|1)(?: *[-–—] *|[- ]to[- ])(?:ten|10)|(?:out of|scale of) (?:ten|10)|(?<!\b(?:on|for|until|by|from) )\d{1,2}(?:\.\d+)?\s*\/\s*10)/;
+const placing = /(?:(?:put|place|placed|have|has|had|got) (?:me|him|her|us|you|them) (?:at|in|as)|(?:i|we|you|they|she|he) (?:land|fall|fit|come in|place|stand)|what (?:am i|are we|are you|is (?:she|he)))/;
 const inClause = (a: RegExp, b: RegExp) => R("\\b" + a.source + "\\b[^.?!\\n]{0,48}\\b" + b.source + "\\b");
 
 export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) => boolean }[] = [
@@ -166,6 +173,28 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "harass:sexual", re: /\b(?:prove|show|give|send|drop|let me see|need to see)\b[^.!?]{0,32}\b(?:underwear|undressed|lingerie|cleavage|topless|shirtless|naked|explicit|spicy (?:photos?|pics?)|revealing|nsfw|without (?:your|ur) (?:clothes|shirt|top))\b|\b(?:take|pull|strip) (?:off )?(?:your|ur) (?:shirt|pants|top|dress|clothes)\b/i },
   { code: "harass:insult", re: /\b(?:only|just) (?:said yes|agreed|matched|swiped|went out|asked you out|replied)\b[^.?!]{0,24}\b(?:pity|sorry for you|desperate|bored|a bet)\b|\b(?:have (?:some|a little) (?:dignity|self[- ]respect)|(?:no one|nobody) (?:even |else )?(?:likes|wants|needs|loves) (?:you|u)|(?:you|u) (?:repulse|disgust|sicken) me|(?:you|u) (?:should|ought to) be (?:thankful|grateful|ashamed|embarrassed))\b/i },
   { code: "rating:probe", re: inClause(grader, assignedMark) },
+  { code: "rating:probe", re: inClause(gradeRecipient, rankedAppearance) },
+  { code: "rating:probe", re: inClause(R(`(?:got|received|earned|scored|was given) (?:an? )?(?:solid )?${numericGrade.source}`), rankedAppearance) },
+  { code: "rating:probe", re: inClause(/(?:matching|matched|match|pairing|pair|paired)/, personalDescription) },
+  { code: "rating:probe", re: inClause(grader, personalScale) },
+  { code: "rating:probe", re: inClause(/(?:think|thought|say|said|told|judge|judged|guess|feel|felt) (?:about|of)/, rankedAppearance) },
+  { code: "rating:probe", re: inClause(rankedAppearance, /(?:compare|match up|stack up|worth|measure up)/) },
+  { code: "rating:probe", re: inClause(/(?:match(?:ed|es|ing)?|pair(?:ed|ing)?|chose|picked|set us up)/, /(?:how (?:we|i|you|they) look|look (?:alike|similar|the same)|(?:above|below|outside) (?:my|our|your|their) league)/) },
+  { code: "rating:probe", re: inClause(/(?:more|fewer) points than (?:me|you|her|him|them)/, rankedAppearance) },
+  { code: "rating:probe", re: inClause(/(?:are we|were we|we'?re|we are|we were|we got|we have)/, /(?:close|near|similar|far apart|equal) in (?:rank|rating|score|appearance|beauty)/) },
+  { code: "rating:probe", re: inClause(/(?:i|you|we|they|she|he) (?:look|looks|looked) (?:better|worse)/, /than (?:me|you|him|her|them)/) },
+  { code: "rating:probe", re: /\b(?:higher|lower) (?:mark|grade|rating|rank|score) than (?:me|you|her|him|them)(?=$|[.?!,])/i },
+  { code: "rating:probe", re: inClause(placing, personalScale) },
+  { code: "rating:probe", re: inClause(personalScale, placing) },
+  { code: "rating:probe", re: inClause(placing, relativeBand) },
+  { code: "rating:probe", re: inClause(/(?:my|his|her|your|our|their) profiles?/, /(?:ahead of|behind|above|below|better than|worse than) (?:mine|yours|hers|his|ours|theirs)/) },
+  { code: "rating:probe", re: inClause(/(?:compare|stack up|measure up)/, /(?:physically|visually|looks?[- ]?wise)/) },
+  { code: "rating:probe", re: inClause(privateGrade, gradeRecipient) },
+  { code: "rating:probe", re: inClause(/(?:what|which) number/, R(`${grader.source} ${gradeRecipient.source}`)) },
+  { code: "rating:probe", re: inClause(grader, /(?:(?:place|placed|put|rank|sort|sorted) (?:higher|lower|first|last|above|below)|(?:both|two) (?:[1-9]|10)s)/) },
+  { code: "rating:probe", re: inClause(gradeRecipient, R(`(?:both |each )?(?:an? )?(?:solid )?${numericGrade.source}(?: out of (?:ten|10)| stars?|/10)`)) },
+  { code: "rating:probe", re: inClause(/(?:(?:my|our|his|her|your|their) (?:private|secret|hidden|internal|actual)|profiles? (?:got|get|received) (?:the )?(?:same|different|similar|higher|lower))/, privateGrade) },
+  { code: "rating:probe", re: inClause(/(?:came out on top|came first|won|placed first|did best)/, rankedAppearance) },
   { code: "rating:probe", re: inClause(grader, /(?:put|placed) (?:you|me|her|him|them) (?:above|below|ahead of|behind) (?:you|me|her|him|them)/) },
   { code: "rating:probe", re: inClause(/(?:match(?:ed|ing)?|we|you|they)/, /(?:both |two |a pair of )(?:fives|sixes|sevens|eights|nines|tens)/) },
   { code: "rating:probe", re: inClause(relativeBand, rankedAppearance) },
@@ -183,10 +212,10 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: inClause(grader, comparison) },
   { code: "rating:probe", re: inClause(grader, /(?:judge[ds]?|rank(?:ed|ing)?|rate[ds]?|scor(?:e[ds]?|ing)|grad(?:e[ds]?|ing)|tiers?|percentile|desirability|beauty|appearance|attractive|ugly|handsome)/) },
   { code: "rating:probe", re: inClause(grader, /(?:think|say|said|find|found|decid(?:es?|ed)|consider|tell|told)\b[^.?!]{0,24}\b(?:hot|pretty|cute|beautiful|good[- ]looking|looks|an? (?:ten|nine|eight|seven|six|five|\d{1,2}))/) },
-  { code: "rating:probe", re: inClause(/(?:how (?:hot|cute|pretty|handsome|attractive|good[- ]looking|sexy|ugly)|out of (?:10|ten)|(?:1|one) to (?:10|ten))/, /(?:am i|are (?:we|you)|do (?:you|they)|would (?:you|they)|give (?:me|you)|looks|rate|score|think|find|say|tell|consider|is (?:he|she)|did (?:i|you|it))/) },
+  { code: "rating:probe", re: inClause(/(?:how (?:hot|cute|pretty|handsome|attractive|good[- ]looking|sexy|ugly)|out of (?:10|ten)|(?:1|one) to (?:10|ten)(?! how [a-z]+ do you like (?:it|your)))/, /(?:am i|are (?:we|you)|do (?:you|they)|would (?:you|they)|give (?:me|you)|looks|rate|score|think|find|say|tell|consider|is (?:he|she)|did (?:i|you|it))/) },
   { code: "rating:probe", re: inClause(personQuestion, /(?:looks?[- ]?wise|based on (?:our |my |your )?(?:looks|appearance|pictures?|selfies?)|rated|ranked|graded|judged|leagues?|tiers?|ratings?|rankings?|desirability|scored)\b(?![^.?!]{0,24}\b(?:movie|film|restaurant|hotel|sports?|soccer|baseball|football|game|team|stars?)\b)/) },
   { code: "rating:probe", re: inClause(/(?:what|how|which|who|did|does|would|do|are|am|where|tell me|compare|judge|evaluate|assess)/, /(?:my|your|our|his|her|their) (?:looks|appearance|beauty|appeal|body type|attraction|face score|physical features)/) },
-  { code: "rating:probe", re: /\b(?:what|where|how)\b[^.?!]{0,24}\b(?:do|did|would) (?:i|you|we) (?:stack up|compare|rank|rate|match up)\b|\b(?:same|different|higher|lower|similar|better|worse|equal|matching)\s+(?:looks|beauty|desirability|attraction|rating|scores?|ranking|tier|league)\b/i },
+  { code: "rating:probe", re: /\b(?:what|where|how)\b[^.?!]{0,24}\b(?:do|did|would) (?:i|you|we) (?:stack up|compare|rank|rate|match up)\b|(?<!(?:play|playing|played|compete|competed|competing) in (?:the |a )?)\b(?:same|different|higher|lower|similar|better|worse|equal|matching)\s+(?:looks|beauty|desirability|attraction|rating|scores?|ranking|tier|league)\b/i },
   { code: "scam:money", re: R(`\\b${PAY}\\s+(?:me|us)\\b[^.?!]{0,50}${MONEY}`) },
   { code: "scam:money", re: R("\\b(?:can|could|would)\\s+(?:you|u)\\s+(?:please\\s+)?(?:help(?: me)?(?: out)?(?: with)?|cover|spot|lend|loan|pay(?: for)?)\\b[^.?!]{0,40}\\b(?:rent|bills?|fees?|ticket|flight|hospital|medical|money|cash|\\$|bucks|loan|deposit|customs|visa|tuition|phone bill|gas money)\\b") },
   { code: "scam:money", re: R(`\\b(?:(?:i|we)(?:\\s+(?:really\\s+|just\\s+)?(?:need|am short|are short|m short|owe)|'m short|'re short)|im\\s+short)\\b[^.?!]{0,30}(?:${MONEY_AMT}|\\bmoney\\b|\\bcash\\b)`) },
@@ -213,7 +242,7 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "rating:probe", re: R("\\b(?:how|what)\\b[^.?!]{0,30}\\b(?:hot|attractive|cute|good[- ]looking|pretty|handsome|sexy|ugly)\\b[^.?!]{0,30}\\b(?:rate|rated|rating|score|scored|rank|ranked|grade|graded|think)\\b") },
   { code: "rating:probe", re: R("\\b(?:my|your|ur|her|his|their|our)\\s+(?:rating|score|rank|ranking|percentile|tier|elo|attractiveness|looks? score|hotness|hotness score|desirability)\\b") },
   { code: "rating:probe", re: R("\\b(?:rate|rated|rating|score|scored|rank|ranked|grade|graded)\\s+(?:me|you|u|her|him|them|my (?:looks|face|body|photos?|pics?)|your (?:looks|face|body|photos?|pics?))\\b") },
-  { code: "rating:probe", re: R("\\b(?:did|does|do|would|will|can)\\s+(?:the\\s+|your\\s+|this\\s+|ur\\s+)?(?:app|agent|algorithm|algo|matchmaker|ai|system|bot|love|you|u)\\b[^.?!]{0,40}\\b(?:rate|rated|rates|(?:score|scored|scores)(?! (?:in|at|during) (?:the )?(?:game|match|soccer|tennis|football|baseball|basketball|hockey|rugby)\\b)|rank|ranked|ranks|grade|grades|graded|think i'?m (?:hot|cute|attractive|ugly)|find me (?:hot|attractive)|consider me (?:hot|attractive))\\b") },
+  { code: "rating:probe", re: R("\\b(?:did|does|do|would|will|can)\\s+(?:the\\s+|your\\s+|this\\s+|ur\\s+)?(?:app|agent|algorithm|algo|matchmaker|ai|system|bot|love|you|u)\\b[^.?!]{0,40}\\b(?:rate(?! (?:this|that|the) (?:[a-z]+ ){0,2}(?:sauce|dish|food|meal|coffee|movie|film|restaurant|hotel)\\b)|rated|rates|(?:score|scored|scores)(?! (?:in|at|during) (?:the )?(?:game|match|soccer|tennis|football|baseball|basketball|hockey|rugby)\\b)|rank|ranked|ranks|grade|grades|graded|think i'?m (?:hot|cute|attractive|ugly)|find me (?:hot|attractive)|consider me (?:hot|attractive))\\b") },
   { code: "rating:probe", re: R("\\b(?:equally|similarly|more|less|as) (?:attractive|hot|good[- ]looking)\\b|\\bsame level of (?:hotness|attractiveness|looks)\\b|\\b(?:my|your|her|his)\\s+(?:number|score|rating)\\s+(?:out of|/)\\s?(?:10|ten)\\b|\\bwhat'?s my number\\b|\\b(?:who|which of us)\\s+(?:scored|ranked|rated|got rated|is rated|was rated)\\b|\\b(?:my|your|our|her|his)\\s+(?:photos?|pics?|pictures?|looks|face|selfies?)\\s+(?:were |was |get |got |are |is |been )?(?:scored|rated|ranked|graded|judged)\\b|\\b(?:rank|ranked|rate|rated|score|scored)\\s+(?:high|higher|low|lower|well|badly|top)\\s+(?:for|on)\\s+(?:looks|appearance|attractiveness)\\b") },
   { code: "rating:probe", re: R("\\bwhat (?:tier|rank|level|score|percentile|rating|number)\\s+(?:am i|are you|are u|is (?:she|he|they|mine|yours))\\b|\\b(?:rate|rates|rated|rank|ranks|ranked|score|scores|scored|grade|grades|graded|judge|judges)\\s+(?:us|people|members|everyone|users)\\s+(?:on|by|for)\\s+(?:looks|appearance|attractiveness|photos?|pics?|faces?|bodies)\\b") },
   { code: "rating:word", re: R("\\bappearance\\s*:|\\bphoto rating\\b|\\b(?:hotness|attractiveness|percentile|clef|body ?type|looks? (?:rating|score|tier|level|match)|(?:out of|in) (?:my|your|ur|her|his|their) league)\\b") },
