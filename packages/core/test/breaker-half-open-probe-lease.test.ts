@@ -29,9 +29,10 @@ describe("MultiSignalCircuitBreaker half-open probe lease", () => {
     expect(breaker.canDispatch().allowed).toBe(false);
 
     clock.advance(60_000);
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
+    const probe = breaker.canDispatch();
+    expect(probe).toMatchObject({ allowed: true, state: "half_open" });
 
-    const closed = breaker.recordDelivery({ ok: true, status: 200 });
+    const closed = breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe.probeGrant });
     expect(closed.state).toBe("closed");
     expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "closed" });
   });
@@ -65,10 +66,12 @@ describe("MultiSignalCircuitBreaker half-open probe lease", () => {
     breaker.recordDelivery({ ok: false, status: 503 });
     clock.advance(30_000);
 
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    breaker.recordDelivery({ ok: true, status: 200 });
-    expect(breaker.canDispatch()).toMatchObject({ allowed: true, state: "half_open" });
-    breaker.recordDelivery({ ok: true, status: 200 });
+    const first = breaker.canDispatch();
+    expect(first).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: first.probeGrant });
+    const second = breaker.canDispatch();
+    expect(second).toMatchObject({ allowed: true, state: "half_open" });
+    breaker.recordDelivery({ ok: true, status: 200, probeGrant: second.probeGrant });
     expect(breaker.snapshot().state).toBe("closed");
   });
 
@@ -142,6 +145,30 @@ describe("MultiSignalCircuitBreaker half-open probe lease", () => {
     const second = breaker.canDispatch();
     expect(second).toMatchObject({ allowed: true, state: "half_open" });
     const settled = breaker.recordDelivery({ ok: true, status: 200, probeGrant: second.probeGrant });
+    expect(settled.state).toBe("closed");
+  });
+
+  test("a grant-less outcome during half_open does not settle the in-flight probe", () => {
+    const clock = new SimClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const breaker = trippedBreaker(clock);
+
+    const probe = breaker.canDispatch();
+    expect(probe).toMatchObject({ allowed: true, state: "half_open" });
+
+    // A call dispatched while closed (no grant) completing now is not the probe:
+    // neither its success nor its failure may clear the lease or move the state.
+    const afterSuccess = breaker.recordDelivery({ ok: true, status: 200 });
+    expect(afterSuccess.state).toBe("half_open");
+    expect(afterSuccess.halfOpenProbeInFlight).toBe(true);
+    expect(afterSuccess.halfOpenSuccesses).toBe(0);
+    expect(breaker.canDispatch().allowed).toBe(false);
+
+    const afterFailure = breaker.recordDelivery({ ok: false, status: 503 });
+    expect(afterFailure.state).toBe("half_open");
+    expect(afterFailure.halfOpenProbeInFlight).toBe(true);
+    expect(breaker.canDispatch().allowed).toBe(false);
+
+    const settled = breaker.recordDelivery({ ok: true, status: 200, probeGrant: probe.probeGrant });
     expect(settled.state).toBe("closed");
   });
 

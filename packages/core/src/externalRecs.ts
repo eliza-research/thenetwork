@@ -511,8 +511,9 @@ export function screenExternalRecommendation(
   opts: ExternalScreenOptions = {},
 ): ExternalScreenResult {
   const now = clock.now();
-  const title = raw.title.trim();
-  const summary = raw.summary.trim();
+  const title = raw.title.replace(/\s+/g, " ").trim();
+  const summary = raw.summary.replace(/\s+/g, " ").trim();
+  const venue = raw.venue?.replace(/\s+/g, " ").trim();
   if (!raw.id.trim() || !title) {
     return { ok: false, stage: 1, reason: "empty_candidate" };
   }
@@ -526,13 +527,13 @@ export function screenExternalRecommendation(
     return { ok: false, stage: 1, reason: urlCheck.reason };
   }
   const contactGuard = new LeakGuard({ contacts: true });
-  if (contactGuard.check(`${title} ${summary} ${raw.venue ?? ""}`).length > 0) {
+  if (contactGuard.check(`${title} ${summary} ${venue ?? ""}`).length > 0) {
     return { ok: false, stage: 1, reason: "raw_contact_in_external_copy" };
   }
 
   // Stage 2: Prompt injection defense (reuses externalEvents.ts)
-  const combined = `${title}\n${summary}\n${raw.venue ?? ""}`;
-  if (detectExternalPromptInjection(title) || detectExternalPromptInjection(summary) || (raw.venue && detectExternalPromptInjection(raw.venue))) {
+  const combined = `${title}\n${summary}\n${venue ?? ""}`;
+  if (detectExternalPromptInjection(title) || detectExternalPromptInjection(summary) || (venue && detectExternalPromptInjection(venue))) {
     return { ok: false, stage: 2, reason: "prompt_injection" };
   }
 
@@ -577,7 +578,7 @@ export function screenExternalRecommendation(
 
   // Stage 5: Age/audience ceiling & SimHash64 near-duplicate filter
   const tags = [...new Set((raw.tags ?? []).map(t => t.trim().toLowerCase()).filter(t => t.length > 0))].sort();
-  const minAge = listedEventMinimumAge({ title, description: summary, venue: raw.venue, tags });
+  const minAge = listedEventMinimumAge({ title: raw.title, description: raw.summary, venue: raw.venue, tags });
   const vettedAllAges = raw.kind === "ExtPublicMunicipalEvent" && raw.vettedAllAges === true && minAge === 0;
   const audienceCeiling: AudienceCeiling =
     minAge >= 21 ? "AudienceAdult21"
@@ -605,7 +606,7 @@ export function screenExternalRecommendation(
       title,
       summary,
       url: urlCheck.url,
-      ...(raw.venue?.trim() ? { venue: raw.venue.trim() } : {}),
+      ...(venue ? { venue } : {}),
       ...(raw.startsAt !== undefined ? { startsAt: raw.startsAt } : {}),
       ...(raw.startsBefore !== undefined ? { startsBefore: raw.startsBefore } : {}),
       ...(raw.endsAt !== undefined ? { endsAt: raw.endsAt } : {}),

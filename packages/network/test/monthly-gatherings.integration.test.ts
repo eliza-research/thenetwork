@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { HOUR, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { START } from "./mini.ts";

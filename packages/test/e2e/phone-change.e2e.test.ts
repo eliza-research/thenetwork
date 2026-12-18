@@ -5,7 +5,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { createPublicApi } from "../../platform/src/api.ts";
 import { PgPeopleStore } from "../../platform/src/pg-store.ts";
-import { dropDb, migratedDb } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb } from "../../db/test/pg.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { Browser, connectMcp, newPhone, pgAvailable, rpc, signIn, startStack, toolData, TURN_SECRET, webJoin, type Stack } from "./harness.ts";

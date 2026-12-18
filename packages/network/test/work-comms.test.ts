@@ -6,6 +6,7 @@ import {
   videoMeetingTransportFromEnv,
   workEmailTransportFromEnv,
 } from "../service/work-comms.ts";
+import { serveHttp } from "../../core/src/runtime/http.ts";
 import { readLumaGuest } from "../service/luma-guest.ts";
 
 const START_MS = Date.UTC(2026, 10, 18, 19, 0, 0);
@@ -71,6 +72,50 @@ describe("work-comms transports", () => {
     expect(same.ok).toBe(true);
     expect(calls[1]!.body.to).toEqual(["same@example.com"]);
     expect(calls[1]!.body.cc).toBeUndefined();
+  });
+
+  test.each([
+    ["peon.nw-1-7", "peon"],
+    ["peon.sf.nw-1-7", "peon"],
+    ["career.nw-1-7", "career"],
+    ["career.peon.nw-1-7", "career"],
+  ])("a recovered introduction keeps its provider keys and app tag for %s", async (oppId, app) => {
+    const clock = new SimClock(START_MS);
+    const requests: { key: string | null; body: unknown }[] = [];
+    const server = await serveHttp({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async request => {
+        requests.push({ key: request.headers.get("idempotency-key"), body: await request.json() });
+        return Response.json({ id: "meeting", joinUrl: "https://meet.example.com/meeting" });
+      },
+    });
+    try {
+      const url = `http://127.0.0.1:${server.port}`;
+      const env = {
+        PLATFORM_ENV: "dev",
+        WORK_EMAIL_API_URL: url,
+        WORK_EMAIL_API_KEY: "test",
+        VIDEO_MEETING_API_URL: url,
+        VIDEO_MEETING_API_KEY: "test",
+      };
+      const intro = { oppId, app: "career", candidateId: "cand", managerId: "mgr" } as const;
+      const email = await workEmailTransportFromEnv(env, clock)!.send({
+        ...intro, candidateEmail: "cand@example.com", managerEmail: "mgr@example.com", subject: "Intro", at: START_MS,
+      });
+      const video = await videoMeetingTransportFromEnv(env, clock)!.create({
+        ...intro, startAt: START_MS, title: "Interview",
+      });
+      expect(email.ok && video.ok).toBe(true);
+      const emailKey = `work-email:${app}:${oppId}`;
+      const videoKey = `work-video:${app}:${oppId}:${START_MS}`;
+      expect(requests).toMatchObject([
+        { key: emailKey, body: { idempotencyKey: emailKey, tags: expect.arrayContaining([{ name: "app", value: app }]) } },
+        { key: videoKey, body: { idempotencyKey: videoKey } },
+      ]);
+    } finally {
+      await server.stop();
+    }
   });
 
   test("Custom email endpoint preserves opportunityId and idempotencyKey in body", async () => {

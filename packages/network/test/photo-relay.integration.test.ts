@@ -2,7 +2,7 @@ import {afterAll,beforeAll,expect,test,vi} from "vitest";
 import {serveHttp,type HttpServer} from "../../core/src/runtime/http.ts";
 import {SQL} from "../../core/src/runtime/postgres.ts";
 import { publicAppId, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
-import {dropTestDb,pgAvailable,testDb} from "../../../apps/observatory/test/pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../db/test/pg.ts";
 import {RELAY_PATH,TURN_PATH,type RelaySendRequest,type TurnRequest} from "../../core/src/svc/contract.ts";
 import {svcSign,svcVerify} from "../../core/src/svc/svc-auth.ts";
 import {CloudChannelAdapter} from "../service/cloud-channel.ts";

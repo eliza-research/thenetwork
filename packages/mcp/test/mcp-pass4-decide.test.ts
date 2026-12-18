@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { PgOAuthStore } from "../src/pg-store.ts";
 import { FINISH_SIGNUP_REDIRECT_URI, MemoryOAuthStore } from "../src/store.ts";
 import type { PublicUpdate, SetAvailabilityInput, SetRedLinesInput } from "../src/hooks.ts";

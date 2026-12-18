@@ -42,7 +42,7 @@ pnpm run spec:qa plan --changed --json
 
 Use `--base <ref>` to diff against a base branch, `--story <query>` to target specific stories, or `--all` for a full sweep.
 
-`planMonorepoQa` computes a content-addressed `storyFingerprint` (SHA-256 over the story's prose, its rules, imported specs, citing `src/`/`test/` files and their local relative imports, `packages/mock-services/emulators/manifest.json` + referenced emulator files, and QA schema version) and classifies every story:
+`planMonorepoQa` computes a content-addressed `storyFingerprint` (SHA-256 over the story's prose, its rules, imported specs, citing `src/`/`test/` files and their local relative imports, `packages/test/emulation/emulators/manifest.json` + referenced emulator files, and QA schema version) and classifies every story:
 
 - **`cached`** — matching passing receipt exists and no changed file touches its closure (**skipped**).
 - **`stale`** — story prose, rules, citing code, imported helper, or emulator changed since the last pass.

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test, vi, type TestContext } fro
 import { parse as parseToml } from "smol-toml";
 import { DEFAULT_HOST_MAP } from "../../packages/platform/src/apps.ts";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
-import { dropDb, emptyDb, pgAvailable } from "../../packages/platform/test/pg.ts";
+import { dropDb, emptyDb, pgAvailable } from "../../packages/db/test/pg.ts";
 import { migrate, migrations } from "../../packages/db/migrate.ts";
 import { SimClock } from "../../packages/core/src/clock.ts";
 import { createPublicEventRefresh } from "./public-events.ts";
@@ -1313,15 +1313,15 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     expect(copiedFromContext("packages/scripts/setup-vibestack.ts")).toBe(true);
     expect(dockerfile).toContain("RUN node packages/scripts/setup-vibestack.ts");
     expect(dockerfile).toContain("rm -rf .vibestack");
-    expect(pruned).toContain("packages/mock-services");
-    expect(dockerignore).toContain("packages/mock-services/**");
+    expect(pruned).toContain("packages/test");
+    expect(dockerignore).toContain("packages/test/**");
     const rootPackage = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
     expect(rootPackage.devDependencies["@vibestack/thenetwork"]).toBeDefined();
     expect(rootPackage.dependencies?.["@vibestack/thenetwork"]).toBeUndefined();
     for (const rel of [
-      "packages/mock-services/twins/provider",
-      "packages/mock-services/emulators/manifest.json",
-      "packages/mock-services/scripts/emulate-stack.ts",
+      "packages/test/emulation/provider",
+      "packages/test/emulation/emulators/manifest.json",
+      "packages/test/emulation/emulate-stack.ts",
     ]) {
       expect(existsSync(resolve(repoRoot, rel)), `${rel} must exist in repo`).toBe(true);
       expect(copiedFromContext(rel), `${rel} must stay out of the backend build`).toBe(false);
