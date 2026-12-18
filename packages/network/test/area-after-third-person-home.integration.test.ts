@@ -20,6 +20,8 @@ test.skipIf(!pgAvailable).each([
   { text: "I love climbing. My sister lives in Astoria and I live in Astoria too.", area: "Astoria", next: FREE },
   { text: "I love climbing. My sister lives in Astoria and works in Harlem.", area: undefined, next: AREA_AGAIN },
   { text: "I love climbing. I told my sister who lives in Williamsburg.", area: undefined, next: AREA_AGAIN },
+  { text: "I love climbing. Chelsea and I live in Chelsea.", area: "Chelsea", next: FREE },
+  { text: "I love climbing. Chelsea says hi, and I live in Chelsea.", area: "Chelsea", next: FREE },
 ])("a signed answer \"$text\" keeps the member's own neighborhood, never a third person's", async ({ text, area, next }) => {
   const url = await migratedDb("area_after_third_person_home");
   const sql = new SQL(url);
