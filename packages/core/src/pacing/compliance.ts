@@ -425,6 +425,10 @@ export function normalizeContactValue(
   const cleanHandle = trimmed.replace(/^@+/, "").toLowerCase();
   if (!cleanHandle) return null;
   const cleanPlatform = platform?.trim().toLowerCase();
+  // The platform and handle are joined with ":", so a colon inside either forges another
+  // pair: platform "a" + handle "b:c" and platform "a:b" + handle "c" (or a bare handle
+  // "a:b") all normalised to "a:b:c" and shared one suppression hash.
+  if (cleanHandle.includes(":") || cleanPlatform?.includes(":")) return null;
   return cleanPlatform ? `${cleanPlatform}:${cleanHandle}` : cleanHandle;
 }
 
