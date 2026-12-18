@@ -209,9 +209,18 @@ export class CompositeExternalRecProvider {
   async quarantineKey(key: string, kind: QuarantineKind, reason: string): Promise<void> {
     const clean = key.trim();
     if (!clean) return;
+    // One quarantine row per key (migration 0119 primary key): the latest kind replaces any earlier
+    // kind for the same key, in memory and in the stored row, instead of the old kind silently returning
+    // on the next refresh from Postgres.
+    const storedKey = kind === "rec_id" ? clean : clean.toLowerCase();
+    if (clean === storedKey) {
+      this.quarantinedIds.delete(clean);
+      this.quarantinedSimHashes.delete(clean);
+      this.quarantinedDomains.delete(clean);
+    }
     if (kind === "rec_id") this.quarantinedIds.add(clean);
-    else if (kind === "simhash") this.quarantinedSimHashes.add(clean.toLowerCase());
-    else this.quarantinedDomains.add(clean.toLowerCase());
+    else if (kind === "simhash") this.quarantinedSimHashes.add(storedKey);
+    else this.quarantinedDomains.add(storedKey);
 
     for (const [cacheKey, entry] of this.l1Cache.entries()) {
       const filtered = this.filterQuarantinedItems(entry.items);
@@ -225,8 +234,8 @@ export class CompositeExternalRecProvider {
         const atIso = new Date(this.clock.now()).toISOString();
         await this.sql`
           insert into platform.external_rec_quarantine (key, kind, reason, quarantined_at)
-          values (${clean}, ${kind}, ${reason.slice(0, 240)}, ${atIso}::timestamptz)
-          on conflict (key) do update set reason = excluded.reason, quarantined_at = excluded.quarantined_at
+          values (${storedKey}, ${kind}, ${reason.slice(0, 240)}, ${atIso}::timestamptz)
+          on conflict (key) do update set kind = excluded.kind, reason = excluded.reason, quarantined_at = excluded.quarantined_at
         `;
       } catch {
         // Ignore L2 errors; in-memory quarantine remains enforced.
