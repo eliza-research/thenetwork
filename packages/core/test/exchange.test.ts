@@ -126,6 +126,11 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
     expect(checkExchangeContraband("Buying THC-free gummies").ok).toBe(true);
     expect(checkExchangeContraband("Weed killer for sale $10").ok).toBe(true);
     expect(checkExchangeContraband("Weed eater for sale $80").ok).toBe(true);
+    expect(checkExchangeContraband("Selling weed killer $10").ok).toBe(true);
+    expect(checkExchangeContraband("Buying weed eater $80").ok).toBe(true);
+    expect(checkExchangeContraband("Buying weed whacker $60").ok).toBe(true);
+    expect(checkExchangeContraband("Selling THC-free gummies $12").ok).toBe(true);
+    expect(checkExchangeContraband("Selling THC carts $60").reasons).toContain("controlled_substances");
     expect(checkExchangeContraband("THC-free gummies for sale $12").ok).toBe(true);
     expect(checkExchangeContraband("Edible arrangements for sale $30").ok).toBe(true);
     expect(checkExchangeContraband("Ozempic for sale $200").reasons).toContain("prescription_medical");
