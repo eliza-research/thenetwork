@@ -105,9 +105,9 @@ const FIRST_VALUE_DAYS = 14;
 const REPEAT_DAYS = 60;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 function metric(m: Omit<ScoreMetric, "met">): ScoreMetric {
-  const t = m.target, v = m.value;
+  const t = m.target, v = m.value === null ? null : r3(m.value);
   const met = v === null || !t ? undefined : t.op === ">=" ? v >= t.value : t.op === "<=" ? v <= t.value : v === t.value;
-  return { ...m, value: v === null ? null : r3(v), ...(met === undefined ? {} : { met }) };
+  return { ...m, value: v, ...(met === undefined ? {} : { met }) };
 }
 const share = (a: number, b: number) => (b > 0 ? a / b : null);
 
