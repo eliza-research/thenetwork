@@ -11,7 +11,8 @@ import {
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
   resolveAllowedDevPgPort,
-} from "./emulate-stack.ts";
+  runEmulateCleanupSteps,
+  } from "./emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
   throw new Error("packages/test/emulation/emulate-dev.test.ts needs Postgres (REQUIRE_PG=1)");
@@ -64,6 +65,26 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(() => assertLocalDevPostgresUrl("http://127.0.0.1:54341/network", customEnv)).toThrow(/postgres:\/\//i);
     expect(() => assertLocalDevPostgresUrl("postgres://dev@127.0.0.1:54341/bad-db!", customEnv)).toThrow(/Invalid database name/i);
     expect(() => resolveAllowedDevPgPort({ OBSERVATORY_PG_PORT: "99999" })).toThrow(/Invalid OBSERVATORY_PG_PORT/i);
+  });
+
+  test("cleanup runs every step in reverse and rejects when a step fails", async () => {
+    const order: string[] = [];
+    await expect(
+      runEmulateCleanupSteps([
+        () => {
+          order.push("env");
+        },
+        async () => {
+          order.push("server");
+          throw new Error("port still bound");
+        },
+        () => {
+          order.push("observatory");
+        },
+      ]),
+    ).rejects.toThrow(/cleanup failed/i);
+    expect(order).toEqual(["observatory", "server", "env"]);
+    await expect(runEmulateCleanupSteps([() => undefined])).resolves.toBeUndefined();
   });
 
   test("unifies CLI defaults with EMULATE_DEFAULT_PORTS and parses --no-world, --tick-ms, --time-scale", () => {
