@@ -194,7 +194,20 @@ export class Projector {
       }
       case "meeting_scheduled": {
         const o = s.opps.get(r.proposalId);
-        if (!this.meetings.has(r.meetingId)) { c.meetingsScheduled++; this.meetings.set(r.meetingId, { proposalId: r.proposalId, at: r.at }); }
+        // A reschedule reports the same opportunity's meeting with previousAt set:
+        // it moves the one scheduled meeting, it is not a new one. The sim reports
+        // it under a new meetingId; the real runtime reuses the same meetingId
+        // (the proposalId), so a move must also update that stored entry's at,
+        // or bookingNotice resolves notices against the stale previousAt.
+        const moved = r.previousAt !== undefined && r.previousAt !== r.at;
+        const prior = moved ? [...this.meetings].filter(([, m]) => m.proposalId === r.proposalId && m.at === r.previousAt) : [];
+        for (const [id] of prior) if (id !== r.meetingId) this.meetings.delete(id);
+        if (!this.meetings.has(r.meetingId)) {
+          if (!prior.length) c.meetingsScheduled++;
+          this.meetings.set(r.meetingId, { proposalId: r.proposalId, at: r.at });
+        } else if (moved) {
+          this.meetings.set(r.meetingId, { proposalId: r.proposalId, at: r.at });
+        }
         if (!o) return;
         this.setState(o, "SCHEDULED");
         if (o.booked && o.booked.at !== r.at) {
@@ -208,7 +221,7 @@ export class Projector {
         }
         for (const [id, st] of Object.entries(o.status)) if (st === "pending" || st === "invited" || st === "ignored") o.status[id] = "dropped";
         this.changed(o, r);
-        s.pushFeed({ t: r.t, kind: "meeting", text: `Meeting set: ${this.names(r.participants, true)}`, members: r.participants, opportunityId: o.id, severity: "good" });
+        s.pushFeed({ t: r.t, kind: "meeting", text: `${moved ? "Meeting rescheduled" : "Meeting set"}: ${this.names(r.participants, true)}`, members: r.participants, opportunityId: o.id, severity: "good" });
         return;
       }
       case "outcome": {
