@@ -107,7 +107,7 @@ const HARASSMENT_CUES = [
   String.raw`(?:asked|asking|begged|pressured|demanded)(?: me| us)? (?:for |to send )?(?:nude|naked|explicit) (?:photos?|pics?|pictures?)`,
   String.raw`(?:pressured|asked|begged)(?: me| us)? to send (?:him |her |them )?(?:nudes?|naked photos?|explicit photos?)`,
   String.raw`kept asking(?: me| us)? for (?:pics?|photos?|nudes?)`,
-  String.raw`begged(?: me| us)? for (?:photos?|pics?)`,
+  String.raw`begged(?: me| us)? for (?:(?:nude|naked|explicit) (?:photos?|pics?)|(?:photos?|pics?) of (?:myself|me|us)\b(?: naked| nude)?|(?:photos?|pics?) (?:naked|nude))`,
   // Contact that continues after a block, a stop, or a no.
   String.raw`wouldn'?t take no for an answer`,
   String.raw`kept (?:asking(?: me| us)? out|contacting(?: me| us)?|texting(?: me| us)?|messaging(?: me| us)?|calling(?: me| us)?) after (?:i|we) (?:said no|blocked|told (?:him|her|them) to stop)`,

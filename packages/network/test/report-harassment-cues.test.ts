@@ -15,6 +15,7 @@ describe("harassment report cues", () => {
       "she pressured me to send nudes",
       "he kept asking me for pics",
       "he begged me for photos of myself naked",
+      "she begged me for photos of myself",
       "he wouldn't take no for an answer",
       "she kept asking me out after I said no",
       "he wouldn't accept that I wasn't interested",
@@ -60,6 +61,8 @@ describe("harassment report cues", () => {
       "he sent me a photo of the restaurant",
       "he never called me names",
       "she never yelled at me",
+      "he begged me for photos of the venue",
+      "she begged us for pics of the restaurant",
     ];
     for (const text of benign) expect(reportKindOf(text), text).toBe("other");
   });
