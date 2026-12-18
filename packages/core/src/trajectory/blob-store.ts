@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { ObjectStore } from "../runtime/object-store.ts";
 import type { SQL } from "../runtime/postgres.ts";
@@ -94,9 +94,14 @@ export class LocalFsTrajectoryBlobStore implements TrajectoryBlobStore {
 
   async put(key: string, bytes: Uint8Array, _contentType?: string): Promise<void> {
     const target = this.pathFor(key);
-    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await writeFile(target, bytes, { mode: 0o600 });
-    await chmod(target, 0o600);
+    const dir = dirname(target);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    // A mode option applies only when the directory or file is created, so one left
+    // over with wider permissions would stay that way — the file for the whole write,
+    // since the chmod used to run after it. Tighten both before any bytes land.
+    await chmod(dir, 0o700);
+    const fh = await open(target, "w", 0o600);
+    try { await fh.chmod(0o600); await fh.writeFile(bytes); } finally { await fh.close(); }
   }
 
   async get(key: string): Promise<Uint8Array | undefined> {
