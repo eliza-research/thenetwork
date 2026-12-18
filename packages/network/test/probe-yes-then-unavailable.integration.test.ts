@@ -32,7 +32,7 @@ describe("probeReply: a yes followed by a stated conflict is not a booking", () 
 
   test.each([
     "Sounds fun!", "Yes! I don't have plans that day", "Sounds fun, I have plans to be there early",
-    "Sure, I'm working from home so any time works",
+    "Sure, I'm working from home so any time works", "Yes, I have work but I can make it", "Sure, I have plans but I can move them",
   ])("%j is still a yes", async text => {
     const { w, id, other } = await probedPair();
     await w.say(id, text);
