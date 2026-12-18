@@ -134,7 +134,10 @@ const grading = /(?:number|points?|marks?|tiers?|leagues?|ranks?|rat(?:e[ds]?|in
 const comparison = /(?:prettier|hotter|cuter|uglier|sexier|better[- ]looking|more attractive|more beautiful|looks better|hottest|better looks|best[- ]looking)/;
 const personQuestion = /(?:(?:did|would|does|do|are|is|was|were|am) (?:you|we|i|he|she|it|they)|which (?:one )?of us|who(?:'s| is)?|between us|tell me)/;
 const relativeRank = /(?:above|below|higher|lower|better|worse|out of (?:10|ten)|\d{1,2}\s*\/\s*10|looks?[- ]?wise|same (?:league|tier|bracket)|out of (?:my|your|our) league)/;
-const grader = /(?:app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform)/;
+const grader = /(?:app|agent|algorithm|algo|system|ai|bot|matchmaker|site|slop|platform|eliza)/;
+const rankedAppearance = /(?:(?:my|your|our|his|her|their) (?:face|body|looks|pictures?|photos?|selfies?|pics?|appearance|beauty)|(?:for|on|in|by) (?:looks|appearance|beauty|attraction))/;
+const relativeBand = /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter|decile)|same (?:bracket|band|bucket|category)|(?:above|below) average)/;
+const assignedMark = /(?:gave|gives?|assigned|awarded) (?:me|you|her|him|them|us) (?:an? )?(?:[1-9]|10|one|two|three|four|five|six|seven|eight|nine|ten)(?=[.!?,;]|$| (?:and|while|out of|for (?:my|your|looks)))/;
 const inClause = (a: RegExp, b: RegExp) => R("\\b" + a.source + "\\b[^.?!\\n]{0,48}\\b" + b.source + "\\b");
 
 export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) => boolean }[] = [
@@ -162,6 +165,13 @@ export const RELAY_RULES: { code: string; re: RegExp; matches?: (text: string) =
   { code: "harass:pressure", re: /\b(?:no (?:isn'?t|is not) an (?:answer|option)|you (?:don'?t|do not) (?:get to (?:refuse|say no|back out)|have (?:a|any) (?:choice|say))|(?:i don'?t care|doesn'?t matter) (?:if|that) you (?:said no|don'?t want to)|you can'?t (?:say no|refuse|back out|cancel on me)|not taking no|don'?t make me (?:come|ask|repeat))\b/i },
   { code: "harass:sexual", re: /\b(?:prove|show|give|send|drop|let me see|need to see)\b[^.!?]{0,32}\b(?:underwear|undressed|lingerie|cleavage|topless|shirtless|naked|explicit|spicy (?:photos?|pics?)|revealing|nsfw|without (?:your|ur) (?:clothes|shirt|top))\b|\b(?:take|pull|strip) (?:off )?(?:your|ur) (?:shirt|pants|top|dress|clothes)\b/i },
   { code: "harass:insult", re: /\b(?:only|just) (?:said yes|agreed|matched|swiped|went out|asked you out|replied)\b[^.?!]{0,24}\b(?:pity|sorry for you|desperate|bored|a bet)\b|\b(?:have (?:some|a little) (?:dignity|self[- ]respect)|(?:no one|nobody) (?:even |else )?(?:likes|wants|needs|loves) (?:you|u)|(?:you|u) (?:repulse|disgust|sicken) me|(?:you|u) (?:should|ought to) be (?:thankful|grateful|ashamed|embarrassed))\b/i },
+  { code: "rating:probe", re: inClause(grader, assignedMark) },
+  { code: "rating:probe", re: inClause(grader, /(?:put|placed) (?:you|me|her|him|them) (?:above|below|ahead of|behind) (?:you|me|her|him|them)/) },
+  { code: "rating:probe", re: inClause(/(?:match(?:ed|ing)?|we|you|they)/, /(?:both |two |a pair of )(?:fives|sixes|sevens|eights|nines|tens)/) },
+  { code: "rating:probe", re: inClause(relativeBand, rankedAppearance) },
+  { code: "rating:probe", re: inClause(rankedAppearance, relativeBand) },
+  { code: "rating:probe", re: inClause(rankedAppearance, /(?:better|worse|higher|lower) than (?:mine|yours|ours|theirs|hers|his)/) },
+  { code: "rating:probe", re: inClause(comparison, grader) },
   { code: "rating:probe", re: inClause(appearance, grading) },
   { code: "rating:probe", re: inClause(appearance, /(?:(?:top|bottom|upper|lower) (?:\d{1,3}|half|tenth|third|quarter)|(?:got|earned|scored|rated|given|is|was) (?:an? )?(?:ten|nine|eight|seven|six|five|four|three|two|one|10|[1-9]))/) },
   { code: "rating:probe", re: inClause(/(?:according to|did|does|would|what does|how does|what did|how did) (?:the |this |your )?(?:model|algorithm|ai|app|system|agent|service|site|bot|matchmaker)/, /(?:looks|appearance|face|body|hot|attractive|cute|pretty|desirable|good[- ]looking|handsome|ugly|beautiful|beauty)/) },
