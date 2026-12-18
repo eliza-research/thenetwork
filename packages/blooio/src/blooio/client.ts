@@ -239,7 +239,7 @@ export class BlooioClient {
     ) {
       throw new BlooioApiError(`Blooio GET ${path} returned an unreadable body`, status);
     }
-    return body as Page<T>;
+    return body as unknown as Page<T>;
   }
 
   // ---------------- Read-only endpoints (safe for verification) ----------------
