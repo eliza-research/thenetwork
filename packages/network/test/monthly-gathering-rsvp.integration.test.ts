@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
@@ -19,7 +19,7 @@ test.skipIf(!pgAvailable)("signed gathering RSVPs bind to the approved app and r
   const createService = () => new NetworkService({ url, clock, photoStorage: null, log: () => {},
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
     tokens: `admin@ntwrk:${admin},reviewer@ntwrk:${reviewer}`,
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
   });
   let service = createService();
   try {
@@ -35,8 +35,8 @@ test.skipIf(!pgAvailable)("signed gathering RSVPs bind to the approved app and r
       joined.push({ e164, ...result.membership });
     }
     const [first, second, third, fourth, minor] = joined;
-    const friend = await service.accounts.join(APPS.friends, { e164: first!.e164, personId: null }, {
-      firstName: "River", age: 32, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+    const friend = await service.accounts.join(APPS.friendship, { e164: first!.e164, personId: null }, {
+      firstName: "River", age: 32, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
     });
     expect(friend.ok).toBe(true);
     const id = "8dc37920-c390-403b-8489-18bd4cc987ec";
@@ -54,8 +54,8 @@ test.skipIf(!pgAvailable)("signed gathering RSVPs bind to the approved app and r
       values ('ntwrk',${id},'nyc','2026-11','listing','nyc-parks:202','Public park',${new Date(startsAt)},
         ${new Date(startsAt + HOUR)},3,'creating-staff',${new Date(clock.now())})`;
     const yes = `RSVP GATHERING ${id} 1 YES`;
-    const request = (messageId: string, from: string, text = yes, targetApp: "ntwrk" | "friends" = "ntwrk", receivedAt = clock.now()): TurnRequest =>
-      ({ messageId, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt, app: targetApp });
+    const request = (messageId: string, from: string, text = yes, targetApp: "ntwrk" | "friendship" = "ntwrk", receivedAt = clock.now()): TurnRequest =>
+      ({ messageId, channel: "blooio", from, to: null, text, transport: "imessage", receivedAt, app: publicAppId(targetApp) });
     const post = async (body: TurnRequest, signed = true) => {
       const raw = JSON.stringify(body);
       const headers = signed ? await svcSign(secret, { method: "POST", path: TURN_PATH, id: body.messageId, body: raw,
@@ -79,7 +79,7 @@ test.skipIf(!pgAvailable)("signed gathering RSVPs bind to the approved app and r
     clock.advance(MINUTE);
 
     expect(responds(await post(request("gathering-stale-rev", first!.e164, yes.replace(" 1 YES", " 2 YES"))))).toBe(false);
-    expect(responds(await post(request("gathering-other-app", first!.e164, yes, "friends")))).toBe(false);
+    expect(responds(await post(request("gathering-other-app", first!.e164, yes, "friendship")))).toBe(false);
     expect(responds(await post(request("gathering-minor", minor!.e164)))).toBe(false);
     expect(responds(await post(request("gathering-too-early", first!.e164, yes, "ntwrk", approvedAt - 1)))).toBe(false);
     expect(responds(await post(request("gathering-future-clock", first!.e164, yes, "ntwrk", clock.now() + MINUTE)))).toBe(false);

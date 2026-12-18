@@ -1,4 +1,4 @@
-// friends.help candidate generators for the engine's nightly run (runEngine with friendsPack). The
+// Friendship candidate generators for the engine's nightly run (runEngine with friendshipPack). The
 // weekly planner (planner.ts) is the main path; these give the review queue and the Network's run log
 // the same shapes from the same match core. ORDER IS PART OF THE CONTRACT.
 //
@@ -11,7 +11,7 @@
 //                       passes the one-to-one rules (rules.ts group_first)
 import type { MemberId } from "@thenetwork/core";
 import { DAY } from "@thenetwork/core";
-import { friendsCandidateCanMeet, friendsSeatFitsFormat } from "../../../../core/src/generated/friendsPlanningSeats.ts";
+import { friendshipCandidateCanMeet, friendshipSeatFitsFormat } from "../../../../core/src/generated/friendshipPlanningSeats.ts";
 import { isMinor, memberReason, pairReason } from "../../filters.ts";
 import { circleCandidate, pairCandidate, searchFor, type GenCtx } from "../../genkit.ts";
 import type { Circle } from "../../match/circles.ts";
@@ -19,18 +19,18 @@ import type { MatchProfile } from "../../match/profile.ts";
 import type { GeneratorSpec } from "../../pack.ts";
 import type { Candidate, Role } from "../../types.ts";
 import type { World } from "../../world.ts";
-import { FRIENDS_CITY } from "./geo.ts";
-import { friendsInfo } from "./info.ts";
-import { friendsRosterVerified } from "./rules.ts";
-import { FRIENDS_ACTIVITY_TAGS } from "./vectors.ts";
+import { FRIENDSHIP_CITY } from "./geo.ts";
+import { friendshipInfo } from "./info.ts";
+import { friendshipRosterVerified } from "./rules.ts";
+import { FRIENDSHIP_ACTIVITY_TAGS } from "./vectors.ts";
 
 const cityOfRoster = (w: World, ids: readonly MemberId[]) => {
-  const info = friendsInfo(w);
+  const info = friendshipInfo(w);
   for (const id of ids) {
     const c = info.get(id)?.city ?? w.get(id)?.m.homeCity;
     if (c) return c;
   }
-  return FRIENDS_CITY;
+  return FRIENDSHIP_CITY;
 };
 
 const positiveAbout = (ctx: GenCtx, from: MemberId, about: MemberId, opp: string) =>
@@ -81,7 +81,7 @@ export function familiarCircle(w: World, ids: readonly MemberId[]): Circle | und
 /** Shared activity tags of a group, in tag order (the anchor and the objective name the first). */
 function sharedActivityTags(ctx: GenCtx, ids: readonly MemberId[]): string[] {
   const [first, ...rest] = ids.map(id => ctx.w.get(id)?.tags ?? new Set<string>());
-  return [...(first ?? [])].filter(t => FRIENDS_ACTIVITY_TAGS.has(t) && rest.every(tags => tags.has(t))).sort();
+  return [...(first ?? [])].filter(t => FRIENDSHIP_ACTIVITY_TAGS.has(t) && rest.every(tags => tags.has(t))).sort();
 }
 
 export function sameTableAgain(ctx: GenCtx): Candidate[] {
@@ -103,12 +103,12 @@ export function sameTableAgain(ctx: GenCtx): Candidate[] {
     };
     const firstPass = ids.filter(id => fit(id, startsAsGroup)).slice(0, 6);
     const ok = firstPass.length === 2 && startsAsGroup
-      ? firstPass.filter(id => friendsSeatFitsFormat(true, true, fit(id, false))) : firstPass;
+      ? firstPass.filter(id => friendshipSeatFitsFormat(true, true, fit(id, false))) : firstPass;
     if (ok.length < 2) continue;
     const k = [...ok].sort().join(",");
     if (seen.has(k)) continue;
     const circle = familiarCircle(w, ok);
-    if (!circle || !friendsCandidateCanMeet(true, w.canMeet(ok))) continue;
+    if (!circle || !friendshipCandidateCanMeet(true, w.canMeet(ok))) continue;
     seen.add(k);
     const group = ok.length >= 3;
     // The mutual "see again" is the evidence and the warmth; fit and benefit come from the match core.
@@ -150,7 +150,7 @@ export function activityPartner(ctx: GenCtx): Candidate[] {
     if (profile.lane !== "Friend" || !oneToOne(profile.memberId)) continue;
     const best = searchFor(ctx, profile).kept.find(({ profile: other }) => {
       const pair = [profile.memberId, other.memberId];
-      return oneToOne(other.memberId) && friendsRosterVerified(w, pair) && friendsCandidateCanMeet(
+      return oneToOne(other.memberId) && friendshipRosterVerified(w, pair) && friendshipCandidateCanMeet(
         pairReason(w, profile.memberId, other.memberId, ONE_TO_ONE.category) === null, w.canMeet(pair));
     });
     if (!best) continue;
@@ -174,4 +174,3 @@ export const FRIENDSHIP_GENERATORS: readonly GeneratorSpec[] = [
   { name: "friend_circle", run: ctx => friendCircle(ctx) },
   { name: "activity_partner", run: ctx => activityPartner(ctx) },
 ];
-export const FRIENDS_GENERATORS = FRIENDSHIP_GENERATORS;

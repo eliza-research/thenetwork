@@ -13,7 +13,7 @@ test.skipIf(!pgAvailable)("the real Network workspace authors and reviews the ex
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 9, 9, 16));
   const serviceToken = "fixture-console-service-token";
-  const admin = "fixture-ntwrk-admin", reviewer = "fixture-ntwrk-reviewer", friends = "fixture-friends-admin";
+  const admin = "fixture-ntwrk-admin", reviewer = "fixture-ntwrk-reviewer", friendship = "fixture-friendship-admin";
   const network = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {},
     env: { PLATFORM_ENV: "dev" }, networks: [{ id: "ntwrk:nyc", matchingEnabled: false }],
     tokens: `admin@ntwrk:${serviceToken}`, consoleToken: serviceToken,
@@ -29,7 +29,7 @@ test.skipIf(!pgAvailable)("the real Network workspace authors and reviews the ex
       return network.fetch(req);
     } });
     const observatory = workspaceServer = await createServer({ hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, platformEnv: "dev",
-      tokens: `admin@ntwrk:${admin},reviewer@ntwrk:${reviewer},admin@friends:${friends}`, minTokenLength: 10,
+      tokens: `admin@ntwrk:${admin},reviewer@ntwrk:${reviewer},admin@friendship:${friendship}`, minTokenLength: 10,
       staffRolesUrl: false, peopleUrl: false,
       real: { url, service: { url: http.url.href, token: serviceToken } },
       audit: { kind: "file", async write(entry) { audit.push(entry); }, async list() { return audit; }, async close() {} },
@@ -42,7 +42,7 @@ test.skipIf(!pgAvailable)("the real Network workspace authors and reviews the ex
     const list = "/api/gatherings?app=ntwrk";
     expect((await api(list, null)).status).toBe(401);
     expect((await api(list, reviewer)).status).toBe(403);
-    expect((await api("/api/gatherings?app=friends", friends)).status).toBe(403);
+    expect((await api("/api/gatherings?app=friendship", friendship)).status).toBe(403);
     const { id: staff } = await (await api("/api/me")).json();
     expect(await (await api(list)).json()).toEqual({ ok: true, gatherings: [] });
 

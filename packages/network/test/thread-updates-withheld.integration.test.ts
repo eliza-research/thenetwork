@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
-import { SimClock, MINUTE } from "@thenetwork/core";
+import { publicAppId, SimClock, MINUTE } from "@thenetwork/core";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../platform/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
@@ -19,7 +19,7 @@ const clock = new SimClock(Date.UTC(2026, 10, 30, 16));
 let sql: SQL, service: NetworkService, server: HttpServer;
 
 const turn = (id: string, from: string, text: string): TurnRequest =>
-  ({ messageId: id, from, text, channel: "blooio", to: null, transport: "imessage", receivedAt: clock.now(), app: "friends" });
+  ({ messageId: id, from, text, channel: "blooio", to: null, transport: "imessage", receivedAt: clock.now(), app: publicAppId("friendship") });
 const post = async (input: TurnRequest) => {
   const body = JSON.stringify(input);
   return fetch(new URL(TURN_PATH, server.url), {
@@ -36,7 +36,7 @@ beforeAll(async () => {
   service = new NetworkService({
     url, clock, photoStorage: null, instance: "thread-updates-integration",
     env: { PLATFORM_ENV: "dev", PLATFORM_HASH_KEY: "synthetic-thread-updates-hash-key", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     network: { seed: 1 },
     adapter: () => new DryRunAdapter(() => {}),
     log: () => {},
@@ -54,7 +54,7 @@ afterAll(async () => {
 
 test.skipIf(!pgAvailable)("a gate-failing summary is withheld unseen while the thread shows the other updates", async () => {
   const phone = "+12125550841";
-  const app = APPS.friends;
+  const app = APPS.friendship;
   await service.accounts.invite(app, phone);
   const person = (await service.accounts.personFor(phone))!;
   const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
@@ -63,12 +63,12 @@ test.skipIf(!pgAvailable)("a gate-failing summary is withheld unseen while the t
   expect(joined.ok).toBe(true);
   const notify = service.notify!;
   await sql`insert into network.opportunities (id,app_id,kind,state,source,city,objective)
-    values ('closed-plan','friends','group','SKIPPED','network','nyc','A stopped plan')`;
-  await notify.add({ personId: person.id, app: "friends", eventType: "info", subjectId: "walk-tomorrow", urgency: "normal", summary: "Your walk is tomorrow." }, clock.now());
+    values ('closed-plan','friendship','group','SKIPPED','network','nyc','A stopped plan')`;
+  await notify.add({ personId: person.id, app: "friendship", eventType: "info", subjectId: "walk-tomorrow", urgency: "normal", summary: "Your walk is tomorrow." }, clock.now());
   clock.advance(MINUTE);
-  await notify.add({ personId: person.id, app: "friends", eventType: "info", subjectId: "call-details", urgency: "normal", summary: "Call 415-555-0199 for the details." }, clock.now());
+  await notify.add({ personId: person.id, app: "friendship", eventType: "info", subjectId: "call-details", urgency: "normal", summary: "Call 415-555-0199 for the details." }, clock.now());
   clock.advance(MINUTE);
-  await notify.add({ personId: person.id, app: "friends", eventType: "info", subjectId: "closed-plan", urgency: "normal", summary: "Your stopped plan update." }, clock.now());
+  await notify.add({ personId: person.id, app: "friendship", eventType: "info", subjectId: "closed-plan", urgency: "normal", summary: "Your stopped plan update." }, clock.now());
 
   const response = await post(turn("thread-updates-1", phone, "updates"));
   const body = await response.json() as any;

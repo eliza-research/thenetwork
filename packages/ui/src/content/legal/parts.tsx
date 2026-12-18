@@ -1,5 +1,5 @@
 // spec/brandIdentity.md, "An app site never names The Network or another app"
-import { supportEmail } from "../../../../core/src/generated/brandIdentity.ts";
+import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
 import { Link } from "../../components/Link.tsx";
 
 /** The support inbox, the one address every site names. */

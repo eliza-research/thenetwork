@@ -1,13 +1,13 @@
 // spec/photosMinePage.md, "My photos page"
 import type { ComponentProps, ReactNode } from "react";
-import { supportEmail } from "../../../core/src/generated/brandIdentity.ts";
+import { supportEmail } from "@thenetwork/core/rules/brandIdentity";
 import {
   type GrantAccess,
   type GrantMark,
   grantOffersTakeBack,
   type HoldingsNotice,
   type PhotoHoldingsPage,
-} from "../../../core/src/generated/photosMinePage.ts";
+} from "@thenetwork/core/rules/photosMinePage";
 import { apiMessages } from "../api/client.ts";
 import { type HoldingPhoto, type HoldingShare, holdingDayShown } from "../api/photosMine.ts";
 import type { HoldingImage, PhotosMineController } from "../hooks/usePhotosMinePage.ts";
