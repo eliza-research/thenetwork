@@ -123,7 +123,7 @@ export const MODE_HEADER = "x-observatory-mode";
 
 interface WsData { app: AppId; user: StaffUser; cls: ViewClass; truth: boolean; grantsKey: string }
 
-const MANIFEST_URL = new URL("../../../emulators/manifest.json", import.meta.url);
+const MANIFEST_URL = new URL("../../../packages/mock-services/emulators/manifest.json", import.meta.url);
 const DEFAULT_OFFLINE_TILE_URL = "/api/tiles/{z}/{x}/{y}.svg";
 
 function resolveTileUrl(override?: string): string {

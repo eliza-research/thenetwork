@@ -19,7 +19,7 @@ export type AttendanceMark = "Attended" | "Absent" | "Ghosted" | "NoFinding";
 export interface AttendanceEvidence { saidAttended: boolean; saidAbsent: boolean; hasFeedback: boolean; counterpartVerified: boolean; organizerVerified: boolean; pairMeeting: boolean; reportedMissing: boolean; explicitReply: boolean; receivedFeedbackPrompt: boolean }
 /** Story: Ask for feedback and close attendance once / Classify each attendee from the available reports (spec/meetingSettlement.md) */
 export interface AttendanceFinding { mark: AttendanceMark; reliabilityNoShow: boolean }
-/** Story: Ask for feedback and close attendance once / A settled Friends plan teaches the actual booked time (spec/meetingSettlement.md) */
+/** Story: Ask for feedback and close attendance once / A settled Friendship plan teaches the actual booked time (spec/meetingSettlement.md) */
 export interface AttendanceAvailability { recorded: boolean; at: number }
 /** Story: Ask for feedback and close attendance once / A host's check-in uses the host's response (spec/meetingSettlement.md) */
 export type CheckInSource = "NoCheckIn" | "MissingNames" | "PresentNames" | "BookedParticipants";

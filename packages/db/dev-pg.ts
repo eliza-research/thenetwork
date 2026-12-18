@@ -17,7 +17,7 @@ const REPO = resolve(import.meta.dirname, "../..");
 // CONTRIBUTING.md section 4 copies .env.example, whose optional values are empty lines
 // (OBSERVATORY_PG_PORT=, OBSERVATORY_PG_DIR=): an empty value means "leave the default", so only a
 // value with text overrides. ?? read "" as a value, and a copied .env broke `up` (mkdir of "" throws
-// ENOENT; Number("") is port 0, which the server refuses). deploy/backup/lib.ts already picks its
+// ENOENT; Number("") is port 0, which the server refuses). apps/backup/lib.ts already picks its
 // PG_BIN_DIR the same way (filter(Boolean)).
 export const DEV_PG_DIR = process.env.OBSERVATORY_PG_DIR?.trim() || join(REPO, "runs", "pg");
 const DEV_PG_USER = process.env.USER?.trim() || "postgres";

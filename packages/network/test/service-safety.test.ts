@@ -3,7 +3,7 @@
 // adults only). Postgres in a database of its own per test process; dry-run sends; fictional numbers
 // (+1 212 555 01xx); photos in a temporary folder (no R2).
 import { serveHttp } from "../../core/src/runtime/http.ts";
-import { createBackend, loadConfig } from "../../../deploy/backend/backend.ts";
+import { createBackend, loadConfig } from "../../../apps/backend/backend.ts";
 import { findExecutable } from "../../core/src/runtime/process.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";

@@ -59,7 +59,7 @@ Ntwrk, Friendship and Love use the native connector authorization link or a sing
 
 ## 4. How the backend mounts it
 
-`createServiceMcp(svc, { databaseUrl, proxySecret })` in `packages/network/service/serve.ts` builds the handler on the Network service's own platform parts (the same people store, OTP service, accounts and sessions as `/api/*`) and applies `db/oauth.sql`. `deploy/backend/server.ts` passes it to `createBackend({ mcp })`, which sends these paths to it after `normalizeEdge`. `scripts/platform-dev.ts` does the same in dev, with each local site origin as the issuer.
+`createServiceMcp(svc, { databaseUrl, proxySecret })` in `packages/network/service/serve.ts` builds the handler on the Network service's own platform parts (the same people store, OTP service, accounts and sessions as `/api/*`) and applies `db/oauth.sql`. `apps/backend/server.ts` passes it to `createBackend({ mcp })`, which sends these paths to it after `normalizeEdge`. `apps/backend/dev.ts` does the same in dev, with each local site origin as the issuer.
 
 - Outside dev it needs `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` and a database. Without them it stays off (404 `mcp_not_enabled`).
 - When a person leaves an app or deletes everything (the platform's forget path), every OAuth grant of that app is erased (`forgetPerson`).
@@ -78,7 +78,7 @@ Its Turnstile checks use that hostname. Unconfigured apps retain their existing 
 
 Use the same mapping in the backend and site build. Staging site builds also need
 an explicit isolated backend origin and mappings for their linked apps.
-See the [staging build settings](../../sites/README.md#app-sites).
+See the [staging build settings](../../apps/site/README.md#app-sites).
 No deployment, credentials or phone provider is enabled by this setting.
 The normal account, age, consent and OAuth checks remain in force.
 The public Love OpenAI plugin remains unavailable.
@@ -96,7 +96,7 @@ The public Love `/mcp/openai` endpoint remains unavailable.
 The pilot uses the existing phone account, OAuth sign-in, app/resource binding,
 and profile tools. It adds no model service or account store. Use fictional phones,
 fake OTP, and dry-run sends for local acceptance. Run the private ChatGPT scenario
-in `tests/e2e/platform.e2e.test.ts` for the complete local service journey.
+in `packages/test/e2e/platform.e2e.test.ts` for the complete local service journey.
 
 Disabling the pilot suspends private access; it does not delete accounts or revoke
 consent. Use the normal disconnect/revoke flow to revoke a grant permanently.
@@ -106,7 +106,7 @@ the user's connector consent. A successful local OAuth case does not prove it.
 ### The slop.date ChatGPT connector
 
 For slop.date signup in ChatGPT, use the OpenAI-surface endpoint
-`https://ntwrk.party/mcp/slop/openai` (as directed by `sites/skills/slop-date/SKILL.md`),
+`https://ntwrk.party/mcp/slop/openai` (as directed by `apps/slop.date/SKILL.md`),
 where photo tools stay off the OpenAI surface and browser signup is offered.
 A person can also add `https://slop.date/mcp` directly as a connector in ChatGPT. Its issuer is
 `https://slop.date`. A DCR client whose redirects all use `chatgpt.com` or
@@ -116,7 +116,7 @@ connection page does not offer browser signup so non-members join slop.date firs
 ([spec/connectorTools.md](../../spec/connectorTools.md)). No allowlist applies.
 Slop.date is not in the public OpenAI
 plugin and has no `/mcp/openai` surface on `slop.date`, because that plugin must suit ages 13 to 17
-([spec/agentEntry.md](../../spec/agentEntry.md), `plugins/build.ts`). Non-ChatGPT OpenAI
+([spec/agentEntry.md](../../spec/agentEntry.md), `apps/site/build-plugins.ts`). Non-ChatGPT OpenAI
 hosts (`platform.openai.com`, `openai.com`) and CIMD clients from an OpenAI host stay
 unavailable on `slop.date`.
 
@@ -127,7 +127,7 @@ the deployed service.
 ```bash
 pnpm run security                                               # the pending security suite (MCP OAuth with platform and backend checks)
 PLATFORM_ENV=dev node --import tsx --env-file-if-exists=.env packages/mcp/src/dev-server.ts        # http://127.0.0.1:4849/mcp, memory stores, codes print to the log
-node --import tsx --env-file-if-exists=.env plugins/build.ts --check                               # the plugin skill snapshots equal sites/skills
+pnpm run plugins:check                               # the plugin skill snapshots equal apps/<domain>/SKILL.md
 ```
 
 The dev server binds to 127.0.0.1 only. Use 555-01xx numbers only.

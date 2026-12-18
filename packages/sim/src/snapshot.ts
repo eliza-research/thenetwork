@@ -283,7 +283,7 @@ function skillTags(t: string, feat: SnapshotFeatures): string[] {
 function knowsRomance(_p: Persona, k: Knowledge): boolean {
   return k.richness !== "minimal";
 }
-/** Same tags and wording as the synthetic dataset (scripts/synthetic/generate.ts). */
+/** Same tags and wording as the synthetic dataset (packages/sim/synthetic/generate.ts). */
 function romancePrefFacet(p: Persona, jt: number, n: number): Facet {
   const r = p.hidden.romance;
   const who = r.seeking.map(g => (g === "nonbinary" ? "nonbinary people" : g === "woman" ? "women" : "men")).join(" and ");

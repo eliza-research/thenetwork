@@ -6,19 +6,12 @@ on:
     paths:
       - 'spec/models/*.md'
       - '!spec/models/README.md'
-      - 'scripts/quint-check.ts'
-      - 'scripts/quint-ci-plan.ts'
-      - 'scripts/ci-hash.ts'
+      - 'packages/scripts/quint-check.ts'
+      - 'packages/scripts/quint-ci-plan.ts'
+      - 'packages/scripts/ci-hash.ts'
       - 'packages/core/src/runtime/process.ts'
       - 'packages/core/src/runtime/streams.ts'
-      - 'tools/vibestack/vibestack/run.ts'
-      - 'tools/vibestack/vibestack/memory.ts'
-      - 'tools/vibestack/vibestack/simulator.ts'
-      - 'tools/vibestack/package.json'
-      - 'tools/vibestack/pnpm-lock.yaml'
-      - 'tools/vibestack/pnpm-workspace.yaml'
-      - 'tools/vibestack/.npmrc'
-      - 'tools/vibestack/.pnpmfile.cjs'
+      - 'packages/scripts/setup-vibestack.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -65,11 +58,11 @@ jobs:
           if [[ "$BASE" =~ ^[0-9a-f]{40}$ && ! "$BASE" =~ ^0+$ ]] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             timeout --kill-after=5s 20s git fetch --no-tags --depth=1 origin "$BASE" || true
           fi
-          node scripts/quint-ci-plan.ts "$BASE" >> "$GITHUB_OUTPUT"
+          node packages/scripts/quint-ci-plan.ts "$BASE" >> "$GITHUB_OUTPUT"
       - name: Compute per-shard content hashes
         id: hashes
         if: steps.plan.outputs.run == 'true'
-        run: node scripts/ci-hash.ts all-quint-outputs
+        run: node packages/scripts/ci-hash.ts all-quint-outputs
       - name: Probe candidate_pool cache
         id: probe-candidate_pool
         if: steps.plan.outputs.run == 'true'
@@ -172,7 +165,7 @@ jobs:
           node-version-file: .nvmrc
       - uses: ./.github/actions/setup-pnpm-cache
       - name: Install the Quint toolchain
-        working-directory: tools/vibestack
+        working-directory: .vibestack
         run: pnpm --filter vibestack install --frozen-lockfile --ignore-scripts
       - name: Install the pinned Quint Rust evaluator
         uses: ./.github/actions/setup-quint

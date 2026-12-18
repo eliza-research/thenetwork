@@ -11,7 +11,7 @@ import { bootConfigProblems } from "../src/env.ts";
 import { BlooioOtpProvider, OtpService, otpProviderFromEnv, type OtpProvider } from "../src/otp.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
 import { keyedHash } from "../src/phone.ts";
-import { loadConfig } from "../../../deploy/backend/backend.ts";
+import { loadConfig } from "../../../apps/backend/backend.ts";
 import { CostLedger, PgCostSink, costRatesFromEnv, type CostRow } from "../../network/service/cost.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 

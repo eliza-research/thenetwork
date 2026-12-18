@@ -61,14 +61,14 @@ Imported from `quint/runtime_ops.qnt` at `30d950e`. See [model index](README.md)
 //
 // Runtime and operations machines (docs/research/2026-11-07-state-machines.md section 6.14):
 // M-088 store-unit-of-work packages/network/src/store.ts
-//   M-089 pg-restore-recovery    docs/runbook-real.md 8.3, deploy/backup/restore.ts, deploy/backup/lib.ts
+//   M-089 pg-restore-recovery    docs/runbook-real.md 8.3, apps/backup/restore.ts, apps/backup/lib.ts
 // M-140 retention-loop packages/network/service/service.ts
-// M-141 backend-tick-loop deploy/backend/backend.ts (tickSet "backend"), serve.ts startTicks ("serve")
-// M-142 backend-process-lifecycle deploy/backend/backend.ts, server.ts
-// M-143 backend-boot deploy/backend/server.ts, backend.ts
+// M-141 backend-tick-loop apps/backend/backend.ts (tickSet "backend"), serve.ts startTicks ("serve")
+// M-142 backend-process-lifecycle apps/backend/backend.ts, server.ts
+// M-143 backend-boot apps/backend/server.ts, backend.ts
 // M-144 migration-runner packages/db/migrate.ts
-//   M-149 wrangler-deploy-guard  scripts/wrangler.sh decide() and its run step
-//   M-150 alert-dispatcher       deploy/backend/ops.ts collectNetwork, evaluate, AlertDispatcher.dispatch, createOps().tick
+//   M-149 wrangler-deploy-guard  packages/deploy/wrangler.sh decide() and its run step
+//   M-150 alert-dispatcher       apps/backend/ops.ts collectNetwork, evaluate, AlertDispatcher.dispatch, createOps().tick
 // M-151 bias-report-cadence packages/network/service/service.ts
 // M-152 bias-alert-lifecycle ops.ts (24 h window), ops.ts
 // M-153 llm-call packages/core/src/llm.ts
@@ -469,7 +469,7 @@ module runtime_ops {
 
   // ------------------------------------------------------------------ M-089 backup and restore
 
-  /** deploy/backup/backup.ts: a consistent dump of the committed state (pg_dump snapshot). */
+  /** apps/backup/backup.ts: a consistent dump of the committed state (pg_dump snapshot). */
   action backupRun: bool = all {
     s' = { ...s, st: { ...s.st, backup: s.st.committed, backupTaken: true } },
   }

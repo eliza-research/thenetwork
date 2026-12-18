@@ -82,7 +82,7 @@ mark anyone absent or reduce their reliability.
 // Oracles: the send window and quiet hours (env.openW), the intro budget (env.budget), the meeting lead
 // time (env.lead), the outbound queue outcome (queueDecide), and the reply readers (readProbe, readYesNo).
 // The readers are fixed maps from the member's real intent to the code's reading (classify.ts consentOf:
-// a bare counter-offer is "unclear", SD-041); the evals/ corpora test the readers themselves.
+// a bare counter-offer is "unclear", SD-041); the packages/sim/evals/ corpora test the readers themselves.
 //
 // Ghost state (not in the code): what the member really meant (accepted, withdrawn, saidNo, cancelAsked),
 // what really reached them (probeQ and revealQ: the queue outcome), and who was told what (revealSent, wasTold,

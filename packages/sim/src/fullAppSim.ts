@@ -18,9 +18,9 @@ import {
 } from "@thenetwork/core";
 import { RealSource } from "../../../apps/observatory/src/sources/real.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
-import { createBackend, ipOf, loadConfig, type Logger } from "../../../deploy/backend/backend.ts";
-import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../deploy/backend/ops.ts";
-import { createPublicEventRefresh } from "../../../deploy/backend/public-events.ts";
+import { createBackend, ipOf, loadConfig, type Logger } from "../../../apps/backend/backend.ts";
+import { catalogMetrics, createOps, lineMetrics, PgAlertStore, runtimeProbe } from "../../../apps/backend/ops.ts";
+import { createPublicEventRefresh } from "../../../apps/backend/public-events.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "@thenetwork/blooio";
 import { serveHttp, type HttpServer } from "@thenetwork/core/runtime/http";
 import { SQL } from "@thenetwork/core/runtime/postgres";
@@ -44,8 +44,8 @@ import { photoScreenFromEnv } from "@thenetwork/platform/photo-screen";
 import { photoStorageFromEnv } from "@thenetwork/platform/photos";
 import { turnstileFromEnv } from "@thenetwork/platform/turnstile";
 import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
-import { serveSite } from "../../../scripts/sites-dev.ts";
-import { buildSite, SITES, type Site } from "../../../sites/sites.ts";
+import { serveSite } from "../../../apps/site/dev.ts";
+import { buildSite, SITES, type Site } from "../../../apps/site/sites.ts";
 import { TwinFleet, type TwinServiceName } from "@vibestack/thenetwork/twins/index.ts";
 import { trackFullAppTraffic } from "./fullAppWorldSim.ts";
 

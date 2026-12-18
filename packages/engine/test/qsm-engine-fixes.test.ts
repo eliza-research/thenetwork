@@ -4,7 +4,7 @@ import {
   LOVE_ENGINE_CONFIG, attention, relayItemAsync, runEngine, lovePack,
   type EngineInput,
 } from "../src/index.ts";
-import { loveWorld } from "../../../scripts/sim/love.ts";
+import { loveWorld } from "../../sim/blocks/love.ts";
 import { loveOnboardTags, extractLoveProfile } from "../src/packs/love/extract.ts";
 import { LOVE_ONBOARD_QUESTIONS } from "../src/packs/love/onboard.ts";
 import { LOVE_ASK_QUESTIONS } from "../src/packs/love/copy.ts";

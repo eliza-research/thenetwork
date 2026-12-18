@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "vitest";
 import { DAY, SimClock, computeProspectHmacHash, type ExternalProspectConsentState } from "@thenetwork/core";
-import { seedCity } from "../../../scripts/city-seed.ts";
+import { seedCity } from "../db/city-seed.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";

@@ -1,6 +1,6 @@
 # Formal coverage at the source revision
 
-These are the retained entries in the historical coverage ledger from `30d950e1d6fa027a67b94cc6b03ba379dc923a63`. Its model names refer to [the imported models](../README.md). Its code and proof paths refer to that revision. The counts, verdicts, and runtime coverage have yet to be reconciled with the current branch.
+These are the retained entries in the historical coverage ledger from `30d950e1d6fa027a67b94cc6b03ba379dc923a63`. Its model names refer to [the imported models](../README.md). The table uses current workspace paths for files that moved. The proof sources, file list and drift hashes refer to the original revision. The counts, verdicts, and runtime coverage have yet to be reconciled with the current branch.
 
 ## Verdicts
 
@@ -39,18 +39,18 @@ How the ledger was made: six agents read every file and the models on the three 
 | apps/site/src/site.ts | production | spec/sitePages.md | packages/core/src/generated/brandIdentity.ts, packages/core/src/generated/sitePages.ts | covered | Calls the generated decisions of brandIdentity, sitePages and does not recompute them. |
 | apps/site/test/render.tsx | harness | none | none | na | Render check of the site pages; no production decision. |
 | apps/site/vite.config.ts | devtool | none | none | na | Build, test or storybook configuration; no product state or decision. |
-| deploy/backend/backend.ts | production | auth_edge [wave2/auth_edge], runtime_ops [wave2/runtime_ops], notify, boot_config [wave4/boot_config] | deploy/backend/route.ts [claude/lemmascript-backend] | covered | The public route allow-list is the verified publicRoute core, and edge trust, tick loop and boot are in Quint. |
-| deploy/backend/ops.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Alert dispatcher and bias alerts are modelled in runtime_ops; the backend doc rates a LemmaScript proof as model-only with no invariant. |
-| deploy/backend/route.ts | production | runtime_ops, auth_edge [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
-| deploy/backend/server.ts | production | runtime_ops [wave2/runtime_ops], boot_config [wave4/boot_config] | none | covered | Process boot and lifecycle are modelled in runtime_ops; boot_config models its config gate (loadConfig), the environment-row init and the service-login check. No pure decision for LemmaScript. |
-| deploy/backup/backup.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Backup flow is in the pg-restore-recovery machine; the file is process and stream code with no pure decision. |
-| deploy/backup/lib.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Restore recovery is modelled in runtime_ops; sameServer and compareCounts are small helpers the backend doc rates model-only. |
-| deploy/backup/refusal.ts | production | backup_restore [claude/lemmascript-frontend] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
-| deploy/backup/restore.ts | production | backup_restore [claude/lemmascript-frontend] | deploy/backup/refusal.ts [claude/lemmascript-backend] | covered | Gap closed on 2026-11-08: The restore refusal checks (restore.ts:38-46) are not extracted into a verified restoreRefusal core. |
+| apps/backend/backend.ts | production | auth_edge [wave2/auth_edge], runtime_ops [wave2/runtime_ops], notify, boot_config [wave4/boot_config] | apps/backend/route.ts [claude/lemmascript-backend] | covered | The public route allow-list is the verified publicRoute core, and edge trust, tick loop and boot are in Quint. |
+| apps/backend/ops.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Alert dispatcher and bias alerts are modelled in runtime_ops; the backend doc rates a LemmaScript proof as model-only with no invariant. |
+| apps/backend/route.ts | production | runtime_ops, auth_edge [claude/quint-state-machines] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
+| apps/backend/server.ts | production | runtime_ops [wave2/runtime_ops], boot_config [wave4/boot_config] | none | covered | Process boot and lifecycle are modelled in runtime_ops; boot_config models its config gate (loadConfig), the environment-row init and the service-login check. No pure decision for LemmaScript. |
+| apps/backup/backup.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Backup flow is in the pg-restore-recovery machine; the file is process and stream code with no pure decision. |
+| apps/backup/lib.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | Restore recovery is modelled in runtime_ops; sameServer and compareCounts are small helpers the backend doc rates model-only. |
+| apps/backup/refusal.ts | production | backup_restore [claude/lemmascript-frontend] | self [claude/lemmascript-backend] | covered | Proved import-free core; its callers are the shells, and the named Quint modules model their flows. |
+| apps/backup/restore.ts | production | backup_restore [claude/lemmascript-frontend] | apps/backup/refusal.ts [claude/lemmascript-backend] | covered | Gap closed on 2026-11-08: The restore refusal checks (restore.ts:38-46) are not extracted into a verified restoreRefusal core. |
 | deploy/cloudflare/worker.ts | production | runtime_ops [wave2/runtime_ops] | none | covered | The backend cutover is machine M-147 in runtime_ops; the file is container config checks with no LemmaScript fragment. |
-| deploy/pages-worker.ts | production | auth_edge [wave2/auth_edge], boot_config [wave4/boot_config] | none | covered | It is an env-merge wrapper around the router, named as evidence for the edge-trust machine; no decision of its own. |
-| deploy/router.ts | production | auth_edge [wave2/auth_edge], spec/sitePages.md | packages/core/src/generated/sitePages.ts | covered | The retired settings and join paths and the backend forward call the generated routeFor and answerFor; the signed proxy hop is in the edge-trust machine. The cited in-place proof of isBackendPath is from the source revision. |
-| deploy/smoke.ts | devtool | none | none | na | Read-only post-deploy HTTP check; it holds no product state or decision. |
+| apps/site/deploy/pages-worker.ts | production | auth_edge [wave2/auth_edge], boot_config [wave4/boot_config] | none | covered | It is an env-merge wrapper around the router, named as evidence for the edge-trust machine; no decision of its own. |
+| apps/site/deploy/router.ts | production | auth_edge [wave2/auth_edge], spec/sitePages.md | packages/core/src/generated/sitePages.ts | covered | The retired settings and join paths and the backend forward call the generated routeFor and answerFor; the signed proxy hop is in the edge-trust machine. The cited in-place proof of isBackendPath is from the source revision. |
+| apps/site/deploy/smoke.ts | devtool | none | none | na | Read-only post-deploy HTTP check; it holds no product state or decision. |
 | design/member-flows/server.ts | removed | none | none | na | Not on this branch. The generated storybook of packages/ui replaces the design studio. |
 | eslint.config.js | devtool | none | none | na | Lint configuration: the stack import bans and the design-system token rules. It holds no product state or decision. |
 | packages/blooio/src/adapters/blooio-adapter.ts | production | none | none | na | I/O wrapper over the provider client; the DryRunAdapter counter has no lifecycle (blooio-notify.md, messaging-ops.md N/A). |
@@ -672,47 +672,47 @@ How the ledger was made: six agents read every file and the models on the three 
 | packages/ui/src/lib/meta.ts | production | none | none | na | Class name and type helpers; no decision. |
 | packages/ui/vite.config.ts | devtool | none | none | na | Build, test or storybook configuration; no product state or decision. |
 | packages/ui/vitest.config.ts | devtool | none | none | na | Build, test or storybook configuration; no product state or decision. |
-| plugins/build.ts | devtool | spec/agentEntry.md, spec/brandIdentity.md | packages/core/src/generated/agentEntry.ts, packages/core/src/generated/brandIdentity.ts | na | Plugin snapshot build with a --check mode. The MCP URL of each skill comes from the generated pluginEndpoint, endpointPath and endpointHost (every app at its own path on ntwrk.party), and the OpenAI manifest server from openAiManifestApp. It holds no state for a Quint flow. |
-| scripts/check-contract-mirror.ts | devtool | none | none | na | Dev tool that compares the mirror files with upstream; the contract-mirror test checks the pinned hashes. |
-| scripts/clef-fit.ts | devtool | none | none | na | Operator CLI for Clef weight fitting; it does not run in production. |
+| apps/site/build-plugins.ts | devtool | spec/agentEntry.md, spec/brandIdentity.md | packages/core/src/generated/agentEntry.ts, packages/core/src/generated/brandIdentity.ts | na | Plugin snapshot build with a --check mode. The MCP URL of each skill comes from the generated pluginEndpoint, endpointPath and endpointHost (every app at its own path on ntwrk.party), and the OpenAI manifest server from openAiManifestApp. It holds no state for a Quint flow. |
+| packages/eliza-harness/check-contract-mirror.ts | devtool | none | none | na | Dev tool that compares the mirror files with upstream; the contract-mirror test checks the pinned hashes. |
+| packages/engine/clef-fit.ts | devtool | none | none | na | Operator CLI for Clef weight fitting; it does not run in production. |
 | scripts/inspect-network-backend.py | devtool | none | none | na | Read-only Python inspection tool that sends GET requests only. |
-| scripts/platform-dev.ts | devtool | none | none | na | Local dev launcher that refuses production and keeps sends dry-run; it does not run in production. |
-| scripts/quint-check.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
+| apps/backend/dev.ts | devtool | none | none | na | Local dev launcher that refuses production and keeps sends dry-run; it does not run in production. |
+| packages/scripts/quint-check.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
 | scripts/quint-drift.ts | devtool | none | none | na | Drift check runner: it hashes the models and their mapped files and has no production decision. |
-| scripts/relay-clef-lib.ts | devtool | none | none | na | Corpus loader and base relay context for the relay eval; production relay decisions are in engine relayCore. |
-| scripts/relay-eval.ts | devtool | none | none | na | Operator CLI that reports relay classifier results; it does not run in production. |
-| scripts/require-pg.ts | devtool | none | none | na | Dev tool that checks that the local Postgres is there before tests. |
-| scripts/sim.ts | harness | none | none | na | Runner for the sim gate blocks; it does not run in production. |
-| scripts/sim/audit.ts | harness | none | none | na | Sim gate block that checks production code; it does not run in production. |
-| scripts/sim/clef.ts | harness | none | none | na | Sim gate block for the Clef rater; it does not run in production. |
-| scripts/sim/conformance.ts | harness | none | none | na | Sim conformance gates for the engine; they do not run in production. |
-| scripts/sim/evals.ts | harness | none | none | na | Sim eval gates over corpora; they do not run in production. |
-| scripts/sim/formal.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
-| scripts/sim/friendship.ts | harness | none | none | na | Sim gate block for the friends world; it does not run in production. |
-| scripts/sim/gate.ts | harness | none | none | na | Assertion helper for the sim gates; no production decision. |
-| scripts/sim/judge.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
-| scripts/sim/network.ts | harness | none | none | na | Sim gate block for the ConsentNetwork; it does not run in production. |
-| scripts/sim/onboard.ts | harness | none | none | na | Sim gate block for onboarding; it does not run in production. |
-| scripts/sim/ops.ts | harness | none | none | na | Sim gates for alerts, cost and the deploy guard; they do not run in production. |
-| scripts/sim/career-seats.ts | harness | none | none | na | Sim gate block for career seats; it does not run in production. |
-| scripts/sim/career.ts | harness | none | none | na | Sim gate block for the career world; it does not run in production. |
-| scripts/sim/persona.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
-| scripts/sim/pipeline.ts | harness | none | none | na | Sim pipeline gate block; it does not run in production. |
-| scripts/sim/pipeline/harness.ts | harness | none | none | na | Harness for the sim pipeline block; it does not run in production. |
-| scripts/sim/relay.ts | harness | none | none | na | Sim gate block for the relay; it does not run in production. |
-| scripts/sim/safety.ts | harness | none | none | na | Sim safety gate block; it does not run in production. |
-| scripts/sim/love-live.ts | harness | none | none | na | Sim gate block for the live love flow; it does not run in production. |
-| scripts/sim/love.ts | harness | none | none | na | Sim gate block for the love world; it does not run in production. |
-| scripts/sim/stub.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
-| scripts/sim/worlds.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
-| scripts/sites-dev.ts | devtool | none | none | na | Local dev server for the sites; backend paths use the production router, which has its own proved core. |
-| scripts/synthetic/common.ts | devtool | none | none | na | Synthetic dataset tool for the dev database; it does not run in production. |
-| scripts/synthetic/generate.ts | devtool | none | none | na | Synthetic dataset generator for the dev database; it does not run in production. |
-| scripts/synthetic/load.ts | devtool | none | none | na | Synthetic dataset loader for local hosts; it does not run in production. |
-| scripts/synthetic/names.ts | data | none | none | na | Name tables for the synthetic dataset; no decision or state. |
-| scripts/synthetic/validate.ts | devtool | none | none | na | Synthetic dataset validator; it does not run in production. |
-| scripts/wrangler.sh | devtool | runtime_ops [wave2/runtime_ops] | none | covered | Machine M-149 wrangler-deploy-guard models decide(); the file is Bash, so a LemmaScript core is not meaningful. |
-| sites/sites.ts | devtool | spec/agentSignup.md, spec/sitePages.md, spec/brandIdentity.md | packages/core/src/generated/agentSignup.ts, packages/core/src/generated/sitePages.ts, packages/core/src/generated/brandIdentity.ts | na | Site build script with file I/O and constant headers. Its skill check walks each SKILL.md through the generated agentSignup machine, the connector setup step included. It holds no state for a Quint flow. |
-| sites/skills.config.ts | config | none | none | na | Skill build configuration with a URL check. |
+| packages/sim/evals/relay-clef-lib.ts | devtool | none | none | na | Corpus loader and base relay context for the relay eval; production relay decisions are in engine relayCore. |
+| packages/sim/evals/relay-eval.ts | devtool | none | none | na | Operator CLI that reports relay classifier results; it does not run in production. |
+| packages/db/require-pg.ts | devtool | none | none | na | Dev tool that checks that the local Postgres is there before tests. |
+| packages/sim/run.ts | harness | none | none | na | Runner for the sim gate blocks; it does not run in production. |
+| packages/sim/blocks/audit.ts | harness | none | none | na | Sim gate block that checks production code; it does not run in production. |
+| packages/sim/blocks/clef.ts | harness | none | none | na | Sim gate block for the Clef rater; it does not run in production. |
+| packages/sim/blocks/conformance.ts | harness | none | none | na | Sim conformance gates for the engine; they do not run in production. |
+| packages/sim/blocks/evals.ts | harness | none | none | na | Sim eval gates over corpora; they do not run in production. |
+| packages/sim/blocks/formal.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
+| packages/sim/blocks/friendship.ts | harness | none | none | na | Sim gate block for the friends world; it does not run in production. |
+| packages/sim/blocks/gate.ts | harness | none | none | na | Assertion helper for the sim gates; no production decision. |
+| packages/sim/blocks/judge.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
+| packages/sim/blocks/network.ts | harness | none | none | na | Sim gate block for the ConsentNetwork; it does not run in production. |
+| packages/sim/blocks/onboard.ts | harness | none | none | na | Sim gate block for onboarding; it does not run in production. |
+| packages/sim/blocks/ops.ts | harness | none | none | na | Sim gates for alerts, cost and the deploy guard; they do not run in production. |
+| packages/sim/blocks/career-seats.ts | harness | none | none | na | Sim gate block for career seats; it does not run in production. |
+| packages/sim/blocks/career.ts | harness | none | none | na | Sim gate block for the career world; it does not run in production. |
+| packages/sim/blocks/persona.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
+| packages/sim/blocks/pipeline.ts | harness | none | none | na | Sim pipeline gate block; it does not run in production. |
+| packages/sim/blocks/pipeline/harness.ts | harness | none | none | na | Harness for the sim pipeline block; it does not run in production. |
+| packages/sim/blocks/relay.ts | harness | none | none | na | Sim gate block for the relay; it does not run in production. |
+| packages/sim/blocks/safety.ts | harness | none | none | na | Sim safety gate block; it does not run in production. |
+| packages/sim/blocks/love-live.ts | harness | none | none | na | Sim gate block for the live love flow; it does not run in production. |
+| packages/sim/blocks/love.ts | harness | none | none | na | Sim gate block for the love world; it does not run in production. |
+| packages/sim/blocks/stub.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
+| packages/sim/blocks/worlds.ts | devtool | none | none | na | Check runner or sim block; it runs the models and gates and has no production decision. |
+| apps/site/dev.ts | devtool | none | none | na | Local dev server for the sites; backend paths use the production router, which has its own proved core. |
+| packages/sim/synthetic/common.ts | devtool | none | none | na | Synthetic dataset tool for the dev database; it does not run in production. |
+| packages/sim/synthetic/generate.ts | devtool | none | none | na | Synthetic dataset generator for the dev database; it does not run in production. |
+| packages/sim/synthetic/load.ts | devtool | none | none | na | Synthetic dataset loader for local hosts; it does not run in production. |
+| packages/sim/synthetic/names.ts | data | none | none | na | Name tables for the synthetic dataset; no decision or state. |
+| packages/sim/synthetic/validate.ts | devtool | none | none | na | Synthetic dataset validator; it does not run in production. |
+| packages/deploy/wrangler.sh | devtool | runtime_ops [wave2/runtime_ops] | none | covered | Machine M-149 wrangler-deploy-guard models decide(); the file is Bash, so a LemmaScript core is not meaningful. |
+| apps/site/sites.ts | devtool | spec/agentSignup.md, spec/sitePages.md, spec/brandIdentity.md | packages/core/src/generated/agentSignup.ts, packages/core/src/generated/sitePages.ts, packages/core/src/generated/brandIdentity.ts | na | Site build script with file I/O and constant headers. Its skill check walks each SKILL.md through the generated agentSignup machine, the connector setup step included. It holds no state for a Quint flow. |
+| apps/site/skills.config.ts | config | none | none | na | Skill build configuration with a URL check. |
 | tools/clef-label/build.ts | devtool | none | none | na | Inlines core.ts into the local rater page. |
 | tools/clef-label/core.ts | devtool | none | self [claude/lemmascript-frontend] | covered | The rater plan, resume and undo rules are verified in place; the local tool has no shared state to model. |

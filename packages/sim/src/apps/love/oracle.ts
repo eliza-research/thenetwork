@@ -9,8 +9,8 @@
 //   enjoyment         e_a = sigmoid(L'(a->b)) x compat_a(b) x activityFit_a
 //   date quality      sqrt(e_a x e_b)  (attraction both ways x compatibility x chemistry)
 //   good date         min(e_a, e_b) >= GOOD;  second date: both e >= WANT_SECOND, then logistics
-// Soft labels pGood / pSecond: Monte Carlo over the chemistry draw, as judge v2's pGood
-// (packages/evals/src/recDataset.ts). Everything else in the label is deterministic.
+// Soft labels pGood / pSecond use Monte Carlo over the chemistry draw, like judge v2's pGood.
+// Everything else in the label is deterministic.
 import { canBeMatched, type MemberId } from "@thenetwork/core";
 import { Rng, hash32, clamp01 } from "@thenetwork/core";
 import { zipMiles, zipInfo, type LoveCity } from "./geo.ts";

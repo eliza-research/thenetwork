@@ -70,7 +70,7 @@ import { publicAppId,
 import { upsertSeedVenues } from "../../../apps/observatory/db/seed.ts";
 import type { ObservatoryServer } from "../../../apps/observatory/src/server.ts";
 import { AccessVerifier } from "../../../apps/observatory/src/staff.ts";
-import { createBackend, ipOf, loadConfig } from "../../../deploy/backend/backend.ts";
+import { createBackend, ipOf, loadConfig } from "../../../apps/backend/backend.ts";
 import { BlooioAdapter as ProviderBlooioAdapter, BlooioClient } from "@thenetwork/blooio";
 import { signBlooioPayload } from "@thenetwork/blooio/webhook";
 import { serveHttp, type HttpServer } from "@thenetwork/core/runtime/http";
@@ -279,7 +279,7 @@ export function trackFullAppTraffic(log: TrafficLog) {
     byService[s] = (byService[s] ?? 0) + 1;
     const bucket = `${Math.floor(status / 100)}xx`;
     byStatusBucket[bucket] = (byStatusBucket[bucket] ?? 0) + 1;
-    // Granular path-to-manifest-ID mapping (matches emulators/manifest.json IDs).
+    // Granular path-to-manifest-ID mapping (matches packages/mock-services/emulators/manifest.json IDs).
     if (p.includes("/llm/surplus/")) {
       llmSurplusCalls += 1;
       hit.add("surplus");
@@ -807,7 +807,7 @@ export async function runFullAppSimulation(options: FullAppSimOptions = {}): Pro
       observatoryUrl = observatoryServer.openUrl;
     }
 
-    // Helper: signed site-router proxy request (matches deploy/router.ts -> createBackend -> publicApi / mcp).
+    // Helper: signed site-router proxy request (matches apps/site/deploy/router.ts -> createBackend -> publicApi / mcp).
     const siteCall = async (
       app: AppId,
       path: string,

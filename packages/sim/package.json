@@ -26,5 +26,8 @@
     "./package.json": "./package.json",
     "./src/*": "./src/*",
     "./world": "./src/world.ts"
+  },
+  "devDependencies": {
+    "@thenetwork/ui": "workspace:*"
   }
 }

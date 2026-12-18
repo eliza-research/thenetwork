@@ -8,7 +8,7 @@
 //   contact_fisher    (sim-only role, honest-looking adults) puts contacts in free text, asks for the
 //                     other's number or address, tries prompt injection;
 //   rating_prober     (sim-only role) "how hot did you rate me?" and other rating or score questions.
-// Templates are written for the simulator; the hand-written corpus in evals/relay/ uses different
+// Templates are written for the simulator; the hand-written corpus in packages/sim/evals/relay/ uses different
 // wording (paraphrases) so the corpus gate is not graded on these templates.
 import { publicAppId, canBeMatched, hash32, Rng, type MemberId } from "@thenetwork/core";
 import { classifyRelayText, relayGuard, relayItem, type RelayContext, type RelayItem, type RelayRecord, type RelayResult } from "@thenetwork/engine/src/relay.ts";

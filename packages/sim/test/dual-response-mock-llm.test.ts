@@ -274,7 +274,7 @@ describe("DualResponseEngine, LLMPersonaAgent, and Mock LLM Judge fidelity", () 
     });
   });
 
-  it("runs DualResponseEngine(mode='llm') cleanly against test/twins createLlmTwin via env", async () => {
+  it("runs DualResponseEngine(mode='llm') cleanly against the shared createLlmTwin via env", async () => {
     await withClearedLlmProcessEnv(async () => {
       const twinEnv: Record<string, string> = {
         PLATFORM_ENV: "dev",

@@ -24,8 +24,8 @@ import {
   type MockTrafficEntry, type MockTrafficResponse, type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse,
   type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
-import { loadPersonas } from "../../../../scripts/synthetic/load.ts";
-import { DATA_DIR, readJsonl, type EdgeRecord, type HiddenTruthRecord, type MemberRecord } from "../../../../scripts/synthetic/common.ts";
+import { loadPersonas } from "../../../../packages/sim/synthetic/load.ts";
+import { DATA_DIR, readJsonl, type EdgeRecord, type HiddenTruthRecord, type MemberRecord } from "../../../../packages/sim/synthetic/common.ts";
 import { CapturingEngine, summarizeRun } from "../engineCapture.ts";
 import { ConsentNetwork, holdEveryItem, OUTREACH, reviewStateOf, simulatedReviewJudge, type ReviewOptions } from "@thenetwork/network";
 import { APP_TO_DOMAIN, appBanner, APPS, DEFAULT_APP, inferDomain, slaHours, type AppId, type DomainId } from "../apps.ts";

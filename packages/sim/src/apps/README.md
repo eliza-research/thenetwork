@@ -64,7 +64,7 @@ Simulated worlds for the apps on The Network's shared matching engine, one folde
   verify path writes them, so the friends world does not give a teen a pass that production does not
   write.
 
-`pnpm run sim` runs each app's official gates on pinned seeds (scripts/sim/{love,career,friends}.ts).
+`pnpm run sim` runs each app's official gates on pinned seeds (packages/sim/blocks/{love,career,friendship}.ts).
 The CLIs print the full tables and exit 1 when an official gate fails:
 
 ```bash

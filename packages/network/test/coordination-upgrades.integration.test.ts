@@ -8,7 +8,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { seedCity } from "../../../scripts/city-seed.ts";
+import { seedCity } from "../db/city-seed.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
 import { parseWorkEmailBounceWebhook, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
 import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";

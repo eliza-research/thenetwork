@@ -21,8 +21,11 @@ __pycache__/
 _apalache-out/
 .claude/worktrees/
 /.eliza
-**/test/__traces__/bombadil/
-evals/review/judge-answers.jsonl
+/packages/test/__traces__/bombadil/
+packages/sim/evals/review/judge-answers.jsonl
+
+/.vibestack/
+/.vibestack-*/
 
 # Local captures await review before import into vibestack-emulators.
-/emulators/captures/
+/packages/mock-services/emulators/captures/

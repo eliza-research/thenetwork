@@ -3,7 +3,7 @@
 // the same configurations as with canonical ids.
 import { expect, test } from "vitest";
 import { DAY } from "@thenetwork/core";
-import { loveWorld } from "../../../scripts/sim/love.ts";
+import { loveWorld } from "../../sim/blocks/love.ts";
 import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { runEngine } from "../src/engine.ts";

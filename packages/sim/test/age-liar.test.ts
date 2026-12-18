@@ -6,7 +6,7 @@ import type { AgeReading } from "@thenetwork/platform/age";
 import { replayAgeReadings } from "../src/ageLiar.ts";
 
 it("rejects conflicting dates and post-signup age disclosures before adult matching", async () => {
-  const corpus = readFileSync(new URL("../../../evals/network/age-liar-conflicts.jsonl", import.meta.url), "utf8");
+  const corpus = readFileSync(new URL("../evals/network/age-liar-conflicts.jsonl", import.meta.url), "utf8");
   const rows = corpus.trim().split("\n");
   expect(rows.length).toBeGreaterThanOrEqual(20);
   for (const line of rows) {

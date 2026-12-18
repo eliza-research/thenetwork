@@ -15,7 +15,7 @@
     "./styles.css": "./styles.css"
   },
   "scripts": {
-    "gen": "node ../../tools/vibestack/vibestack/stories/cli.ts gen --check",
+    "gen": "node ../../.vibestack/vibestack/stories/cli.ts gen --check",
     "storybook": "storybook dev --no-open",
     "storybook:build": "storybook build",
     "test": "vitest run",

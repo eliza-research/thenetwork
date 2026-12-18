@@ -1,7 +1,7 @@
 import { publicAppId } from "../../core/src/types.ts";
 import { expect, test } from "vitest";
-import { normalizeEdge } from "../../../deploy/backend/backend.ts";
-import { Browser, newPhone, VERIFIER } from "../../../tests/e2e/harness.ts";
+import { normalizeEdge } from "../../../apps/backend/backend.ts";
+import { Browser, newPhone, VERIFIER } from "../../test/e2e/harness.ts";
 import { MINUTE, SimClock } from "../../core/src/clock.ts";
 import { fetchWithHost } from "../../core/src/runtime/fetch.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";

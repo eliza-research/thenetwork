@@ -5,7 +5,7 @@
 // wraps the persona policy and rewrites what each persona says into other words a member would use.
 // The persona's decision does not change: only the text the Network reads does.
 //
-// The variants here were written for this harness and are not the test corpora (test/fixtures), so
+// The variants here were written for this harness and are not the test corpora (packages/sim/evals/network), so
 // the arm also checks the rules on phrasing they were not tuned on.
 import { DESIRES, type AgentReply, type Initiative, type PersonaAgent, type PersonaContext, type SimMessage } from "../src/index.ts";
 

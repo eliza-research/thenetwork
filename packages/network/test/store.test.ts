@@ -12,7 +12,7 @@ import { computeMetrics } from "../../sim/src/judge/metrics.ts";
 import { World } from "../../sim/src/world.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { existsSync } from "node:fs";
-import { DATA_DIR } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR } from "../../sim/synthetic/common.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { friendFactory, nycPersonas } from "../../sim/harness/index.ts";
 import { ConsentNetwork, consoleRows, MemoryStore, NETWORK_STATE_VERSION, PgStore, runStored, runTick, type NetworkOptions, type NetworkState, type NetworkStore } from "../src/index.ts";

@@ -27,7 +27,7 @@ The single inbox and the notification scheduler follow sections 4 and 5 of the [
   - **Thread.** Every member text from the thread calls `threadReply`. An assistant's `submit_profile` does not, and neither does STOP.
   - **`notifyTick`.** Runs the outcome sweep, then `dispatch`. The inbox's own sends go out as a unit of work on the member's network (`runtime.system(..., type "notify")`), so the platform consent ledger, the member's opt-out and the person cap apply, as for every other send.
 - **MCP.** `packages/mcp` has the tool `get_updates` (scope `membership:read`, the grant's own app only, optional `update_token`). Its hooks `updates` and `assistantLinked` are wired in `serve.ts`. The assistant is identified by the client's redirect hosts (`assistantOf`). Consent marks the assistant active, and every revocation path marks it inactive.
-- **Ticks.** `deploy/backend/backend.ts` runs `svc.notifyTick()` once per round, after the networks. The standalone `serve.ts` does the same. Replicas may overlap safely: a delivery id is recorded once.
+- **Ticks.** `apps/backend/backend.ts` runs `svc.notifyTick()` once per round, after the networks. The standalone `serve.ts` does the same. Replicas may overlap safely: a delivery id is recorded once.
 - **Migrations.** `packages/db/migrate.ts` applies `db/schema.sql` as the repeatable `9002_notify_schema`, with grants to `network_service`.
 
 ## Pending updates and delivery
@@ -38,7 +38,7 @@ The service's `notifySink` commits delivery and outbound work together. The queu
 
 The Pages router serves `ntwrk.party/t/<token>` as a script-free assistant chooser. Only the authenticated connector can read the selected update.
 
-The [queue integration tests](test/wiring.test.ts) use a Postgres database. The [service journeys](../../tests/e2e/notify.e2e.test.ts) cover delivery, access, expiry and revocation.
+The [queue integration tests](test/wiring.test.ts) use a Postgres database. The [service journeys](../test/e2e/notify.e2e.test.ts) cover delivery, access, expiry and revocation.
 
 ## Device test
 

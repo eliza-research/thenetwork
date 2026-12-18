@@ -9,8 +9,8 @@ import { bootConfigProblems } from "../src/env.ts";
 import { DevConsoleProvider, devOtpCodeFromEnv, otpProviderFromEnv } from "../src/otp.ts";
 import { MemoryPeopleStore } from "../src/store.ts";
 import { CloudflareTurnstile, DevTurnstileBypass, devTurnstileBypassFromEnv, turnstileFromEnv } from "../src/turnstile.ts";
-import { resolveDevClientIp, serveSite } from "../../../scripts/sites-dev.ts";
-import { site } from "../../../sites/sites.ts";
+import { resolveDevClientIp, serveSite } from "../../../apps/site/dev.ts";
+import { site } from "../../../apps/site/sites.ts";
 
 describe("fail-closed local dev OTP & Turnstile bypasses", () => {
   test("PLATFORM_DEV_OTP_CODE works for synthetic 555-01xx numbers in dev while exercising real OtpService limits & attempts", async () => {
@@ -136,7 +136,7 @@ describe("sites-dev loopback IP override and /_t + /r/* telemetry routing", () =
     expect(() => resolveDevClientIp(reqLoopback, { PLATFORM_ENV: "staging", PLATFORM_DEV_TEST_IP_HEADER: "1" })).toThrow(/refused/);
   });
 
-  test("serveSite routes /_t (204) and /r/* (302) through deploy/router.ts and forwards to dev telemetry sink", async () => {
+  test("serveSite routes /_t (204) and /r/* (302) through apps/site/deploy/router.ts and forwards to dev telemetry sink", async () => {
     const received: Record<string, unknown>[] = [];
     const sink = await serveHttp({
       hostname: "127.0.0.1",

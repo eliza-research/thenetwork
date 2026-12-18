@@ -9,7 +9,7 @@ This is the build and acceptance plan for the [product spec](README.md). [Owner 
 | Step | Owner | Depends on | Acceptance |
 |---|---|---|---|
 | 0. Confirm owner decisions | Founder and ops | | Record operating targets. Resolve remaining owner decisions before they gate the relevant rollout. |
-| 1. Qualify the backend and sites | Platform | 0 | Qualify the Railway backend (the only backend target, `deploy/backend`) and the matching signed Pages proxy pair. Preserve account and history continuity with the canonical Postgres database. Identify the deployed build. Stage before production. |
+| 1. Qualify the backend and sites | Platform | 0 | Qualify the Railway backend (the only backend target, `apps/backend`) and the matching signed Pages proxy pair. Preserve account and history continuity with the canonical Postgres database. Identify the deployed build. Stage before production. |
 | 2. Qualify data and recovery | Platform | 1 | Apply reviewed migrations using the owning login. Run the application under a restricted login. Turn on backups and point-in-time recovery. Restore in isolation and replay erasures. |
 | 3. Qualify the shared line | Platform | 1, 2 | Eliza gateway receives Blooio, calls the signed turn and sends its returned replies. Backend proactive messages go through signed Eliza delivery. Qualify provider receipts, persisted queue, retry, send fences, the one live owner and P3 delivery. |
 | 4. Qualify agent-first onboarding | Platform and engine | 1, 3 | Real in-agent signup and readback use the same account and approved app. Check invite, age and preference readback with actual supported clients. Qualify matching profile fields and the Eliza conversation path. |
@@ -21,7 +21,7 @@ This is the build and acceptance plan for the [product spec](README.md). [Owner 
 | 10. Deploy the Observatory | Platform and ops | 1, 6 | Private access, staff sign-in with second factor, app roles, app and safety dashboards, and audited read/reveal. |
 | 11. Turn on monitoring | Platform and ops | 1 | External uptime and heartbeat, queue/backlog, send failures, SLA, safety and invariant alerts with owners. |
 | 12. Confirm costs and audit closure | Platform, engine and ops | 4, 5, 11 | Cost ledger and daily alert cover LLMs, Workers AI and carrier costs. Close P0 and love-relevant P1 audit findings or record their approved disposition. |
-| 13. Live from first deploy | Founder and ops | 1–12 | Confirm the committed adult cohort and track the precision baseline on live sends. The owner chose "Live from first deploy" on 2026-11-22: the production start command (`deploy/backend/railway.toml`) has no `--dry-run`, so with `NETWORK_CHANNEL` and its credentials configured, the queued sends of every app are real from the first deploy. There is no shadow period. |
+| 13. Live from first deploy | Founder and ops | 1–12 | Confirm the committed adult cohort and track the precision baseline on live sends. The owner chose "Live from first deploy" on 2026-11-22: the production start command (`apps/backend/railway.toml`) has no `--dry-run`, so with `NETWORK_CHANNEL` and its credentials configured, the queued sends of every app are real from the first deploy. There is no shadow period. |
 
 Workstreams are the app packs and their worlds, and the platform and integrations. The pack sequence is the shared conformance core, love, local friendship and career, then attention and plans across apps. The cross-app platform can proceed in parallel with the love pack. Each pack runs on the shared engine with app-specific rules.
 

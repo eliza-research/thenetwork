@@ -825,7 +825,7 @@ Daily active users, minutes in app, notifications opened, and message volume may
 
 # **22\. Technical architecture and implementation requirements**
 
-*Decision (v0.2): The Network is built on the existing Eliza stack: Eliza Cloud (Cloudflare Workers API, Railway Postgres via Hyperdrive, webhook gateway), the Eliza shared agent for all member conversations, and the eliza.app website and Capacitor app. No sandbox or per-member container agents. All matching and opportunity processing is asynchronous over data in Postgres; the engine's output is turned into messages that the agent sends. Section 31 supersedes the generic stack below where they differ. Superseded for the pilot (2026-10-08): the shared backend runs on Railway as its own service (deploy/backend) and the sites on Cloudflare Pages; see the Section 31 status note.*
+*Decision (v0.2): The Network is built on the existing Eliza stack: Eliza Cloud (Cloudflare Workers API, Railway Postgres via Hyperdrive, webhook gateway), the Eliza shared agent for all member conversations, and the eliza.app website and Capacitor app. No sandbox or per-member container agents. All matching and opportunity processing is asynchronous over data in Postgres; the engine's output is turned into messages that the agent sends. Section 31 supersedes the generic stack below where they differ. Superseded for the pilot (2026-10-08): the shared backend runs on Railway as its own service (apps/backend) and the sites on Cloudflare Pages; see the Section 31 status note.*
 
 ![System architecture diagram showing phone/SMS, native app, web, AI connectors, and operations console through the Network Gateway and agent orchestrator into opportunity, matching, search, relay, safety, database, vector, graph, audit, and analytics services.](early-system-architecture.png)
 
@@ -1377,7 +1377,7 @@ Soulmates is an elizaOS WhatsApp dating matchmaker ("Ori") with a separate batch
 
 # **31\. MVP system architecture**
 
-Status (2026-10-08): superseded for the pilot where it differs. As built, one backend service (deploy/backend/server.ts, wrapping packages/network/service) runs on Railway at api.ntwrk.party with Railway Postgres. It serves the platform API, the signed Blooio webhook for the one shared line, keyword routing, the MCP server for agent-first onboarding, and a private staff API for review, safety and the matching switch. The engine runs inside the service's one-minute tick. The four sites are Cloudflare Pages projects whose router forwards /api, /mcp and the OAuth paths to the backend. The admin console is the Observatory on Railway behind Cloudflare Access. Eliza Cloud, the Eliza shared agent and the Twilio SMS path are not on the live path; whether the conversation moves to the Eliza agent is an open founder decision (27). The principles below still hold.
+Status (2026-10-08): superseded for the pilot where it differs. As built, one backend service (apps/backend/server.ts, wrapping packages/network/service) runs on Railway at api.ntwrk.party with Railway Postgres. It serves the platform API, the signed Blooio webhook for the one shared line, keyword routing, the MCP server for agent-first onboarding, and a private staff API for review, safety and the matching switch. The engine runs inside the service's one-minute tick. The four sites are Cloudflare Pages projects whose router forwards /api, /mcp and the OAuth paths to the backend. The admin console is the Observatory on Railway behind Cloudflare Access. Eliza Cloud, the Eliza shared agent and the Twilio SMS path are not on the live path; whether the conversation moves to the Eliza agent is an open founder decision (27). The principles below still hold.
 
 ## **31.1 Architectural principles**
 
@@ -1654,21 +1654,21 @@ Status (founder decisions, October 2026): validation uses simulations, integrati
 
 ## **34.1 pnpm run sim**
 
-pnpm run sim (scripts/sim.ts) runs the simulation gates. It clears provider keys, except for the explicit \--llm onboarding arm, and exits 1 on any blocking gate failure. Tracked gates are printed and do not fail the run. The safety, ops, pipeline and audit blocks use local Postgres; CI sets REQUIRE\_PG=1 and fails on a database skip. Flags include \--only \<block\>, \--quick and \--json \<file\>. Also run pnpm run test:integration and pnpm run test:e2e.
+pnpm run sim (packages/sim/run.ts) runs the simulation gates. It clears provider keys, except for the explicit \--llm onboarding arm, and exits 1 on any blocking gate failure. Tracked gates are printed and do not fail the run. The safety, ops, pipeline and audit blocks use local Postgres; CI sets REQUIRE\_PG=1 and fails on a database skip. Flags include \--only \<block\>, \--quick and \--json \<file\>. Also run pnpm run test:integration and pnpm run test:e2e.
 
 | Block | Pinned run | Blocking gates | Tracked (never fail) |
 | :---- | :---- | :---- | :---- |
-| evals | The corpora in evals/ | Every corpus gate (24): replies, opt-out, the leak guard, the MCP output leak gate | None |
+| evals | The corpora in packages/sim/evals/ | Every corpus gate (24): replies, opt-out, the leak guard, the MCP output leak gate | None |
 | network | Invariants on seed 3 for 10 days; consent against push on seeds 1-3 for 21 days; every NYC scenario | 61, including networkPack conformance and the attention and plans invariants | Run fingerprints |
 | love | Seeds 13-16, 4 weeks, 300 per city; no photo in the probe and the rater on | 0 declared-minor contacts, 0 stated-filter violations, scammer median reach at most 1, 0 leaks and no rating text, the quality gates that pass on the pinned seeds, love conformance | Dates per member-month at least 0.9x random (0.82), age-liar contact cut at least 90% (82%), adversary-contact cut at least 90% (47%), smallest gender or orientation group at least 0.7x (0.33), harm-event cut at least 90% (87%) |
 | career | Seeds 13-16, 8 weeks | The official gate set (10), sealed-attribute invariance, the four-fifths negative control, conformance | Run fingerprint |
 | friendship | Seeds 5-8, 8 weeks | The official gate set (8), harness caps, conformance (no romance, no minors in plans) | Undetected-adversary harm (1.67x against 0.5x), run fingerprint |
 
-On 2026-10-08 the full run passed 152 of 152 blocking gates, with 7 tracked gates off target. Conformance (scripts/sim/conformance.ts) runs the core rules for every pack on its own worlds: minors in no role, blocks win, consent before reveal, the member-facing leak gate, and the judge cannot undo a hard filter.
+On 2026-10-08 the full run passed 152 of 152 blocking gates, with 7 tracked gates off target. Conformance (packages/sim/blocks/conformance.ts) runs the core rules for every pack on its own worlds: minors in no role, blocks win, consent before reveal, the member-facing leak gate, and the judge cannot undo a hard filter.
 
 ## **34.2 Evals, the security suite and what is still missing**
 
-* Corpora are evals: the replies, opt-out and leak-guard rows that used to be unit tests live in evals/ and run as the evals block.
+* Corpora are evals: the replies, opt-out and leak-guard rows that used to be unit tests live in packages/sim/evals/ and run as the evals block.
 * The security suite is kept. pnpm run security runs the subset listed in docs/tests-policy.md. The same files run in pnpm run test:integration and its blocking CI job, with real Postgres. This closes the security-suite decision in Section 27\.
 * Still missing before the slop.date pilot (docs/mvp-gaps.md section 4): a world that runs the real message pipeline end to end (signed Blooio webhook in, the Blooio adapter out with a fake provider, the persisted queue, Postgres, the simulated clock) for 30 simulated days; LLM persona agents sending free text through the platform, where a no read as a yes must be 0; adversarial scenarios against the live agent (scammer in relay, harasser after the reveal, age liar, catfish, prompt injection for a number or a rating, ban evader, bot farm) with 0 rating or contact leaks and scammer reach at most 1; the real photo rater interface with a fake Workers AI; and a two-app persona through the real routing.
 * The live pilot gates and rollback triggers are in 37.3.

@@ -1,5 +1,5 @@
 // The deployed console's settings check (docs/deploy.md 2.6). Import-free, so the ops sim block can run it
-// outside the Workers runtime (scripts/sim/ops.ts).
+// outside the Workers runtime (packages/sim/blocks/ops.ts).
 
 export interface ConsoleDeployEnv { OBSERVATORY_RUNTIME_CONFIG: string; PLATFORM_ENV: string; BUILD_ID: string }
 

@@ -112,4 +112,4 @@ pure def tickRepairsProjection(ran: bool, queuedAdapter: bool): bool = ran and n
 pure def tickRunsFollowup(ran: bool, hookConfigured: bool): bool = ran and hookConfigured
 ```
 
-Conformance. test/fixtures/runtimeUnitWorker.ts runs one stored unit of work (runStored) for each key on its own network row. The load, the action and the save wait until an event releases them, so each phase is the effect that the shell waits on. The restore runs at once when the load returns a snapshot; RestoringSnapshot is a restore that recordRestore has not named.
+Conformance. packages/test/fixtures/runtimeUnitWorker.ts runs one stored unit of work (runStored) for each key on its own network row. The load, the action and the save wait until an event releases them, so each phase is the effect that the shell waits on. The restore runs at once when the load returns a snapshot; RestoringSnapshot is a restore that recordRestore has not named.
