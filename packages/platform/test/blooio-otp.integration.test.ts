@@ -24,7 +24,11 @@ const requests: Array<{ code: string; key: string; from: string; to: string }> =
 const logs: string[] = [];
 const statusRequests: string[] = [];
 const phone = () => `+121255501${++phoneSequence}`;
-const provider = () => new BlooioOtpProvider(ENV, { baseUrl: `http://127.0.0.1:${server.port}/v4`, timeoutMs: 50 });
+const provider = () => new BlooioOtpProvider(ENV, {
+  baseUrl: `http://127.0.0.1:${server.port}/v4`,
+  // Only the deliberately delayed response should race a short deadline.
+  ...(mode === "timeout" ? { timeoutMs: 50 } : {}),
+});
 const service = (p: OtpProvider) => new OtpService(store, p, { hashKey: KEY, now: () => now, log: line => logs.push(line) });
 
 describe.skipIf(!pgAvailable)("Blooio OTP via local HTTP and Postgres", () => {
