@@ -1119,6 +1119,9 @@ export class HnHiringProvider implements ExternalRecProvider {
     for (const hit of hits) {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      // Pay ranges and stack lists sit late in real HN comments, past the
+      // 260-char display snippet; parse and tag from the full comment.
+      const fullComment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 8192));
       if (!objectId || !comment) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
@@ -1131,7 +1134,7 @@ export class HnHiringProvider implements ExternalRecProvider {
         continue;
       }
       const firstLine = comment.split("|").slice(0, 2).join(" | ").slice(0, 110).trim();
-      const priceCents = parseCompensationCents(comment);
+      const priceCents = parseCompensationCents(fullComment);
       candidates.push({
         id: `hn-hiring:${objectId}`,
         provider: this.id,
@@ -1141,7 +1144,7 @@ export class HnHiringProvider implements ExternalRecProvider {
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
         ...(priceCents !== undefined ? { priceCents } : {}),
-        tags: extractCareerTags([firstLine, comment], "hn_hiring", "Hire"),
+        tags: extractCareerTags([firstLine, fullComment], "hn_hiring", "Hire"),
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
@@ -2252,6 +2255,9 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
     for (const hit of hits) {
       const objectId = String(hit.objectID ?? "").replace(/[^0-9]/g, "");
       const comment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 260));
+      // Pay ranges and stack lists sit late in real HN comments, past the
+      // 260-char display snippet; parse and tag from the full comment.
+      const fullComment = stripInlineContacts(cleanExternalSnippet(hit.comment_text ?? "", 8192));
       if (!objectId || !comment) continue;
       const createdAtMs = parseTimestampMs(hit.created_at_i ?? hit.created_at);
       if (createdAtMs !== undefined && (nowMs - createdAtMs > HN_MAX_RECENCY_MS || createdAtMs > nowMs + DAY)) {
@@ -2272,7 +2278,7 @@ export class HnSeekingWorkProvider implements ExternalRecProvider {
         title: firstLine || `HN Who Wants to Be Hired (${citySpec?.shortName ?? query.city})`,
         summary: comment,
         url: `https://news.ycombinator.com/item?id=${objectId}`,
-        tags: [...new Set([...extractCareerTags([firstLine, comment], "hn_seeking", "Hire"), "talent", "cofounder"])],
+        tags: [...new Set([...extractCareerTags([firstLine, fullComment], "hn_seeking", "Hire"), "talent", "cofounder"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
