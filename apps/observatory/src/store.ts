@@ -109,6 +109,10 @@ export class Store {
     this.feed.push(full);
     if (this.feed.length > FEED_LIMIT * 1.25) this.feed = this.feed.slice(-FEED_LIMIT);
     this.newFeed.push(full);
+    // The pending delta is bounded by the same limit as the retained feed:
+    // a burst between deltas must not grow newFeed (or the next delta)
+    // past FEED_LIMIT items that the snapshot would never show.
+    if (this.newFeed.length > FEED_LIMIT * 1.25) this.newFeed = this.newFeed.slice(-FEED_LIMIT);
   }
 
   setRequests(list: ObsRequest[]) {
