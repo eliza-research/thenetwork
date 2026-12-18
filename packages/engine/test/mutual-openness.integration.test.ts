@@ -240,13 +240,23 @@ describe("a stated gender followed by dating", () => {
     ["Woman dating men", undefined, "woman"],
     ["A woman dating men", "gender", "woman"],
     ["im a guy datin women", undefined, "man"],
+    ["Woman dating a man", undefined, "woman"],
+    ["A woman dating a man", "gender", "woman"],
+    ["Woman dating older men", undefined, "woman"],
+    ["Guy dating trans women", undefined, "man"],
   ] as const)("reads %j (asked %j)", (text, asked, gender) => {
     const p = extractLoveProfile([{ text, asked }], prior);
     expect(loveOnboardTags(p).tags.find(t => t.tag.startsWith("romance:is:"))?.tag).toBe("romance:is:" + gender);
     expect(nextOnboardingPrompt(p)?.reason).toBe("love_age_range");
   });
+  it.each(["Woman dating", "woman dating."])("reads %j and asks who next, not the gender", text => {
+    const p = extractLoveProfile([text], prior);
+    expect(p.gender?.value).toBe("woman");
+    expect(nextOnboardingPrompt(p)?.reason).toBe("love_seeks");
+  });
   it.each(["I'm a woman-dating man", "I'm a girl scout dad", "I'm a boy-mom", "she's a woman dating men", "my sister is a woman dating men",
-    "I'm not a woman dating men", "he's a guy dating women", "Man dating apps suck", "Woman dated men for years"])("reads no gender from %j", text => {
+    "I'm not a woman dating men", "he's a guy dating women", "Man dating apps suck", "Woman dated men for years",
+    "Woman dating apps are the worst", "Woman dating a lot lately", "Guy dating is hard", "Woman dating the wrong men"])("reads no gender from %j", text => {
     expect(extractLoveProfile([text], prior).gender).toBeUndefined();
   });
 });

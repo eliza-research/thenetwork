@@ -244,8 +244,10 @@ const ADJ = "(?:straight|gay|bi|bisexual|pan|pansexual|queer|lesbian|cis|cisgend
 const SELF_TAIL = "(?:and|or|but|nor|who|whos|who's|that|which|with|w|to|in|from|of|here|there|looking|lookin|seeking|searching|hoping|wanting|tryna|trying|interested|into|for|lf|iso|not|lol|lmao|haha|too|also|myself|btw|tbh|fwiw|ngl|honestly|i|i'm|im|i've|ive|based|living|at|on|near|originally|attracted|open|aged|named|so|just|really|now|currently|mostly|if|because|since|than|like|seeks|wants|likes|loves|pls|please|thanks|rn|irl)";
 // "I'm a woman dating men": "dating" after a stated gender, separated by a space ("a woman-dating man" stays a compound).
 const SELF_DATING = "\\s+datin(?:g|')?\\b";
-// Without "I'm" ("Woman dating men", or "A woman dating men" to the gender question), a gender object must follow.
-const SELF_DATING_OBJECT = `${SELF_DATING}\\s+(?:(?:only|just|mostly|both)\\s+)?(?:women|men|guys|girls|dudes|ladies|boys|gals|females|males|enbies|nbs|non[- ]?binary|nonbinary|people|folks|anyone|everyone)\\b`;
+// Without "I'm" ("Woman dating men", or "A woman dating a man" to the gender question), a gender object or the end of the
+// sentence must follow, so "Man dating apps suck" stays unread.
+const SELF_DATING_ADJ = "(?:older|younger|tall|short|single|trans|cis|straight|gay|bi|queer)\\s+";
+const SELF_DATING_OBJECT = `${SELF_DATING}(?:\\s+(?:only|just|mostly|both)\\b)?(?:\\s+(?:(?:a|an)\\s+(?:${SELF_DATING_ADJ}){0,2}(?:woman|man|guy|girl|gal|lady|dude|boy|person)|(?:${SELF_DATING_ADJ}){0,2}(?:women|men|guys|girls|dudes|ladies|boys|gals|females|males|enbies|nbs|non[- ]?binary(?:\\s+(?:people|folks))?|people|folks|anyone|everyone))\\b|\\s*(?:$|[,.;!?)]))`;
 const SELF_RULES: RegExp[] = [
   new RegExp(`\\b(?:${ME}|as)\\s+(?:a\\s+|an\\s+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}(?:\\s+(?:person|human))?\\b(?!\\s*(?:friend|'s)\\b)(?!'s)(?:(?<=\\b(?:fe)?male)|(?=${SELF_DATING})|(?![\\s-]+(?!${SELF_TAIL}\\b)[a-z]))`),
   new RegExp(`^\\s*(?:(?:hi|hey|hello|yo|sup|ok|so|well|hiya)[\\s,!]+)?((?:${ADJ}[\\s,]+){0,3})${SELF_G}\\b(?=\\s*(?:$|[,\\/(-]|here\\b|lookin|looking|seeking|lf\\b|in\\b|from\\b|\\d|tryna|wanting|into\\b|who\\s+likes?|4|for\\b|,)|${SELF_DATING_OBJECT})(?!\\s*,\\s*(?:this|that|it|i\\b|i'm|what|so|ugh|wow|why|how|you|these|those|lol|seriously))`),
