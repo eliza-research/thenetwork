@@ -287,6 +287,32 @@ async function registerStackWebhooks(
   );
 }
 
+export async function bindEmulateApiServers(opts: {
+  readonly apiPort: number;
+  readonly staffPort: number;
+  readonly publicFetch: (req: Request, srv: HttpServer) => Promise<Response>;
+  readonly staffFetch: (req: Request) => Promise<Response>;
+}): Promise<{ pubServer: HttpServer; staffServer: HttpServer }> {
+  const pubServer = await serveHttp({
+    hostname: HOST,
+    port: opts.apiPort,
+    fetch: (req, srv) => opts.publicFetch(req, srv),
+    maxRequestBodySize: MAX_PUBLIC_BODY_BYTES,
+  });
+  try {
+    const staffServer = await serveHttp({
+      hostname: HOST,
+      port: opts.staffPort,
+      fetch: (req) => opts.staffFetch(req),
+      maxRequestBodySize: 256 * 1024,
+    });
+    return { pubServer, staffServer };
+  } catch (err) {
+    await pubServer.stop(true).catch(() => undefined);
+    throw err;
+  }
+}
+
 let ephemeralSeq = 0;
 
 export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Promise<EmulateStackHandle> {
@@ -552,17 +578,11 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       mcp: async (req) => (mcpHandle ? mcpHandle.fetch(req) : undefined),
     });
 
-    const pubServer = await serveHttp({
-      hostname: HOST,
-      port: apiPort,
-      fetch: (req, srv) => backend.publicFetch(req, srv),
-      maxRequestBodySize: MAX_PUBLIC_BODY_BYTES,
-    });
-    const staffServer = await serveHttp({
-      hostname: HOST,
-      port: staffPort,
-      fetch: (req) => backend.staffFetch(req),
-      maxRequestBodySize: 256 * 1024,
+    const { pubServer, staffServer } = await bindEmulateApiServers({
+      apiPort,
+      staffPort,
+      publicFetch: (req, srv) => backend.publicFetch(req, srv),
+      staffFetch: (req) => backend.staffFetch(req),
     });
     backendShutdownRegistered = true;
     cleanupSteps.push(async () => {
