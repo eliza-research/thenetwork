@@ -112,6 +112,11 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+    expect(() => parseEmulateDevCliArgs(["--seed", "1e3"], {})).toThrow(/Invalid seed value/i);
+    expect(() => parseEmulateDevCliArgs(["--seed=-1"], {})).toThrow(/Invalid seed value/i);
+    expect(() => parseEmulateDevCliArgs(["--tick-ms", "250ms"], {})).toThrow(/Invalid --tick-ms value/i);
+    expect(() => parseEmulateDevCliArgs(["--time-scale", "0"], {})).toThrow(/Invalid --time-scale value/i);
+    expect(parseEmulateDevCliArgs(["--seed", "1000", "--tick-ms", "250"], {}).seed).toBe(1000);
   });
 });
 
