@@ -378,9 +378,10 @@ export function validateUnderstood(raw: unknown, ctx: UnderstandContext = {}): U
   if (spendTier !== null && spendTier !== undefined && (typeof spendTier !== "string" || !SPEND_TIER_SET.has(spendTier))) {
     throw new Error("bad_spend_tier");
   }
-  const loveGoal = typeof r.loveGoal === "string"
+  const loveGoalRaw = typeof r.loveGoal === "string"
     ? r.loveGoal.trim().toLowerCase().replace(/[\s-]+/g, "_")
     : r.loveGoal;
+  const loveGoal = loveGoalRaw === "exclusive" ? "long_term" : loveGoalRaw;
   if (loveGoal !== null && loveGoal !== undefined && (typeof loveGoal !== "string" || !LOVE_GOALS.has(loveGoal))) {
     throw new Error("bad_love_goal");
   }
