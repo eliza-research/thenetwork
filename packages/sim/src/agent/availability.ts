@@ -5,7 +5,7 @@
 // plus presence: a persona away on a trip is not free for a meeting in its home city.
 import type { City } from "@thenetwork/core";
 import type { Persona } from "../persona.ts";
-import { Rng, hash32 } from "@thenetwork/core";
+import { DAY, Rng, hash32 } from "@thenetwork/core";
 import type { Coins } from "../coins.ts";
 import { localParts } from "../time.ts";
 
@@ -18,11 +18,17 @@ import { localParts } from "../time.ts";
  */
 export function hiddenFree(p: Persona, t: number, seed: number | string, city: City = p.homeCity): boolean {
   const lp = localParts(t, city);
-  const h = lp.hour + lp.minute / 60, d = lp.weekday;
   const { wake, sleep, busyBlocks, freeEvenings } = p.routine;
   const bed = sleep < 12 ? sleep + 24 : sleep;
+  // A slot after midnight but before an after-midnight bedtime belongs to the previous
+  // evening: normalize its hour past 24 (and its weekday/date back a day) the same way
+  // bedtime is normalized, instead of rejecting it as before waking.
+  const afterMidnight = sleep < 12 && lp.hour + lp.minute / 60 < wake;
+  const h = lp.hour + lp.minute / 60 + (afterMidnight ? 24 : 0);
+  const day = afterMidnight ? localParts(t - DAY, city) : lp;
+  const d = day.weekday;
   if (h < wake + 1 || h + 2 > bed) return false;
-  const key = `${lp.year}-${lp.month}-${lp.day}`;
+  const key = `${day.year}-${day.month}-${day.day}`;
   const draw = (tag: string) => new Rng(hash32(seed, "avail", tag, p.id, key)).next();
   if (draw("shock") < 0.15) return false;
   const weekend = d === 0 || d === 6;
