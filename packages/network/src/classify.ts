@@ -1490,7 +1490,7 @@ function unnegatedMatch(rx: RegExp, t: string): boolean {
   return false;
 }
 
-export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
+export function venueFeedbackOf(body: string, bookedVenue?: string): VenueFeedbackExtracted {
   const t = body.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'");
   // "Closed on Mondays" is a regular-hours schedule, not a closed venue: drop the
   // plural-weekday schedule before testing, so only a real closure counts.
@@ -1501,7 +1501,11 @@ export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
   for (const [rx, issue] of VENUE_ISSUE_RX) {
     if (unnegatedMatch(rx, t)) venueIssues.push(issue);
   }
-  const notInterested = VENUE_REJECT_RX.test(t) || VENUE_NO_RETURN.test(t);
+  const refusal = /^(?:i'm |i am |we're |we are )?not interested in ([^,;!?\n]+?)(?:[,;]\s*([^;!?\n]+))?[.!]*$/.exec(t.trim());
+  const namedRefusal = !!refusal && (!refusal[2] || venueIssues.length > 0) && (bookedVenue
+    ? normText(bookedVenue) === refusal[1]
+    : CITY_IDS.some(city => seedVenuesForCity(city).some(v => normText(v.name) === refusal[1])));
+  const notInterested = VENUE_REJECT_RX.test(t) || VENUE_NO_RETURN.test(t) || namedRefusal;
   const disliked = venueClosed || venueIssues.length > 0 || notInterested || unnegatedMatch(VENUE_DISLIKED_RX, t);
   const liked = !disliked && unnegatedMatch(VENUE_LIKED_RX, t);
   const mentionsPlace = /\b(?:place|spot|venue|bar|cafe|coffee\s+shop|brewery|patio|food\s+hall|restaurant|park)\b/.test(t);
@@ -1521,7 +1525,7 @@ export function venueFeedbackOf(body: string): VenueFeedbackExtracted {
  * Sentiment of a feedback reply (for edges and reliability). Negations are checked first: "not
  * great", "wasn't great" and "didn't click" contain positive words but are bad meetings.
  */
-export function feedbackOf(body: string, counterpartNames: readonly string[] = [], knownOtherNames: readonly string[] = []): {
+export function feedbackOf(body: string, counterpartNames: readonly string[] = [], knownOtherNames: readonly string[] = [], bookedVenue?: string): {
   sentiment: "positive" | "neutral" | "negative";
   selfNoShow: boolean;
   otherNoShow: boolean;
@@ -1544,7 +1548,7 @@ export function feedbackOf(body: string, counterpartNames: readonly string[] = [
   const again = !negative && (/\b(?:again|clicked)\b/.test(gratitudeFree) || (gratitudeFree !== t && /\b(yes|yeah|yep|definitely|absolutely|for sure|count me in)\b/.test(gratitudeFree)))
     && !/\b(wouldn'?t|won'?t|not|never)\b[^.!?]*\bagain\b|\bno (?:plans?|need|desire|intentions?) (?:to|for|of)\b(?:(?!\b(?:but|so)\b)[^.!?,;])*\bagain\b/.test(t)
     && !opposesRepeat(t) && !againDecline(t);
-  const venue = venueFeedbackOf(body);
+  const venue = venueFeedbackOf(body, bookedVenue);
   return {
     sentiment,
     selfNoShow,

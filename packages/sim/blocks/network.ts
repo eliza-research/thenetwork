@@ -608,7 +608,7 @@ export async function probeDeclineReceiptGate(b: Block): Promise<void> {
   await b.run("judge: a simulated probe decline needs its received reply", async () => {
     const [ada, bev] = (await nycPersonas()).slice(0, 2).map((p, i) => ({ ...p, name: i === 0 ? "Ada Harper" : "Bev Carter" }));
     const oppId = "probe-receipt";
-    const refusal = "I'll sit this one out.";
+    const refusal = "This one isn't a fit for me.";
     expect(classifyYesNo(refusal)).toBe("unsure");
     for (const mode of ["delivered", "structured", "ignored", "raw", "linked raw"] as const) {
       let ctx: NetworkContext;

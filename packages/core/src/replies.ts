@@ -191,6 +191,10 @@ const WITHDRAWAL_QUOTE = /"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'(?:[^']|'(?=[\p{L}\p{N
 const SHORT_REFUSAL = /^(?:(?:sorry|thanks|thank you)[\s,]+)*(?:(?:(?:i'm|i am)\s+)?afraid\s+not|not\s+a\s+chance|no\s+chance|that would(?:n't| not) work(?: for me)?|let'?s not do (?:that|this|it))(?:[\s,]+(?:thanks|thank you|sorry))*[.!]*$/;
 const SHORT_REFUSAL_CLAUSES = /[.!?,;\n]/;
 const OFFER_AGREEMENT = /\b(?:(?:i'm|i am) (?:totally|so|definitely|all|fully) in|(?:(?:(?:i'm|i am)(?: so| totally| really| definitely)?|i'd be|(?:i )?would be) )?up for (?:it|that|this))\b/;
+const OFFER_ACKNOWLEDGMENT = /(?:thanks|thank you|please|appreciate it|lol|haha|looking forward to it|(?:honestly )?(?:(?:this is|that's) )?(?:great|perfect|good) timing|(?:i've )?been meaning to do more of (?:this|that)|(?:this|that) is (?:great|lovely|perfect))/;
+const CONFIRMED_OFFER = new RegExp(
+  String.raw`^(?:(?:yes|yeah)[\s,]+${OFFER_AGREEMENT.source}(?:[\s,.!]+${OFFER_ACKNOWLEDGMENT.source})?|(?:(?:yes|yeah)[\s,]+)?(?:i'm|i am) in (?:lol|haha))[.!]*(?:\s*(?::\)|[🙌😊👍✨🎉💯🔥]+))?$`, "u",
+);
 const DIRECT_AGREEMENT = new RegExp(
   String.raw`^(?:${OFFER_AGREEMENT.source}|(?:i )?(?:don't|do not|can't|cannot) see (?:any )?(?:reason )?why not|why (?:the )?(?:hell|heck) not|let'?s do (?:that|this)|(?:(?:that )?would|that'd) (?:be (?:great|awesome|fun)|work(?: for me)?)|i(?:'d| would) be down|(?:i'?m|i am) (?:so |really |very )?keen)(?:[\s,]+(?:thanks|thank you|please))*[.!]*$`,
 );
@@ -439,7 +443,7 @@ export function parseReply(text: string): ParsedReply {
     ({ answer, constraints, counter: !!o.counter, ...(o.leaning ? { leaning: o.leaning } : {}), reason });
 
   if (withdrawal.reading === "DirectWithdrawal") return done("no", "refusal");
-  if (DIRECT_AGREEMENT.test(t)) return done("yes", "yes");
+  if (DIRECT_AGREEMENT.test(t) || CONFIRMED_OFFER.test(t)) return done("yes", "yes");
   let sig = extract(t);
   // A reversal keeps only what follows it ("yes. actually no" → "no").
   const lastRev = sig.map(s => s.kind).lastIndexOf("reversal");

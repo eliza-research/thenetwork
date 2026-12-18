@@ -43,6 +43,16 @@ test.each([
   expect(venueFeedbackOf(text).notInterested).toBe(false);
 });
 
+test("a named refusal applies only to the booked venue", () => {
+  expect(feedbackOf("Not interested in Tartine Bakery, wrong vibe.").notInterested).toBe(true);
+  expect(feedbackOf("I'm not interested in Pine & Oak.", [], [], "Pine & Oak").venue)
+    .toMatchObject({ notInterested: true, venueSentiment: "disliked", venueIssues: [] });
+  for (const text of [
+    "Not interested in Tartine Bakery.", "Not interested in seeing them again.", "Not interested in Pine & Oak?",
+    "My sister is not interested in Pine & Oak.", "Not interested in Pine & Oak if it's raining.",
+  ]) expect(venueFeedbackOf(text, "Pine & Oak").notInterested, text).toBe(false);
+});
+
 test.each(["I need no steps", "I require ramp access", "I need a venue with elevator access"])(
   "accepts an explicit access requirement from chat in %j", text => expect(redLineAdditionStated(text)).toBe(true),
 );

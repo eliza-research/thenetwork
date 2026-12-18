@@ -2430,7 +2430,7 @@ export class ConsentNetwork implements NetworkUnderTest {
       if (o && this.feedbackCandidate(m.id, o, now)) {
         const counterpartIds = o.participants.filter(p => p !== m.id);
         const f = feedbackOf(body, counterpartIds.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
-          this.knownOtherCounterpartNames(m.id, counterpartIds));
+          this.knownOtherCounterpartNames(m.id, counterpartIds), o.venue);
         // The prompt asks "would you want to see them again?": a bare yes or no is its answer, not an acknowledgement.
         const bareAnswer = aw?.kind === "feedback" ? bareYesNoAnswer(body) : undefined;
         if (bareAnswer === "yes" && !o.workIntro) f.again = true;
@@ -7668,7 +7668,7 @@ export class ConsentNetwork implements NetworkUnderTest {
     if (!o.feedbackFrom.has(m.id)) {
       m.awaiting = undefined;
       this.onFeedback(m, o, body, feedbackOf(body, others.flatMap(p => { const x = this.members.get(p); return x ? [x.first, x.display] : []; }),
-        this.knownOtherCounterpartNames(m.id, others)), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
+        this.knownOtherCounterpartNames(m.id, others), o.venue), meetingFeedbackCanSettle(!!o.finalized, receivedAt - o.meetingAt!, now - o.meetingAt!));
       return true;
     }
     for (const other of others) this.recordMeetingSafetyReport(m.id, o, other, kind);

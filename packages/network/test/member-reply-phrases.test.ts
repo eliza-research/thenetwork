@@ -4,6 +4,10 @@ import { consentOf, parseProbeReply } from "../src/classify.ts";
 import { inviteVouchEvidence } from "../src/invitation.ts";
 
 test.each([
+  "yeah, i'm in lol", "I'm in lol!", "Yes, I'd be up for that.",
+  "Yes, I’d be up for that. Perfect timing!", "Yes, I’d be up for that. Looking forward to it.",
+  "Yes, I’d be up for that. Thank you!", "Yes, I’d be up for that. 🙌💯",
+  "Yeah, I am up for it, thanks!", "yes, i'd be up for that lol",
   "I'm so in", "I'm all in", "I'm totally in", "I am fully in", "I'm in", "I'm down",
   "I'm up for it", "I am up for that", "I'm so up for this", "I’m up for it, thanks!",
 ])("accepts a complete offer answer in %j", text => {
@@ -29,6 +33,12 @@ test.each([
 });
 
 test.each([
+  "Yes, I'd be up for that. But don't book yet.", "Yes, I'd be up for that. Never mind.",
+  "Yes, I'd be up for that. Just kidding.", "Yes, I'd be up for that. Not the date.",
+  "Yes, I'd be up for that. Actually, no.", "Yes, I'd be up for that. Only if my friend goes.",
+  "Yes, I'd be up for that. But can we do Friday?", "She said yes, I'd be up for that.",
+  "Yes, I'd be up for that if the time changes", "Yes, I'd be up for that job", "Yes, I'd be up for that?",
+  "She said yeah, I'm in lol", "Yeah, I'm in lol?", "Yeah, I'm in town lol", "Yeah, I'm in lol if my friend goes",
   "I'm so in love with chess", "I'm totally in pain", "I'm all in for chess, not this",
   "I'm up for that, but not the date", "I'm up for this job interview", "She said I'm up for it", "I'm up for it?",
 ])("does not accept a qualified phrase or leave it open to a model override in %j", text => {
