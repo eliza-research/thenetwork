@@ -86,6 +86,11 @@ export const EMULATE_DEFAULT_PORTS = {
 
 export const EMULATE_DEFAULT_TICK_MS = 2_000;
 export const EMULATE_DEFAULT_TIME_SCALE = 60;
+export const EMULATE_DEFAULT_SEED = 1;
+export function normalizeEmulateSeed(raw: number | undefined): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return EMULATE_DEFAULT_SEED;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(raw));
+}
 
 export function parseEmulatePort(raw: string | undefined, fallback: number): number {
   const trimmed = raw?.trim();
@@ -293,7 +298,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   assertNonDeployedEnvironment(process.env);
 
   const ephemeral = Boolean(opts.ephemeral);
-  const seed = opts.seed ?? 1;
+  const seed = normalizeEmulateSeed(opts.seed);
   const clock: Clock = opts.clock ?? new RealClock();
   const withSites = opts.withSites !== false;
   const withObservatory = opts.withObservatory !== false;
