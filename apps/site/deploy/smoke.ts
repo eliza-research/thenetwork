@@ -126,13 +126,20 @@ export async function smoke(base: string, appId: string, opts: { api?: boolean; 
   return checks;
 }
 
+/** The CLI arguments, or null when a flag is not one this check knows (a typo must not skip a check). */
+export function parseSmokeArgs(argv: readonly string[]): { base: string; app: string; api: boolean; cloudAuth: boolean } | null {
+  const [base, app, ...rest] = argv;
+  if (!base || !app || rest.some((flag) => flag !== "--api" && flag !== "--cloud-auth")) return null;
+  return { base, app, api: rest.includes("--api"), cloudAuth: rest.includes("--cloud-auth") };
+}
+
 if (import.meta.main) {
-  const [base, app, ...rest] = process.argv.slice(2);
-  if (!base || !app) {
+  const args = parseSmokeArgs(process.argv.slice(2));
+  if (!args) {
     console.error("usage: node --import tsx apps/site/deploy/smoke.ts <origin> <ntwrk|love|career|friendship> [--api] [--cloud-auth]");
     process.exit(2);
   }
-  const checks = await smoke(base, app, { api: rest.includes("--api"), cloudAuth: rest.includes("--cloud-auth") });
+  const checks = await smoke(args.base, args.app, { api: args.api, cloudAuth: args.cloudAuth });
   for (const c of checks) console.log(`${c.ok ? "ok  " : "FAIL"} ${c.name}${c.ok ? "" : `  (${c.detail})`}`);
   process.exit(checks.every((c) => c.ok) ? 0 : 1);
 }
