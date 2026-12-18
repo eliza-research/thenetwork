@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { SimClock } from "../../core/src/clock.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../src/adapters/blooio-adapter.ts";
 import { BlooioClient } from "../src/blooio/client.ts";
 import { parseBlooioWebhook } from "../src/blooio/webhook.ts";

@@ -18,8 +18,7 @@
 // usage/cost and supply their own transport (e.g. a response cache) without patching global fetch.
 import { RealClock, type Clock } from "./clock.ts";
 import { isDevLoopbackAllowed, isLoopbackHostname, type DevLoopbackEnv } from "./dev-loopback.ts";
-import { findLeaks } from "./guard.ts";
-import { maskPii } from "./pii.ts";
+import { scrubTrajectoryValue } from "./pii.ts";
 import type { TrajectoryApp, TrajectoryEntityType, TrajectorySpan } from "./trajectory/types.ts";
 
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high";
@@ -322,50 +321,12 @@ const realClock = new RealClock();
 const RETRYABLE_STATUS = (s: number) => s === 408 || s === 429 || s >= 500;
 const NON_TRANSIENT_QUOTA_ERROR = /insufficient_quota|credit_balance_exhausted/i;
 
-const LLM_SENSITIVE_KEYS = new Set([
-  "authorization", "cookie", "password", "secret", "token", "apikey", "api_key",
-  "access_token", "refresh_token", "phone", "e164", "email", "birth_date", "birthdate", "ssn",
-]);
-
 function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
   globalThis.crypto.getRandomValues(buf);
   let out = "";
   for (const b of buf) out += b.toString(16).padStart(2, "0");
   return out;
-}
-
-function scrubLlmPayload(value: unknown, depth = 0): { value: unknown; leakDetected: boolean } {
-  if (depth > 8) return { value: "[truncated]", leakDetected: false };
-  if (typeof value === "string") {
-    const leaks = findLeaks(value);
-    return { value: maskPii(value), leakDetected: leaks.length > 0 };
-  }
-  if (Array.isArray(value)) {
-    let leakDetected = false;
-    const out = value.map(item => {
-      const cleaned = scrubLlmPayload(item, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      return cleaned.value;
-    });
-    return { value: out, leakDetected };
-  }
-  if (value !== null && typeof value === "object") {
-    let leakDetected = false;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (LLM_SENSITIVE_KEYS.has(k.toLowerCase())) {
-        out[k] = "[redacted]";
-        leakDetected = true;
-        continue;
-      }
-      const cleaned = scrubLlmPayload(v, depth + 1);
-      if (cleaned.leakDetected) leakDetected = true;
-      out[k] = cleaned.value;
-    }
-    return { value: out, leakDetected };
-  }
-  return { value, leakDetected: false };
 }
 
 async function chatCompletions(
@@ -397,7 +358,7 @@ async function chatCompletions(
       const durationMs = Math.max(0, Math.round(info.latencyMs));
       const startedAt = Math.max(0, Math.round(clock.now() - durationMs));
       const rawChoice = info.data?.choices?.[0]?.message?.content;
-      const scrubbed = scrubLlmPayload({
+      const scrubbed = scrubTrajectoryValue({
         request: info.request,
         ...(rawChoice !== undefined ? { response: rawChoice } : {}),
         ...(info.error ? { error: info.error } : {}),

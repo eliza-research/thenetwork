@@ -46,7 +46,7 @@ function devLogger(verbose: boolean): Logger {
 
 async function main() {
   if (process.argv.includes("--emulate") || process.env.NETWORK_EMULATE === "1") {
-    const { bootEmulateStack } = await import("../../packages/mock-services/scripts/emulate-stack.ts");
+    const { bootEmulateStack } = await import("../../packages/test/emulation/emulate-stack.ts");
     const stack = await bootEmulateStack({
       ephemeral: false,
       withSites: !process.argv.includes("--no-sites"),

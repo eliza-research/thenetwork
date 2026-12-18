@@ -21,6 +21,7 @@ import { publicAppId, hash32 } from "@thenetwork/core";
 import { LOVE_CITIES, type LoveCity } from "./geo.ts";
 import type { LoveActivity } from "./persona.ts";
 import type { LoveAskField, LoveSnapshot } from "./snapshot.ts";
+import { probeFacts } from "./visible.ts";
 import type { MatcherContext, LoveAsk, LoveMatcher, LoveProposal } from "./world.ts";
 
 export interface LoveEngineMatcherOptions {
@@ -81,10 +82,10 @@ export function loveEngineMatcher(o: LoveEngineMatcherOptions = {}): LoveMatcher
         const [first, partner] = p.participants as [MemberId, MemberId];
         const plan = planFromInput(input, first, partner, markets, pack.options);
         if (!plan) continue;
-        // The probe's one shareable fact: an interest of the other person they chose to share, one the recipient has if possible.
-        const pf = P.get(first), pp = P.get(partner);
-        const fact = pp?.shareableInterests.find(t => pf?.interests.includes(t)) ?? pp?.shareableInterests[0];
-        proposals.push({ first, partner, city: plan.market as LoveCity, activity: plan.activity as LoveActivity, options: plan.options, ...(fact ? { sharedFact: fact } : {}) });
+        proposals.push({
+          first, partner, city: plan.market as LoveCity, activity: plan.activity as LoveActivity, options: plan.options,
+          ...probeFacts(P.get(first)!, P.get(partner)!), source: p,
+        });
       }
       const asks: LoveAsk[] = r.asks.filter(a => FIELD[a.reason]).map(a => ({ memberId: a.memberId, field: FIELD[a.reason]! }));
       return { proposals, asks };

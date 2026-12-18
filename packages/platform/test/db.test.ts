@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { checkMigrationFileNames, migrate, migrations, withDevMigrationLock } from "../../db/migrate.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { dropDb, emptyDb, migratedDb, pgAvailable } from "./pg.ts";
+import { dropDb, emptyDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 
 const T = 120_000;
 const urls: string[] = [];

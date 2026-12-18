@@ -14,7 +14,7 @@ import {
 import { loadConfig } from "../../../apps/backend/backend.ts";
 import { applySchema, DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { DryRunAdapter } from "../service/channel.ts";
 import { CostLedger, PgCostSink } from "../service/cost.ts";

@@ -9,7 +9,7 @@ import { Mini } from "../../../packages/network/test/mini.ts";
 import { APPS } from "../../../packages/platform/src/apps.ts";
 import { createServer } from "../src/server.ts";
 import type { AuditEntry, StaffProbePreview } from "../src/types.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("a named reviewer reads the probe and reveal copy of the open revision through the console", async () => {
   const url = await testDb();

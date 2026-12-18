@@ -11,9 +11,9 @@ import { pairKey, type World } from "../../world.ts";
 import { limitMiles, mutualMarkets } from "./geo.ts";
 import type { LovePackOptions } from "./options.ts";
 import { cellIn, loveMarkets, loveStatementOf, loveProfiles, type LoveProfile } from "./profile.ts";
-import { LOVE_LANE, LOVE_MATCH_LANE } from "./rules.ts";
+import { ageRangeOf, LOVE_LANE, LOVE_MATCH_LANE } from "./rules.ts";
 import { LoveStandings, UNKNOWN_LOVE_STANDING } from "./standing.ts";
-import { lovePackBound, lovePackClassCap, lovePackClassKey } from "./packBound.ts";
+import { loveAffinityCaps, lovePackBound, lovePackClassCap, lovePackClassKey } from "./packBound.ts";
 import { loveActivity, lovePackValue, responsiveness } from "./score.ts";
 import { cellMiles, cellOfZip, ZIPS, type Cell } from "./zips.ts";
 
@@ -140,6 +140,15 @@ export function loveVectors(o: LovePackOptions): PackVectors {
       return pa && pb ? lovePackBound(pa, pb, o) : 0;
     },
     packClasses: {
+      affinityCaps(w, profile) {
+        const p = profilesOf(w).get(profile.memberId);
+        return p && p.interests.length === profile.interests.length ? loveAffinityCaps(p, o) : undefined;
+      },
+      range(w, profile) {
+        const p = profilesOf(w).get(profile.memberId);
+        const limits = p && ageRangeOf(p, o);
+        return p && limits ? { own: p.age, min: limits[0], max: limits[1] } : undefined;
+      },
       of(w, entity) {
         const p = profilesOf(w).get(entity.memberId);
         return p ? lovePackClassKey(p) : 0;
