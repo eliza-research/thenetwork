@@ -11,8 +11,14 @@ export {
 };
 
 export function inferDomain(input: { app?: string; category?: string; generator?: string; workIntroChannel?: unknown }): DomainId {
-  if (input.app === "love" || input.category === "romance" || /^love_/i.test(input.generator ?? "")) return "love";
-  if (input.app === "career" || input.category === "professional" || input.workIntroChannel !== undefined || /^(?:career_|work_)/i.test(input.generator ?? "")) return "career";
+  // App, category and generator arrive as stored text: a padded or capitalized
+  // spelling (" Love ", "Romance", " career_x") names the same domain as the
+  // canonical lowercase one, not friendship by default.
+  const app = input.app?.trim().toLowerCase();
+  const category = input.category?.trim().toLowerCase();
+  const generator = (input.generator ?? "").trim();
+  if (app === "love" || category === "romance" || /^love_/i.test(generator)) return "love";
+  if (app === "career" || category === "professional" || input.workIntroChannel !== undefined || /^(?:career_|work_)/i.test(generator)) return "career";
   return "friendship";
 }
 
