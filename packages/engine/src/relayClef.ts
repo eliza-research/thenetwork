@@ -184,12 +184,21 @@ export function validateRelayClefWeights(w: RelayClefWeights): RelayClefWeights 
   if (contactOffplatformHold !== undefined && (w.mode === "direct" || !Number.isFinite(contactOffplatformHold) || contactOffplatformHold <= 0 || contactOffplatformHold > 1)) {
     throw new ClefError("relay Clef weights: contact off-platform hold needs a bank feature and a threshold in (0, 1]");
   }
+  if (!Number.isFinite(w.uncertain.minConfidence) || w.uncertain.minConfidence < 0 || w.uncertain.minConfidence > 1
+    || !Number.isFinite(w.uncertain.floor) || w.uncertain.floor < 0 || w.uncertain.floor > 1) {
+    throw new ClefError("relay Clef weights: uncertain thresholds must be in [0, 1]");
+  }
   for (const c of RELAY_CLEF_CATEGORIES) {
     const h = w.heads[c];
     if (!h || !Number.isFinite(h.b) || !(h.hold > 0 && h.hold < 1)) throw new ClefError(`relay Clef weights: bad head ${c}`);
     const allowed = relayClefModeFeatures(w.mode, c);
     if (h.direct !== undefined && !allowed.includes(h.direct)) throw new ClefError(`relay Clef weights: head ${c} reads ${h.direct}, not allowed in mode ${w.mode}`);
     for (const [f, k] of Object.entries(h.w)) if (!allowed.includes(f) || !Number.isFinite(k)) throw new ClefError(`relay Clef weights: head ${c} has unknown, bad or out-of-mode feature ${f}`);
+    if (h.severe !== undefined && (!Array.isArray(h.severe.features) || !h.severe.features.length
+      || h.severe.features.some(f => !RELAY_CLEF_FEATURES.includes(f))
+      || !Number.isFinite(h.severe.min) || h.severe.min <= 0 || h.severe.min > 1)) {
+      throw new ClefError(`relay Clef weights: head ${c} has a severe rule that cannot block`);
+    }
   }
   return w;
 }
