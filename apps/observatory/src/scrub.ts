@@ -15,7 +15,7 @@ const spelledPhone = (run: string) => {
   const digits = parts.reduce((n, p) => n + (/^\d+$/.test(p) ? p.length : 1), 0);
   return digits >= 7 && parts.some(p => !/^\d+$/.test(p));
 };
-const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|whatsapp|discord|venmo|cashapp|cash app|kik|signal)";
+const APPS = "(?:ig|insta|instagram|snap|snapchat|tiktok|twitter|telegram|tg|whatsapp|signal|discord|venmo|cashapp|cash app|kik|threads|bluesky|bsky|linkedin|fb|facebook|wechat|line id)";
 /** Console-only masks, run before the guard's (a card number would otherwise be cut into a phone and a digit). */
 const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string) => boolean }[] = [
   // Defanged addresses the leak guard reads through contactVariants: "sam[@]gmail.com",

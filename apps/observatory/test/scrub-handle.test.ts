@@ -19,4 +19,14 @@ describe("scrubText handle masking", () => {
     expect(scrubText("insta: maya.rose", false)).toBe("insta: [handle]");
     expect(scrubText("venmo: maya-rose", true)).toBe("venmo: maya-rose");
   });
+  test("masks a hyphenated handle whole for every app the leak guard names", () => {
+    expect(scrubText("threads: maya-rose", false)).toBe("threads: [handle]");
+    expect(scrubText("bluesky: maya-rose-chen", false)).toBe("bluesky: [handle]");
+    expect(scrubText("my linkedin is maya-rose", false)).toBe("my linkedin is [handle]");
+    expect(scrubText("fb: maya-rose", false)).toBe("fb: [handle]");
+    expect(scrubText("tg: maya-rose", false)).toBe("tg: [handle]");
+    expect(scrubText("wechat: maya-rose", false)).toBe("wechat: [handle]");
+    expect(scrubText("line id: maya-rose", false)).toBe("line id: [handle]");
+    expect(scrubText("threads: maya-rose", true)).toBe("threads: maya-rose");
+  });
 });
