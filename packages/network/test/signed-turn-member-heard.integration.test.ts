@@ -215,3 +215,80 @@ test.runIf(pgAvailable).each(PHOTO_CASES)("a love member who texts $label is hea
     await f.close();
   }
 }, 300_000);
+
+// Review question (STOP, safety): texts that are not a command answered before the Network.
+// The Network reads each one (onInbound counts it, as on develop), so the turn is already heard and
+// the service adds no second count. After STOP the member is opted out, so the turn is not an
+// eligible member turn and the service does not count it either.
+const READ_CASES = [
+  { label: "STOP", text: "STOP", eligible: false },
+  { label: "HELP", text: "HELP", eligible: true },
+  { label: "a safety text", text: "I feel unsafe right now", eligible: true },
+] as const;
+
+test.runIf(pgAvailable).each(READ_CASES)("a member who texts $label is counted once, by the Network only", async c => {
+  const f = await boot(`signed_heard_read_${c.label.replace(/\W+/g, "_").toLowerCase()}`);
+  try {
+    const ari = await f.join("ntwrk", 0);
+    await f.rt.identities();
+    f.clock.advance(HOUR);
+    const before = await memberState(f.rt, ari);
+    const at = f.clock.now();
+    const sent = await f.say("ari-read-text", f.people[0]!.e164, c.text, { receivedAt: at });
+    console.log(`[heard] ${c.label}: ${JSON.stringify({ outcome: sent.outcome, reason: "reason" in sent ? sent.reason : undefined, eligible: "accountEligible" in sent ? sent.accountEligible : undefined, replies: sent.outcome === "handled" ? sent.replies : [] })}`);
+    expect(sent).toMatchObject({ outcome: "handled", accountEligible: c.eligible });
+    expect.soft((await memberState(f.rt, ari)).msgsIn - before.msgsIn, "the text counts exactly once").toBe(1);
+    expect(await f.say("ari-read-text", f.people[0]!.e164, c.text, { receivedAt: at })).toEqual(sent);
+    expect.soft((await memberState(f.rt, ari)).msgsIn - before.msgsIn, "a replay does not count again").toBe(1);
+  } finally {
+    await f.close();
+  }
+}, 300_000);
+
+// Review question (rollback): `turn.heard` is set inside a unit of work. If that unit fails, the error ends
+// the turn before the service count step, nothing is collected, and a later turn has a new InboundTurn.
+const ROLLBACK_CASES = [
+  { label: "a plain message the Network reads", text: "Sounds good, thanks for checking in" },
+  { label: "show my profile", text: "show my profile" },
+] as const;
+
+test.runIf(pgAvailable).each(ROLLBACK_CASES)("a failed unit for $label sends nothing and counts nothing; the next text counts once", async c => {
+  const f = await boot(`signed_heard_rollback_${c.label.replace(/\W+/g, "_").toLowerCase()}`);
+  try {
+    const ari = await f.join("ntwrk", 0);
+    await f.rt.identities();
+    f.clock.advance(HOUR);
+    const before = await memberState(f.rt, ari);
+    const sentBefore = f.calls.length;
+    // Fail the next stored save of the ntwrk Network: the unit that reads or answers this text rolls back.
+    const store = f.rt.store;
+    const save = store.save.bind(store);
+    let failures = 0;
+    store.save = async state => {
+      if (failures++ === 0) throw new Error("synthetic save failure");
+      return save(state);
+    };
+    const input: TurnRequest = { from: f.people[0]!.e164, messageId: "ari-failed-text", text: c.text, channel: "blooio", transport: "imessage", to: null, receivedAt: f.clock.now() };
+    const body = JSON.stringify(input);
+    const auth = await svcSign(`synthetic-signed-heard-signed_heard_rollback_${c.label.replace(/\W+/g, "_").toLowerCase()}`, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(f.clock.now() / 1000) });
+    const failed = await f.request(TURN_PATH, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
+    const failedBody = await failed.json();
+    console.log(`[heard] rollback ${c.label}: ${failed.status} ${JSON.stringify(failedBody)} saves=${failures}`);
+    store.save = save;
+    expect(failures, "the injected save failure ran").toBeGreaterThanOrEqual(1);
+    expect(failed.status).toBe(409);
+    expect(failedBody).toMatchObject({ error: "turn_unresolved" });
+    const [row] = await (f.service as unknown as { sql: (s: TemplateStringsArray, ...v: unknown[]) => Promise<{ status: string; replies: unknown[] }[]> })
+      .sql`select status, replies from platform.inbound where id = ${"msg:blooio:ari-failed-text"}`;
+    expect(row, "no reply is kept for the failed turn").toMatchObject({ status: "unresolved", replies: [] });
+    expect(f.calls.length - sentBefore, "nothing is sent").toBe(0);
+    expect((await memberState(f.rt, ari)).msgsIn - before.msgsIn, "the rolled-back count is not kept").toBe(0);
+
+    f.clock.advance(HOUR);
+    const next = await f.say("ari-next-text", f.people[0]!.e164, c.text);
+    expect(next.outcome).toBe("handled");
+    expect((await memberState(f.rt, ari)).msgsIn - before.msgsIn, "the next text counts exactly once").toBe(1);
+  } finally {
+    await f.close();
+  }
+}, 300_000);
