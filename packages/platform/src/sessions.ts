@@ -92,6 +92,7 @@ export class SessionService {
     return Number.isFinite(elapsed) && elapsed >= 0 && freshSignIn(elapsed);
   }
 
+  /** End the session chain this token belongs to (logout, a fresh login, an invalid Cloud proof). */
   async revoke(token: string | undefined) {
     if (token) await this.store.revokeSession(this.hash(token), this.now());
   }
