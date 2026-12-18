@@ -135,7 +135,7 @@ export function circleCandidate(w: World, circle: Circle, lane: MatchLane, rest:
 export function eventMembers(ctx: GenCtx, ev: NetworkEvent, role: Role, timeSensitive: boolean): MemberId[] {
   const { w } = ctx;
   const ids = new Set<MemberId>();
-  for (const tag of ev.tags) for (const id of w.tagPostings.get(tag.toLowerCase()) ?? []) ids.add(id);
+  for (const tag of ev.tags) for (const id of w.tagPostings.get(tag.trim().toLowerCase()) ?? []) ids.add(id);
   const out: MemberId[] = [];
   for (const id of [...ids].sort()) {
     const reason = memberReason(w, id, { category: ev.category, role, format: "event", timeSensitive });
