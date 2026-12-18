@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 import { gzipSync } from "node:zlib";
 import { expect, test } from "vitest";
 import { isAlias, isMap, isSeq, parseDocument } from "yaml";
@@ -36,6 +36,24 @@ function runStep(id: string, env: Record<string, string>): string {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("changes to journey workers, drivers and transport trigger conformance on push", () => {
+  const paths = workflow.getIn(["on", "push", "paths"], true);
+  if (!isSeq(paths)) throw new Error("Missing Vibestack push paths");
+  const patterns: string[] = paths.toJSON();
+  for (const file of [
+    "packages/test/drivers/channelTransport.ts",
+    "packages/test/drivers/shared/nodeJourney.ts",
+    "packages/test/fixtures/savedProfileWorker.ts",
+    "packages/test/fixtures/sharedLineConsentWorker.ts",
+    "packages/test/counterexamples/soloConciergeJourney/0123456789ab.json",
+    "packages/test/traces/channelTransport.jsonl",
+    "packages/network/src/transport/tcpa-consent.ts",
+  ]) {
+    const last = patterns.findLast(pattern => matchesGlob(file, pattern.replace(/^!/, "")));
+    expect(last?.startsWith("!"), file).toBe(false);
+  }
+});
 
 const preparesEliza = (step: { get(key: string): unknown }) => step.get("uses") === "./.github/actions/setup-eliza";
 
