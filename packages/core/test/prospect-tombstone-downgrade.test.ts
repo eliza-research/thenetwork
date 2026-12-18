@@ -16,7 +16,7 @@ describe("prospect tombstone downgrade", () => {
     const cache = new ExternalProspectCache(secret);
     const later = cache.purgeWithSuppression("hash-b", "declined", now, false);
     cache.purgeWithSuppression("hash-b", "declined", now - 86_400_000, false);
-    expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-b")?.suppressUntilMs).toBe(later.suppressUntilMs);
+    expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-b")?.suppressUntilMs).toBe(later?.suppressUntilMs);
   });
 
   it("fromSnapshot keeps the strongest duplicate tombstone", () => {
@@ -24,10 +24,17 @@ describe("prospect tombstone downgrade", () => {
       prospects: [],
       personaLocks: {},
       tombstones: [
-        { dedupeHash: "hash-c", reason: "stopped", suppressedAtMs: now, permanent: true },
-        { dedupeHash: "hash-c", reason: "declined", suppressedAtMs: now + 1000, suppressUntilMs: now + 86_400_000, permanent: false },
+        { dedupeHash: "hash-c", city: "nyc", reason: "stopped", suppressedAtMs: now, permanent: true },
+        {
+          dedupeHash: "hash-c",
+          city: "nyc",
+          reason: "declined",
+          suppressedAtMs: now + 1000,
+          suppressUntilMs: now + 86_400_000,
+          permanent: false,
+        },
       ],
-    } as never, secret, { nowMs: now + 2000 });
+    }, secret, { nowMs: now + 2000 });
     expect(cache.exportSnapshot().tombstones.find((t) => t.dedupeHash === "hash-c")?.permanent).toBe(true);
   });
 });
