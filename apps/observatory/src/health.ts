@@ -64,7 +64,7 @@ export function healthAlerts(x: AlertInput): HealthAlert[] {
   if (x.reviewOpen.length) add("info", "review_queue", x.reviewOpen.length, `${x.reviewOpen.length} item(s) waiting for review`);
   if (x.deferred !== null && x.deferred > 0)
     add(x.deferred >= DEFERRED_WARN ? "warn" : "info", "deferred_backlog", x.deferred, `${x.deferred} send(s) waiting for the sending window`);
-  for (const [reason, n] of Object.entries(x.refusals).sort((a, b) => b[1] - a[1]))
+  for (const [reason, n] of Object.entries(x.refusals).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
     if (n > 0) add("info", `send_refused:${reason}`, n, `${n} send(s) refused in the last 24 h: ${reason.replace(/_/g, " ")}`);
   if (x.guardBlocked > 0) add("warn", "guard_blocked", x.guardBlocked, `The leak guard stopped ${x.guardBlocked} message(s) in the last 24 h`);
   if (x.expectEngine) {
