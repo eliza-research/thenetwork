@@ -15,6 +15,11 @@ export function localHour(t: number, city: City | string): number {
 }
 
 export function inHourWindow(h: number, [start, end]: readonly [number, number]): boolean {
+  // An hour outside the day is in no window: without this, -1 and 25 both
+  // read as inside an overnight window such as [22, 2].
+  if (!Number.isFinite(h) || h < 0 || h >= 24
+    || !Number.isFinite(start) || start < 0 || start > 24
+    || !Number.isFinite(end) || end < 0 || end > 24) return false;
   return start <= end ? h >= start && h < end : h >= start || h < end;
 }
 
