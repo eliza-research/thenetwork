@@ -7497,7 +7497,6 @@ export class ConsentNetwork implements NetworkUnderTest {
       } else {
         this.projectReliability(m, "clean_attendance");
         m.completedSinceNoShow++;
-        if (m.provisionalNoShow && m.completedSinceNoShow >= 2) m.provisionalNoShow = false;
       }
       this.interactions.push({
         id: `${o.id}:fb:${m.id}`, kind: o.kind, category: o.category, participants: going,
