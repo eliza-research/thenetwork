@@ -14,7 +14,7 @@ import { seatOwnerOf } from "./seats.ts";
 /**
  * Slate per job per week, in candidate yeses: min(max, base + perOpening x openings) (domain research
  * B4: a slate of 3-5 who said yes); probes = the yeses still needed / the expected yes share.
- * Deadline pacing (tuned on seeds 1-12, docs/results/2026-10-08-career-pack.md, iteration 3): within
+ * Deadline pacing (tuned on seeds 1-12, archived 2026-10-08 career pack report, iteration 3): within
  * `pacingWeeks` of a stated fill-by date the slate grows up to (1 + pacingSlate)x and its maximum by
  * up to pacingExtraMax. Probation (domain research B2, per-employer rate limits): until the company
  * has answered an application, at most `probationProbes` probes a week across its open seats

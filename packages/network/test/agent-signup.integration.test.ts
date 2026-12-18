@@ -462,7 +462,7 @@ test.skipIf(!pgAvailable)("verified direct site signup keeps an exact 18-year-ol
     const side = async (personId: string) => {
       const member = await w.service.people.getMembership(personId, "friendship");
       const row = snapshot.members.find(m => m.id === member?.memberId);
-      if (!row) throw new Error("Missing joined Friends member in the runtime age snapshot");
+      if (!row) throw new Error("Missing joined Friendship member in the runtime age snapshot");
       return { adult: canBeMatched(row.age), ready: row.birthExact === true && !row.ageConflict && !row.teenBarred, birthKey: row.birthKey ?? 0 };
     };
     const firstDay = earliestDayKeyOf(now), lastDay = latestDayKeyOf(now);
@@ -503,12 +503,12 @@ test.skipIf(!pgAvailable)("a browser birthday advances account and matching ages
     expect(await w.connector.store.sql`select id from platform.photos where person_id=${previousAdult.id} and deleted_at is null`).toEqual([]);
 
     const runtime = w.service.runtimeFor("friendship");
-    if (!runtime) throw new Error("No Friends runtime after signup");
+    if (!runtime) throw new Error("No Friendship runtime after signup");
     const agesFor = async (number: string) => {
       const person = await w.service.accounts.personFor(number);
       if (!person) throw new Error("No person after signup");
       const membership = await w.service.people.getMembership(person.id, "friendship");
-      if (!membership) throw new Error("No Friends membership after signup");
+      if (!membership) throw new Error("No Friendship membership after signup");
       return {
         account: await w.service.accounts.lowestAge(number, person),
         matching: await runtime.scoped(async tx => (await tx`select age from platform.matching_ages

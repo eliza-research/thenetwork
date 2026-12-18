@@ -1,5 +1,5 @@
 // Career launch gates. OFFICIAL: the replacement gates the founder adopted on 2026-10-08
-// (docs/results/2026-10-08-career-pack.md, "Gates"), plus the safety gates that were never in doubt.
+// (archived 2026-10-08 career pack report, "Gates"), plus the safety gates that were never in doubt.
 // HISTORICAL: the gates first proposed, kept for the record (two were infeasible in a 400 x 80 pilot
 // market: even the hidden-truth oracle could not reach them).
 // Each gate compares the pack with the keyword job board (and the oracle) on the SAME seeds.

@@ -9,7 +9,7 @@ import turbo from "../../turbo.json" with { type: "json" };
 
 test("external GitHub Actions are pinned to a commit SHA", () => {
   const root = join(import.meta.dirname, "../../.github");
-  const files = readdirSync(root, { recursive: true }).filter(file => /\.ya?ml$/.test(file));
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(file => /\.ya?ml$/.test(file));
   expect(files.length).toBeGreaterThan(0);
   for (const file of files) {
     const document = parseDocument(readFileSync(join(root, file), "utf8"));

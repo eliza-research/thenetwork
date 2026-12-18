@@ -105,7 +105,7 @@ export interface FriendshipPolicy {
   partnerIntros: number;
 }
 
-/** Tuned on seeds 1-4 (docs/results/2026-10-08-friendship-pack.md, tuning trail; repeatWindowDays above). */
+/** Tuned on seeds 1-4 (archived 2026-10-08 friendship pack report, tuning trail; repeatWindowDays above). */
 export const DEFAULT_FRIENDSHIP_POLICY: FriendshipPolicy = {
   repeat: true, crews: true, crewOptions: false, mutualPositive: true, repeatWindowDays: 14, spreadNew: false,
   toleranceSlack: 1.15, timeOptions: true, tableOptions: 2, openTable: true, split: false,
