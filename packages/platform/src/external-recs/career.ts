@@ -341,6 +341,19 @@ export function parseCompensationCents(text: string): number | undefined {
   return rawCents;
 }
 
+// An explicitly labeled payout ("Budget: $400", "Payout: $300 - $500") is
+// the stated price of the work. Prefer it over the general compensation
+// parser, which prefers any range in the text and would otherwise pick a
+// later materials estimate ("supplies cost $40 - $60") as the payout.
+function parseLabeledPayoutCents(text: string): number | undefined {
+  const amount = String.raw`\$\s*[\d,]+(?:\.\d+)?\s*[kKmM]?(?:\s*(?:\/|per)\s*(?:hr|hour|day|week|month|year))?`;
+  const labeled = new RegExp(
+    String.raw`\b(?:budget|payout|reward|pay)\s*:\s*(${amount}(?:\s*(?:-|–|—|to)\s*\$?\s*[\d,]+(?:\.\d+)?\s*[kKmM]?(?:\s*(?:\/|per)\s*(?:hr|hour|day|week|month|year))?)?)`,
+    "i",
+  ).exec(text);
+  return labeled ? parseCompensationCents(labeled[1]!) : undefined;
+}
+
 function parseTimestampMs(raw: unknown): number | undefined {
   if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
     return raw < 100_000_000_000 ? raw * 1000 : raw;
@@ -1523,6 +1536,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
       const rawId = String(row.id ?? row.bountyId ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
       const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.name ?? "", 120));
       const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+      const fullDesc = stripInlineContacts(cleanExternalSnippet(row.description ?? row.summary ?? "", 8192));
       const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
       if (!rawId || !title) continue;
       if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1532,7 +1546,8 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
           ? Math.round(row.rewardCents)
           : typeof row.priceCents === "number" && Number.isFinite(row.priceCents)
             ? Math.round(row.priceCents)
-            : parseCompensationCents(`${title} ${desc}`);
+            : parseLabeledPayoutCents(`${title} ${fullDesc}`)
+              ?? parseCompensationCents(`${title} ${fullDesc}`);
       candidates.push({
         id: `rentahuman:${query.city}:${rawId}`,
         provider: this.id,
@@ -1543,7 +1558,7 @@ export class RentAHumanBountiesProvider implements ExternalRecProvider {
         summary: desc || `Paid local task bounty in ${citySpec?.name ?? query.city} via RentAHuman.`,
         url: `https://rentahuman.ai/bounties/${rawId}`,
         ...(budgetCents !== undefined ? { priceCents: budgetCents } : {}),
-        tags: [...new Set([...extractCareerTags([title, desc, location], "rentahuman", "Gig"), "gig", "bounty"])],
+        tags: [...new Set([...extractCareerTags([title, fullDesc, location], "rentahuman", "Gig"), "gig", "bounty"])],
         vettedAllAges: false,
         ttlMs: this.pacing.cacheTtlMs,
       });
