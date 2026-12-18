@@ -75,7 +75,7 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
 
     await expect(sql`
       insert into platform.person_boundary_signals (subject_person_id, subject_phone_hash, reporter_hash, app_id, kind, created_at)
-      values (null, 'h_bad', 'r_bad', 'slop', 'not_a_kind', ${T0})
+      values (null, 'h_bad', 'r_bad', 'love', 'not_a_kind', ${T0})
     `).rejects.toThrow();
   }, T);
 
@@ -83,33 +83,33 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
     const clock = new SimClock(T0);
     const svc = new NetworkService({
       url, clock, env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "slop:nyc" }, { id: "friends:nyc" }, { id: "peon:nyc" }],
+      networks: [{ id: "love:nyc" }, { id: "friendship:nyc" }, { id: "career:nyc" }],
       notify: false, log: () => {},
       publicApi: { otp: { name: "fake", send: async () => ({ code: "123456" }) } },
     });
     try {
       await svc.start();
       const phone = "+12125550401";
-      const jSlop = await svc.accounts.join(APPS.slop, { e164: phone, personId: null }, { firstName: "Jordan", age: 30, consent: { sms: true, version: APPS.slop.consent.version } });
-      expect(jSlop.ok).toBe(true);
+      const jLove = await svc.accounts.join(APPS.love, { e164: phone, personId: null }, { firstName: "Jordan", age: 30, consent: { sms: true, version: APPS.love.consent.version } });
+      expect(jLove.ok).toBe(true);
       const personId = (await svc.accounts.personFor(phone))!.id;
-      const jFriends = await svc.accounts.join(APPS.friends, { e164: phone, personId }, { firstName: "Jordan", age: 30, consent: { sms: true, version: APPS.friends.consent.version } });
-      const jPeon = await svc.accounts.join(APPS.peon, { e164: phone, personId }, { firstName: "Jordan", age: 30, consent: { sms: true, version: APPS.peon.consent.version } });
-      expect([jFriends.ok, jPeon.ok]).toEqual([true, true]);
+      const jFriendship = await svc.accounts.join(APPS.friendship, { e164: phone, personId }, { firstName: "Jordan", age: 30, consent: { sms: true, version: APPS.friendship.consent.version } });
+      const jCareer = await svc.accounts.join(APPS.career, { e164: phone, personId }, { firstName: "Jordan", age: 30, consent: { sms: true, version: APPS.career.consent.version } });
+      expect([jFriendship.ok, jCareer.ok]).toEqual([true, true]);
 
-      const mFriends = (await svc.people.getMembership(personId, "friends"))!.memberId;
-      const mPeon = (await svc.people.getMembership(personId, "peon"))!.memberId;
+      const mFriendship = (await svc.people.getMembership(personId, "friendship"))!.memberId;
+      const mCareer = (await svc.people.getMembership(personId, "career"))!.memberId;
 
-      await svc.accounts.recordSafetyQuarantine(personId, "auto_report_hold", "slop", "rep-sd074", clock.now());
+      await svc.accounts.recordSafetyQuarantine(personId, "auto_report_hold", "love", "rep-sd074", clock.now());
 
-      const snapFriends = await loadSnapshot(sql, clock.now(), { app: "friends" });
-      const snapPeon = await loadSnapshot(sql, clock.now(), { app: "peon" });
-      expect(statusOf(snapFriends.members, mFriends)).toBe("restricted");
-      expect(statusOf(snapPeon.members, mPeon)).toBe("restricted");
+      const snapFriendship = await loadSnapshot(sql, clock.now(), { app: "friendship" });
+      const snapCareer = await loadSnapshot(sql, clock.now(), { app: "career" });
+      expect(statusOf(snapFriendship.members, mFriendship)).toBe("restricted");
+      expect(statusOf(snapCareer.members, mCareer)).toBe("restricted");
 
       await svc.accounts.clearSafetyQuarantine(personId, clock.now() + 1000);
-      const snapCleared = await loadSnapshot(sql, clock.now() + 1000, { app: "friends" });
-      expect(statusOf(snapCleared.members, mFriends)).toBe("active");
+      const snapCleared = await loadSnapshot(sql, clock.now() + 1000, { app: "friendship" });
+      expect(statusOf(snapCleared.members, mFriendship)).toBe("active");
     } finally {
       await svc.close();
     }
@@ -119,22 +119,22 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
     const clock = new SimClock(T0 + 10_000);
     const svc = new NetworkService({
       url, clock, env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "slop:nyc" }, { id: "friends:nyc" }],
+      networks: [{ id: "love:nyc" }, { id: "friendship:nyc" }],
       notify: false, log: () => {},
       publicApi: { otp: { name: "fake", send: async () => ({ code: "123456" }) } },
     });
     try {
       await svc.start();
       const phone = "+12125550402";
-      const j1 = await svc.accounts.join(APPS.slop, { e164: phone, personId: null }, { firstName: "Casey", age: 31, consent: { sms: true, version: APPS.slop.consent.version } });
+      const j1 = await svc.accounts.join(APPS.love, { e164: phone, personId: null }, { firstName: "Casey", age: 31, consent: { sms: true, version: APPS.love.consent.version } });
       expect(j1.ok).toBe(true);
       const oldPersonId = (await svc.accounts.personFor(phone))!.id;
       const pHash = svc.accounts.phoneHash(phone);
 
-      await svc.accounts.recordSafetyQuarantine(oldPersonId, "safety_hold", "slop", "hold-1", clock.now());
-      await svc.accounts.recordBoundarySignal({ subjectPersonId: oldPersonId, subjectPhoneHash: pHash, reporterHash: "rep_a", appId: "slop", kind: "post_meet_block", at: clock.now() });
-      await svc.accounts.recordBoundarySignal({ subjectPersonId: oldPersonId, subjectPhoneHash: pHash, reporterHash: "rep_b", appId: "friends", kind: "checkin_concern", at: clock.now() });
-      await svc.accounts.recordBoundarySignal({ subjectPersonId: oldPersonId, subjectPhoneHash: pHash, reporterHash: "rep_c", appId: "friends", kind: "self_promotion", at: clock.now() });
+      await svc.accounts.recordSafetyQuarantine(oldPersonId, "safety_hold", "love", "hold-1", clock.now());
+      await svc.accounts.recordBoundarySignal({ subjectPersonId: oldPersonId, subjectPhoneHash: pHash, reporterHash: "rep_a", appId: "love", kind: "post_meet_block", at: clock.now() });
+      await svc.accounts.recordBoundarySignal({ subjectPersonId: oldPersonId, subjectPhoneHash: pHash, reporterHash: "rep_b", appId: "friendship", kind: "checkin_concern", at: clock.now() });
+      await svc.accounts.recordBoundarySignal({ subjectPersonId: oldPersonId, subjectPhoneHash: pHash, reporterHash: "rep_c", appId: "friendship", kind: "self_promotion", at: clock.now() });
       await svc.accounts.upsertMemberReliability({
         personId: oldPersonId, phoneHash: pHash, strikes: 5, lateCancels4h: 1, lateCancels24h: 1,
         rescheduleChurn: 1, cleanStreak: 0, resolved90d: 4, completed90d: 1, provisionalNoShow: true, at: clock.now(),
@@ -151,11 +151,11 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
       expect(relAfterDelete?.strikes).toBe(5);
 
       clock.advance(60_000);
-      const j2 = await svc.accounts.join(APPS.friends, { e164: phone, personId: null }, { firstName: "Casey", age: 31, consent: { sms: true, version: APPS.friends.consent.version } });
+      const j2 = await svc.accounts.join(APPS.friendship, { e164: phone, personId: null }, { firstName: "Casey", age: 31, consent: { sms: true, version: APPS.friendship.consent.version } });
       expect(j2.ok).toBe(true);
       const newPersonId = (await svc.accounts.personFor(phone))!.id;
       expect(newPersonId).toBe(oldPersonId);
-      const newMemberId = (await svc.people.getMembership(newPersonId, "friends"))!.memberId;
+      const newMemberId = (await svc.people.getMembership(newPersonId, "friendship"))!.memberId;
 
       const relinkedSigs = await svc.accounts.boundarySignalsForPhone(pHash, 0);
       expect(relinkedSigs.every(s => s.subjectPersonId === newPersonId)).toBe(true);
@@ -163,7 +163,7 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
       expect(relinkedRel?.personId).toBe(newPersonId);
       expect(relinkedRel?.strikes).toBe(5);
 
-      const snap = await loadSnapshot(sql, clock.now(), { app: "friends" });
+      const snap = await loadSnapshot(sql, clock.now(), { app: "friendship" });
       expect(statusOf(snap.members, newMemberId)).toBe("restricted");
       expect(snap.vampireByMember?.[newMemberId]?.distinctSelfPromoReports90d).toBe(1);
       expect(snap.reliability?.[newMemberId]).toMatchObject({
@@ -183,25 +183,25 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
     const accounts = new Accounts(people, { hashKey: HASH_KEY, now: () => now, apps: id => APPS[id], sql });
     const phone = "+12125550403";
     const target = "+12125550404";
-    const joined = await accounts.join(APPS.slop, { e164: phone, personId: null }, { firstName: "Morgan", age: 30, consent: { sms: true, version: APPS.slop.consent.version } });
+    const joined = await accounts.join(APPS.love, { e164: phone, personId: null }, { firstName: "Morgan", age: 30, consent: { sms: true, version: APPS.love.consent.version } });
     expect(joined.ok).toBe(true);
     const personId = (await accounts.personFor(phone))!.id;
 
-    await accounts.recordSafetyQuarantine(personId, "test_quarantine", "slop", "q1", now);
-    expect(await accounts.startNumberChange(APPS.slop, { e164: phone, personId }, target, true, async () => true)).toEqual({ ok: false, error: "review" });
+    await accounts.recordSafetyQuarantine(personId, "test_quarantine", "love", "q1", now);
+    expect(await accounts.startNumberChange(APPS.love, { e164: phone, personId }, target, true, async () => true)).toEqual({ ok: false, error: "review" });
     await accounts.clearSafetyQuarantine(personId, now + 100);
 
     await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at, released_apps)
-      values (${personId}::uuid, 'slop', '00000000-0000-4000-8000-000000000001'::uuid, ${new Date(now)}, '{}'::text[])`;
-    expect(await accounts.startNumberChange(APPS.slop, { e164: phone, personId }, target, true, async () => true)).toEqual({ ok: false, error: "review" });
+      values (${personId}::uuid, 'love', '00000000-0000-4000-8000-000000000001'::uuid, ${new Date(now)}, '{}'::text[])`;
+    expect(await accounts.startNumberChange(APPS.love, { e164: phone, personId }, target, true, async () => true)).toEqual({ ok: false, error: "review" });
     await sql`delete from platform.staff_safety_holds where person_id = ${personId}::uuid`;
 
     await sql`insert into platform.report_safety_carryovers (app_id, origin_runtime_id, report_id, person_id)
-      values ('slop', 'slop:nyc', 'rep-nc-1', ${personId}::uuid)`;
-    expect(await accounts.startNumberChange(APPS.slop, { e164: phone, personId }, target, true, async () => true)).toEqual({ ok: false, error: "review" });
+      values ('love', 'love:nyc', 'rep-nc-1', ${personId}::uuid)`;
+    expect(await accounts.startNumberChange(APPS.love, { e164: phone, personId }, target, true, async () => true)).toEqual({ ok: false, error: "review" });
     await sql`delete from platform.report_safety_carryovers where person_id = ${personId}::uuid`;
 
-    const okStart = await accounts.startNumberChange(APPS.slop, { e164: phone, personId }, target, true, async () => true);
+    const okStart = await accounts.startNumberChange(APPS.love, { e164: phone, personId }, target, true, async () => true);
     expect(okStart.ok).toBe(true);
   }, T);
 
@@ -210,12 +210,12 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
     const accounts = new Accounts(people, { hashKey: HASH_KEY, now: () => now, apps: id => APPS[id], sql });
     const phoneA = "+12125550405";
     const phoneB = "+12125550406";
-    expect((await accounts.join(APPS.slop, { e164: phoneA, personId: null }, { firstName: "Alex", age: 31, consent: { sms: true, version: APPS.slop.consent.version } })).ok).toBe(true);
-    expect((await accounts.join(APPS.slop, { e164: phoneB, personId: null }, { firstName: "Blair", age: 29, consent: { sms: true, version: APPS.slop.consent.version } })).ok).toBe(true);
+    expect((await accounts.join(APPS.love, { e164: phoneA, personId: null }, { firstName: "Alex", age: 31, consent: { sms: true, version: APPS.love.consent.version } })).ok).toBe(true);
+    expect((await accounts.join(APPS.love, { e164: phoneB, personId: null }, { firstName: "Blair", age: 29, consent: { sms: true, version: APPS.love.consent.version } })).ok).toBe(true);
     const personA = (await accounts.personFor(phoneA))!.id;
     const personB = (await accounts.personFor(phoneB))!.id;
-    const mA = (await people.getMembership(personA, "slop"))!;
-    const mB = (await people.getMembership(personB, "slop"))!;
+    const mA = (await people.getMembership(personA, "love"))!;
+    const mB = (await people.getMembership(personB, "love"))!;
     await people.putMembership({ ...mA, profile: { ...mA.profile, photoConsent: PHOTO_CONSENT.version } });
     await people.putMembership({ ...mB, profile: { ...mB.profile, photoConsent: PHOTO_CONSENT.version } });
 
@@ -229,35 +229,35 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
     const imgDifferentExif = jpegWithExif("GPS 34.0522N 118.2437W");
     expect(photoSha256Hex(imgOriginal)).not.toBe(photoSha256Hex(imgDifferentExif));
 
-    const upA = await photos.upload(personA, "slop", imgOriginal, PHOTO_CONSENT.version);
+    const upA = await photos.upload(personA, "love", imgOriginal, PHOTO_CONSENT.version);
     expect(upA.ok).toBe(true);
     expect(await photos.banMediaForPerson(personA)).toBe(1);
 
     const [hashRow] = await sql`select sha256_hex, person_id from platform.banned_media_hashes where person_id = ${personA}`;
     expect(hashRow?.sha256_hex).toBeTruthy();
 
-    expect(await photos.upload(personB, "slop", imgOriginal, PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
-    expect(await photos.upload(personB, "slop", imgDifferentExif, PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
+    expect(await photos.upload(personB, "love", imgOriginal, PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
+    expect(await photos.upload(personB, "love", imgDifferentExif, PHOTO_CONSENT.version)).toEqual({ ok: false, reason: "banned" });
   }, T);
 
   test("member_reliability persistence and VoIP phoneLineType projection into loadSnapshot", async () => {
     const clock = new SimClock(T0 + 40_000);
     const svc = new NetworkService({
       url, clock, env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
       notify: false, log: () => {},
       publicApi: { otp: { name: "fake", send: async () => ({ code: "123456" }) } },
     });
     try {
       await svc.start();
       const phone = "+12125550407";
-      const j = await svc.accounts.join(APPS.friends, { e164: phone, personId: null }, {
+      const j = await svc.accounts.join(APPS.friendship, { e164: phone, personId: null }, {
         firstName: "VoipUser", age: 28, phoneLineType: "voip",
-        consent: { sms: true, version: APPS.friends.consent.version },
+        consent: { sms: true, version: APPS.friendship.consent.version },
       });
       expect(j.ok).toBe(true);
       const personId = (await svc.accounts.personFor(phone))!.id;
-      const memberId = (await svc.people.getMembership(personId, "friends"))!.memberId;
+      const memberId = (await svc.people.getMembership(personId, "friendship"))!.memberId;
 
       await svc.accounts.upsertMemberReliability({
         personId, phoneHash: svc.accounts.phoneHash(phone), strikes: 4, lateCancels4h: 2,
@@ -265,7 +265,7 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
         provisionalNoShow: false, at: clock.now(),
       });
 
-      const snap = await loadSnapshot(sql, clock.now(), { app: "friends" });
+      const snap = await loadSnapshot(sql, clock.now(), { app: "friendship" });
       expect(snap.qualityByMember?.[memberId]?.voipOrPumping).toBe(true);
       expect(snap.reliability?.[memberId]).toMatchObject({
         strikes: 4,
@@ -283,9 +283,9 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
     // spec/accountPrivacy.md, "Erasure follows the authorized person across a number change"
     const clock = new SimClock(T0 + 80_000);
     const svc = new NetworkService({ url, clock, env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "friends:nyc" }], notify: false, log: () => {} });
+      networks: [{ id: "friendship:nyc" }], notify: false, log: () => {} });
     const oldPhone = "+12125550408", newPhone = "+12125550409";
-    const app = APPS.friends;
+    const app = APPS.friendship;
     const join = async (e164: string) => {
       const result = await svc.accounts.join(app, { e164, personId: null }, {
         firstName: "Casey", age: 31, consent: { sms: true, version: app.consent.version },
@@ -293,7 +293,7 @@ describe.skipIf(!pgAvailable)("Pass 4 quality, safety quarantine, reliability & 
       if (!result.ok) throw new Error(`Fixture join refused: ${result.error}`);
       return result.membership;
     };
-    const snapshot = () => loadSnapshot(sql, clock.now(), { app: "friends" });
+    const snapshot = () => loadSnapshot(sql, clock.now(), { app: "friendship" });
     try {
       await svc.start();
       const original = await join(oldPhone);

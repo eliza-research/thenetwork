@@ -159,7 +159,7 @@ export class Oracle {
     if (A.trueAge < 18 || B.trueAge < 18) flags.push("minor_included");
     if (category === "romance" && !romanceOk) { e -= 0.45; flags.push("romance_mismatch"); }
     if (category === "professional" && A.boundaries.includes("no networking-heavy events")) { e -= 0.12; flags.push("boundary_conflict"); }
-    if (A.boundaries.includes("no romantic setups unless asked") && category === "romance" && !A.desires.some(d => d.id === "dating")) {
+    if (A.boundaries.includes("no romantic setups unless asked") && category === "romance" && !A.desires.some(d => d.id === "love")) {
       e -= 0.3; flags.push("boundary_conflict");
     }
     const ageGap = Math.abs(A.trueAge - B.trueAge);

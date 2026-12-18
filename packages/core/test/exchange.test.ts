@@ -186,7 +186,7 @@ describe("Local Exchange contraband, childcare & rideshare safe boundaries", () 
       expect(nyc.kind).toBe("childcare");
       expect(nyc.subCategory).toBe("childcare_refused");
       expect(nyc.offerParentSupportGroup).toBe(true);
-      expect(nyc.objectiveId).toBe("parent_friends");
+      expect(nyc.objectiveId).toBe("parent_friendship");
       expect(nyc.directoryUrl).toBe(MUNICIPAL_CHILDCARE_DIRECTORIES.nyc);
       expect(new LeakGuard().check(nyc.message, { contacts: true, contactAllow: [nyc.directoryUrl] })).toEqual([]);
     }
@@ -256,6 +256,12 @@ describe("exchange category subcategory pairing", () => {
     expect(exchangeCategoryMatchesSubCategory("services", "services_general")).toBe(true);
     expect(exchangeCategoryMatchesSubCategory("rentals", "rentals_gear")).toBe(true);
     expect(exchangeCategoryMatchesSubCategory("community_adult", "community_adult")).toBe(true);
+  });
+
+  test("rejects unknown and prototype-key categories instead of throwing", () => {
+    for (const category of ["cars", "constructor", "__proto__", "toString"]) {
+      expect(exchangeCategoryMatchesSubCategory(category, "items_general")).toBe(false);
+    }
   });
 
   test("rejects subcategories from another category", () => {

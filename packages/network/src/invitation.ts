@@ -1,5 +1,5 @@
 import type { AppId, MemberId } from "@thenetwork/core";
-import { publicSignupUsesBrowser } from "../../core/src/generated/siteEnrollment.ts";
+import { publicSignupUsesBrowser } from "@thenetwork/core/rules/siteEnrollment";
 
 export type InviteRelationship = "friend" | "coworker" | "roommate" | "family";
 export type InviteDepth = "met_once" | "somewhat" | "well";
@@ -151,11 +151,12 @@ export function inviteVouchRisk(body: string): boolean {
 }
 
 export function inviteReviewReference(value: string | undefined): string | undefined {
-  return value?.length === 36 && /^mir_[a-f0-9]{32}$/.test(value) ? value : undefined;
+  const normalized = value?.trim().toLowerCase();
+  return normalized?.length === 36 && /^mir_[a-f0-9]{32}$/.test(normalized) ? normalized : undefined;
 }
 
 export function inviteReviewCommand(text: string): string | undefined {
-  return /^check invite (mir_[0-9a-f]{32})[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
+  return /^(?:please\s+)?check invite (mir_[0-9a-f]{32})(?:\s*,\s*please|\s+please|\s+thanks?|\s+thank you)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
 }
 
 /** The one exact review token the contact scan may omit from the issuer's private reply. */

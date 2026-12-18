@@ -152,18 +152,19 @@ export function exchangeTags(w: World, entity: MatchEntity): EntityTags {
   if (item.mode === "free") baseTokens.push("ex_mode:free");
   if (item.mode === "split_cost" || item.subCategory === "items_tickets") baseTokens.push("ex_spare_seat");
   if (item.neighborhood) baseTokens.push(`ex_hood:${cleanToken(item.neighborhood)}`);
+  const tokens = [...new Set(baseTokens)];
 
   if (entity.side === "Offering") {
     return {
-      offers: baseTokens,
-      seeks: item.mode === "swap" ? baseTokens : [`ex_cat:${item.category}`],
-      interests: baseTokens,
+      offers: tokens,
+      seeks: item.mode === "swap" ? tokens : [`ex_cat:${item.category}`],
+      interests: tokens,
     };
   }
   return {
-    offers: item.mode === "swap" ? baseTokens : [`ex_cat:${item.category}`],
-    seeks: baseTokens,
-    interests: baseTokens,
+    offers: item.mode === "swap" ? tokens : [`ex_cat:${item.category}`],
+    seeks: tokens,
+    interests: tokens,
   };
 }
 
@@ -285,6 +286,9 @@ export function exchangeStanding(w: World, entity: MatchEntity): EntityStanding 
 }
 
 export function exchangePriceCompatible(offer: ExchangeItem, seek: ExchangeItem): boolean {
+  for (const price of [offer.priceCents, seek.priceCents]) {
+    if (price !== null && (!Number.isFinite(price) || price < 0)) return false;
+  }
   if (offer.mode === "free" || seek.mode === "free") return (offer.priceCents ?? 0) === 0;
   if (offer.mode === "swap" && seek.mode === "swap") return true;
   if (offer.priceCents === null || seek.priceCents === null) return true;

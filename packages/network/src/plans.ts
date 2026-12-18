@@ -8,7 +8,7 @@
 // own way). Volunteer shifts are activities at public parks.
 import { fromLocal, HOUR, localParts, seedVenuesForCity, type City, type MemberId } from "@thenetwork/core";
 import { plans, type AttentionLedgerEntry } from "@thenetwork/engine";
-import { weeklyCheckinEvidenceMs, weeklyWindowCandidate } from "../../core/src/generated/planFormation.ts";
+import { weeklyCheckinEvidenceMs, weeklyWindowCandidate } from "@thenetwork/core/rules/planFormation";
 import { seedVenueToGeoVenue, VENUES, venueAgeMin, type Venue as GeoVenue } from "./geo.ts";
 import { NY } from "./outreach.ts";
 

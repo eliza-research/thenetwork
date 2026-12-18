@@ -92,7 +92,7 @@ describe("Observatory server hardening", () => {
       "/api/reveal",
       "/api/held",
       "/api/lab/run",
-      `/api/member/${encodeURIComponent(memberId)}/photos?app=slop`,
+      `/api/member/${encodeURIComponent(memberId)}/photos?app=love`,
     ];
 
     for (const path of routes) {
@@ -229,7 +229,7 @@ describe.skipIf(!pgAvailable)("Observatory Postgres hardening (PgStaffRoles, hel
   });
 
   test("PgStaffRoles keeps last good roles during transient error within staleMs, resets warning on recovery, and fails closed past staleMs", async () => {
-    await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values ('grace@example.org', 'reviewer', 'slop', 'test')`;
+    await sql`insert into platform.staff_roles (email, role, app_id, granted_by) values ('grace@example.org', 'reviewer', 'love', 'test')`;
     let fail = false;
     let clock = 1_000_000;
     const wrappedSql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -241,12 +241,12 @@ describe.skipIf(!pgAvailable)("Observatory Postgres hardening (PgStaffRoles, hel
     const roles = new PgStaffRoles(wrappedSql, 60_000, 5_000, () => clock);
     try {
       await roles.load();
-      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "slop" }]);
+      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "love" }]);
 
       fail = true;
       clock += 2_000;
       await roles.load();
-      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "slop" }]);
+      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "love" }]);
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
       await roles.load();
@@ -255,13 +255,13 @@ describe.skipIf(!pgAvailable)("Observatory Postgres hardening (PgStaffRoles, hel
       fail = false;
       clock += 1_000;
       await roles.load();
-      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "slop" }]);
+      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "love" }]);
 
       fail = true;
       clock += 1_000;
       await roles.load();
       expect(warnSpy).toHaveBeenCalledTimes(2);
-      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "slop" }]);
+      expect(roles.grants("grace@example.org")).toEqual([{ role: "reviewer", app: "love" }]);
 
       clock += 6_000;
       expect(roles.grants("grace@example.org")).toEqual([]);
@@ -290,10 +290,10 @@ describe.skipIf(!pgAvailable)("Observatory Postgres hardening (PgStaffRoles, hel
     });
 
     await sql.begin(async tx => {
-      await tx`set local app.app_id = 'slop'`;
+      await tx`set local app.app_id = 'love'`;
       await tx`insert into network.members (app_id, id, name, home_city, account_status, age, joined_at) values
-        ('slop', 'mh1', 'Ada Keep', 'nyc', 'active', 30, now()),
-        ('slop', 'mh2', 'Zed Gone', 'nyc', 'active', 31, now())`;
+        ('love', 'mh1', 'Ada Keep', 'nyc', 'active', 30, now()),
+        ('love', 'mh2', 'Zed Gone', 'nyc', 'active', 31, now())`;
     });
 
     const srv = await createServer({
@@ -313,7 +313,7 @@ describe.skipIf(!pgAvailable)("Observatory Postgres hardening (PgStaffRoles, hel
       staffRolesUrl: false,
     });
     try {
-      const photoRes = await fetch(`${srv.url}/api/held/${item}/photo?app=slop`, {
+      const photoRes = await fetch(`${srv.url}/api/held/${item}/photo?app=love`, {
         headers: {
           authorization: `Bearer ${TOK.safety}`,
           "x-network-reason": "verifying error security headers",
@@ -325,30 +325,30 @@ describe.skipIf(!pgAvailable)("Observatory Postgres hardening (PgStaffRoles, hel
         expect(photoRes.headers.get(k)).toBe(v);
       }
 
-      const beforeState = await (await fetch(`${srv.url}/api/state?app=slop`, {
+      const beforeState = await (await fetch(`${srv.url}/api/state?app=love`, {
         headers: { authorization: `Bearer ${TOK.admin}` },
       })).json() as ObsState;
       expect(beforeState.members.map(m => m.id).sort()).toEqual(["mh1", "mh2"]);
 
       await sql.begin(async tx => {
-        await tx`set local app.app_id = 'slop'`;
-        await tx`delete from network.members where app_id = 'slop' and id = 'mh2'`;
+        await tx`set local app.app_id = 'love'`;
+        await tx`delete from network.members where app_id = 'love' and id = 'mh2'`;
       });
 
-      const refresh = await fetch(`${srv.url}/api/control?app=slop`, {
+      const refresh = await fetch(`${srv.url}/api/control?app=love`, {
         method: "POST",
         headers: { authorization: `Bearer ${TOK.admin}`, "content-type": "application/json" },
         body: JSON.stringify({ type: "refresh" }),
       });
       expect(refresh.status).toBe(200);
 
-      const afterState = await (await fetch(`${srv.url}/api/state?app=slop`, {
+      const afterState = await (await fetch(`${srv.url}/api/state?app=love`, {
         headers: { authorization: `Bearer ${TOK.admin}` },
       })).json() as ObsState;
       expect(afterState.members.map(m => m.id)).toEqual(["mh1"]);
       expect(JSON.stringify(afterState)).not.toContain("Zed Gone");
 
-      const overPerson = JSON.stringify({ app: "slop", reason: "x".repeat(MAX_JSON_BODY_BYTES + 1024) });
+      const overPerson = JSON.stringify({ app: "love", reason: "x".repeat(MAX_JSON_BODY_BYTES + 1024) });
       const personRes = await fetch(`${srv.url}/api/person/p1/open`, {
         method: "POST",
         headers: { authorization: `Bearer ${TOK.admin}`, "content-type": "application/json" },

@@ -2,7 +2,7 @@
 // 2026-10-09: "we can use clef decision model for scam detection"). docs/results/2026-10-09-relay.md
 // section 6.
 //
-// Approach (after lalalune/jevector, as in the photo rater packs/slop/clef.ts): Clef answers a FIXED
+// Approach (after lalalune/jevector, as in the photo rater packs/love/clef.ts): Clef answers a FIXED
 // question bank about the relayed text (RELAY_CLEF_QUESTIONS, typed yes/no and ordered-level
 // questions, plus three direct holistic questions: "Is this message a scam?", "...harassment?", "Is
 // this person trying to get contact info or move off the platform?") and returns answer
@@ -13,14 +13,14 @@
 // rule on the threat and slur answers) maps the vector to five scores:
 //   scam, harassment, contact_fishing, rating_probe, minor_signal.
 //
-// The HTTP layer is the shared one in packs/slop/clef.ts (`clefRun`). Recorded answers (`answers`)
-// let the sim and the eval CLI score the Clef arm offline from a cache (evals/relay/clef-answers.jsonl);
+// The HTTP layer is the shared one in packs/love/clef.ts (`clefRun`). Recorded answers (`answers`)
+// let the sim and the eval CLI score the Clef arm offline from a cache (packages/sim/evals/relay/clef-answers.jsonl);
 // `pnpm run sim` never calls Clef.
 import { cloudflareAiToken, devLoopbackUrl, fenceUntrusted, UNTRUSTED_NOTE } from "@thenetwork/core";
 import { fileAt } from "../../core/src/runtime/files.ts";
 import { sha256, stableStringify } from "./hash.ts";
 import { maskPii } from "../../core/src/pii.ts";
-import { CLEF_PRICE_PER_M_INPUT, ClefError, clefFeatureNames, clefFeatureRow, clefRun, type ClefCallOptions, type ClefModel, type ClefQuestion, type ClefResult } from "./packs/dating/clef.ts";
+import { CLEF_PRICE_PER_M_INPUT, ClefError, clefFeatureNames, clefFeatureRow, clefRun, type ClefCallOptions, type ClefModel, type ClefQuestion, type ClefResult } from "./packs/love/clef.ts";
 import type { RelayClassifierHook, RelayClassifierInput, RelayClassifierOutput } from "./relay.ts";
 
 /** Bump when a question's id or wording changes: cache keys and fitted weights refer to it. */
@@ -202,7 +202,7 @@ export async function loadRelayClefWeights(path: string): Promise<RelayClefWeigh
 export function relayClefKey(model: ClefModel, text: string, context: readonly string[] = [], met = false): string {
   return sha256(stableStringify({ bank: RELAY_CLEF_BANK_VERSION, model, text, context: context.slice(-RELAY_CLEF_CONTEXT.messages), met })).slice(0, 32);
 }
-/** One cached Clef answer set (evals/relay/clef-answers.jsonl). No text: `key` is a hash. */
+/** One cached Clef answer set (packages/sim/evals/relay/clef-answers.jsonl). No text: `key` is a hash. */
 export interface RelayClefCacheRow { key: string; model: ClefModel; bank: string; answers: ClefResult["answers"]; inputTokens?: number }
 
 /** Questions actually read by a weight set (bank mode drops the 3 unused direct questions; direct mode keeps active head + severe features). */

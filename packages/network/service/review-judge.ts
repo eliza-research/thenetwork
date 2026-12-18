@@ -1,20 +1,20 @@
 import { randomUUID } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { isFrontierProvider, isFrontierReviewModel, LLMError, type Clock, type LLMErrorCode, type MemberId } from "@thenetwork/core";
 import {
   cityDailyRequestCeiling, defaultShardsPerCity, holdCategoryForCall, holdCategoryForVerdict, judgeCallDeadlineMs,
   judgeCallDecision, judgeCallsPerRun, judgeClaimDecision, judgeLeaseMs, judgeMinLeadMs, judgmentRetained,
   maxCityRequestCeiling, minorRubricRequiresFrontierModel, reviewJudgmentRetentionMs, safetyHoldKillTripped,
   shardBudgetMicros, shardRequestQuota, type HoldCategory, type JudgeCall, type JudgeVerdict,
-} from "../../core/src/generated/automatedReview.ts";
+} from "@thenetwork/core/rules/automatedReview";
 import { sha256, stableStringify } from "../../engine/src/hash.ts";
 import {
   CANNOT_RUN_REASONS, CODE_FLAG_REASONS, FLAG_REASONS, JUDGE_VERDICTS, REVIEW_JUDGE_PROMPT_VERSION, SIM_REVIEW_JUDGE, SIMULATED_REASONS, UNDECIDED_REASONS,
   uncalledJudgment, type JudgeReasonCode, type JudgeVerdictName, type ReviewJudge, type ReviewJudgment, type ReviewPacket,
 } from "../../engine/src/reviewJudge.ts";
 import type { JudgeWork } from "../src/network.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import type { TeenAgeFacts } from "../../platform/src/accounts.ts";
+import type { AppId } from "@thenetwork/platform/apps";
+import type { TeenAgeFacts } from "@thenetwork/platform/accounts";
 import { dayOf, type CostLedger, type CostRow } from "./cost.ts";
 import type { NetworkRuntime } from "./runtime.ts";
 

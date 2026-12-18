@@ -10,7 +10,7 @@ import { SimClock } from "@thenetwork/core";
 import { cloneTestDb, DEV_PG_PORT } from "../../db/dev-pg.ts";
 import { pgAvailable } from "../../../apps/observatory/test/pg.ts";
 import type { InboundMessage } from "../../blooio/src/types.ts";
-import type { TurnRequest, TurnResponse } from "../../core/src/svc/contract.ts";
+import type { TurnRequest, TurnResponse } from "../../core/src/svc/cloud.ts";
 import { Inbox, type InboundTurn } from "../service/inbox.ts";
 
 const user = process.env.USER ?? "postgres";
@@ -53,8 +53,8 @@ describe.skipIf(!pgAvailable)("inbox ordering: compliance keywords are never hel
 
   test("a STOP behind a failing row is handled at once, and the earlier row is cancelled", async () => {
     const from = "+12125557001";
-    const { box, handled } = inbox(new Set(["slop Sam 25"]));
-    expect(await box.receive(msg(from, "a1", "slop Sam 25"))).toBe("retry_later");
+    const { box, handled } = inbox(new Set(["love Sam 25"]));
+    expect(await box.receive(msg(from, "a1", "love Sam 25"))).toBe("retry_later");
     clock.advance(1000);
     expect(await box.receive(msg(from, "a2", "STOP"))).toBe("handled");
     expect(handled).toEqual(["STOP"]);
@@ -102,14 +102,14 @@ describe.skipIf(!pgAvailable)("inbox ordering: compliance keywords are never hel
     clock.advance(1000);
     expect(await box.receive(msg(from, "b2", "HELP"))).toBe("handled");
     clock.advance(1000);
-    expect(await box.receive(msg(from, "b3", "leave slop"))).toBe("handled");
-    expect(handled).toEqual(["HELP", "leave slop"]);
+    expect(await box.receive(msg(from, "b3", "leave love"))).toBe("handled");
+    expect(handled).toEqual(["HELP", "leave love"]);
     const [r] = await sql`select status from platform.inbound where id = 'msg:sim:b1'`;
     expect(r.status).toBe("pending");
     // An ordinary later message still waits behind the failing one (an answer never before its question).
     clock.advance(1000);
     expect(await box.receive(msg(from, "b4", "ok thanks"))).toBe("retry_later");
-    expect(handled).toEqual(["HELP", "leave slop"]);
+    expect(handled).toEqual(["HELP", "leave love"]);
   });
 
   test("a webhook STOP is handled on the same drain while a signed turn of the sender is unresolved (it waited up to 10 minutes)", async () => {

@@ -110,8 +110,8 @@ const PUBLIC_SCOPES: ReadonlySet<Facet["scope"]> = new Set(["shareable", "matcha
 
 /**
  * "v2" (default) is the view pass1-screen-v2 (the engine's pass 1) and rec-eval-v1 use. "v3" is the
- * view the historical pass1-screen-v3 prompt was run on (evals replay only, packages/evals/src/
- * historicalPrompts.ts): per-fact evidence notes, intent age, and a redacted private-boundary flag.
+ * view used for historical pass1-screen-v3 evaluations. It includes per-fact evidence notes,
+ * intent age, and a redacted private-boundary flag.
  * Both views keep only live intents.
  */
 export interface PublicViewOptions { version?: "v2" | "v3" }
