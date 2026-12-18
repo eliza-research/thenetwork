@@ -102,11 +102,29 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
 const toMs = (v: number | undefined, fallback: number): number =>
   v === undefined || v <= 0 ? fallback : v < 100_000_000_000 ? v * 1000 : v;
 
+function mediaKey(value: string): string {
+  try {
+    const u = new URL(value);
+    const host = u.hostname.replace(/\.+$/, "");
+    const auth = u.username ? `${u.username}:${u.password}@` : "";
+    return `${u.protocol}//${auth}${host}${u.port ? `:${u.port}` : ""}${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return value;
+  }
+}
+
 function mediaUrls(attachments: unknown, env: DevLoopbackEnv = process.env): string[] {
   if (!Array.isArray(attachments)) return [];
-  return [...new Set(attachments
+  const seen = new Set<string>();
+  return attachments
     .map((a) => (typeof a === "string" ? a.trim() : isPlainObject(a) ? str(a.url) : undefined))
-    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env)))];
+    .filter((u): u is string => !!u && isAllowedMediaUrl(u, env))
+    .filter((u) => {
+      const key = mediaKey(u);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 export function parseBlooioWebhook(rawBody: string, nowMs: number, env: DevLoopbackEnv = process.env): ChannelEvent {
