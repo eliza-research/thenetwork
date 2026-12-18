@@ -153,7 +153,6 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     expect(pick(earlier, [pair, alternative], "m1")).toEqual(["w1", "m1"]);
     expect(pick(earlier, [pair, other, scoredDatePair("m1", "w1", 0.8)])).toEqual(["w1", "m1"]);
     expect(pick(earlier, [pair, other, scoredDatePair("w2", "m1", 0.2)])).toEqual(["w1", "m1"]);
-    // When another reservation takes both alternatives, the original pair is still available.
     expect(pick(earlier, [pair, other, alternative, scoredDatePair("w2", "m2", 0.99)], "w2")).toEqual(["w1", "m1"]);
   });
 
