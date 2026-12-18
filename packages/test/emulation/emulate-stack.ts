@@ -211,6 +211,22 @@ function assertNonDeployedEnvironment(env: NodeJS.ProcessEnv): void {
   }
 }
 
+export async function runEmulateCleanupSteps(
+  steps: ReadonlyArray<() => Promise<void> | void>,
+): Promise<void> {
+  const errors: unknown[] = [];
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    try {
+      await steps[i]?.();
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(errors, `Emulate stack cleanup failed (${errors.length} step(s))`);
+  }
+}
+
 function createLogger(verbose: boolean, quiet: boolean): Logger {
   if (quiet && !verbose) {
     return { info() {}, warn() {}, error() {} };
@@ -338,12 +354,11 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   };
 
   const cleanupSteps: Array<() => Promise<void> | void> = [];
-  const runCleanup = async (): Promise<void> => {
-    for (let i = cleanupSteps.length - 1; i >= 0; i -= 1) {
-      await Promise.resolve(cleanupSteps[i]?.()).catch(() => undefined);
-    }
-    cleanupSteps.length = 0;
-  };
+    const runCleanup = async (): Promise<void> => {
+      const steps = [...cleanupSteps];
+      cleanupSteps.length = 0;
+      await runEmulateCleanupSteps(steps);
+    };
 
   try {
     for (const k of LIVE_PROVIDER_ENV_KEYS) {
@@ -742,7 +757,11 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
       },
     };
   } catch (err) {
-    await runCleanup();
-    throw err;
+    try {
+          await runCleanup();
+        } catch (cleanupErr) {
+          throw new AggregateError([err, cleanupErr], "Emulate stack boot and cleanup both failed");
+        }
+        throw err;
   }
 }
