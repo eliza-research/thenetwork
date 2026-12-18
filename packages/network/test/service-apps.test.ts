@@ -748,7 +748,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((await s.people.ageFloorRecord(s.accounts.phoneHash(newNumber)))?.age).toBe(15);
   }, T);
 
-  test.for([{ before: 25, after: 15 }, { before: 15, after: 12 }])("a signed age correction from $before to $after survives interrupted projection", async ({ before, after }, { db: { service, sql, memberOf } }) => {
+  test.for([{ before: 25, after: 15 }, { before: 15, after: 12 }])("a signed age correction from $before to $after survives interrupted projection", { timeout: T }, async ({ before, after }, { db: { service, sql, memberOf } }) => {
     const clock = new SimClock(START);
     const opts = { env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: signedInvitationSecret } };
     const { s } = service(clock, opts);
@@ -806,7 +806,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     const afterCleanup = await invitationTurn(resumed, clock)(loveTurn("underage-removed-membership-start", "START"));
     expect(await optsIn()).toBe(0);
     expect(await afterCleanup.json()).toMatchObject({ outcome: "handled", reason: "under_age", accountEligible: false, memberId: null });
-  }, T);
+  });
 
   const confirmInvitationVouch = async (send: ReturnType<typeof invitationTurn>, request: TurnRequest, evidence: string) => {
     const asked = await send(request);
@@ -1801,7 +1801,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
       zipReply: "I live in Astora", expectedLocation: "Astoria", expectedZip: "11102" },
     { variant: "a complete ZIP after a short ZIP reply", ageReply: "28-38", distanceReply: "5mi",
       shortZipReply: "1211 lol", zipReply: "11211" },
-  ])("love onboarding is the engine's loop with $variant", async ({
+  ])("love onboarding is the engine's loop with $variant", { timeout: T }, async ({
     ageReply, distanceReply, zipReply, shortZipReply, expectedLocation = "11211", expectedZip = "11211",
   }, { db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
@@ -1848,7 +1848,7 @@ describe.skipIf(!pgAvailable)("network service, several apps (Postgres)", () => 
     expect((me.appTags ?? []).map(t => t.tag).sort()).toEqual(["romance:age:28-38", "romance:is:woman", "romance:open_trans:declined", "romance:seeks:man", "romance:seeks:woman", "love:max_miles:5", "love:orientation:bisexual", "love:scope:radius:5", ...locationTags].sort());
     expect(me.onboarding).toMatchObject({ confirmed: true });
     for (const words of ["I'm bi", "women and men", "within 5 miles", distanceReply, "more fun", "rather not say"]) expect(JSON.stringify(me.onboarding)).not.toContain(words);
-  }, T);
+  });
 
   test("love onboarding keeps a confirmed ZIP when an answer mentions work", async ({ db: { service, sql, memberOf, outbound } }) => {
     const clock = new SimClock(START);
