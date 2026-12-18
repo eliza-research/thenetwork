@@ -11,6 +11,7 @@ import {
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
   resolveAllowedDevPgPort,
+  resolveEmulateDbPrefix,
 } from "./emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
@@ -112,6 +113,13 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+  test("rejects an ephemeral dbPrefix that cannot name a test database", () => {
+    expect(resolveEmulateDbPrefix(undefined, "emulate_stack_1_1")).toBe("emulate_stack_1_1");
+    expect(resolveEmulateDbPrefix("  ", "emulate_stack_1_2")).toBe("emulate_stack_1_2");
+    expect(resolveEmulateDbPrefix("my_case_2", "unused")).toBe("my_case_2");
+    expect(() => resolveEmulateDbPrefix("my-case", "unused")).toThrow(/Invalid dbPrefix/);
+    expect(() => resolveEmulateDbPrefix("MyCase", "unused")).toThrow(/Invalid dbPrefix/);
   });
 });
 
