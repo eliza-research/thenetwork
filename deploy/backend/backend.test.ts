@@ -946,7 +946,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
 
   const closeFaults = {
     health: { caller: "/deploy/backend/server.ts", application: "network-backend-health" },
-    audit: { caller: "/apps/observatory/src/staff.ts", application: "network-observatory-audit" },
+    audit: { caller: "/packages/platform/src/staff.ts", application: "network-observatory-audit" },
     oauth: { caller: "/packages/mcp/src/pg-store.ts", application: undefined },
   } as const;
 
