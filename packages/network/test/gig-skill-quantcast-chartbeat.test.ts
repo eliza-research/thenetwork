@@ -518,3 +518,19 @@ test("a long posting still reads the wanted skill through the shared guard (Frit
   expect(parsed).toMatchObject({ category: "dev_design", skills: ["react"] });
   expect(Date.now() - started).toBeLessThan(5000);
 });
+
+test("not required to <action> without a comma is a role condition like the comma form, passive to-be still refuses (nalaa #24940)", () => {
+  expect(gig("need a React developer not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need a React developer not required to be on call")).toMatchObject({ category: "dev_design", skills: ["react"] });
+  expect(gig("need quantcast workflows not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["quantcast"] });
+  expect(gig("need chartbeat workflows not required to be on call")).toMatchObject({ category: "dev_design", skills: ["chartbeat"] });
+  expect(gig("quantcast workflows not required to be submitted").category).toBeUndefined();
+  expect(gig("quantcast workflows not required to be submitted").skills).toBeUndefined();
+  expect(gig("react not required to be submitted").category).toBe("dev_design");
+  expect(gig("react not required to be submitted").skills).toBeUndefined();
+  expect(gig("need quantcast workflows not required").category).toBeUndefined();
+  expect(gig("need quantcast workflows not required").skills).toBeUndefined();
+  expect(gig("need quantcast workflows, not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["quantcast"] });
+  expect(gig("quantcast workflows specialist not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["quantcast"] });
+  expect(gig("chartbeat workflows are not required to work weekends")).toMatchObject({ category: "dev_design", skills: ["chartbeat"] });
+});
