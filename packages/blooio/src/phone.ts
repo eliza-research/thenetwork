@@ -18,10 +18,13 @@ export function toE164(raw: string): string | null {
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
   if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
-  const plus = s.startsWith("+") || s.startsWith("00");
-  const body = s.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
+  // 011 is the NANP international exit code, the dialled spelling of the 00 prefix above.
+  // Require a full international number after it so a 10-digit NANP number is not reinterpreted.
+  const dialed = /^011[\s.-]*[1-9]/.test(s) && s.replace(/\D/g, "").length >= 11 ? s.replace(/^011/, "00") : s;
+  const plus = dialed.startsWith("+") || dialed.startsWith("00");
+  const body = dialed.replace(/^(\+|00)(\s*(?:33|44)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
-  if (s.startsWith("00")) digits = digits.slice(2);
+  if (dialed.startsWith("00")) digits = digits.slice(2);
   if (!digits) return null;
   let out: string;
   if (plus) out = `+${digits}`;
