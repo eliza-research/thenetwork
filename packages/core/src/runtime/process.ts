@@ -49,8 +49,12 @@ export function spawnProcessSync(argv: readonly string[], options: Omit<Options,
 }
 
 export function findExecutable(name: string): string | null {
+  // An empty PATH entry (PATH="" or a leading/trailing/doubled delimiter) must not
+  // become a bare relative name: join("", name) is just `name`, which statSync then
+  // resolves against the working directory — a program planted in the cwd would be
+  // "found in PATH" when PATH never named it.
   const paths = basename(name) === name
-    ? (process.env.PATH ?? "").split(delimiter).map(part => join(part, name)) : [name];
+    ? (process.env.PATH ?? "").split(delimiter).filter(part => part !== "").map(part => join(part, name)) : [name];
   const candidates = process.platform === "win32" && !extname(name)
     ? paths.flatMap(path => [path, `${path}.exe`]) : paths;
   for (const candidate of candidates) {
