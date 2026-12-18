@@ -162,7 +162,7 @@ export function buildTagBitmasks(
   const w1: EntityMask = { own: ((own1 === 0 ? MASK_UNKNOWN_BIT : own1 | MASK_UNKNOWN_BIT) >>> 0), accepts: (acc1 | MASK_UNKNOWN_BIT) >>> 0 };
 
   // When a member has an exclusive bit that the partner cleared, remove UNKNOWN from own ONLY for single-trait exact rejections:
-  const finalOwn0 = (own0 & (W0_MONOGAMOUS | W0_NON_MONOGAMOUS | W0_SMOKES | W0_HAS_CATS | W0_HAS_DOGS | W0_HEAVY_DRINKER | W0_420_FRIENDLY)) !== 0
+  const finalOwn0 = (own0 & (W0_MONOGAMOUS | W0_NON_MONOGAMOUS | W0_SMOKES | W0_HAS_CATS | W0_HAS_DOGS | W0_HAS_KIDS | W0_HEAVY_DRINKER | W0_420_FRIENDLY)) !== 0
     ? (own0 >>> 0)
     : w0.own;
   const finalOwn1 = (own1 & (W1_REMOTE_ONLY | W1_IN_PERSON_ONLY)) !== 0
