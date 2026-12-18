@@ -21,11 +21,17 @@ export function median(xs: readonly number[], empty = 0): number {
 }
 
 export function topShare(values: readonly number[], frac = 0.1): number {
+  if (!Number.isFinite(frac) || frac <= 0) return 0;
   const xs = [...values].sort((a, b) => b - a);
-  const sum = xs.reduce((s, x) => s + x, 0);
+  // Scale by the largest magnitude first: summing identical large finite
+  // values (1e308 + 1e308) overflows to Infinity and the share reads 0.
+  const scale = xs.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+  if (!scale || !Number.isFinite(scale)) return 0;
+  const scaled = xs.map(x => x / scale);
+  const sum = scaled.reduce((s, x) => s + x, 0);
   if (!sum) return 0;
-  const k = Math.max(1, Math.round(xs.length * frac));
-  return xs.slice(0, k).reduce((s, x) => s + x, 0) / sum;
+  const k = Math.min(xs.length, Math.max(1, Math.round(xs.length * Math.min(frac, 1))));
+  return scaled.slice(0, k).reduce((s, x) => s + x, 0) / sum;
 }
 
 export function safeDiv(a: number, b: number): number {
