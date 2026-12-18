@@ -21,11 +21,25 @@ export function median(xs: readonly number[], empty = 0): number {
 }
 
 export function topShare(values: readonly number[], frac = 0.1): number {
-  const xs = [...values].sort((a, b) => b - a);
-  const sum = xs.reduce((s, x) => s + x, 0);
-  if (!sum) return 0;
-  const k = Math.max(1, Math.round(xs.length * frac));
-  return xs.slice(0, k).reduce((s, x) => s + x, 0) / sum;
+  // Counts are finite and non-negative; anything else is not part of
+  // the population (the same convention as gini in @thenetwork/core).
+  // Scale by the maximum before summing so huge finite counts cannot
+  // overflow the total to Infinity and collapse the share to 0
+  // (or NaN when the top slice itself overflows).
+  const xs = values
+    .filter((x) => Number.isFinite(x) && x >= 0)
+    .sort((a, b) => b - a);
+  const max = xs[0];
+  if (max === undefined || max === 0) return 0;
+  const k = Math.min(xs.length, Math.max(1, Math.round(xs.length * frac)));
+  let sum = 0;
+  let top = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const scaled = xs[i]! / max;
+    sum += scaled;
+    if (i < k) top += scaled;
+  }
+  return top / sum;
 }
 
 export function safeDiv(a: number, b: number): number {
