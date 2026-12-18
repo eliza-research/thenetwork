@@ -818,6 +818,9 @@ export function validateReadOnlyAnalyticsSql(rawSql: string): { ok: true; sql: s
   if (!/^(select|with)\b/i.test(stripped)) {
     return { ok: false, error: "Query must start with SELECT or WITH", code: "non_select_forbidden" };
   }
+  if (/\bfor\s+(?:share|key\s+share|no\s+key\s+update)\b/i.test(stripped)) {
+    return { ok: false, error: "Row-locking clauses are not permitted in guarded analytics SQL", code: "mutating_sql_forbidden" };
+  }
   if (FORBIDDEN_SQL_KEYWORDS.test(stripped)) {
     return { ok: false, error: "Mutating, administrative, or restricted SQL functions are blocked", code: "mutating_sql_forbidden" };
   }
