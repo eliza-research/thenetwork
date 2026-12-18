@@ -118,9 +118,13 @@ export function rankExternalRecommendations(
   return rankExternalRecs(items, toCanonicalRankContext(opts, cap, allowExpired), nowMs).map(r => r.rec);
 }
 
-function buildCacheKey(appId: string, query: SanitizedExternalQuery): string {
+function buildCacheKey(appId: string, query: SanitizedExternalQuery, hitlApproved: boolean): string {
   return [
     appId,
+    // AMBER syndicated items fetched under HITL approval must never be
+    // served from cache to a query without that approval (fail-closed),
+    // so the approval state is part of the cache identity.
+    hitlApproved ? "hitl" : "no-hitl",
     query.city,
     query.domain,
     query.kind,
@@ -322,7 +326,7 @@ export class CompositeExternalRecProvider {
     }
 
     const query = sanitized.query;
-    const cacheKey = buildCacheKey(opts.appId, query);
+    const cacheKey = buildCacheKey(opts.appId, query, opts.hitlSyndicatedApproved ?? (this.env.NETWORK_EXTERNAL_SYNDICATED_HITL_APPROVED === "1"));
     const now = this.clock.now();
 
     await this.refreshQuarantineFromPg();
