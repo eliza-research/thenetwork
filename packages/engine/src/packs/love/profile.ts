@@ -203,8 +203,8 @@ function buildProfiles(input: EngineInput, C: (id: MemberId) => MemberId): Map<M
       }
       if (hasApp) appearanceFacets.push(f);
     }
-    const ageVerified = verifyPass ? true : verifyFail ? false : undefined;
-    const appearance = canRatePhotos({ age: m.age, ageVerified: verifyFail ? false : undefined })
+    const ageVerified = verifyFail ? false : verifyPass ? true : undefined;
+    const appearance = canRatePhotos({ age: m.age, ageVerified })
       ? parseAppearance(appearanceFacets.flatMap(f => f.tags)) : undefined;
     const appearanceSources = new Map<string, string>();
     if (appearance) for (const facet of appearanceFacets) for (const tag of facet.tags) {

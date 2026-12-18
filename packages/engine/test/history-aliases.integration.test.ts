@@ -10,7 +10,7 @@ import { runEngine } from "../src/engine.ts";
 import { CAREER_ENGINE_CONFIG, careerPack } from "../src/packs/career/index.ts";
 import { historyOf } from "../src/packs/career/profile.ts";
 import { careerTestWorld } from "../src/packs/career/testkit.ts";
-import { planFromInput, LOVE_ENGINE_CONFIG, lovePack, loveProfiles } from "../src/packs/love/index.ts";
+import { planFromInput, LOVE_ENGINE_CONFIG, lovePack, loveProfiles, makeLovePack } from "../src/packs/love/index.ts";
 import { facet, randomWorld } from "../src/testkit.ts";
 import type { EngineInput, InteractionRecord, Role } from "../src/types.ts";
 import { World } from "../src/world.ts";
@@ -145,4 +145,27 @@ test("a direct date plan refuses current holds and blocks even when they use an 
   expect(plan({ facets: [...input.facets, { ...signal, memberId: partner, tags: ["safety:scam_pattern"] }] })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === partner ? { ...member, state: "paused" } : member) })).toBeNull();
   expect(plan({ members: input.members.map(member => member.id === first ? { ...member, age: 17 } : member) })).toBeNull();
+});
+
+test("a review clearance cannot turn contradictory checks across merged Love records into a required pass", async () => {
+  const input = loveWorld(13, { perCity: 24, minorShare: 0 });
+  const config = { ...LOVE_ENGINE_CONFIG, seed: 13 };
+  const pack = makeLovePack({ verification: { required: true } });
+  const passes = input.members.map(m => facet(m.id, 101, "fact", "checks", ["verify:age:pass", "verify:liveness:pass"], "agent_private"));
+  const verified = { ...input, facets: [...input.facets, ...passes] };
+  const result = await runEngine(verified, config, { pack });
+  const [first, partner] = result.proposals[0]!.participants as [string, string];
+  const plan = (data: EngineInput) => planFromInput(data, first, partner, ["sf", "nyc", "la"], pack.options);
+  expect(plan(verified)?.public).toBe(true);
+  const clearance = { ...facet(first, 102, "fact", "review", ["review:cleared"], "agent_private"), provenance: "vouched" as const, observedAt: input.now };
+  for (const check of ["age", "liveness"]) {
+    const failure = { ...facet("previous", 103, "fact", "check", [`verify:${check}:fail`], "agent_private"), observedAt: input.now - DAY };
+    const data = { ...verified, idAliases: { ...input.idAliases, previous: first }, facets: [...verified.facets, failure, clearance] };
+    expect(plan(data)).toBeNull();
+    expect(plan({ ...data, facets: data.facets.toReversed() })).toBeNull();
+    expect(loveProfiles(data).get(first)!.ageVerified).toBe(check !== "age");
+    const rerun = await runEngine(data, config, { pack });
+    expect(rerun.proposals.some(p => p.participants.includes(first))).toBe(false);
+    expect(plan({ ...data, facets: [...verified.facets, { ...failure, validTo: input.now - 1 }, clearance] })?.public).toBe(true);
+  }
 });
