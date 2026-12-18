@@ -6,7 +6,7 @@ import { DEFAULT_START, generatePersonas, World } from "../../../packages/sim/sr
 import { Projector } from "../src/projector.ts";
 import { RealSource } from "../src/sources/real.ts";
 import { Store, emptyCounters } from "../src/store.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.skipIf(!pgAvailable)("the opt-in rate counts only proposals that reached a member, in game and real mode", async () => {
   const seed = 4;
