@@ -86,6 +86,14 @@ export const EMULATE_DEFAULT_PORTS = {
 
 export const EMULATE_DEFAULT_TICK_MS = 2_000;
 export const EMULATE_DEFAULT_TIME_SCALE = 60;
+export const EMULATE_DEFAULT_CITIES: readonly SeedCity[] = ["nyc", "sf", "la", "chicago", "miami"];
+
+export function normalizeEmulateCities(
+  cities: readonly SeedCity[] | undefined,
+): readonly SeedCity[] {
+  const unique = [...new Set(cities ?? [])];
+  return unique.length > 0 ? unique : [...EMULATE_DEFAULT_CITIES];
+}
 
 export function parseEmulatePort(raw: string | undefined, fallback: number): number {
   const trimmed = raw?.trim();
@@ -311,7 +319,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   );
   const autonomousMatchmaker = opts.autonomousMatchmaker !== false;
   const enableAllMatching = opts.enableAllMatching !== false;
-  const cities: readonly SeedCity[] = opts.cities ?? ["nyc", "sf", "la", "chicago", "miami"];
+  const cities = normalizeEmulateCities(opts.cities);
   const log = createLogger(Boolean(opts.verbose), ephemeral);
 
   const tokens: EmulateStackTokens = {
