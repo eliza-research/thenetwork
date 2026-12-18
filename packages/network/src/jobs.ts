@@ -109,7 +109,9 @@ const OTHER_ROLES = new RegExp(
   "gi",
 );
 const DUTY_ROLE = String.raw`(?:(?!(?:and|or|as|on|for|in|at|to|from|until|with|by)\b)[\w-]+ ){0,3}(?:interns|contractors|freelancers|(?:freelance|temporary|contract|fixed[- ]term) (?:[a-z-]+(?:ers|ors|ists|ants|ents|ians)|staff|hires|help))\b`;
-const DUTY_COLLEAGUES = new RegExp(String.raw`\b(?:(?<!\b(?:looking|wants?|wanting|needs?|needing|plan(?:s|ning)?|hop(?:e|es|ing)|like|love|ready|going|trying|able|happy|open|seek(?:s|ing)?) )to|you(?:['’]ll| will)|who(?:['’]ll| will)?|will) (?:(?:also|help|be) )?(?!(?:be|become|remain|stay|is|are|join|start|work)\b)[a-z]+ ${DUTY_ROLE}(?: (?:and|or) ${DUTY_ROLE})*`, "gi");
+const DUTY_CLAUSE = String.raw`(?:(?:also|help|be) )?(?!(?:be|become|remain|stay|is|are|join|start|work)\b)[a-z]+ ${DUTY_ROLE}(?: (?:and|or) ${DUTY_ROLE})*`;
+const HIRE_DUTY = new RegExp(String.raw`(\b(?:hiring|hire|seeking|looking for|need|want)\s+(?:an?|one)\s+[^.;!?]*?)\b(?:to|who(?:['’]ll| will)?) ${DUTY_CLAUSE}`, "gi");
+const ADDRESSED_DUTY = new RegExp(String.raw`\byou(?:['’]ll| will) ${DUTY_CLAUSE}`, "gi");
 const MODE = "remote|hybrid|on-?site|in[- ]office|in person|work(?:ing)?[- ]from[- ]home|wfh";
 const POSTING_WORK = new RegExp(String.raw`^(?:(?:${MODE})(?: in .+)?|(?:full|part)[- ]?time|${CONTRACT_ROLE}|internship|level *[1-5])$`, "i");
 const EXPERIENCE = /^(?:(?:at least|minimum(?: of)?|min\.?) )?(?:\d+(?: *(?:[-–—]|to) *\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\+? *(?:years?|yrs?)['’]?(?: of)? experience(?: in (.+))?$/;
@@ -364,7 +366,7 @@ export function parsePosting(body: string): PostingDraft {
     d.payMax = undefined;
   }
   roleText = roleText.replace(REFUSED_INTERN, " ").replace(REFUSED_CONTRACT, " ")
-    .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ").replace(DUTY_COLLEAGUES, " ");
+    .replace(REFUSED_NEW_GRAD, " ").replace(OTHER_ROLES, " ").replace(HIRE_DUTY, "$1 ").replace(ADDRESSED_DUTY, " ");
   const levelText = roleText.replace(AREA_TEXT, " ")
     .replace(/\b(?:not|no|never|non)[- ]+(?:interns?|entry[- ]level|junior|jr|mid[- ]level|mid|senior|sr|staff|lead|principal|distinguished|level\s*:?\s*[-+]?\d+(?:\.\d+)?)\b/gi, " ")
     .replace(/\b(?:senior|junior|staff|principal) (?:leadership|management|executives?)\b/gi, " ")

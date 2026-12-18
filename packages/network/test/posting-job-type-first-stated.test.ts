@@ -20,7 +20,9 @@ test("colleagues the new hire will work on are not the posting job type", () => 
   }
   expect(parsePosting("Hiring a data analyst. You'll pay our freelancers. Part-time, $40/hr").jobType).toBe("part_time");
   for (const hire of ["We're looking to hire freelancers, $50/hr", "We need to hire contractors, $90k-$120k", "Hiring a data analyst to work as a freelancer, $60/hr",
-    "Hiring a data analyst who will be a contractor, $90k-$120k", "Hiring a data analyst to start on a temporary basis, $90k-$120k", "Hiring contract engineers to build our API, $100/hr"]) {
+    "Hiring a data analyst who will be a contractor, $90k-$120k", "Hiring a data analyst to start on a temporary basis, $90k-$120k", "Hiring contract engineers to build our API, $100/hr",
+    "We will hire contractors, $90k-$120k, full-time later", "We decided to hire freelancers, $50/hr, full-time later", "Time to hire contractors, $90k-$120k, full-time later",
+    "Hiring up to ten contractors, $80/hr, full-time later"]) {
     expect(parsePosting(hire).jobType, hire).toBe("contract");
   }
 });
