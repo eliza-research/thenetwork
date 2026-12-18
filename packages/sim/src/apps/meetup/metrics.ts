@@ -51,7 +51,7 @@ export function aggregateMeetupRuns(
   const hobbyMeetupsTotal = sum(r => r.counts.hobbyMeetupsTotal);
   const hobbyVenueFitHits = sum(r => r.counts.hobbyVenueFitHits);
 
-  const pokemonTcgCitiesHit = MEETUP_CITIES.filter((city: LaunchCity) =>
+  const pokemonTcgCitiesHit = meetupRuns.length === 0 ? 0 : MEETUP_CITIES.filter((city: LaunchCity) =>
     meetupRuns.every(r => r.cities[city].pokemonTcgAttempts > 0 && r.cities[city].pokemonTcgLgsHits === r.cities[city].pokemonTcgAttempts)
   ).length;
   const loveNonActivityGameStorePicks = sum(r =>
