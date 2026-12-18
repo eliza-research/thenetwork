@@ -201,7 +201,15 @@ export function parseMunicipalOpenDataRows(
     const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.event_name ?? row.name, 140));
     if (!title) continue;
 
-    const rawDesc = cleanExternalSnippet(row.description ?? row.summary ?? row.categories ?? "", 220);
+    const rawDesc =
+      cleanExternalSnippet(row.description ?? "", 220) ||
+      cleanExternalSnippet(row.summary ?? "", 220) ||
+      cleanExternalSnippet(row.categories ?? "", 220);
+    const fullDesc =
+      stripInlineContacts(cleanExternalSnippet(row.description ?? "", 8192)) ||
+      stripInlineContacts(cleanExternalSnippet(row.summary ?? "", 8192)) ||
+      stripInlineContacts(cleanExternalSnippet(row.categories ?? "", 8192));
+    const summaryText = stripInlineContacts(cleanExternalSnippet(row.summary ?? "", 8192));
     const parkNames = cleanExternalSnippet(row.parknames ?? "", 120);
     const venue = stripInlineContacts(
       cleanExternalSnippet(row.location ?? row.parknames ?? row.venue ?? row.site_name ?? "", 120),
@@ -234,7 +242,7 @@ export function parseMunicipalOpenDataRows(
       ...(startsAt !== undefined ? { startsAt } : {}),
       ...(endsAt !== undefined && startsAt !== undefined && endsAt > startsAt ? { endsAt } : {}),
       priceCents: 0,
-      tags: extractMunicipalTags([title, summary, venue, parkNames, rawCategories.join(" ")], rawCategories, isAllAgesSafe),
+      tags: extractMunicipalTags([title, fullDesc, summaryText, venue, parkNames, rawCategories.join(" ")], rawCategories, isAllAgesSafe),
       vettedAllAges: isAllAgesSafe,
       ttlMs: 24 * HOUR,
     });
