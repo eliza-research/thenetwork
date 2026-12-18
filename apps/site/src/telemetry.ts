@@ -136,6 +136,7 @@ export function sendSiteEvent(
     ...(attr?.utmTerm ? { utmTerm: attr.utmTerm } : {}),
     ...(attr?.qrBatch ? { qrBatch: attr.qrBatch } : {}),
     ...(attr?.ref ? { ref: attr.ref } : {}),
+    ...(attr?.landingPath ? { landingPath: attr.landingPath } : {}),
     ...(attr?.referrerHost ? { referrerHost: attr.referrerHost } : {}),
   };
   const body = JSON.stringify(payload);
