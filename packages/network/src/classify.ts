@@ -1649,11 +1649,13 @@ export interface Consent { answer: YesNo; why: ConsentWhy }
 
 /** A time word right after a refusal makes it a refusal of that time, not of the offer ("can't do Thursday"). */
 const TIME_AHEAD = /^\s*(?:(?:do|make|on|at|for|the|that|this|until|till|before|after)\s+)*(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b|first\b|second\b|third\b|last one\b|1st\b|2nd\b|3rd\b|option\b|\d{1,2}(?::\d\d)?\s*(?:am|pm)?\b|mornings?\b|afternoons?\b|evenings?\b|nights?\b|weekends?\b|weekdays?\b|[abc]\b(?!\s+\w{3,}))/;
+/** A time named just before "can't" / "won't" is the time refused, not the offer ("that time won't work"). */
+const CANT_TIME_BEFORE = /(?:^|[^\w'])(?:that|this|the) time\s*$/;
 /** "No" as a refusal: alone, before punctuation, or before these words. "No heavy networking" is not a refusal. */
 const NO_NEXT = "thanks|thank|thx|ty|gracias|sorry|lo siento|i|i'm|im|i'd|i've|i'll|way|can|cannot|can't|cant|not|nope|lol|lmao|haha|unfortunately|wait|actually|really|man|dude|for|to that|to this|this|that|sunday|monday|tuesday|wednesday|thursday|friday|saturday|we|you|it|just|nah|sir|ma'am|go|chance|interest|deal|puedo|quiero|voy|creo|me|por ahora|esta vez|hoy";
 const AVOIDED_PLACE = String.raw` (?:go to|meet (?:at|in)|do|at|in) (?:(?:the|a|an|that|this|any) )?(?:\w+ )?(?:bar|brewery|cafe|club|park|restaurant)s?\b`;
 const DIRECT_WORK_REFUSAL = /\b(?:doesn'?t|does not|didn'?t|did not|isn'?t|is not|not gonna|not going to) work(?: for (?:me|us))?\b/;
-const WORK_REFUSAL_TIME = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat|today|tonight|tomorrow|morning|afternoon|evening|night|weekend|weekday|first|second|third|last|option)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/;
+const WORK_REFUSAL_TIME = /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat|today|tonight|tomorrow|morning|afternoon|evening|night|weekend|weekday|first|second|third|last|option)\b|\b(?:that|this|the) time\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/;
 const PREFER_NOT_REFUSAL = new RegExp(String.raw`\b(?:i'?d |i would |i )?prefer not\b(?!(?: to)?${AVOIDED_PLACE})`);
 const REFUSAL_RX: RegExp[] = [
   new RegExp(`(?:^|[^\\w'])no+(?=\\s*$|\\s*[^\\w\\s']|\\s+(?:${NO_NEXT})\\b)`),
@@ -1737,7 +1739,7 @@ function consentScan(body: string): Consent & { separateYes?: boolean } {
       if (deferred) hedge = true;
       for (const m of x.matchAll(CANT)) {
         if (deferred) continue;
-        if (CANT_HARMLESS.test(x.slice(m.index! + m[0].length)) || TIME_AHEAD.test(x.slice(m.index! + m[0].length))) continue;
+        if (CANT_HARMLESS.test(x.slice(m.index! + m[0].length)) || TIME_AHEAD.test(x.slice(m.index! + m[0].length)) || CANT_TIME_BEFORE.test(x.slice(0, m.index!))) continue;
         refusalAt = Math.min(refusalAt, at + m.index!);
       }
       const am0 = AFFIRM_RX.exec(y);
@@ -1831,7 +1833,7 @@ const exceptSpanIsOnlyExcludedTimes = (span: string) =>
 const DAY_TOKEN = DAY_NAMES.map(([label, abbreviation]) => `${label.toLowerCase()}s?|${abbreviation}`).join("|");
 export const EXACT_COUNTER_DAY = "sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?";
 const OFFERED_TIME_REJECTION = /\b(neither|none of (those|them|these|the (?:times|options|slots))|none (of those )?work|no(ne)? of those (?:times |options |slots )?work|(?:those|these) (?:times |options |slots )?(don'?t|do not|won'?t) work|can'?t do (those|either|any of)|not those times)\b/;
-const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)\b/;
+const SINGULAR_TIME_REJECTION = /\b(?:the|that|this) time (?:(?:is|'s|would be) (?:impossible(?!\s+to\b)|not possible|out(?: of the question)?(?=\s*(?:for (?:me|us)\b|[,;.!?\n]|$|\b(?:but|and|so|though|however)\b))|no good|bad)|(?:doesn'?t|does not|didn'?t|did not|won'?t|will not|can'?t|cannot) work\b)/;
 const BARE_GROUP_REJECTION = /\b(?:both|all) (?:days|times|options|slots) (?:(?:don'?t|do not|won'?t|will not) work|(?:are|is) (?:out|bad|no good|unavailable))\b/;
 const OTHER_TIMES = /\bother times?\b/;
 const NO_OTHER_TIMES = /\b(?:no|not) other times?\b/g;
