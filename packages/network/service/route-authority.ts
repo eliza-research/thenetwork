@@ -1,4 +1,4 @@
-import { parseNetworkRouteAuthorityV1, type NetworkRouteAuthorityV1 } from "../../core/src/svc/contract.ts";
+import { parseNetworkRouteAuthorityV1, type NetworkRouteAuthorityV1 } from "@thenetwork/core/svc/contract";
 
 export interface NetworkRoutePolicy {
   authority: NetworkRouteAuthorityV1;

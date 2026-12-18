@@ -19,7 +19,7 @@ import { buildExchangeJudgeContext, exchangeItemForEntity } from "../../../../en
 import { networkPack } from "../../../../engine/src/packs/network/index.ts";
 import type { EngineInput } from "../../../../engine/src/types.ts";
 import { World } from "../../../../engine/src/world.ts";
-import { deterministicExchangeRef, parseExchangeCommand } from "../../../../network/src/exchange.ts";
+import { deterministicExchangeRef, parseExchangeCommand } from "@thenetwork/network/exchange";
 
 const EXCHANGE_WORLD_START = Date.UTC(2026, 10, 4, 16, 0, 0);
 const CITIES: readonly City[] = ["nyc", "sf"];

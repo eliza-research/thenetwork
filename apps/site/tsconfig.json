@@ -1,5 +1,5 @@
 {
-  "extends": "../../tools/vibestack/tsconfig.base.json",
+  "extends": "../../.vibestack/tsconfig.base.json",
   "compilerOptions": {
     "module": "esnext",
     "moduleResolution": "bundler",
@@ -19,7 +19,7 @@
   },
   "include": [
     "src",
-    "test",
+    "test/render.tsx",
     "prerender.ts",
     "vite.config.ts"
   ]

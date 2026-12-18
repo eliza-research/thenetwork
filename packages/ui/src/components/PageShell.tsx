@@ -1,6 +1,6 @@
 // spec/sitePages.md, "Every page links the privacy policy and the terms in its footer"
 import type { ComponentProps } from "react";
-import type { Brand } from "../../../core/src/generated/brandIdentity.ts";
+import type { Brand } from "@thenetwork/core/rules/brandIdentity";
 import { cn } from "../lib/cn.ts";
 import { SiteFooter } from "./SiteFooter.tsx";
 import { SkipLink } from "./SkipLink.tsx";

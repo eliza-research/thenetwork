@@ -77,34 +77,34 @@ describe("OtpService per-IP rate limiting across IPv4-mapped and embedded-IPv4 I
       { hashKey: "test-hash-key", now: () => t, limits: { perIpPerHour: 2 } },
     );
 
-    expect((await otp.start(APPS.slop, "+13125550101", "198.51.100.1", false)).ok).toBe(true);
-    expect((await otp.start(APPS.slop, "+13125550102", "::ffff:c633:6401", false)).ok).toBe(true);
+    expect((await otp.start(APPS.love, "+13125550101", "198.51.100.1", false)).ok).toBe(true);
+    expect((await otp.start(APPS.love, "+13125550102", "::ffff:c633:6401", false)).ok).toBe(true);
     // Third send from same IPv4 in expanded IPv4-mapped form must be rate-limited.
-    expect(await otp.start(APPS.slop, "+13125550103", "0:0:0:0:0:ffff:198.51.100.1", false)).toMatchObject({
+    expect(await otp.start(APPS.love, "+13125550103", "0:0:0:0:0:ffff:198.51.100.1", false)).toMatchObject({
       ok: false,
       error: "rate_limited",
     });
-    expect(await otp.start(APPS.slop, "+13125550104", "0::ffff:198.51.100.1", false)).toMatchObject({
+    expect(await otp.start(APPS.love, "+13125550104", "0::ffff:198.51.100.1", false)).toMatchObject({
       ok: false,
       error: "rate_limited",
     });
 
     // An unrelated IPv4 client in hex IPv4-mapped notation must NOT share a bucket with 198.51.100.1 or ::1.
-    expect((await otp.start(APPS.slop, "+13125550105", "::ffff:cb00:7105", false)).ok).toBe(true);
-    expect((await otp.start(APPS.slop, "+13125550106", "::ffff:cb00:7105", false)).ok).toBe(true);
-    expect(await otp.start(APPS.slop, "+13125550110", "203.0.113.5", false)).toMatchObject({
+    expect((await otp.start(APPS.love, "+13125550105", "::ffff:cb00:7105", false)).ok).toBe(true);
+    expect((await otp.start(APPS.love, "+13125550106", "::ffff:cb00:7105", false)).ok).toBe(true);
+    expect(await otp.start(APPS.love, "+13125550110", "203.0.113.5", false)).toMatchObject({
       ok: false,
       error: "rate_limited",
     });
     // Exhausting ::ffff:cb00:7105 must not exhaust ::1 (0:0:0:0::/64) or another hex IPv4-mapped client.
-    expect((await otp.start(APPS.slop, "+13125550111", "::1", false)).ok).toBe(true);
-    expect((await otp.start(APPS.slop, "+13125550112", "::ffff:0102:0304", false)).ok).toBe(true);
+    expect((await otp.start(APPS.love, "+13125550111", "::1", false)).ok).toBe(true);
+    expect((await otp.start(APPS.love, "+13125550112", "::ffff:0102:0304", false)).ok).toBe(true);
 
     t += 3_600_000;
     // IPv6 /64 client cannot bypass its /64 bucket by encoding the interface id as an embedded IPv4 tail.
-    expect((await otp.start(APPS.slop, "+13125550107", "2001:db8:1:2::1", false)).ok).toBe(true);
-    expect((await otp.start(APPS.slop, "+13125550108", "2001:db8:1:2:3:4:198.51.100.1", false)).ok).toBe(true);
-    expect(await otp.start(APPS.slop, "+13125550109", "2001:db8:1:2:3:4:198.51.100.2", false)).toMatchObject({
+    expect((await otp.start(APPS.love, "+13125550107", "2001:db8:1:2::1", false)).ok).toBe(true);
+    expect((await otp.start(APPS.love, "+13125550108", "2001:db8:1:2:3:4:198.51.100.1", false)).ok).toBe(true);
+    expect(await otp.start(APPS.love, "+13125550109", "2001:db8:1:2:3:4:198.51.100.2", false)).toMatchObject({
       ok: false,
       error: "rate_limited",
     });

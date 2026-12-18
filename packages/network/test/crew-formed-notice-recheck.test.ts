@@ -52,15 +52,15 @@ test("a waiting crew-formed notice still arrives while the crew stands", async (
 test("the stored crew-formed check follows the crew roster", () => {
   const state = {
     declinedIds: [],
-    plans: { crews: [{ id: "crew1", members: ["friends:a", "friends:b"] }] },
+    plans: { crews: [{ id: "crew1", members: ["friendship:a", "friendship:b"] }] },
   } as unknown as NetworkState;
-  const key = crewFormedDeliveryKey("crew1", "friends:a");
+  const key = crewFormedDeliveryKey("crew1", "friendship:a");
   const sequencedKey = `${key}:7`;
-  expect(storedCrewFormedCurrent(state, "friends:a", key)).toBe(true);
-  expect(storedCrewFormedCurrent(state, "friends:a", sequencedKey)).toBe(true);
-  expect(storedCrewFormedCurrent(state, "friends:c", key)).toBe(false);
-  expect(storedCrewFormedCurrent(state, "friends:a", `${key}:bad`)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friendship:a", key)).toBe(true);
+  expect(storedCrewFormedCurrent(state, "friendship:a", sequencedKey)).toBe(true);
+  expect(storedCrewFormedCurrent(state, "friendship:c", key)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friendship:a", `${key}:bad`)).toBe(false);
   state.plans!.crews = [];
-  expect(storedCrewFormedCurrent(state, "friends:a", key)).toBe(false);
-  expect(storedCrewFormedCurrent(state, "friends:a", sequencedKey)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friendship:a", key)).toBe(false);
+  expect(storedCrewFormedCurrent(state, "friendship:a", sequencedKey)).toBe(false);
 });

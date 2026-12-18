@@ -85,7 +85,7 @@ test("a past date reference neither books nor replaces the active time choice", 
   const world = new Mini([
     { id: "rae", name: "Rae", age: 29, romance: { is: "woman", seeks: ["man"] } },
     { id: "sam", name: "Sam", age: 31, romance: { is: "man", seeks: ["woman"] } },
-  ], { app: "slop", plans: false, growth: false, inlineJudge: holdEveryItem.inline, hooks: {
+  ], { app: "love", plans: false, growth: false, inlineJudge: holdEveryItem.inline, hooks: {
     timeOptions: () => [thursday, saturday, sunday].map(start => ({ start, end: start + HOUR })),
     venue: () => ({ id: "test-cafe", name: "Cafe", neighborhood: "Downtown", lat: 40.7, lng: -74 }),
   }, understand: async (text, ctx) => text === pastReply ? {
@@ -125,7 +125,7 @@ test.each([
   const world = new Mini([
     { id: "rae", name: "Rae", age: 29, romance: { is: "woman", seeks: ["man"] } },
     { id: "sam", name: "Sam", age: 31, romance: { is: "man", seeks: ["woman"] } },
-  ], { app: "slop", plans: false, growth: false, inlineJudge: holdEveryItem.inline, hooks: {
+  ], { app: "love", plans: false, growth: false, inlineJudge: holdEveryItem.inline, hooks: {
     timeOptions: () => starts.map(start => ({ start, end: start + HOUR })),
     venue: () => ({ id: "test-cafe", name: "Cafe", neighborhood: "Downtown", lat: 40.7, lng: -74 }),
   } });

@@ -27,7 +27,7 @@ import {
 } from "../src/index.ts";
 import { understandPrompt } from "../src/extract.ts";
 import { createRelayClefCache, relayClassifierFromEnv } from "../service/relay-endpoint.ts";
-import { hireSeatCurrent, readHireEvidence } from "../src/peon-hire-dispatch.ts";
+import { hireSeatCurrent, readHireEvidence } from "../src/career-hire-dispatch.ts";
 import { seatIdOf } from "../src/jobs.ts";
 import { isDevLoopbackAllowed, resolvePublicHttpsUrl } from "../../core/src/dev-loopback.ts";
 import { llmUsageForDay } from "../service/review-judge.ts";
@@ -154,12 +154,12 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(la.net.venuePassesRedLines(cafe, ["day1", "d2"], fourPmLaMs, CITY_TZ.nyc)).toBe(false);
 
     // hv:spend:lowtier caps budget tier to 1 and live VenueManager quarantines are respected by pickVenueWithRedLines
-    const firstPick = la.net.pickVenueWithRedLines(["d1", "d2"], fourPmLaMs, { city: "la", mode: "date" });
+    const firstPick = la.net.pickVenueWithRedLines(["d1", "d2"], fourPmLaMs, { city: "la", mode: "love" });
     expect(firstPick.primary).toBeDefined();
     expect(firstPick.primary!.venue.priceTier).toBeLessThanOrEqual(1);
     const chosenId = firstPick.primary!.venue.id;
     la.net.venues.quarantineVenue(chosenId, "d1", fourPmLaMs);
-    const secondPick = la.net.pickVenueWithRedLines(["d1", "d2"], fourPmLaMs, { city: "la", mode: "date" });
+    const secondPick = la.net.pickVenueWithRedLines(["d1", "d2"], fourPmLaMs, { city: "la", mode: "love" });
     expect(secondPick.primary?.venue.id).not.toBe(chosenId);
   });
 
@@ -249,7 +249,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     });
     minorCoord.registerMeetup({
       meetupId: "m-minor",
-      app: "friends",
+      app: "friendship",
       city: "sf",
       startMs,
       participants: ["t1", "t2"],
@@ -700,7 +700,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       privateFacts: () => ({ forbidden: [], canaries: [] }),
       send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
     });
-    gapCoord.registerMeetup({ meetupId: "teen-gap", app: "friends", city: "sf", startMs, participants: ["t14", "t18"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
+    gapCoord.registerMeetup({ meetupId: "teen-gap", app: "friendship", city: "sf", startMs, participants: ["t14", "t18"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
     const gapRes = gapCoord.handleInbound("t14", "The place is closed!", startMs - 10 * MINUTE);
     expect(gapRes.blockedReason).toBe("minor_policy");
     expect(gapRes.relayedTo).toEqual([]);
@@ -717,7 +717,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       privateFacts: () => ({ forbidden: [], canaries: [] }),
       send: (to, body, meta) => void sent.push({ to, body, kind: meta.kind }),
     });
-    stoppedCoord.registerMeetup({ meetupId: "teen-stopped", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
+    stoppedCoord.registerMeetup({ meetupId: "teen-stopped", app: "friendship", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: safeBackup.id });
     expect(stoppedCoord.handleInbound("t16", "The place is closed!", startMs - 10 * MINUTE).blockedReason).toBe("minor_policy");
 
     // 3. Valid teen meetup MUST reject alcohol-centric backup venue AND filter canary via LeakGuard
@@ -732,11 +732,11 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       privateFacts: () => ({ forbidden: [], canaries: ["CANARY-XYZ-999"] }),
       send: (_to, body) => void teenAlcSent.push(body),
     });
-    teenAlcCoord.registerMeetup({ meetupId: "teen-alc", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: breweryBackup.id });
+    teenAlcCoord.registerMeetup({ meetupId: "teen-alc", app: "friendship", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: breweryBackup.id });
     expect(teenAlcCoord.handleInbound("t16", "The place is full!", startMs - 10 * MINUTE).pivotedToVenueId).toBeUndefined();
     expect(teenAlcSent).toEqual([]);
 
-    teenAlcCoord.registerMeetup({ meetupId: "teen-canary", app: "friends", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: canaryBackup.id });
+    teenAlcCoord.registerMeetup({ meetupId: "teen-canary", app: "friendship", city: "sf", startMs, participants: ["t16", "t17"], primaryVenueId: primary.id, backupVenueId: canaryBackup.id });
     const canaryRes = teenAlcCoord.handleInbound("t16", "The place is full!", startMs - 10 * MINUTE, "teen-canary");
     expect(canaryRes.relayedTo).toEqual([]);
     expect(teenAlcSent).toEqual([]);
@@ -752,12 +752,12 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       privateFacts: () => ({ forbidden: [], canaries: [] }),
       send: (to, _body, meta) => void panicSent.push({ to, kind: meta.kind }),
     });
-    panicCoord.registerMeetup({ meetupId: "m-panic-nobackup", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    panicCoord.registerMeetup({ meetupId: "m-panic-nobackup", app: "love", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
     const noBackupRes = panicCoord.handleInbound("a1", "The place is full!", startMs - 5 * MINUTE, "m-panic-nobackup");
     expect(noBackupRes.relayedTo).toEqual(["a1"]);
     expect(panicSent.some(s => s.to === "b1")).toBe(false);
 
-    panicCoord.registerMeetup({ meetupId: "m-panic-wait", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    panicCoord.registerMeetup({ meetupId: "m-panic-wait", app: "love", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
     panicCoord.handleInbound("a1", "I'm here!", startMs, "m-panic-wait");
     panicSent.length = 0;
     panicCoord.tick(startMs + 13 * MINUTE);
@@ -775,7 +775,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
       privateFacts: () => ({ forbidden: [], canaries: [] }),
       send: (to, _body, meta) => void orderSent.push({ to, kind: meta.kind }),
     });
-    orderCoord.registerMeetup({ meetupId: "m-order", app: "slop", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
+    orderCoord.registerMeetup({ meetupId: "m-order", app: "love", city: "sf", startMs, participants: ["a1", "b1"], primaryVenueId: primary.id });
     orderCoord.handleInbound("a1", "I'm here!", startMs, "m-order");
     orderSent.length = 0;
     const firstTick = orderCoord.tick(startMs + 20 * MINUTE);
@@ -844,7 +844,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     });
     coord.registerMeetup({
       meetupId: "m-teen-wide-pivot",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       participants: ["t1", "t2"],
       primaryVenueId: primary!.id,
@@ -857,18 +857,18 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     expect(sent.filter(s => s.kind === "backup_pivot").length).toBe(2);
   });
 
-  test("readHireEvidence detects jobType, timezone, and business:* tag edits", () => {
+  test("readHireEvidence detects jobType, timezone, and career:* tag edits", () => {
     const now = START;
     const seatId = seatIdOf("post-1");
     const baseRecords = {
       intents: [
-        { id: "post-1", app: "peon" as const, memberId: "mgr1", objective: "Hire: Backend", category: "professional" as const, details: "business:job", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
-        { id: "search-1", app: "peon" as const, memberId: "cand1", objective: "Find Backend", category: "professional" as const, details: "business:search", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+        { id: "post-1", app: "career" as const, memberId: "mgr1", objective: "Hire: Backend", category: "professional" as const, details: "career:job", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
+        { id: "search-1", app: "career" as const, memberId: "cand1", objective: "Find Backend", category: "professional" as const, details: "career:search", horizonDays: 30, status: "active" as const, createdAt: now - HOUR },
       ],
       facets: [
-        { id: "f1", app: "peon" as const, memberId: "mgr1", kind: "fact" as const, value: "Acme", tags: ["business:company:acme", "business:verified"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
-        { id: "f2", app: "peon" as const, memberId: "mgr1", kind: "goal" as const, value: "Backend", tags: ["business:posting:post-1", "business:family:backend", "business:pay:150-200", "business:mode:remote", "business:job_type:full_time", "business:tz:America/New_York", "business:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
-        { id: "f3", app: "peon" as const, memberId: "cand1", kind: "goal" as const, value: "Cand", tags: ["business:entity:candidate", "business:family:backend", "business:mode:remote", "business:job_type:full_time", "business:tz:America/New_York"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f1", app: "career" as const, memberId: "mgr1", kind: "fact" as const, value: "Acme", tags: ["career:company:acme", "career:verified"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f2", app: "career" as const, memberId: "mgr1", kind: "goal" as const, value: "Backend", tags: ["career:posting:post-1", "career:family:backend", "career:pay:150-200", "career:mode:remote", "career:job_type:full_time", "career:tz:America/New_York", "career:openings:1"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
+        { id: "f3", app: "career" as const, memberId: "cand1", kind: "goal" as const, value: "Cand", tags: ["career:entity:candidate", "career:family:backend", "career:mode:remote", "career:job_type:full_time", "career:tz:America/New_York"], scope: "matchable" as const, provenance: "said" as const, confidence: 1, status: "confirmed" as const },
       ],
     };
     const ev1 = readHireEvidence(baseRecords, { id: seatId, manager: "mgr1" }, "cand1", now, false);
@@ -881,13 +881,13 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     // Editing posting jobType or candidate timezone invalidates hireSeatCurrent.
     const editedPosting = {
       ...baseRecords,
-      facets: baseRecords.facets.map(f => f.id === "f2" ? { ...f, tags: f.tags.map(t => t === "business:job_type:full_time" ? "business:job_type:contract" : t) } : f),
+      facets: baseRecords.facets.map(f => f.id === "f2" ? { ...f, tags: f.tags.map(t => t === "career:job_type:full_time" ? "career:job_type:contract" : t) } : f),
     };
     expect(hireSeatCurrent(seat, readHireEvidence(editedPosting, { id: seatId, manager: "mgr1" }, "cand1", now, false))).toBe(false);
 
     const editedCand = {
       ...baseRecords,
-      facets: baseRecords.facets.map(f => f.id === "f3" ? { ...f, tags: f.tags.map(t => t === "business:tz:America/New_York" ? "business:tz:America/Los_Angeles" : t) } : f),
+      facets: baseRecords.facets.map(f => f.id === "f3" ? { ...f, tags: f.tags.map(t => t === "career:tz:America/New_York" ? "career:tz:America/Los_Angeles" : t) } : f),
     };
     expect(hireSeatCurrent(seat, readHireEvidence(editedCand, { id: seatId, manager: "mgr1" }, "cand1", now, false))).toBe(false);
   });
@@ -906,7 +906,7 @@ describe("Pass 2 safety, routing, and performance regressions", () => {
     });
     coord.registerMeetup({
       meetupId: "m-group-remove",
-      app: "friends",
+      app: "friendship",
       city: "nyc",
       startMs,
       participants: ["a1", "b1", "c1"],

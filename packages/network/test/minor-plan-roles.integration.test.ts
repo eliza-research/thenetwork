@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DAY, HOUR, type InitialInviteReceipt } from "@thenetwork/core";
-import { FRIENDS_PLANS, friendsPack, type plans } from "@thenetwork/engine";
+import { FRIENDSHIP_PLANS, friendshipPack, type plans } from "@thenetwork/engine";
 import { bookingNoticeReceiptKey, meetingFeedbackKey } from "../src/network.ts";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { Mini } from "./mini.ts";
@@ -158,11 +158,11 @@ test("a replacement plan closes when a member asked about the plan it follows is
 });
 
 test("a repeat plan in review closes when a member asked about the table it repeats is found to be a minor", async () => {
-  const { w, completed, due } = await settledFriendsTable();
+  const { w, completed, due } = await settledFriendshipTable();
   w.clock.set(due);
   await w.net.tick(w.clock.now());
   const repeat = () => w.net.exportState().opps.find(o => o.plan?.repeatOf === completed)!;
-  expect(repeat()).toMatchObject({ generator: "friends_repeat", stage: "review", participants: ["a", "b", "c"], plan: { repeatOf: completed } });
+  expect(repeat()).toMatchObject({ generator: "friendship_repeat", stage: "review", participants: ["a", "b", "c"], plan: { repeatOf: completed } });
   heldFor(w, repeat().id);
   expect(w.net.reviewQueue().map(i => i.oppId)).toEqual([repeat().id]);
   await w.say("e", "I'm 16, is that ok?");
@@ -171,11 +171,11 @@ test("a repeat plan in review closes when a member asked about the table it repe
 });
 
 test("a repeat plan closes at its quorum when a member asked about the table it repeats is now a minor by the record", async () => {
-  const { w, completed, due } = await settledFriendsTable();
+  const { w, completed, due } = await settledFriendshipTable();
   w.clock.set(due);
   await w.net.tick(w.clock.now());
   const repeat = () => w.net.exportState().opps.find(o => o.plan?.repeatOf === completed)!;
-  expect(repeat()).toMatchObject({ generator: "friends_repeat", stage: "review", participants: ["a", "b", "c"] });
+  expect(repeat()).toMatchObject({ generator: "friendship_repeat", stage: "review", participants: ["a", "b", "c"] });
   staffApprove(w, repeat().id);
   const asked = (id: string) => w.sent.some(s => s.to === id && s.meta.proposalId === repeat().id);
   for (const id of ["a", "b"]) {
@@ -192,14 +192,14 @@ test("a repeat plan closes at its quorum when a member asked about the table it 
 });
 
 test("a table whose alternate joined with no record age and stated 30 gets a repeat", async () => {
-  const { w, completed, due } = await settledFriendsTable(null, false);
+  const { w, completed, due } = await settledFriendshipTable(null, false);
   w.clock.set(due);
   await w.net.tick(w.clock.now());
-  expect(w.net.exportState().opps.find(o => o.plan?.repeatOf === completed)).toMatchObject({ generator: "friends_repeat", participants: ["a", "b", "c"] });
+  expect(w.net.exportState().opps.find(o => o.plan?.repeatOf === completed)).toMatchObject({ generator: "friendship_repeat", participants: ["a", "b", "c"] });
 });
 
 test("a table whose asked member's record age went under 18 before the member was forgotten never gets a repeat", async () => {
-  const { w, completed, due } = await settledFriendsTable(null, false);
+  const { w, completed, due } = await settledFriendshipTable(null, false);
   w.members.find(m => m.id === "e")!.age = 16;
   await w.net.tick(w.clock.now());
   w.net.forgetMember("e");
@@ -210,7 +210,7 @@ test("a table whose asked member's record age went under 18 before the member wa
 });
 
 test("a table a declined child was asked about never gets a repeat", async () => {
-  const { w, completed, due } = await settledFriendsTable(null);
+  const { w, completed, due } = await settledFriendshipTable(null);
   w.clock.set(due);
   await w.say("e", "I am 12 years old");
   expect(w.net.isDeclined("e")).toBe(true);
@@ -220,13 +220,13 @@ test("a table a declined child was asked about never gets a repeat", async () =>
   expect(w.net.reviewQueue()).toEqual([]);
 });
 
-async function settledFriendsTable(eAge: number | null = 30, eAnswered = true) {
+async function settledFriendshipTable(eAge: number | null = 30, eAnswered = true) {
   const activity = "coffee_crawl";
   const venue = PLAN_VENUES.find(v => v.activities.includes(activity))!;
   const ids = ["a", "b", "c"];
   const w = new Mini([...ids, "e"].map((id, index) => ({ id, name: ["Ari", "Ben", "Cara", "Eve"][index]!, age: id === "e" ? eAge ?? undefined : 30,
-    area: venue.area, interests: ["coffee", "climbing"] })), { app: "friends", pack: friendsPack, inlineJudge: holdEveryItem.inline, plans: true,
-    plansConfig: { ...FRIENDS_PLANS, crews: { ...FRIENDS_PLANS.crews, enabled: false } } });
+    area: venue.area, interests: ["coffee", "climbing"] })), { app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline, plans: true,
+    plansConfig: { ...FRIENDSHIP_PLANS, crews: { ...FRIENDSHIP_PLANS.crews, enabled: false } } });
   w.verify(...ids, "e");
   await w.onboard(...ids);
   if (eAge === null) await w.onboardStatingThirty("e");
@@ -269,7 +269,7 @@ async function crewFromATableEWasAskedAbout() {
   const venue = PLAN_VENUES.find(v => v.activities.includes(activity))!;
   const ids = ["a", "b", "c", "d", "e"];
   const w = new Mini(ids.map((id, index) => ({ id, name: ["Ari", "Ben", "Cara", "Dov", "Eve"][index]!, age: id === "e" ? undefined : 30, area: venue.area,
-    interests: ["coffee", "climbing"] })), { app: "friends", pack: friendsPack, inlineJudge: holdEveryItem.inline, plans: true, plansConfig: FRIENDS_PLANS });
+    interests: ["coffee", "climbing"] })), { app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline, plans: true, plansConfig: FRIENDSHIP_PLANS });
   w.verify(...ids);
   await w.onboard("a", "b", "c", "d");
   await w.onboardStatingThirty("e");
@@ -299,7 +299,7 @@ async function crewOfFour(statesThirty?: string) {
   const venue = PLAN_VENUES.find(v => v.activities.includes(activity))!;
   const ids = ["a", "b", "c", "d"];
   const w = new Mini(ids.map((id, index) => ({ id, name: ["Ari", "Ben", "Cara", "Dov"][index]!, age: id === statesThirty ? undefined : 30, area: venue.area,
-    interests: ["coffee", "climbing"] })), { app: "friends", pack: friendsPack, inlineJudge: holdEveryItem.inline, plans: true, plansConfig: FRIENDS_PLANS });
+    interests: ["coffee", "climbing"] })), { app: "friendship", pack: friendshipPack, inlineJudge: holdEveryItem.inline, plans: true, plansConfig: FRIENDSHIP_PLANS });
   w.verify(...ids);
   await w.onboard(...ids.filter(id => id !== statesThirty));
   if (statesThirty) await w.onboardStatingThirty(statesThirty);
