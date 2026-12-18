@@ -10,7 +10,7 @@ import { PgPeopleStore } from "../src/pg-store.ts";
 import { MemoryPeopleStore, type PeopleStore } from "../src/store.ts";
 import { dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
-const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", slop: "localhost:5102", peon: "localhost:5103", friends: "localhost:5104" };
+const HOST: Record<AppId, string> = { ntwrk: "localhost:5101", love: "localhost:5102", career: "localhost:5103", friendship: "localhost:5104" };
 let seq = 0;
 const newPhone = () => { seq++; return `+1${String(312 + Math.floor(seq / 100))}55501${String(seq % 100).padStart(2, "0")}`; };
 
@@ -58,14 +58,14 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
 
   test("PLAT-15 ten parallel joins with one phone: one person, one membership, one member, one opt-in", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await c.login("friends", phone);
-    const body = { firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.friends.consent.text } };
-    const rs = await Promise.all(Array.from({ length: 10 }, () => c.call("friends", "POST", "/api/join", body, { cookie })));
+    const cookie = await c.login("friendship", phone);
+    const body = { firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.friendship.consent.text } };
+    const rs = await Promise.all(Array.from({ length: 10 }, () => c.call("friendship", "POST", "/api/join", body, { cookie })));
     expect(rs.every(r => r.status === 200)).toBe(true);
     expect(c.joined.length).toBe(1);
     const person = (await c.api.accounts.personFor(phone))!;
     expect((await store.memberships(person.id)).length).toBe(1);
-    expect((await store.consentEvents(phone, "friends")).length).toBe(1);
+    expect((await store.consentEvents(phone, "friendship")).length).toBe(1);
   });
 
   test("PLAT-02 the lowest age is monotone per phone: random ages across apps and delete-all never let an older age through", async () => {
@@ -76,7 +76,7 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
       await c.api.accounts.invite(APPS.ntwrk, phone);
       for (let step = 0; step < 6; step++) {
         c.clock.t += 3_600_000; // past the 3-codes-an-hour limit for one number
-        const app = (["slop", "peon", "friends", "ntwrk"] as AppId[])[Math.floor(r() * 4)]!;
+        const app = (["love", "career", "friendship", "ntwrk"] as AppId[])[Math.floor(r() * 4)]!;
         if (r() < 0.2) {
           const ck = await c.login(app, phone);
           await c.call(app, "POST", "/api/me/delete", { scope: "all" }, { cookie: ck });
@@ -100,8 +100,8 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
 
   test("PLAT-21 a malformed cookie on the domain is ignored: /api/me answers 401, never 500", async () => {
     const c = make(store);
-    for (const cookie of ["a=%E0%A4%A", "%zz=1; sid_slop=%", "sid_slop=%E0%A4%A; other=1", "=;;=", "sid_slop"]) {
-      expect([cookie, (await c.call("slop", "GET", "/api/me", undefined, { cookie })).status]).toEqual([cookie, 401]);
+    for (const cookie of ["a=%E0%A4%A", "%zz=1; sid_love=%", "sid_love=%E0%A4%A; other=1", "=;;=", "sid_love"]) {
+      expect([cookie, (await c.call("love", "GET", "/api/me", undefined, { cookie })).status]).toEqual([cookie, 401]);
     }
     const r = rng(3);
     for (let i = 0; i < 300; i++) {
@@ -112,13 +112,13 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
 
   test("PLAT-24 only the app's canonical opt-in wording is accepted; the ledger stores that text and its version", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await c.login("peon", phone);
+    const cookie = await c.login("career", phone);
     const joinWith = (consent: { sms: boolean; wording?: unknown; version?: unknown }) =>
-      c.call("peon", "POST", "/api/join", { firstName: "Ana", age: 30, consent }, { cookie });
-    const approved = APPS.peon.consent;
+      c.call("career", "POST", "/api/join", { firstName: "Ana", age: 30, consent }, { cookie });
+    const approved = APPS.career.consent;
     const bad = await joinWith({ sms: true, wording: "I agree to nothing in particular" });
     expect(bad.body).toEqual({ ok: false, error: "consent_wording" });
-    const otherApp = await joinWith({ sms: true, wording: APPS.slop.consent.text, version: approved.version });
+    const otherApp = await joinWith({ sms: true, wording: APPS.love.consent.text, version: approved.version });
     expect(otherApp.body.error).toBe("consent_wording");
     for (const submitted of [
       { sms: true, wording: "   ", version: approved.version },
@@ -128,59 +128,59 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
     }
     expect(await store.findPhone(phone)).toBeUndefined();
     expect(await store.ageFloorRecord(c.api.accounts.phoneHash(phone))).toBeUndefined();
-    expect(await store.consentEvents(phone, "peon")).toEqual([]);
+    expect(await store.consentEvents(phone, "career")).toEqual([]);
     const ok = await joinWith({ sms: true, wording: `  ${approved.text.replace(/ /g, "\n ")} ` });
     expect(ok.status).toBe(200);
     expect((await joinWith({ sms: true, wording: approved.text, version: approved.version })).status).toBe(200);
-    expect((await store.consentEvents(phone, "peon")).map(e => [e.wording, e.wordingVersion])).toEqual([[approved.text, approved.version]]);
+    expect((await store.consentEvents(phone, "career")).map(e => [e.wording, e.wordingVersion])).toEqual([[approved.text, approved.version]]);
   });
 
   test("CSRF: a non-JSON POST, a cross-site Origin and a cross-site fetch are refused; same-site passes", async () => {
     const c = make(store);
     const phone = newPhone();
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", `phone=${phone}`, { "content-type": "application/x-www-form-urlencoded" })).status).toBe(415);
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone }, { origin: "https://evil.example" })).status).toBe(403);
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone }, { origin: "http://localhost:5103" })).status).toBe(403); // another app's site
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone }, { origin: "http://localhost:5102", "sec-fetch-site": "same-origin" })).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", `phone=${phone}`, { "content-type": "application/x-www-form-urlencoded" })).status).toBe(415);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone }, { origin: "http://localhost:5103" })).status).toBe(403); // another app's site
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone }, { origin: "http://localhost:5102", "sec-fetch-site": "same-origin" })).status).toBe(200);
   });
 
   test("PLAT-27 a body over 16 KB gets 413 before it is parsed", async () => {
     const c = make(store);
     const big = JSON.stringify({ phone: newPhone(), pad: "x".repeat(MAX_API_BODY_BYTES) });
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", big)).status).toBe(413);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", big)).status).toBe(413);
   });
 
   test("platform-26 twenty parallel starts for one number send one SMS; a number gets at most 6 codes a day", async () => {
     const c = make(store), phone = newPhone();
     const before = c.sends();
-    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => c.call("slop", "POST", "/api/auth/otp/start", { phone }, { "x-real-ip": `198.18.1.${i}` })));
+    const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => c.call("love", "POST", "/api/auth/otp/start", { phone }, { "x-real-ip": `198.18.1.${i}` })));
     expect(c.sends() - before).toBe(1);
     expect(rs.filter(r => r.status === 200).length).toBe(1);
     // The daily cap across hours: 3 an hour, 6 a day.
     const d = make(store), p2 = newPhone();
     d.clock.t = Date.UTC(2026, 9, 11, 0, 0, 1);
     const day: number[] = [];
-    for (let h = 0; h < 3; h++) for (let i = 0; i < 3; i++) { day.push((await d.call("peon", "POST", "/api/auth/otp/start", { phone: p2 }, { "x-real-ip": `198.18.2.${h * 3 + i}` })).status); d.clock.t += 31_000 + (i === 2 ? 3_600_000 : 0); }
+    for (let h = 0; h < 3; h++) for (let i = 0; i < 3; i++) { day.push((await d.call("career", "POST", "/api/auth/otp/start", { phone: p2 }, { "x-real-ip": `198.18.2.${h * 3 + i}` })).status); d.clock.t += 31_000 + (i === 2 ? 3_600_000 : 0); }
     expect(day.filter(x => x === 200).length).toBe(6);
   });
 
   test("platform-3 a number not seen for 12 months (a possible new owner) logs in: no membership shown, export and delete answer 403 review, the old data stays", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await c.login("slop", phone);
-    expect((await c.call("slop", "POST", "/api/join", { firstName: "Old", age: 31, consent: { sms: true, wording: APPS.slop.consent.text } }, { cookie })).status).toBe(200);
+    const cookie = await c.login("love", phone);
+    expect((await c.call("love", "POST", "/api/join", { firstName: "Old", age: 31, consent: { sms: true, wording: APPS.love.consent.text } }, { cookie })).status).toBe(200);
     const person = (await c.api.accounts.personFor(phone))!;
     // 13 months later someone with the number logs in again.
     c.clock.t += 395 * 24 * 3_600_000;
-    const fresh = await c.login("slop", phone);
+    const fresh = await c.login("love", phone);
     expect(await c.api.accounts.held(phone)).toBe(true);
-    const me = await c.call("slop", "GET", "/api/me", undefined, { cookie: fresh });
+    const me = await c.call("love", "GET", "/api/me", undefined, { cookie: fresh });
     expect(me.status).toBe(200);
     expect(me.body).toMatchObject({ membership: null, canJoin: false, reason: "review" });
     expect(me.text).not.toContain("Old");
-    expect((await c.call("slop", "GET", "/api/me/export", undefined, { cookie: fresh })).body).toMatchObject({ ok: false, error: "review" });
-    for (const scope of ["app", "all"]) expect((await c.call("slop", "POST", "/api/me/delete", { scope }, { cookie: fresh })).status).toBe(403);
-    expect((await c.call("slop", "POST", "/api/join", { firstName: "New", age: 25, consent: { sms: true, wording: APPS.slop.consent.text } }, { cookie: fresh })).body).toMatchObject({ ok: false, error: "review" });
+    expect((await c.call("love", "GET", "/api/me/export", undefined, { cookie: fresh })).body).toMatchObject({ ok: false, error: "review" });
+    for (const scope of ["app", "all"]) expect((await c.call("love", "POST", "/api/me/delete", { scope }, { cookie: fresh })).status).toBe(403);
+    expect((await c.call("love", "POST", "/api/join", { firstName: "New", age: 25, consent: { sms: true, wording: APPS.love.consent.text } }, { cookie: fresh })).body).toMatchObject({ ok: false, error: "review" });
     expect((await store.memberships(person.id)).filter(m => m.state !== "removed").length).toBe(1);
   });
 
@@ -188,12 +188,12 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
     const c = make(store);
     const knowns = [newPhone(), newPhone(), newPhone()];
     const unknowns = [newPhone(), newPhone(), newPhone()];
-    await c.call("slop", "POST", "/api/join", {}, {}); // no session: 401, nothing changes
+    await c.call("love", "POST", "/api/join", {}, {}); // no session: 401, nothing changes
     for (const k of knowns) await c.api.accounts.invite(APPS.ntwrk, k);
     const api = createPublicApi({ store, env: { PLATFORM_ENV: "dev" }, minStartMs: 120, minVerifyMs: 60, log: () => {}, otp: { name: "f", send: async () => ({ code: "123456" }) }, ipOf: () => `192.0.2.${++seq % 250}` });
     const time = async (phone: string, path = "/api/auth/otp/start", extra = {}) => {
       const t0 = performance.now();
-      const r = (await api.fetch(new Request(`http://${HOST.slop}${path}`, { method: "POST", headers: { host: HOST.slop, "content-type": "application/json" }, body: JSON.stringify({ phone, ...extra }) })))!;
+      const r = (await api.fetch(new Request(`http://${HOST.love}${path}`, { method: "POST", headers: { host: HOST.love, "content-type": "application/json" }, body: JSON.stringify({ phone, ...extra }) })))!;
       return { body: await r.text(), status: r.status, ms: performance.now() - t0 };
     };
     const median = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!;
@@ -217,9 +217,9 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
   test("AE-1 a start that the phone limit refuses is counted in no bucket, so the address limit stays free for other numbers", async () => {
     const c = make(store), phone = newPhone(), ip = { "x-real-ip": "198.18.7.1" };
     const statuses: number[] = [];
-    for (let i = 0; i < 10; i++) { statuses.push((await c.call("slop", "POST", "/api/auth/otp/start", { phone }, ip)).status); c.clock.t += 31_000; }
+    for (let i = 0; i < 10; i++) { statuses.push((await c.call("love", "POST", "/api/auth/otp/start", { phone }, ip)).status); c.clock.t += 31_000; }
     expect(statuses).toEqual([200, 200, 200, 429, 429, 429, 429, 429, 429, 429]);
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone: newPhone() }, ip)).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone: newPhone() }, ip)).status).toBe(200);
   });
 
   test("AE-2 a banned number gets the same answers and limits as any number at code start, and no code", async () => {
@@ -227,7 +227,7 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
     await store.ban({ id: `ban_otp_${process.pid}_${seq}`, scope: "phone", personId: null, phoneHash: c.api.accounts.phoneHash(banned), reason: "test", reportId: null, bannedBy: "staff", at: c.clock.t });
     const starts = async (phone: string, ip: string) => {
       const out: Array<[number, string]> = [];
-      for (let i = 0; i < 4; i++) { const r = await c.call("slop", "POST", "/api/auth/otp/start", { phone }, { "x-real-ip": ip }); out.push([r.status, r.text]); c.clock.t += 31_000; }
+      for (let i = 0; i < 4; i++) { const r = await c.call("love", "POST", "/api/auth/otp/start", { phone }, { "x-real-ip": ip }); out.push([r.status, r.text]); c.clock.t += 31_000; }
       return out;
     };
     const before = c.sends();
@@ -245,73 +245,73 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
     const banned = newPhone(), late = newPhone();
     await ban(banned);
     const beforeSends = c.sends();
-    expect((await c.call("slop", "POST", "/api/auth/otp/start", { phone: banned })).status).toBe(200);
+    expect((await c.call("love", "POST", "/api/auth/otp/start", { phone: banned })).status).toBe(200);
     expect(c.sends()).toBe(beforeSends);
-    const cookie = await c.login("friends", late);
+    const cookie = await c.login("friendship", late);
     await ban(late);
-    const exp = await c.call("friends", "GET", "/api/me/export", undefined, { cookie });
+    const exp = await c.call("friendship", "GET", "/api/me/export", undefined, { cookie });
     expect([exp.status, exp.body.error]).toEqual([401, "unauthorized"]);
   });
 
   test("ten parallel multi-lane joins produce one person with no duplicate memberships or domains", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await c.login("slop", phone);
-    const body = { firstName: "Kai", age: 29, consent: { sms: true, wording: APPS.slop.consent.text }, domains: ["dating", "friendship"] };
-    const rs = await Promise.all(Array.from({ length: 10 }, () => c.call("slop", "POST", "/api/join", body, { cookie })));
+    const cookie = await c.login("love", phone);
+    const body = { firstName: "Kai", age: 29, consent: { sms: true, wording: APPS.love.consent.text }, domains: ["love", "friendship"] };
+    const rs = await Promise.all(Array.from({ length: 10 }, () => c.call("love", "POST", "/api/join", body, { cookie })));
     expect(rs.every(r => r.status === 200)).toBe(true);
     const person = (await c.api.accounts.personFor(phone))!;
     const memberships = await store.memberships(person.id);
-    expect(memberships.map(m => m.app).sort()).toEqual(["friends", "slop"]);
+    expect(memberships.map(m => m.app).sort()).toEqual(["friendship", "love"]);
     const domains = await store.listMemberDomains(person.id);
-    expect(domains.filter(d => d.enabled).map(d => d.domain).sort()).toEqual(["dating", "friendship"]);
+    expect(domains.filter(d => d.enabled).map(d => d.domain).sort()).toEqual(["friendship", "love"]);
   });
 
   test("POST /api/me/domains refuses cross-origin CSRF and active safety quarantine", async () => {
     const c = make(store), phone = newPhone();
-    const cookie = await c.login("friends", phone);
-    expect((await c.call("friends", "POST", "/api/join", {
-      firstName: "Noel", age: 28, consent: { sms: true, wording: APPS.friends.consent.text },
+    const cookie = await c.login("friendship", phone);
+    expect((await c.call("friendship", "POST", "/api/join", {
+      firstName: "Noel", age: 28, consent: { sms: true, wording: APPS.friendship.consent.text },
     }, { cookie })).status).toBe(200);
     const person = (await c.api.accounts.personFor(phone))!;
 
-    const badOrigin = await c.call("friends", "POST", "/api/me/domains", { enable: ["business"] }, { cookie, origin: "https://evil.example" });
+    const badOrigin = await c.call("friendship", "POST", "/api/me/domains", { enable: ["career"] }, { cookie, origin: "https://evil.example" });
     expect(badOrigin.status).toBe(403);
-    const crossSite = await c.call("friends", "POST", "/api/me/domains", { enable: ["business"] }, { cookie, "sec-fetch-site": "cross-site" });
+    const crossSite = await c.call("friendship", "POST", "/api/me/domains", { enable: ["career"] }, { cookie, "sec-fetch-site": "cross-site" });
     expect(crossSite.status).toBe(403);
     expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
 
-    await c.api.accounts.recordSafetyQuarantine(person.id, "safety_review", "friends");
-    const quarantinedGet = await c.call("friends", "GET", "/api/me/domains", undefined, { cookie });
+    await c.api.accounts.recordSafetyQuarantine(person.id, "safety_review", "friendship");
+    const quarantinedGet = await c.call("friendship", "GET", "/api/me/domains", undefined, { cookie });
     expect(quarantinedGet.status).toBe(200);
     expect(quarantinedGet.body).toEqual({ ok: true, hasAccount: true, held: true, enabledDomains: [], availableDomains: [] });
 
-    const quarantinedPost = await c.call("friends", "POST", "/api/me/domains", { enable: ["business"] }, { cookie });
+    const quarantinedPost = await c.call("friendship", "POST", "/api/me/domains", { enable: ["career"] }, { cookie });
     expect(quarantinedPost.status).toBe(403);
-    expect(quarantinedPost.body.blocked).toEqual([{ domain: "business", reason: "held" }]);
-    expect(await store.getMembership(person.id, "peon")).toBeUndefined();
+    expect(quarantinedPost.body.blocked).toEqual([{ domain: "career", reason: "held" }]);
+    expect(await store.getMembership(person.id, "career")).toBeUndefined();
   });
 
   test("monotone lowest age across multi-lane join revokes dating and business and blocks adult retry", async () => {
     const c = make(store), phone = newPhone();
-    const peonCookie = await c.login("peon", phone);
-    expect((await c.call("peon", "POST", "/api/join", {
-      firstName: "Quinn", age: 26, consent: { sms: true, wording: APPS.peon.consent.text }, domains: ["business", "dating", "friendship"],
-    }, { cookie: peonCookie })).status).toBe(200);
+    const careerCookie = await c.login("career", phone);
+    expect((await c.call("career", "POST", "/api/join", {
+      firstName: "Quinn", age: 26, consent: { sms: true, wording: APPS.career.consent.text }, domains: ["career", "love", "friendship"],
+    }, { cookie: careerCookie })).status).toBe(200);
     const person = (await c.api.accounts.personFor(phone))!;
-    expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["dating", "friendship", "business"]);
+    expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "friendship", "career"]);
 
-    const friendsCookie = await c.login("friends", phone);
-    expect((await c.call("friends", "POST", "/api/join", {
-      firstName: "Quinn", age: 16, consent: { sms: true, wording: APPS.friends.consent.text },
-    }, { cookie: friendsCookie })).status).toBe(200);
+    const friendshipCookie = await c.login("friendship", phone);
+    expect((await c.call("friendship", "POST", "/api/join", {
+      firstName: "Quinn", age: 16, consent: { sms: true, wording: APPS.friendship.consent.text },
+    }, { cookie: friendshipCookie })).status).toBe(200);
     expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
 
     c.clock.t += 3_600_000;
-    const retryCookie = await c.login("slop", phone);
-    await c.call("slop", "POST", "/api/join", {
-      firstName: "Quinn", age: 25, consent: { sms: true, wording: APPS.slop.consent.text }, domains: ["dating", "business"],
+    const retryCookie = await c.login("love", phone);
+    await c.call("love", "POST", "/api/join", {
+      firstName: "Quinn", age: 25, consent: { sms: true, wording: APPS.love.consent.text }, domains: ["love", "career"],
     }, { cookie: retryCookie });
-    const reEnable = await c.call("friends", "POST", "/api/me/domains", { enable: ["dating", "business"] }, { cookie: friendsCookie });
+    const reEnable = await c.call("friendship", "POST", "/api/me/domains", { enable: ["love", "career"] }, { cookie: friendshipCookie });
     expect(reEnable.status).toBe(403);
     expect(reEnable.body.error).toBe("domain_not_allowed");
     expect((await c.api.accounts.memberDomains(person.id, phone)).enabledDomains).toEqual(["friendship"]);
@@ -319,23 +319,23 @@ for (const s of stores) describe.skipIf(s.skip)(`API defences (${s.name})`, () =
   test("leaving the app that hosts lanesPreferences keeps tags and Local Exchange in the remaining app", async () => {
     const c = make(store);
     const phone = newPhone();
-    const friendsCookie = await c.login("friends", phone);
-    expect((await c.call("friends", "POST", "/api/join", {
-      firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.friends.consent.text },
-    }, { cookie: friendsCookie })).status).toBe(200);
-    const saved = await c.call("friends", "POST", "/api/me/domains", {
+    const friendshipCookie = await c.login("friendship", phone);
+    expect((await c.call("friendship", "POST", "/api/join", {
+      firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.friendship.consent.text },
+    }, { cookie: friendshipCookie })).status).toBe(200);
+    const saved = await c.call("friendship", "POST", "/api/me/domains", {
       exchangeEnabled: true, tags: ["interest:climbing"],
-    }, { cookie: friendsCookie });
+    }, { cookie: friendshipCookie });
     expect(saved.status).toBe(200);
-    const slopCookie = await c.login("slop", phone);
-    expect((await c.call("slop", "POST", "/api/join", {
-      firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.slop.consent.text },
-    }, { cookie: slopCookie })).status).toBe(200);
-    const before = await c.call("slop", "GET", "/api/me/domains?details=1", undefined, { cookie: slopCookie });
+    const loveCookie = await c.login("love", phone);
+    expect((await c.call("love", "POST", "/api/join", {
+      firstName: "Ana", age: 30, consent: { sms: true, wording: APPS.love.consent.text },
+    }, { cookie: loveCookie })).status).toBe(200);
+    const before = await c.call("love", "GET", "/api/me/domains?details=1", undefined, { cookie: loveCookie });
     expect(before.body.exchangeEnabled).toBe(true);
     expect(before.body.tags).toEqual(["interest:climbing"]);
-    expect((await c.call("friends", "POST", "/api/me/delete", { scope: "app" }, { cookie: friendsCookie })).status).toBe(200);
-    const after = await c.call("slop", "GET", "/api/me/domains?details=1", undefined, { cookie: slopCookie });
+    expect((await c.call("friendship", "POST", "/api/me/delete", { scope: "app" }, { cookie: friendshipCookie })).status).toBe(200);
+    const after = await c.call("love", "GET", "/api/me/domains?details=1", undefined, { cookie: loveCookie });
     expect(after.body.exchangeEnabled).toBe(true);
     expect(after.body.tags).toEqual(["interest:climbing"]);
   });
@@ -345,11 +345,11 @@ describe("production host map", () => {
   test("outside dev, localhost names are no app, and cookies are __Host- and Secure", async () => {
     const api = createPublicApi({ store: new MemoryPeopleStore(), env: { PLATFORM_ENV: "production" }, hashKey: "h".repeat(40), sessionSecret: "s".repeat(40), turnstile: { verify: async () => true }, otp: { name: "f", send: async () => ({ code: "123456" }) }, minStartMs: 0, minVerifyMs: 0, log: () => {} });
     expect((await api.fetch(new Request("http://localhost:5102/api/app", { headers: { host: "localhost:5102" } })))!.status).toBe(404);
-    expect(await (await api.fetch(new Request("https://slop.date/api/app", { headers: { host: "slop.date" } })))!.json()).toMatchObject({ id: "slop" });
+    expect(await (await api.fetch(new Request("https://slop.date/api/app", { headers: { host: "slop.date" } })))!.json()).toMatchObject({ id: "love" });
   });
 
   test("an Origin with the site's host on plain http is refused outside loopback dev", async () => {
-    const hostMap = { "slop.date": "slop" as const };
+    const hostMap = { "slop.date": "love" as const };
     const prod = createPublicApi({ store: new MemoryPeopleStore(), env: { PLATFORM_ENV: "production" }, hostMap, hashKey: "k".repeat(40), sessionSecret: "s".repeat(40), minStartMs: 0, log: () => {}, turnstile: { verify: async () => true }, otp: { name: "fake", send: async () => ({ code: "123456" }) } });
     const start = (origin: string) => prod.fetch(new Request("https://slop.date/api/auth/otp/start", { method: "POST", headers: { host: "slop.date", "content-type": "application/json", origin }, body: JSON.stringify({ phone: "+12125559901" }) }));
     expect((await start("http://slop.date"))!.status).toBe(403);
@@ -359,7 +359,7 @@ describe("production host map", () => {
 
 test("the join flow sends no code and opens no cloud sign-in during mode discovery, then uses text codes on otp or a 404, and the cloud sign-in on cloud", async () => {
   const machine = await import("../../core/src/generated/browserJoin.ts");
-  const { readAuthLookup, startCloud, startCode } = await import("../../ui/src/api/join.ts");
+  const { readAuthLookup, startCloud, startCode } = await import("@thenetwork/ui/site/api");
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
   const realFetch = globalThis.fetch;
   const send = (page: import("../../core/src/generated/browserJoin.ts").JoinPage, event: import("../../core/src/generated/browserJoin.ts").Event) => {
@@ -424,7 +424,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
     const { BlooioClient, BLOOIO_API_BASE, isAllowedMediaUrl } = await import("../../blooio/src/index.ts");
     const { BlooioOtpProvider, TwilioVerifyProvider } = await import("../src/otp.ts");
     const { turnstileFromEnv } = await import("../src/turnstile.ts");
-    const { WorkersAIClefRater } = await import("../../engine/src/packs/dating/clef.ts");
+    const { WorkersAIClefRater } = await import("../../engine/src/packs/love/clef.ts");
     const { photoScreenFromEnv } = await import("../src/photo-screen.ts");
     const { clefRelayClassifierFromEnv } = await import("../../engine/src/relayClef.ts");
     const {
@@ -564,7 +564,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
           return { ok: false, status: 500, json: async () => ({}) };
         },
       });
-      await screen.screen({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" }, "slop");
+      await screen.screen({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), contentType: "image/jpeg" }, "love");
       expect(capturedUrl.startsWith("https://api.cloudflare.com/client/v4/")).toBe(true);
 
       const relay = clefRelayClassifierFromEnv(envWithOverrides, {
@@ -636,21 +636,21 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
         { system: "greenhouse", slug: "stripe" },
         { system: "lever", slug: "plaid" },
         { system: "ashby", slug: "ramp" },
-      ]).fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      ]).fetchCandidates({ ...baseQuery, domain: "career", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls[atsBefore]).toBe("https://boards-api.greenhouse.io/v1/boards/stripe/jobs?content=true");
       expect(extUrls[atsBefore + 1]).toBe("https://api.lever.co/v0/postings/plaid?mode=json");
       expect(extUrls[atsBefore + 2]).toBe("https://api.ashbyhq.com/posting-api/job-board/ramp?includeCompensation=true");
 
       const indeedProvider = new IndeedMcpJobsProvider();
-      await indeedProvider.fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      await indeedProvider.fetchCandidates({ ...baseQuery, domain: "career", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls.at(-1)?.startsWith("https://api.adzuna.com/v1/api/jobs/us/search/1")).toBe(true);
       expect(indeedProvider.isConfigured({ ...baseEnv, INDEED_MCP_URL: "http://127.0.0.1:45555/mcp/jobs", MOCK_SERVICES_URL: "http://127.0.0.1:45555" })).toBe(false);
 
-      await new HnHiringProvider().fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      await new HnHiringProvider().fetchCandidates({ ...baseQuery, domain: "career", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls.at(-1)?.startsWith("https://hn.algolia.com/api/v1/search_by_date")).toBe(true);
 
       const gigsBefore = extUrls.length;
-      await new TaskRabbitThumbtackGigProvider().fetchCandidates({ ...baseQuery, domain: "business", kind: "ExtJobOrGig" }, extCtx);
+      await new TaskRabbitThumbtackGigProvider().fetchCandidates({ ...baseQuery, domain: "career", kind: "ExtJobOrGig" }, extCtx);
       expect(extUrls[gigsBefore]?.startsWith("https://partner-api.taskrabbit.com/v1/taskers")).toBe(true);
       expect(extUrls[gigsBefore + 1]?.startsWith("https://pro-api.thumbtack.com/v2/pros")).toBe(true);
       expect(new TaskRabbitThumbtackGigProvider().isConfigured({
@@ -776,7 +776,7 @@ describe("dev-only loopback overrides fail closed outside PLATFORM_ENV=dev", () 
       firstName: "Jordan",
       age: 28,
       consent: { sms: true, version: APPS.ntwrk.consent.version },
-      domains: ["friendship", "business"],
+      domains: ["friendship", "career"],
     }, { cookie });
     expect(joinRes.status).toBe(200);
     const person = (await c.api.accounts.personFor(phone))!;

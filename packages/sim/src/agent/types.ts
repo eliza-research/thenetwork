@@ -53,7 +53,7 @@ export interface PersonaMemory {
    * A primed persona judges a matching invitation on fit, not on spare capacity (oracle.primedAccept).
    */
   signals?: { category: import("@thenetwork/core").Category; at: number; source: "ask" | "probe"; key?: string }[];
-  /** Friends this persona has invited (growth). */
+  /** Friendship this persona has invited (growth). */
   invited?: string[];
   /** Plans the persona was probed for (PolicyOptions.plans): its answer, and later whether it would do it again. */
   plans?: Record<string, { at: number; picks: string[]; primed: boolean; activity?: string; area?: string; again?: boolean }>;

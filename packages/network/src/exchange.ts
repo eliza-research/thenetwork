@@ -34,7 +34,7 @@ import {
   type FhaComplianceResult,
   type SafeBoundaryResult,
 } from "@thenetwork/core";
-import type { QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
+import type { QualityBand } from "@thenetwork/core/rules/qualityAndLeague";
 
 export {
   checkChildcareOrRideshareBoundary,

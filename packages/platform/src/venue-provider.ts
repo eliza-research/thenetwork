@@ -1,4 +1,4 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { km } from "../../core/src/geo.ts";
 import {
   DAY,
@@ -32,7 +32,7 @@ import {
   type VenueRankRequest,
   type VenueRecord,
 } from "../../core/src/index.ts";
-import { readCappedText } from "./body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 import {
   currentVenueCatalog,
   getCachedSearch,

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { HOUR, SimClock, type Proposal } from "@thenetwork/core";
+import { publicAppId, HOUR, SimClock, type Proposal } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { TURN_PATH, TURN_RECEIPT_PATH, type TurnReceiptRequest, type TurnRequest, type TurnResponse } from "../../core/src/svc/contract.ts";
@@ -24,8 +24,8 @@ const people = [{ name: "Ari", e164: "+12125550391" }, { name: "Blair", e164: "+
 async function heldBooking(db: string, size: number, noQuiet: number[]) {
   const url = await migratedDb(db);
   const clock = new SimClock(Date.UTC(2026, 10, 16, 17));
-  const app = APPS.friends;
-  const networkId = "friends:nyc";
+  const app = APPS.friendship;
+  const networkId = "friendship:nyc";
   const secret = "synthetic-held-notice-close-turn-secret";
   const roster = people.slice(0, size);
   const calls: (SendRequest & { at: number })[] = [];
@@ -40,7 +40,7 @@ async function heldBooking(db: string, size: number, noQuiet: number[]) {
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret }, reviewJudge: holdEveryItem.judge,
     networks: [{ id: networkId }], devMatching: [networkId],
     network: { plans: false, growth: false, maxNewPerDay: 0 },
-    tokens: "reviewer@friends:close-reviewer,safety@friends:close-safety",
+    tokens: "reviewer@friendship:close-reviewer,safety@friendship:close-safety",
   });
   let loopback: HttpServer | undefined;
   const runtime = () => service.runtimes.get(networkId)!;
@@ -52,7 +52,7 @@ async function heldBooking(db: string, size: number, noQuiet: number[]) {
     return request(path, { method: "POST", headers: { "content-type": "application/json", ...auth }, body });
   };
   const answer = async (messageId: string, from: string, text: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId, text, channel: "blooio", transport: "imessage", to: null, receivedAt: clock.now() };
     const response = await post(TURN_PATH, messageId, input);
     const outcome = await response.json() as TurnResponse;
     expect(response.status, `${messageId}: ${JSON.stringify(outcome)}`).toBe(200);
@@ -65,8 +65,8 @@ async function heldBooking(db: string, size: number, noQuiet: number[]) {
     return outcome;
   };
   const hour = async () => { clock.advance(HOUR); await runtime().tick(); await runtime().deliver(); };
-  const reviews = async () => ((await (await request("/apps/friends/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
-  const decide = async (item: ReviewItem, decision: "approve" | "reject") => expect((await request(`/apps/friends/review/${encodeURIComponent(item.oppId)}`, {
+  const reviews = async () => ((await (await request("/apps/friendship/review", { headers: staff })).json()) as { items: ReviewItem[] }).items;
+  const decide = async (item: ReviewItem, decision: "approve" | "reject") => expect((await request(`/apps/friendship/review/${encodeURIComponent(item.oppId)}`, {
     method: "POST", headers: staff, body: JSON.stringify({ decision, revision: item.revision }),
   })).status).toBe(200);
   const state = async () => (await runtime().pg.load())!;
@@ -87,7 +87,7 @@ async function heldBooking(db: string, size: number, noQuiet: number[]) {
       if (!joined.ok) throw new Error(`Fixture join refused for ${person.name}`);
       members.push({ id: joined.membership.memberId, name: person.name, age: 30 });
       await adapter.engaged(person.e164);
-      for (const check of ["age", "liveness"]) await request(`/apps/friends/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
+      for (const check of ["age", "liveness"]) await request(`/apps/friendship/members/${encodeURIComponent(joined.membership.memberId)}/verify`, {
         method: "POST", headers: { authorization: "Bearer close-safety", "content-type": "application/json" },
         body: JSON.stringify({ check, result: "pass", note: "Held notice close fixture" }),
       });

@@ -17,7 +17,7 @@ import { START } from "./mini.ts";
 // routes by pending joins, open items and the last writer, so the SHARE dispatch resolves the
 // offer across the person's apps instead of checking only the routed app.
 const T = 300_000;
-const FR: AppId = "friends";
+const FR: AppId = "friendship";
 const SECRET = "whsec_shared", APP_SECRET = "whsec_app";
 let phoneSeq = 0;
 const newPhone = () => `+1212555${String(200 + ++phoneSeq).padStart(4, "0")}`;
@@ -48,8 +48,8 @@ async function harness() {
   const clock = new SimClock(START);
   const s = new NetworkService({
     url, clock, instance: "apps", log: () => {}, env: { PLATFORM_ENV: "dev" },
-    networks: [{ id: "ntwrk:nyc" }, { id: `${FR}:nyc` }, { id: "slop:nyc", matchingEnabled: false }],
-    tokens: `admin:adm-tok,reviewer:rev-tok,reviewer@${FR}:fr-tok`, webhookSecret: SECRET, webhookSecrets: { [FR]: APP_SECRET, slop: APP_SECRET },
+    networks: [{ id: "ntwrk:nyc" }, { id: `${FR}:nyc` }, { id: "love:nyc", matchingEnabled: false }],
+    tokens: `admin:adm-tok,reviewer:rev-tok,reviewer@${FR}:fr-tok`, webhookSecret: SECRET, webhookSecrets: { [FR]: APP_SECRET, love: APP_SECRET },
     network: { seed: 1 }, publicApi: { otp: new FakeOtp(), minStartMs: 0, minVerifyMs: 0 },
     adapter: () => new DryRunAdapter(() => {}),
   });
@@ -58,14 +58,14 @@ async function harness() {
     (await sql`select m.id from network.members m join platform.phone_identities ph on ph.person_id = m.person_id where m.app_id = ${app} and ph.e164 = ${e164}`)[0] as { id: string } | undefined;
   const outbound = async (member: string) => (await sql`select body from network.messages where member_id = ${member} and direction = 'outbound' order by ts, id`) as { body: string }[];
   const grants = async () => (await sql`select from_app, to_app, fields from platform.share_grants order by from_app, to_app`) as { from_app: string; to_app: string; fields: string[] }[];
-  // A known person joins slop and gets the link notice: a share offer pending for slop.
+  // A known person joins love and gets the link notice: a share offer pending for love.
   const joinWithLinkNotice = async () => {
     const p = newPhone();
     expect(await text(s, clock, p, "Sam 29", { app: FR })).toBe("joined");
-    expect(await text(s, clock, p, "slop")).toBe("join_asked");
+    expect(await text(s, clock, p, "love")).toBe("join_asked");
     expect(await text(s, clock, p, "Kit 29")).toBe("joined");
-    const sl = (await memberOf("slop", p))!;
-    expect((await outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).linkNotice);
+    const sl = (await memberOf("love", p))!;
+    expect((await outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.love)).linkNotice);
     return { p, sl };
   };
   const close = async () => { await s.close().catch(() => {}); await sql.close(); await dropDb(url); };
@@ -77,8 +77,8 @@ test.skipIf(!pgAvailable)("SHARE right after the link notice stores the grant", 
   try {
     const { p, sl } = await h.joinWithLinkNotice();
     expect(await text(h.s, h.clock, p, "SHARE")).toBe("handled");
-    expect(await h.grants()).toEqual([{ from_app: FR, to_app: "slop", fields: ["interests"] }]);
-    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).shareDone);
+    expect(await h.grants()).toEqual([{ from_app: FR, to_app: "love", fields: ["interests"] }]);
+    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.love)).shareDone);
   } finally { await h.close(); }
 }, T);
 
@@ -91,8 +91,8 @@ test.skipIf(!pgAvailable)("SHARE after the other app writes again still stores t
     // must still reach the pending share offer.
     expect(await text(h.s, h.clock, p, "HELP", { app: FR })).toBe("handled");
     expect(await text(h.s, h.clock, p, "SHARE")).toBe("handled");
-    expect(await h.grants()).toEqual([{ from_app: FR, to_app: "slop", fields: ["interests"] }]);
-    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.slop)).shareDone);
+    expect(await h.grants()).toEqual([{ from_app: FR, to_app: "love", fields: ["interests"] }]);
+    expect((await h.outbound(sl.id)).map(x => x.body)).toContain(copyFor(brandOf(APPS.love)).shareDone);
   } finally { await h.close(); }
 }, T);
 
@@ -102,7 +102,7 @@ test.skipIf(!pgAvailable)("SHARE on another app's dedicated line does not consum
     const { p, sl } = await h.joinWithLinkNotice();
     expect(await text(h.s, h.clock, p, "SHARE", { app: FR })).toBe("handled");
     expect(await h.grants()).toEqual([]);
-    expect((await h.outbound(sl.id)).map(x => x.body)).not.toContain(copyFor(brandOf(APPS.slop)).shareDone);
+    expect((await h.outbound(sl.id)).map(x => x.body)).not.toContain(copyFor(brandOf(APPS.love)).shareDone);
   } finally { await h.close(); }
 }, T);
 

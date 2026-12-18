@@ -3,7 +3,7 @@
 import { ASSISTANT_LABEL, assertSendableUrl, assistantLink, buttonPageLink, updatePrompt } from "./links.ts";
 import type { Delivery } from "./surface.ts";
 import type { InboxItem } from "./types.ts";
-import { threadUpdateCommand, threadUpdatePageSize } from "../../core/src/generated/notificationAcknowledgement.ts";
+import { threadUpdateCommand, threadUpdatePageSize } from "@thenetwork/core/rules/notificationAcknowledgement";
 
 export const MAX_THREAD_LINES = threadUpdatePageSize;
 const UPDATE_REPLY = `Reply "${threadUpdateCommand}" to see them.`;

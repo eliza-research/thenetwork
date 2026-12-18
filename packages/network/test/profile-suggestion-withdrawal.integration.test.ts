@@ -1,3 +1,4 @@
+import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
 /** V2 intake withdrawal: actual SQL/service route with only the external Cloud event proof faked. */
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
@@ -18,10 +19,10 @@ let sql: SQL, owner: SuggestionOwner, connectionId: string;
 beforeAll(async () => { await devPgUp(); });
 beforeEach(async () => {
   await sql?.close(); sql = new SQL(await cloneTestDb(db, { skipUp: true }));
-  owner = { personId: randomUUID(), app: "friends", userId: randomUUID(), organizationId: randomUUID(), chatId: `personal:${randomUUID()}` }; connectionId = randomUUID();
+  owner = { personId: randomUUID(), app: "friendship", userId: randomUUID(), organizationId: randomUUID(), chatId: `personal:${randomUUID()}` }; connectionId = randomUUID();
   await sql`insert into platform.people(id,lowest_age,phone_hash) values(${owner.personId},30,'withdrawal-fixture-phone')`;
-  await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friends','member-one','active','Alex','{}')`;
-  await sql`insert into network.members(id,app_id,person_id,name,age,home_city,account_status) values('member-one','friends',${owner.personId},'Alex',30,'nyc','active')`;
+  await sql`insert into platform.memberships(person_id,app_id,member_id,state,first_name,profile) values(${owner.personId},'friendship','member-one','active','Alex','{}')`;
+  await sql`insert into network.members(id,app_id,person_id,name,age,home_city,account_status) values('member-one','friendship',${owner.personId},'Alex',30,'nyc','active')`;
 });
 afterAll(async () => { await sql.close(); const admin = new SQL(`${base}/postgres`); await admin.unsafe(`drop database ${db}`); await admin.close(); });
 async function seed(retain: boolean, accepted: boolean, createdAt = now - 2000, issuedAt = createdAt) {
@@ -39,17 +40,17 @@ async function fixture() {
   const contexts = new Map<string, { channel: "blooio"; messageId: string; commandSha256: string }>();
   const cloud = await serveHttp({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     calls++; expect(new URL(req.url).pathname).toBe(PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH);
-    const raw = await req.text(), wrapper = parseProfileReviewWithdrawalProofRequest(JSON.parse(raw));
+    const raw = await req.text(), wrapper = parseProfileReviewWithdrawalProofRequest(parseCloudJson(raw));
     const auth = await svcVerify(secret, { method: "POST", path: PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH, headers: req.headers, body: raw, nowS: Math.floor(clock.now()/1000) });
     if (!wrapper || !auth.ok || auth.id !== `learning-withdrawal:${wrapper.request.requestNonce}`) return new Response(null, { status: 403 });
     const proof: Record<string, unknown> = { ...wrapper.request, purpose: "network-profile-review-withdrawal-v2", requestSha256: wrapper.requestSha256,
       userId: owner.userId, organizationId: owner.organizationId, chatId: owner.chatId, cutoffAt, issuedAt: clock.now(), expiresAt: clock.now()+10_000,
       ...contexts.get(wrapper.request.requestNonce) };
-    alter(proof, calls); const body = JSON.stringify(proof);
+    alter(proof, calls); const body = cloudJson(proof);
     return new Response(body, { headers: signed ? await svcSign(secret, { method: "POST", path: PROFILE_REVIEW_WITHDRAWAL_PROOF_PATH, id: `${auth.id}:proof`, body, nowS: Math.floor(clock.now()/1000) }) : {} });
   } });
   const callbacks = profileReviewFactory({ origin: cloud.url.origin, secret, development: true, routePolicy: policy, now: () => clock.now() });
-  const service = new NetworkService({ url: `${base}/${db}`, clock, notify: false, log: () => {}, networks: [{ id: "friends:nyc" }],
+  const service = new NetworkService({ url: `${base}/${db}`, clock, notify: false, log: () => {}, networks: [{ id: "friendship:nyc" }],
     env: { PLATFORM_ENV: "staging", PLATFORM_HASH_KEY: "synthetic-withdrawal-hash-".repeat(2), SERVICE_TURN_SECRET: secret, NETWORK_ROUTE_AUTHORITY_POLICY: JSON.stringify(policy) },
     profileSuggestionWithdrawalOwner: callbacks.profileSuggestionWithdrawalOwner,
     profileSuggestionAuthorization: async () => { activeSourceCalls++; return false; } });
@@ -67,7 +68,7 @@ async function fixture() {
       await sql`insert into network.messages(id,app_id,member_id,direction,body,ts) values(${`in:blooio:${context.messageId}`},${owner.app},'member-one','inbound',${text},${new Date(cutoffAt)})`;
       return context;
     }, async post(input = request(), unsigned = false) {
-      await this.prepare(input); const body = JSON.stringify(input);
+      await this.prepare(input); const body = cloudJson(input);
       const response = await fetch(http.url.origin+PROFILE_REVIEW_WITHDRAWAL_PATH, { method:'POST',body,headers:unsigned?{}:await svcSign(secret,{method:'POST',path:PROFILE_REVIEW_WITHDRAWAL_PATH,id:`learning-withdrawal:${input.requestNonce}`,body,nowS:Math.floor(clock.now()/1000)}) });
       return { status:response.status,body:await response.json(),hash:sha(body) };
     }, async close() { await http.stop(true); await cloud.stop(true); await service.close(); } };
@@ -139,7 +140,7 @@ test("V2 post-write expiry rolls back while OAuth-V1 proofs cannot authorize wit
 
 
 test("V2 withdrawal service route is unavailable by default and does not alias OAuth V1",async()=>{
-  const service=new NetworkService({url:`${base}/${db}`,clock:new SimClock(now),notify:false,log:()=>{},networks:[{id:"friends:nyc"}],env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret}});
+  const service=new NetworkService({url:`${base}/${db}`,clock:new SimClock(now),notify:false,log:()=>{},networks:[{id:"friendship:nyc"}],env:{PLATFORM_ENV:"dev",SERVICE_TURN_SECRET:secret}});
   try{expect((await service.fetch(new Request("http://fixture.invalid"+PROFILE_REVIEW_WITHDRAWAL_PATH,{method:"POST",body:"{}"}))).status).toBe(503);}
   finally{await service.close();}
 });

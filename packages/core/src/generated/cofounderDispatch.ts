@@ -14,7 +14,7 @@ export const cofounderDeliveryIdPrefix: string = "cofounder-intro:";
 /** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */
 //@ pure
 export function cofounderIntentEligible(app: string, expectedApp: string, category: string, details: string, intentLive: boolean): boolean {
-  return (expectedApp === "ntwrk" || expectedApp === "peon") && app === expectedApp && category === "professional" && details === cofounderConsentMarker && intentLive;
+  return (expectedApp === "ntwrk" || expectedApp === "career") && app === expectedApp && category === "professional" && details === cofounderConsentMarker && intentLive;
 }
 
 /** Story: Both peers still want a cofounder / Exact current consent belongs to the same app (spec/cofounderDispatch.md) @throws {never} */

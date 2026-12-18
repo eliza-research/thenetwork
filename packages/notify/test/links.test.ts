@@ -28,7 +28,7 @@ describe("notify assertSendableUrl hardening", () => {
     const item = {
       id: "inb_1",
       personId: "per_1",
-      app: "friends" as const,
+      app: "friendship" as const,
       eventType: "plan",
       subjectId: "sub_1",
       dedupeKey: "k1",
@@ -45,7 +45,7 @@ describe("notify assertSendableUrl hardening", () => {
 describe("notify composeThreadText", () => {
   test("keeps each summary on one line so it cannot inject extra thread lines", () => {
     const item = (summary: string) => ({
-      id: "inb_1", personId: "per_1", app: "friends", eventType: "plan", subjectId: "sub_1",
+      id: "inb_1", personId: "per_1", app: "friendship", eventType: "plan", subjectId: "sub_1",
       dedupeKey: "k1", urgency: "requested" as const, summary, createdAt: 1_760_000_000_000,
     });
     const text = composeThreadText([item("Plan confirmed\n+99 more.\r\nhttps://evil.example"), item("Second")]);

@@ -1,39 +1,45 @@
 import { ADULT_AGE, MIN_MEMBER_AGE } from "../../core/src/policy.ts";
 import {
   APP_IDS, APP_TO_DOMAIN, BRAND_DEFAULT_DOMAINS, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP,
-  isAppId, isBusinessDomain, isDatingDomain, isDomainId, isFriendshipDomain, toDomainId,
+  isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type AppId, type DomainId,
 } from "../../core/src/types.ts";
-import { lookingForApps, type LookingForMention, type LookingForReading } from "../../core/src/generated/lineRouting.ts";
+import { lookingForApps, type LookingForMention, type LookingForReading } from "@thenetwork/core/rules/lineRouting";
 import {
   defaultDomainsForJoin, domainAllowedForAge, selectedDomainsForJoin,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
-} from "../../core/src/generated/memberDomains.ts";
+} from "@thenetwork/core/rules/memberDomains";
 export {
   APP_IDS, APP_TO_DOMAIN, BRAND_DEFAULT_DOMAINS, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP,
-  isAppId, isBusinessDomain, isDatingDomain, isDomainId, isFriendshipDomain, toDomainId,
+  isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type AppId, type DomainId,
 };
 
-// ---- Generic domains (dating, friendship, business) ----
+// ---- Generic domains (love, friendship, career) ----
+
+export function domainAppsFor(domain: DomainId): readonly AppId[] {
+  if (domain === "love") return ["love"];
+  if (domain === "career") return ["career"];
+  return ["friendship", "ntwrk"];
+}
 
 const APP_TO_BRAND: Record<AppId, MemberDomainBrand> = {
   ntwrk: "NtwrkBrand",
-  slop: "SlopBrand",
-  peon: "PeonBrand",
-  friends: "FriendsBrand",
+  love: "LoveBrand",
+  career: "CareerBrand",
+  friendship: "FriendshipBrand",
 };
 
 const MEMBER_DOMAIN_TO_ID: Record<MemberDomain, DomainId> = {
-  Dating: "dating",
+  Love: "love",
   Friendship: "friendship",
-  Business: "business",
+  Career: "career",
 };
 
 const ID_TO_MEMBER_DOMAIN: Record<DomainId, MemberDomain> = {
-  dating: "Dating",
+  love: "Love",
   friendship: "Friendship",
-  business: "Business",
+  career: "Career",
 };
 
 export function toMemberDomain(domain: DomainId): MemberDomain {
@@ -82,9 +88,9 @@ const DOMAIN_DISABLE_CUE = /\b(?:disable|turn\s+off|switch\s+off|stop|pause|remo
 const DOMAIN_ENABLE_CUE = /\b(?:enable|turn\s+on|switch\s+on|add|join|opt\s+in(?:\s+to)?|activate|start|resume|also\s+match(?:\s+me)?(?:\s+for)?|match\s+me(?:\s+for)?|sign\s+me\s+up(?:\s+for)?|include|open\s+up(?:\s+to)?)\b/;
 
 export const DOMAIN_ALIAS_PATTERNS: ReadonlyArray<{ domain: DomainId; re: RegExp }> = [
-  { domain: "dating", re: /\b(?:dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
+  { domain: "love", re: /\b(?:love|dating|dates?|romance|romantic|slop(?:\.date|\s+date)?)\b/ },
   { domain: "friendship", re: /\b(?:friendships?|friends?(?:\.help|\s+help)?|social|hang\s*out)\b/ },
-  { domain: "business", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
+  { domain: "career", re: /\b(?:business|work|jobs?|gigs?|freelance|side[\s-]?hustle|hiring|hire|co[-\s]?founders?|career|recruiting|peon(?:\.biz|\s+biz)?)\b/ },
 ];
 
 const PERSONAL_PAUSE_PREFIX_RE = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:pause|stop|resume)\s+me\b/;
@@ -183,33 +189,36 @@ export const APPS: Record<AppId, AppInfo> = {
     brand: brand("The Network", "ntwrk.party", "the Network's agent", "messages about people, plans, and events you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("The Network", "replies, introductions and plans I ask for, reminders, and occasional suggestions") },
   },
-  slop: {
-    id: "slop", name: "slop", domain: "slop.date", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
+  love: {
+    id: "love", name: "slop", domain: "slop.date", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
     brand: brand("slop", "slop.date", "slop's matchmaker", "dating introductions you asked for, only with mutual opt-in.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("slop.date", "questions from the matchmaker, introductions I agree to, date plans and reminders") },
   },
-  peon: {
-    id: "peon", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
+  career: {
+    id: "career", name: "peon", domain: "peon.biz", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
     brand: brand("peon", "peon.biz", "peon's recruiter", "job and hiring introductions you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("peon.biz", "questions about work or hiring, waitlist updates, introductions I agree to, and scheduling reminders") },
   },
-  friends: {
-    id: "friends", name: "friends", domain: "friends.help", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
+  friendship: {
+    id: "friendship", name: "friends", domain: "friends.help", joinMode: "open", minJoinAge: MIN_MEMBER_AGE, minMatchAge: ADULT_AGE,
     brand: brand("friends", "friends.help", "friends.help's planner", "friends and plans in your city that you asked for.", MIN_MEMBER_AGE),
     consent: { version: CONSENT_VERSION, text: consentText("friends.help", "questions about what I like to do, invitations to plans, plan details and reminders") },
   },
 };
 
-/** The whole first message that names an app on the shared line ("slop", "slop.date", "join slop"). Data, so a line table can extend it. */
+/** Default review deadlines in hours, shared by the service and the staff console. */
+export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "love" ? 6 : a === "career" ? 24 : 12])) as Record<AppId, number>;
+
+/** The whole first message that names an app on the shared line ("love", "slop.date", "join love"). Data, so a line table can extend it. */
 export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries(
-  APP_IDS.map(a => [a, [a, APPS[a].domain, `www.${APPS[a].domain}`]]),
+  APP_IDS.map(a => [a, [...new Set([publicAppId(a), a, APPS[a].domain, `www.${APPS[a].domain}`])]]),
 ) as unknown as Record<AppId, readonly string[]>;
 
 /** The app a whole message names (keyword routing on the shared line), or undefined. A word inside a sentence never counts. */
 export function keywordApp(text: string, apps: Record<AppId, Pick<AppInfo, "id" | "domain">> = APPS): AppId | undefined {
   const t = text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
   const bare = t.replace(/^join /, "");
-  for (const a of Object.values(apps)) if (bare === a.id || bare === a.domain || bare === `www.${a.domain}`) return a.id;
+  for (const a of Object.values(apps)) if (toAppId(bare) === a.id || bare === a.domain || bare === `www.${a.domain}`) return a.id;
   // The Network by name ("the network", "network") joins ntwrk like its keyword.
   if ((bare === "the network" || bare === "network") && "ntwrk" in apps) return "ntwrk";
   return undefined;
@@ -220,8 +229,10 @@ export function lookingForReading(text: string): LookingForReading {
   const t = ` ${text.normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").replace(/[,;.!?]+/g, " , ").replace(/[^\p{L}', ]+/gu, " ").replace(/\s+/g, " ")} `
     .replace(/ (i|i'm|im|i am) (work|working|worked|date|dating|dated) /g, " ")
     .replace(/ (?:(?:at|(?<! (?:apart|aside) )from|after|before|outside(?: of)?) work|work out(?! of)) /g, " ");
-  const friends = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
-  const dating = "dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
+  const friendship = "friends?|friendship|friendships|new people|people to hang out with|hanging out|hang out|social life|crew";
+  // Accept a domain label on its own or in a list, without treating "I love my friends" as a request.
+  const loveLabel = "(?<=(?:^|,| and| or| nor| not| no| except| excluding| minus| without| apart from| aside from| break from| done with| tired of| sick of| just| only| want| seeking| need) )love(?= (?:$|, |and |or |only |please |too |thanks |right now |for now ))";
+  const love = loveLabel + "|dating|date|dates|for love|find love|in love|romance|romantic|relationship|(?<=(?:^|,| a| no| and| or| nor| not| but| except| excluding| apart from| aside from| minus| without| neither| life| long term| for| find| seeking| want| need| meet| an| committed| serious| ideal| loving| steady| romantic| real| right| good| great| loyal| caring| future| special) )partner|boyfriend|girlfriend";
   const work = "work|business|job|jobs|hiring|hire|cofounders?|co-founders?|career|employment|recruiting|clients|gigs?";
   const all = "all apps|all of (?:them|it|these|the apps)|everything|all three|anything (?:but|except|apart from|aside from)";
   const namesAll = new RegExp(` (?:${all}) `).test(t);
@@ -238,7 +249,7 @@ export function lookingForReading(text: string): LookingForReading {
   const contrast = "but|though";
   const wants = "want|wanna|looking|look|need|would like|i'd like|hoping|hope|open to|into|seeking";
   const quits = (words: string) => {
-    const others = [friends, dating, work].filter(w => w !== words).join("|");
+    const others = [friendship, love, work].filter(w => w !== words).join("|");
     const ends = `(?=(?:(?:${lingers}) )*(?:$|(?:,|and|or|${stops}|${others}) ))`;
     const later = `(?!(?:\\S+ )*(?:,|${stops}|and (?:i |i'm |im )?(?:${wants})) (?:\\S+ )*(?:${words}) )`;
     const reversed = `(?!(?:, )?(?:${contrast}) (?!(?:\\S+ )*(?:${others}) ))`;
@@ -250,8 +261,8 @@ export function lookingForReading(text: string): LookingForReading {
       || new RegExp(`(?:^| ,| (?:${stops})) (?:${words}) (?:, )?(?:${myThing}) (?:,|$)(?!.* (?:${words}) )`).test(t)
       ? "MentionRefused" : new RegExp(` (?:${words}) `).test(t) ? "MentionWanted" : "MentionAbsent";
   return {
-    friends: mention(friends),
-    dating: mention(dating),
+    friendship: mention(friendship),
+    love: mention(love),
     work: mention(work),
     everything: namesAll && !refused(all),
   };
@@ -277,8 +288,16 @@ export function parseNetworkId(id: string): { app: AppId; city: string } | undef
   if (!id.includes(":")) return { app: "ntwrk", city: id };
   const parts = id.split(":");
   if (parts.length !== 2) return undefined;
-  const [app, city] = parts;
+  const [key, city] = parts;
+  const app = toAppId(key);
   return isAppId(app) && city ? { app, city } : undefined;
+}
+
+/** Stored networks need both fields before we use the ID to scope a query or lock. */
+export function splitNetworkId(id: string): { app: AppId; city: string } {
+  const parsed = parseNetworkId(id);
+  if (!parsed) throw new Error(`Invalid network id "${id}"`);
+  return parsed;
 }
 
 /**
@@ -286,7 +305,7 @@ export function parseNetworkId(id: string): { app: AppId; city: string } | undef
  * <project>.pages.dev serves the site before (and besides) its own domain, so it is a host of that app.
  * Preview deployments (<hash>.<project>.pages.dev) are never hosts: they must not reach production.
  */
-export const PAGES_PROJECT: Record<AppId, string> = { ntwrk: "ntwrk-party", slop: "slop-date", peon: "peon-biz", friends: "friends-help" };
+export const PAGES_PROJECT: Record<AppId, string> = { ntwrk: "ntwrk-party", love: "slop-date", career: "peon-biz", friendship: "friends-help" };
 
 /** Explicit staging authorities. Never inferred from visitor headers or used in production builds. */
 export function stagingSiteOrigins(env: Record<string, string | undefined> = process.env): Partial<Record<AppId, string>> {
@@ -299,9 +318,10 @@ export function stagingSiteOrigins(env: Record<string, string | undefined> = pro
   if (!entries.length) return {};
   if (env.PLATFORM_ENV !== "staging" || env.DEPLOY_TARGET === "production") throw new Error("STAGING_SITE_ORIGINS is for explicit staging only");
   const out: Partial<Record<AppId, string>> = {}, hosts = new Set<string>();
-  const canonical = new Set(APP_IDS.flatMap(id => [APPS[id].domain, `www.${APPS[id].domain}`, `${PAGES_PROJECT[id]}.pages.dev`]));
-  for (const [id, rawOrigin] of entries) {
-    if (!isAppId(id) || typeof rawOrigin !== "string") throw new Error("STAGING_SITE_ORIGINS must map known apps to HTTPS origins");
+  const canonical = new Set(Object.keys(DEFAULT_HOST_MAP));
+  for (const [key, rawOrigin] of entries) {
+    const id = toAppId(key);
+    if (!id || out[id] || typeof rawOrigin !== "string") throw new Error("STAGING_SITE_ORIGINS must map known apps to HTTPS origins");
     let u: URL;
     try { u = new URL(rawOrigin); } catch { throw new Error("STAGING_SITE_ORIGINS needs exact HTTPS origins"); }
     if (u.protocol !== "https:" || rawOrigin !== u.origin || u.username || u.password || u.hostname.includes("*") || u.hostname.endsWith(".") || canonical.has(u.hostname) || hosts.has(u.hostname)) throw new Error("STAGING_SITE_ORIGINS needs unique, non-production, exact HTTPS origins");
@@ -310,10 +330,15 @@ export function stagingSiteOrigins(env: Record<string, string | undefined> = pro
   return out;
 }
 
-/** Every production host name of an app's site: its domain, www, and its Pages production name. */
+/** The host aliases for a site, including a connector with its own domain. */
+export function siteHostAliases({ id, domain }: Pick<AppInfo, "id" | "domain">): string[] {
+  return [domain, `www.${domain}`, `${PAGES_PROJECT[id]}.pages.dev`];
+}
+
+/** A staging origin replaces every production host of its app. */
 export const siteHosts = (a: AppId, env?: Record<string, string | undefined>): string[] => {
   const stage = env ? stagingSiteOrigins(env)[a] : undefined;
-  return stage ? [new URL(stage).hostname] : [APPS[a].domain, `www.${APPS[a].domain}`, `${PAGES_PROJECT[a]}.pages.dev`];
+  return stage ? [new URL(stage).hostname] : siteHostAliases(APPS[a]);
 };
 
 /** Host header -> app in production and staging: the four domains, their www names and their Pages names. Never a localhost name. */
@@ -321,11 +346,11 @@ export const DEFAULT_HOST_MAP: Record<string, AppId> = Object.fromEntries(
   APP_IDS.flatMap(a => siteHosts(a).map(h => [h, a])),
 ) as Record<string, AppId>;
 
-/** Dev only: the production names plus the local site ports (ntwrk 5101, slop 5102, peon 5103, friends 5104). */
-export const DEV_HOST_MAP: Record<string, AppId> = {
-  ...DEFAULT_HOST_MAP,
-  ...Object.fromEntries(APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]])),
-};
+/** Local site ports in registry order. Keep these separate from custom connector domains. */
+export const localSiteHostMap = (): Record<string, AppId> =>
+  Object.fromEntries(APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]]));
+
+export const DEV_HOST_MAP: Record<string, AppId> = { ...DEFAULT_HOST_MAP, ...localSiteHostMap() };
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;

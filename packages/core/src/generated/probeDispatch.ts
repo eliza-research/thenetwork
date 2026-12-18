@@ -189,15 +189,15 @@ export function markUnavailable(participant: ParticipantProbe): ParticipantProbe
 
 /** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
-export function probeResponseMs(slop: boolean, timeQuestion: boolean): number {
-  return slop || timeQuestion ? shortProbeResponseMs : genericProbeResponseMs;
+export function probeResponseMs(love: boolean, timeQuestion: boolean): number {
+  return love || timeQuestion ? shortProbeResponseMs : genericProbeResponseMs;
 }
 
 /** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
-export function lawASentProbeIsOpenForItsWholeWindow(slop: boolean, timeQuestion: boolean, sentAt: number, asOf: number, sendDeadline: number): boolean {
+export function lawASentProbeIsOpenForItsWholeWindow(love: boolean, timeQuestion: boolean, sentAt: number, asOf: number, sendDeadline: number): boolean {
   //@ ensures \result === true
-  return !(asOf < exact_probeDispatch(sentAt + probeResponseMs(slop, timeQuestion))) || !probeExpired(asOf, probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(slop, timeQuestion)), sendDeadline));
+  return !(asOf < exact_probeDispatch(sentAt + probeResponseMs(love, timeQuestion))) || !probeExpired(asOf, probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(love, timeQuestion)), sendDeadline));
 }
 
 /** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
@@ -209,9 +209,9 @@ export function lawAGenericProbeIsStillOpenAfterOneDay(sentAt: number, sendDeadl
 
 /** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
 //@ pure
-export function lawASlopProbeOrTimeQuestionEndsAfterOneDay(slop: boolean, timeQuestion: boolean, sentAt: number, sendDeadline: number): boolean {
+export function lawALoveProbeOrTimeQuestionEndsAfterOneDay(love: boolean, timeQuestion: boolean, sentAt: number, sendDeadline: number): boolean {
   //@ ensures \result === true
-  return !(slop || timeQuestion) || probeExpired(exact_probeDispatch(sentAt + exact_probeDispatch(24 * 3600000)), probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(slop, timeQuestion)), sendDeadline));
+  return !(love || timeQuestion) || probeExpired(exact_probeDispatch(sentAt + exact_probeDispatch(24 * 3600000)), probeExpiryDeadline(true, exact_probeDispatch(sentAt + probeResponseMs(love, timeQuestion)), sendDeadline));
 }
 
 /** Story: Hear about one reviewed opportunity at a time / A reply or an expired deadline settles the probe (spec/probeDispatch.md) @throws {never} */
@@ -316,17 +316,17 @@ export function sometimesSettledNo(participant: ParticipantProbe): boolean {
   return participant.phase === "Unavailable";
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
+/** Story: Hear about one reviewed opportunity at a time / A Love answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
 //@ pure
-export function slopProbeReplyCurrent(direct: boolean, transportAccepted: boolean, receivedAt: number, acceptedAt: number): boolean {
+export function loveProbeReplyCurrent(direct: boolean, transportAccepted: boolean, receivedAt: number, acceptedAt: number): boolean {
   return direct && transportAccepted && receivedAt >= acceptedAt;
 }
 
-/** Story: Hear about one reviewed opportunity at a time / A Slop answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
+/** Story: Hear about one reviewed opportunity at a time / A Love answer follows acceptance of the exact question (spec/probeDispatch.md) @throws {never} */
 //@ pure
-export function lawSlopProbeNeedsAcceptance(direct: boolean, receivedAt: number, acceptedAt: number): boolean {
+export function lawLoveProbeNeedsAcceptance(direct: boolean, receivedAt: number, acceptedAt: number): boolean {
   //@ ensures \result === true
-  return !slopProbeReplyCurrent(direct, false, receivedAt, acceptedAt);
+  return !loveProbeReplyCurrent(direct, false, receivedAt, acceptedAt);
 }
 
 /** Story: Hear about one reviewed opportunity at a time / A replacement keeps the requester or hiring manager and all eligible group members (spec/probeDispatch.md) @throws {never} */

@@ -1,7 +1,7 @@
 // spec/staffReview.md, "The visible card follows focus and queue order"
 // spec/staffReview.md, "A mode change applies only to a bound card"
 import type { ComponentProps, KeyboardEvent, ReactNode, Ref } from "react";
-import { type ReviewCtl, type ReviewMode, canChangeReviewMode } from "../../../../core/src/generated/staffReview.ts";
+import { type ReviewCtl, type ReviewMode, canChangeReviewMode } from "@thenetwork/core/rules/staffReview";
 import { cn } from "../../lib/cn.ts";
 import { Alert } from "../Alert.tsx";
 import { Button } from "../Button.tsx";
