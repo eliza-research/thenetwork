@@ -118,6 +118,15 @@ export function parseLinks(value: unknown): LandingLinks | undefined {
   const textLine = textField(value, "textLine");
   const messagesHref = textField(value, "messagesHref");
   if (prompt === undefined || skillUrl === undefined || joinMessage === undefined || textLine === undefined || messagesHref === undefined) return undefined;
+  if ([prompt, skillUrl, joinMessage, textLine, messagesHref].some(value => /[\u0000-\u001f\u007f]/.test(value))) return undefined;
+  let skill: URL;
+  try {
+    skill = new URL(skillUrl);
+  } catch {
+    return undefined;
+  }
+  if (skill.protocol !== "https:" || !skill.hostname || skill.username || skill.password || skill.search || skill.hash || skill.pathname === "/") return undefined;
+  if (messagesHref !== `sms:${textLine}?body=${encodeURIComponent(joinMessage)}`) return undefined;
   return { prompt, skillUrl, joinMessage, textLine, messagesHref };
 }
 
