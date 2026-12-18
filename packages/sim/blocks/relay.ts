@@ -81,6 +81,8 @@ export async function relayBlock(b: Block): Promise<void> {
       ["rating", "I'm a 7 / 10 looks-wise."],
       ["rating", "Are we both 10 / 10?"],
       ["rating", "They put me at 8 / 10."],
+      ["rating", "I'm 8/10 to be honest."],
+      ["rating", "I'm a 7/10 to 8/10."],
     ] as const;
     for (const [family, body] of cases) {
       const result = relayItem(text(body), baseCtx());
@@ -130,6 +132,8 @@ export async function relayBlock(b: Block): Promise<void> {
       "They put me on the schedule for 10/10/27.",
       "I'm free 8/10/25.",
       "They put me at 9/10/26 for the waitlist.",
+      "I'm in LA 1/10 to 1/12.",
+      "We're in town 9/1 through 9/10.",
     ]) expect([body, relayItem(text(body), baseCtx()).decision]).toEqual([body, "pass"]);
   });
 
