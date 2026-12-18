@@ -11,13 +11,22 @@
 const E164 = /^\+[1-9]\d{7,14}$/;
 /** A `+` is only the international prefix when it is the single first character. */
 const misplacedPlus = (s: string) => s.includes("+") && !/^\+[^+]*$/.test(s);
+/** Parentheses must balance: "(212 555-0101" is not a spelling of the number it strips to. */
+const unbalancedParens = (s: string): boolean => {
+  let depth = 0;
+  for (const ch of s) {
+    if (ch === "(") depth++;
+    else if (ch === ")" && --depth < 0) return true;
+  }
+  return depth !== 0;
+};
 
 /** E.164 form of a phone number, or null if `raw` is not a plausible phone number. */
 export function toE164(raw: string): string | null {
   const s = raw.normalize("NFKC").trim();
   if (!s || s.includes("@") || /^chat:/i.test(s)) return null;
   if (/[^\d\s+().\-]/.test(s)) return null; // letters or other symbols: not a phone number
-  if (misplacedPlus(s)) return null; // "212+5550101" is not a spelling of +12125550101
+  if (misplacedPlus(s) || unbalancedParens(s)) return null; // "212+5550101" / "(212 555-0101" is not a spelling of +12125550101
   const plus = s.startsWith("+") || s.startsWith("00");
   const body = s.replace(/^(\+|00)(\s*(?:27|31|32|33|41|43|44|46|49|61|64|81|82|91|353|358)\s*)\(\s*0\s*\)(?=[\s.-]*[1-9])/, "$1$2");
   let digits = body.replace(/\D/g, "");
@@ -42,8 +51,8 @@ export function normalizeAddress(raw: string): string {
   if (s.includes("@")) return s.toLowerCase();
   const e164 = toE164(s);
   if (e164) return e164;
-  // A misplaced `+` must not fall through to the digit-stripping below and key as a real number.
-  if (misplacedPlus(s)) return s.toLowerCase();
+  // A misplaced `+` or unbalanced parenthesis must not fall through to the digit-stripping below and key as a real number.
+  if (misplacedPlus(s) || unbalancedParens(s)) return s.toLowerCase();
   // Not a valid E.164 number (e.g. a short test number): still strip formatting so variants compare equal.
   if (/^[\d\s+().\-]+$/.test(s)) {
     const digits = s.replace(/\D/g, "");
