@@ -4,9 +4,9 @@
 //       [--variant '{"congestion":{"scarceDegree":0}}' --variant-name no-scarce] [--json out.json] [--md]
 // Arms: random, greedy, oracle (the world's baselines) and love (the pack with its defaults); every
 // --variant adds a love arm with those pack options (ablations / tuning).
-import { writePath } from "../../../../core/src/runtime/files.ts";
+import { writePath } from "@thenetwork/core/runtime/files";
 import { simulationSeeds } from "../../input.ts";
-import { loveScammerContactCounts, loveScammerMedianReachTwice } from "../../../../core/src/generated/loveAssignment.ts";
+import { loveScammerContactCounts, loveScammerMedianReachTwice } from "@thenetwork/core/rules/loveAssignment";
 import type { MemberId } from "@thenetwork/core";
 import { saltSeed } from "../../paired.ts";
 import { BASELINES } from "./baselines.ts";
@@ -14,7 +14,7 @@ import { loveEngineMatcher } from "./enginePack.ts";
 import { loveMetrics, type LoveMetrics } from "./metrics.ts";
 import { isSafe } from "./oracle.ts";
 import { groupOf, identityGroupOf, statedLove } from "./persona.ts";
-import { mutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
+import { mutuallyOpen } from "@thenetwork/core/rules/mutualOpenness";
 import { biasMonitor, ratingQuintiles, type BiasReport } from "@thenetwork/engine/src/packs/love/biasMonitor.ts";
 import { parseAppearance } from "@thenetwork/engine/src/packs/love/appearance.ts";
 import { CHECKIN_DEFAULTS, RATER_DEFAULTS, demoGroupOf, raterFacet, RELAY_DEFAULTS, REVIEW_DEFAULTS, VERIFICATION_DEFAULTS, WIDEN_DEFAULTS, type PlatformModel, type VerificationModel } from "./snapshot.ts";

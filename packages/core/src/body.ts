@@ -1,5 +1,5 @@
 /**
- * Request bodies read with a hard cap (pure Web APIs: also used by the site Worker router).
+ * Read request and response bodies with a hard cap. Only Web APIs are available on the edge.
  *
  * A Content-Length over the cap is refused unread. A body without one (chunked) is read chunk by chunk
  * and abandoned as soon as it passes the cap, so no caller ever holds more than `max` bytes plus one

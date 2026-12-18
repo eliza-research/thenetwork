@@ -22,17 +22,17 @@
 // The member conversation remains in Eliza; the service-side onboarding reader stays rules-only.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   costAccrualDaysPerMonth, costAmountWithFloor, costBudgetIsEnabled, costMicrosPerUsd, costOverrideValid,
   dailyCostIncludesLine, defaultBlooioLines, defaultClefPhotoMicros, defaultSmsMicros, defaultTwilioVerifyMicros,
   llmAttemptIsPriced, meteredPhotoQuantity, otpCostBasis, photoRaterIsMetered, photoResultIsBillable, relayCostBasis,
-} from "../../core/src/generated/costLedger.ts";
+} from "@thenetwork/core/rules/costLedger";
 import type { Clock } from "@thenetwork/core";
 import type { ClientOptions, FallbackInfo, ResponseInfo, TrajectorySpanMeta } from "@thenetwork/core";
-import { isAppId, publicAppId, type AppId, type AppInfo } from "../../platform/src/apps.ts";
-import type { OtpProvider } from "../../platform/src/otp.ts";
-import { retryParts, withRetry, type PhotoRater } from "../../platform/src/photos.ts";
+import { isAppId, publicAppId, type AppId, type AppInfo } from "@thenetwork/platform/apps";
+import type { OtpProvider } from "@thenetwork/platform/otp";
+import { retryParts, withRetry, type PhotoRater } from "@thenetwork/platform/photos";
 import { estimateRelayClefTokens, relayClefCost, type RelayClefEvent } from "../../engine/src/relayClef.ts";
 
 export type CostKind =

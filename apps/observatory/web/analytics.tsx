@@ -4,7 +4,7 @@ import {
   SliceExplorer, StatusMark, TableRow, TimeSeriesChart, TraceWaterfall,
   type CohortDriver, type CohortRow as UiCohortRow, type DataColumn, type FunnelStep as UiFunnelStep, type HeatmapMetric, type MeterRow, type SliceOption, type SliceQuery as UiSliceQuery,
   type SliceTableRow, type TimeSeriesSeries, type TraceSpan,
-} from "@thenetwork/ui";
+} from "@thenetwork/ui/console";
 import type {
   CohortMatrix as CoreCohortMatrix, FunnelResult, OutreachHeatmap, SliceDimension, SliceGranularity, SliceMetric, SliceResult,
 } from "../../../packages/core/src/analytics/types.ts";

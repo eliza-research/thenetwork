@@ -29,7 +29,7 @@ export const wholeSuiteTriggers = [
   "**/packages/deploy/**",
   "**/packages/db/dev-pg.ts",
   "**/packages/design-system/build.ts",
-  "**/packages/eliza-harness/**",
+  "**/packages/scripts/eliza/**",
 ];
 
 export const browserTestDirs = [

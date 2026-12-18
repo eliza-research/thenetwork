@@ -1,9 +1,9 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { canBeMatched, type AgeSide } from "@thenetwork/core";
 import { earliestDayKeyOf, latestDayKeyOf } from "../../core/src/birth-date.ts";
-import { groupAgeAllowed, rosterHasMinor, teenReady, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory } from "../../core/src/generated/matchLane.ts";
-import { personMinorSignalOpen } from "../../core/src/generated/safetyCase.ts";
+import { groupAgeAllowed, rosterHasMinor, teenReady, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory } from "@thenetwork/core/rules/matchLane";
+import { personMinorSignalOpen } from "@thenetwork/core/rules/safetyCase";
 import { storedTeenStop, teenMeetingEndOf, teenRosterWithHost, teenStoredItemShape, type NetworkState } from "../src/network.ts";
 import { birthColumns, birthFieldsOf, effectiveAgeOf, type AgeRow } from "./snapshot.ts";
 

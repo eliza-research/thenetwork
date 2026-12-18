@@ -35,9 +35,11 @@ See the [Clef input format and consent rules](src/packs/love/clef-fit/README.md)
 | `careerPack` | peon.biz | `src/packs/career/` | [career pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-career-pack.md) |
 | `friendshipPack` | friends.help | `src/packs/friendship/` | [friends pack](https://github.com/eliza-research/thenetwork/blob/ce1d66ed10e10aef31ddcea2d1fe2c963f51b9b0/docs/results/2026-10-08-friendship-pack.md) |
 
+Import each pack from `@thenetwork/engine`. Platform uses [`@thenetwork/engine/photos`](src/photos.ts) for screening and rating and owns upload validation and storage.
+
 slop.date onboarding has one implementation: `src/packs/love/extract.ts` (`extractLoveProfile`, `loveOnboardTags`) and `src/packs/love/onboard.ts` (`applyCorrection`, `readBack`, `nextQuestion`). The service runs it as the love app's onboarding loop (`packages/network/service/packs.ts`, `AppHooks.onboarding`), and `pnpm run sim --only onboard` gates it on `packages/sim/evals/love-onboarding/`. Orientation policy (PRD 40.5): "bi", "pan", "queer", "both" and "a mix" leave who the member seeks unset, and the agent asks who they hope to meet. The founder may still pick the other policy (read those words as a seeking set); it is listed as a founder decision.
 
-slop.date private Lovestanding has one implementation: `src/packs/love/standing.ts` (`LoveStandings`).
+slop.date private Love standing has one implementation: `src/packs/love/standing.ts` (`LoveStandings`).
 
 - It builds one rating pool for each market and dating pool from the matching snapshot.
 - Each rated adult gets a midrank percentile. The uncertainty comes from the photo count and the spread of the ratings of each photo (spec/memberStanding.md).

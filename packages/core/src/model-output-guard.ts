@@ -1,12 +1,11 @@
-// The output leak gate for model-visible tool content (ported from the retired
-// prototypes/connector-mcp output pipeline, design section 5.1). Text that reaches an assistant must
+// Guard model-visible content from tools and Network turns. Text that reaches an assistant must
 // carry no phone number or email, no internal identifier and no machine timestamp, no prompt injection,
 // no canary shapes, no stray contact details (unless explicitly whitelisted), and none of the strings
 // or sensitive terms that could disclose private facts. The folding and fuzzy matching are the shared
-// core guard's. Applied to the text an assistant reads that did not come from this package's own copy.
+// core guard's. Callers supply the private facts for each recipient.
 // A summary that fails is withheld, never shown in part.
-import { detectExternalPromptInjection } from "../../core/src/externalEvents.ts";
-import { findContactKinds, LeakGuard, plainVariants, SENSITIVE_TERMS } from "../../core/src/guard.ts";
+import { detectExternalPromptInjection } from "./externalEvents.ts";
+import { findContactKinds, LeakGuard, plainVariants, SENSITIVE_TERMS } from "./guard.ts";
 
 const PHONE_OR_EMAIL = new Set(["phone", "email", "email_spelled"]);
 

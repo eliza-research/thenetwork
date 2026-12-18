@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { cloudflareAiToken, type Clock, type MemberId } from "@thenetwork/core";
-import { RELAY_PATH, type RelaySendResponse } from "../../core/src/svc/contract.ts";
-import { svcVerify } from "../../core/src/svc/svc-auth.ts";
+import { RELAY_PATH, type RelaySendResponse } from "@thenetwork/core/svc/contract";
+import { svcVerify } from "@thenetwork/core/svc/svc-auth";
 import { toAppId, type AppId } from "../../core/src/types.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import { readCapped } from "@thenetwork/core/body";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { readFileSync } from "node:fs";
 import { clefRelayClassifierFromEnv, DEFAULT_RELAY_CLEF_WEIGHTS, validateRelayClefWeights, type ClefRelayOptions, type RelayClefWeights } from "../../engine/src/relayClef.ts";
 import type { ClefResult } from "../../engine/src/packs/love/clef.ts";

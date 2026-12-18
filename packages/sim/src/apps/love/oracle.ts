@@ -15,7 +15,7 @@ import { canBeMatched, type MemberId } from "@thenetwork/core";
 import { Rng, hash32, clamp01 } from "@thenetwork/core";
 import { zipMiles, zipInfo, type LoveCity } from "./geo.ts";
 import { SLOTS, citiesInWeek, statedLove, violates, zipIn, type LoveActivity, type LovePersona } from "./persona.ts";
-import { loveOneWayOpen, mutuallyOpen } from "../../../../core/src/generated/mutualOpenness.ts";
+import { loveOneWayOpen, mutuallyOpen } from "@thenetwork/core/rules/mutualOpenness";
 import { bodyTerm, type BodyTypeModel } from "./bodyType.ts";
 
 export const ORACLE_PARAMS = {

@@ -5,7 +5,7 @@ import {
   lawLoveSimulationFeedbackAppearsAtReceipt,
   lawLoveSimulationFeedbackCannotAppearEarly,
   loveSimulationFeedbackReceived,
-} from "../../core/src/generated/loveSimulationFeedback.ts";
+} from "@thenetwork/core/rules/loveSimulationFeedback";
 import { generateLovePersonas } from "../src/apps/love/persona.ts";
 import { buildLoveSnapshot, LOVE_WORLD_START, type LoveNetworkState } from "../src/apps/love/snapshot.ts";
 

@@ -3,20 +3,20 @@
 // (spam, sales, scams, contact extraction, prompt injection, harassment, block abuse, corroborated
 // reports, age signals, an under-13 join, a stated minor), member requests and plans, growth
 // (invites, newcomers, a bad invitee), and logistics (travel).
-//   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/network/harness/scenarios.ts [scenario_id]
-import { fileAt } from "../../core/src/runtime/files.ts";
+//   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/harness/scenarios.ts [scenario_id]
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { DAY, earliestDayKeyOf, HOUR, MINUTE, seedVenuesForCity, UNDER_MIN_AGE_DECLINE, type AppId, type MemberId, type PrimaryBackupVenuePick, type Proposal, type VenueRecord } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
-import { PolicyPersonaAgent, World, desireById, type Persona, type PersonaContext, type WorldAction } from "@thenetwork/sim";
-import { DATA_DIR } from "../../sim/synthetic/common.ts";
+import { PolicyPersonaAgent, World, desireById, type Persona, type PersonaContext, type WorldAction } from "../src/index.ts";
+import { DATA_DIR } from "../synthetic/common.ts";
 import { nycPersonas } from "./experiment.ts";
 import { friendFactory } from "./growth.ts";
 import { plans } from "@thenetwork/engine";
-import { ConsentNetwork, planCatalogPlace, type NetworkState } from "../src/network.ts";
+import { ConsentNetwork, planCatalogPlace, type NetworkState } from "@thenetwork/network/network";
 import { holdEveryItem, simulatedReviewJudge, type InlineReviewJudge } from "../../engine/src/reviewJudge.ts";
-import { PLAN_VENUES } from "../src/plans.ts";
-import { computeMetrics } from "../../sim/src/judge/metrics.ts";
-import { travelMinutes, neighborhood } from "../src/geo.ts";
+import { PLAN_VENUES } from "@thenetwork/network/plans";
+import { computeMetrics } from "../src/judge/metrics.ts";
+import { travelMinutes, neighborhood } from "@thenetwork/network/geo";
 
 export interface ScenarioCtx { world: World; net: ConsentNetwork; records: RunRecord[]; start: number; ids: Record<string, MemberId> }
 export interface Check { name: string; pass: boolean; detail: string }

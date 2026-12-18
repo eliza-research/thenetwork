@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pinProblems, prepared } from "@thenetwork/eliza-harness";
-import { RELAY_PATH, SET_STATE_PATH, UPDATES_PATH } from "../core/src/svc/contract.ts";
+import { pinProblems, prepared } from "./checkout.ts";
+import { RELAY_PATH, SET_STATE_PATH, UPDATES_PATH } from "../../core/src/svc/contract.ts";
 import {
   SVC_ID_HEADER,
   SVC_MIN_SECRET,
   SVC_SIG_HEADER,
   SVC_TS_HEADER,
-} from "../core/src/svc/svc-auth.ts";
+} from "../../core/src/svc/svc-auth.ts";
 
 const args = process.argv.slice(2);
 const offline = args.includes("--offline");

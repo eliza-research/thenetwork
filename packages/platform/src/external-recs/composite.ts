@@ -22,7 +22,7 @@ import {
   type RuntimeEnvironment,
   type SanitizedExternalQuery,
 } from "@thenetwork/core";
-import type { SQL } from "../../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { platformEnv } from "../env.ts";
 import { filterExcludedEmployers } from "./career.ts";
 import { eventPassesRedLines } from "./events.ts";

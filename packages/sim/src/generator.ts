@@ -4,7 +4,7 @@
 import { requireSimulationCount, requireSimulationShare } from "./input.ts";
 import type { City } from "@thenetwork/core";
 import { Rng, canBeMatched, clamp01, earliestDayKeyOf, getCity, hash32 } from "@thenetwork/core";
-import { teenFriendMaxAge, teenFriendMinAge } from "../../core/src/generated/friendIntroAge.ts";
+import { teenFriendMaxAge, teenFriendMinAge } from "@thenetwork/core/rules/friendIntroAge";
 import {
   BOUNDARIES, DESIRES, FIRST_NAMES, INTERESTS, JOURNEY_STYLES, LAST_NAMES, NEIGHBORHOODS, PRIVATE_DISCLOSURES,
   SKILLS, STYLES, desireById, type WritingStyle,

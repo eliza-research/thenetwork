@@ -8,7 +8,7 @@ import { FIRST_NAMES, LAST_NAMES, INTERESTS } from "../../taxonomy.ts";
 import type { RichnessTier } from "../../sources.ts";
 import { CITY_ANCHOR_ZIP, LOVE_DEFAULT_CITIES, zipInfo, zipsIn, type LoveCity } from "./geo.ts";
 import { plantLatent, type PlantedMark, type PlantedSpec } from "../../planted.ts";
-import type { LoveStatement } from "../../../../core/src/generated/mutualOpenness.ts";
+import type { LoveStatement } from "@thenetwork/core/rules/mutualOpenness";
 import { loveStatementOf } from "@thenetwork/engine/src/packs/love/profile.ts";
 
 export type { RichnessTier };

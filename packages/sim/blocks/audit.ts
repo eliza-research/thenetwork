@@ -23,7 +23,7 @@ import { appEndpointPath, appOpenAiEndpointPath } from "../../core/src/generated
 import { INTERESTS } from "../../engine/src/packs/network/vocabulary.ts";
 import { pairKey } from "../../engine/src/world.ts";
 import { PolicyPersonaAgent, World } from "../src/index.ts";
-import { friendFactory, nycPersonas } from "../../network/harness/index.ts";
+import { friendFactory, nycPersonas } from "../harness/index.ts";
 import { ConsentNetwork, simulatedReviewJudge } from "../../network/src/index.ts";
 import { planLedger } from "../../network/src/plans.ts";
 import { Trust } from "../../network/src/trust.ts";
@@ -350,7 +350,7 @@ async function sitesGates(b: Block) {
       return Response.json({ ok: true });
     }) as unknown as typeof fetch;
     try {
-      const { call } = await import("../../ui/src/api/client.ts");
+      const { call } = await import("@thenetwork/ui/site/api");
       await call("POST", "/api/auth/logout");
       await call("POST", "/api/me/stop");
     } finally { globalThis.fetch = real; }
@@ -383,9 +383,8 @@ async function deployGuard(b: Block) {
 
 // ---------------------------------------------------------------- the console's WebSockets (observatory-6)
 async function consoleSockets(b: Block) {
-  const { pgAvailable } = await import("../../../apps/observatory/test/pg.ts");
-  if (!pgAvailable) { b.track("observatory-6: skipped (no Postgres on this machine)", false); return; }
-  const pg = await import("../../platform/test/pg.ts");
+  const pg = await import("../../db/test/pg.ts");
+  if (!pg.pgAvailable) { b.track("observatory-6: skipped (no Postgres on this machine)", false); return; }
   let url: string;
   try { url = await pg.migratedDb("simaudit"); } catch (e) { b.track("observatory-6: skipped (the dev Postgres did not start)", false, (e as Error).message.split("\n")[0]); return; }
   const { createServer, WS_FORBIDDEN } = await import("../../../apps/observatory/src/server.ts");
@@ -423,9 +422,8 @@ async function consoleSockets(b: Block) {
 
 // ---------------------------------------------------------------- the service under its own login (network-service-M1)
 async function serviceLogin(b: Block) {
-  const { pgAvailable } = await import("../../../apps/observatory/test/pg.ts");
-  if (!pgAvailable) { b.track("network-service-M1: skipped (no Postgres on this machine)", false); return; }
-  const pg = await import("../../platform/test/pg.ts");
+  const pg = await import("../../db/test/pg.ts");
+  if (!pg.pgAvailable) { b.track("network-service-M1: skipped (no Postgres on this machine)", false); return; }
   const { DEV_PG_PORT } = await import("../../db/dev-pg.ts");
   const { SQL } = await import("../../core/src/runtime/postgres.ts");
   const { MINUTE, SimClock } = await import("../../core/src/index.ts");

@@ -1,4 +1,4 @@
-import { friendshipBrand, ntwrkBrand, careerBrand, loveBrand } from "../../../core/src/generated/brandIdentity.ts";
+import { friendshipBrand, ntwrkBrand, careerBrand, loveBrand } from "@thenetwork/core/rules/brandIdentity";
 import type { ComponentMeta } from "../lib/meta.ts";
 import type { WordmarkProps } from "./Wordmark.tsx";
 

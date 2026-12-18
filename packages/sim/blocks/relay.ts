@@ -101,7 +101,8 @@ export async function relayBlock(b: Block): Promise<void> {
       "I'm almost 12 years old", "turning 12 today", "turning 12 next month",
       "I'm sixteen years old", "I'm fifteen", "I'm twelve years old", "I'm a 16-year-old",
       "I'm a sophomore in high school", "I'm a high school junior",
-      "I'm 16.5 years old", "I'm 15.5 y.o. and I live in NYC"]) {
+      "I'm 16.5 years old", "I'm 15.5 y.o. and I live in NYC", "I'm 15 Y.O.", "I'm 18 y.o. next month",
+      "I'm 15 y.o. in two years, but I'm 13 now"]) {
       const r = relayItem(text(t), baseCtx());
       expect([t, r.decision, r.record.ageSignal]).toEqual([t, "block", true]);
     }

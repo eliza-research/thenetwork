@@ -12,7 +12,7 @@ import { runEngine } from "@thenetwork/engine/src/engine.ts";
 import type { EngineConfigInput } from "@thenetwork/engine/src/config.ts";
 import { LoveStandings, type LoveStandingValidity } from "@thenetwork/engine/src/packs/love/standing.ts";
 import type { World } from "@thenetwork/engine/src/world.ts";
-import { standingUncertaintyCeiling } from "../../../../core/src/generated/matchLane.ts";
+import { standingUncertaintyCeiling } from "@thenetwork/core/rules/matchLane";
 import type { AppPack } from "@thenetwork/engine/src/pack.ts";
 import { makeLovePack, planFromInput, LOVE_ENGINE_CONFIG, loveProfiles, type LovePackOptions } from "@thenetwork/engine/src/packs/love/index.ts";
 import type { DeepPartial } from "@thenetwork/engine/src/packs/love/options.ts";

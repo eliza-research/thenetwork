@@ -11,8 +11,8 @@ import { birthKeyForAgeOn } from "../../generator.ts";
 import { FIRST_NAMES, LAST_NAMES } from "../../taxonomy.ts";
 import type { RichnessTier } from "../../sources.ts";
 import { plantLatent, type PlantedMark, type PlantedSpec } from "../../planted.ts";
-import { friendshipMutuallyOpen, type FriendStatement } from "../../../../core/src/generated/mutualOpenness.ts";
-import { teenFriendMaxAge } from "../../../../core/src/generated/friendIntroAge.ts";
+import { friendshipMutuallyOpen, type FriendStatement } from "@thenetwork/core/rules/mutualOpenness";
+import { teenFriendMaxAge } from "@thenetwork/core/rules/friendIntroAge";
 
 export type { RichnessTier };
 export const FRIEND_ACTIVITIES = ACTIVITIES.filter(a => !FRIENDSHIP_EXCLUDED_ACTIVITIES.has(a.id));

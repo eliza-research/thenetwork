@@ -1,18 +1,18 @@
-import { earliestDayKeyOf } from "../../core/src/birth-date.ts";
-import { SimClock } from "../../core/src/clock.ts";
-import { groupAgeAllowed, teenReady, type AgeSide } from "../../core/src/generated/friendIntroAge.ts";
-import { LeakGuard } from "../../core/src/guard.ts";
+import { groupAgeAllowed, teenReady, type AgeSide } from "@thenetwork/core/rules/friendIntroAge";
 import {
+  earliestDayKeyOf,
+  SimClock,
+  LeakGuard,
+  Rng,
   canBeMatched,
   canJoin,
   relayMinorAge,
   relayMinorEstimate,
-} from "../../core/src/policy.ts";
-import { Rng } from "../../core/src/rng.ts";
+} from "@thenetwork/core";
 import { packetSuspect, type ReviewPacket } from "../../engine/src/reviewJudge.ts";
-import { AgeVelocityMonitor } from "../../platform/src/age-assurance.ts";
-import { ageRecordOf, type AgeReading } from "../../platform/src/age.ts";
-import { MemoryPeopleStore } from "../../platform/src/store.ts";
+import { AgeVelocityMonitor } from "@thenetwork/platform/age-assurance";
+import { ageRecordOf, type AgeReading } from "@thenetwork/platform/age";
+import { MemoryPeopleStore } from "@thenetwork/platform/store";
 
 const AGE_LIAR_START_MS = Date.UTC(2026, 10, 1, 14, 0, 0);
 

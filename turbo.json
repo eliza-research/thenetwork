@@ -154,7 +154,7 @@
     "//#check:mirror": {
       "inputs": [
         "eliza.lock.json",
-        "packages/eliza-harness/**",
+        "packages/scripts/eliza/**",
         "packages/core/src/**"
       ],
       "outputs": []

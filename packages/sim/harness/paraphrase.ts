@@ -7,7 +7,7 @@
 //
 // The variants here were written for this harness and are not the test corpora (packages/sim/evals/network), so
 // the arm also checks the rules on phrasing they were not tuned on.
-import { DESIRES, type AgentReply, type Initiative, type PersonaAgent, type PersonaContext, type SimMessage } from "@thenetwork/sim";
+import { DESIRES, type AgentReply, type Initiative, type PersonaAgent, type PersonaContext, type SimMessage } from "../src/index.ts";
 
 /** Other ways to say each want (the persona keeps its want; the words change). */
 const WANT_WORDS: Record<string, string[]> = {

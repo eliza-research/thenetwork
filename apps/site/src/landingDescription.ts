@@ -1,5 +1,5 @@
 // spec/brandIdentity.md, "An app site never names The Network or another app"
-import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
 
 /** The search description of the landing page of each site. Each one names only its own site. */
 export const landingDescriptionFor: Record<AppKey, string> = {

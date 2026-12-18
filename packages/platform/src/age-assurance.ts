@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { Clock } from "../../core/src/clock.ts";
 import { canBeMatched, canJoin, isMinor } from "../../core/src/policy.ts";
-import { teenReady } from "../../core/src/generated/friendIntroAge.ts";
+import { teenReady } from "@thenetwork/core/rules/friendIntroAge";
 
 export type AgeAssuranceMethod =
   | "on_device_facial_estimation"

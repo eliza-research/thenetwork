@@ -36,7 +36,7 @@ import type { RunRecord } from "../../core/src/index.ts";
 import { computeMetrics } from "../src/judge/metrics.ts";
 import type { PersonaAgent } from "../src/agent/types.ts";
 import { INTERESTS, PolicyPersonaAgent, StubNetwork, World, evaluateExpectations, loadScenario, runScenario as runSimScenario, runScenarioPassK, runWorld, scenarioWorldOptions, type Scenario } from "../src/index.ts";
-import { friendFactory, nycPersonas, runArm, runScenario, SCENARIOS, type ArmResult } from "../../network/harness/index.ts";
+import { friendFactory, nycPersonas, runArm, runScenario, SCENARIOS, type ArmResult } from "../harness/index.ts";
 import { allowedAt, ConsentNetwork, holdEveryItem, NY, OUTREACH, reviewTicket, SIM_REVIEW_JUDGE, simulatedReviewJudge, VENUES, type NetworkOptions } from "../../network/src/index.ts";
 import { simulatedStaffAction } from "../../core/src/generated/automatedReview.ts";
 import { Projector } from "../../../apps/observatory/src/projector.ts";

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { parseOptOut, SimClock } from "@thenetwork/core";
-import { APPS } from "../../platform/src/apps.ts";
-import { detectKeyword, keywordEvent, leaveTarget, resolveConsent } from "../../platform/src/consent.ts";
+import { APPS } from "@thenetwork/platform/apps";
+import { detectKeyword, keywordEvent, leaveTarget, resolveConsent } from "@thenetwork/platform/consent";
 import { SimChannel } from "../src/channel.ts";
 
 // spec/carrierConsent.md, "Direct repeated and permanent refusals stop the shared line"

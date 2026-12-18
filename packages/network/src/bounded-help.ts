@@ -1,9 +1,9 @@
 import {
   homeHelpAlternativeKnown, homeHelpApprovalCurrent, homeHelpDraftAllowed, homeHelpOpen, homeHelpRevisionMatches, homeHelpRosterAllowed,
   homeHelpTaskKnown, initial, parseState, step, type HomeHelpAlternative, type HomeHelpPlan, type HomeHelpTask,
-} from "../../core/src/generated/boundedHelp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+} from "@thenetwork/core/rules/boundedHelp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppId } from "@thenetwork/platform/apps";
 import { NEIGHBORHOOD } from "./geo.ts";
 
 export interface HomeHelpDraft {

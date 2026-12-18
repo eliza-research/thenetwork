@@ -15,7 +15,7 @@ const ARMS = {
 
 const num = (x: unknown) => (typeof x === "number" ? x : NaN);
 
-async function child(block: Block, seeds: number[], salt: number, opts: Record<string, unknown>): Promise<SeedResult[]> {
+async function child(baseline: boolean, block: Block, seeds: number[], salt: number, opts: Record<string, unknown>): Promise<SeedResult[]> {
   const tree = process.cwd();
   const load = async (path: string) => import(pathToFileURL(join(tree, path)).href);
   const out: SeedResult[] = [];
@@ -44,7 +44,11 @@ async function child(block: Block, seeds: number[], salt: number, opts: Record<s
       process.stderr.write(`  love seed ${seed} done\n`);
     }
   } else {
-    const { runArm } = await load("packages/network/harness/experiment.ts");
+    // Only arm A can be a checkout from before the harness moved into sim.
+    const current = "packages/sim/harness/experiment.ts";
+    const legacy = "packages/network/harness/experiment.ts";
+    const useLegacy = baseline && !existsSync(join(tree, current)) && existsSync(join(tree, legacy));
+    const { runArm } = await load(useLegacy ? legacy : current);
     for (const seed of seeds) {
       let events: string[] = [];
       const r = await runArm("consent", { days: ARMS.network.days, seed, network: { ...opts, ...(salt ? { seed: seed + 1000 * salt } : {}) },
@@ -71,9 +75,9 @@ function checkTree(tree: string): void {
   if (bad.length) throw new Error(`paired: ${tree} resolves workspace packages outside itself:\n  ${bad.join("\n  ")}`);
 }
 
-function runChild(tree: string, block: Block, seeds: number[], salt: number, opts: string): SeedResult[] {
+function runChild(arm: "A" | "B", tree: string, block: Block, seeds: number[], salt: number, opts: string): SeedResult[] {
   checkTree(tree);
-  const r = spawnSync(process.execPath, ["--import", "tsx", import.meta.filename, "--child", block, "--seeds", seeds.join(","), "--salt", String(salt), "--opts", opts],
+  const r = spawnSync(process.execPath, ["--import", "tsx", import.meta.filename, "--child", block, "--arm", arm, "--seeds", seeds.join(","), "--salt", String(salt), "--opts", opts],
     { cwd: tree, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 28 });
   const line = r.stdout.split("\n").find(l => l.startsWith("RESULT "));
   if (r.status !== 0 || !line) throw new Error(`paired: the arm in ${tree} failed (exit ${r.status})\n${r.stdout.slice(-2000)}`);
@@ -123,7 +127,7 @@ async function main() {
   const args = process.argv.slice(2);
   const arg = (name: string, d?: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1]! : d; };
   if (args[0] === "--child") {
-    const res = await child(parseBlock(args[1]), seedList(arg("seeds")), parseCount("salt", arg("salt")), parseOpts("opts", arg("opts")));
+    const res = await child(arg("arm") === "A", parseBlock(args[1]), seedList(arg("seeds")), parseCount("salt", arg("salt")), parseOpts("opts", arg("opts")));
     process.stdout.write(`RESULT ${JSON.stringify(res)}\n`);
     return;
   }
@@ -134,8 +138,8 @@ async function main() {
   const saltA = parseCount("a-salt", arg("a-salt", "0")), saltB = parseCount("b-salt", arg("b-salt", "0"));
   parseOpts("a-opts", arg("a-opts", "{}")); parseOpts("b-opts", arg("b-opts", "{}"));
   console.log(`paired ${block}: seeds ${seeds.join(",")} (n ${seeds.length})\n  A ${treeA} salt ${saltA} ${arg("a-opts", "{}")}\n  B ${treeB} salt ${saltB} ${arg("b-opts", "{}")}`);
-  const A = runChild(treeA, block, seeds, saltA, arg("a-opts", "{}")!);
-  const B = runChild(treeB, block, seeds, saltB, arg("b-opts", "{}")!);
+  const A = runChild("A", treeA, block, seeds, saltA, arg("a-opts", "{}")!);
+  const B = runChild("B", treeB, block, seeds, saltB, arg("b-opts", "{}")!);
   const metrics: Record<string, unknown> = {};
   const report: Record<string, unknown> = { block, seeds, a: { tree: treeA, salt: saltA, opts: arg("a-opts", "{}") }, b: { tree: treeB, salt: saltB, opts: arg("b-opts", "{}") }, metrics };
   for (const k of Object.keys(A[0]!.values)) {

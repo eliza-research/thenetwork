@@ -1,11 +1,11 @@
-import { cloudJson, parseCloudJson } from "../../core/src/svc/cloud.ts";
-import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, networkCollectionDeadline } from "../../core/src/svc/learning-collection-command.ts";
+import { cloudJson, parseCloudJson } from "@thenetwork/core/svc/cloud";
+import { parseNetworkCollectionCommand, hashNetworkCollectionSelection, networkCollectionDeadline } from "@thenetwork/core/svc/learning-collection-command";
 import { createHash } from "node:crypto";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import { ledgerOptedOut } from "./consent-ledger-read.ts";
-import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
-import { LEARNING_CONSENT_CONTEXT_PATH, parseLearningConsentContextRequest, type LearningConsentContextProof, NETWORK_LEARNING_ENTRY_SELECTION_SHA256, learningSelectionMatchesStoredCommand } from "../../core/src/svc/learning-consent-context.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { readCapped } from "@thenetwork/core/body";
+import { ledgerOptedOut } from "@thenetwork/platform/postgres";
+import { svcSign, svcVerify } from "@thenetwork/core/svc/svc-auth";
+import { LEARNING_CONSENT_CONTEXT_PATH, parseLearningConsentContextRequest, type LearningConsentContextProof, NETWORK_LEARNING_ENTRY_SELECTION_SHA256, learningSelectionMatchesStoredCommand } from "@thenetwork/core/svc/learning-consent-context";
 import { routeEnvelopeAllowed, type NetworkRoutePolicy } from "./route-authority.ts";
 import { canBeMatched } from "../../core/src/policy.ts";
 import { effectiveAgesOf } from "./snapshot.ts";

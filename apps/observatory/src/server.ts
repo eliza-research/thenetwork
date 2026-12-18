@@ -8,17 +8,17 @@ import {
   exportAnalyticsPayload, normalizeSliceQuery, normalizeTimeSeriesGranularity, parseAnalyticsFilter, validateReadOnlyAnalyticsSql,
   type EmulatorManifestEntryView, type EmulatorManifestResponse, type MockTrafficEntry,
 } from "./analytics.ts";
-import { serveHttp, type HttpServer as Server, type ServerWebSocket } from "../../../packages/core/src/runtime/http.ts";
+import { serveHttp, type HttpServer as Server, type ServerWebSocket } from "@thenetwork/core/runtime/http";
 import { buildWebRoutes } from "./web-assets.ts";
-import { initial as initialRoute, staffMemberAccess, staffRevealMinutesAccepted, staffStepAdmitted, staffStepRoles, step as stepStaffRoute, type StaffStep } from "../../../packages/core/src/generated/staffPermissions.ts";
-import { staffReadMayDedupe, staffRevealMayDisclose } from "../../../packages/core/src/generated/consoleMemberView.ts";
-import { monthlyGatheringConsoleAllowed } from "../../../packages/core/src/generated/monthlyGathering.ts";
-import { identityServed, startNeedsDurableAudit, startRefused, tokensAccepted, type PlatformEnv } from "../../../packages/core/src/generated/staffSignIn.ts";
-import { readCappedText } from "../../../packages/platform/src/body.ts";
+import { initial as initialRoute, staffMemberAccess, staffRevealMinutesAccepted, staffStepAdmitted, staffStepRoles, step as stepStaffRoute, type StaffStep } from "@thenetwork/core/rules/staffPermissions";
+import { staffReadMayDedupe, staffRevealMayDisclose } from "@thenetwork/core/rules/consoleMemberView";
+import { monthlyGatheringConsoleAllowed } from "@thenetwork/core/rules/monthlyGathering";
+import { identityServed, startNeedsDurableAudit, startRefused, tokensAccepted, type PlatformEnv } from "@thenetwork/core/rules/staffSignIn";
+import { readCappedText } from "@thenetwork/core/body";
 import { maskPii } from "../../../packages/core/src/pii.ts";
 import { Lab, LAB_LIMITS, LabQueueFullError, validateLab, type LabOptions } from "./lab.ts";
 import { runDiff } from "./runDiff.ts";
-import { SQL } from "../../../packages/core/src/runtime/postgres.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
 import { APP_IDS, appUrlEnv, consoleApps, DEFAULT_APP, DOMAIN_IDS, DOMAIN_TO_APP, inferDomain, isAppId, isDomainId, slaHours, toNetworkReason, type AppId, type DomainId } from "./apps.ts";
 import { appProfile, hasLoveData, memberFacets, photosAllowed } from "./appProfile.ts";
 import { countsMember, countsOpp, shapeDelta, shapeState, viewClass, type ViewClass } from "./shape.ts";
@@ -978,7 +978,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<Observator
       "/api/levels": global(async () => {
         if (realOnly) return json([]);
         const [{ SCENARIOS }, { UNIFIED_SCENARIOS }] = await Promise.all([
-          import("@thenetwork/network/harness"),
+          import("@thenetwork/sim/harness"),
           import("@thenetwork/sim"),
         ]);
         return json([

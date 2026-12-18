@@ -6,6 +6,12 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./auth": "./src/auth.ts",
+    "./console": "./src/console.ts",
+    "./controls": "./src/controls.ts",
+    "./site": "./src/site.ts",
+    "./site/api": "./src/api/index.ts",
+    "./select.css": "./select.css",
     "./styles.css": "./styles.css"
   },
   "scripts": {
@@ -28,6 +34,7 @@
     "@radix-ui/react-slot": "catalog:",
     "@radix-ui/react-tabs": "catalog:",
     "@radix-ui/react-tooltip": "catalog:",
+    "@thenetwork/core": "workspace:*",
     "@thenetwork/design-system": "workspace:*",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
@@ -40,6 +47,7 @@
     "@storybook/addon-vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@tailwindcss/vite": "catalog:",
+    "@thenetwork/notify": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

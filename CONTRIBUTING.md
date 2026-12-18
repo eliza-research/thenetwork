@@ -242,8 +242,8 @@ Commands to measure matching:
 
 ```bash
 # The ConsentNetwork on the NYC world: arms and scenarios
-node --import tsx --env-file-if-exists=.env packages/network/harness/experiment.ts --days 21 --seed 1
-node --import tsx --env-file-if-exists=.env packages/network/harness/scenarios.ts [scenario_id]
+node --import tsx --env-file-if-exists=.env packages/sim/harness/experiment.ts --days 21 --seed 1
+node --import tsx --env-file-if-exists=.env packages/sim/harness/scenarios.ts [scenario_id]
 
 # The simulated world, and one scenario with pass^k
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 150 --days 30 --mode discrete --seed 1 --network stub --engine ./packages/sim/src/engineAdapter.ts

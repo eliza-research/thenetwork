@@ -17,7 +17,7 @@ The single inbox and the notification scheduler follow sections 4 and 5 of the [
 | `links.ts` | Fill-only assistant links (`chatgpt.com/?prompt=`, `claude.ai/new?q=`, `grok.com/?q=`), the `ntwrk.party/t/<token>` button page, and URL checks |
 | `tokens.ts` | Task tokens `T-XXXXXX`. They are references, not credentials |
 | `compose.ts` | Message text. Links never carry the item summary or an app brand |
-| `wiring.ts` | Adapters: `queueSink` and `queuePolicy` for the outbound queue, `threadHooks` for the text agent and the plugin |
+| `reference.ts` | Shared update reference format for the scheduler, connector and site router |
 
 ## Where it is wired
 
@@ -30,17 +30,15 @@ The single inbox and the notification scheduler follow sections 4 and 5 of the [
 - **Ticks.** `apps/backend/backend.ts` runs `svc.notifyTick()` once per round, after the networks. The standalone `serve.ts` does the same. Replicas may overlap safely: a delivery id is recorded once.
 - **Migrations.** `packages/db/migrate.ts` applies `db/schema.sql` as the repeatable `9002_notify_schema`, with grants to `network_service`.
 
-**Prototypes and the plugin:**
-- **Outbound queue** (`packages/blooio`, the Postgres queue). Use `queueSink(queue)` and `checks.recipient: queuePolicy(notifier, clock, existing)`, with the queue's clock. A queued digest is suppressed if its item set changes or any item expires. `test/wiring.test.ts` runs them on a database of its own.
-- **`packages/plugin-network`.** Set `NetworkStore.readUpdates = threadHooks(notifier, now).readUpdates` to register `GET_UPDATES`.
+## Pending updates and delivery
 
-**Validation:** the notifier's unit and end-to-end tests were deleted on 2026-10-08 (simulations only; in git history at 16cde70). `test/wiring.test.ts` (integration) runs the Notifier with the Postgres outbound queue.
+The service adds pending items for external event cancellations and converted prospects. It calls `Notifier.add` in the same transaction that checks membership. The store returns `created` only for the first insert of a person, app, event type and subject.
 
-## Not yet
+The service's `notifySink` commits delivery and outbound work together. The queue checks that the person, items and any linked assistant grant still qualify. A member can read updates through the thread or an authorized connector.
 
-- **Producers that don't already text.** Today every update is texted by the Network itself and only recorded here. Moving a member to "updates by link in my assistant" means having the engine add the item to the inbox instead of texting it, then letting `dispatch` choose the surface.
-- **Member settings.** There is no setting for a preferred surface yet ("send my updates to Claude"). `Recipient.prefs.explicit` is ready for one.
-- **Button page.** The Pages router serves `ntwrk.party/t/<token>` as a script-free assistant chooser. The page uses the reference from the URL without looking up an inbox. The chosen assistant reads the update through its authenticated connector.
+The Pages router serves `ntwrk.party/t/<token>` as a script-free assistant chooser. Only the authenticated connector can read the selected update.
+
+The [queue integration tests](test/wiring.test.ts) use a Postgres database. The [service journeys](../test/e2e/notify.e2e.test.ts) cover delivery, access, expiry and revocation.
 
 ## Device test
 

@@ -19,7 +19,7 @@
 //   fact        love:occupation (shareable value)
 //   fact        safety:<signal> (agent_private, inferred: cues the agent observed in chat)
 //   Intent      category "romance", details "goal: <goal>"; Presence areas ["zip:<zip>"]
-import { loveSimulationFeedbackReceived } from "../../../../core/src/generated/loveSimulationFeedback.ts";
+import { loveSimulationFeedbackReceived } from "@thenetwork/core/rules/loveSimulationFeedback";
 import { publicAppId, DAY, canBeMatched, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type Presence, type WorldSnapshot } from "@thenetwork/core";
 import type { FeedbackRecord, InteractionRecord, SafetyHold } from "@thenetwork/engine/src/types.ts";
 import { Rng, hash32 } from "@thenetwork/core";

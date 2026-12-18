@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
-import { photoMaxPerMessage } from "../../core/src/generated/photoPolicy.ts";
-import { PHOTO_CONSENT, PHOTO_MAX_BYTES, type PhotoRefusal, type PhotoService } from "../../platform/src/photos.ts";
-import type { PhotoUploadLinks, UploadLinkIssue } from "../../platform/src/photo-upload-link.ts";
-import type { MembershipState, PeopleStore } from "../../platform/src/store.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppId } from "@thenetwork/platform/apps";
+import { readCapped } from "@thenetwork/core/body";
+import { photoMaxPerMessage } from "@thenetwork/core/rules/photoPolicy";
+import { PHOTO_CONSENT, PHOTO_MAX_BYTES, type PhotoRefusal, type PhotoService } from "@thenetwork/platform/photos";
+import type { PhotoUploadLinks, UploadLinkIssue } from "@thenetwork/platform/photo-upload-link";
+import type { MembershipState, PeopleStore } from "@thenetwork/platform/store";
 import { DAY, type DevLoopbackEnv } from "@thenetwork/core";
-import { isAllowedMediaUrl } from "../../blooio/src/blooio/webhook.ts";
+import { isAllowedMediaUrl } from "@thenetwork/blooio/webhook";
 
 export const PHOTO_APP: AppId = "love";
 export const PHOTO_MAX_PER_MESSAGE = photoMaxPerMessage;

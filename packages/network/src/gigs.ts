@@ -1,6 +1,6 @@
 import { isCity, resolveCity, type Category, type City, type Facet, type Intent, type MemberId } from "@thenetwork/core";
-import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "../../core/src/generated/careerGig.ts";
-import { postingNeedsArea } from "../../core/src/generated/postingPolicy.ts";
+import { gigRateAllowed, gigSlotsAllowed, gigWindowValid, type GigRateUnit } from "@thenetwork/core/rules/careerGig";
+import { postingNeedsArea } from "@thenetwork/core/rules/postingPolicy";
 import { MULTIPLIER_COUNT, SPELLED_COUNT, normalizeWorkMode, readOpeningCount, readWorkMode } from "./jobs.ts";
 import { gigRateAmount, NEVER_ASKS } from "../../engine/src/packs/career/copy.ts";
 import {

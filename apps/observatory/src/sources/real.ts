@@ -1,29 +1,30 @@
-import { SQL } from "../../../../packages/core/src/runtime/postgres.ts";
-import { heldMeetingMinimum, observatoryMeetingHeld, observatoryProposalCounts } from "../../../../packages/core/src/generated/observatoryRoster.ts";
-import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDeliveryGuard, consolePreparedBodyWithheld, type ConsoleDeliveryGuard } from "../../../../packages/core/src/generated/consoleMemberView.ts";
-import { confirmationWindowHours } from "../../../../packages/core/src/generated/meetingSettlement.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { heldMeetingMinimum, observatoryMeetingHeld, observatoryProposalCounts } from "@thenetwork/core/rules/observatoryRoster";
+import { consoleBookingReceiptCurrent, consoleDeliveryEvidenceAllowed, consoleDeliveryGuard, consolePreparedBodyWithheld, type ConsoleDeliveryGuard } from "@thenetwork/core/rules/consoleMemberView";
+import { confirmationWindowHours } from "@thenetwork/core/rules/meetingSettlement";
 import {
-  ALL_SEED_VENUES, BufferedTrajectoryWriter, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
-  MemoryHotCache, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, RealClock, seedVenuesForCity,
-  trajectoryBlobStoreFromEnv, validAge,
+  ALL_SEED_VENUES, canBeMatched, CITY_IDS, DAY, earliestDayKeyOf, getCity, groupVenueRubricScore, HOUR, isCity, isMinor, latestDayKeyOf, listCities,
+  MemoryHotCache, RealClock, seedVenuesForCity,
+  validAge,
   type AgeSide, type AnalyticsFilter, type City, type Clock, type CohortMatrix, type EdgeType, type FunnelEvent, type FunnelResult, type OutreachHeatmap,
   type OutreachTelemetryRecord, type SliceQuery, type SliceResult, type TrajectoryQuery, type VenuePriceTier, type VenueRecord, type VenueStatus,
   type WorkIntroChannel, type WorldSnapshot,
 } from "@thenetwork/core";
+import { BufferedTrajectoryWriter, MemoryTrajectoryBlobStore, MemoryTrajectoryManifestStore, PgTrajectoryKeyRing, PgTrajectoryManifestStore, trajectoryBlobStoreFromEnv } from "@thenetwork/core/trajectory";
 import {
   buildAnalyticsEngineFromState, computeAnomalies, computeTimeSeries, redactHotTailForRole, redactTraceDetailForRole, scopeAnalyticsSqlToApp, scrubSqlRows, validateReadOnlyAnalyticsSql,
   type ObservatoryAnomaliesResponse, type ObservatorySqlResult, type ObservatoryTimeSeriesResponse, type ObservatoryTraceDetailResponse, type ObservatoryTrajectoriesResponse,
 } from "../analytics.ts";
-import { ageOnDay } from "../../../../packages/core/src/generated/memberAge.ts";
-import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "../../../../packages/core/src/generated/friendIntroAge.ts";
-import { teenFriendApp, teenFriendCategory, teenGenerator } from "../../../../packages/core/src/generated/matchLane.ts";
+import { ageOnDay } from "@thenetwork/core/rules/memberAge";
+import { groupAgeAllowed, teenReady, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
+import { teenFriendApp, teenFriendCategory, teenGenerator } from "@thenetwork/core/rules/matchLane";
 import { JUDGE_VERDICTS } from "@thenetwork/engine/src/reviewJudge.ts";
 import { safetyHoldKillTripped } from "@thenetwork/core/src/generated/automatedReview.ts";
 import { classifyReviewHoldCategory } from "../../../../packages/network/service/review-judge.ts";
 import { copy, OUTREACH, teenMeetingEndOf } from "@thenetwork/network";
 import { CONNECTION } from "@thenetwork/network";
 import { facetOf, intentOf, loadSnapshot, presenceOf } from "@thenetwork/network/service/snapshot";
-import { confirmedProactiveDeliveryStatuses } from "../../../../packages/core/src/generated/consolePanels.ts";
+import { confirmedProactiveDeliveryStatuses } from "@thenetwork/core/rules/consolePanels";
 import { runEngineSummarized, storedRunSummary, type StoredRunSummary } from "../engineCapture.ts";
 import { describe, onTimeline, requestLabel, type EventRow } from "../events.ts";
 import { ALERT_WINDOW, growthStats, healthAlerts, hours, reportsFromCases, safetyInfo, scorecard, type MsgMeta } from "../health.ts";
@@ -40,8 +41,8 @@ import { APP_TO_DOMAIN, appUrlEnv, DEFAULT_APP, DOMAIN_IDS, inferDomain, isDomai
 import { serviceAlerts, ServiceClient, serviceFromEnv, type ServiceConfig } from "./service.ts";
 import type { GatheringRequest } from "../gatherings.ts";
 import type { StaffStepForward } from "../staffSteps.ts";
-import { staffSearchHitVisible } from "../../../../packages/core/src/generated/staffSearch.ts";
-import { staffHistoryHasEarlier, staffHistoryPageSize } from "../../../../packages/core/src/generated/staffHistory.ts";
+import { staffSearchHitVisible } from "@thenetwork/core/rules/staffSearch";
+import { staffHistoryHasEarlier, staffHistoryPageSize } from "@thenetwork/core/rules/staffHistory";
 import { Listeners, searchPattern, snippet, type DataSource, type HistoryCursor, type ViewOptions } from "./source.ts";
 
 export interface RealOptions {

@@ -4,10 +4,10 @@ import {
   careerSearchAreas, careerSearchConfirmable, careerSearchDraftMs, careerSearchHorizonDays, careerSearchJobTypeAllowed, careerSearchModes, careerSearchOwner,
   careerSearchRoles, careerSearchSkillAllowed, careerSearchSkills, careerSearchStartAllowed, careerSearchTermsAllowed,
   careerSearchTurnCurrent,
-} from "../../core/src/generated/careerCandidateSearch.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+} from "@thenetwork/core/rules/careerCandidateSearch";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import { careerCompanyKey, SEARCH_INTENT, T } from "../../engine/src/packs/career/schema.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
+import type { Accounts } from "@thenetwork/platform/accounts";
 import { memberCommandOwner, type MemberCommandOwner } from "./member-command.ts";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 

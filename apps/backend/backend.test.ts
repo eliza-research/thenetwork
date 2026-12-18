@@ -947,7 +947,7 @@ describe.skipIf(!pgAvailable)("boot (dev Postgres, a database of its own)", () =
 
   const closeFaults = {
     health: { caller: "/apps/backend/server.ts", application: "network-backend-health" },
-    audit: { caller: "/apps/observatory/src/staff.ts", application: "network-observatory-audit" },
+    audit: { caller: "/packages/platform/src/staff.ts", application: "network-observatory-audit" },
     oauth: { caller: "/packages/mcp/src/pg-store.ts", application: undefined },
   } as const;
 
@@ -1236,7 +1236,8 @@ describe("apps/backend/Dockerfile runtime & migration asset coverage", () => {
     }
     const imageInputs = [
       "apps/observatory/package.json",
-      "apps/observatory/src/staff.ts",
+      "apps/observatory/src/server.ts",
+      "packages/platform/src/staff.ts",
       "apps/observatory/tsconfig.json",
       "apps/observatory/web/main.tsx",
       "apps/site/public/fonts/host-grotesk.woff2",

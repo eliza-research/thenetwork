@@ -23,8 +23,8 @@ import {
   type CitySpec,
   type VenueRecord,
 } from "@thenetwork/core";
-import { ExternalFallbackOrchestrator } from "../../../network/service/fallback.ts";
-import { CompositeExternalRecProvider, SimulatedExternalProvider } from "../../../platform/src/external-recs/index.ts";
+import { ExternalFallbackOrchestrator } from "@thenetwork/network/service/fallback";
+import { CompositeExternalRecProvider, SimulatedExternalProvider } from "@thenetwork/platform/external-recs";
 import { generatePersonas } from "../generator.ts";
 import { Oracle } from "../oracle.ts";
 import { ensurePersonaStrata } from "../persona.ts";

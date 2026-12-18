@@ -4,7 +4,7 @@ import { canBeMatched, type Facet, type MemberId } from "@thenetwork/core";
 import { distanceBucket, zipInfo, zipMiles, CITY_ANCHOR_ZIP, type DistanceBucket, type LoveCity } from "./geo.ts";
 import { SLOTS, TASTE_DIMS, type LoveActivity, type Dealbreaker, type Goal, type LocationScope, type MatchGender, type Slot } from "./persona.ts";
 import type { LoveSnapshot } from "./snapshot.ts";
-import { mutuallyOpen, type LoveStatement } from "../../../../core/src/generated/mutualOpenness.ts";
+import { mutuallyOpen, type LoveStatement } from "@thenetwork/core/rules/mutualOpenness";
 import { loveFactsOf, loveStatementOf } from "@thenetwork/engine/src/packs/love/profile.ts";
 
 export interface VisibleProfile {

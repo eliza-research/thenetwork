@@ -32,10 +32,17 @@ packages/sim/synthetic/          dataset, generator, loader and validator
 packages/sim/scenarios/*.json   scripted situations (band, group flake, canary, silence, traveler, STOP)
 ```
 
+The [ConsentNetwork harness](harness/index.ts) runs the real network against synthetic members.
+[Experiments](harness/experiment.ts) compare the baseline, push and consent arms.
+[Scenarios](harness/scenarios.ts) script member actions and check the outcomes.
+The consent arm uses a simulated review judge. The service never imports this harness.
+
 ## Quick start
 
 ```bash
 pnpm install
+node --import tsx packages/sim/harness/experiment.ts --days 1 --seed 1 --only consent
+node --import tsx packages/sim/harness/scenarios.ts under_13_join
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 40 --days 14 --mode discrete --seed 1 --network stub
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --personas 6 --days 3 --seed 2 --llm        # LLM persona voices (defaultLLM())
 node --import tsx --env-file-if-exists=.env packages/sim/src/cli.ts --scenario packages/sim/scenarios/group-flake-morning-of.json --k 4
@@ -189,7 +196,7 @@ For each proposal the harness computes from the oracle the probability of the go
 
 - friendship: `FriendshipOracle.expectedGood` takes 32 fixed Monte Carlo draws of the replies and yeses of the invited members, the booked option (the one that most yes-sayers are free for), attendance, chemistry and side noise. `meetup(..., draw)` with a draw number uses Monte Carlo chemistry, because chemistry is not known before people meet. Fatigue is 0, and caps and back-outs are left out, so the value does not depend on the order of the week's proposals. `FriendshipMetrics.expected` gives the mean per proposal and the expected good meetups per real member.
 - love: `LoveOracle.pDateHappens` (no earlier probes this week) times the `softLabel` P(good) and P(second date). The value is 0 when the proposal is dropped before its first probe. `LoveMetrics.expected` gives the mean per proposal and the expected good dates per safe member.
-- ntwrk: for each proposal, the product of the accept and show probabilities when the oracle rates the meeting good, else 0 (`ArmResult.expected` in `packages/network/harness/experiment.ts`).
+- ntwrk: for each proposal, the product of the accept and show probabilities when the oracle rates the meeting good, else 0 (`ArmResult.expected` in `packages/sim/harness/experiment.ts`).
 
 ### A/A arms and paired statistics
 

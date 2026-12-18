@@ -24,7 +24,7 @@ import { SITES, APPS_DIR, TURNSTILE_ORIGIN, buildSite, fill, walk, skillDescript
 import { serveHttp } from "../../../packages/core/src/runtime/http.ts";
 import { fileAt } from "../../../packages/core/src/runtime/files.ts";
 import { serveSite } from "../dev.ts";
-import { toE164 } from "../../../packages/ui/src/api/join.ts";
+import { toE164 } from "@thenetwork/ui/site/api";
 import { brandFor, hubTextsOnAppSurface } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { type JoinPage, initial as joinStart, step as joinStep } from "../../../packages/core/src/generated/browserJoin.ts";
 import {
@@ -47,7 +47,7 @@ import {
   tileKindFor,
 } from "../../../packages/core/src/generated/landingEntry.ts";
 import { renderJoin, renderLanding } from "./render.tsx";
-import { orderedLanesForApp, filterLanesForAge } from "../../../packages/ui/src/components/LanePicker.tsx";
+import { orderedLanesForApp, filterLanesForAge } from "@thenetwork/ui/site";
 import { OPENAI_EXCLUDED, OPENAI_MCP_URL, PLUGINS, build as buildPlugins, openAiExcludedFiles } from "../build-plugins.ts";
 import { toolDefs } from "../../../packages/mcp/src/tools.ts";
 import { defaultApps as connectorApps } from "../../../packages/mcp/src/apps.ts";
@@ -549,7 +549,7 @@ test("Muse copies the prompt without opening an unrelated video-hosting site", (
 });
 
 test("the page script tells a phone from a desktop (iPadOS reports itself as a Mac)", () => {
-  // The user-agent tests of the page script (packages/ui/src/hooks/useLanding.ts), then the generated decisions.
+  // The user-agent tests of the page script (apps/site/src/useLanding.ts), then the generated decisions.
   const ua = { iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)", android: "Mozilla/5.0 (Linux; Android 16; Pixel 10)", mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" };
   const device = (nav: { userAgent: string; maxTouchPoints: number }) => {
     const kind = deviceFor(/Android|iPhone|iPad|iPod/.test(nav.userAgent), /Macintosh|Mac OS X/.test(nav.userAgent), nav.maxTouchPoints);

@@ -9,9 +9,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { enabled, type Event, initial, type PhonePage, step } from "../../core/src/generated/phonePage.ts";
 import type { AppId } from "../../platform/src/apps.ts";
-import { confirmNumberChange, type PhoneStartResult, startNumberChange } from "../../ui/src/api/phone.ts";
-import { readStepSession } from "../../ui/src/api/stepPages.ts";
-import { createSignIn, emptySignInFields, type SignInFields } from "../../ui/src/hooks/stepSignIn.ts";
+import { confirmNumberChange, type PhoneStartResult, startNumberChange, readStepSession, createSignIn, emptySignInFields, type SignInFields } from "@thenetwork/ui/site/api";
 import { Browser, newPhone, pgAvailable, startStack, webJoin, type Stack } from "./harness.ts";
 
 const T = 180_000;

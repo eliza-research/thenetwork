@@ -1,6 +1,6 @@
 // The Career baselines and ablations in docs/results/2026-10-08-career-pack.md.
 // Each ablation changes one pack slot or harness setting.
-import { laneLimits } from "@thenetwork/core/src/generated/matchLane.ts";
+import { laneLimits } from "@thenetwork/core/rules/matchLane";
 import type { AppPack } from "@thenetwork/engine/src/pack.ts";
 import { careerPack } from "@thenetwork/engine/src/packs/career/index.ts";
 import { sides } from "@thenetwork/engine/src/packs/career/profile.ts";

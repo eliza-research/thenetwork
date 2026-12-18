@@ -3,7 +3,7 @@ import { DAY, HOUR, type MemberId, type RunRecord } from "@thenetwork/core";
 import { computeMetrics } from "../src/judge/metrics.ts";
 import { StubNetwork, checkMessage, countQuestions, evaluateExpectations, runScenario, type NetworkUnderTest, type Scenario, type ScenarioPersonaSpec } from "../src/index.ts";
 import { join } from "node:path";
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 
 const T0 = Date.UTC(2026, 9, 9, 16);
 const persona = (id: MemberId, name = `Pat ${id}`, age = 30): RunRecord => ({

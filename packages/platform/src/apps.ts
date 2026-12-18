@@ -4,11 +4,11 @@ import {
   isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
   type AppId, type DomainId,
 } from "../../core/src/types.ts";
-import { lookingForApps, type LookingForMention, type LookingForReading } from "../../core/src/generated/lineRouting.ts";
+import { lookingForApps, type LookingForMention, type LookingForReading } from "@thenetwork/core/rules/lineRouting";
 import {
   defaultDomainsForJoin, domainAllowedForAge, selectedDomainsForJoin,
   type Brand as MemberDomainBrand, type Domain as MemberDomain,
-} from "../../core/src/generated/memberDomains.ts";
+} from "@thenetwork/core/rules/memberDomains";
 export {
   APP_IDS, APP_TO_DOMAIN, BRAND_DEFAULT_DOMAINS, DOMAIN_IDS, DOMAIN_LABELS, DOMAIN_TO_APP,
   isAppId, publicAppId, toAppId, isCareerDomain, isLoveDomain, isDomainId, isFriendshipDomain, toDomainId,
@@ -16,6 +16,12 @@ export {
 };
 
 // ---- Generic domains (love, friendship, career) ----
+
+export function domainAppsFor(domain: DomainId): readonly AppId[] {
+  if (domain === "love") return ["love"];
+  if (domain === "career") return ["career"];
+  return ["friendship", "ntwrk"];
+}
 
 const APP_TO_BRAND: Record<AppId, MemberDomainBrand> = {
   ntwrk: "NtwrkBrand",
@@ -200,6 +206,9 @@ export const APPS: Record<AppId, AppInfo> = {
   },
 };
 
+/** Default review deadlines in hours, shared by the service and the staff console. */
+export const DEFAULT_SLA_HOURS: Record<AppId, number> = Object.fromEntries(APP_IDS.map(a => [a, a === "love" ? 6 : a === "career" ? 24 : 12])) as Record<AppId, number>;
+
 /** The whole first message that names an app on the shared line ("love", "slop.date", "join love"). Data, so a line table can extend it. */
 export const APP_KEYWORDS: Record<AppId, readonly string[]> = Object.fromEntries(
   APP_IDS.map(a => [a, [...new Set([publicAppId(a), a, APPS[a].domain, `www.${APPS[a].domain}`])]]),
@@ -284,6 +293,13 @@ export function parseNetworkId(id: string): { app: AppId; city: string } | undef
   return isAppId(app) && city ? { app, city } : undefined;
 }
 
+/** Stored networks need both fields before we use the ID to scope a query or lock. */
+export function splitNetworkId(id: string): { app: AppId; city: string } {
+  const parsed = parseNetworkId(id);
+  if (!parsed) throw new Error(`Invalid network id "${id}"`);
+  return parsed;
+}
+
 /**
  * The Cloudflare Pages project of each site (founder decision 8). Its production name
  * <project>.pages.dev serves the site before (and besides) its own domain, so it is a host of that app.
@@ -302,7 +318,7 @@ export function stagingSiteOrigins(env: Record<string, string | undefined> = pro
   if (!entries.length) return {};
   if (env.PLATFORM_ENV !== "staging" || env.DEPLOY_TARGET === "production") throw new Error("STAGING_SITE_ORIGINS is for explicit staging only");
   const out: Partial<Record<AppId, string>> = {}, hosts = new Set<string>();
-  const canonical = new Set(APP_IDS.flatMap(id => [APPS[id].domain, `www.${APPS[id].domain}`, `${PAGES_PROJECT[id]}.pages.dev`]));
+  const canonical = new Set(Object.keys(DEFAULT_HOST_MAP));
   for (const [key, rawOrigin] of entries) {
     const id = toAppId(key);
     if (!id || out[id] || typeof rawOrigin !== "string") throw new Error("STAGING_SITE_ORIGINS must map known apps to HTTPS origins");
@@ -314,10 +330,15 @@ export function stagingSiteOrigins(env: Record<string, string | undefined> = pro
   return out;
 }
 
-/** Every production host name of an app's site: its domain, www, and its Pages production name. */
+/** The host aliases for a site, including a connector with its own domain. */
+export function siteHostAliases({ id, domain }: Pick<AppInfo, "id" | "domain">): string[] {
+  return [domain, `www.${domain}`, `${PAGES_PROJECT[id]}.pages.dev`];
+}
+
+/** A staging origin replaces every production host of its app. */
 export const siteHosts = (a: AppId, env?: Record<string, string | undefined>): string[] => {
   const stage = env ? stagingSiteOrigins(env)[a] : undefined;
-  return stage ? [new URL(stage).hostname] : [APPS[a].domain, `www.${APPS[a].domain}`, `${PAGES_PROJECT[a]}.pages.dev`];
+  return stage ? [new URL(stage).hostname] : siteHostAliases(APPS[a]);
 };
 
 /** Host header -> app in production and staging: the four domains, their www names and their Pages names. Never a localhost name. */
@@ -325,11 +346,11 @@ export const DEFAULT_HOST_MAP: Record<string, AppId> = Object.fromEntries(
   APP_IDS.flatMap(a => siteHosts(a).map(h => [h, a])),
 ) as Record<string, AppId>;
 
-/** Dev only: the production names plus the local site ports (ntwrk 5101, love 5102, career 5103, friendship 5104). */
-export const DEV_HOST_MAP: Record<string, AppId> = {
-  ...DEFAULT_HOST_MAP,
-  ...Object.fromEntries(APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]])),
-};
+/** Local site ports in registry order. Keep these separate from custom connector domains. */
+export const localSiteHostMap = (): Record<string, AppId> =>
+  Object.fromEntries(APP_IDS.flatMap((a, i) => [[`localhost:${5101 + i}`, a], [`127.0.0.1:${5101 + i}`, a]]));
+
+export const DEV_HOST_MAP: Record<string, AppId> = { ...DEFAULT_HOST_MAP, ...localSiteHostMap() };
 
 export function appForHost(host: string | null | undefined, map: Record<string, AppId> = DEFAULT_HOST_MAP): AppId | undefined {
   if (!host) return undefined;

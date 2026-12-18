@@ -1,5 +1,5 @@
 // spec/sitePages.md, "The update handoff accepts only a canonical reference on the hub"
-import type { Brand } from "../../../core/src/generated/brandIdentity.ts";
+import type { Brand } from "@thenetwork/core/rules/brandIdentity";
 import { Button } from "./Button.tsx";
 import { PageShell } from "./PageShell.tsx";
 

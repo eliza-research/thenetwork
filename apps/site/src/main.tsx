@@ -1,7 +1,7 @@
 // spec/landingEntry.md, "The Copy button shows only when the page script runs"
 import { StrictMode } from "react";
 import { hydrateRoot } from "react-dom/client";
-import { turnstileSiteKey } from "@thenetwork/ui";
+import { turnstileSiteKey } from "@thenetwork/ui/site";
 import { LandingPageClient } from "./LandingPage.tsx";
 import { pageNeedsScript, readRoot } from "./site.ts";
 import "./main.css";

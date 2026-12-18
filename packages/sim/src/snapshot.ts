@@ -4,7 +4,7 @@
 // the agent things in confidence) so engines can be tested for privacy leaks.
 import { CITY_IDS, CITY_TZ, DAY, HOUR, canBeMatched, parseReply, type Category, type City, type Edge, type Facet, type Intent, type Member, type MemberId, type OpportunityKind, type Presence, type Proposal, type WorldSnapshot } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
-import { matchingHistoryOutcome } from "../../core/src/generated/matchingHistory.ts";
+import { matchingHistoryOutcome } from "@thenetwork/core/rules/matchingHistory";
 import { intentHorizonDays, intentRecordTiming, type Persona } from "./persona.ts";
 import { hash32 } from "@thenetwork/core";
 import { desireById, SKILLS } from "./taxonomy.ts";

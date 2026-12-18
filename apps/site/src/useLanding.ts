@@ -14,8 +14,8 @@ import {
   messagesOpensHere,
   messagesWaitMs,
   step,
-} from "../../../core/src/generated/landingEntry.ts";
-import type { LandingLinks } from "../brand/landing.ts";
+} from "@thenetwork/core/rules/landingEntry";
+import type { LandingLinks } from "@thenetwork/ui/site";
 
 /** What a landing view needs: the state, the links, and one handler for each control. */
 export interface LandingController {

@@ -41,7 +41,7 @@ import { isGigSeatId } from "@thenetwork/engine/src/packs/career/seats.ts";
 import { stripCareerTag } from "@thenetwork/engine/src/packs/career/schema.ts";
 import { findCityNeighborhood, km, NEIGHBORHOOD, VENUES } from "../src/geo.ts";
 import { nextAt, tzForCity } from "../src/outreach.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { AppId } from "@thenetwork/platform/apps";
 
 /** What one app's network gets: its pack, the engine config the pack was tuned with, plans config and hooks. */
 export interface AppWiring {

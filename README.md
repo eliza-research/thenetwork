@@ -171,18 +171,19 @@ guaranteed or held in escrow.
 | Path | What it is |
 |---|---|
 | `packages/core` | Shared contract: domain types, `Clock`, seeded RNG, the age policy (`policy.ts`), the outbound leak guard (`guard.ts`), the reply and opt-out parsers (`replies.ts`), the run-log schema, and the LLM clients (`llm.ts`) |
+| `packages/db` | Local PostgreSQL setup, the migration runner, SQL migrations and isolated test database helpers |
 | `packages/engine` | The matching and opportunity engine (PRD 33) with one pack per app: filters, retrieval, generators, scoring, LLM judge passes, group composer, fairness, attention budget ([README](packages/engine/README.md)) |
 | `apps/site` | React source for the brand-specific public sites. |
 | `packages/design-system` | Shared type scales, spacing, themes, and per-brand colors. |
 | `packages/ui` | Shared application, connector, and console components and stories. |
-| `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `harness/` holds its simulations ([service README](packages/network/service/README.md)) |
+| `packages/network` | The ConsentNetwork: a recorded approval (the review judge, or staff for a held item) before any member contact, consent-first probes, request fulfilment, safety and trust, the leak guard on every send, Postgres state. `service/` is the production service. `packages/sim/harness/` holds its simulations ([service README](packages/network/service/README.md)) |
 | `packages/sim` | The simulator: personas with hidden truth, the oracle, persona agents, the per-app worlds (`src/apps`) and the judge ([README](packages/sim/README.md)) |
 | `packages/blooio` | The Blooio iMessage and SMS channel and its outbound queue ([README](packages/blooio/README.md)) |
 | `packages/notify` | The single inbox and the delivery scheduler ([README](packages/notify/README.md)) |
 | `packages/platform` | The shared backend for the four apps: people, phones, memberships, consent, blocks, login and the public API ([README](packages/platform/README.md)) |
 | `packages/mcp` | The remote MCP server and its OAuth for agent-first sign-up ([README](packages/mcp/README.md)) |
-| `apps/observatory` | The admin console, the simulator visualizer, the dev Postgres and the migrations ([README](apps/observatory/README.md)) |
-| `packages/eliza-harness` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
+| `apps/observatory` | The admin console and simulator visualizer ([README](apps/observatory/README.md)) |
+| `packages/scripts/eliza` | Builds and links the pinned Eliza v4 checkout from `eliza.lock.json` into `.eliza` |
 | `packages/core/src/svc` | Signed wire contract and HMAC signing for the Eliza seam. Checked against the pinned Eliza v4 `@elizaos/plugin-network` by `pnpm run check:mirror` |
 | `apps/ntwrk.party`, `apps/slop.date`, `apps/peon.biz`, `apps/friends.help` | Domain skills, static files, Pages settings and build output. Each app uses the [shared site builder](apps/site/README.md). |
 | `apps/backend`, `apps/backup` | Service entry points, images, Railway settings and service tests ([deployment guide](#deployment)). |

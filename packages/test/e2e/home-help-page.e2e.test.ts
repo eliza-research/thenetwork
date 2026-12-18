@@ -22,8 +22,7 @@ import { NetworkService } from "../../network/service/service.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import type { OtpProvider } from "../../platform/src/otp.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { addressCheckOf, helpStatusOf, type HomeHelpLink, parseHomeHelpLink, type VenueAction, venueAnswerOf, venueBody } from "../../ui/src/api/homeHelp.ts";
-import type { StepAnswer } from "../../ui/src/api/stepPages.ts";
+import { addressCheckOf, helpStatusOf, type HomeHelpLink, parseHomeHelpLink, type VenueAction, venueAnswerOf, venueBody, type StepAnswer } from "@thenetwork/ui/site/api";
 import { startStack } from "./harness.ts";
 import { importE2ePlaywright, runBrowserE2e } from "./playwright.ts";
 

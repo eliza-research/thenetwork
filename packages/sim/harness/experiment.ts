@@ -1,9 +1,9 @@
 #!/usr/bin/env -S node --import=tsx
-// Compare Networks on the NYC world (the 250 synthetic NYC members, plus friendship they invite):
+// Compare Networks on the NYC world (the 250 synthetic NYC members, plus friends they invite):
 //   push baseline : StubNetwork + engine-v1 (what we had)
 //   push v2       : ConsentNetwork with probes and gates off
 //   consent       : ConsentNetwork (probes, selective gates, requests, safety, growth)
-//   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/network/harness/experiment.ts --days 21 --seed 1 [--only consent] [--live-asks] [--time-aware] [--paraphrase] [--primed-met 0.96 --primed-partial 0.82]
+//   node --import tsx --env-file-if-exists=.env --conditions=eliza-source packages/sim/harness/experiment.ts --days 21 --seed 1 [--only consent] [--live-asks] [--time-aware] [--paraphrase] [--primed-met 0.96 --primed-partial 0.82]
 // --paraphrase: personas say the same things in other words (harness/paraphrase.ts), so the Network's
 // text understanding is not graded on the simulator's own sentences (audit matching-e2e-1).
 // --live-asks: personas ask only for wants that are still live in hidden truth (sim PolicyOptions).
@@ -14,26 +14,26 @@
 // answer plan probes, the weekly check-in and crew offers, and plan meetings use the plan oracle
 // (sim WorldOptions.plans); default on when the Network runs plans.
 // Every arm reports the judge's scores (computeMetrics) too, so the Observatory lab can call this.
-import { confirmsProactiveDelivery, observedMembershipMs } from "../../core/src/generated/consolePanels.ts";
-import { simulatedMatchingMode } from "../../core/src/generated/simulationMatching.ts";
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { confirmsProactiveDelivery, observedMembershipMs } from "@thenetwork/core/rules/consolePanels";
+import { simulatedMatchingMode } from "@thenetwork/core/rules/simulationMatching";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { gini, isAppId, type AppId } from "@thenetwork/core";
 export { gini };
 import { parseArgs } from "node:util";
 import { DAY } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
-import { computeMetrics, ensurePersonaStrata, type QualityBreakdown } from "@thenetwork/sim";
-import { PolicyPersonaAgent, PRIMED_MODEL, StubNetwork, World, type NetworkUnderTest, type Persona } from "@thenetwork/sim";
-import { loadPersonas } from "../../sim/synthetic/load.ts";
-import { DATA_DIR } from "../../sim/synthetic/common.ts";
-import { createEngine } from "../../sim/src/engineAdapter.ts";
-import { simulationSeed } from "../../sim/src/input.ts";
+import { computeMetrics, ensurePersonaStrata, type QualityBreakdown } from "../src/index.ts";
+import { PolicyPersonaAgent, PRIMED_MODEL, StubNetwork, World, type NetworkUnderTest, type Persona } from "../src/index.ts";
+import { loadPersonas } from "../synthetic/load.ts";
+import { DATA_DIR } from "../synthetic/common.ts";
+import { createEngine } from "../src/engineAdapter.ts";
+import { simulationSeed } from "../src/input.ts";
 import { friendFactory } from "./growth.ts";
-import { ConsentNetwork, type NetworkOptions } from "../src/network.ts";
+import { ConsentNetwork, type NetworkOptions } from "@thenetwork/network/network";
 import { simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
 import { networkPack } from "../../engine/src/packs/network/index.ts";
-import { APPS } from "../../platform/src/apps.ts";
-import { appWiring } from "../service/packs.ts";
+import { APPS } from "@thenetwork/platform/apps";
+import { appWiring } from "@thenetwork/network/service/packs";
 import { ParaphraseAgent } from "./paraphrase.ts";
 
 export interface ArmResult {

@@ -32,7 +32,7 @@ import {
   type City,
   type VenueRecord,
 } from "@thenetwork/core";
-import { groupAgeAllowed, teenPlaceAllowed, teenRosterSizeAllowed } from "../../core/src/generated/friendIntroAge.ts";
+import { groupAgeAllowed, teenPlaceAllowed, teenRosterSizeAllowed } from "@thenetwork/core/rules/friendIntroAge";
 import { appearanceLeak } from "../../engine/src/packs/love/appearance.ts";
 import { relayItem, type RelayContext, type RelayItem } from "../../engine/src/relay.ts";
 import { holdEveryItem, simulatedReviewJudge } from "../../engine/src/reviewJudge.ts";
@@ -45,11 +45,11 @@ import {
   meetingSpot,
   seedVenueToGeoVenue,
   type MeetupCoordHost,
-} from "../../network/src/index.ts";
-import { postingFacts, type JobPosting } from "../../network/src/jobs.ts";
-import { appWiring } from "../../network/service/packs.ts";
-import { APPS } from "../../platform/src/apps.ts";
-import { detectKeyword, leaveTarget } from "../../platform/src/consent.ts";
+} from "@thenetwork/network";
+import { postingFacts, type JobPosting } from "@thenetwork/network/jobs";
+import { appWiring } from "@thenetwork/network/service/packs";
+import { APPS } from "@thenetwork/platform/apps";
+import { detectKeyword, leaveTarget } from "@thenetwork/platform/consent";
 import { friendshipOutboundLog } from "./apps/friendship/metrics.ts";
 import { runFriendshipWorldAsync } from "./apps/friendship/world.ts";
 import { friendshipTeenMatcher } from "./apps/friendship/packMatcher.ts";
