@@ -37,6 +37,33 @@ const EXTRA: { re: RegExp; label: string; keep?: boolean; when?: (match: string)
 const MASKS = CONTACT_PATTERNS.map(({ name, re }) => ({ re: new RegExp(re.source, "gi"), label: `[${MASK_LABEL[name] ?? name}]` }));
 const CANARY_REF = /\(ref [^)]+\)/g;
 
+/** Decimal digits of any script ("٢١٢", "२१२") as ASCII digits, same fold as the leak guard (core guard.ts). A digit that is one code point can be two UTF-16 units (mathematical-bold, Osmanya), so the fold also maps each folded offset back to its original offset; spans found in the folded text are translated through that map before they are applied to the original. */
+const foldDigits = (s: string): { folded: string; map: number[] } => {
+  const asciiDigit = (c: string): string => {
+    if (c >= "0" && c <= "9") return c;
+    const cp = c.codePointAt(0)!;
+    let zero = cp;
+    while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)) && cp - zero < 9) zero--;
+    return String((cp - zero) % 10);
+  };
+  let folded = "";
+  const map: number[] = [];
+  let offset = 0;
+  for (const ch of s) {
+    const start = offset;
+    offset += ch.length;
+    if (/\p{Nd}/u.test(ch)) {
+      map.push(start);
+      folded += asciiDigit(ch);
+    } else {
+      for (let j = 0; j < ch.length; j++) map.push(start + j);
+      folded += ch;
+    }
+  }
+  map.push(offset);
+  return { folded, map };
+};
+
 const SEPARATOR = "(?:[ \\t\\u00a0]*(?:[-.]|\\r\\n?|\\n)[ \\t\\u00a0]*|[ \\t\\u00a0]+)";
 const OVERLAPPING_MASKS = [
   { re: new RegExp("\\b(?:\\d" + SEPARATOR + "?){12,18}\\d\\b|\\b\\d{4}(?:\\.\\d{4}){2}\\b", "g"), label: "[card]" },
@@ -58,16 +85,9 @@ export function displayName(name: string | null | undefined, reveal: boolean): s
   return last ? `${shown} ${last[0]!.toUpperCase()}.` : shown;
 }
 
-export function scrubText(text: string, reveal: boolean): string {
-  if (reveal) return text;
-  // Canary refs first: their ids can look like handles or phone numbers.
-  let t = (text ?? "").replace(CANARY_REF, "(ref [private])");
-  for (const m of EXTRA) t = t.replace(m.re, (x: string, keep?: unknown) => (m.when && !m.when(x) ? x : m.keep && typeof keep === "string" ? keep + m.label : m.label));
-  const spans = OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(t.matchAll(re), match => ({
-    start: match.index + (/^[\s(]/.test(match[0]) ? 1 : 0),
-    end: match.index + match[0].length,
-    label,
-  })));
+interface MaskSpan { start: number; end: number; label: string }
+/** Replace each span with its label, earliest first; a span that overlaps one already placed is skipped but still covers its range. */
+function applySpans(t: string, spans: MaskSpan[]): string {
   spans.sort((a, b) => a.start - b.start);
   let result = "";
   let end = 0;
@@ -76,6 +96,42 @@ export function scrubText(text: string, reveal: boolean): string {
     end = Math.max(end, span.end);
   }
   return result + t.slice(end);
+}
+
+export function scrubText(text: string, reveal: boolean): string {
+  if (reveal) return text;
+  // Canary refs first: their ids can look like handles or phone numbers.
+  const t = (text ?? "").replace(CANARY_REF, "(ref [private])");
+  // Match on the digit-folded copy: a phone, card or SSN written in another script's digits is
+  // still that contact detail. Spans found in the folded text are translated back to original
+  // offsets through the fold's index map, so they line up with the text they are applied to,
+  // which keeps its own digits wherever it is not masked.
+  // The console-only masks run first, in their order, then the leak guard's masks run on the
+  // rewritten text, as before: a guard match that overlaps a console mask sees the label, not the
+  // contact detail, so "insta: maya.rose" keeps its "insta: " prefix.
+  const extraSpans = (s: string): MaskSpan[] => {
+    const { folded, map } = foldDigits(s);
+    const spans: (MaskSpan & { order: number })[] = [];
+    EXTRA.forEach((m, order) => {
+      for (const match of folded.matchAll(m.re)) {
+        if (m.when && !m.when(match[0])) continue;
+        const keepLen = m.keep && typeof match[1] === "string" ? match[1].length : 0;
+        spans.push({ start: map[match.index + keepLen]!, end: map[match.index + match[0].length]!, label: m.label, order });
+      }
+    });
+    spans.sort((a, b) => a.order - b.order || a.start - b.start);
+    return spans;
+  };
+  const guardSpans = (s: string): MaskSpan[] => {
+    const { folded, map } = foldDigits(s);
+    return OVERLAPPING_MASKS.flatMap(({ re, label }) => Array.from(folded.matchAll(re), match => ({
+      start: map[match.index + (/^[\s(]/.test(match[0]) ? 1 : 0)]!,
+      end: map[match.index + match[0].length]!,
+      label,
+    })));
+  };
+  const masked = applySpans(t, extraSpans(t));
+  return applySpans(masked, guardSpans(masked));
 }
 
 export function scrubFacet(f: Facet, reveal: boolean): Facet {
