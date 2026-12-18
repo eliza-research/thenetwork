@@ -182,7 +182,13 @@ export async function download(prefix: string, dir: string, env: Record<string, 
       if (!r.isTruncated || !r.contents?.length) break;
       after = r.contents.at(-1)!.key;
     }
-    const newest = manifests.sort().at(-1);
+    // Only a backup directly under the root counts, and a stamped run (the prefix the backup job
+    // writes) outranks a hand-named one: "manual-..." sorts after every timestamp, and a manifest
+    // nested inside a run is not a run of its own. Without this, "latest" can restore an old
+    // manual copy instead of the newest backup.
+    const direct = manifests.filter(k => !k.slice(root.length, -"/manifest.json".length).includes("/"));
+    const stamped = direct.filter(k => /^\d{8}T\d{6}Z(?:_|\/)/.test(k.slice(root.length)));
+    const newest = (stamped.length ? stamped : direct).sort().at(-1);
     if (!newest) throw new Error(`no complete backup under ${root}`);
     prefix = newest.slice(0, -"/manifest.json".length);
   }

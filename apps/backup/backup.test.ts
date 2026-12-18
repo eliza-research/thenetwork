@@ -202,6 +202,30 @@ describe("backup encryption and the bucket check", () => {
     }
   });
 
+  test("download latest picks the newest stamped backup, not a hand-named or nested manifest", async () => {
+    const b = await fakeBucket("ntwrk-backups-latest");
+    const dlDir = await mkdtemp(join(tmpdir(), "backup-latest-dl-"));
+    try {
+      const manifest: Manifest = {
+        version: 1, createdAt: "2026-12-18T00:00:00Z", database: "network", serverVersion: "18.0",
+        pgDump: "pg_dump (PostgreSQL) 18.0", files: { dump: "db.dump" }, rowCounts: {},
+      };
+      const seed = (prefix: string) => {
+        b.objects.set(`${prefix}/manifest.json`, Buffer.from(JSON.stringify(manifest)));
+        b.objects.set(`${prefix}/db.dump`, Buffer.from("PGDMP"));
+      };
+      const newest = "postgres/dev/20261218T000000Z_000_22222222-2222-4222-8222-222222222222";
+      seed("postgres/dev/20261217T000000Z_000_11111111-1111-4111-8111-111111111111");
+      seed(newest);
+      seed("postgres/dev/manual-before-upgrade");
+      seed(`${newest}/extra`);
+      await expect(download("latest", dlDir, { ...b.env, PLATFORM_ENV: "dev" })).resolves.toBe(newest);
+    } finally {
+      await b.stop();
+      await rm(dlDir, { recursive: true, force: true });
+    }
+  });
+
   test("a file round-trips; a wrong key or one changed byte does not decrypt", async () => {
     const d = await mkdtemp(join(tmpdir(), "backup-enc-"));
     try {
