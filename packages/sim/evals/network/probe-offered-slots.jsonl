@@ -557,3 +557,28 @@
 {"text": "claro, por qué no", "answer": "yes", "keys": ["a", "b", "c"]}
 {"text": "no voy por que no puedo", "answer": "no", "keys": []}
 {"text": "dime por qué no", "answer": "no", "keys": []}
+{"text":"Sounds fun but I've got plans Thursday","answer":"yes","keys":["b","c"]}
+{"text":"Sounds fun but I already have plans Thursday","answer":"yes","keys":["b","c"]}
+{"text":"I'd love to, but I have other plans Thursday","answer":"yes","keys":["b","c"]}
+{"text":"Sounds fun but I'll be away Thursday","answer":"yes","keys":["b","c"]}
+{"text":"Yes but I'll be working Saturday","answer":"yes","keys":["a","c"]}
+{"text":"Yes, I've got work Thursday","answer":"yes","keys":["b","c"]}
+{"text":"Yes but I've got a shift Sunday","answer":"yes","keys":["a","b"]}
+{"text":"Yes but I'm working that Saturday","answer":"yes","keys":["a","c"]}
+{"text":"Sure, but I'm booked that Thursday","answer":"yes","keys":["b","c"]}
+{"text":"Yes but I have plans that Sunday","answer":"yes","keys":["a","b"]}
+{"text":"Sounds great, but I'm booked that night","answer":"yes","keys":["b","c"]}
+{"text":"Yes but I have a meeting at 7pm","answer":"yes","keys":["b","c"]}
+{"text":"Yes but I'm working at 11am","answer":"yes","keys":["a","c"]}
+{"text":"I'm at work that night, Sunday works","answer":"yes","keys":["c"]}
+{"text":"I've got plans Thursday, Saturday works","answer":"yes","keys":["b"]}
+{"text":"I'll be away Thursday, Sunday works","answer":"yes","keys":["c"]}
+{"text":"I'm working that Saturday, Sunday works","answer":"yes","keys":["c"]}
+{"text":"Saturday works, I've got plans Thursday","answer":"yes","keys":["b"]}
+{"text":"Yes, I've got no plans Thursday","answer":"yes","keys":["a"]}
+{"text":"Yes, I'll be free Thursday","answer":"yes","keys":["a"]}
+{"text":"Yes, I'll be there Thursday","answer":"yes","keys":["a"]}
+{"text":"Yes, I'll be back Thursday","answer":"yes","keys":["a"]}
+{"text":"Sure, that Saturday works","answer":"yes","keys":["b"]}
+{"text":"Yes, I'm free that night","answer":"yes","keys":["a"]}
+{"text":"If I'll be away Thursday, Saturday works","answer":"unclear","keys":[]}
