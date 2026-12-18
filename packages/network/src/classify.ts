@@ -2370,8 +2370,13 @@ function leadingTimeRefusalAt(t: string, at: number, end?: number): number {
   return match ? from + match.index : -1;
 }
 
+const NEGATED_CONFLICT = new RegExp(String.raw`(?:\b(?:i|we)\s+(?:don'?t|do\s+not)\s+(?:have\s+(?:any\s+)?(?:plans|work|(?:(?:a|an)\s+)?(?:shift|meeting|class|appointment)s?)|have\s+to\s+work)|\b(?:i'?m|i\s+am|im|we'?re|we\s+are)\s+not\s+(?:busy|working|booked|away|out\s+of\s+town|at\s+work))\s+(?:(?:on|that|this)\s+)?(?:(?:${DAY_TOKEN})\s+(?:or|and)\s+)?$`);
+
 function probeTimeIsRefused(text: string, at: number, end: number): boolean {
-  return negatedAt(text, at, end - at) || leadingTimeRefusalAt(text, at, end) >= 0;
+  const from = lastBoundaryEnd(textBoundaries(text).clauseStart, at);
+  const freed = NEGATED_CONFLICT.exec(text.slice(from, at));
+  const negated = freed ? negCueBetween(text, from, from + freed.index) || refusalAfter(text, at, end) : negatedAt(text, at, end - at);
+  return negated || leadingTimeRefusalAt(text, at, end) >= 0;
 }
 
 function completeProbeTimeMentions(text: string, recoverTrailingPair: boolean, memberChoiceAt: (at: number) => boolean, dayLists: readonly ProbeSpan[]): TimeMention[] {
