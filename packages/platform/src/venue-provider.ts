@@ -139,21 +139,29 @@ function mapYelpCategory(categories: Array<{ alias?: string; title?: string }> =
   return { category: "diner", isBarOnly: false, isAlcoholCentric: false, alcoholOptional: true, ageMin: 0 };
 }
 
-function parseHhmm(hhmm: string): number {
+/** A provider rating is only usable on the documented 0-5 scale; anything else reads as missing. */
+const validProviderRating = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 5 ? value : undefined;
+const providerRating = (value: unknown, fallback: number): number => validProviderRating(value) ?? fallback;
+
+function parseHhmm(hhmm: unknown): number | undefined {
+  if (typeof hhmm !== "string" || !/^\d{3,4}$/.test(hhmm)) return undefined;
   const clean = hhmm.padStart(4, "0");
-  return Number(clean.slice(0, 2)) * 60 + Number(clean.slice(2, 4));
+  const hour = Number(clean.slice(0, 2)), minute = Number(clean.slice(2, 4));
+  if (minute > 59 || hour > 24 || (hour === 24 && minute !== 0)) return undefined;
+  return hour * 60 + minute;
 }
 
 function parseYelpHours(hoursList?: Array<{ open?: Array<{ day: number; start: string; end: string; is_overnight?: boolean }> }>): VenueHoursSlot[] {
   const open = hoursList?.[0]?.open;
-  if (!open || open.length === 0) return [];
-  return open.map(s => {
-    const openMin = parseHhmm(s.start);
-    let closeMin = parseHhmm(s.end);
+  if (!Array.isArray(open) || open.length === 0) return [];
+  return open.flatMap(s => {
+    const openMin = parseHhmm(s?.start);
+    let closeMin = parseHhmm(s?.end);
+    if (!Number.isInteger(s?.day) || s.day < 0 || s.day > 6 || openMin === undefined || openMin >= 1440 || closeMin === undefined) return [];
     if (s.is_overnight || closeMin <= openMin) closeMin += 1440;
-    return { weekday: s.day, openMin, closeMin };
-  }).filter(slot => Number.isInteger(slot.weekday) && slot.weekday >= 0 && slot.weekday <= 6
-    && Number.isFinite(slot.openMin) && Number.isFinite(slot.closeMin));
+    return [{ weekday: s.day, openMin, closeMin }];
+  });
 }
 
 export class YelpFusionProvider implements VenueExternalProvider {
@@ -205,7 +213,7 @@ export class YelpFusionProvider implements VenueExternalProvider {
       // Treat missing hours cleanly as unverified (lastVerifiedAt: 0) so pre-recommend verifyVenueOpen fetches live hours.
       const hours = Array.isArray(b.hours) ? parseYelpHours(b.hours) : [];
       const address = Array.isArray(b.location?.display_address) ? b.location.display_address.join(", ") : String(b.location?.address1 ?? "");
-      const rating = typeof b.rating === "number" ? b.rating : 4.2;
+      const rating = providerRating(b.rating, 4.2);
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
       out.push({
@@ -292,8 +300,8 @@ export class YelpFusionProvider implements VenueExternalProvider {
       status,
       isOpenNow: typeof b.hours?.[0]?.is_open_now === "boolean" ? b.hours[0].is_open_now : status === "operational",
       hours: Array.isArray(b.hours) ? parseYelpHours(b.hours) : undefined,
-      rating: typeof b.rating === "number" ? b.rating : undefined,
-      reviewCount: typeof b.review_count === "number" ? b.review_count : undefined,
+      rating: validProviderRating(b.rating),
+      reviewCount: Number.isSafeInteger(b.review_count) && b.review_count >= 0 ? b.review_count : undefined,
       checkedAt: nowMs,
     };
   }
@@ -355,27 +363,33 @@ function mapGoogleTypes(types: string[] = []): {
 
 export function parseGoogleHours(opening?: { periods?: Array<{ open?: { day: number; hour: number; minute: number }; close?: { day: number; hour: number; minute: number } }> }): VenueHoursSlot[] {
   const periods = opening?.periods;
-  if (!periods || periods.length === 0) return [];
+  if (!Array.isArray(periods) || periods.length === 0) return [];
+  const validPoint = (p: { day: number; hour: number; minute: number } | undefined): p is { day: number; hour: number; minute: number } =>
+    !!p && Number.isInteger(p.day) && p.day >= 0 && p.day <= 6
+    && Number.isInteger(p.hour) && p.hour >= 0 && p.hour <= 23
+    && Number.isInteger(p.minute) && p.minute >= 0 && p.minute <= 59;
   // Per Google Places API (New) v1 docs, a single period with open { day: 0, hour: 0, minute: 0 }
   // and no close represents a venue open 24/7 (all 7 days).
   if (
     periods.length === 1 &&
-    periods[0]?.open &&
-    !periods[0].close &&
-    (periods[0].open.day ?? 0) === 0 &&
-    (periods[0].open.hour ?? 0) === 0 &&
-    (periods[0].open.minute ?? 0) === 0
+    validPoint(periods[0]?.open) &&
+    !periods[0]?.close &&
+    periods[0]?.open?.day === 0 &&
+    periods[0]?.open?.hour === 0 &&
+    periods[0]?.open?.minute === 0
   ) {
     return [0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, openMin: 0, closeMin: 1440 }));
   }
   const out: VenueHoursSlot[] = [];
   for (const p of periods) {
-    if (!p.open) continue;
-    const day = p.open.day ?? 0;
-    const weekday = (day + 6) % 7;
-    const openMin = (p.open.hour ?? 0) * 60 + (p.open.minute ?? 0);
-    let closeMin = p.close ? (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0) : 24 * 60;
-    if (p.close && ((p.close.day ?? 0) !== day || closeMin <= openMin)) closeMin += 1440;
+    if (!validPoint(p?.open) || (p?.close && !validPoint(p.close))) continue;
+    const weekday = (p.open.day + 6) % 7;
+    const openMin = p.open.hour * 60 + p.open.minute;
+    let closeMin = p.close ? p.close.hour * 60 + p.close.minute : 24 * 60;
+    if (p.close) {
+      closeMin += ((p.close.day - p.open.day + 7) % 7) * 1440;
+      if (closeMin <= openMin) closeMin += 1440;
+    }
     out.push({ weekday, openMin, closeMin });
   }
   return out;
@@ -439,7 +453,7 @@ export class GooglePlacesProvider implements VenueExternalProvider {
       const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
       if (!point) continue;
       const hours = parseGoogleHours(p.currentOpeningHours ?? p.regularOpeningHours);
-      const rating = typeof p.rating === "number" ? p.rating : 4.3;
+      const rating = providerRating(p.rating, 4.3);
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
       out.push({
@@ -1241,7 +1255,7 @@ export class GooglePlacesNewVenueProvider implements VenueExternalProvider {
       const point = reportedVenueLocation(query.city, p.location?.latitude, p.location?.longitude);
       if (!point) continue;
       const hours = parseGoogleHours(p.currentOpeningHours);
-      const rating = typeof p.rating === "number" ? p.rating : 4.3;
+      const rating = providerRating(p.rating, 4.3);
       const alpha = Math.max(2, Math.round(rating * 2));
       const beta = Math.max(1, Math.round((5 - rating) * 2) + 1);
       const minorSafe = isGooglePlaceMinorSafe(p, cat);
