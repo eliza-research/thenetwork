@@ -140,13 +140,13 @@ interface CliArgs {
   url?: string;
 }
 
-function parseArgs(argv: readonly string[]): CliArgs {
+export function parseArgs(argv: readonly string[]): CliArgs {
   const cities: string[] = [];
   let json = false;
   let all = false;
   let url: string | undefined;
   const addCities = (raw: string) => {
-    const parts = raw.split(",").map(part => part.trim()).filter(Boolean);
+    const parts = raw.split(",").map(part => part.trim().toLowerCase()).filter(Boolean);
     if (!parts.length) throw new Error("--city needs a value");
     cities.push(...parts);
   };
