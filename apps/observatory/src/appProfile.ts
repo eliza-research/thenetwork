@@ -39,9 +39,9 @@ export function memberFacets(app: string, facets: Facet[], revealed: boolean): F
   return facets.filter(f => {
     if (isScoreFacet(f)) return false;
     if (revealed) return true;
-    if (app === "love") return !isLove(f);
     if (app === "ntwrk") return !f.tags.some(t => LOVE_PACK.test(t));
-    return true;
+    // Every other app (love, career, friendship): love facts stay hidden until revealed.
+    return !isLove(f);
   });
 }
 
