@@ -206,7 +206,14 @@ export function trajectoryBlobStoreFromEnv(
 /** One trace can span several flush chunks; the manifest row for a trace aggregates them. */
 export function aggregateManifestRows(rows: readonly TrajectoryManifestRow[]): TrajectoryManifestRow | undefined {
   if (rows.length === 0) return undefined;
-  const sorted = [...rows].sort((a, b) => a.startedAt - b.startedAt);
+  const seen = new Set<string>();
+  const unique = rows.filter(r => {
+    const key = JSON.stringify([r.objectKey, r.byteOffset]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  const sorted = [...unique].sort((a, b) => a.startedAt - b.startedAt);
   const first = sorted[0]!;
   const latest = sorted[sorted.length - 1]!;
   const startedAt = first.startedAt;
