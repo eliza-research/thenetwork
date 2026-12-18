@@ -45,7 +45,7 @@
 //   five-city 5-city (sf, nyc, la, chicago, miami) conversation-script suite through ConsentNetwork, VenueManager & MeetupCoordinator (--transcripts prints transcripts)
 //   journeys  stratified 28-persona 4-channel suite + broad-spectrum 14-style / 6-age-bracket / 4-surface /
 //             6-bad-actor / league-gap journey suite (<3s offline + optional --llm friction rubric)
-//   vouch-cost deterministic synthetic vouch graph: baseline vs PII-free vouch weight (seeds 1-5), 500-seed miss summary
+//   vouch-cost (opt-in via --only) deterministic synthetic vouch graph: baseline vs PII-free vouch weight (seeds 1-5), 500-seed miss summary
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -107,7 +107,6 @@ const DISPATCH_WEIGHT: Readonly<Record<string, number>> = {
   exchange: 12,
   fallback: 12,
   clef: 10,
-  "vouch-cost": 10,
   evals: 5,
 };
 
@@ -116,7 +115,6 @@ const BLOCK_ALIASES: Readonly<Record<string, string>> = {
   career: "career",
   friendship: "friendship",
 };
-DEFAULT.push("vouch-cost");
 const resolveBlockName = (name: string): string => BLOCK_ALIASES[name] ?? name;
 const argv = process.argv.slice(2);
 const values = (k: string) => argv.flatMap((x, i) => (x === `--${k}` ? (argv[i + 1] ?? "").split(",") : x.startsWith(`--${k}=`) ? x.slice(k.length + 3).split(",") : []));

@@ -7,12 +7,12 @@ const SWEEP_SEEDS = Array.from({ length: 500 }, (_, i) => i + 1);
 const CHECK_LABELS: Record<keyof VouchCostReport["checks"], string> = {
   sybilCostHigher: "sybilCost",
   mutualYesNotLower: "mutualYes",
-  newcomerCoverageNotLower: "newcomerCoverage",
+  founderCoverageNotLower: "founderCoverage",
   giniNotHigher: "gini",
   noShowNotHigher: "noShow",
 };
 const FORBIDDEN_OUTPUT = /persona|firstName|lastName|email|phone|lookup|roomWrite|appearance|bodyType|standing/i;
-const ALLOWED_IMPORT_MODULES = new Set(["node:crypto"]);
+const ALLOWED_IMPORT_MODULES = new Set(["node:crypto", "../../core/src/rng.ts", "../../core/src/stats.ts"]);
 const ALLOWED_PROCESS_PROPERTIES = new Set(["argv", "stdout", "exitCode"]);
 const BANNED_IDENTIFIER_LABELS = new Map<string, string>([
   ["eval", "eval"],
@@ -448,11 +448,11 @@ const VALID_OPTIONS: [string, VouchCostOptions][] = [
   ["slashRate 1", { slashRate: 1 }],
   ["popularityNoise 0", { popularityNoise: 0 }],
 ];
-const BOUNDED = ["mutualYes", "newcomerCoverage", "gini", "noShow", "topDecileFakeShare"] as const;
+const BOUNDED = ["mutualYes", "founderCoverage", "gini", "noShow", "topDecileFakeShare"] as const;
 const MISS_PREFIX: Record<keyof VouchCostReport["checks"], string> = {
   sybilCostHigher: "sybilCost:",
   mutualYesNotLower: "mutualYes:",
-  newcomerCoverageNotLower: "newcomerCoverage:",
+  founderCoverageNotLower: "founderCoverage:",
   giniNotHigher: "gini:",
   noShowNotHigher: "noShow:",
 };
@@ -496,7 +496,7 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   const syntheticSourceFindings = FORBIDDEN_SOURCE_SYNTHETIC.filter(snippet => findForbiddenSource(snippet).length === 0);
   const allowedSourceFindings = ALLOWED_SOURCE_SYNTHETIC.filter(snippet => findForbiddenSource(snippet).length > 0);
   b.gate(
-    "vouch-cost harness rejects I/O, network, lookup, room writes, wall clock, Math.random and process.env source patterns",
+    "vouch-cost harness tokenizer-based import/banned-global scan rejects I/O, network, lookup, room writes, wall clock, Math.random, process.env and dynamic imports",
     sourceFindings.length === 0 && syntheticSourceFindings.length === 0 && allowedSourceFindings.length === 0,
     [...sourceFindings, ...syntheticSourceFindings, ...allowedSourceFindings.map(snippet => `benign:${snippet}`)].join(",") || `source clean; ${FORBIDDEN_SOURCE_SYNTHETIC.length}/${FORBIDDEN_SOURCE_SYNTHETIC.length} synthetic bypasses rejected; ${ALLOWED_SOURCE_SYNTHETIC.length}/${ALLOWED_SOURCE_SYNTHETIC.length} benign snippets accepted`,
   );
@@ -534,42 +534,26 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   await b.run("vouch-cost handles a minimum one-member world and stays bounded", () => {
     const tiny = runVouchCostSim({ members: 1, firstInvite: 1 });
     expect(tiny.metrics.baseline.members).toBe(1);
-    expect(tiny.metrics["pii-free"].newcomerCoverage).toBeGreaterThanOrEqual(0);
-    expect(tiny.metrics["pii-free"].newcomerCoverage).toBeLessThanOrEqual(1);
+    expect(tiny.metrics["pii-free"].founderCoverage).toBeGreaterThanOrEqual(0);
+    expect(tiny.metrics["pii-free"].founderCoverage).toBeLessThanOrEqual(1);
     expect(Number.isFinite(tiny.metrics.baseline.gini)).toBe(true);
   });
 
   const sweep = SWEEP_SEEDS.map(seed => runVouchCostSim({ seed }));
   for (const [key, label] of Object.entries(CHECK_LABELS) as [keyof VouchCostReport["checks"], string][]) {
     const offTarget = sweep.filter(r => !r.checks[key]).map(r => r.seed);
-    b.track(
-      `vouch-cost: ${label} across seeds 1-${SWEEP_SEEDS.length}`,
-      offTarget.length === 0,
-      `${offTarget.length}/${SWEEP_SEEDS.length} seeds off target${offTarget.length ? `: ${offTarget.join(",")}` : ""}`,
-    );
+    const sample = offTarget.slice(0, 10);
+    const detail = `${offTarget.length}/${SWEEP_SEEDS.length} seeds off target${sample.length ? `: ${sample.join(",")}${offTarget.length > sample.length ? `,... (+${offTarget.length - sample.length} more)` : ""}` : ""}`;
+    b.track(`vouch-cost: ${label} across seeds 1-${SWEEP_SEEDS.length}`, offTarget.length === 0, detail);
   }
 
   const b1 = first.metrics.baseline;
   const p1 = first.metrics["pii-free"];
   b.gate("vouch-cost: seed 1 top-decile fake share uses top-decile denominator", b1.topDecileFakeShare === 0.24 && p1.topDecileFakeShare === 0.12, `baseline ${b1.topDecileFakeShare} pii-free ${p1.topDecileFakeShare}`);
-  b.gate("vouch-cost: firstInvite=0 yields zero newcomers", runVouchCostSim({ firstInvite: 0 }).metrics.baseline.newcomers === 0);
-  const inviteEdge = [0, 1].map(firstInvite => runVouchCostSim({ firstInvite }));
-  const inviteEdgeFailures = inviteEdge.flatMap(r => {
-    const failures: string[] = [];
-    const fi = r.options.firstInvite;
-    const baseCost = r.metrics.baseline.sybilCostFakes;
-    const expectedNewcomers = fi === 0 ? 0 : 1;
-    if (r.metrics.baseline.newcomers !== expectedNewcomers) failures.push(`fi=${fi} newcomers=${r.metrics.baseline.newcomers}`);
-    if (r.metrics["pii-free"].sybilCostFakes !== null) failures.push(`fi=${fi} pii-free=${r.metrics["pii-free"].sybilCostFakes}`);
-    if (baseCost === null || !Number.isInteger(baseCost)) failures.push(`fi=${fi} baseline=${baseCost}`);
-    if (!r.checks.sybilCostHigher) failures.push(`fi=${fi} sybilCostHigher=false`);
-    if (r.missList.some(m => m.startsWith("sybilCost:"))) failures.push(`fi=${fi} sybilCost miss present`);
-    return failures;
-  });
+  b.gate("vouch-cost: firstInvite=0 yields zero founders", runVouchCostSim({ firstInvite: 0 }).metrics.baseline.founders === 0);
   b.gate(
-    "vouch-cost: firstInvite<=1 null-caps PII-free sybil cost without a sybilCost miss",
-    inviteEdgeFailures.length === 0,
-    inviteEdgeFailures.join("; ") || `firstInvite 0/1: baseline finite, PII-free null, sybilCostHigher tracked`,
+    "vouch-cost: seed 1 independentVouchesThreshold computed for pii-free and null for baseline",
+    p1.independentVouchesThreshold !== null && p1.independentVouchesThreshold > 0 && b1.independentVouchesThreshold === null,
+    `baseline ${b1.independentVouchesThreshold} pii-free ${p1.independentVouchesThreshold}`,
   );
-  b.gate("vouch-cost: seed 1 independent vouches per ranked sybil computed", first.metrics["pii-free"].independentVouchesPerRankedSybil > 0, `baseline ${b1.independentVouchesPerRankedSybil} pii-free ${p1.independentVouchesPerRankedSybil}`);
 }

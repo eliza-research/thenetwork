@@ -1,3 +1,6 @@
+import { Rng, hash32 } from "../../core/src/rng.ts";
+import { gini } from "../../core/src/stats.ts";
+
 export type VouchPolicy = "baseline" | "pii-free";
 
 export interface VouchCostOptions {
@@ -14,13 +17,13 @@ export interface VouchCostOptions {
 export interface VouchCostMetrics {
   policy: VouchPolicy;
   members: number;
-  newcomers: number;
+  founders: number;
   sybilsToRank: number;
   sybilCostFakes: number | null;
-  independentVouchesPerRankedSybil: number;
+  independentVouchesThreshold: number | null;
   topDecileFakeShare: number;
   mutualYes: number;
-  newcomerCoverage: number;
+  founderCoverage: number;
   gini: number;
   noShow: number;
   vouches: number;
@@ -37,7 +40,7 @@ export interface VouchCostReport {
   checks: {
     sybilCostHigher: boolean;
     mutualYesNotLower: boolean;
-    newcomerCoverageNotLower: boolean;
+    founderCoverageNotLower: boolean;
     giniNotHigher: boolean;
     noShowNotHigher: boolean;
   };
@@ -46,7 +49,7 @@ export interface VouchCostReport {
 
 interface Member {
   id: string;
-  newcomer: boolean;
+  founder: boolean;
   lineage: number;
   reliability: number;
   quality: number;
@@ -71,27 +74,6 @@ interface World {
 const SCHEMA = "thenetwork/vouch-cost-sim/1" as const;
 export const VOUCH_COST_CAVEAT = "self-run synthetic simulation; not production, no chain, no token";
 
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function gini(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const sum = sorted.reduce((a, b) => a + b, 0);
-  if (sum <= 0) return 0;
-  let cumulative = 0;
-  for (let i = 0; i < sorted.length; i++) cumulative += (i + 1) * sorted[i]!;
-  return (2 * cumulative) / (sorted.length * sum) - (sorted.length + 1) / sorted.length;
-}
-
 function round(x: number, digits = 4): number {
   const p = 10 ** digits;
   return Math.round(x * p) / p;
@@ -102,23 +84,22 @@ function clamp(x: number, lo: number, hi: number): number {
 }
 
 function buildWorld(opts: Required<VouchCostOptions>): World {
-  const rng = mulberry32(opts.seed);
+  const rng = new Rng(opts.seed);
   const members: Member[] = [];
-  const firstInvite = Math.max(0, Math.min(opts.firstInvite, opts.members));
   for (let i = 0; i < opts.members; i++) {
-    const newcomer = i < firstInvite;
+    const founder = i < opts.firstInvite;
     let inviter = 0;
-    if (i > 0) inviter = Math.floor(rng() * i);
-    const lineage = i === 0 || newcomer ? i : members[Math.max(0, Math.min(i - 1, inviter))]!.lineage;
-    const quality = clamp(0.25 + 0.5 * rng() + (newcomer ? 0.15 : 0), 0, 1);
-    const reliability = clamp(0.35 + 0.55 * rng() + (quality - 0.5) * 0.2, 0, 1);
+    if (i > 0) inviter = Math.floor(rng.next() * i);
+    const lineage = i === 0 || founder ? i : members[Math.max(0, Math.min(i - 1, inviter))]!.lineage;
+    const quality = clamp(0.25 + 0.5 * rng.next() + (founder ? 0.15 : 0), 0, 1);
+    const reliability = clamp(0.35 + 0.55 * rng.next() + (quality - 0.5) * 0.2, 0, 1);
     members.push({
       id: `p${String(i + 1).padStart(3, "0")}`,
-      newcomer,
+      founder,
       lineage,
       reliability,
       quality,
-      slashed: rng() < opts.slashRate,
+      slashed: rng.next() < opts.slashRate,
       vouchesReceived: 0,
       independentVouchers: 0,
       mutualYes: 0,
@@ -134,8 +115,8 @@ function buildWorld(opts: Required<VouchCostOptions>): World {
       const qualityAffinity = 1 - Math.abs(ma.quality - mb.quality);
       const reliability = 0.4 + 0.6 * ((ma.reliability + mb.reliability) / 2);
       const p = opts.vouchRate * (sameLineage ? 1.35 : 0.7) * qualityAffinity * reliability;
-      if (rng() < p) {
-        const reverse = rng() < 0.12 + 0.55 * Math.min(ma.reliability, mb.reliability) * (0.5 + qualityAffinity / 2);
+      if (rng.next() < p) {
+        const reverse = rng.next() < 0.12 + 0.55 * Math.min(ma.reliability, mb.reliability) * (0.5 + qualityAffinity / 2);
         edges.push({ from: a, to: b, mutual: reverse });
         if (reverse) edges.push({ from: b, to: a, mutual: true });
       }
@@ -152,8 +133,7 @@ interface WeightInputs {
 }
 
 function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightInputs {
-  const rng = mulberry32(opts.seed ^ 0x51f15e);
-  const seenBy = world.members.map(() => new Set<number>());
+  const rng = new Rng(opts.seed ^ 0x51f15e);
   for (const m of world.members) {
     m.vouchesReceived = 0;
     m.independentVouchers = 0;
@@ -161,22 +141,18 @@ function computeWeights(world: World, opts: Required<VouchCostOptions>): WeightI
   const piiFreeScore = world.members.map(() => 0);
   for (const e of world.edges) {
     world.members[e.to]!.vouchesReceived += 1;
-    const set = seenBy[e.to]!;
-    if (!set.has(e.from)) {
-      set.add(e.from);
-      const from = world.members[e.from]!;
-      const to = world.members[e.to]!;
-      if (!from.slashed && from.lineage !== to.lineage) {
-        to.independentVouchers += 1;
-        piiFreeScore[e.to]! += 1 + (e.mutual ? 0.25 : 0);
-      }
+    const from = world.members[e.from]!;
+    const to = world.members[e.to]!;
+    if (!from.slashed && from.lineage !== to.lineage) {
+      to.independentVouchers += 1;
+      piiFreeScore[e.to]! += 1 + (e.mutual ? 0.25 : 0);
     }
   }
   const baselineWeights = world.members.map(m => {
-    const noise = (rng() - 0.5) * 2 * opts.popularityNoise;
-    return Math.max(0, m.vouchesReceived + (m.newcomer ? 1 : 0) + noise);
+    const noise = (rng.next() - 0.5) * 2 * opts.popularityNoise;
+    return Math.max(0, m.vouchesReceived + (m.founder ? 1 : 0) + noise);
   });
-  const piiFreeWeights = world.members.map((m, i) => 1 + piiFreeScore[i]! + (m.newcomer ? 0.25 : 0));
+  const piiFreeWeights = world.members.map((m, i) => 1 + piiFreeScore[i]! + (m.founder ? 0.25 : 0));
   const lineageCount = new Set(world.members.map(m => m.lineage)).size;
   return { world, baselineWeights, piiFreeWeights, lineageCount };
 }
@@ -205,10 +181,10 @@ function sybilCost(weights: readonly number[], policy: VouchPolicy, opts: Requir
   return { cost: null, topShare: 0 };
 }
 
-function independentVouchesPerRankedSybil(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): number {
-  if (policy === "baseline" || weights.length === 0) return 0;
+function independentVouchesThreshold(weights: readonly number[], policy: VouchPolicy, opts: Required<VouchCostOptions>): number | null {
+  if (policy === "baseline" || weights.length === 0) return null;
   const topN = Math.max(1, Math.ceil((weights.length + opts.sybilsToRank) * 0.1));
-  if (topN > weights.length) return 0;
+  if (topN > weights.length) return null;
   const sorted = [...weights].sort((a, b) => b - a);
   const threshold = sorted[topN - 1]!;
   const base = 1;
@@ -221,12 +197,11 @@ function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required
   const weights = policy === "baseline" ? input.baselineWeights : input.piiFreeWeights;
   const sybil = sybilCost(weights, policy, opts, input.lineageCount);
   const ranked = world.members.map((_, i) => ({ i, w: weights[i]! })).sort((a, b) => b.w - a.w || a.i - b.i);
-  const rng = mulberry32(opts.seed ^ (policy === "baseline" ? 0x51f15e : 0x9e3779b9));
   let intros = 0;
   let mutualYes = 0;
   let meetings = 0;
   let noShows = 0;
-  const coveredNewcomers = new Set<number>();
+  const coveredFounders = new Set<number>();
   if (ranked.length > 0) {
     for (let slot = 0; slot < world.members.length; slot++) {
       const a = ranked[slot % ranked.length]!.i;
@@ -238,30 +213,33 @@ function simulatePolicy(input: WeightInputs, policy: VouchPolicy, opts: Required
         const sharedLineage = ma.lineage === mb.lineage;
         const pYesA = clamp(0.16 + 0.42 * ma.reliability + 0.18 * mb.quality + (sharedLineage ? 0.08 : 0), 0, 0.95);
         const pYesB = clamp(0.16 + 0.42 * mb.reliability + 0.18 * ma.quality + (sharedLineage ? 0.08 : 0), 0, 0.95);
+        const pairRng = new Rng(hash32("vouch-intro", opts.seed, Math.min(a, b), Math.max(a, b)));
+        const yesLow = pairRng.next();
+        const yesHigh = pairRng.next();
+        const showDraw = pairRng.next();
         intros += 1;
-        if (ma.newcomer) coveredNewcomers.add(a);
-        if (mb.newcomer) coveredNewcomers.add(b);
-        if (!(rng() < pYesA && rng() < pYesB)) continue;
+        if (ma.founder) coveredFounders.add(a);
+        if (mb.founder) coveredFounders.add(b);
+        if (!((a < b ? yesLow : yesHigh) < pYesA && (a < b ? yesHigh : yesLow) < pYesB)) continue;
         mutualYes += 1;
         meetings += 1;
-        const noisePenalty = policy === "baseline" ? 0.08 * (sharedLineage ? 1 : 0.35) : 0.02;
-        const showP = clamp(0.55 + 0.4 * Math.min(ma.reliability, mb.reliability) - noisePenalty, 0, 0.98);
-        if (rng() > showP) noShows += 1;
+        const showP = clamp(0.55 + 0.4 * Math.min(ma.reliability, mb.reliability), 0, 0.98);
+        if (showDraw > showP) noShows += 1;
       }
     }
   }
-  const newcomerIndices = world.members.flatMap((m, i) => (m.newcomer ? [i] : []));
-  const newcomers = newcomerIndices.length;
+  const founderIndices = world.members.flatMap((m, i) => (m.founder ? [i] : []));
+  const founders = founderIndices.length;
   return {
     policy,
     members: world.members.length,
-    newcomers,
+    founders,
     sybilsToRank: opts.sybilsToRank,
     sybilCostFakes: sybil.cost,
-    independentVouchesPerRankedSybil: independentVouchesPerRankedSybil(weights, policy, opts),
+    independentVouchesThreshold: independentVouchesThreshold(weights, policy, opts),
     topDecileFakeShare: round(sybil.topShare, 3),
     mutualYes: intros ? round(mutualYes / intros, 4) : 0,
-    newcomerCoverage: newcomers ? round(newcomerIndices.filter(i => coveredNewcomers.has(i)).length / newcomers, 4) : 1,
+    founderCoverage: founders ? round(founderIndices.filter(i => coveredFounders.has(i)).length / founders, 4) : 1,
     gini: round(gini(weights.map(w => Math.max(0, w))), 4),
     noShow: meetings ? round(noShows / meetings, 4) : 0,
     vouches: world.edges.length,
@@ -358,14 +336,14 @@ export function runVouchCostSim(options: VouchCostOptions = {}): VouchCostReport
   const checks = {
     sybilCostHigher: cost(piiFree) > cost(baseline),
     mutualYesNotLower: piiFree.mutualYes >= baseline.mutualYes,
-    newcomerCoverageNotLower: piiFree.newcomerCoverage >= baseline.newcomerCoverage,
+    founderCoverageNotLower: piiFree.founderCoverage >= baseline.founderCoverage,
     giniNotHigher: piiFree.gini <= baseline.gini,
     noShowNotHigher: piiFree.noShow <= baseline.noShow,
   };
   const missList: string[] = [];
   if (!checks.sybilCostHigher) missList.push(`sybilCost: pii-free ${cost(piiFree)} <= baseline ${cost(baseline)} fakes needed for ${opts.sybilsToRank} ranked sybil(s)`);
   if (!checks.mutualYesNotLower) missList.push(`mutualYes: pii-free ${piiFree.mutualYes} < baseline ${baseline.mutualYes}`);
-  if (!checks.newcomerCoverageNotLower) missList.push(`newcomerCoverage: pii-free ${piiFree.newcomerCoverage} < baseline ${baseline.newcomerCoverage}`);
+  if (!checks.founderCoverageNotLower) missList.push(`founderCoverage: pii-free ${piiFree.founderCoverage} < baseline ${baseline.founderCoverage}`);
   if (!checks.giniNotHigher) missList.push(`gini: pii-free ${piiFree.gini} > baseline ${baseline.gini}`);
   if (!checks.noShowNotHigher) missList.push(`noShow: pii-free ${piiFree.noShow} > baseline ${baseline.noShow}`);
   return {
@@ -389,13 +367,13 @@ function main(): void {
     const b = report.metrics.baseline;
     const p = report.metrics["pii-free"];
     process.stdout.write(
-      `vouch-cost sim seed=${report.seed} members=${b.members} newcomers=${b.newcomers}\n` +
-      `baseline: sybilCostFakes=${b.sybilCostFakes ?? ">" + report.options.maxFakes} mutualYes=${b.mutualYes} newcomerCoverage=${b.newcomerCoverage} gini=${b.gini} noShow=${b.noShow}\n` +
-      `pii-free: sybilCostFakes=${p.sybilCostFakes ?? ">" + report.options.maxFakes} mutualYes=${p.mutualYes} newcomerCoverage=${p.newcomerCoverage} gini=${p.gini} noShow=${p.noShow}\n` +
+      `vouch-cost sim seed=${report.seed} members=${b.members} founders=${b.founders}\n` +
+      `baseline: sybilCostFakes=${b.sybilCostFakes ?? ">" + report.options.maxFakes} mutualYes=${b.mutualYes} founderCoverage=${b.founderCoverage} gini=${b.gini} noShow=${b.noShow}\n` +
+      `pii-free: sybilCostFakes=${p.sybilCostFakes ?? ">" + report.options.maxFakes} mutualYes=${p.mutualYes} founderCoverage=${p.founderCoverage} gini=${p.gini} noShow=${p.noShow}\n` +
       `ok=${report.ok} missList=${JSON.stringify(report.missList)}\n`,
     );
   }
   if (!report.ok) process.exitCode = 2;
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//, ""))) main();
+if (import.meta.url === `file://${process.argv[1]}`) main();
