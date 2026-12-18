@@ -2,13 +2,13 @@
 // interface with two implementations: MemoryPeopleStore (tests, dev) and PgPeopleStore (pg-store.ts).
 // Times are epoch milliseconds. Phone numbers are E.164.
 import { DEFAULT_MEMBER_WORK_MODES, type City, type MemberWorkModes } from "../../core/src/types.ts";
-import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "../../core/src/generated/memberAge.ts";
-import { browserSignupMemberAllowed } from "../../core/src/generated/oauthBrowserAuthorization.ts";
-import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "../../core/src/generated/platformRetention.ts";
-import { lockedPhoneMoveAllowed, pendingWindowOpen } from "../../core/src/generated/phoneChange.ts";
-import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "../../core/src/generated/accountPrivacy.ts";
-import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "../../core/src/generated/staffSafetyService.ts";
-import { unboundSessionEnds, unboundSessionTakesNewPerson } from "../../core/src/generated/webSession.ts";
+import { type BirthReadings, confirmedUnderage, keepLaterEligibilityDate, lowerAge } from "@thenetwork/core/rules/memberAge";
+import { browserSignupMemberAllowed } from "@thenetwork/core/rules/oauthBrowserAuthorization";
+import { phoneChangePastRetention, rateCounterCutoff, rowBeforeCutoff, sessionPastRetention, stopHintWindowMs } from "@thenetwork/core/rules/platformRetention";
+import { lockedPhoneMoveAllowed, pendingWindowOpen } from "@thenetwork/core/rules/phoneChange";
+import { appLeaveBindingCurrent, appLeaveMemberCurrent, hasAgeToPreserve, phoneErasureAllowed } from "@thenetwork/core/rules/accountPrivacy";
+import { includeLockedBanPhone, staffBanEnrollmentAllowed } from "@thenetwork/core/rules/staffSafetyService";
+import { unboundSessionEnds, unboundSessionTakesNewPerson } from "@thenetwork/core/rules/webSession";
 import { APP_TO_DOMAIN, DOMAIN_IDS, DOMAIN_TO_APP, type AppId, type DomainId } from "./apps.ts";
 import type { ConsentEvent, ConsentLast } from "./consent.ts";
 import { lastEvents } from "./consent.ts";
@@ -73,7 +73,7 @@ export interface AppLeaveInput {
 }
 export type AppLeaveAdmission = { ok: true; membership?: Membership } | { ok: false };
 /**
- * A staff ban after a report (docs/admin-console.md 3.7.1). "phone": this number (its keyed hash) can
+ * A staff ban after a report (archived admin console guide 3.7.1). "phone": this number (its keyed hash) can
  * never join any app again. "person": the person, on every app, and every phone they had when banned.
  * Delete everything keeps it.
  */

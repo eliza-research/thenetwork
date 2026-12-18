@@ -1,5 +1,5 @@
 // spec/sitePages.md, "Every site serves public pages and each special page has one site"
-import type { LandingLinks } from "@thenetwork/ui";
+import type { LandingLinks } from "@thenetwork/ui/site";
 import { type Brand, accents, appKeys, joinModes, logoMarks } from "../../../packages/core/src/generated/brandIdentity.ts";
 import { type SitePage, sitePageList } from "../../../packages/core/src/generated/sitePages.ts";
 

@@ -23,14 +23,14 @@ See [model index](README.md) for scope and commands.
 // (docs/design/2026-11-26-meetup-setup-and-external-matchmaking.md;
 // spec/meetupCoordination.md, spec/groupLateArrival.md).
 //
-// Bounds: up to 5 attendees (a..e); mode = "slop" (2 attendees: a, b) or "friends" (5 attendees: a..e).
+// Bounds: up to 5 attendees (a..e); mode = "love" (2 attendees: a, b) or "friendship" (5 attendees: a..e).
 // Leak guard and Clef classifier are modeled as nondeterministic boolean oracles.
 module meetup_coordination {
 
   // ------------------------------------------------------------------------------------------ constants
   pure val ALL_PEOPLE = Set("a", "b", "c", "d", "e")
-  pure val SLOP_ATTENDEES = Set("a", "b")
-  pure val FRIENDS_ATTENDEES = Set("a", "b", "c", "d", "e")
+  pure val LOVE_ATTENDEES = Set("a", "b")
+  pure val FRIENDSHIP_ATTENDEES = Set("a", "b", "c", "d", "e")
   pure val DAILY_PROACTIVE_CAP = 3
   pure val QUIET_START_HOUR = 20
   pure val QUIET_END_HOUR = 9
@@ -63,7 +63,7 @@ module meetup_coordination {
   }
 
   // ------------------------------------------------------------------------------------------ state
-  var mode: str                       // slop | friends
+  var mode: str                       // love | friendship
   var phase: str                      // before | pre_brief | active_arrival | closed
   var relMin: int                     // minutes relative to meetup start T=0 (-90..45)
   var meetupEndHour: int              // local hour 0..23 when meetup ends (14 daytime, 19 evening)
@@ -76,7 +76,7 @@ module meetup_coordination {
   var closureReported: bool
   var venueFullReported: bool
   var crowdedLogged: bool
-  var anchor: str                     // "" for slop; confirmed adult Network anchor for friends
+  var anchor: str                     // "" for love; confirmed adult Network anchor for friendship
   var anchorDropped: bool
   var coAnchorPromoted: bool
   var quorumCheckedAtCutoff: bool
@@ -127,7 +127,7 @@ module meetup_coordination {
     eligibleForRelay(m, att, conf, minors, optOut, blk) and counts.get(m) < DAILY_PROACTIVE_CAP
 
   pure def minQuorumFor(m: str): int =
-    if (m == "friends") 3 else 2
+    if (m == "friendship") 3 else 2
 
   pure def pickBackupAnchor(rem: Set[str]): str =
     if (rem.contains("b")) "b"
@@ -139,7 +139,7 @@ module meetup_coordination {
 
   // ------------------------------------------------------------------------------------------ init
   action init = all {
-    mode' = "slop",
+    mode' = "love",
     phase' = "before",
     relMin' = -90,
     meetupEndHour' = 19,
@@ -159,8 +159,8 @@ module meetup_coordination {
     meetupCancelled' = false,
     cancelReason' = "",
     panicActive' = false,
-    attendees' = SLOP_ATTENDEES,
-    confirmed' = SLOP_ATTENDEES,
+    attendees' = LOVE_ATTENDEES,
+    confirmed' = LOVE_ATTENDEES,
     arrived' = Set(),
     met' = Set(),
     metHistory' = Set(),
@@ -181,17 +181,17 @@ module meetup_coordination {
 
   // ------------------------------------------------------------------------------------------ actions
   action configureMeetup(newMode: str, endHour: int, hasBackup: bool): bool = {
-    val att = if (newMode == "friends") FRIENDS_ATTENDEES else SLOP_ATTENDEES
+    val att = if (newMode == "friendship") FRIENDSHIP_ATTENDEES else LOVE_ATTENDEES
     val adultAtt = att.filter(p => not(isMinor.contains(p)))
-    val initAnchor = if (newMode == "friends") pickBackupAnchor(adultAtt) else ""
+    val initAnchor = if (newMode == "friendship") pickBackupAnchor(adultAtt) else ""
     all {
       phase == "before",
       not(meetupCancelled),
       relMin == -90,
-      newMode == "slop" or newMode == "friends",
+      newMode == "love" or newMode == "friendship",
       endHour == 14 or endHour == 19,
       adultAtt.size() >= minQuorumFor(newMode),
-      newMode == "friends" implies initAnchor != "",
+      newMode == "friendship" implies initAnchor != "",
       mode' = newMode,
       meetupEndHour' = endHour,
       backupVenue' = if (hasBackup) "v_backup" else "",
@@ -218,7 +218,7 @@ module meetup_coordination {
   action dropAttendee(m: str): bool = {
     val remConf = confirmed.exclude(Set(m))
     val remArr = arrived.exclude(Set(m))
-    val wasAnchor = (mode == "friends" and m == anchor)
+    val wasAnchor = (mode == "friendship" and m == anchor)
     val canPromote = wasAnchor and remConf.size() >= 3
     val mustCancel =
       if (wasAnchor) not(canPromote)
@@ -256,7 +256,7 @@ module meetup_coordination {
 
   action sendPreArrivalBrief: bool = {
     val liveAdults = confirmed.filter(p => not(isMinor.contains(p)) and not(optedOut.contains(p)) and not(blocked.contains(p)))
-    val hasAnchor = (mode == "slop") or (anchor != "" and liveAdults.contains(anchor))
+    val hasAnchor = (mode == "love") or (anchor != "" and liveAdults.contains(anchor))
     val quorumOk = liveAdults.size() >= minQuorumFor(mode) and hasAnchor
     val nextCounts = ALL_PEOPLE.mapBy(m =>
       if (quorumOk and eligibleForProactive(m, attendees, confirmed, isMinor, optedOut, blocked, dailyProactiveCount))
@@ -300,7 +300,7 @@ module meetup_coordination {
     not(panicActive),
     quorumCheckedAtCutoff,
     confirmed.size() >= minQuorumFor(mode),
-    mode == "friends" implies (anchor != "" and confirmed.contains(anchor)),
+    mode == "friendship" implies (anchor != "" and confirmed.contains(anchor)),
     phase' = "active_arrival",
     relMin' = -30,
     mode' = mode, meetupEndHour' = meetupEndHour, primaryVenue' = primaryVenue,
@@ -725,7 +725,7 @@ module meetup_coordination {
   action flagMinor(m: str): bool = {
     val remConf = confirmed.exclude(Set(m))
     val remArr = arrived.exclude(Set(m))
-    val wasAnchor = (mode == "friends" and m == anchor)
+    val wasAnchor = (mode == "friendship" and m == anchor)
     val canPromote = wasAnchor and remConf.size() >= 3
     val inActivePhase = (phase == "pre_brief" or phase == "active_arrival")
     val mustCancel =
@@ -782,7 +782,7 @@ module meetup_coordination {
   }
 
   action step = any {
-    nondet m = Set("slop", "friends").oneOf()
+    nondet m = Set("love", "friendship").oneOf()
     nondet eh = Set(14, 19).oneOf()
     nondet hb = Set(true, false).oneOf()
     configureMeetup(m, eh, hb),
@@ -859,16 +859,16 @@ module meetup_coordination {
     (closureReported implies primaryStatus == "suspect_closed")
 
   val anchorDropReassignedOrCancelled =
-    ((mode == "friends" and anchorDropped) implies (meetupCancelled or coAnchorPromoted)) and
-    ((mode == "friends" and anchorDropped and (phase == "pre_brief" or phase == "active_arrival")) implies
+    ((mode == "friendship" and anchorDropped) implies (meetupCancelled or coAnchorPromoted)) and
+    ((mode == "friendship" and anchorDropped and (phase == "pre_brief" or phase == "active_arrival")) implies
       (coAnchorPromoted and anchor != "" and confirmed.contains(anchor) and not(isMinor.contains(anchor)) and confirmed.size() >= 3)) and
-    ((mode == "friends" and not(meetupCancelled) and phase != "closed") implies
+    ((mode == "friendship" and not(meetupCancelled) and phase != "closed") implies
       (anchor != "" and confirmed.contains(anchor) and not(isMinor.contains(anchor))))
 
   val quorumOrCleanCancelBeforeCutoff =
     (((phase == "pre_brief" or phase == "active_arrival") and not(meetupCancelled)) implies
       (quorumCheckedAtCutoff and confirmed.size() >= minQuorumFor(mode) and
-        (mode == "friends" implies (anchor != "" and confirmed.contains(anchor))))) and
+        (mode == "friendship" implies (anchor != "" and confirmed.contains(anchor))))) and
     (meetupCancelled implies phase == "closed")
 
   val followupNeverDuringQuietHours =
@@ -900,7 +900,7 @@ module meetup_coordination {
   )
 
   val witness_groupClosurePivot = not(
-    mode == "friends" and closureReported and backupPivoted and activeVenue == "v_backup"
+    mode == "friendship" and closureReported and backupPivoted and activeVenue == "v_backup"
   )
 
   val witness_venueFullPivotNoQuarantine = not(
@@ -912,7 +912,7 @@ module meetup_coordination {
   )
 
   val witness_anchorReassigned = not(
-    mode == "friends" and anchorDropped and coAnchorPromoted and not(meetupCancelled)
+    mode == "friendship" and anchorDropped and coAnchorPromoted and not(meetupCancelled)
   )
 
   val witness_lowQuorumCleanCancel = not(
@@ -932,7 +932,7 @@ module meetup_coordination {
   // ------------------------------------------------------------------------------------------ run tests
   run oneOnOneHappyArrivalNextMorningTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(markArrived("a"))
@@ -948,7 +948,7 @@ module meetup_coordination {
 
   run groupArrivalBackupPivotTest =
     init
-      .then(configureMeetup("friends", 14, true))
+      .then(configureMeetup("friendship", 14, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(markArrived("a"))
@@ -970,7 +970,7 @@ module meetup_coordination {
 
   run venueFullPivotPreservesActiveStatusTest =
     init
-      .then(configureMeetup("friends", 14, true))
+      .then(configureMeetup("friendship", 14, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(markArrived("a"))
@@ -986,7 +986,7 @@ module meetup_coordination {
 
   run panicHaltsRelayImmediatelyTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(triggerPanicSafetyExit("a"))
@@ -996,7 +996,7 @@ module meetup_coordination {
 
   run anchorDropReassignThenCancelTest =
     init
-      .then(configureMeetup("friends", 14, true))
+      .then(configureMeetup("friendship", 14, true))
       .then(dropAttendee("b"))
       .expect(anchorDropped and coAnchorPromoted and not(meetupCancelled) and anchor == "c" and safety)
       .then(dropAttendee("d"))
@@ -1006,7 +1006,7 @@ module meetup_coordination {
 
   run lowQuorumCleanCancelBeforeCutoffTest =
     init
-      .then(configureMeetup("friends", 14, true))
+      .then(configureMeetup("friendship", 14, true))
       .then(dropAttendee("a"))
       .then(dropAttendee("d"))
       .then(dropAttendee("e"))
@@ -1015,7 +1015,7 @@ module meetup_coordination {
 
   run minorMidFlowEvictedTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(flagMinor("b"))
@@ -1023,7 +1023,7 @@ module meetup_coordination {
 
   run noShowPingAndNotifyTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(markArrived("a"))
@@ -1042,7 +1042,7 @@ module meetup_coordination {
 
   run leakBlockedArrivalCueTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(relayArrivalCue("a", false, true))
@@ -1056,7 +1056,7 @@ module meetup_coordination {
 
   run optOutStopsFollowupTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(openArrivalWindow)
       .then(markArrived("a"))
@@ -1069,14 +1069,14 @@ module meetup_coordination {
 
   run relayOutsideWindowRefusedTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(relayArrivalCue("a", true, true))
       .fail()
 
   run dailyCapBlocksFollowupTest =
     init
-      .then(configureMeetup("slop", 19, true))
+      .then(configureMeetup("love", 19, true))
       .then(sendPreArrivalBrief)
       .then(otherAppProactive("a"))
       .then(otherAppProactive("a"))

@@ -1,6 +1,6 @@
 // The weekly bias monitor counts a date by its meeting time (upstream PR #470). Before the fix, dates
 // were taken from the proposals created in the 28-day window, so a date dropped out of the report when
-// its proposal left the window, even when the meeting was more recent. Two adults join slop by text, a
+// its proposal left the window, even when the meeting was more recent. Two adults join love by text, a
 // person approves the match, both say yes, the date is booked and marked done; after a restart the
 // monitor writes four reports, each read back through the staff API. Postgres in a database of its own
 // per test process; dry-run sends; fictional numbers (+1 212 555 01xx).
@@ -48,7 +48,7 @@ describe.skipIf(!pgAvailable)("weekly bias monitor: dates by meeting time (Netwo
   test("a completed date stays in the report until its meeting leaves the window", async () => {
     const clock = new SimClock(START);
     const make = () => new NetworkService({
-      url: URL_, clock, instance: "bias-window", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "slop:nyc" }],
+      url: URL_, clock, instance: "bias-window", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: [{ id: "love:nyc" }],
       tokens: `admin:${ADMIN},reviewer:${REVIEWER}`, webhookSecret: SECRET, network: { seed: 1 }, photoStorage: null, notify: false,
       adapter: () => new DryRunAdapter(() => {}), reviewJudge: holdEveryItem.judge,
     });
@@ -63,15 +63,15 @@ describe.skipIf(!pgAvailable)("weekly bias monitor: dates by meeting time (Netwo
       clock.advance(MINUTE);
     };
     const staff = async (token: string, method: string, path: string, b?: unknown) => {
-      const res = await s.fetch(new Request(`http://127.0.0.1:4848/apps/slop${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(b ? { "content-type": "application/json" } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }));
+      const res = await s.fetch(new Request(`http://127.0.0.1:4848/apps/love${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(b ? { "content-type": "application/json" } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }));
       expect(res.status).toBe(200);
       return await res.json() as any;
     };
     const run = async (ms: number, step = 30 * MINUTE) => { for (let t = 0; t < ms; t += step) { clock.advance(Math.min(step, ms - t)); await s.tick(); } };
 
     for (const [e164, lines] of [
-      [RAE, ["slop", "Rae, 29", "I'm a woman into men. Live in Greenpoint, love climbing and live music", "I'm a woman looking for men, 27 to 38, within 5 miles of 11222", "Something serious, no smokers", "Weekend evenings work best"]],
-      [SAM, ["slop", "Sam, 31", "I'm a man into women. Williamsburg, I climb and go to shows", "I'm a man looking for women, 25 to 35, within 5 miles of 11211", "A relationship, no smokers", "Weekend evenings work best"]],
+      [RAE, ["love", "Rae, 29", "I'm a woman into men. Live in Greenpoint, love climbing and live music", "I'm a woman looking for men, 27 to 38, within 5 miles of 11222", "Something serious, no smokers", "Weekend evenings work best"]],
+      [SAM, ["love", "Sam, 31", "I'm a man into women. Williamsburg, I climb and go to shows", "I'm a man looking for women, 25 to 35, within 5 miles of 11211", "A relationship, no smokers", "Weekend evenings work best"]],
     ] as const) for (const line of lines) await text(e164, line);
 
     await staff(ADMIN, "POST", "/matching", { on: true });
@@ -86,11 +86,11 @@ describe.skipIf(!pgAvailable)("weekly bias monitor: dates by meeting time (Netwo
       await run(HOUR);
       for (const e164 of [RAE, SAM]) {
         const [ask] = await sql`select x.id, x.body from network.messages x join network.members m on m.id = x.member_id and m.app_id = x.app_id
-          join platform.phone_identities p on p.person_id = m.person_id where x.app_id = 'slop' and p.e164 = ${e164}
+          join platform.phone_identities p on p.person_id = m.person_id where x.app_id = 'love' and p.e164 = ${e164}
           and x.opportunity_id = ${item.oppId} and x.direction = 'outbound' order by x.ts desc, x.id desc limit 1`;
         if (ask && !answered.has(ask.id) && /\?/.test(ask.body) && !/How did your date/.test(ask.body)) { answered.add(ask.id); await text(e164, "Yes, the first time works"); }
       }
-      [booked] = await sql`select state, meeting_at from network.opportunities where app_id = 'slop' and id = ${item.oppId}`;
+      [booked] = await sql`select state, meeting_at from network.opportunities where app_id = 'love' and id = ${item.oppId}`;
       if (booked?.state === "SCHEDULED") break;
     }
     expect(booked?.state).toBe("SCHEDULED");
@@ -98,7 +98,7 @@ describe.skipIf(!pgAvailable)("weekly bias monitor: dates by meeting time (Netwo
 
     const meetingAt = new Date(booked.meeting_at).getTime();
     await run(meetingAt + 2 * DAY - clock.now());
-    const opp = s.runtimeFor("slop")!.net.opps.get(item.oppId)!;
+    const opp = s.runtimeFor("love")!.net.opps.get(item.oppId)!;
     expect(opp.stage).toBe("done");
     expect(opp.meetingAt).toBe(meetingAt);
     const createdAt = opp.createdAt;
@@ -107,19 +107,19 @@ describe.skipIf(!pgAvailable)("weekly bias monitor: dates by meeting time (Netwo
     await s.close();
     s = svc = make();
     await s.start();
-    await s.runtimeFor("slop")!.readState(n => expect(n.opps.get(item.oppId)?.stage).toBe("done"));
+    await s.runtimeFor("love")!.readState(n => expect(n.opps.get(item.oppId)?.stage).toBe("done"));
 
     const frames: { proposals: number; dates: number; secondDates: number }[] = [];
     for (const now of [createdAt + BIAS_WINDOW_MS, createdAt + BIAS_WINDOW_MS + 1, meetingAt + BIAS_WINDOW_MS, meetingAt + BIAS_WINDOW_MS + 1]) {
       clock.set(now);
-      const report = await s.weeklyBias(s.runtimeFor("slop")!, true);
+      const report = await s.weeklyBias(s.runtimeFor("love")!, true);
       expect(report?.members).toBe(2);
       expect((await staff(ADMIN, "GET", "/bias")).reports[0]).toEqual(report);
       const overall = report!.report.overall, months = BIAS_WINDOW_MS / (30.44 * DAY);
       frames.push({ proposals: Math.round(overall.proposals * months), dates: Math.round(overall.dates * months), secondDates: overall.secondDates });
     }
     const reports = (await staff(ADMIN, "GET", "/bias")).reports;
-    expect(reports[0].report.dateStanding).toEqual({ positives: 0, negatives: 0, concordantTwice: 0, predicts: true });
+    expect(reports[0].report.loveStanding).toEqual({ positives: 0, negatives: 0, concordantTwice: 0, predicts: true });
     const shown = JSON.stringify(reports);
     for (const secret of [...opp.participants, "appearance"]) expect(shown).not.toContain(secret);
     expect((await sql`select distinct status from network.messages where direction = 'outbound'`).map((r: any) => r.status)).toEqual(["dry_run"]);

@@ -121,9 +121,9 @@
       function defaultLaneMapForBrand(brand) {
         const set = new Set(brand.defaultLanes || ["Friendship"]);
         return {
-          Dating: set.has("Dating"),
+          Love: set.has("Love"),
           Friendship: set.has("Friendship"),
-          Business: set.has("Business"),
+          Career: set.has("Career"),
         };
       }
 
@@ -199,7 +199,7 @@
       function activeScopes() {
         const list = ["apps:read", "membership:read", "profile:write"];
         if (state.includeProfileRead) list.push("profile:read");
-        if (state.brand.id === "slop" && state.includePhotosUse) list.push("photos:use");
+        if (state.brand.id === "love" && state.includePhotosUse) list.push("photos:use");
         return list;
       }
 
@@ -306,15 +306,15 @@
         const age = P.ageFromBirthdate(state.signupBirthday);
         const isTeen = age !== null && age >= 13 && age < 18;
         const laneCopy = {
-          Dating: { title: "Dating", desc: "1-on-1 dates", adultOnly: true },
-          Friendship: { title: "Friends", desc: "Small groups and 1-on-1 friends", adultOnly: false },
-          Business: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
+          Love: { title: "Love", desc: "1-on-1 dates", adultOnly: true },
+          Friendship: { title: "Friendship", desc: "Small groups and 1-on-1 friends", adultOnly: false },
+          Career: { title: "Work", desc: "Jobs, gigs, and cofounders", adultOnly: true },
         };
-        const laneOrder = P.LANE_ORDER_BY_APP[b.id] || ["Friendship", "Dating", "Business"];
-        const startingLabel = b.id === "peon" ? "Work" : b.id === "slop" ? "Dating" : b.id === "friends" ? "Friends" : "";
+        const laneOrder = P.LANE_ORDER_BY_APP[b.id] || ["Friendship", "Love", "Career"];
+        const startingLabel = b.id === "career" ? "Work" : b.id === "love" ? "Love" : b.id === "friendship" ? "Friendship" : "";
         const hasAnyError = Boolean(state.signupErr || state.signupBirthdateErr);
         const requiresInvite = b.access === "InviteOnly";
-        const teenFriendlyHost = b.id === "friends" || b.id === "network";
+        const teenFriendlyHost = b.id === "friendship" || b.id === "network";
         const birthdateDescription = teenFriendlyHost
           ? "If you are under 18, we never match you for dates or for work. Friendship introductions on friends.help and the ntwrk Friend lane are only with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff."
           : "If you are under 18, we never match you for dates or for work. Matching is 18+ only, except friendship for ages 13–17 (with people aged 13 to 18 within 2 years of your birthday, and may be paused by staff).";
@@ -616,7 +616,7 @@
         onBrandChange(b) {
           state.brand = b;
           state.signupLanes = defaultLaneMapForBrand(b);
-          state.includePhotosUse = b.id === "slop";
+          state.includePhotosUse = b.id === "love";
           render();
         },
         renderExtra() {
@@ -647,7 +647,7 @@
               <div class="proto-pills">
                 <button type="button" class="proto-pill${state.signupAvailable ? " active" : ""}" data-toggle-su>Finish signup 1st</button>
                 <button type="button" class="proto-pill${state.unnamedClient ? " active" : ""}" data-toggle-unnamed>Unnamed client</button>
-                <button type="button" class="proto-pill${state.includePhotosUse ? " active" : ""}" data-toggle-photos>photos:use (slop)</button>
+                <button type="button" class="proto-pill${state.includePhotosUse ? " active" : ""}" data-toggle-photos>photos:use (love)</button>
                 <button type="button" class="proto-pill${!state.signupDraftPrefilled ? " active" : ""}" data-toggle-nodraft>No draft</button>
                 <button type="button" class="proto-pill${Boolean(state.signupBirthdateErr) ? " active" : ""}" data-toggle-bday-err>birthdateError</button>
                 <button type="button" class="proto-pill${Boolean(state.signupErr) ? " active" : ""}" data-toggle-gen-err>General error</button>
@@ -666,7 +666,7 @@
           panel.querySelector("[data-toggle-unnamed]")?.addEventListener("click", () => { state.unnamedClient = !state.unnamedClient; state.view = "ConsentView"; render(); refresh(); });
           panel.querySelector("[data-toggle-photos]")?.addEventListener("click", () => {
             state.includePhotosUse = !state.includePhotosUse;
-            if (state.includePhotosUse) state.brand = P.setBrand("slop");
+            if (state.includePhotosUse) state.brand = P.setBrand("love");
             state.view = "ConsentView";
             render(); refresh();
           });

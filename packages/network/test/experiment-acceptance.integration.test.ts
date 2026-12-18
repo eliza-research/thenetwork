@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { RunRecord } from "@thenetwork/core";
-import { runArm } from "../harness/experiment.ts";
+import { runArm } from "../../sim/harness/experiment.ts";
 
 test("experiment acceptance reports count only accepted invitations", async () => {
   let records: RunRecord[] = [];

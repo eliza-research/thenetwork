@@ -1,4 +1,4 @@
-// Real-world mode reads the admin-console data back from Postgres, read-only (docs/admin-console.md
+// Real-world mode reads the admin-console data back from Postgres, read-only (archived admin console guide
 // section 6): the Network's stored state, requests, the newer review columns, events for the
 // timeline and the opportunity history, safety cases, the config history, search without inbound
 // text, the per-member PII reveal, and the append-only staff audit table.
@@ -201,7 +201,7 @@ describe.skipIf(!pgAvailable)("real mode: admin-console data from Postgres", () 
       expect(await as(tx => tx`select state from network.network_state`)).toMatchObject({ e: expect.stringContaining("permission denied") });
       // The console view of every app is closed to it (audit platform-7): only The Network's own view.
       expect(await as(tx => tx`select * from network.network_state_console`)).toMatchObject({ e: expect.stringContaining("permission denied") });
-      expect(await as(tx => tx`select * from network.network_state_console_slop`)).toMatchObject({ e: expect.stringContaining("permission denied") });
+      expect(await as(tx => tx`select * from network.network_state_console_love`)).toMatchObject({ e: expect.stringContaining("permission denied") });
       const row = await as(tx => tx`select * from network.network_state_console_ntwrk`) as { v: any[] };
       expect(row.v).toHaveLength(1);
       const v = row.v[0];

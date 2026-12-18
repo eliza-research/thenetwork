@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DAY, HOUR, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, SimClock } from "@thenetwork/core";
 import type { SendRequest } from "../../blooio/src/types.ts";
 import { reengagementDeliveryPrefix } from "../../core/src/generated/outreachPolicy.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
@@ -41,7 +41,7 @@ test.skipIf(!pgAvailable)("the persisted queue keeps re-engagement current after
   const url = await migratedDb("reengagement");
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 7, 21)); // 16:00 New York, inside the send window.
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const secret = "synthetic-reengagement-signing-key";
   const calls: SendRequest[] = [];
   const adapter = new BlooioAdapter({ app: app.id, from: "+12125550580", clock, log: () => {},
@@ -52,7 +52,7 @@ test.skipIf(!pgAvailable)("the persisted queue keeps re-engagement current after
   });
   const service = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {}, adapter: () => adapter,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }], network: { plans: false, growth: false, runHour: 16 },
   });
   try {
     await service.start();
@@ -93,7 +93,7 @@ test.skipIf(!pgAvailable)("the persisted queue keeps re-engagement current after
     expect(afterProfile.openAskAt).toBe(beforeProfile.openAskAt);
     expect(afterProfile.reengaged).toBe(beforeProfile.reengaged);
     expect(afterProfile.learned.interests).toEqual(expect.arrayContaining(["climbing", "live_music"]));
-    const turn: TurnRequest = { app: app.id, messageId: "reengagement-reply", channel: "blooio", from: responded.e164, to: null,
+    const turn: TurnRequest = { app: publicAppId(app.id), messageId: "reengagement-reply", channel: "blooio", from: responded.e164, to: null,
       transport: "imessage", text: "Thanks, all good.", receivedAt: clock.now() };
     const body = JSON.stringify(turn);
     const headers = await svcSign(secret, { method: "POST", path: TURN_PATH, id: turn.messageId, body, nowS: Math.floor(clock.now() / 1000) });

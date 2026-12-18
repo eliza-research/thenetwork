@@ -55,7 +55,7 @@ pure def changeParticipationCategory(categories: List[str], category: str, enabl
 pure def controlRomanceOptIn(priorOptIn: bool, category: str, enable: bool): bool =
   if (category == "romance") enable else priorOptIn
 
-pure def lawNonDatingCategoryLeavesDatingPermission(priorOptIn: bool, category: str, enable: bool): bool =
+pure def lawNonLoveCategoryLeavesLovePermission(priorOptIn: bool, category: str, enable: bool): bool =
   (category != "romance") implies controlRomanceOptIn(priorOptIn, category, enable) == priorOptIn
 ```
 

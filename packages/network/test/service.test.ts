@@ -19,7 +19,7 @@ import { NetworkService, WEBHOOK_PATH, type ServiceOptions } from "../service/se
 import { loadSnapshot } from "../service/snapshot.ts";
 import { START } from "./mini.ts";
 import { holdEveryItem, modelReviewJudge, simulatedReviewJudge, simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
-import { createBackend, jsonLogger, loadConfig } from "../../../deploy/backend/backend.ts";
+import { createBackend, jsonLogger, loadConfig } from "../../../apps/backend/backend.ts";
 import { dayOf } from "../service/cost.ts";
 
 const T = 300_000;

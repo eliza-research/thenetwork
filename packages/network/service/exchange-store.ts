@@ -27,15 +27,15 @@ import {
   type ExchangeSubCategory,
   type MemberId,
 } from "@thenetwork/core";
-import { memberQualityBand, type QualityBand } from "../../core/src/generated/qualityAndLeague.ts";
-import { ageOnDay, signupAgeAt } from "../../core/src/generated/memberAge.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffRole, StaffUser } from "../../../apps/observatory/src/types.ts";
-import { standingIntentRecheckDue } from "../../core/src/generated/standingIntent.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { isVoipLineType } from "../../platform/src/accounts.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { readCapped } from "../../platform/src/body.ts";
+import { memberQualityBand, type QualityBand } from "@thenetwork/core/rules/qualityAndLeague";
+import { ageOnDay, signupAgeAt } from "@thenetwork/core/rules/memberAge";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffRole, StaffUser } from "@thenetwork/platform/staff-types";
+import { standingIntentRecheckDue } from "@thenetwork/core/rules/standingIntent";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { isVoipLineType } from "@thenetwork/platform/accounts";
+import type { AppId } from "@thenetwork/platform/apps";
+import { readCapped } from "@thenetwork/core/body";
 import { currentStaffHold } from "./staff-safety-holds.ts";
 import type { BoundedHomeHelpVenue, HomeHelpVenueActor, HomeHelpVenueVersion } from "../src/bounded-home-help-venue.ts";
 import {

@@ -22,6 +22,24 @@ describe.skipIf(!pgAvailable)("the tick's engine run holds no lock", () => {
   beforeAll(async () => { url = await testDb(); }, 600_000);
   afterAll(async () => { for (const s of stores) await s.close(); await dropTestDb(); });
 
+  test.each([
+    ["slop:nyc", "love:nyc"],
+    ["peon:sf", "career:sf"],
+    ["friends:nyc", "friendship:nyc"],
+    ["sf", "sf"],
+  ])("a caller using %s shares the saved state and tick lock for %s", async (input, storedId) => {
+    const writer = new PgStore(url, input);
+    const reader = new PgStore(url, storedId);
+    stores.push(writer, reader);
+    const state = new Mini([]).net.exportState();
+    await writer.withLock(async () => {
+      expect(await reader.withTickLock(async () => "second tick")).toBeUndefined();
+      await writer.save(state);
+    });
+    expect(reader.id).toBe(storedId);
+    expect(await reader.load()).toEqual(state);
+  });
+
   test("a STOP during a long engine run answers inside the turn limit, and the run's commit contacts neither the stopped nor a changed member", async () => {
     const judge = heldJudge();
     const ids = PEOPLE.map(p => p.id);

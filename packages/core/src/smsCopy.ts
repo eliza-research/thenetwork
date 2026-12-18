@@ -72,12 +72,12 @@ export function styleViolations(text: string, opts: StyleViolationOptions = {}):
   if (text.length > SMS_MAX_CHARS) v.push("too_long");
   if ((text.match(/[?？]/g) ?? []).length > 1) v.push("more_than_one_question");
   const scrubbed = stripAllowedTokens(text, opts.contactAllow);
-  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
+  if (/(?:\(\d{3}\)\s?|\b\d{3}[-.\s\/])\d{3}[-.\s\/]\d{4}|(?<!\d)(?:\+1|1)?[2-9]\d{9}(?!\d)|@\w+\.\w+/.test(scrubbed)) v.push("contact_details");
   if (/!{2,}|you won't believe|act now|last chance/i.test(text)) v.push("pushy");
   if (opts.firstContact && !/STOP/.test(text)) v.push("missing_opt_out");
   if (/\b(?:reply|text|say|send|type)(?:\s+back|\s+with)?\s+["'“]?cancel\b/i.test(text)) v.push("asks_cancel");
   if (/\bthey (?:say they )?(?:plays|has|does|works|teaches|gives|cooks|throws|shoots|sings|edits|loves|ha|doe|[A-Z]{2,}|[a-z]+ (?:engineer|designer|player))\b|\b(?:asked me for|someone for) (?:meet|make|find|get|play|join|go|try|start|be|learn)\b/.test(text)) v.push("grammar");
-  if (/\b[a-z]+_[a-z_]+\b/.test(scrubbed)) v.push("raw_tag");
+  if (/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/.test(scrubbed)) v.push("raw_tag");
   return v;
 }
 
@@ -111,7 +111,7 @@ export interface TopOneVenueSuggestionOptions {
   partner?: string;
   why?: string;
   pivot?: number;
-  mode?: "date" | "group" | "solo" | "professional";
+  mode?: "love" | "group" | "solo" | "professional";
   maxPivots?: number;
   exhausted?: boolean;
 }
@@ -137,7 +137,7 @@ export function formatTopOneVenueSuggestion(
 
   let text: string;
   if (pivot <= 0) {
-    if (partner && (mode === undefined || mode === "date" || mode === "professional")) {
+    if (partner && (mode === undefined || mode === "love" || mode === "professional")) {
       text = `You're both in: meet ${partner} ${w} at ${v} in ${a}${why}. Works for you, or want to swap the spot or vibe?`;
     } else if (mode === "group") {
       text = `I picked ${v} in ${a} for ${w}${why}. Works for you, or want to swap the spot?`;
