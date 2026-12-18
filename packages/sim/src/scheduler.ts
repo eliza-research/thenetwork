@@ -13,6 +13,9 @@ export class EventQueue {
   private seq = 0;
   get size() { return this.heap.length; }
   push<T>(at: number, kind: string, data: T): ScheduledEvent<T> {
+    // A non-finite time breaks the heap order (every comparison is false) and only surfaces later,
+    // when runUntil pops the event and the clock refuses it. Refuse it where it is scheduled.
+    if (!Number.isFinite(at)) throw new RangeError(`event time must be a finite number, got ${at}`);
     const ev = { at, seq: this.seq++, kind, data };
     this.heap.push(ev);
     this.up(this.heap.length - 1);
@@ -68,11 +71,15 @@ export class Scheduler {
   }
 
   on<T>(kind: string, handler: (ev: ScheduledEvent<T>) => void | Promise<void>) { this.handlers.set(kind, handler as any); }
-  at<T>(t: number, kind: string, data: T) { return this.queue.push(Math.max(t, this.clock.now()), kind, data); }
+  at<T>(t: number, kind: string, data: T) {
+    if (!Number.isFinite(t)) throw new RangeError(`event time must be a finite number, got ${t}`);
+    return this.queue.push(Math.max(t, this.clock.now()), kind, data);
+  }
   after<T>(ms: number, kind: string, data: T) { return this.at(this.clock.now() + ms, kind, data); }
 
   /** Run events until the queue is empty or the next event is past `until`. */
   async runUntil(until: number): Promise<void> {
+    if (!Number.isFinite(until)) throw new RangeError(`runUntil bound must be a finite number, got ${until}`);
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
     const speed = this.opts.mode === "realtime" ? 1 : this.opts.speed ?? 1440;
     let waitedUntil = this.clock.now();
