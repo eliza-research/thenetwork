@@ -289,6 +289,10 @@ const VOUCH_COST_DEFAULTS: Required<VouchCostOptions> = {
   slashRate: 0.04,
   popularityNoise: 2.0,
 };
+// Keep the synthetic graph and fake-ring search bounded for caller-supplied options.
+const MAX_MEMBERS = 1000;
+const MAX_FAKES = 1000;
+const MAX_SYBILS_TO_RANK = 1000;
 
 function requireFinite(value: unknown, key: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -316,22 +320,24 @@ function validateVouchCostOptions(raw: unknown): Required<VouchCostOptions> {
     throw new TypeError("vouch-cost options must be an object");
   }
   const record = raw as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (!VOUCH_COST_OPTION_KEYS.has(key)) throw new TypeError(`unknown vouch-cost option: ${key}`);
+  for (const key of Reflect.ownKeys(record)) {
+    if (typeof key !== "string" || !VOUCH_COST_OPTION_KEYS.has(key)) {
+      throw new TypeError(`unknown vouch-cost option: ${String(key)}`);
+    }
   }
   const opts: Required<VouchCostOptions> = { ...VOUCH_COST_DEFAULTS };
   if (record.seed !== undefined) opts.seed = requireInteger(record.seed, "seed", 0, 0xffffffff);
-  if (record.members !== undefined) opts.members = requireInteger(record.members, "members", 1);
+  if (record.members !== undefined) opts.members = requireInteger(record.members, "members", 1, MAX_MEMBERS);
   if (record.firstInvite !== undefined) {
-    opts.firstInvite = requireInteger(record.firstInvite, "firstInvite", 0);
+    opts.firstInvite = requireInteger(record.firstInvite, "firstInvite", 0, MAX_MEMBERS);
     if (opts.firstInvite > opts.members) {
       throw new RangeError("invalid vouch-cost option firstInvite: expected <= members");
     }
   } else {
     opts.firstInvite = Math.min(VOUCH_COST_DEFAULTS.firstInvite, opts.members);
   }
-  if (record.maxFakes !== undefined) opts.maxFakes = requireInteger(record.maxFakes, "maxFakes", 1);
-  if (record.sybilsToRank !== undefined) opts.sybilsToRank = requireInteger(record.sybilsToRank, "sybilsToRank", 1);
+  if (record.maxFakes !== undefined) opts.maxFakes = requireInteger(record.maxFakes, "maxFakes", 1, MAX_FAKES);
+  if (record.sybilsToRank !== undefined) opts.sybilsToRank = requireInteger(record.sybilsToRank, "sybilsToRank", 1, MAX_SYBILS_TO_RANK);
   if (record.vouchRate !== undefined) opts.vouchRate = requireRate(record.vouchRate, "vouchRate");
   if (record.slashRate !== undefined) opts.slashRate = requireRate(record.slashRate, "slashRate");
   if (record.popularityNoise !== undefined) {
