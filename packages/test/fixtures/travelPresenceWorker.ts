@@ -74,7 +74,7 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
           const { response } = await sendTurn(member.phone, "leave friends.help", { app: "friendship" });
           if (active && (response.outcome !== "handled" || response.reason !== "left" || response.consent?.scope !== "app" ||
               response.consent.app !== publicAppId("friendship") || response.consent.state !== "opted_out")) {
-            throw new Error("The signed leave did not withdraw Friends consent");
+            throw new Error("The signed leave did not withdraw Friendship consent");
           }
           break;
         }
@@ -90,7 +90,7 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
               select body, status, app_id, member_id from network.messages
               where id = ${response.replyIds[0]} and inbound_id = ${`msg:blooio:${request.messageId}`}`;
             if (collected?.body !== response.replies[0] || collected?.status !== "collected" || collected.app_id !== "friendship" ||
-                collected.member_id !== member.friendshipMemberId) throw new Error("The trip confirmation was not collected for this member in Friends");
+                collected.member_id !== member.friendshipMemberId) throw new Error("The trip confirmation was not collected for this member in Friendship");
             saved = { request, response };
           }
           break;
@@ -123,7 +123,7 @@ await withSignedTurnFixture(async ({ clock, service, createMember, sendTurn, rep
       let trip: SavedTrip = "NoTrip";
       if (row) {
         if (friendshipRows.length !== 1 || row.home_city !== "nyc" || row.areas.length ||
-            row.from_at.getTime() !== dates.from || row.to_at.getTime() !== dates.to) throw new Error("Friends must retain one coarse trip in destination-local time and keep the home city");
+            row.from_at.getTime() !== dates.from || row.to_at.getTime() !== dates.to) throw new Error("Friendship must retain one coarse trip in destination-local time and keep the home city");
         if (row.city === "sf") trip = "SanFranciscoTrip";
         else if (row.city === "la") trip = "LosAngelesTrip";
         else throw new Error("The trip was stored in an unexpected city");

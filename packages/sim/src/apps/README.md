@@ -60,8 +60,8 @@ Simulated worlds for the apps on The Network's shared matching engine, one folde
   (pending) and 1% fail; 85% of bots fail. Age assurance: a facial age estimate (true age plus noise
   with SD 2.5). An estimate of 25 or more passes. Below 25 the member must show an ID: 90% of real
   adults finish it, and 97% of lying minors fail. A stated minor has no check result (pending). The
-  production friends pack refuses a member without both passes (rule `unverified`), and only the staff
-  verify path writes them, so the friends world does not give a teen a pass that production does not
+  production friendship pack refuses a member without both passes (rule `unverified`), and only the staff
+  verify path writes them, so the friendship world does not give a teen a pass that production does not
   write.
 
 `pnpm run sim` runs each app's official gates on pinned seeds (packages/sim/blocks/{love,career,friendship}.ts).

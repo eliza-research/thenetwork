@@ -12,7 +12,7 @@ import {
 } from "../../core/src/generated/loveAssignment.ts";
 import { localEmbed } from "../src/embed.ts";
 import { ProjectedLoveAssignmentRun, loveAssign } from "../src/packs/love/assign.ts";
-import { LOVE_ENGINE_DEFAULTS, lovePack } from "../src/packs/love/index.ts";
+import { LOVE_ENGINE_DEFAULTS, LOVE_GENERATOR, lovePack } from "../src/packs/love/index.ts";
 import { loveOptions } from "../src/packs/love/options.ts";
 import type { Scored } from "../src/scoring.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
@@ -26,7 +26,7 @@ function scoredDatePair(a: MemberId, b: MemberId, score: number): Scored {
     category: "romance",
     lane: "Love",
     format: "one_to_one",
-    generator: "love_date",
+    generator: LOVE_GENERATOR,
     participants: [a, b],
     alternates: [],
     roles: { [a]: "peer", [b]: "peer" },
@@ -133,8 +133,8 @@ describe("loveAssignment rounds, inbox bounds, and backup degree gating", () => 
     };
     // "m3" already spent normal budget (2 proactive proposals in 7d with w2) -> must get 0 assignments
     input.recentProposals.push(
-      { id: "rp1", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: "love_date", createdAt: input.now - DAY },
-      { id: "rp2", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: "love_date", createdAt: input.now - 2 * DAY },
+      { id: "rp1", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: LOVE_GENERATOR, createdAt: input.now - DAY },
+      { id: "rp2", kind: "intro", category: "romance", participants: ["m3", "w2"], alternates: [], objective: "Date", city: "nyc", score: 0.8, components: emptyComponents, exploration: false, explanations: {}, generator: LOVE_GENERATOR, createdAt: input.now - 2 * DAY },
     );
 
     const opts = loveOptions({ minValue: 0.4, congestion: { perMemberPerTick: 1, backupMaxDegree: 1, scarceDegree: 1 } });
