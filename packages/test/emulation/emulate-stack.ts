@@ -287,6 +287,20 @@ async function registerStackWebhooks(
   );
 }
 
+export async function postEmulateWorldTick(mockUrl: string, advanceMs: number): Promise<string | null> {
+  try {
+    const res = await fetch(`${mockUrl.replace(/\/+$/, "")}/_mock/world/tick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ advanceMs }),
+    });
+    await res.text().catch(() => undefined);
+    return res.ok ? null : `world tick failed (${res.status})`;
+  } catch (err) {
+    return `world tick failed (${err instanceof Error ? err.message : String(err)})`;
+  }
+}
+
 let ephemeralSeq = 0;
 
 export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Promise<EmulateStackHandle> {
@@ -685,16 +699,18 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
 
     if (withLivingWorld && startTicks) {
       let worldTicksStopped = false;
+      let worldTickFailureLogged = false;
       let worldTickInFlight: Promise<void> | null = null;
       let worldTimer: ReturnType<typeof setInterval> | null = setInterval(() => {
         if (worldTicksStopped || worldTickInFlight) return;
-        worldTickInFlight = fetch(`${simMode.url}/_mock/world/tick`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ advanceMs: tickMs * timeScale }),
-        })
-          .then(() => undefined)
-          .catch(() => undefined)
+        worldTickInFlight = postEmulateWorldTick(simMode.url, tickMs * timeScale)
+          .then((failure) => {
+            if (failure && !worldTickFailureLogged) {
+              worldTickFailureLogged = true;
+              log.warn(failure);
+            }
+            if (!failure) worldTickFailureLogged = false;
+          })
           .finally(() => {
             worldTickInFlight = null;
           });
