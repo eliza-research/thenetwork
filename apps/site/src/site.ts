@@ -89,6 +89,12 @@ function textField(record: Record<string, unknown>, field: string): string | und
   return typeof value === "string" ? value : undefined;
 }
 
+/** A field the prerender always writes with real text: blank means the record is not the one it wrote. */
+function namedField(record: Record<string, unknown>, field: string): string | undefined {
+  const value = textField(record, field);
+  return value !== undefined && value.trim() !== "" ? value : undefined;
+}
+
 /** The brand record that `rootAttributes` wrote, checked against the generated value lists, or undefined. */
 export function parseBrand(value: unknown): Brand | undefined {
   if (!isRecord(value)) return undefined;
@@ -96,13 +102,13 @@ export function parseBrand(value: unknown): Brand | undefined {
   const joinMode = joinModes.find((known) => known === value.joinMode);
   const accent = accents.find((known) => known === value.accent);
   const logo = logoMarks.find((known) => known === value.logo);
-  const name = textField(value, "name");
-  const domain = textField(value, "domain");
-  const keyword = textField(value, "keyword");
+  const name = namedField(value, "name");
+  const domain = namedField(value, "domain");
+  const keyword = namedField(value, "keyword");
   const headlineLead = textField(value, "headlineLead");
   const headlineMark = textField(value, "headlineMark");
   const headlineTail = textField(value, "headlineTail");
-  const skillName = textField(value, "skillName");
+  const skillName = namedField(value, "skillName");
   if (app === undefined || joinMode === undefined || accent === undefined || logo === undefined) return undefined;
   if (name === undefined || domain === undefined || keyword === undefined || skillName === undefined) return undefined;
   if (headlineLead === undefined || headlineMark === undefined || headlineTail === undefined) return undefined;
@@ -112,11 +118,11 @@ export function parseBrand(value: unknown): Brand | undefined {
 /** The landing links that `rootAttributes` wrote, or undefined. */
 export function parseLinks(value: unknown): LandingLinks | undefined {
   if (!isRecord(value)) return undefined;
-  const prompt = textField(value, "prompt");
-  const skillUrl = textField(value, "skillUrl");
-  const joinMessage = textField(value, "joinMessage");
-  const textLine = textField(value, "textLine");
-  const messagesHref = textField(value, "messagesHref");
+  const prompt = namedField(value, "prompt");
+  const skillUrl = namedField(value, "skillUrl");
+  const joinMessage = namedField(value, "joinMessage");
+  const textLine = namedField(value, "textLine");
+  const messagesHref = namedField(value, "messagesHref");
   if (prompt === undefined || skillUrl === undefined || joinMessage === undefined || textLine === undefined || messagesHref === undefined) return undefined;
   return { prompt, skillUrl, joinMessage, textLine, messagesHref };
 }
