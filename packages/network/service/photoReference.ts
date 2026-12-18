@@ -765,12 +765,26 @@ function takeBackOf(t: string, original: string, ctx: ReaderContext): PhotoReadi
   let target: Target | null = splitValid ? splitTarget : null;
   const rest: string[] = [];
   for (let i = 0; i < words.length; i++) {
+    // A "from <name>" tail that names no live match must withdraw nothing:
+    // dropping the name would fall back to the selected thread and revoke
+    // every photo shared there. Labels, day/month words and pronouns are
+    // not names (nameish excludes them); everyone/all/both stay allowed.
+    if (words[i] === "from" && !["all", "both", "everyone", "everybody"].includes(words[i + 1] ?? "")
+      && nameish(words[i + 1] ?? "", ctx) && targetAt(words, i + 1, ctx, false) === null) return NONE;
     const found: ReturnType<typeof targetAt> = target || ["all", "both", "everyone", "everybody"].includes(words[i]!) ? null : targetAt(words, i, ctx, false);
     if (found) { target = found.target; i += found.len - 1; continue; }
     const w = words[i]!;
-    if (!WITHDRAW.has(w) && !VERBS.has(w) && !AUX.has(w)) rest.push(w);
+    // "from everyone/all/both" names the recipients, not the photo: keeping
+    // the quantifier in the reference makes resolve() drop the number and
+    // numbers null would revoke every photo instead of the named one.
+    const recipientQuantifier = words[i - 1] === "from" && ["all", "both", "everyone", "everybody"].includes(w);
+    if (!recipientQuantifier && !WITHDRAW.has(w) && !VERBS.has(w) && !AUX.has(w)) rest.push(w);
   }
   const chosen = target ?? liveTarget(ctx);
+  // ask with zero recipients means the named person is not the selected
+  // match's counterpart (or the selected thread is stale). threadId null
+  // would revoke from every match, so refuse instead of widening.
+  if (chosen.kind === "ask" && chosen.recipients === 0) return NONE;
   if (chosen.kind === "ask" && chosen.ambiguous) return { kind: "ambiguous_match" };
   const thread = chosen.kind === "one" ? chosen.thread : null;
   const s = scopeOf(ctx, null, false);
