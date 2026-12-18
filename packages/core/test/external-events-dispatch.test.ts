@@ -101,6 +101,28 @@ describe("externalEvents outbound executor and Luma/Meetup dispatchers", () => {
     }
   });
 
+  test("provider capacity never exceeds an already-decided approved external cap", () => {
+    // Published event: network total 2, stored approvedExternalCap 6, venue 14,
+    // targetRoomSize = 2 + 6 = 8. Recomputing from the target alone yields 12,
+    // which would start the provider waitlist at twice the approved cap.
+    const draft = {
+      ...VALID_DRAFT, confirmedNetworkTotal: 2, targetRoomSize: 8, approvedExternalCap: 6,
+    };
+    const luma = buildLumaCreateEventRequest(draft, "luma_key_1");
+    expect(luma.ok).toBe(true);
+    if (luma.ok) {
+      expect(luma.approvedExternalCap).toBe(6);
+      expect(luma.request.body.max_capacity).toBe(6);
+      expect(luma.plannedTotal).toBe(8);
+    }
+    const meetup = buildMeetupCreateEventRequest({ ...draft, platform: "meetup" }, "nyc-games", "oauth_tok_1");
+    expect(meetup.ok).toBe(true);
+    if (meetup.ok) {
+      const input = (meetup.request.body.variables as { input: { rsvpSettings: { rsvpLimit: number } } }).input;
+      expect(input.rsvpSettings.rsvpLimit).toBe(6);
+    }
+  });
+
   test("Meetup public description carries no exact address or arrival landmark", () => {
     const built = buildMeetupCreateEventRequest(
       { ...VALID_DRAFT, platform: "meetup" }, "nyc-games", "oauth_tok_1",
