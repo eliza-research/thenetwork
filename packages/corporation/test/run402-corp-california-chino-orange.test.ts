@@ -9,5 +9,9 @@ describe("corp-california-chino-orange", () => {
     expect(isCaliforniaCity("Chino, AZ")).toBe(false);
     expect(isCaliforniaCity("Chino, CA")).toBe(true);
     expect(isCaliforniaCity("Austin")).toBe(false);
+    expect(isCaliforniaCity("Chino CA")).toBe(true);
+    expect(isCaliforniaCity("Orange CA")).toBe(true);
+    expect(isCaliforniaCity("orange county")).toBe(true);
+    expect(isCaliforniaCity("Austin TX")).toBe(false);
   });
 });

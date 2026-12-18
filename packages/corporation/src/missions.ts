@@ -114,7 +114,8 @@ export function isCaliforniaCity(city: string): boolean {
   const normalized = city.trim().toLowerCase().replace(/[\s_-]+/g, " ");
   if (!normalized) return false;
   if (CALIFORNIA_CITY_CODES.has(normalized)) return true;
-  return /,\s*ca\b|\bcalifornia\b/.test(normalized);
+  if (normalized === "orange county") return true;
+  return /,\s*ca\b|\bcalifornia\b|\sca$/.test(normalized);
 }
 
 export interface PhoneCarrierLookupResult {
