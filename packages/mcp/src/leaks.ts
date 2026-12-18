@@ -29,6 +29,7 @@ const SENSITIVE_PHRASE_VOCAB = [
   "chronic illness", "sex work", "sex worker", "domestic violence", "sexual assault",
   "mental health", "hiv positive", "on probation", "on parole",
   "sexual orientation", "gender identity", "sexual-orientation", "gender-identity", "sexual_orientation", "gender_identity",
+  "sexual orientations", "gender identities", "sexual-orientations", "gender-identities", "sexual_orientations", "gender_identities",
 ];
 
 const OWN_APP_URL_TOKEN =
