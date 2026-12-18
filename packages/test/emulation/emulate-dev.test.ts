@@ -9,6 +9,7 @@ import {
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
   EMULATE_DEFAULT_TIME_SCALE,
+  enableEmulateMatching,
   parseEmulatePort,
   resolveAllowedDevPgPort,
 } from "./emulate-stack.ts";
@@ -112,6 +113,35 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("fails boot matching enable when the staff API rejects an app", async () => {
+    const fetchBefore = globalThis.fetch;
+    const calls: Array<{ url: string; authorization: string }> = [];
+    let rejectLove = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({
+        url,
+        authorization: String((init?.headers as Record<string, string>).authorization),
+      });
+      return rejectLove && url.endsWith("/apps/love/matching")
+        ? new Response("unavailable", { status: 503 })
+        : new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    try {
+      await enableEmulateMatching("http://127.0.0.1:4848/", "admin-token", ["love", "career"]);
+      expect(calls).toEqual([
+        { url: "http://127.0.0.1:4848/apps/love/matching", authorization: "Bearer admin-token" },
+        { url: "http://127.0.0.1:4848/apps/career/matching", authorization: "Bearer admin-token" },
+      ]);
+      rejectLove = true;
+      await expect(
+        enableEmulateMatching("http://127.0.0.1:4848", "admin-token", ["love", "career"]),
+      ).rejects.toThrow(/matching enable failed for love \(503\)/i);
+    } finally {
+      globalThis.fetch = fetchBefore;
+    }
   });
 });
 
