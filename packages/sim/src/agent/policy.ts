@@ -597,7 +597,9 @@ const ORDINALS = ["first", "second", "third", "fourth"];
  * (nothing fits). The answer is always in the first sentence (terse styles keep only that one).
  */
 export function timeAnswerText(ta: { picks: string[]; options: TimeOption[] }, rng: Rng): string {
-  const { picks, options } = ta;
+  const { picks } = ta;
+  const seen = new Set<string>();
+  const options = ta.options.filter(o => !seen.has(o.key) && (seen.add(o.key), true));
   const n = options.length;
   const day = (o: TimeOption) => o.label.split(/\s+/)[0]!;
   const unique = new Set(options.map(day)).size === n;
