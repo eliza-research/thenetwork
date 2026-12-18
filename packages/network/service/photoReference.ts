@@ -1,9 +1,10 @@
 import { classifyYesNo, DAY } from "@thenetwork/core";
 import { appearanceLeak } from "../../engine/src/packs/slop/appearance.ts";
 import { parseRelayRequest, relayAffirmsIt, relayPhotoReferenceAllowed, relayStatedDestination } from "../../engine/src/relay.ts";
+import { isValidTimeZone } from "../../blooio/src/quiet-hours.ts";
 import { photoPickFor, photoSlotsMax, type PhotoPickResult } from "../../core/src/generated/photoRelayItem.ts";
 import { relayNameCollisionRefuses } from "../../core/src/generated/relayRequestAddress.ts";
-import { maskOf as numbersMask, numbersOf as maskNumbers } from "../../platform/src/photo-relay.ts";
+import { maskOf as numbersMask, numbersOf as maskNumbers, PHOTO_RELAY_TIME_ZONE } from "../../platform/src/photo-relay.ts";
 
 export interface PhotoSlot { n: number; id: string; addedAt: number; batch: string; label: string | null; sharedWith: string[] }
 export interface ReaderThread { threadId: string; recipientMemberId: string; firstName: string }
@@ -124,7 +125,7 @@ function sentenceEnds(t: string): number[] {
 }
 const ABBREVIATION = /^["'(\[]*(?:no|nos|nr|st|dr|mt|mr|mrs|ms|jr|sr|ave|rd|blvd|vs|approx|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tue|tues|wed|thu|thur|thurs|fri|[a-z](?:\.[a-z])+)\.$/;
 
-const bit = (n: number, count: number): number => (n >= 1 && n <= count ? 2 ** (n - 1) : 0);
+const bit = (n: number, count: number): number => (Number.isInteger(n) && n >= 1 && n <= count ? 1 << (n - 1) : 0);
 const plain = (w: string): string => (w.endsWith("'s") ? w.slice(0, -2) : w);
 
 const numbersOf = (mask: number): number[] => maskNumbers(mask, photoSlotsMax);
@@ -134,8 +135,8 @@ function maskOf(s: Scope, keep: (p: PhotoSlot) => boolean): number {
 }
 
 function stableMask(s: Scope, nums: number[]): number {
-  if (nums.some(n => n < 1 || n > s.count)) return 0;
-  return [...new Set(nums)].reduce((m, n) => m + bit(n, s.count), 0);
+  if (nums.some(n => !Number.isInteger(n) || n < 1 || n > s.count)) return 0;
+  return nums.reduce((m, n) => m | bit(n, s.count), 0);
 }
 
 function sharedWith(s: Scope, memberId: string | null): number {
@@ -150,24 +151,38 @@ function numberLists(words: string[]): Tok[] {
     const next = NUMERAL.exec(words[i + 1] ?? "");
     let j: number;
     const nums: number[] = [];
+    let hasOr = false;
     if (glued) { nums.push(Number(glued[1])); j = i + 1; }
     else if (NUM_PREFIX.has(w) && next) { nums.push(Number(next[1])); j = i + 2; }
     else { out.push({ w }); continue; }
     for (;;) {
-      const joined = [",", "and", "&"].includes(words[j] ?? "");
-      const more = NUMERAL.exec(words[joined ? j + 1 : j] ?? "");
+      const w0 = words[j] ?? "", w1 = words[j + 1] ?? "";
+      const oxford = w0 === "," && (w1 === "and" || w1 === "&" || w1 === "or");
+      const sep = oxford ? w1 : [",", "and", "&", "or"].includes(w0) ? w0 : "";
+      const step = oxford ? 2 : sep ? 1 : 0;
+      const more = NUMERAL.exec(words[j + step] ?? "");
       if (!more) break;
+      if (sep === "or") hasOr = true;
       nums.push(Number(more[1]));
-      j += joined ? 2 : 1;
+      j += step + 1;
     }
-    out.push({ w: "#", nums });
+    if (hasOr) {
+      for (let k = 0; k < nums.length; k++) {
+        if (k > 0) out.push({ w: "or" });
+        out.push({ w: "#", nums: [nums[k]!] });
+      }
+    } else out.push({ w: "#", nums });
     i = j - 1;
   }
   return out;
 }
 
 export function localDay(ms: number, timeZone: string): { y: number; m: number; d: number; n: number } {
-  const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms)).split("-").map(Number) as [number, number, number];
+  const at = new Date(ms);
+  if (Number.isNaN(at.getTime())) return { y: NaN, m: NaN, d: NaN, n: NaN };
+  const trimmed = typeof timeZone === "string" ? timeZone.trim() : "";
+  const zone = isValidTimeZone(trimmed) ? trimmed : PHOTO_RELAY_TIME_ZONE;
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at).split("-").map(Number) as [number, number, number];
   return { y, m, d, n: Math.floor(Date.UTC(y, m - 1, d) / DAY) };
 }
 
@@ -269,8 +284,8 @@ function labelMasks(s: Scope, content: string[]): { mask: number; exact: number 
     if (!p.label) continue;
     const named = labelWords(p.label);
     if (!content.every(c => named.some(l => wordMatches(c, l)))) continue;
-    mask += bit(p.n, s.count);
-    if (named.every(l => content.some(c => wordMatches(c, l)))) exact += bit(p.n, s.count);
+    mask |= bit(p.n, s.count);
+    if (named.every(l => content.some(c => wordMatches(c, l)))) exact |= bit(p.n, s.count);
   }
   return { mask, exact };
 }
@@ -297,11 +312,11 @@ function middleMask(s: Scope): number {
   if (!list.length) return 0;
   const half = Math.floor(list.length / 2);
   const picks = list.length % 2 === 1 ? [list[half]!] : [list[half - 1]!, list[half]!];
-  return picks.reduce((m, n) => m + bit(n, s.count), 0);
+  return picks.reduce((m, n) => m | bit(n, s.count), 0);
 }
 
 function draftMask(s: Scope, nums: number[]): number {
-  return [...new Set(nums)].reduce((m, n) => m + bit(n, s.count), 0);
+  return nums.reduce((m, n) => m | bit(n, s.count), 0);
 }
 
 function readPart(t: Tok[], s: Scope, negation = true): PartReading {
@@ -331,7 +346,7 @@ function readPart(t: Tok[], s: Scope, negation = true): PartReading {
     }
     const day = dayAt(t, i, s);
     if (day) {
-      r.masks.push(maskOf(s, p => day.days.includes(localDay(p.addedAt, s.ctx.timeZone).n)));
+      r.masks.push(maskOf(s, p => { const n = localDay(p.addedAt, s.ctx.timeZone).n; return Number.isFinite(n) && day.days.includes(n); }));
       note("date");
       i += day.len;
       continue;
@@ -467,14 +482,20 @@ function resolve(words: string[], s: Scope, flags: Flags, recipients: number): R
     const union = each.reduce((m, e) => m | e.result.chosen, 0);
     return { result: pick(true, true, union, 0, excluded), wantsSet: true, why: "and", hadFeature: true };
   }
-  const open = each.reduce((m, e) => m | (candidatesOf(e.r, s) & ~e.r.excluded), 0);
+  const open = each.some(e => (candidatesOf(e.r, s) & ~e.r.excluded) === 0)
+    ? 0
+    : each.reduce((m, e) => m | (candidatesOf(e.r, s) & ~e.r.excluded), 0);
   return { result: pick(true, false, open, 0, excluded), wantsSet: false, why: "and", hadFeature: true };
 }
 
 function scopeOf(ctx: ReaderContext, target: string | null, draftMode: boolean): Scope {
-  const slots = ctx.photos.filter(p => p.n >= 1 && p.n <= photoSlotsMax).sort((a, b) => a.n - b.n);
-  const count = Math.min(ctx.photos.length, photoSlotsMax);
-  return { ctx, slots, count, own: count <= 0 ? 0 : 2 ** count - 1, target, draftMode };
+  const seen = new Set<number>();
+  const slots = ctx.photos
+    .filter(p => Number.isInteger(p.n) && p.n >= 1 && p.n <= photoSlotsMax)
+    .sort((a, b) => a.n - b.n)
+    .filter(p => (seen.has(p.n) ? false : (seen.add(p.n), true)));
+  const count = slots.length;
+  return { ctx, slots, count, own: count <= 0 ? 0 : (1 << count) - 1, target, draftMode };
 }
 
 function liveTarget(ctx: ReaderContext): Target {
@@ -704,7 +725,7 @@ function deleteOf(t: string, original: string, ctx: ReaderContext): PhotoReading
   if (!m) return null;
   const words = wordsOf(m[1]!.replace(/(?<=^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture))[,.!]? (?:please|pls|thanks|thank you|thx)$/, ""));
   const toks = numberLists(words);
-  const listed = toks.length === 1 && toks[0]!.nums !== undefined;
+  const listed = toks.length % 2 === 1 && toks.every((tok, idx) => (idx % 2 === 0 ? tok.nums !== undefined : tok.w === "or"));
   const described = words.length >= 3 && words[0] === "the" && (NOUNS.has(words[words.length - 1]!) || words[words.length - 1] === "one");
   const unnamed = /^(?:(?:my|the|a|an|this|that) )?(?:photo|pic|picture)$/.test(words.join(" "));
   if (!listed && !described && !unnamed) return null;
