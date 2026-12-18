@@ -1180,6 +1180,8 @@ export class MeetupCoordinator {
 
       if (proactiveBriefs && this.preBriefDue(meetup, phase, nowMs)) {
         const v = this.resolveVenue(meetup.activeVenueId, meetup);
+        // requireAllAges=false: meetups with a minor took the branch above and never reach
+        // this brief, so recipients here are adults with no all-ages obligation on the backup.
         const backup = this.resolveValidatedBackup(meetup, nowMs, false);
         const backupNote = backup ? ` Backup: ${backup.name}.` : "";
         const when = whenPhrase(meetup.startMs, tzForCity(meetup.city));
