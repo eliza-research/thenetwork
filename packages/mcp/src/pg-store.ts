@@ -23,7 +23,7 @@ const client = (r: Row): OAuthClient => ({
   app: r.app_id, surface: r.surface, kind: r.kind, createdAt: ms(r.created_at)!,
 });
 const request = (r: Row): AuthRequest => ({
-  id: r.id, browserHash: r.browser_hash, clientId: r.client_id, app: r.app_id, redirectUri: r.redirect_uri, state: r.state ?? null,
+  id: r.id, browserHash: r.browser_hash, clientId: r.client_id, app: r.app_id, redirectUri: r.redirect_uri, redirectUriOmitted: r.redirect_uri_omitted ?? false, state: r.state ?? null,
   codeChallenge: r.code_challenge, scopes: arr(r.scopes) as AuthRequest["scopes"], resource: r.resource, e164: r.e164 ?? null,
   personId: r.person_id ?? null, step: r.step, createdAt: ms(r.created_at)!, expiresAt: ms(r.expires_at)!,
   ...storedHandoff(r.id, r.handoff),
@@ -45,7 +45,7 @@ const grant = (r: Row): Grant => ({
   resource: r.resource, createdAt: ms(r.created_at)!, expiresAt: ms(r.expires_at)!, revokedAt: ms(r.revoked_at), ...(r.cloud_authority ? {cloudAuthority:r.cloud_authority} : {}),
 });
 const code = (r: Row): AuthCode => ({
-  hash: r.hash, grantId: r.grant_id, clientId: r.client_id, redirectUri: r.redirect_uri, codeChallenge: r.code_challenge, resource: r.resource,
+  hash: r.hash, grantId: r.grant_id, clientId: r.client_id, redirectUri: r.redirect_uri, redirectUriOmitted: r.redirect_uri_omitted ?? false, codeChallenge: r.code_challenge, resource: r.resource,
   scopes: arr(r.scopes) as AuthCode["scopes"], createdAt: ms(r.created_at)!, expiresAt: ms(r.expires_at)!, usedAt: ms(r.used_at),
 });
 const token = (r: Row): Token => ({
@@ -56,8 +56,8 @@ const token = (r: Row): Token => ({
 const insertGrant = (sql: SQL, g: Grant) => sql`insert into oauth.grants (id, client_id, app_id, phone_key, person_id, scopes, resource, created_at, expires_at, revoked_at, cloud_authority)
       values (${g.id}, ${g.clientId}, ${g.app}, ${g.phoneKey}, ${g.personId}, ${sql.array(g.scopes, "TEXT")}, ${g.resource}, ${ts(g.createdAt)}, ${ts(g.expiresAt)}, ${ts(g.revokedAt)}, ${g.cloudAuthority ?? null}::jsonb)`;
 
-const insertCode = (sql: SQL, c: AuthCode) => sql`insert into oauth.codes (hash, grant_id, client_id, redirect_uri, code_challenge, resource, scopes, created_at, expires_at, used_at)
-      values (${c.hash}, ${c.grantId}, ${c.clientId}, ${c.redirectUri}, ${c.codeChallenge}, ${c.resource}, ${sql.array(c.scopes, "TEXT")}, ${ts(c.createdAt)}, ${ts(c.expiresAt)}, ${ts(c.usedAt)})`;
+const insertCode = (sql: SQL, c: AuthCode) => sql`insert into oauth.codes (hash, grant_id, client_id, redirect_uri, redirect_uri_omitted, code_challenge, resource, scopes, created_at, expires_at, used_at)
+      values (${c.hash}, ${c.grantId}, ${c.clientId}, ${c.redirectUri}, ${c.redirectUriOmitted}, ${c.codeChallenge}, ${c.resource}, ${sql.array(c.scopes, "TEXT")}, ${ts(c.createdAt)}, ${ts(c.expiresAt)}, ${ts(c.usedAt)})`;
 
 const insertAudit = (sql: SQL, a: AuditRow) => sql`insert into oauth.audit (at, kind, client_id, grant_id, app_id, detail) values (${ts(a.at)}, ${a.kind}, ${a.clientId}, ${a.grantId}, ${a.app}, ${a.detail})`;
 const insertToken = (sql: SQL, t: Token) => sql`insert into oauth.tokens (hash, kind, grant_id, client_id, app_id, resource, scopes, created_at, expires_at, revoked_at, rotated_at)
@@ -171,8 +171,8 @@ export class PgOAuthStore implements OAuthStore {
   }
 
   async putAuthRequest(q: AuthRequest) {
-    await this.sql`insert into oauth.auth_requests (id, browser_hash, client_id, app_id, redirect_uri, state, code_challenge, scopes, resource, e164, person_id, step, handoff, created_at, expires_at)
-      values (${q.id}, ${q.browserHash}, ${q.clientId}, ${q.app}, ${q.redirectUri}, ${q.state}, ${q.codeChallenge}, ${this.sql.array(q.scopes, "TEXT")}, ${q.resource}, ${q.e164}, ${q.personId}, ${q.step}, ${q.handoff ?? null}::jsonb, ${ts(q.createdAt)}, ${ts(q.expiresAt)})`;
+    await this.sql`insert into oauth.auth_requests (id, browser_hash, client_id, app_id, redirect_uri, redirect_uri_omitted, state, code_challenge, scopes, resource, e164, person_id, step, handoff, created_at, expires_at)
+      values (${q.id}, ${q.browserHash}, ${q.clientId}, ${q.app}, ${q.redirectUri}, ${q.redirectUriOmitted}, ${q.state}, ${q.codeChallenge}, ${this.sql.array(q.scopes, "TEXT")}, ${q.resource}, ${q.e164}, ${q.personId}, ${q.step}, ${q.handoff ?? null}::jsonb, ${ts(q.createdAt)}, ${ts(q.expiresAt)})`;
   }
   async getAuthRequest(id: string) {
     const [r] = await this.sql`select * from oauth.auth_requests where id = ${id}`;
