@@ -72,8 +72,14 @@ const VALID_SEVERITIES = new Set<NcmecIncidentSeverity>([
   "minor_exploitation",
 ]);
 
+const normalizeSeverity = (raw: unknown): NcmecIncidentSeverity | undefined => {
+  if (typeof raw !== "string") return undefined;
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return VALID_SEVERITIES.has(key as NcmecIncidentSeverity) ? (key as NcmecIncidentSeverity) : undefined;
+};
+
 export function isValidNcmecSeverity(raw: unknown): raw is NcmecIncidentSeverity {
-  return typeof raw === "string" && VALID_SEVERITIES.has(raw as NcmecIncidentSeverity);
+  return normalizeSeverity(raw) !== undefined;
 }
 
 /**
@@ -137,7 +143,8 @@ export class TsIncidentRunbook {
     if (officerName.length < 2) throw new Error("Named Trust & Safety Officer is required.");
     if (reason.length < 5) throw new Error("A reason of at least 5 characters is required.");
     if (!input.memberId.trim()) throw new Error("memberId is required.");
-    if (!isValidNcmecSeverity(input.severity)) {
+    const severity = normalizeSeverity(input.severity);
+    if (!severity) {
       throw new Error("Invalid NCMEC severity classification.");
     }
 
@@ -151,7 +158,7 @@ export class TsIncidentRunbook {
           "ncmec-2258a-v1",
           input.app,
           input.memberId.trim(),
-          input.severity,
+          severity,
           input.evidenceSummary.trim(),
           nowMs,
         ]),
@@ -166,7 +173,7 @@ export class TsIncidentRunbook {
       app: input.app,
       memberId: input.memberId.trim(),
       ...(input.personId?.trim() ? { personId: input.personId.trim() } : {}),
-      severity: input.severity,
+      severity,
       accountSuspended: true,
       teenReadyForcedFalse: true,
       teenStopTriggered: triggerTeenStop,
