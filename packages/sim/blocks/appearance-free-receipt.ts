@@ -36,7 +36,71 @@ const FORBIDDEN_BODY_TERMS = [
   "_hash",
   "hash",
 ];
-const FORBIDDEN_SOURCE = /node:fs|writeFile|\bfetch\s*\(|node:http|node:net|Math\.random|Date\.now/;
+const ALLOWED_IMPORT_MODULES = new Set(["node:crypto"]);
+const FORBIDDEN_IDENTIFIERS: [string, RegExp][] = [
+  ["eval", /\beval\s*\(/],
+  ["Function", /\bFunction\s*\(/],
+  ["dynamic import", /\bimport\s*\(/],
+  ["require", /\brequire\s*\(/],
+  ["process.env", /\bprocess\s*\.\s*env\b/],
+  ["process computed", /\bprocess\s*\[/],
+  ["Date", /\bDate\b/],
+  ["performance", /\bperformance\b/],
+  ["crypto global", /\bcrypto\b/],
+  ["fetch", /\bfetch\b/],
+  ["writeFile", /\bwriteFile(?:Sync)?\b/],
+  ["readFile", /\breadFile(?:Sync)?\b/],
+  ["lookup", /\blookup\b/],
+  ["roomWrite", /\broomWrite\b/],
+  ["Math.random", /\bMath\b\s*\.\s*random\b/],
+  ["Math computed", /\bMath\s*\[/],
+  ["globalThis", /\bglobalThis\b/],
+  ["window", /\bwindow\b/],
+  ["WebSocket", /\bWebSocket\b/],
+  ["XMLHttpRequest", /\bXMLHttpRequest\b/],
+  ["setTimeout", /\bsetTimeout\b/],
+  ["setInterval", /\bsetInterval\b/],
+];
+function stripCommentsAndStrings(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/`(?:\\[\s\S]|[^`\\])*`/g, "''")
+    .replace(/"(?:\\[\s\S]|[^"\\])*"/g, "''")
+    .replace(/'(?:\\[\s\S]|[^'\\])*'/g, "''");
+}
+function findForbiddenSource(source: string): string[] {
+  const findings: string[] = [];
+  for (const match of source.matchAll(/\bimport\s+(?:type\s+)?(?:[^"'`;]*?\s+from\s+)?["']([^"']+)["']/g)) {
+    const spec = match[1]!;
+    if (!ALLOWED_IMPORT_MODULES.has(spec)) findings.push(`import:${spec}`);
+  }
+  for (const match of source.matchAll(/\bexport\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\s+["']([^"']+)["']/g)) {
+    const spec = match[1]!;
+    if (!ALLOWED_IMPORT_MODULES.has(spec)) findings.push(`export:${spec}`);
+  }
+  const code = stripCommentsAndStrings(source);
+  for (const [label, pattern] of FORBIDDEN_IDENTIFIERS) {
+    if (pattern.test(code)) findings.push(label);
+  }
+  for (const match of code.matchAll(/\bprocess\s*\.\s*([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
+    const prop = match[1]!;
+    if (!new Set(["argv", "stdout", "exitCode"]).has(prop)) findings.push(`process.${prop}`);
+  }
+  return findings;
+}
+
+const FORBIDDEN_SOURCE_SYNTHETIC = [
+  'import fs from "fs";',
+  'import cp from "node:child_process";',
+  "const t = performance.now();",
+  "const now = new Date();",
+  "const id = crypto.randomUUID();",
+  'const now = Date["now"]();',
+  'const r = globalThis.Math["random"]();',
+  "const secret = process.env.SECRET;",
+  'const body = await fetch("https://example.com");',
+];
 const BASE64URL_HASH_ID = "lb_HwNjt231B_te4c7xpZBE4TCMH3JhuUmCoT-Z8nKQ";
 const BASE64URL_DOT_HASH_ID = "lb_HwNjt231B_te.4c7xpZBE4TCMH3J.huUmCoT-Z8nKQ";
 const SHORT_HEX_HASH_ID = "95bfc7c0d8eddb7d";
@@ -100,6 +164,9 @@ function buildRejections(): [string, unknown][] {
     ["body prefixed mixed alnum run_id", { ...SAMPLE, run_id: PREFIXED_MIXED_ALNUM_ID }],
     ["match truncated hex match_id", { ...base, matches: [{ ...match, match_id: SHORT_HEX_HASH_ID }] }],
     ["body non-array matches", { ...SAMPLE, matches: {} }],
+    ["body sparse matches hole", { ...SAMPLE, matches: new Array(1) }],
+    ["body sparse matches second hole", { ...SAMPLE, matches: (() => { const a = new Array(2); a[1] = { ...match }; return a; })() }],
+    ["body undefined match", { ...SAMPLE, matches: [undefined] }],
   ];
 }
 
@@ -124,6 +191,8 @@ function verifierRejections(base: ReturnType<typeof buildAppearanceFreeMatchRece
     ["top-level token", { ...base, token: "abc" }],
     ["top-level extra seed", { ...base, seed: 1 }],
     ["top-level unknown", { ...base, extra: true }],
+    ["body sparse matches array", withBody("matches", new Array(1))],
+    ["body sparse matches second hole", withBody("matches", (() => { const a = new Array(2); a[1] = { ...base.body.matches[0] }; return a; })())],
   ];
 }
 
@@ -295,7 +364,13 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
   );
 
   const source = readFileSync(new URL("../harness/appearanceFreeReceipt.ts", import.meta.url), "utf8");
-  b.gate("appearance-free receipt harness has no I/O, network, wall clock or Math.random", !FORBIDDEN_SOURCE.test(source));
+  const sourceFindings = findForbiddenSource(source);
+  const syntheticSourceFindings = FORBIDDEN_SOURCE_SYNTHETIC.filter(snippet => findForbiddenSource(snippet).length === 0);
+  b.gate(
+    "appearance-free receipt harness rejects I/O, network, wall clock, Math.random and process.env source patterns",
+    sourceFindings.length === 0 && syntheticSourceFindings.length === 0,
+    [...sourceFindings, ...syntheticSourceFindings].join(",") || `source clean; ${FORBIDDEN_SOURCE_SYNTHETIC.length}/${FORBIDDEN_SOURCE_SYNTHETIC.length} synthetic bypasses rejected`,
+  );
 
   await b.run("appearance-free receipt handles an empty match list", () => {
     const empty = buildAppearanceFreeMatchReceipt({ ...SAMPLE, matches: [] });

@@ -72,7 +72,14 @@ function sha256Hex(text: string): string {
 
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (Array.isArray(value)) {
+    const parts: string[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      parts.push(item === undefined ? "null" : canonicalJson(item));
+    }
+    return `[${parts.join(",")}]`;
+  }
   const obj = value as Record<string, unknown>;
   const keys = Object.keys(obj).sort();
   return `{${keys.map(k => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(",")}}`;
@@ -127,7 +134,10 @@ function assertNoForbiddenTerms(value: unknown, path: string): void {
     return;
   }
   if (Array.isArray(value)) {
-    value.forEach((item, i) => assertNoForbiddenTerms(item, `${path}[${i}]`));
+    for (let i = 0; i < value.length; i++) {
+      if (!(i in value) || value[i] === undefined) throw new ReceiptPrivacyError(`${path}[${i}]`);
+      assertNoForbiddenTerms(value[i], `${path}[${i}]`);
+    }
     return;
   }
   if (value && typeof value === "object") {
