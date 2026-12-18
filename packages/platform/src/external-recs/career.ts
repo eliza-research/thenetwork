@@ -1856,6 +1856,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
             const rawId = String(row.id ?? "").replace(/[^a-zA-Z0-9_-]/g, "");
             const title = stripInlineContacts(cleanExternalSnippet(row.title ?? row.headline ?? row.role ?? "", 120));
             const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.idea ?? row.bio ?? "", 220));
+            const summaryText = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.idea ?? row.bio ?? "", 8192));
+            const fullDesc = stripInlineContacts(cleanExternalSnippet(row.description ?? row.summary ?? row.idea ?? row.bio ?? "", 8192));
             const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
             if (!rawId || !title) continue;
             if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1867,7 +1869,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               title,
               summary: desc || "YC Co-Founder Matching opportunity.",
               url: `https://www.ycombinator.com/cofounder-matching`,
-              tags: [...new Set([...extractCareerTags([title, desc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
+              tags: [...new Set([...extractCareerTags([title, summaryText, fullDesc, location], "yc_cofounder", "Hire"), "cofounder", "startup"])],
               vettedAllAges: false,
               ttlMs: this.pacing.cacheTtlMs,
             });
@@ -1912,6 +1914,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const title = stripInlineContacts(cleanExternalSnippet(row.title ?? "", 120));
               const company = stripInlineContacts(cleanExternalSnippet(row.company ?? row.companyName ?? "", 80));
               const desc = stripInlineContacts(cleanExternalSnippet(row.summary ?? row.description ?? "", 220));
+              const summaryText = stripInlineContacts(cleanExternalSnippet(row.summary ?? "", 8192));
+              const fullDesc = stripInlineContacts(cleanExternalSnippet(row.description ?? row.summary ?? "", 8192));
               const location = stripInlineContacts(cleanExternalSnippet(row.location ?? row.city ?? "", 80));
               if (!rawId || !title) continue;
               if (location && !matchesCityOrRemote(location, query.city)) continue;
@@ -1931,7 +1935,8 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
               const priceCents =
                 monthlyFromAnnual !== undefined && monthlyFromAnnual <= MAX_EXTERNAL_GIG_PRICE_CENTS
                   ? monthlyFromAnnual
-                  : parseCompensationCents(`${title} ${desc}`);
+                  : (parseCompensationCents(`${title} ${fullDesc}`) ??
+                    parseCompensationCents(`${title} ${summaryText}`));
               candidates.push({
                 id: `yc-job:${rawId}`,
                 provider: this.id,
@@ -1942,7 +1947,7 @@ export class YcCofounderAndStartupProvider implements ExternalRecProvider {
                 url: `https://www.workatastartup.com/jobs/${rawId}`,
                 ...(company ? { venue: company } : {}),
                 ...(priceCents !== undefined ? { priceCents } : {}),
-                tags: [...new Set([...extractCareerTags([title, company, desc, location], "yc_cofounder", "Hire"), "startup"])],
+                tags: [...new Set([...extractCareerTags([title, company, summaryText, fullDesc, location], "yc_cofounder", "Hire"), "startup"])],
                 vettedAllAges: false,
                 ttlMs: this.pacing.cacheTtlMs,
               });
