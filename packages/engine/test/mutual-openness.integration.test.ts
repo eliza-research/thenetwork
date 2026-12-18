@@ -125,7 +125,6 @@ describe("Date onboarding never infers who a member seeks", () => {
     expect(genderTag("I'm a female engineer looking for men")).toBe("romance:is:woman");
     expect(genderTag("I'm a male nurse")).toBe("romance:is:man");
     expect(genderTag("I'm a woman looking for men")).toBe("romance:is:woman");
-    expect(genderTag("I'm a woman dating men")).toBe("romance:is:woman");
     expect(genderTag("I'm a gay man living in Bushwick")).toBe("romance:is:man");
     expect(genderTag("I'm a mom to two boys")).toBe("romance:is:woman");
     expect(genderTag("I'm a woman, mother of two")).toBe("romance:is:woman");
@@ -228,5 +227,26 @@ describe("Cofounders as equals", () => {
     ["a different commitment against a commitment must-have", ["cofounder:commitment:full_time_now", "cofounder:must:commitment"], ["cofounder:commitment:part_time"]],
   ] as const)("refuses %s", async (_what, ari, ren) => {
     expect(await proposals([...ari], [...ren])).toEqual([]);
+  });
+});
+
+describe("a stated gender followed by dating", () => {
+  const prior = extractLoveProfile(["I'm 30"]);
+  it.each([
+    ["I'm a woman dating men", undefined, "woman"],
+    ["IM A GUY DATING WOMEN", undefined, "man"],
+    ["I’m non-binary dating men", undefined, "nonbinary"],
+    ["I'm a woman, dating men", undefined, "woman"],
+    ["Woman dating men", undefined, "woman"],
+    ["A woman dating men", "gender", "woman"],
+    ["im a guy datin women", undefined, "man"],
+  ] as const)("reads %j (asked %j)", (text, asked, gender) => {
+    const p = extractLoveProfile([{ text, asked }], prior);
+    expect(loveOnboardTags(p).tags.find(t => t.tag.startsWith("romance:is:"))?.tag).toBe("romance:is:" + gender);
+    expect(nextOnboardingPrompt(p)?.reason).toBe("love_age_range");
+  });
+  it.each(["I'm a woman-dating man", "I'm a girl scout dad", "I'm a boy-mom", "she's a woman dating men", "my sister is a woman dating men",
+    "I'm not a woman dating men", "he's a guy dating women", "Man dating apps suck", "Woman dated men for years"])("reads no gender from %j", text => {
+    expect(extractLoveProfile([text], prior).gender).toBeUndefined();
   });
 });
