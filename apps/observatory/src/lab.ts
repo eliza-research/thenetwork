@@ -78,7 +78,23 @@ export function resultsOf(out: string): { results?: Record<string, any>[] } | un
     try { return JSON.parse(line); } catch { /* keep looking */ }
   }
   const start = text.indexOf("\n{");
-  if (start >= 0) { try { return JSON.parse(text.slice(start + 1)); } catch { /* none */ } }
+  if (start >= 0) {
+    try { return JSON.parse(text.slice(start + 1)); } catch { /* none */ }
+    let depth = 0;
+    let inString = false;
+    for (let i = start + 1; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (ch === "\\") i++;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}" && --depth === 0) {
+        try { return JSON.parse(text.slice(start + 1, i + 1)); } catch { /* none */ }
+        break;
+      }
+    }
+  }
   return undefined;
 }
 
