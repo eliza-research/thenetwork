@@ -114,6 +114,10 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "yarn.lock" ||
     lower === "package.json" ||
     lower.endsWith("/package.json") ||
+    lower === ".npmrc" ||
+    lower.endsWith("/.npmrc") ||
+    lower === "pnpm-workspace.yaml" ||
+    lower.endsWith("/pnpm-workspace.yaml") ||
     lower === "spec/lock.json" ||
     lower === "eliza.lock.json" ||
     lower === "packages/test/emulation/emulators/manifest.json" ||
