@@ -62,7 +62,7 @@ export function shapeState(s: ObsState, cls: ViewClass, truth: boolean): ObsStat
   delete out.truth;
   return {
     ...out, members: s.members.map(countsMember), opportunities: out.opportunities.map(countsOpp),
-    feed: countsFeed(s.feed), ...(s.game ? { game: { ...s.game, prompts: [] } } : {}),
+    feed: countsFeed(s.feed), ...(s.game ? { game: { ...s.game, prompts: [], controlled: [] } } : {}),
   };
 }
 
@@ -72,6 +72,6 @@ export function shapeDelta(d: ObsDelta, cls: ViewClass, truth: boolean): ObsDelt
   if (out.members) out.members = out.members.map(countsMember);
   if (out.opportunities) out.opportunities = out.opportunities.map(countsOpp);
   if (out.feed) out.feed = countsFeed(out.feed);
-  if (out.game) out.game = { ...out.game, prompts: [] };
+  if (out.game) out.game = { ...out.game, prompts: [], controlled: [] };
   return out;
 }
