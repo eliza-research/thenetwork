@@ -541,6 +541,21 @@ describe("external-recs: Pareto providers (LocalExchangeDeepLink, Luma/Eventbrit
     );
     expect(spaces.candidates.some(c => c.url.startsWith("https://www.peerspace.com/s/"))).toBe(true);
 
+    // Categories named like Object.prototype members are unknown categories, not inherited table entries:
+    // they take the same items fallback as any other unknown category instead of throwing.
+    const itemsFallback = await provider.fetchCandidates(
+      { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "items", audienceCeiling: "AudienceAdult18", limit: 5 },
+      baseCtx,
+    );
+    for (const category of ["constructor", "__proto__"]) {
+      const inherited = await provider.fetchCandidates(
+        { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category, audienceCeiling: "AudienceAdult18", limit: 5 },
+        baseCtx,
+      );
+      expect(inherited.ok).toBe(true);
+      expect(inherited.candidates.map(c => c.url)).toEqual(itemsFallback.candidates.map(c => c.url));
+    }
+
     // Blocked categories & minors refused
     const blocked = await provider.fetchCandidates(
       { city: "nyc", domain: "exchange", kind: "ExtClassifiedExchange", publicTags: [], category: "cas", audienceCeiling: "AudienceAdult18", limit: 5 },
