@@ -24,7 +24,7 @@ const SOLO_FRAMED_AGES = [
   /\b(?:adults?[ -]only|for adults|(?:minimum|min\.?)\s+age\s*:?\s*\d{1,3})\b/giu,
   /\b(?:ages?|aged|admission is|entry is)\s*:?\s*\d{1,3}\s*(?:(?:years?|yrs?)(?:\s+old)?\s+)?(?:\+|(?:and|or|&)\s*(?:older|up|over)\b)/giu,
   /\bages?\s*:?\s*\d{1,3}\s*(?:[-–—]|\bto\b)\s*\d{1,3}\b/giu,
-  /(?<!\$)\b\d{1,3}\s*\+\s+only\b/giu,
+  /(?<!\$\s*)\b\d{1,3}\s*\+\s+only\b/giu,
 ];
 
 interface ParksSoloAgeEvidence { solo_all_ages: boolean | null; solo_minimum_age: number | null }
