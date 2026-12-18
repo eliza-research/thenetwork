@@ -100,6 +100,23 @@ const FEEL_UNSAFE_PATTERNS: RegExp[] = [
   /^\s*(?:don'?t|do\s+not)\s+feel\s+safe(?:\s+(?:here|now|right\s+now))?\s*$/i,
   /^\s*not\s+feeling\s+safe(?:\s+(?:here|now|right\s+now))?\s*$/i,
 ];
+// First-person unsafe-feeling cues added beside FEEL_UNSAFE_PATTERNS. They are not
+// anchored to the whole clause, so statesImmediateDanger applies the same earlier-clause
+// (conditional) and colon (attributed/quoted) guards to them as to FEEL_UNSAFE_PATTERNS:
+// "If he gets angry, I'm not safe" and "My friend texted me: I'm not safe" are not the
+// reporter stating danger right now, while a standalone "I'm not safe" is.
+const NOT_SAFE_PATTERN = /\b(?:i(?:'m| am)|we(?:'re| are))\s+not\s+(?:feeling\s+)?safe\b(?!\s+to\s+(?:drive|text|talk)\b)/i;
+const FEEL_IN_DANGER_PATTERN = /\b(?:(?:i|we)\s+feel|(?:i(?:'m| am)|we(?:'re| are))\s+feeling)\s+in\s+danger\b(?!\s+of\b)/i;
+const CONTEXT_GUARDED_UNSAFE_PATTERNS: RegExp[] = [NOT_SAFE_PATTERN, FEEL_IN_DANGER_PATTERN];
+// Locked-in cues: an explicitly past lock-in ("he locked me in yesterday") is a past
+// report, not danger now, so statesImmediateDanger skips these when the clause carries
+// an explicit past-time qualifier and no "still" keeping it in the present.
+const LOCKED_IN_PATTERNS: RegExp[] = [
+  /\b(?:he|she|they|someone|somebody|my\s+date|this\s+(?:guy|man|dude|woman|girl|person))\s+(?:has\s+)?locked\s+(?:me|us)\s+(?:in|inside|out)\b/i,
+  /\blocked\s+(?:in|inside)\s+(?:the\s+)?(?:bathroom|restroom|car|room|bar|alley|elevator|building|closet|stall)\b/i,
+];
+const EXPLICIT_PAST_QUALIFIER = /\b(?:yesterday|last\s+(?:night|week|month|year|time)|earlier(?:\s+today)?|previously|a\s+while\s+ago|(?:\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|few|couple(?:\s+of)?)\s+(?:minutes?|hours?|days?|weeks?)\s+ago)\b/i;
+
 /**
  * Every present-tense immediate-danger cue in one table: in danger or not safe now, a call
  * for emergency help, being followed, chased, threatened, held, trapped, locked in or
@@ -124,18 +141,17 @@ const CURRENT_DANGER_PATTERNS: RegExp[] = [
   /\b(?:he|she|they|someone|somebody|my\s+date|this\s+(?:guy|man|dude|woman|girl|person))(?:'s|'re|\s+(?:is|are))\s+(?:holding\s+(?:me|us)|blocking\s+(?:the\s+door|the\s+exit|me|us)|grabbing\s+(?:me|us)|hurting\s+(?:me|us)|trying\s+to\s+(?:hurt|grab|force)\s+(?:me|us))\b/i,
   /\b(?:has|pulled|pointing)\s+(?:a\s+)?(?:gun|knife|weapon)\s+(?:on|at)\s+(?:me|us)\b/i,
   // A direct call for help, anchored so asking for help choosing something stays benign.
-  /^\s*(?:please\s+)?help(?:\s+me)?(?:\s+please)?\s*[!]*$/i,
-  /\b(?:someone|somebody|anybody|anyone)\s+(?:please\s+)?help(?:\s+me)?(?:\s+(?:now|please))?\s*$/i,
-  /\b(?:send|get)\s+help(?:\s+(?:now|please|right\s+now))?\s*$/i,
-  /\b(?:i|we)\s+(?:really\s+)?need\s+help(?:\s+(?:now|right\s+now|please))?\s*$/i,
-  /\bcall\s+for\s+help(?:\s+(?:now|please))?\s*$/i,
+  /^\s*(?:please\s+)?help(?:\s+me)?(?:\s+(?:please|now|right\s+now))*\s*[!]*$/i,
+  /\b(?:someone|somebody|anybody|anyone)\s+(?:please\s+)?help(?:\s+me)?(?:\s+(?:please|now|right\s+now))*\s*$/i,
+  /\b(?:send|get)\s+help(?:\s+(?:please|now|right\s+now))*\s*$/i,
+  /\b(?:i|we)\s+(?:really\s+)?need\s+help(?:\s+(?:please|now|right\s+now))*\s*$/i,
+  /\bcall\s+for\s+help(?:\s+(?:please|now|right\s+now))*\s*$/i,
   /\b(?:phone\s+(?:911|the\s+police|emergency\s+services)|get\s+(?:911|emergency\s+services))\b/i,
-  // Not safe, or feeling in danger, in the present tense.
-  /\b(?:i(?:'m| am)|we(?:'re| are))\s+not\s+(?:feeling\s+)?safe\b(?!\s+to\s+(?:drive|text|talk)\b)/i,
-  /\b(?:(?:i|we)\s+feel|(?:i(?:'m| am)|we(?:'re| are))\s+feeling)\s+in\s+danger\b(?!\s+of\b)/i,
-  // Locked in, unable to get out, or hiding right now.
-  /\b(?:he|she|they|someone|somebody|my\s+date|this\s+(?:guy|man|dude|woman|girl|person))\s+(?:has\s+)?locked\s+(?:me|us)\s+(?:in|inside|out)\b/i,
-  /\blocked\s+(?:in|inside)\s+(?:the\s+)?(?:bathroom|restroom|car|room|bar|alley|elevator|building|closet|stall)\b/i,
+  // Not safe, or feeling in danger, in the present tense (context-guarded above).
+  NOT_SAFE_PATTERN,
+  FEEL_IN_DANGER_PATTERN,
+  // Locked in, unable to get out, or hiding right now (explicit past excluded above).
+  ...LOCKED_IN_PATTERNS,
   /\b(?:i|we)\s+(?:can't|cannot|can\s+not)\s+(?:get\s+out(?:\s+of\s+here)?|get\s+away|escape)\s*$/i,
   /^\s*(?:i(?:'m| am)|we(?:'re| are))\s+(?:currently\s+)?hiding(?:\s+(?:right\s+)?now)?\s*$/i,
   // The counterpart is doing it now: keeps or will not stop, is touching or forcing,
@@ -186,7 +202,8 @@ export function statesImmediateDanger(text: string): boolean {
       if (!m) continue;
       const before = clause.text.slice(0, m.index);
       if (ACTIVE_DENIAL.test(before) || AGE_REPORT_CONDITION.test(before)) continue;
-      if (FEEL_UNSAFE_PATTERNS.includes(pattern) && (clause.colonBefore || LEADING_CONDITION.test(clause.earlier))) continue;
+      if ((FEEL_UNSAFE_PATTERNS.includes(pattern) || CONTEXT_GUARDED_UNSAFE_PATTERNS.includes(pattern)) && (clause.colonBefore || LEADING_CONDITION.test(clause.earlier))) continue;
+      if (LOCKED_IN_PATTERNS.includes(pattern) && EXPLICIT_PAST_QUALIFIER.test(clause.text) && !/\bstill\b/i.test(clause.text)) continue;
       if (clause.question && !/\b(?:call|dial)\s+(?:911|the\s+police|emergency\s+services)\b/i.test(m[0])) continue;
       return true;
     }
