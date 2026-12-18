@@ -79,6 +79,13 @@ const num = (env: Env, k: string): number | undefined => {
   return n;
 };
 
+const count = (env: Env, k: string): number | undefined => {
+  const v = env[k];
+  if (v === undefined || v.trim() === "") return undefined;
+  if (!/^\d+$/.test(v.trim())) throw new Error(`${k} must be a whole number of lines, 0 or more (got ${JSON.stringify(v)})`);
+  return Number(v.trim());
+};
+
 /** The prices, with the COST_* overrides. */
 export function costRatesFromEnv(env: Env = process.env): CostRates {
   return {
@@ -86,7 +93,7 @@ export function costRatesFromEnv(env: Env = process.env): CostRates {
     clefPhotoUsd: num(env, "COST_CLEF_PHOTO_USD") ?? DEFAULT_RATES.clefPhotoUsd,
     smsUsd: num(env, "COST_SMS_USD") ?? DEFAULT_RATES.smsUsd,
     blooioLineMonthlyUsd: num(env, "COST_BLOOIO_LINE_MONTHLY_USD"),
-    blooioLines: num(env, "COST_BLOOIO_LINES") ?? DEFAULT_RATES.blooioLines,
+    blooioLines: count(env, "COST_BLOOIO_LINES") ?? DEFAULT_RATES.blooioLines,
     clefRelayUsd: num(env, "COST_CLEF_RELAY_USD"),
   };
 }
