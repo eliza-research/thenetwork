@@ -43,7 +43,7 @@ await withSignedTurnFixture(async ({ service, createMember, sendTurn }) => {
         const other = target === "love" ? "friendship" : "love";
         const otherMayText = await service.accounts.optedIn(other, member.phone);
         const { response } = await sendTurn(member.phone,
-          target === "love" ? "leave love date" : "unsubscribe from friends dot help");
+          target === "love" ? "leave slop date" : "unsubscribe from friends dot help");
         if (joined(before[target === "love" ? 0 : 1]) && (response.outcome !== "handled"
           || response.consent?.state !== "opted_out"
           || response.consent.scope !== "app"
