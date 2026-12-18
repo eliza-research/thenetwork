@@ -86,6 +86,12 @@ export const EMULATE_DEFAULT_PORTS = {
 
 export const EMULATE_DEFAULT_TICK_MS = 2_000;
 export const EMULATE_DEFAULT_TIME_SCALE = 60;
+export const EMULATE_MAX_TICK_MS = 2_147_483_647;
+
+export function normalizeEmulateTickMs(raw: number | undefined): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return EMULATE_DEFAULT_TICK_MS;
+  return Math.min(EMULATE_MAX_TICK_MS, Math.max(50, Math.round(raw)));
+}
 
 export function parseEmulatePort(raw: string | undefined, fallback: number): number {
   const trimmed = raw?.trim();
@@ -299,10 +305,7 @@ export async function bootEmulateStack(opts: BootEmulateStackOptions = {}): Prom
   const withObservatory = opts.withObservatory !== false;
   const withLivingWorld = opts.withLivingWorld !== false;
   const startTicks = opts.startTicks ?? !ephemeral;
-  const tickMs = Math.max(
-    50,
-    typeof opts.tickMs === "number" && Number.isFinite(opts.tickMs) ? Math.round(opts.tickMs) : EMULATE_DEFAULT_TICK_MS,
-  );
+  const tickMs = normalizeEmulateTickMs(opts.tickMs);
   const timeScale = Math.max(
     1,
     typeof opts.timeScale === "number" && Number.isFinite(opts.timeScale)
