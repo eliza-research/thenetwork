@@ -1,7 +1,7 @@
 # Agent tests with Vibestack Emulators
 
 The Network was the only place that could run this set of external services.
-The shared [provider](https://github.com/lalalune/vibestack-emulators/tree/83343d0bdf1fae06eda607eabc66b90a1db695c0/emulators/thenetwork)
+The shared [provider](https://github.com/lalalune/vibestack-emulators/tree/2e8b7f09b481a9ed88e91d2d0679aa56396ed70b/emulators/thenetwork)
 now serves the API, browser sites and synthetic people together. See the
 [run instructions](../runbook-simulation.md#run-an-agent-against-the-provider).
 
@@ -19,11 +19,20 @@ would require a separate way to share people, messages, fault rules and time.
 Keeping a second copy of the implementations in The Network would require
 updating the same behavior and capture files in two repositories.
 
-## Coverage
+## Active service set
+
+The initial migration covered all 75 contracts at `56812089f`. The Network
+then removed eight services and renamed the messaging service in `d8014e61a`.
+Its manifest now selects 67 shared contracts. These include all 23 saved
+captures. The other 44 have no saved verification. Agents use `/mock/channels`
+for SMS, RCS, Telegram and WhatsApp. The shared provider keeps the older
+routes available for other consumers.
+
+## Initial migration measurements
 
 The baseline is The Network at `56812089f`. The measurements use the same
 `pnpm run spec:emulate audit --json` and `pnpm run spec:emulate status --json`
-commands before and after the move.
+commands before and after the move, before the service set changed.
 
 | Check | Before | After |
 | --- | ---: | ---: |
@@ -42,7 +51,7 @@ unneeded values. The Network hashes the installed fixtures with their service
 implementations. New captures stay local until reviewed. This measures
 agreement with the historical shapes. It does not establish current live provider behavior.
 
-## Reproduction
+## Reproduction and initial results
 
 Use Node 26 and pnpm 10.24.0. Install the locked dependencies and start the
 development Postgres on port 54339. Use a clean test environment.

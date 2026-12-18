@@ -369,7 +369,8 @@ export function trackFullAppTraffic(log: TrafficLog) {
       hit.add("webhooks-sink");
     }
     // Fallback for any direct service tags already normalized
-    if (s === "age_assurance" || s.startsWith("corp_")) hit.add(s.replaceAll("_", "-"));
+    if (s === "age_assurance") hit.add("age-assurance");
+    if (s === "channels") hit.add("channels");
     if (s === "s3") hit.add("r2");
     if (s === "workers_ai") hit.add("workers-ai");
     if (s === "cf_access") hit.add("cf-access");

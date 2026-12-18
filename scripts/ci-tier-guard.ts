@@ -2,13 +2,248 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  classifyChangeTier,
-  normalizeRepoPath,
-  type AffectedPathClass,
-  type EvolutionTier,
-  type RuntimeConfigDiff,
-} from "../packages/corporation/src/self-evolution.ts";
+
+const PROTECTED_PRIORITY = {
+  TelemetryOrLogging: 0,
+  RoutineFeature: 1,
+  PromptOrWeights: 2,
+  CiOrLockfile: 3,
+  Billing: 4,
+  ConsentOrLeak: 5,
+  AgePolicy: 6,
+};
+
+type AffectedPathClass = keyof typeof PROTECTED_PRIORITY;
+type ReviewTier = "Tier0DraftFix" | "Tier1Routine" | "Tier2Protected";
+
+function reviewTier(path: AffectedPathClass): ReviewTier {
+  if (path === "TelemetryOrLogging") return "Tier0DraftFix";
+  return path === "RoutineFeature" ? "Tier1Routine" : "Tier2Protected";
+}
+
+export function normalizeRepoPath(rawPath: string): { normalized: string; traversalEscape: boolean } {
+  let working = rawPath.trim();
+  let traversalEscape = false;
+
+  if (working.includes("\0") || /%00/i.test(working)) {
+    traversalEscape = true;
+    working = working.replace(/\0/g, "").replace(/%00/gi, "");
+  }
+
+  for (let round = 0; round < 3; round += 1) {
+    if (!/%[0-9a-fA-F]{2}/.test(working)) break;
+    try {
+      const decoded = decodeURIComponent(working);
+      if (decoded === working) break;
+      working = decoded;
+    } catch {
+      traversalEscape = true;
+      break;
+    }
+  }
+
+  working = working.replace(/\\/g, "/");
+  if (/^[a-zA-Z]:/.test(working)) {
+    traversalEscape = true;
+    working = working.replace(/^[a-zA-Z]:\/*/, "");
+  }
+  working = working.replace(/^\/+/, "");
+
+  const stack: string[] = [];
+  for (const seg of working.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length === 0) {
+        traversalEscape = true;
+      } else {
+        stack.pop();
+      }
+      continue;
+    }
+    stack.push(seg);
+  }
+
+  return { normalized: stack.join("/"), traversalEscape };
+}
+
+function classifySinglePath(rawPath: string): { normalized: string; pathClass: AffectedPathClass } {
+  const { normalized, traversalEscape } = normalizeRepoPath(rawPath);
+  if (traversalEscape || !normalized) {
+    return { normalized: normalized || rawPath.trim(), pathClass: "CiOrLockfile" };
+  }
+  const lower = normalized.toLowerCase();
+
+  if (
+    lower === "packages/core/src/policy.ts" ||
+    lower.endsWith("/policy.ts") ||
+    lower === "agents.md" ||
+    lower === "claude.md" ||
+    lower === "spec/memberage.md" ||
+    lower === "spec/friendintroage.md" ||
+    lower === "spec/matchlane.md" ||
+    /(?:^|\/)[^/]*(?:memberage|friendintroage|age-authority|teen|minor|age)[^/]*\.(?:ts|tsx|md|dfy|sql|json)$/i.test(lower)
+  ) {
+    return { normalized, pathClass: "AgePolicy" };
+  }
+
+  if (
+    lower === "packages/core/src/guard.ts" ||
+    lower === "packages/mcp/src/leaks.ts" ||
+    lower === "spec/automatedreview.md" ||
+    lower === "spec/carrierconsent.md" ||
+    /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)
+  ) {
+    return { normalized, pathClass: "ConsentOrLeak" };
+  }
+
+  if (
+    /(?:^|\/)[^/]*(?:billing|stripe|payout|fundraising)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(
+      lower,
+    )
+  ) {
+    return { normalized, pathClass: "Billing" };
+  }
+
+  if (
+    lower === ".github" ||
+    lower.startsWith(".github/workflows/") ||
+    lower.startsWith(".github/") ||
+    lower === "pnpm-lock.yaml" ||
+    lower.endsWith("/pnpm-lock.yaml") ||
+    lower === "package-lock.json" ||
+    lower === "yarn.lock" ||
+    lower === "package.json" ||
+    lower.endsWith("/package.json") ||
+    lower === "spec/lock.json" ||
+    lower === "eliza.lock.json" ||
+    lower === "emulators/manifest.json" ||
+    lower === "scripts/ci-tier-guard.ts" ||
+    lower === "scripts/sim.ts" ||
+    lower.startsWith("scripts/sim/") ||
+    lower === "scripts/alchemy.sh" ||
+    lower === "scripts/wrangler.sh" ||
+    lower === "alchemy.run.ts" ||
+    lower.endsWith(".lock") ||
+    lower.endsWith("lock.json")
+  ) {
+    return { normalized, pathClass: "CiOrLockfile" };
+  }
+
+  if (
+    lower.startsWith("prompts/") ||
+    lower.includes("/prompts/") ||
+    lower.startsWith("weights/") ||
+    lower.includes("/weights/") ||
+    lower.includes("review-judge") ||
+    lower.includes("engine-judge") ||
+    lower === "scripts/clef-fit.ts" ||
+    /(?:^|\/)[^/]*(?:prompt|rubric|weights|bandit|priors|clef|thresholds?)[^/]*\.(?:json|yaml|yml|toml|txt|ts|md)$/i.test(
+      lower,
+    ) ||
+    /\.(?:safetensors|gguf|onnx|pt|ckpt|bin)$/i.test(lower)
+  ) {
+    return { normalized, pathClass: "PromptOrWeights" };
+  }
+
+  if (/(?:^|\/)[^/]*(?:telemetry|logging|logger)[^/]*\.(?:ts|tsx|js)$/i.test(lower)) {
+    return { normalized, pathClass: "TelemetryOrLogging" };
+  }
+
+  return { normalized, pathClass: "RoutineFeature" };
+}
+
+export type RuntimeConfigDiffKind =
+  | "prompt"
+  | "matching_weight"
+  | "bandit_prior"
+  | "sim_threshold"
+  | "lockfile"
+  | "safety_policy"
+  | "telemetry"
+  | "routine";
+
+export interface RuntimeConfigDiff {
+  kind: RuntimeConfigDiffKind;
+  target: string;
+  summary?: string;
+}
+
+function classifyRuntimeConfigDiff(diff: RuntimeConfigDiff): AffectedPathClass {
+  const fromPath = classifySinglePath(diff.target).pathClass;
+  if (fromPath !== "RoutineFeature" && fromPath !== "TelemetryOrLogging") {
+    return fromPath;
+  }
+  switch (diff.kind) {
+    case "safety_policy":
+      return "AgePolicy";
+    case "lockfile":
+    case "sim_threshold":
+      return "CiOrLockfile";
+    case "prompt":
+    case "matching_weight":
+    case "bandit_prior":
+      return "PromptOrWeights";
+    case "telemetry":
+      return "TelemetryOrLogging";
+    case "routine":
+      return fromPath;
+  }
+}
+
+export function classifyAffectedPaths(
+  changedPaths: readonly string[],
+  runtimeConfigDiffs: readonly RuntimeConfigDiff[] = [],
+): {
+  pathClass: AffectedPathClass;
+  tier: ReviewTier;
+  requiredApprovals: number;
+  requiredCanarySoakHours: number;
+  autoMergeAllowed: false;
+  protectedPaths: string[];
+  protectedConfigs: string[];
+  categories: AffectedPathClass[];
+} {
+  const protectedPaths: string[] = [];
+  const protectedConfigs: string[] = [];
+  const categorySet = new Set<AffectedPathClass>();
+  let pathClass: AffectedPathClass =
+    changedPaths.length === 0 && runtimeConfigDiffs.length === 0 ? "RoutineFeature" : "TelemetryOrLogging";
+
+  for (const raw of changedPaths) {
+    const { normalized, pathClass: cls } = classifySinglePath(raw);
+    if (reviewTier(cls) === "Tier2Protected") {
+      protectedPaths.push(normalized);
+      categorySet.add(cls);
+    }
+    if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
+      pathClass = cls;
+    }
+  }
+
+  for (const diff of runtimeConfigDiffs) {
+    const cls = classifyRuntimeConfigDiff(diff);
+    if (reviewTier(cls) === "Tier2Protected") {
+      const label = `${diff.kind}:${normalizeRepoPath(diff.target).normalized || diff.target}`;
+      protectedConfigs.push(label);
+      categorySet.add(cls);
+    }
+    if (PROTECTED_PRIORITY[cls] > PROTECTED_PRIORITY[pathClass]) {
+      pathClass = cls;
+    }
+  }
+
+  const tier = reviewTier(pathClass);
+  return {
+    pathClass,
+    tier,
+    requiredApprovals: tier === "Tier2Protected" ? 2 : 1,
+    requiredCanarySoakHours: tier === "Tier0DraftFix" ? 24 : tier === "Tier1Routine" ? 48 : 72,
+    autoMergeAllowed: false,
+    protectedPaths,
+    protectedConfigs,
+    categories: [...categorySet],
+  };
+}
 
 export interface CiTierGuardInput {
   changedPaths: readonly string[];
@@ -25,7 +260,7 @@ export interface CiTierGuardResult {
   ok: boolean;
   code: string;
   reason: string;
-  tier: EvolutionTier;
+  tier: ReviewTier;
   pathClass: AffectedPathClass;
   requiredApprovals: number;
   requiredCanarySoakHours: number;
@@ -41,10 +276,8 @@ export const REQUIRED_CODEOWNERS_PATHS: readonly string[] = [
   "/spec/memberAge.md",
   "/spec/friendIntroAge.md",
   "/spec/automatedReview.md",
-  "/spec/corp*.md",
   "/packages/core/src/policy.ts",
   "/packages/core/src/guard.ts",
-  "/packages/corporation/",
   "/spec/lock.json",
   "/.github/workflows/",
   "/prompts/",
@@ -61,7 +294,7 @@ interface DiffRule {
 const RUNTIME_CONFIG_DIFF_RULES: readonly DiffRule[] = [
   {
     kind: "prompt",
-    pattern: /^[+-].*(?:systemPrompt|reviewJudgePrompt|PROMPT_INJECTION_PATTERNS|DEFAULT_AI_DISCLOSURE_TEXT|rubricPrompt)/,
+    pattern: /^[+-].*(?:systemPrompt|reviewJudgePrompt|PROMPT_INJECTION_PATTERNS|rubricPrompt)/,
     summary: "Runtime prompt or safety rubric template modified",
   },
   {
@@ -76,7 +309,7 @@ const RUNTIME_CONFIG_DIFF_RULES: readonly DiffRule[] = [
   },
   {
     kind: "sim_threshold",
-    pattern: /^[+-].*(?:SIM_GATE_THRESHOLD|REQUIRE_PG|canaryHysteresisWindows|minClusterWantK|minSponsorCohortK)/,
+    pattern: /^[+-].*(?:SIM_GATE_THRESHOLD|REQUIRE_PG)/,
     summary: "Simulation or formal invariant threshold modified",
   },
 ];
@@ -151,10 +384,7 @@ export function verifyCodeownersCoverage(
 export function evaluateCiTierGuard(input: CiTierGuardInput): CiTierGuardResult {
   const extracted = input.diffText ? extractRuntimeConfigDiffsFromPatch(input.diffText, input.changedPaths) : [];
   const runtimeConfigDiffs = [...extracted, ...(input.runtimeConfigDiffs ?? [])];
-  const classification = classifyChangeTier({
-    changedPaths: input.changedPaths,
-    runtimeConfigDiffs,
-  });
+  const classification = classifyAffectedPaths(input.changedPaths, runtimeConfigDiffs);
 
   const codeownersCheck =
     input.codeownersContent !== undefined

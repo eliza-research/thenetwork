@@ -918,6 +918,6 @@ Later, after Phase 4: the Ê/P̂acc refit loop on review labels (5.4), learning-
 | D13 | Turn on acceptance ordering (Ê × √P̂acc) by default? | Yes, exponent 0.5, threshold still on Ê alone |
 | D14 | Recurring crews: managed forever or handed off? | Offer hand-off to the crew's own group chat after 3 sessions, with each member's consent |
 | D15 | Plan size | 3-6 for group plans (PRD 33.4); 2 allowed only for activity-partner plans, which follow one-to-one intro rules |
-| D16 | Can partner venues pay for placement in suggestions? | No (PRD 18.3) |
+| D16 | Can partner venues pay for placement in suggestions? | No (PRD 4, principle 5) |
 | D17 | May the extractor send `agent_private` message content to the LLM provider (audit P2-16)? | Yes for extraction only, with canaries redacted and no retention at the provider; never to judges or reviewers unredacted |
 | D18 | Replace "everyone gets a proposal" with V14 as the headline experience metric? | Yes. Targets: simulator ≥ 85%, pilot ≥ 70%; PRD 28.2 first-value bar becomes V14 at day 14 |

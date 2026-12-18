@@ -32,7 +32,6 @@ const BLOCK_EXTRA_PATHS: Readonly<Record<string, readonly string[]>> = {
   clef: ["evals", "scripts/clef-fit.ts"],
   "five-city": ["evals"],
   journeys: ["evals"],
-  capital: ["data/synthetic"],
   safety: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "evals"],
   ops: ["packages/db", "packages/network/db", "packages/platform/db", "apps/observatory/db", "deploy"],
   pipeline: ["packages/db", "packages/network/db", "packages/platform/db", "packages/mcp/src/pages"],
@@ -188,12 +187,8 @@ function hashFileSet(files: Iterable<string>, root: string, salt = ""): string {
   return h.digest("hex").slice(0, 24);
 }
 
-const BLOCK_ENTRY: Readonly<Record<string, string>> = {
-  "age-liar": "corp",
-};
-
 export function simBlockInputs(block: string, root = process.cwd()): Set<string> {
-  const entry = `scripts/sim/${BLOCK_ENTRY[block] ?? block}.ts`;
+  const entry = `scripts/sim/${block}.ts`;
   if (!existsSync(join(root, entry))) throw new Error(`sim block ${block} has no entry file ${entry}`);
   const files = new Set<string>(GLOBAL_RUNTIME_FILES);
   const closure = importClosure([entry], root);

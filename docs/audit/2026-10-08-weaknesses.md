@@ -26,9 +26,9 @@ The test plan is in [2026-10-08-test-plan.md](2026-10-08-test-plan.md).
 |---|---|
 | P0 | 6 |
 | P1 | 55 |
-| P2 | 122 |
-| P3 | 138 |
-| Total | 321 |
+| P2 | 113 |
+| P3 | 121 |
+| Total | 295 |
 
 Six refuted findings are listed in the appendix.
 
@@ -167,15 +167,6 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | sim-worlds-13 | sim | packages/sim/src/agent/policy.ts:98 | Personas churn only from volume. Bad or unsafe intros cost nothing. | confirmed | Add quality-driven trust and churn. |
 | sim-worlds-14 | sim | packages/sim/src/snapshot.ts:367 | The default snapshot has perfect onboarding: hidden boundaries and romance prefs are known. | confirmed | Default to richness tiers. Gate on richness-on numbers. |
 | sim-worlds-16 | worlds | packages/sim/src/apps/slop/world.ts:82 | slop has no arrivals, no verification step and duplicate names. Fairness ignores desirability. | confirmed | Add Poisson arrivals, unique names, desirability deciles. |
-| capital-1 | capital | packages/capital/src/ledger.ts:110 | An invitee's own say-so earns the voucher the vouch credit, so sybil vouching pays and is never flagged. | confirmed | Require counterpart or verified confirmation. |
-| capital-3 | capital, network | packages/capital/src/ledger.ts:80 | NaN t disables time order, Infinity bricks the ledger, NaN amounts poison balances, and capitalWiring swallows the errors. | confirmed | Validate atomically. Log and fail the harness on rejects. |
-| capital-4 | capital | packages/capital/src/ledger.ts:87 | Age eligibility is frozen at first join. | confirmed | Add an age_updated event. |
-| capital-5 | capital | packages/capital/src/ledger.ts:58 | The ledger is in memory with no persistence, and the service does not wire it. | confirmed | Persist events and replay. |
-| capital-7 | capital | packages/capital/src/ledger.ts:190 | Giving feedback lowers total NC, and feedback survives fraud clawback. | confirmed | Separate the feedback category. Reverse dependent feedback. |
-| capital-8 | capital | packages/capital/src/ledger.ts:297 | Rotating fillers cancel pair decay and evade staged_meetup detection. | confirmed | Weight decay on the recurring core. Detect core pairs. |
-| capital-11 | capital | packages/capital/src/detect.ts:64 | Detection misses rings of 8+ and organizer-origin staging, and flags honest repeat friends. | confirmed | Widen ring and origin rules. Model honest friends in the sim. |
-| capital-12 | capital, network | packages/capital/experiments/world.ts:397 | The sim reviewer uses persona truth. The real reviewer confirms the whole flag set. | confirmed | Whole-set sim reviewer. Per-member decisions in the product. |
-| capital-13 | capital | packages/capital/experiments/run.ts:203 | The fairness gate passes on a point estimate whose CI is far past the bound, with 2 seeds allowed. | confirmed | Gate on the CI lower bound with at least 32 seeds. |
 | network-consent-13 | network | packages/network/src/network.ts:898 | Block by name is a membership oracle and fires on "report back when Grace is free". | confirmed | Same reply either way. Require prior contact. Tighten parsing. |
 | network-consent-14 | network | packages/network/src/trust.ts:85 | Blocking several harassers marks the victim as a block abuser and discredits their reports. | confirmed | Do not count blocks of prior counterparts. Reports are not blocks. |
 | network-consent-15 | network | packages/network/src/network.ts:1484 | Two-letter names leak into "no names yet" probes. | confirmed | Check all name tokens as whole words in the send guard. |
@@ -293,23 +284,6 @@ The six P0 findings share one cause. The consent and understanding layer of `pac
 | sim-worlds-23 | sim | packages/sim/README.md:144 | Replay and performance claims drift. | confirmed | Fix claims or code. |
 | sim-worlds-M3 | sim | packages/sim/src/scenario.ts | Scenarios pass when every expectation is skipped. | confirmed | Report vacuous. |
 | sim-worlds-M4 | sim | packages/sim/src/snapshot.ts | The console snapshot rescans every record on each call. | confirmed | Incremental state. |
-| capital-2 | capital | packages/capital/src/ledger.ts:303 | Clawbacks of older credits add room under the period cap. | confirmed | Count only in-window reversals. |
-| capital-6 | capital | packages/capital/src/ledger.ts:206 | Duplicate logical events with new ids are credited again. | confirmed | Semantic dedupe. |
-| capital-9 | capital | packages/capital/src/ledger.ts:177 | Non-members and minors count as counterparts. Recruiting a 13-year-old pays. | confirmed | Eligible adults only. |
-| capital-10 | capital | packages/capital/src/ledger.ts:46 | entriesFor shows the voucher who their invitee met. Audit arrays are mutable. | confirmed | Redact. Freeze. |
-| capital-14 | capital | packages/capital/src/levers.ts:52 | NC never decays. vouch periodDays is unused. | confirmed | Window the levers. |
-| capital-15 | capital | packages/capital/src/types.ts:44 | Silence confirmation enables no-show penalties. Reschedules are ignored. | plausible | Add explicit flag. Product call. |
-| capital-16 | capital | packages/capital/src/types.ts:28 | Capital events have no app. | plausible | Decide per-app vs shared. |
-| capital-17 | capital | packages/capital/src/ledger.ts:263 | Self-vouch pays. Removed members earn. Reviewers can review themselves. | confirmed | Close each path. |
-| capital-18 | capital | packages/capital/src/levers.ts:60 | Default at=Infinity locks inactive members forever. | confirmed | Require now. |
-| capital-19 | capital | packages/capital/src/ledger.ts:198 | Same-tick order changes results. | plausible | Canonical order. |
-| capital-20 | capital | packages/capital/src/ledger.ts:286 | Credit cost is quadratic per member. | confirmed | Incremental indexes. |
-| capital-21 | capital, network | packages/capital/src/levers.ts:38 | The engine half of the effort overlay is dead. | confirmed | Wire or remove. |
-| capital-22 | capital | packages/capital/src/view.ts:18 | View says "now active" for people who left. Entry ids can collide. | confirmed | Fix view. Unique ids. |
-| capital-m1 | network | packages/network/src/capital.ts | ledgerReader ignores the ledger's own config. | confirmed | Pass ledger.cfg. |
-| capital-m2 | capital | packages/capital/src/config.ts | resolveCapital accepts invalid config. | confirmed | Validate. |
-| capital-m3 | capital | packages/capital/src/detect.ts | Clawed-back credits re-queue flags every 14 days. | confirmed | Exclude reversed entries. |
-| capital-m4 | network | packages/network/src/network.ts:1197 | review_completed key includes now, so review credit can repeat. | confirmed | Drop now from the key. |
 | network-consent-20 | network | packages/network/src/network.ts:3508 | Unknown briefId maps to "info" and skips about-others checks. | plausible | Refuse unknown briefs. |
 | network-consent-24 | network | packages/network/src/network.ts:950 | Members on watch get no reply to requests. | confirmed | Reply honestly. |
 | network-consent-25 | network | packages/network/src/network.ts:1807 | Feedback text is logged verbatim. | confirmed | Log flags only. |
@@ -404,10 +378,6 @@ The minors gate cannot see probes. Interruption checks trust flags the system se
 ### packages/sim and packages/sim/src/apps
 
 The simulator grades the system with its own assumptions. PRIMED_MODEL decides the consent-first result. The oracle forgets declines. The console snapshot leaks hidden decisions. slop worlds give minors away through occupation. PRD 40.8 adversaries and the cross-app world are missing.
-
-### packages/capital
-
-Sybil vouching pays and is never flagged. The ledger has no persistence and is not wired into the service. The fairness gate passes on a point estimate.
 
 ### packages/platform and the console DB roles
 

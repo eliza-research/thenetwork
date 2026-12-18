@@ -40,8 +40,6 @@ import { forgetEndsAppAccess, profileAgeCounts, publicSignupUsesBrowser } from "
 import { ageAnswer, agesStated, allergyRetracted, birthChoiceAnswer, birthDateIn, classify, extractRedLineTags, isBirthChoiceReply, type UnclearBirthDate, unclearBirthDateAnswer } from "../src/classify.ts";
 import * as BirthDay from "../../core/src/birth-date.ts";
 import { standingIntentCommand } from "../src/standing-intents.ts";
-import { contributionHistoryReply, contributionHistoryRequest } from "./contribution-history.ts";
-import { contributionHistoryReplayAllowed } from "../../core/src/generated/contributionHistory.ts";
 import { cancelTravelPresence, saveTravelPresence, travelCancellationCommand, travelOwner, travelPresenceCommand } from "./travel-presence.ts";
 import { soloReplyReplayAllowed } from "../../core/src/generated/soloConcierge.ts";
 import { readSoloConciergePlan, soloConciergeReply, soloConciergeRequest, soloVenueFallbacks } from "./solo-concierge.ts";
@@ -458,10 +456,10 @@ export interface RunNetworkExternalMatchmakerTickOptions
 
 export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
-  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "contribution_history" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
+  | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
 const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "contribution_history", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "peon_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
+  "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "peon_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
 ]);
 
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
@@ -918,7 +916,7 @@ export class NetworkService implements RuntimeHost {
       // every home that no network of the app serves.
       const mine = ids.filter(x => x.split(":")[0] === app);
       const cities = conversationCities().filter(c => (mine.find(x => x.split(":")[1] === c) ?? mine[0]) === id);
-      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: spec.matchingEnabled ?? true, capitalLeversEnabled: this.env.NETWORK_CAPITAL_LEVERS !== "0", network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
+      this.runtimes.set(id, new NetworkRuntime(this, { id, app: this.apps[app], city, cities, matchingAllowed: spec.matchingEnabled ?? true, network, calendarScheduling: this.calendarScheduling, adapter: o.adapter }));
     }
     this.photoBaseUrl = o.photoBaseUrl ?? this.env.PHOTO_VIEW_BASE_URL ?? undefined;
     this.photos = new PhotoService({
@@ -3777,7 +3775,6 @@ export class NetworkService implements RuntimeHost {
     const travel = !kw && this.inboundTurn() ? travelPresenceCommand(ev.text, this.clock.now()) : undefined;
     const travelCancel = !kw && this.inboundTurn() ? travelCancellationCommand(ev.text) : undefined;
     const soloEvents = !kw && this.inboundTurn() ? soloConciergeRequest(ev.text) : undefined;
-    const contributionPage = !kw && this.inboundTurn() ? contributionHistoryRequest(ev.text) : undefined;
     const threadRead = !kw && threadUpdateRequested(ev.text);
     const e164 = normalizePhone(ev.from);
     const banned = !!e164 && await this.accounts.banned(e164);
@@ -3787,7 +3784,7 @@ export class NetworkService implements RuntimeHost {
       && !gatheringRsvp && !gatheringFollowup && inboundReleasesHeldTexts(stopRequested, leavingId !== undefined);
     const signed = !!this.inboundTurn() && !banned;
     const reportReply = signed && !kw && !factCommand && !intentCommand && !controls && !calendar
-      && !gatheringRsvp && !gatheringFollowup && !surveyAnswer && !travel && !travelCancel && !soloEvents && contributionPage === undefined;
+      && !gatheringRsvp && !gatheringFollowup && !surveyAnswer && !travel && !travelCancel && !soloEvents;
     const route = await this.route(ev, o.app, threadRead && signed, reportReply);
     const app = this.apps[route.app];
     const joinedMember = (await this.memberApps(ev.from)).find(m => m.app === route.app);
@@ -3929,8 +3926,8 @@ export class NetworkService implements RuntimeHost {
     if (!memberId && surveyAnswer) return "handled";
     const accountIntent = !!intentCommand
       && !refusedCommandPasses(intentCommand.kind, "target" in intentCommand && intentCommand.target.kind === "pending");
-    if (!memberId && (profileRead || accountIntent || controls || calendar || travel || travelCancel || soloEvents || contributionPage !== undefined)) {
-      return controls ? "participation_controls" : calendar ? "calendar_invite" : travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : contributionPage !== undefined ? "contribution_history" : "handled";
+    if (!memberId && (profileRead || accountIntent || controls || calendar || travel || travelCancel || soloEvents)) {
+      return controls ? "participation_controls" : calendar ? "calendar_invite" : travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : "handled";
     }
 
     if (kw === "start" && e164) {
@@ -3969,12 +3966,12 @@ export class NetworkService implements RuntimeHost {
       }
       if (!kw && e164 && /^\s*unshare\W*$/i.test(ev.text)) return this.unshare(rt, app, memberId, e164, ev, rowId);
       // The answer to The Network's "what are you looking for?": enroll in the apps they named.
-      if (!intentCommand && !controls && !calendar && !travel && !soloEvents && contributionPage === undefined && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
+      if (!intentCommand && !controls && !calendar && !travel && !soloEvents && shouldReadLookingFor(!!kw, !!profileRead, app.id === "ntwrk") && e164 && (await this.pendingOf(e164, "looking_for"))) {
         const wants = lookingFor(ev.text).filter(a => namedOtherApp(a, a !== "ntwrk" && !!this.runtimeFor(a)));
         if (wants.length) return this.enroll(rt, memberId, e164, wants, ev, rowId);
       }
       const domainCmd = !kw && !leavingId && !profileRead && !intentCommand && !calendar && !travel && !soloEvents
-        && contributionPage === undefined && !factCommand && !gatheringRsvp && !gatheringFollowup && !surveyAnswer
+        && !factCommand && !gatheringRsvp && !gatheringFollowup && !surveyAnswer
         && !threadRead && (!controls || controls.kind === "category") && !this.namedApp(ev.text) && e164
         ? smsDomainCommand(ev.text)
         : null;
@@ -3984,7 +3981,7 @@ export class NetworkService implements RuntimeHost {
       }
       // After STOP the member's texts still reach the Network (a report is never dropped), but its replies are
       // refused: the person gets one hint instead (founder decision 2026-10-11, #22).
-      if (!kw && e164 && !controls && !calendar && !surveyAnswer && contributionPage === undefined) await this.stopHint(rt, app, e164, ev, rowId);
+      if (!kw && e164 && !controls && !calendar && !surveyAnswer) await this.stopHint(rt, app, e164, ev, rowId);
       const out = await this.memberMessage(rt, memberId, ev, rowId, kw, reply, true, route.reportReply);
       if (e164) await rt.projectRecordedAges(memberId);
       return out;
@@ -4817,9 +4814,8 @@ export class NetworkService implements RuntimeHost {
       const travel = signedDirect ? travelPresenceCommand(ev.text, this.clock.now()) : undefined;
       const travelCancel = signedDirect ? travelCancellationCommand(ev.text) : undefined;
       const soloEvents = signedDirect ? soloConciergeRequest(ev.text) : undefined;
-      const contributionPage = signedDirect ? contributionHistoryRequest(ev.text) : undefined;
-      if (travel || travelCancel || soloEvents || contributionPage !== undefined) {
-        const reason = travel || travelCancel ? "travel_presence" : soloEvents ? "solo_events" : "contribution_history";
+      if (travel || travelCancel || soloEvents) {
+        const reason = travel || travelCancel ? "travel_presence" : "solo_events";
         const e164 = normalizePhone(ev.from);
         if (e164) rt.unit.memberCommand = async tx => {
           const owner = { app: rt.app, memberId, e164 };
@@ -4845,11 +4841,6 @@ export class NetworkService implements RuntimeHost {
             if (!reply) return;
             rt.unit.inbound = inbound;
             rt.collectedMemberReply(memberId, `sys:${rowId}`, reply.body, "solo_events", reply.publicLinks);
-          } else if (contributionPage !== undefined) {
-            const body = await contributionHistoryReply(tx, accounts, owner, contributionPage);
-            if (body === undefined) return;
-            rt.unit.inbound = inbound;
-            rt.collectedMemberReply(memberId, `sys:${rowId}`, body, "contribution_history");
           }
         };
         return reason;
@@ -6930,18 +6921,6 @@ export class NetworkService implements RuntimeHost {
         const available = typeof live === "object" && live !== null;
         if (!soloReplyReplayAllowed(available, available && handled.replies.length === 1 && handled.replies[0] === live.body)) {
           return json({error: "turn_concierge_changed", retryable: false}, 409);
-        }
-      }
-      if (handled.reason === "contribution_history" && handled.replies.length) {
-        const memberId = handled.memberId;
-        const rt = handled.app && memberId ? await this.runtimeOfMember(handled.app, memberId) : undefined;
-        const page = contributionHistoryRequest(input.text);
-        const live = rt && memberId && page !== undefined
-          ? await rt.scoped(tx => contributionHistoryReply(tx, this.accountsFor(tx), { app: rt.app, memberId, e164: input.from }, page)).catch(() => null)
-          : undefined;
-        if (live === null) return json({error: "contribution_history_unavailable", retryable: true}, 503);
-        if (!contributionHistoryReplayAllowed(live !== undefined, handled.replies.length === 1 && handled.replies[0] === live)) {
-          return json({error: "turn_contribution_history_changed", retryable: false}, 409);
         }
       }
       if (handled.reason === "profile_fact_edit" && handled.replies.length && !await this.profileFactReplyCurrent(input, handled)) {

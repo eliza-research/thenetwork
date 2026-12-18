@@ -192,8 +192,8 @@ importers:
         specifier: 8.18.2
         version: 8.18.2
       '@vibestack/thenetwork':
-        specifier: github:lalalune/vibestack-emulators#83343d0bdf1fae06eda607eabc66b90a1db695c0&path:/emulators/thenetwork
-        version: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/83343d0bdf1fae06eda607eabc66b90a1db695c0#path:/emulators/thenetwork(vibestack@tools+vibestack)
+        specifier: github:lalalune/vibestack-emulators#2e8b7f09b481a9ed88e91d2d0679aa56396ed70b&path:/emulators/thenetwork
+        version: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/2e8b7f09b481a9ed88e91d2d0679aa56396ed70b#path:/emulators/thenetwork(vibestack@tools+vibestack)
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -347,8 +347,6 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/capital: {}
-
   packages/core:
     dependencies:
       '@aws-sdk/client-s3':
@@ -376,8 +374,6 @@ importers:
       '@elizaos/plugin-network':
         specifier: link:../../.eliza/packages/plugin-network
         version: link:../../.eliza/packages/plugin-network
-
-  packages/corporation: {}
 
   packages/design-system:
     dependencies:
@@ -2683,8 +2679,8 @@ packages:
     peerDependencies:
       valibot: ^1.5.0
 
-  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/83343d0bdf1fae06eda607eabc66b90a1db695c0#path:/emulators/thenetwork':
-    resolution: {path: /emulators/thenetwork, tarball: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/83343d0bdf1fae06eda607eabc66b90a1db695c0}
+  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/2e8b7f09b481a9ed88e91d2d0679aa56396ed70b#path:/emulators/thenetwork':
+    resolution: {path: /emulators/thenetwork, tarball: https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/2e8b7f09b481a9ed88e91d2d0679aa56396ed70b}
     version: 0.1.0
     engines: {node: '>=26'}
     peerDependencies:
@@ -6164,7 +6160,7 @@ snapshots:
     dependencies:
       valibot: 1.5.0(typescript@5.9.3)
 
-  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/83343d0bdf1fae06eda607eabc66b90a1db695c0#path:/emulators/thenetwork(vibestack@tools+vibestack)':
+  '@vibestack/thenetwork@https://codeload.github.com/lalalune/vibestack-emulators/tar.gz/2e8b7f09b481a9ed88e91d2d0679aa56396ed70b#path:/emulators/thenetwork(vibestack@tools+vibestack)':
     dependencies:
       vibestack: link:tools/vibestack
 

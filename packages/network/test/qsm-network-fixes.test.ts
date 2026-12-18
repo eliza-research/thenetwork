@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DAY, HOUR, MINUTE, SimClock, type MemberId } from "@thenetwork/core";
 import { slopPack } from "@thenetwork/engine";
-import { capitalWiring, consentOf, copy } from "../src/index.ts";
+import { consentOf, copy } from "../src/index.ts";
 import { postingFromDraft } from "../src/jobs.ts";
 import { simulatedRelayClassifier } from "../../engine/src/relay.ts";
 import { RelayDesk, type RelayHost } from "../src/relay.ts";
@@ -248,9 +248,8 @@ describe("QSM ported network & core fixes", () => {
     expect(w.net.memberList().find(m => m.id === "b")?.awaiting?.oppId).not.toBe(oppId);
   });
 
-  test("SD-213 & SD-049: minor signal during adult interview stops interview and emits age_updated; clearMinorSignal restores", async () => {
-    const ledger: Array<{ type: string; member?: string; age?: number | null }> = [];
-    const w = new Mini([person("a", "Ana Diaz")], { plans: false, onLedger: e => ledger.push(e as any) });
+  test("SD-213: a minor signal pauses an adult interview until staff clear it", async () => {
+    const w = new Mini([person("a", "Ana Diaz")], { plans: false });
     await w.say("a", "hi!");
     expect(w.net.memberList().find(m => m.id === "a")?.stage).toBe("q1");
     await w.say("a", "I have homework tonight");
@@ -258,10 +257,9 @@ describe("QSM ported network & core fixes", () => {
     expect(afterMinor.minor).toBe(true);
     expect(afterMinor.stage).toBe("active");
     expect(afterMinor.awaiting).toBeUndefined();
-    expect(ledger.some(e => e.type === "age_updated" && e.member === "a" && e.age === null)).toBe(true);
 
     expect(w.net.clearMinorSignal("a", "staff", "checked id").ok).toBe(true);
-    expect(ledger.some(e => e.type === "age_updated" && e.member === "a" && e.age === 30)).toBe(true);
+    expect(w.net.memberList().find(m => m.id === "a")?.minor).toBe(false);
   });
 
   test("SD-042 & SD-043: mcp profile cannot post jobs, and postingTurn restores owed probe awaiting", async () => {
@@ -350,7 +348,7 @@ describe("QSM ported network & core fixes", () => {
     expect(input.edges.some(e => e.type === "avoid" && ((e.from === "mgr" && e.to === "cand") || (e.from === "cand" && e.to === "mgr")))).toBe(true);
   });
 
-  test("SD-114 & SD-156: closed postings cannot reopen and capitalWiring.onLedger returns boolean", () => {
+  test("SD-114: closed postings cannot reopen", () => {
     const posting = postingFromDraft(
       { title: "Cook", area: "Greenpoint", payMin: 25, payMax: 25, openings: 1, mode: "onsite", ready: true },
       "mgr", NOW, {
@@ -359,11 +357,5 @@ describe("QSM ported network & core fixes", () => {
       },
     );
     expect(posting).toBeUndefined();
-
-    const wired = capitalWiring({
-      record: (e: any) => { if (e.id === "reject") throw new Error("reject"); return e; },
-    } as any);
-    expect(wired.onLedger({ id: "accept", t: NOW, type: "member_joined", member: "a", age: 30 })).toBe(true);
-    expect(wired.onLedger({ id: "reject", t: NOW, type: "member_joined", member: "a", age: 30 })).toBe(false);
   });
 });

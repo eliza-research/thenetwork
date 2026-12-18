@@ -164,6 +164,32 @@
       "capturesDir": "node_modules/@vibestack/thenetwork/captures/cf-access"
     },
     {
+      "service": "channels",
+      "kind": "http",
+      "provider": "vibestack-custom",
+      "baseUrlEnv": "CHANNELS_BASE_URL",
+      "baseUrlEnvs": [
+        "MOCK_SERVICES_URL",
+        "TELEGRAM_API_BASE_URL",
+        "WHATSAPP_API_BASE_URL"
+      ],
+      "envVars": [
+        "TELEGRAM_BOT_TOKEN",
+        "WHATSAPP_ACCESS_TOKEN"
+      ],
+      "aliases": [
+        "telegram",
+        "whatsapp"
+      ],
+      "files": [
+        "node_modules/@vibestack/thenetwork/services/channels.ts",
+        "node_modules/@vibestack/thenetwork/corp-helpers.ts"
+      ],
+      "status": "unverified",
+      "contractHash": "4e2daae3e5b8db7dee80b0f3a02b47a76261dadfb5a78506bf2243ae7dc94d8c",
+      "notes": "Stateful multi-channel fallback messaging twin (10DLC SMS, RCS, WhatsApp Cloud API, Telegram Bot API)."
+    },
+    {
       "service": "clinicaltrials",
       "kind": "http",
       "provider": "vibestack-custom",
@@ -180,209 +206,6 @@
         "GET /discovery/clinicaltrials"
       ],
       "capturesDir": "node_modules/@vibestack/thenetwork/captures/clinicaltrials"
-    },
-    {
-      "service": "corp-channels",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_CHANNELS_BASE_URL",
-      "baseUrlEnvs": [
-        "MOCK_SERVICES_URL",
-        "TELEGRAM_API_BASE_URL",
-        "WHATSAPP_API_BASE_URL"
-      ],
-      "envVars": [
-        "TELEGRAM_BOT_TOKEN",
-        "WHATSAPP_ACCESS_TOKEN"
-      ],
-      "aliases": [
-        "corp_channels",
-        "telegram",
-        "whatsapp"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-channels.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "badd50ba1a095e7fdcfc9894318a7b389c530122f9345a645b697ce717809493",
-      "notes": "Stateful multi-channel fallback messaging twin (10DLC SMS, RCS, WhatsApp Cloud API, Telegram Bot API)."
-    },
-    {
-      "service": "corp-compute-pool",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_COMPUTE_POOL_BASE_URL",
-      "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
-      ],
-      "aliases": [
-        "corp_compute_pool"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-compute-pool.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "a42fdd1615683804f3a33f57c799ec3c83ecbd8b963b5b5f06b7ce864603bf6a",
-      "notes": "Stateful fiat-first distributed compute pool & TOPLOC verification twin."
-    },
-    {
-      "service": "corp-demand-exchange",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_DEMAND_EXCHANGE_BASE_URL",
-      "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
-      ],
-      "aliases": [
-        "corp_demand_exchange"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-demand-exchange.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "6c7a5f0ac1e81ed489b39ad6609c25b083664a1968e89db1c535545fb2e0dc93",
-      "notes": "Stateful two-stage bid-blind Demand Exchange twin with 10% holdout, calibration, and sponsor auto-quarantine."
-    },
-    {
-      "service": "corp-evolution",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_EVOLUTION_BASE_URL",
-      "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
-      ],
-      "aliases": [
-        "corp_evolution"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-evolution.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "0327de66a86c063af00824a710f8491bebb45fb76479245f7d5855b74fc974cc",
-      "notes": "Stateful Autonomous CI, Tier-2 safety gate, progressive canary, and clean-room DP flywheel twin."
-    },
-    {
-      "service": "corp-gpu-github",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_GPU_BASE_URL",
-      "baseUrlEnvs": [
-        "CORP_GITHUB_BASE_URL",
-        "HETZNER_CLOUD_API_BASE_URL",
-        "LAMBDA_API_BASE_URL",
-        "MOCK_SERVICES_URL",
-        "RUNPOD_API_BASE_URL"
-      ],
-      "envVars": [
-        "HETZNER_CLOUD_API_TOKEN",
-        "LAMBDA_API_KEY",
-        "RUNPOD_API_KEY"
-      ],
-      "aliases": [
-        "corp-github",
-        "corp-gpu",
-        "corp_gpu_github",
-        "hetzner",
-        "lambda",
-        "runpod"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-gpu-github.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "76543aebe1fa4f8f3aac0bfaaa647438cbbfdd507ca0077f03cf0883b1c6fd17",
-      "notes": "Stateful fiat GPU (RunPod/Lambda/Hetzner) and GitHub PR/CheckRun/Canary Deployment twin."
-    },
-    {
-      "service": "corp-missions",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_MISSIONS_BASE_URL",
-      "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
-      ],
-      "aliases": [
-        "corp_missions"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-missions.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "b11e05c1e0b05a73922fb199f5d2a16c87bb308ff76c9570e985bc3b598cfee5",
-      "notes": "Stateful Real-World Mission Proof-of-Promotion, 4-tier retention vesting, and Bandit boost twin."
-    },
-    {
-      "service": "corp-sponsorship",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_SPONSORSHIP_BASE_URL",
-      "baseUrlEnvs": [
-        "MOCK_SERVICES_URL"
-      ],
-      "aliases": [
-        "corp_sponsorship"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-sponsorship.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "0b5311e13ca9067e4a2dff32a6bd2ac5804c7da93546670596d2a2a8dec0e71b",
-      "notes": "Stateful k-anonymous cohort validation, sponsor negotiation, and event escrow twin."
-    },
-    {
-      "service": "corp-treasury",
-      "kind": "http",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_TREASURY_BASE_URL",
-      "baseUrlEnvs": [
-        "MERCURY_API_BASE_URL",
-        "MOCK_SERVICES_URL"
-      ],
-      "envVars": [
-        "MERCURY_API_TOKEN"
-      ],
-      "aliases": [
-        "corp_treasury",
-        "mercury"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-treasury.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "a266e8515713400e72f82ed4f3f6fdaf92e2690bd56b03ffcf50258d7160132f",
-      "notes": "Stateful fiat-first Treasury (Mercury/Stripe Connect/ACH), 50/50 ledger, Assembly votes, Rule 152, and W-9/1099-NEC twin."
-    },
-    {
-      "service": "corp-video-avatar",
-      "kind": "voice",
-      "provider": "vibestack-custom",
-      "baseUrlEnv": "CORP_VIDEO_AVATAR_BASE_URL",
-      "baseUrlEnvs": [
-        "LIVEKIT_URL",
-        "MOCK_SERVICES_URL",
-        "RECALL_API_BASE_URL",
-        "SIMLI_API_BASE_URL",
-        "TAVUS_API_BASE_URL"
-      ],
-      "envVars": [
-        "LIVEKIT_API_KEY",
-        "RECALL_API_KEY",
-        "SIMLI_API_KEY",
-        "TAVUS_API_KEY"
-      ],
-      "aliases": [
-        "corp_video_avatar",
-        "livekit",
-        "recall",
-        "simli",
-        "tavus"
-      ],
-      "files": [
-        "node_modules/@vibestack/thenetwork/services/corp-video-avatar.ts"
-      ],
-      "status": "unverified",
-      "contractHash": "8ba0974c77f90f942bcfe4775aa6202e708d97bce3efd28deda4c914880ca61c",
-      "notes": "Stateful video avatar and meeting bot twin (LiveKit/Simli/Tavus/Recall.ai) with AI disclosure, 2-party consent, and Reg D gates."
     },
     {
       "service": "dating",

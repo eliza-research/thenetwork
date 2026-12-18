@@ -17,7 +17,7 @@ At commit `50d4f8215`, The Network scored **92.4%** unweighted average across al
 
 Phase 2 Tracks 1–4 close every code-implementable gap across all 26 subsystems. After Phase 2 merges and passes final verification, **code-implementable completion reaches 100%**; the only remaining gates before public launch are **external or human-only actions** (Section 4).
 
-## 2. Per-Subsystem Baseline Scorecard (26 Subsystems on `50d4f8215`)
+## 2. Selected Baseline Scores (original audit of 26 subsystems on `50d4f8215`)
 
 | # | Audit | Subsystem | Paths | Baseline | Target (Code) | Remaining External / Human Gate |
 |---:|---|---|---|---:|---:|---|
@@ -31,7 +31,6 @@ Phase 2 Tracks 1–4 close every code-implementable gap across all 26 subsystems
 | 8 | A1 | MCP & OAuth | `packages/mcp/**` | 99% | 100% | Live Turnstile & production OAuth credentials |
 | 9 | A1 | Platform API & External-Recs | `packages/platform/**` | 94% | 100% | Live Yelp / Google / Adzuna / Indeed API keys |
 | 10 | A1 | Eliza v4 Harness | `packages/eliza-harness/**`, `eliza.lock.json` | 100% | 100% | None |
-| 11 | A1 | Capital | `packages/capital/**` | 95% | 100% | None |
 | 12 | A2 | Observatory | `apps/observatory/**` | 92% | 100% | Cloudflare Access MFA & `OBSERVATORY_ENABLED=true` |
 | 13 | A2 | Marketing Engine | `apps/marketing/**` | 90% | 100% | `slop.cash` lock (F59), live billing/channels/devices |
 | 14 | A2 | 4 Public Sites & Skills | `sites/**`, `apps/site/**` | 89% | 100% | Live Pages domains, prod Turnstile, carrier approval |
@@ -47,7 +46,7 @@ Phase 2 Tracks 1–4 close every code-implementable gap across all 26 subsystems
 | 24 | A4 | Security, Age, Leak & Auth | `packages/core/src/{guard,policy}.ts`, `.github/actions/**` | 97% | 100% | Live Turnstile qualification, CF Access MFA, R2 audit |
 | 25 | A4 | CI/CD & Dev Tooling | `.github/workflows/**`, `turbo.json`, `tsconfig.json` | 91% | 100% | Optional Turbo remote cache; live-test Phases 1–5 |
 | 26 | A4 | Docs & Launch Readiness | `docs/{deploy,go-live-handoff,tests-policy}.md`, `.env.example` | 84% | 100% | 12 unchecked go-live checklist gates |
-| — | — | **Unweighted Overall (26 Subsystems)** | **Full repository** | **92.4%** | **100%** | **External / human gates only** |
+| — | — | **Original Unweighted Overall (26 Subsystems)** | **Full repository** | **92.4%** | **100%** | **External / human gates only** |
 
 ## 3. Code-Implementable Gaps & Phase 2 Implementation Plan (Tracks 1–4)
 
@@ -57,7 +56,7 @@ Phase 2 Tracks 1–4 close every code-implementable gap across all 26 subsystems
 2. **External conversion on all join paths (`packages/network/service/service.ts:2434,:4674,:4741`):** Call `convertExternalOnJoin` after successful `createMember` on invited/referral browser join (outside the DB transaction), multi-app `looking_for` text join, and `provisionBackingMembership`, with integration tests.
 3. **Work-comms transport, Svix webhook auth, durable `video_update`, and Luma error logging (`packages/network/service/{work-comms,service,runtime}.ts`):** Remove duplicate `cc: [req.managerEmail]` (`work-comms.ts:116-117`); wire `DEFAULT_VIDEO_URL` cleanly (Daily.co `/rooms` vs generic `/meetings`); verify Svix HMAC headers (`svix-id`, `svix-timestamp`, `svix-signature`) using `WORK_EMAIL_WEBHOOK_SECRET` without falling back to outbound API keys (`service.ts:6727-6740`); persist `pendingVideoUpdate` on `opp.workIntroPending` (`runtime.ts:2351-2423`); log `dispatchLumaUpdateGuestStatus` failures (`service.ts:6771-6775`).
 4. **Unified external-rec ranking and Miami open-data feed (`packages/platform/src/external-recs/composite.ts`, `packages/core/src/cities.ts`, `packages/platform/src/external-recs/municipal.ts`):** Invoke `rankExternalRecs` inside `CompositeExternalRecProvider` while preserving `PROVIDER_DIVERSITY_PENALTY`, add Miami's municipal open-data feed, and add a Miami test in `packages/platform/test/external-recs.test.ts`.
-5. **Capital levers and hygiene (`packages/network/service/{runtime,meetup-store}.ts`, `packages/core/src/svc/svc-auth.ts`):** Audit `capitalWiring` reader enablement against network/sim invariants, remove dead pre-0126 `isUndefinedColumnError` fallbacks in `meetup-store.ts`, and audit `Clock` injection for `svc-auth.ts` callers.
+5. **Service cleanup (`packages/network/service/meetup-store.ts`, `packages/core/src/svc/svc-auth.ts`):** Remove dead pre-0126 `isUndefinedColumnError` fallbacks in `meetup-store.ts`, and audit `Clock` injection for `svc-auth.ts` callers.
 
 ### Track 2 — Observatory Clock, Marketing 13 UI Routes, Sites Copy & Bundle Split, Shared UI & Prototypes (`#406`)
 

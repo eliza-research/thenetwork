@@ -124,7 +124,6 @@ The original 2026-10-08 integration run against a private Postgres 16 cluster re
 
 ### Not restored: unit tests (one function or module with fakes)
 
-- `packages/capital/test/{gates,ledger,store}.test.ts`
 - `packages/core/src/{chatJson,llm,policy}.test.ts`, `packages/core/test/{clock,guard,guard-evasion,guard-fuzzy,replies}.test.ts` (the guard and replies corpora live in `evals/` and run in the sim's `evals` block)
 - `packages/engine/test/*` (attention, audit-2026-10-08, complementarity, explain-leaks, filters, generators, group, judge-passes, minor-alternates, minors, opportunity, outreach, peon-pack, pitfalls, plans, properties, review-regressions, scoring-judge, send-time, slop-iteration2, slop-rater, slop-zips, v12, helpers, slopkit)
 - `packages/evals/test/*`, `packages/judge/test/*` (both packages were removed or merged)

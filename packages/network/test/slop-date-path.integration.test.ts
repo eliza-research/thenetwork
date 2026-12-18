@@ -667,9 +667,6 @@ describe.skipIf(!pgAvailable)("slop.date: join to report after the date (Network
       const feedback = afterOther.feedback.find(item => item.from === sam && item.opportunityId === id);
       expect(feedback).toMatchObject({ sentiment, wouldMeetAgain: false });
       expect(feedback?.repeatConsent).toBeUndefined();
-      const ownExperience = afterOther.opps.find(opp => opp.id === id)?.post?.[sam];
-      expect(ownExperience?.worthwhile === true).toBe(sentiment === "positive");
-      expect(ownExperience?.confirmedRoster).toBeUndefined();
     }
     if (safety) {
       await service.close(); svc = undefined;
