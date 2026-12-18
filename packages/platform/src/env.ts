@@ -36,7 +36,8 @@ export const MODEL_PROVIDER_UNKNOWN = "JUDGE_PROVIDER/RECOMMENDER_PROVIDER names
 export function bootConfigProblems(env: Env = process.env): string[] {
   const sessionSecret = env.PLATFORM_SESSION_SECRET ?? "";
   const models = modelProviderFacts(env);
-  const devSwitches = Object.keys(env).filter(k => k.startsWith("PLATFORM_DEV_") && env[k]);
+  const devSwitches = Object.keys(env).filter(k => k.startsWith("PLATFORM_DEV_")
+    && !["", "0", "false", "no", "off"].includes((env[k] ?? "").trim().toLowerCase()));
   const policy = networkBoot({
     environment: declaredEnvironment(env.PLATFORM_ENV ?? "", env.NODE_ENV ?? ""), production: isProduction(env),
     turnstile: Boolean(env.TURNSTILE_SECRET_KEY), database: Boolean(env.NETWORK_DATABASE_URL || env.DATABASE_URL),
