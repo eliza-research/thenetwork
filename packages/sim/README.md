@@ -36,7 +36,7 @@ The [ConsentNetwork harness](harness/index.ts) runs the real network against syn
 [Experiments](harness/experiment.ts) compare the baseline, push and consent arms.
 [Scenarios](harness/scenarios.ts) script member actions and check the outcomes.
 The consent arm uses a simulated review judge. The service never imports this harness.
-The vouch-cost harness (`harness/vouchCost.ts`) compares a raw public vouch count with a PII-free vouch weight on a deterministic synthetic graph. Run `node --experimental-strip-types packages/sim/harness/vouchCost.ts --json`; the report prints the miss list and exits 2 when a check misses. It reads no names and writes no storage or room state.
+The vouch-cost harness (`harness/vouchCost.ts`) compares a raw public vouch count with a PII-free vouch weight on a deterministic synthetic graph. A fake ring splits across the graph's independent invitation lineages and can cast reciprocal independent-lineage vouches, so both policies report a finite sybil cost; the miss list records any seed where PII-free does not raise that cost. Run `node --experimental-strip-types packages/sim/harness/vouchCost.ts --json`; the report prints the miss list and exits 2 when a check misses. It reads no names and writes no storage or room state.
 
 ## Quick start
 

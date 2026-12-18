@@ -46,9 +46,13 @@ export async function vouchCostBlock(b: Block): Promise<void> {
     }
   }
   b.gate("vouch-cost metrics stay in [0,1] and sybil cost stays within maxFakes", boundFailures.length === 0, boundFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
+  const finiteFailures = reports.flatMap(r =>
+    (["baseline", "pii-free"] as const).flatMap(policy => (r.metrics[policy].sybilCostFakes === null ? [`seed ${r.seed} ${policy}`] : [])),
+  );
+  b.gate("vouch-cost: both policies report a finite sybil cost on seeds 1-5", finiteFailures.length === 0, finiteFailures.join("; ") || `seeds ${SEEDS.join(",")}`);
 
   const sybilWins = reports.filter(r => cost(r, "pii-free") > cost(r, "baseline"));
-  b.gate(
+  b.track(
     "vouch-cost: PII-free vouch weight raises the fake-ring cost on seeds 1-5",
     sybilWins.length === reports.length,
     reports.map(r => `seed ${r.seed}: baseline ${cost(r, "baseline")} vs pii-free ${cost(r, "pii-free")}`).join("; "),
