@@ -25,6 +25,7 @@
     "**/node_modules",
     ".eliza/**",
     "packages/deploy/alchemy.run.ts",
+    "packages/plugin-network/**",
     "packages/test/drivers/**",
     "packages/test/fixtures/**",
     "packages/test/bombadil.ts"

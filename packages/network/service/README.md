@@ -49,14 +49,19 @@ When an `opt_out` changes the setting, the member gets one confirmation that nam
 
 Each signal batch runs in one runtime unit. The pause, the confirmation and the action receipt commit together.
 
-**Contract.** `eliza.lock.json` pins `elizaOS/eliza` on `develop`. Run `pnpm eliza` to build `@elizaos/core` and `@elizaos/plugin-network` outside the repository and link `.eliza`. Do not edit `.eliza`. Make upstream changes in `elizaOS/eliza` first, then advance `eliza.lock.json`. Run `pnpm run eliza:pin` to check the pin. Run `pnpm run check:mirror` to check wire contract parity between `.eliza/packages/plugin-network/src/index.vibe` and `packages/core/src/svc/{contract,svc-auth}.ts`, and to check compiled `@elizaos/plugin-network` exports. `packages/core/test/contract-mirror.test.ts` checks the local contract and signing rules offline.
+**Contract.** Run `pnpm eliza` to prepare the pinned `@elizaos/core` and build the local `@elizaos/plugin-network`.
+Do not edit `.eliza`. Run `pnpm run eliza:pin` to verify the runtime revision in `eliza.lock.json`.
+Run `pnpm run check:mirror` to compare the [plugin](../../plugin-network/src/index.vibe) with the
+[contract](../../core/src/svc/contract.ts) and [signing rules](../../core/src/svc/svc-auth.ts).
+The command also checks the compiled plugin exports. `packages/core/test/contract-mirror.test.ts` checks the contract and signing rules offline.
 
-Eliza v4 (`@elizaos/plugin-network`) currently calls three endpoints:
+The plugin calls three endpoints.
+
 - `POST /internal/set-state`
 - `POST /internal/relay`
 - `POST /internal/updates`
 
-The remaining endpoints in `packages/core/src/svc/contract.ts` (`/internal/turn`, `/internal/turn-receipt`, `/internal/signals`, `/internal/relay-photo/resolve`, and `/api/internal/network/deliver`) remain owned locally until they are ported upstream to Eliza v4.
+The service contract also covers `/internal/turn`, `/internal/turn-receipt`, `/internal/signals`, `/internal/relay-photo/resolve`, and `/api/internal/network/deliver`. These routes are outside the plugin.
 
 One additional service path stays outside `contract.ts`:
 - `DELIVER_RECEIPT_PATH = "/api/internal/network/deliver/receipt"` is a local constant in `cloud-channel.ts`. Eliza Cloud serves it (develop: `packages/cloud/api/internal/network/deliver/receipt/route.ts`, the deliver handler in reconcile-only mode): the same signed body and id as the deliver, and it never sends. The service calls it only to learn whether an unknown acceptance was accepted; it never retries an unknown acceptance with a new id. **Proposal for upstream:** add `DELIVER_RECEIPT_PATH` to `contract.ts`, so both sides name it from the contract.
@@ -70,7 +75,7 @@ Cloud transport reuses `platform.outbound` and all its policy checks. Unknown ac
 
 ## The Eliza seam (eliza.app takeover)
 
-The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /internal/turn` for every direct message. The [wire contract](../../core/src/svc/contract.ts) lives in `packages/core/src/svc/`. Check Eliza v4 contract parity with `pnpm run check:mirror` against the pinned checkout in `eliza.lock.json`. Do not edit `.eliza`.
+The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /internal/turn` for every direct message. The [wire contract](../../core/src/svc/contract.ts) lives in `packages/core/src/svc/`.
 
 **Consent has one path: the turn.** STOP, STOP ALL, START, HELP and "leave <app>" are parsed by this service inside the turn. A handled turn that changed consent carries `consent {state, scope, app, at}`: STOP is `opted_out` with scope `all` and app `null`; leave is `opted_out` with scope `app`; START is `opted_in` with scope `app`. The gateway mirrors it into its send-time fence. The old `STOP_HELP_OWNER=gateway` mode and `POST /consent/gateway` are removed: the upstream gateway (elizaOS/eliza `spike/network-plugin`, `gateway-webhook/src/network-service.ts`) never called that route, it mirrors the turn's `consent` instead.
 
@@ -87,7 +92,7 @@ The Eliza gateway owns the Blooio webhook of the shared line and calls `POST /in
 - A banned number gets no notice. An age under 13 (stated in the message, pending, or on the phone's age floor) gets only the existing kind decline, and the notice row of that number is deleted in the same turn.
 - Open turns are returned only for members of a Network app.
 
-**Proposal for upstream (not built).** The TurnRequest has no "known eliza.app user" flag, so the notice goes to every non-member first contact. An optional `elizaUser?: boolean` field on TurnRequest, set by the gateway for a sender with Eliza history, would let the service send the notice only to existing eliza.app users and give a plain welcome to everyone else. That is a contract change: land it upstream in `elizaOS/eliza` (`packages/plugin-network`) first, advance `eliza.lock.json`, and update `packages/core/src/svc/contract.ts`.
+**Proposal for upstream (not built).** The TurnRequest has no "known eliza.app user" flag, so the notice goes to every non-member first contact. An optional `elizaUser?: boolean` field on TurnRequest, set by the gateway for a sender with Eliza history, would let the service send the notice only to existing eliza.app users and give a plain welcome to everyone else. That change would require updates to the gateway and `packages/core/src/svc/contract.ts`.
 
 **Tests.** `packages/network/test/eliza-takeover.integration.test.ts` mirrors the upstream gateway test against the real service, HTTP and Postgres: handled STOP (scope all), leave (scope app), START, an older START that loses, HELP, the join keyword, the onboarding answer, the open turn with strict context, a RELAY request in the upstream shape (no match, an unknown item, no request: nothing sent), ignored, replay by messageId, a bad signature, an over-size body, a minor (single-player, no introductions), the notice once, an under-13 decline, and START refused for a banned or held number. Sends are dry-run; a fake Cloud deliver endpoint must receive nothing.
 
@@ -163,7 +168,7 @@ Photos never go through the relay desk. The photo flow (`photoRelayFlow.ts`, [sp
 
 Tests: `packages/network/test/shared-relay.integration.test.ts` and `packages/network/test/photo-relay.integration.test.ts`.
 
-On the Eliza side the RELAY action exists only when `NETWORK_RELAY_ENABLED=1` (upstream #34661); it is off until this endpoint is deployed and the founder sets the flag.
+The plugin registers `RELAY` with the other Network actions unless the host sets `actionsEnabled` to `false`. It refuses relay requests for single-player turns.
 
 Errors follow the other actions: 400 `invalid_request` or `invalid_relay`, 401 on a bad signature, 403 `turn_scope_invalid`, `membership_unavailable` or `relay_source_invalid`, 409 `action_conflict` or `action_unresolved`, 413 `payload_too_large`, 429 `action_limit`.
 
@@ -382,18 +387,24 @@ Two parts of the product talk to members. They have different jobs.
 
 | | This service (`packages/network/service`) | `packages/plugin-network` (the Eliza agent side) |
 |---|---|---|
-| What it is | The Network: matching, review, consent, probes, booked plans, reminders, feedback, safety, outreach limits | An Eliza plugin: the member-context provider, the `SET_STATE` action, the network-signals evaluator and their routing |
-| Who runs it | A Node 26 process (Railway worker, runbook-real 7.2) | Eliza Cloud, on each agent turn, with Cloud's stores and turn authority |
-| State | `network.network_state` and the console tables, under the advisory lock | The `NetworkStore` that Cloud injects (availability state, member context) |
+| What it is | The Network: matching, review, consent, probes, booked plans, reminders, feedback, safety, outreach limits | An Eliza plugin for `SET_STATE`, `GET_UPDATES`, and `RELAY` |
+| Who runs it | A Node 26 process (Railway worker, runbook-real 7.2) | The Eliza host supplies the member's current turn and service credentials. |
+| State | `network.network_state` and the console tables, under the advisory lock | The plugin keeps the current operation in memory. The service stores the results. |
 | Messages | Every Network message (probes, booked plans, reminders) goes through its send path, the leak guard and the adapter | Agent replies in a conversation the member started |
-| Review | Every opportunity waits for a person here | Never composes an opportunity |
+| Review | The review judge approves or holds each opportunity. Staff can approve held items. | Never composes an opportunity |
 
 Rules for the boundary:
 
 1. **One owner per inbound message.** The service handles every inbound message it gets. This service answers STOP, START and HELP, inside the signed turn; the gateway only mirrors the reported `consent`. The legacy Blooio webhook must not point at the service while the gateway owns the line, or two systems would confirm a STOP.
-2. **Only this service proposes or contacts members about other members.** The plugin must not send probes, introductions or booked plans. It can read what the Network knows through its own store.
+2. **Only this service proposes or contacts members about other members.** The plugin must not send probes, introductions or booked plans. It requests updates for the current member through `POST /internal/updates`.
 3. **Joining is a membership.** The platform creates members after a verified join (`POST /api/join`) or a join by text on an open app. A new membership through a forwarding link commits with consent, the Network member, and the app-scoped attribution. An `invited` member still has to complete signup.
-4. **No shared process state.** The two talk only through Postgres (the `network` schema) and the channel gateway. Nothing here imports Eliza, and the plugin does not import this service.
+4. **No shared process state.** The plugin sends signed HTTP requests to the service. The service owns database access.
+
+For `GET_UPDATES`, the service selects unseen updates for the member and app,
+checks the output, marks the selected updates as seen, and returns only their
+summaries. The plugin leaves `updateIds` empty for this response. If a service
+returns full records, the plugin checks the member, update ID and seen flag.
+It rejects partial records and batches that mix the two formats.
 
 ## Founding-cohort invitations
 

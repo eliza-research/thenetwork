@@ -32,6 +32,8 @@ describe("CI change classification", () => {
       "packages/sim/run.ts",
       "packages/mcp/src/tools.ts",
       "spec/lock.json",
+      "packages/plugin-network/src/index.vibe",
+      "packages/plugin-network/spec/network/index.md",
       ".github/workflows/ci.yml",
     ];
     for (const p of runtimeConfigPaths) {

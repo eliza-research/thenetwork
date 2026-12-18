@@ -31,7 +31,7 @@ RUN node packages/design-system/build.ts build \
     && rm -rf .vibestack
 # The simulator, the judges, the eval corpora, the synthetic worlds and the Eliza plugin never run here:
 # the backend and the real-only console import none of them (pnpm run sim, block ops, checks this line).
-RUN rm -rf packages/sim packages/scripts packages/deploy packages/test packages/claude-plugin packages/openai-plugin
+RUN rm -rf packages/sim packages/scripts packages/deploy packages/test packages/claude-plugin packages/openai-plugin packages/plugin-network
 
 FROM ${NODE_IMAGE}
 WORKDIR /app

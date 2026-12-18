@@ -1,0 +1,54 @@
+{
+  "name": "@elizaos/plugin-network",
+  "version": "3.0.0",
+  "type": "module",
+  "description": "Network member availability, updates and relay actions.",
+  "license": "MIT",
+  "scripts": {
+    "gen": "node ../../.eliza/vibestack/spec.ts gen",
+    "build": "pnpm run gen && vibelang -p tsconfig.build.json",
+    "typecheck": "vibelang --noEmit -p .",
+    "test": "vitest run",
+    "check": "node ../../.eliza/vibestack/spec.ts check"
+  },
+  "dependencies": {
+    "effect": "4.1.1",
+    "vibelang-runtime": "0.0.13"
+  },
+  "devDependencies": {
+    "@elizaos/core": "link:../../.eliza/packages/core",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vibelang": "0.0.13",
+    "@effect/vitest": "4.1.1",
+    "@mockoon/cli": "9.9.0",
+    "vibestack": "link:../../.eliza",
+    "vitest": "catalog:"
+  },
+  "exports": {
+    ".": {
+      "eliza-source": "./src/index.vibe",
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "peerDependencies": {
+    "@elizaos/core": "3.0.0"
+  },
+  "files": [
+    "dist",
+    "gen/*.ts",
+    "gen/*.vibe",
+    "src"
+  ],
+  "vibestack": {
+    "signOff": true,
+    "spec": {
+      "exclude": [
+        "core/authorization.md",
+        "core/contextRegistry.md"
+      ]
+    }
+  }
+}

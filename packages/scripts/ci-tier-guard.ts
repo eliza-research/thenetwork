@@ -89,6 +89,7 @@ function classifySinglePath(rawPath: string): { normalized: string; pathClass: A
     lower === "packages/core/src/guard.ts" ||
     lower === "packages/platform/src/pg-store.ts" ||
     lower === "packages/mcp/src/tools.ts" ||
+    lower.startsWith("packages/plugin-network/") ||
     lower === "spec/automatedreview.md" ||
     lower === "spec/carrierconsent.md" ||
     /(?:^|\/)[^/]*(?:consent|automatedreview|leak|guard|keyring)[^/]*\.(?:ts|tsx|md|dfy|sql)$/i.test(lower)

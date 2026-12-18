@@ -1,7 +1,6 @@
 import { isAppId, publicAppId, toAppId, type AppId, type PublicAppId } from "../types.ts";
 import type { TurnRequest as WireRequest, TurnResponse as WireResponse } from "./contract.ts";
 
-/** The pinned Eliza plugin names app constructors after the capitalized wire ID. */
 type ElizaApp = `${Capitalize<PublicAppId>}App`;
 export function elizaAppTag(app: AppId): ElizaApp {
   const id = publicAppId(app);
