@@ -5,6 +5,7 @@ import { pgAvailable } from "../../db/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
+  assertNonDeployedEnvironment,
   bootEmulateStack,
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
@@ -112,6 +113,15 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(custom.timeScale).toBe(120);
     expect(custom.seed).toBe(9);
     expect(custom.mockPort).toBe(5999);
+  });
+
+  test("refuses emulate boot outside local environment names", () => {
+    expect(() => assertNonDeployedEnvironment({})).not.toThrow();
+    expect(() => assertNonDeployedEnvironment({ NODE_ENV: "test", PLATFORM_ENV: "dev" })).not.toThrow();
+    expect(() => assertNonDeployedEnvironment({ PLATFORM_ENV: "local" })).not.toThrow();
+    expect(() => assertNonDeployedEnvironment({ PLATFORM_ENV: "canary" })).toThrow(/refused/);
+    expect(() => assertNonDeployedEnvironment({ PLATFORM_ENV: "prod-us-east" })).toThrow(/refused/);
+    expect(() => assertNonDeployedEnvironment({ PLATFORM_ENV: "dev", NODE_ENV: "production" })).toThrow(/refused/);
   });
 });
 
