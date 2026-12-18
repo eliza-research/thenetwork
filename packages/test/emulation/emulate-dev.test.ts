@@ -11,6 +11,7 @@ import {
   EMULATE_DEFAULT_TIME_SCALE,
   parseEmulatePort,
   resolveAllowedDevPgPort,
+  resolveEmulatePositiveIntOption,
 } from "./emulate-stack.ts";
 
 if (!pgAvailable && process.env.REQUIRE_PG === "1") {
@@ -18,6 +19,15 @@ if (!pgAvailable && process.env.REQUIRE_PG === "1") {
 }
 
 describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
+  test("rejects invalid programmatic tickMs and timeScale instead of silently normalizing them", () => {
+    expect(resolveEmulatePositiveIntOption("tickMs", undefined, EMULATE_DEFAULT_TICK_MS)).toBe(EMULATE_DEFAULT_TICK_MS);
+    expect(resolveEmulatePositiveIntOption("timeScale", 60, EMULATE_DEFAULT_TIME_SCALE)).toBe(60);
+    for (const raw of [Number.NaN, Number.POSITIVE_INFINITY, 0, -5, 1.5]) {
+      expect(() => resolveEmulatePositiveIntOption("tickMs", raw, EMULATE_DEFAULT_TICK_MS)).toThrow(/Invalid tickMs/);
+      expect(() => resolveEmulatePositiveIntOption("timeScale", raw, EMULATE_DEFAULT_TIME_SCALE)).toThrow(/Invalid timeScale/);
+    }
+  });
+
   test("accepts loopback URLs on OBSERVATORY_PG_PORT / DEV_PG_PORT and rejects remote, wrong-port, or override URLs", () => {
     const defaultPort = resolveAllowedDevPgPort({});
     expect(assertLocalDevPostgresUrl(`postgres://dev@localhost:${defaultPort}/network`, {}).port).toBe(String(defaultPort));
