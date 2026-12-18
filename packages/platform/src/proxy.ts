@@ -34,6 +34,12 @@ const enc = new TextEncoder();
 const b64url = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const message = (f: ProxyFacts) => ["v1", f.method.toUpperCase(), f.path, f.host.toLowerCase(), f.ip, String(f.ts)].join("\n");
 
+/** The canonical form is newline-joined, so no signed field may itself contain a line break:
+ *  otherwise one field can forge the boundary of the next (host "a\n1.2.3.4" + ip "x" signs
+ *  the same bytes as host "a" + ip "1.2.3.4\nx"), and a signature minted for one host/IP
+ *  pair verifies for another. */
+const hasLineBreak = (f: ProxyFacts) => [f.method, f.path, f.host, f.ip].some(v => /[\r\n]/.test(v));
+
 async function hmac(secret: string, text: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
@@ -46,8 +52,11 @@ function sameString(a: string, b: string): boolean {
   return d === 0;
 }
 
-/** The signature for one forwarded request. */
-export const proxySignature = (secret: string, f: ProxyFacts) => hmac(secret, message(f));
+/** The signature for one forwarded request. Refuses facts whose fields would shift the canonical form. */
+export const proxySignature = (secret: string, f: ProxyFacts) => {
+  if (hasLineBreak(f)) throw new Error("proxy facts must not contain line breaks");
+  return hmac(secret, message(f));
+};
 
 /**
  * The four headers a site router sets on a forwarded request. The router must first delete any copy
@@ -83,7 +92,7 @@ export async function verifyProxyHeaders(req: Request, secret: string | undefine
   if (!secret || !Number.isFinite(nowS)) return undefined;
   const h = req.headers;
   const ip = h.get(PROXY_HEADERS.ip), host = h.get(PROXY_HEADERS.host), ts = h.get(PROXY_HEADERS.ts), sig = h.get(PROXY_HEADERS.sig);
-  if (!ip || !host || !ts || !sig || !/^\d{1,12}$/.test(ts) || ip.length > 64 || host.length > 253) return undefined;
+  if (!ip || !host || !ts || !sig || !/^\d{1,12}$/.test(ts) || ip.length > 64 || host.length > 253 || /[\r\n]/.test(ip) || /[\r\n]/.test(host)) return undefined;
   const t = Number(ts);
   if (Math.abs(nowS - t) > PROXY_MAX_SKEW_S) return undefined;
   const want = await proxySignature(secret, { method: req.method, path: signedPath(new URL(req.url)), host, ip, ts: t });
