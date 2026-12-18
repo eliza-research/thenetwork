@@ -902,10 +902,14 @@ export function buildMeetupPollRsvpsRequest(
   };
 }
 
+const meetupStatus = (raw: unknown): string =>
+  typeof raw === "string" ? raw.trim().toUpperCase().replace(/-/g, "_") : "";
+
 function mapMeetupRsvpStatus(raw: unknown): ExternalRsvpStatus {
-  if (raw === "YES" || raw === "ATTENDING") return "approved";
-  if (raw === "WAITLIST") return "waitlist";
-  if (raw === "NO" || raw === "NOT_ATTENDING") return "declined";
+  const status = meetupStatus(raw);
+  if (status === "YES" || status === "ATTENDING") return "approved";
+  if (status === "WAITLIST") return "waitlist";
+  if (status === "NO" || status === "NOT_ATTENDING") return "declined";
   return "pending_approval";
 }
 
@@ -918,7 +922,7 @@ export function normalizeMeetupRsvpPoll(
     : responseData) as Record<string, unknown>;
   const event = (data.event && typeof data.event === "object" ? data.event : {}) as Record<string, unknown>;
   const eventExternalId = typeof event.id === "string" ? event.id.trim() : "";
-  const eventStatus = String(event.status ?? "").toUpperCase();
+  const eventStatus = meetupStatus(event.status);
   const cancelled = ["CANCELLED", "AUTOSCHED_CANCELLED", "CANCELLED_PERM"].includes(eventStatus);
   const rsvpsObj = (event.rsvps && typeof event.rsvps === "object" ? event.rsvps : {}) as Record<string, unknown>;
   const edges = Array.isArray(rsvpsObj.edges) ? (rsvpsObj.edges as Array<Record<string, unknown>>) : [];
