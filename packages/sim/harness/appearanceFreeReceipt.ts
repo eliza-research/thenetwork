@@ -140,34 +140,57 @@ function assertNoForbiddenTerms(value: unknown, path: string): void {
     return;
   }
   if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) throw new ReceiptPrivacyError(`${path}: prototype`);
+    if (Object.getOwnPropertySymbols(value).length > 0) throw new ReceiptPrivacyError(`${path}: symbol`);
     for (let i = 0; i < value.length; i++) {
-      if (!(i in value) || value[i] === undefined) throw new ReceiptPrivacyError(`${path}[${i}]`);
-      assertNoForbiddenTerms(value[i], `${path}[${i}]`);
+      const desc = Object.getOwnPropertyDescriptor(value, String(i));
+      if (!desc || !("value" in desc) || !desc.enumerable || desc.value === undefined) {
+        throw new ReceiptPrivacyError(`${path}[${i}]`);
+      }
+      assertNoForbiddenTerms(desc.value, `${path}[${i}]`);
+    }
+    for (const key of Object.getOwnPropertyNames(value)) {
+      if (key === "length") continue;
+      const index = Number(key);
+      if (!Number.isInteger(index) || index < 0 || index >= value.length || String(index) !== key) {
+        throw new ReceiptPrivacyError(`${path}.${key}`);
+      }
     }
     return;
   }
   if (value && typeof value === "object") {
-    for (const key of ["run_id", "app", "match_id"]) {
-      if (!Object.prototype.hasOwnProperty.call(value, key) && key in value) {
-        throw new ReceiptPrivacyError(`${path}.${key}`);
-      }
-    }
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) throw new ReceiptPrivacyError(`${path}: prototype`);
+    if (Object.getOwnPropertySymbols(value).length > 0) throw new ReceiptPrivacyError(`${path}: symbol`);
+    const record = value as Record<string, unknown>;
+    for (const key of Object.getOwnPropertyNames(record)) {
+      const desc = Object.getOwnPropertyDescriptor(record, key);
+      if (!desc || !("value" in desc) || !desc.enumerable) throw new ReceiptPrivacyError(`${path}.${key}`);
       if (hasForbiddenText(key)) throw new ReceiptPrivacyError(`${path}.${key}`);
       const lowKey = key.toLowerCase();
       if (lowKey.endsWith("_hash") || lowKey.endsWith("hash")) {
         throw new ReceiptPrivacyError(`${path}.${key}`);
       }
-      assertNoForbiddenTerms(item, `${path}.${key}`);
+      if (desc.value === undefined) throw new ReceiptPrivacyError(`${path}.${key}`);
+      assertNoForbiddenTerms(desc.value, `${path}.${key}`);
     }
   }
 }
 
 function assertStrictKeys(obj: unknown, allowed: Set<string>, where: string): Record<string, unknown> {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new ReceiptPrivacyError(`${where}: expected object`);
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null) throw new ReceiptPrivacyError(`${where}: prototype`);
+  if (Object.getOwnPropertySymbols(obj).length > 0) throw new ReceiptPrivacyError(`${where}: symbol`);
   const record = obj as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
+  for (const key of Object.getOwnPropertyNames(record)) {
+    const desc = Object.getOwnPropertyDescriptor(record, key);
+    if (!desc || !("value" in desc) || !desc.enumerable) throw new ReceiptPrivacyError(`${where}.${key}`);
     if (!allowed.has(key)) throw new ReceiptPrivacyError(`${where}.${key}`);
+    if (desc.value === undefined) throw new ReceiptPrivacyError(`${where}.${key}`);
+  }
+  for (const key of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) throw new ReceiptPrivacyError(`${where}.${key}`);
   }
   return record;
 }

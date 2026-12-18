@@ -538,6 +538,163 @@ function verifierRejections(base: ReturnType<typeof buildAppearanceFreeMatchRece
   ];
 }
 
+function hardenedOwnPropertyRejections(base: ReturnType<typeof buildAppearanceFreeMatchReceipt>): [string, unknown][] {
+  const clone = () => structuredClone(base) as unknown as Record<string, unknown>;
+  const cases: [string, unknown][] = [];
+  {
+    const receipt = clone();
+    const body = receipt.body;
+    delete receipt.body;
+    cases.push(["prototype-inherited receipt body", Object.assign(Object.create({ body }), receipt)]);
+  }
+  {
+    const receipt = clone();
+    delete receipt.body;
+    const proto = {};
+    Object.defineProperty(proto, "body", { get: () => base.body, enumerable: true });
+    cases.push(["prototype accessor receipt body", Object.assign(Object.create(proto), receipt)]);
+  }
+  {
+    const receipt = clone();
+    delete receipt.body;
+    Object.defineProperty(receipt, "body", { get: () => base.body, enumerable: true, configurable: true });
+    cases.push(["accessor-supplied receipt body", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body;
+    receipt.body = undefined;
+    Object.setPrototypeOf(receipt, { body });
+    cases.push(["own undefined body shadowing prototype body", receipt]);
+  }
+  {
+    const receipt = clone();
+    receipt.body = undefined;
+    cases.push(["own undefined receipt body", receipt]);
+  }
+  {
+    const receipt = clone();
+    const schema = receipt.schema;
+    delete receipt.schema;
+    cases.push(["prototype-inherited receipt schema", Object.assign(Object.create({ schema }), receipt)]);
+  }
+  {
+    const receipt = clone();
+    Object.defineProperty(receipt, "appearance", { value: "hidden", enumerable: false, configurable: true });
+    cases.push(["non-enumerable receipt extra field", receipt]);
+  }
+  {
+    const receipt = clone();
+    (receipt as Record<PropertyKey, unknown>)[Symbol("hidden")] = "hidden";
+    cases.push(["symbol-keyed receipt field", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const runId = body.run_id;
+    delete body.run_id;
+    receipt.body = Object.assign(Object.create({ run_id: runId }), body);
+    cases.push(["prototype-inherited body run_id", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const matches = body.matches;
+    delete body.matches;
+    receipt.body = Object.assign(Object.create({ matches }), body);
+    cases.push(["prototype-inherited body matches", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const matches = body.matches;
+    delete body.matches;
+    Object.defineProperty(body, "matches", { get: () => matches, enumerable: true, configurable: true });
+    cases.push(["accessor-supplied body matches", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    Object.defineProperty(body, "appearance", { value: "hidden", enumerable: false, configurable: true });
+    cases.push(["non-enumerable body extra field", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    delete body.matches;
+    cases.push(["missing own body matches", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const match = (body.matches as Record<string, unknown>[])[0]!;
+    const matchId = match.match_id;
+    delete match.match_id;
+    (body.matches as Record<string, unknown>[])[0] = Object.assign(Object.create({ match_id: matchId }), match);
+    cases.push(["prototype-inherited match match_id", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const match = (body.matches as Record<string, unknown>[])[0]!;
+    const matchId = match.match_id;
+    delete match.match_id;
+    Object.defineProperty(match, "match_id", { get: () => matchId, enumerable: true, configurable: true });
+    cases.push(["accessor-supplied match match_id", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const match = (body.matches as Record<string, unknown>[])[0]!;
+    Object.defineProperty(match, "appearance", { value: "hidden", enumerable: false, configurable: true });
+    cases.push(["non-enumerable match extra field", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const match = (body.matches as Record<string, unknown>[])[0]!;
+    const outcome = match.outcome;
+    delete match.outcome;
+    Object.defineProperty(match, "outcome", { get: () => outcome, enumerable: true, configurable: true });
+    cases.push(["accessor-supplied match outcome", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const matches = body.matches as Record<string, unknown>[];
+    const first = matches[0]!;
+    Object.defineProperty(matches, "0", { get: () => first, enumerable: true, configurable: true });
+    cases.push(["accessor-supplied matches index", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const matches = body.matches as Record<string, unknown>[];
+    const first = matches[0]!;
+    delete matches[0];
+    Object.defineProperty(matches, "0", { value: first, enumerable: false, configurable: true, writable: true });
+    cases.push(["non-enumerable matches index", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const matches = body.matches as Record<string, unknown>[];
+    const first = matches[0]!;
+    delete matches[0];
+    const proto = Object.assign(Object.create(Array.prototype), { 0: first });
+    Object.setPrototypeOf(matches, proto);
+    cases.push(["prototype-inherited matches index", receipt]);
+  }
+  {
+    const receipt = clone();
+    const body = receipt.body as Record<string, unknown>;
+    const matches = body.matches as unknown[] & Record<string, unknown>;
+    matches.extra = "appearance";
+    cases.push(["matches array extra field", receipt]);
+  }
+  return cases;
+}
+
 function flippedFields(base: ReturnType<typeof buildAppearanceFreeMatchReceipt>): [string, unknown][] {
   const flip = (mutate: (r: typeof base) => void): unknown => {
     const r = structuredClone(base);
@@ -719,6 +876,21 @@ export async function appearanceFreeReceiptBlock(b: Block): Promise<void> {
     "appearance-free receipt verifier rejects injected private, chain, token and extra fields",
     verifyPassed.length === verifyCases.length,
     verifyCases.map(([label]) => label).filter(label => !verifyPassed.includes(label)).join(",") || `${verifyPassed.length}/${verifyCases.length}`,
+  );
+
+  const hardenCases = hardenedOwnPropertyRejections(base);
+  const hardenResults = hardenCases.map(([label, receipt]) => {
+    const result = verifyAppearanceFreeMatchReceipt(receipt);
+    const privacyRejected =
+      !result.ok &&
+      result.errors.length > 0 &&
+      result.errors.every(message => message.startsWith("forbidden non-public field in match replay:"));
+    return [label, privacyRejected] as const;
+  });
+  b.gate(
+    "appearance-free receipt verifier rejects prototype-inherited, accessor, descriptor and undefined-own-property bypasses with ReceiptPrivacyError",
+    hardenResults.every(([, ok]) => ok),
+    hardenResults.filter(([, ok]) => !ok).map(([label]) => label).join(",") || `${hardenResults.length}/${hardenResults.length}`,
   );
 
   const flips = flippedFields(base);
