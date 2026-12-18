@@ -40,7 +40,7 @@ beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "obs-photo-skew-"));
   obs = await createServer({
     port: 0, development: false, mode: "real", audit: { dir: join(dir, "audit") }, lab: { dir: join(dir, "lab") }, peopleUrl: false, staffRolesUrl: false,
-    tokens: `safety@slop:${SAFETY}`,
+    tokens: `safety@love:${SAFETY}`,
     real: { url: undefined, pollMs: 3_600_000, pushMs: 3_600_000, service: { url: fake.url.href, token: long("console-svc") } },
   });
 }, T);
@@ -52,11 +52,11 @@ afterAll(async () => {
 
 describe("held photo review with a service clock ahead of the console", () => {
   test("the preview loads and the photo can be released", async () => {
-    const photo = await as(`/api/held/${ITEM}/photo?app=slop`, { headers: { "x-network-reason": "checking a held photo" } });
+    const photo = await as(`/api/held/${ITEM}/photo?app=love`, { headers: { "x-network-reason": "checking a held photo" } });
     expect(photo.status).toBe(200);
     expect(photo.headers.get("x-network-photo-review-token")).toBeNull();
     expect(new Uint8Array(await photo.arrayBuffer())[0]).toBe(255);
-    const r = await as("/api/held?app=slop", { method: "POST", body: JSON.stringify({ queue: "relay", id: ITEM, decision: "release", reason: "reviewed the photo", photoReviewed: true }) });
+    const r = await as("/api/held?app=love", { method: "POST", body: JSON.stringify({ queue: "relay", id: ITEM, decision: "release", reason: "reviewed the photo", photoReviewed: true }) });
     expect(await r.json()).toMatchObject({ ok: true });
     expect(released).toEqual([`/staff/relay/${ITEM}/release`]);
   }, T);

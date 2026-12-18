@@ -1,6 +1,6 @@
 // spec/consoleWorkspace.md, "Only an admin loads the audit log"
 import type { ComponentProps, ReactNode } from "react";
-import type { AuditPhase } from "../../../../core/src/generated/consoleWorkspace.ts";
+import type { AuditPhase } from "@thenetwork/core/rules/consoleWorkspace";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "../Button.tsx";
 import { Input } from "../Input.tsx";

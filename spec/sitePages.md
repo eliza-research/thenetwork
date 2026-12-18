@@ -34,7 +34,7 @@ pure def siteHasPage(app: AppKey, page: SitePage): bool =
   else if (page == PhotosViewPage) oneStepOnSite(StepPhotoView, app)
   else true
 
-pure def lawJoinPageOnlyOnPeon(app: AppKey): bool = siteHasPage(app, JoinPage) iff (app == Peon)
+pure def lawJoinPageOnlyOnCareer(app: AppKey): bool = siteHasPage(app, JoinPage) iff (app == Career)
 ```
 
 ### Each one-step page is on the sites that can do its step
@@ -55,8 +55,8 @@ pure def isOneStepPage(page: SitePage): bool =
   page == PhonePage or page == LanesPage or page == HomeHelpPage or page == PhotosAddPage or page == PhotosCheckPage or
     page == PhotosMinePage or page == PhotosViewPage
 
-pure def lawPhotoPagesOnlyOnSlop(app: AppKey, page: SitePage): bool =
-  (isOneStepPage(page) and oneStepIsPhoto(oneStepKindOf(page))) implies (siteHasPage(app, page) iff app == Slop)
+pure def lawPhotoPagesOnlyOnLove(app: AppKey, page: SitePage): bool =
+  (isOneStepPage(page) and oneStepIsPhoto(oneStepKindOf(page))) implies (siteHasPage(app, page) iff app == Love)
 
 pure def lawOneStepPagesFollowTheirStep(app: AppKey, page: SitePage): bool =
   isOneStepPage(page) implies (siteHasPage(app, page) iff oneStepOnSite(oneStepKindOf(page), app))

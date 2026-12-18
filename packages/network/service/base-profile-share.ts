@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { baseFieldCopy, baseInterestLimit, baseInterestShareable, baseProfileGrantUsable } from "../../core/src/generated/baseProfileShare.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import type { Membership, PeopleStore } from "../../platform/src/store.ts";
+import { baseFieldCopy, baseInterestLimit, baseInterestShareable, baseProfileGrantUsable } from "@thenetwork/core/rules/baseProfileShare";
+import type { AppId } from "@thenetwork/platform/apps";
+import type { Membership, PeopleStore } from "@thenetwork/platform/store";
 import type { NetworkRuntime } from "./runtime.ts";
 
 const live = (m: Membership | undefined) => !!m && m.state !== "removed" && m.state !== "invited" && m.state !== "restricted";

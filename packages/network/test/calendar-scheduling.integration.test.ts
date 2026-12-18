@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import type { plans } from "@thenetwork/engine";
 import { calendarOwnerPath, calendarPreloadPath, calendarSchedulingPurpose, calendarSource } from "../../core/src/generated/calendarFreeBusy.ts";
 import type { CalendarOwnerRequest, CalendarPreloadRequest } from "../../core/src/svc/calendar-scheduling.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign, svcVerify } from "../../core/src/svc/svc-auth.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 import { localBookingStart, rescheduleMemberRef, type RescheduleCommand, type RescheduleDraft } from "../src/rescheduling.ts";
 import { Mini, START } from "./mini.ts";
@@ -25,17 +25,17 @@ test.skipIf(!pgAvailable)("a signed owner proof and fresh Cloud preload bind act
   // spec/calendarFreeBusy.md, "Exchange fresh proofs for one member of one app"
   const url = await migratedDb("calendar_bridge");
   const clock = new SimClock(START);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phones = ["+12125550181", "+12125550182", "+12125550183", "+12125550184"] as const;
   const reads: CalendarPreloadRequest[] = [];
   let busy: { start: number; end: number } | undefined;
   let cloudRevoked = false;
   const service = new NetworkService({
     url, clock, photoStorage: null, log: () => {}, notify: false,
-    tokens: `safety@friends:${safetyToken}`,
+    tokens: `safety@friendship:${safetyToken}`,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: turnSecret, NETWORK_CALENDAR_FREE_BUSY_SECRET: calendarSecret,
       NETWORK_CLOUD_DELIVERY_ORIGIN: "https://calendar.invalid" },
-    networks: [{ id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "friendship:nyc", matchingEnabled: false }],
     calendarFreeBusyFetch: async (destination, init) => {
       const req = new Request(destination, init);
       expect(req.url).toBe(`https://calendar.invalid${calendarPreloadPath}`);
@@ -64,7 +64,7 @@ test.skipIf(!pgAvailable)("a signed owner proof and fresh Cloud preload bind act
     return service.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body }));
   };
   const turn = (id: string, text: string, from: string, at = clock.now()) => {
-    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: at, to: null };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: at, to: null };
     return post(TURN_PATH, id, JSON.stringify(input), turnSecret);
   };
 
@@ -77,7 +77,7 @@ test.skipIf(!pgAvailable)("a signed owner proof and fresh Cloud preload bind act
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       const id = joined.membership.memberId;
       for (const check of ["age", "liveness"]) {
-        const verified = await service.fetch(new Request(`http://localhost/apps/friends/members/${encodeURIComponent(id)}/verify`, {
+        const verified = await service.fetch(new Request(`http://localhost/apps/friendship/members/${encodeURIComponent(id)}/verify`, {
           method: "POST",
           headers: { authorization: `Bearer ${safetyToken}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "Adult calendar scheduling fixture" }),
@@ -89,7 +89,7 @@ test.skipIf(!pgAvailable)("a signed owner proof and fresh Cloud preload bind act
     }
     const [first, second, declined, pending] = profiles as [typeof profiles[number], typeof profiles[number], typeof profiles[number], typeof profiles[number]];
     const ids = [first.id, second.id];
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     const world = new Mini(profiles, { app: app.id, growth: false, plans: false });
     world.verify(...ids);
     await world.onboard(...profiles.map(profile => profile.id));
@@ -113,17 +113,17 @@ test.skipIf(!pgAvailable)("a signed owner proof and fresh Cloud preload bind act
     const proof = await post(calendarOwnerPath, ownerId, ownerBody, calendarSecret);
     expect(proof.status).toBe(200);
     const payload = await proof.text();
-    expect(JSON.parse(payload)).toEqual({ app: app.id, personId: first.personId, memberId: first.id, purpose: calendarSchedulingPurpose,
+    expect(JSON.parse(payload)).toEqual({ app: publicAppId(app.id), personId: first.personId, memberId: first.id, purpose: calendarSchedulingPurpose,
       requestSha256: hash(ownerBody), issuedAt: clock.now(), expiresAt: clock.now() + 30_000 });
     expect(await svcVerify(calendarSecret, { method: "POST", path: calendarOwnerPath, headers: proof.headers, body: payload, nowS: Math.floor(clock.now() / 1000) }))
       .toMatchObject({ ok: true, id: `${ownerId}:proof` });
     expect(payload).not.toContain(phones[0]);
     expect(payload).not.toContain(connectionId);
-    expect((await post(calendarOwnerPath, ownerId, JSON.stringify({ ...ownerInput, app: "peon" }), calendarSecret)).status).toBe(403);
+    expect((await post(calendarOwnerPath, ownerId, JSON.stringify({ ...ownerInput, app: "career" }), calendarSecret)).status).toBe(403);
 
     const optedIn = (await rt.pg.load())!;
     expect((await turn("calendar-accept-busy", "Yes, the first time works", phones[1])).status).toBe(200);
-    expect(reads.map(({ app, personId, memberId }) => ({ app, personId, memberId }))).toEqual([{ app: app.id, personId: first.personId, memberId: first.id }]);
+    expect(reads.map(({ app, personId, memberId }) => ({ app, personId, memberId }))).toEqual([{ app: publicAppId(app.id), personId: first.personId, memberId: first.id }]);
     const closed = (await rt.pg.load())!;
     expect(closed.opps.find(opp => opp.id === oppId)?.stage).toBe("closed");
     expect(JSON.stringify(closed)).not.toContain(connectionId);
@@ -215,7 +215,7 @@ test.skipIf(!pgAvailable)("a judge approval preloads calendar busy time before t
   // spec/calendarFreeBusy.md, "A known busy interval excludes the slot and incomplete coverage cannot make it free"
   const url = await migratedDb("calendar_judge_approval");
   const clock = new SimClock(START);
-  const app = APPS.friends;
+  const app = APPS.friendship;
   const phones = ["+12125550191", "+12125550192"] as const;
   const reads: CalendarPreloadRequest[] = [];
   let busy: { start: number; end: number } | undefined;
@@ -225,11 +225,11 @@ test.skipIf(!pgAvailable)("a judge approval preloads calendar busy time before t
   }) };
   const service = new NetworkService({
     url, clock, photoStorage: null, log: () => {}, notify: false, reviewJudge: judge,
-    tokens: `safety@friends:${safetyToken}`,
+    tokens: `safety@friendship:${safetyToken}`,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: turnSecret, NETWORK_CALENDAR_FREE_BUSY_SECRET: calendarSecret,
       NETWORK_CLOUD_DELIVERY_ORIGIN: "https://calendar.invalid" },
-    networks: [{ id: "friends:nyc", matchingEnabled: true }],
-    devMatching: ["friends:nyc"],
+    networks: [{ id: "friendship:nyc", matchingEnabled: true }],
+    devMatching: ["friendship:nyc"],
     network: { maxNewPerDay: 0, plans: false, growth: false },
     calendarFreeBusyFetch: async (destination, init) => {
       const req = new Request(destination, init);
@@ -255,7 +255,7 @@ test.skipIf(!pgAvailable)("a judge approval preloads calendar busy time before t
     return service.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body }));
   };
   const turn = (id: string, text: string, from: string) => {
-    const input: TurnRequest = { app: app.id, from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
+    const input: TurnRequest = { app: publicAppId(app.id), from, messageId: id, text, channel: "blooio", transport: "imessage", receivedAt: clock.now(), to: null };
     return post(TURN_PATH, id, JSON.stringify(input), turnSecret);
   };
 
@@ -268,7 +268,7 @@ test.skipIf(!pgAvailable)("a judge approval preloads calendar busy time before t
       if (!joined.ok) throw new Error(`Fixture join refused for ${name}`);
       const id = joined.membership.memberId;
       for (const check of ["age", "liveness"]) {
-        const verified = await service.fetch(new Request(`http://localhost/apps/friends/members/${encodeURIComponent(id)}/verify`, {
+        const verified = await service.fetch(new Request(`http://localhost/apps/friendship/members/${encodeURIComponent(id)}/verify`, {
           method: "POST",
           headers: { authorization: `Bearer ${safetyToken}`, "content-type": "application/json" },
           body: JSON.stringify({ check, result: "pass", note: "Adult calendar scheduling fixture" }),
@@ -280,7 +280,7 @@ test.skipIf(!pgAvailable)("a judge approval preloads calendar busy time before t
     }
     const [first, second] = profiles as [typeof profiles[number], typeof profiles[number]];
     const ids = [first.id, second.id];
-    const rt = service.runtimes.get("friends:nyc")!;
+    const rt = service.runtimes.get("friendship:nyc")!;
     const world = new Mini(profiles, { app: app.id, growth: false, plans: false, inlineJudge: () => null });
     world.verify(...ids);
     await world.onboard(...ids);

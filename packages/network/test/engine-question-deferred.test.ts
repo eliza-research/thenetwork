@@ -12,7 +12,7 @@ test("a deferred engine question is suppressed after the member writes, pauses, 
     { id: "c", name: "Cade Ortiz", age: 30, area: "Williamsburg", quietHours: [8, 22] },
     { id: "d", name: "Dana Ross", age: 30, area: "Williamsburg", quietHours: [21, 9] },
     { id: "e", name: "Eli Vega", age: 30, area: "Williamsburg", quietHours: [21, 9] },
-  ], { app: "friends", plans: false, growth: false, matchingEnabled: true, runHour: 9 });
+  ], { app: "friendship", plans: false, growth: false, matchingEnabled: true, runHour: 9 });
 
   await w.onboard("a", "b", "c", "d", "e");
 

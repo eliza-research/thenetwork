@@ -344,44 +344,44 @@
       const MEMBERS = [
         {
           id: "m1", name: "Maya Lin", age: 29, minor: false, state: "Active", city: "nyc", area: "Downtown & Villages", x: 185, y: 205,
-          lanes: ["Dating", "Friendship", "Business"], wants: "Cofounder intros & Sunday coffee", standing: "Strong",
+          lanes: ["Love", "Friendship", "Career"], wants: "Cofounder intros & Sunday coffee", standing: "Strong",
           pii: { phone: "(212) 555-0142", email: "maya.lin@example.com" }, calendar: true,
-          business: { role: "Staff Design Systems Engineer", company: "Linear-adjacent tooling", seeking: "Technical cofounder or founding eng role" },
+          career: { role: "Staff Design Systems Engineer", company: "Linear-adjacent tooling", seeking: "Technical cofounder or founding eng role" },
           connections: [{ name: "Jordan Reed", outcome: "Met · Enjoyed" }, { name: "Priya Nair", outcome: "Intro probing" }],
         },
         {
           id: "m2", name: "Jordan Reed", age: 31, minor: false, state: "Active", city: "nyc", area: "North Brooklyn", x: 385, y: 185,
-          lanes: ["Dating", "Friendship"], wants: "Designers, gallery nights, 1-on-1 dates", standing: "Strong",
+          lanes: ["Love", "Friendship"], wants: "Designers, gallery nights, 1-on-1 dates", standing: "Strong",
           pii: { phone: "(917) 555-0184", email: "jordan.reed@example.com" }, calendar: true,
-          business: { role: "Independent Product Designer", company: "Studio Reed", seeking: "Not active in Business lane" },
+          career: { role: "Independent Product Designer", company: "Studio Reed", seeking: "Not active in Business lane" },
           connections: [{ name: "Maya Lin", outcome: "Met · Enjoyed" }, { name: "Samira Ortiz", outcome: "Met · Enjoyed" }],
         },
         {
           id: "m3", name: "Priya Nair", age: 27, minor: false, state: "Active", city: "nyc", area: "Midtown & Flatiron", x: 255, y: 115,
-          lanes: ["Business", "Friendship"], wants: "ML infra roles & founder dinners", standing: "Warm",
+          lanes: ["Career", "Friendship"], wants: "ML infra roles & founder dinners", standing: "Warm",
           pii: { phone: "(646) 555-0131", email: "priya.nair@example.com" }, calendar: false,
-          business: { role: "ML Infrastructure Lead", company: "Stealth AI", seeking: "Distributed systems hires & seed advisors" },
+          career: { role: "ML Infrastructure Lead", company: "Stealth AI", seeking: "Distributed systems hires & seed advisors" },
           connections: [{ name: "Maya Lin", outcome: "Checking availability" }],
         },
         {
           id: "m4", name: "Devon Park", age: 16, minor: true, state: "Active", city: "nyc", area: "Brownstone Brooklyn", x: 355, y: 290,
           lanes: ["Friendship"], wants: "Teen board-game meetup at Brooklyn Central Library", standing: "Minor",
           pii: { phone: "(718) 555-0190", email: "protected" }, calendar: false,
-          business: null,
+          career: null,
           connections: [{ name: "Leo Vance", outcome: "Teen friendship group (review)" }],
         },
         {
           id: "m5", name: "Samira Ortiz", age: 34, minor: false, state: "Watch", city: "sf", area: "Mission & Hayes", x: 150, y: 260,
-          lanes: ["Dating"], wants: "Quiet wine bar dates", standing: "Watch (2 flakes)",
+          lanes: ["Love"], wants: "Quiet wine bar dates", standing: "Watch (2 flakes)",
           pii: { phone: "(347) 555-0117", email: "samira.ortiz@example.com" }, calendar: true,
-          business: { role: "Product Strategist", company: "Independent", seeking: "Not active in Business lane" },
+          career: { role: "Product Strategist", company: "Independent", seeking: "Not active in Business lane" },
           connections: [{ name: "Jordan Reed", outcome: "Met · Enjoyed" }],
         },
         {
           id: "m6", name: "Leo Vance", age: 17, minor: true, state: "Hold", city: "nyc", area: "Brownstone Brooklyn", x: 415, y: 310,
           lanes: ["Friendship"], wants: "Weekend chess & indie comics group", standing: "Minor · Review hold",
           pii: { phone: "(718) 555-0177", email: "protected" }, calendar: false,
-          business: null,
+          career: null,
           connections: [{ name: "Devon Park", outcome: "Teen friendship group (review)" }],
         },
       ];
@@ -395,11 +395,11 @@
       ];
 
       const OPPS = [
-        { id: "opp-401", city: "nyc", title: "Maya × Jordan · La Cabra coffee", stage: "Review", lane: "Dating", origin: "Engine", status: "HeldForStaff", verdict: "Judge held: venue pivot #2 near quiet hours", members: ["m1", "m2"], venue: "La Cabra · East Village", deadlineMin: 42, revision: 3, hasMinor: false },
+        { id: "opp-401", city: "nyc", title: "Maya × Jordan · La Cabra coffee", stage: "Review", lane: "Love", origin: "Engine", status: "HeldForStaff", verdict: "Judge held: venue pivot #2 near quiet hours", members: ["m1", "m2"], venue: "La Cabra · East Village", deadlineMin: 42, revision: 3, hasMinor: false },
         { id: "opp-402", city: "nyc", title: "Teen tabletop group (2) · Brooklyn Library", stage: "Review", lane: "Friendship", origin: "Engine", status: "HeldForStaff", verdict: "MinorRubric check: verify all-ages hours 14:00–16:00 NY", members: ["m4", "m6"], venue: "Brooklyn Central Library · All-Ages", deadlineMin: 8, revision: 2, hasMinor: true },
-        { id: "opp-403", city: "nyc", title: "Priya × Maya · ML infra intro (video)", stage: "Checking", lane: "Business", origin: "Request", status: "ReviewApproved", verdict: "Judge approved (gpt-6-luna)", members: ["m3", "m1"], venue: "WarmEmail → ScheduledVideo (no venue on peon)", deadlineMin: 125, revision: 1, hasMinor: false },
+        { id: "opp-403", city: "nyc", title: "Priya × Maya · ML infra intro (video)", stage: "Checking", lane: "Career", origin: "Request", status: "ReviewApproved", verdict: "Judge approved (gpt-6-luna)", members: ["m3", "m1"], venue: "WarmEmail → ScheduledVideo (no venue on career)", deadlineMin: 125, revision: 1, hasMinor: false },
         { id: "opp-404", city: "nyc", title: "North Brooklyn founders table (3)", stage: "Scheduled", lane: "Friendship", origin: "Engine", status: "ReviewApproved", verdict: "Judge approved · 48h opt-out active", members: ["m1", "m2", "m3"], venue: "Devoción · Williamsburg", deadlineMin: 240, revision: 4, hasMinor: false },
-        { id: "opp-405", city: "sf", title: "Samira × Jordan · St. Jardim", stage: "Met", lane: "Dating", origin: "Second encounter", status: "ReviewApproved", verdict: "Arrival relay completed T+45m", members: ["m5", "m2"], venue: "St. Jardim · West Village", deadlineMin: 0, revision: 2, hasMinor: false },
+        { id: "opp-405", city: "sf", title: "Samira × Jordan · St. Jardim", stage: "Met", lane: "Love", origin: "Second encounter", status: "ReviewApproved", verdict: "Arrival relay completed T+45m", members: ["m5", "m2"], venue: "St. Jardim · West Village", deadlineMin: 0, revision: 2, hasMinor: false },
         { id: "opp-406", city: "nyc", title: "Late-night bar group (closed: minor signal)", stage: "Closed", lane: "Friendship", origin: "Engine", status: "ReviewStopped", verdict: "Auto-closed: minor cannot enter 21+ venue", members: ["m4", "m5"], venue: "Closed", deadlineMin: 0, revision: 1, hasMinor: true },
       ];
 
@@ -425,7 +425,7 @@
         { id: "teen-safety", label: "Teen Safety Check" },
       ];
 
-      const LAB_APP_PACKS = ["ntwrk", "slop", "peon", "friends"];
+      const LAB_APP_PACKS = ["ntwrk", "love", "career", "friendship"];
 
       const LAB_PACK_RESULTS = {
         ntwrk: [
@@ -433,17 +433,17 @@
           { arm: "Push v2", everyoneYes: "69%", accept: "78%", meetings: "49 (+19%)" },
           { arm: "Consent", everyoneYes: "77%", accept: "84%", meetings: "54 (+32%)" },
         ],
-        slop: [
+        love: [
           { arm: "Push baseline", everyoneYes: "54%", accept: "68%", meetings: "34" },
           { arm: "Push v2", everyoneYes: "62%", accept: "74%", meetings: "40 (+18%)" },
           { arm: "Consent", everyoneYes: "71%", accept: "82%", meetings: "45 (+32%)" },
         ],
-        peon: [
+        career: [
           { arm: "Push baseline", everyoneYes: "59%", accept: "71%", meetings: "29" },
           { arm: "Push v2", everyoneYes: "67%", accept: "77%", meetings: "35 (+21%)" },
           { arm: "Consent", everyoneYes: "76%", accept: "85%", meetings: "39 (+34%)" },
         ],
-        friends: [
+        friendship: [
           { arm: "Push baseline", everyoneYes: "65%", accept: "75%", meetings: "38" },
           { arm: "Push v2", everyoneYes: "72%", accept: "80%", meetings: "44 (+16%)" },
           { arm: "Consent", everyoneYes: "81%", accept: "88%", meetings: "49 (+29%)" },
@@ -490,7 +490,7 @@
         // Filters (ALL wired live!)
         range: "7d",
         city: "all", // all | nyc | sf | la | chicago | miami
-        domains: { Dating: true, Friendship: true, Business: true },
+        domains: { Love: true, Friendship: true, Career: true },
         memberFilter: "All", // All | Active | Watch | Hold | Under 18
         originFilter: "All", // All | Engine | Request | Second encounter | Player
         stateFilter: "All", // All | In review | Open | Met | Closed
@@ -908,7 +908,7 @@
                    </div>`}
             </div>` : ""}
 
-            ${state.mode === "Real" && !m.minor && m.lanes.includes("Dating") && can("safety") ? `<div class="card card-compact stack-sm" data-proto-id="slop-photo-audit">
+            ${state.mode === "Real" && !m.minor && m.lanes.includes("Love") && can("safety") ? `<div class="card card-compact stack-sm" data-proto-id="love-photo-audit">
               <div class="section-head">slop.date Photo Gallery (live adult)</div>
               ${photoOpen
                 ? `<div class="alert alert-ok">Gallery opened (audited) · 2 stored photos · Private scores withheld from member.</div>`
@@ -923,10 +923,10 @@
               <p class="muted" style="margin:0">${P.escapeHtml(m.wants)}</p>
             </div>
 
-            ${m.business ? `<div class="card card-compact stack-sm" data-proto-id="member-business-360">
-              <div class="section-head">Business 360</div>
-              <div><strong>${P.escapeHtml(m.business.role)}</strong> · ${P.escapeHtml(m.business.company)}</div>
-              <div class="muted">${P.escapeHtml(m.business.seeking)}</div>
+            ${m.career ? `<div class="card card-compact stack-sm" data-proto-id="member-career-360">
+              <div class="section-head">Career 360</div>
+              <div><strong>${P.escapeHtml(m.career.role)}</strong> · ${P.escapeHtml(m.career.company)}</div>
+              <div class="muted">${P.escapeHtml(m.career.seeking)}</div>
             </div>` : ""}
 
             <div data-proto-id="member-connections">
@@ -1043,7 +1043,7 @@
           viewHtml = `<div class="stack-sm" data-proto-id="metrics-heatmap">
             <div class="section-head">Demand &amp; Supply Heatmap by Neighborhood × Lane</div>
             <table class="data-table">
-              <thead><tr><th>Neighborhood</th><th>Dating</th><th>Friends</th><th>Work</th></tr></thead>
+              <thead><tr><th>Neighborhood</th><th>Love</th><th>Friendship</th><th>Work</th></tr></thead>
               <tbody>
                 ${rows.map((r) => `<tr>
                   <td><strong>${P.escapeHtml(r.area)}</strong></td>
@@ -1271,7 +1271,7 @@
           return `<div class="stack-sm" data-proto-id="drawer-requests">
             <div class="segments">${["Open", "Fulfilled", "None", "Answered", "All"].map((s) => `<button type="button" class="segment${state.reqSeg === s ? " active" : ""}" data-req-seg="${s}">${s}</button>`).join("")}</div>
             <table class="data-table"><thead><tr><th>Member</th><th>Lane</th><th>Request</th><th>Status</th></tr></thead><tbody>
-              <tr><td>Priya Nair</td><td>Business</td><td>Intro to senior distributed-systems engineer in NYC</td><td>${P.statusMarkHtml("primary", "Probing")}</td></tr>
+              <tr><td>Priya Nair</td><td>Career</td><td>Intro to senior distributed-systems engineer in NYC</td><td>${P.statusMarkHtml("primary", "Probing")}</td></tr>
               <tr><td>Maya Lin</td><td>Friendship</td><td>Small creative founders brunch in West Village</td><td>${P.statusMarkHtml("ok", "Booked")}</td></tr>
               <tr><td>Devon Park (16)</td><td>Friendship</td><td>Saturday teen tabletop games at library</td><td>${P.statusMarkHtml("info", "Open (MinorRubric)")}</td></tr>
             </tbody></table>
@@ -1702,7 +1702,7 @@
               </select>
             </span>
             <span class="filter-slot"${dim("Domains")}>
-              ${["Dating", "Friendship", "Business"].map((d) => `<label style="display:inline-flex;align-items:center;gap:0.2rem;font-size:0.75rem"><input type="checkbox" ${state.domains[d] ? "checked" : ""} data-dom="${d}" />${d}</label>`).join("")}
+              ${["Love", "Friendship", "Career"].map((d) => `<label style="display:inline-flex;align-items:center;gap:0.2rem;font-size:0.75rem"><input type="checkbox" ${state.domains[d] ? "checked" : ""} data-dom="${d}" />${d}</label>`).join("")}
             </span>
             <span class="filter-slot"${dim("Members")}>
               <select class="select" data-member-filter aria-label="Members">
@@ -1748,7 +1748,7 @@
             <div class="row-between"><strong>PersonLookup · Cross-app</strong><button type="button" class="btn btn-ghost btn-sm" data-toggle-lookup>Close</button></div>
             <div class="chip-row">
               <select class="select" style="width:7.5rem" data-lookup-app aria-label="App">
-                ${["ntwrk", "slop", "peon", "friends"].map((a) => `<option value="${a}"${state.lookupApp === a ? " selected" : ""}>${a}</option>`).join("")}
+                ${["ntwrk", "love", "career", "friendship"].map((a) => `<option value="${a}"${state.lookupApp === a ? " selected" : ""}>${a}</option>`).join("")}
               </select>
               <input class="input" style="flex:1" placeholder="Member id (m1–m6) or name" value="${P.escapeHtml(state.lookupQuery)}" data-lookup-input />
               <button type="button" class="btn btn-primary btn-sm" data-lookup-submit>Open</button>
@@ -2180,7 +2180,7 @@
               if (target && target.hasMinor) state.reviewActionOpp = null;
             }
           }
-          addAudit(state.teenIntrosOn ? "teenStop.resume" : "teenStop.stop", "friends+ntwrk", state.teenReason.trim());
+          addAudit(state.teenIntrosOn ? "teenStop.resume" : "teenStop.stop", "friendship+ntwrk", state.teenReason.trim());
           state.teenConfirmOpen = false;
           state.teenReason = "";
           render();

@@ -4,7 +4,7 @@ import { serveHttp, type HttpServer } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS, type AppInfo, createPublicApi, PgPeopleStore } from "../../platform/src/index.ts";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { defaultApps, defaultHostMap, devHostMap, isMcpAppId, type McpApp, type McpAppId } from "../src/apps.ts";
 import { createMcpHandler } from "../src/handler.ts";
 import { platformHooks } from "../src/hooks.ts";
@@ -53,9 +53,9 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
 
   const hostForApp: Record<McpAppId, string> = {
     ntwrk: "localhost:5101",
-    slop: "localhost:5102",
-    peon: "localhost:5103",
-    friends: "localhost:5104",
+    love: "localhost:5102",
+    career: "localhost:5103",
+    friendship: "localhost:5104",
   };
 
   async function http(
@@ -337,9 +337,9 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
     const phone = "+12125550191";
     const phoneKey = phoneHashOf(phone);
 
-    // 1. Before creating any account, user connects an MCP assistant on friends and prepares a signup draft.
-    const preSignupMcp = await connectMcpOverHttp("friends", phone);
-    const prep = await mcpToolOverHttp("friends", preSignupMcp.accessToken, "prepare_signup", {
+    // 1. Before creating any account, user connects an MCP assistant on friendship and prepares a signup draft.
+    const preSignupMcp = await connectMcpOverHttp("friendship", phone);
+    const prep = await mcpToolOverHttp("friendship", preSignupMcp.accessToken, "prepare_signup", {
       firstName: "Elena",
       homeCity: "nyc",
     });
@@ -354,11 +354,11 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
       await sql`select id from oauth.auth_requests where redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI}`,
     ).toHaveLength(1);
 
-    // 2. Same user joins slop over the web API (creating a personId without attaching it to the pre-signup friends MCP grant).
-    const slopCookie = await signInAndJoinSite("slop", phone, "Elena", 29);
+    // 2. Same user joins love over the web API (creating a personId without attaching it to the pre-signup friendship MCP grant).
+    const loveCookie = await signInAndJoinSite("love", phone, "Elena", 29);
 
     // 3. Same user clicks "Delete everything" over POST /api/me/delete.
-    const erased = await apiJson("slop", "POST", "/api/me/delete", { scope: "all" }, slopCookie);
+    const erased = await apiJson("love", "POST", "/api/me/delete", { scope: "all" }, loveCookie);
     expect(erased.status).toBe(200);
     expect(erased.json).toEqual({ ok: true });
 
@@ -369,7 +369,7 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
       await sql`select id from oauth.auth_requests where redirect_uri = ${FINISH_SIGNUP_REDIRECT_URI}`,
     ).toHaveLength(0);
 
-    const postErasureCheck = await mcpToolOverHttp("friends", preSignupMcp.accessToken, "check_status", {});
+    const postErasureCheck = await mcpToolOverHttp("friendship", preSignupMcp.accessToken, "check_status", {});
     expect(postErasureCheck.status).toBe(401);
     expect(postErasureCheck.wwwAuth).toContain('error="invalid_token"');
   });
@@ -378,14 +378,14 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
     const oldPhone = "+12125550192";
     const movedPhone = "+12125550193";
 
-    // 1. oldOwner joins friends and peon on oldPhone, connects an MCP assistant on friends, then revokes that assistant.
-    const friendsCookie = await signInAndJoinSite("friends", oldPhone, "Arthur", 31);
-    const peonCookieOld = await signInAndJoinSite("peon", oldPhone, "Arthur", 31);
-    expect(peonCookieOld).toContain("sid_peon=");
+    // 1. oldOwner joins friendship and career on oldPhone, connects an MCP assistant on friendship, then revokes that assistant.
+    const friendshipCookie = await signInAndJoinSite("friendship", oldPhone, "Arthur", 31);
+    const careerCookieOld = await signInAndJoinSite("career", oldPhone, "Arthur", 31);
+    expect(careerCookieOld).toContain("sid_career=");
 
-    const oldFriendsMcp = await connectMcpOverHttp("friends", oldPhone);
+    const oldFriendshipMcp = await connectMcpOverHttp("friendship", oldPhone);
     const [oldGrantRow] = await sql<{ id: string; phone_key: string; person_id: string }[]>`
-      select id, phone_key, person_id from oauth.grants where client_id = ${oldFriendsMcp.clientId}
+      select id, phone_key, person_id from oauth.grants where client_id = ${oldFriendshipMcp.clientId}
     `;
     expect(oldGrantRow?.person_id).toBeTruthy();
     const oldPhoneKey = oldGrantRow!.phone_key;
@@ -394,62 +394,62 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
     // 2. oldOwner changes their phone number to movedPhone over HTTP (/api/me/phone/start + /api/me/phone/confirm).
     // movePhone moves live non-cloud grants to movedPhone's hash, while revoked/expired/cloud grants remain on oldPhoneKey for 30 days.
     now += 61_000;
-    const startMove = await apiJson("friends", "POST", "/api/me/phone/start", { phone: movedPhone }, friendsCookie);
+    const startMove = await apiJson("friendship", "POST", "/api/me/phone/start", { phone: movedPhone }, friendshipCookie);
     expect(startMove.status).toBe(200);
     const confirmMove = await apiJson(
-      "friends",
+      "friendship",
       "POST",
       "/api/me/phone/confirm",
       { code: otp.last(movedPhone) },
-      friendsCookie,
+      friendshipCookie,
     );
     expect(confirmMove.status).toBe(200);
 
     // Advance past the 1-hour per-phone OTP rate window (simulating later carrier recycling of oldPhone),
     // then sign oldOwner in freshly on movedPhone.
     now += 3_660_000;
-    const movedPeonCookie = await signInSiteOnly("peon", movedPhone);
-    const movedFriendsCookie = await signInSiteOnly("friends", movedPhone);
+    const movedCareerCookie = await signInSiteOnly("career", movedPhone);
+    const movedFriendshipCookie = await signInSiteOnly("friendship", movedPhone);
 
-    // 3. A brand-new user now holds oldPhone, connects MCP assistants on peon and friends, and prepares signup drafts on both.
-    const newHolderPeonMcp = await connectMcpOverHttp("peon", oldPhone);
-    const peonPrep = await mcpToolOverHttp("peon", newHolderPeonMcp.accessToken, "prepare_signup", {
+    // 3. A brand-new user now holds oldPhone, connects MCP assistants on career and friendship, and prepares signup drafts on both.
+    const newHolderCareerMcp = await connectMcpOverHttp("career", oldPhone);
+    const careerPrep = await mcpToolOverHttp("career", newHolderCareerMcp.accessToken, "prepare_signup", {
       firstName: "Maya",
       homeCity: "sf",
     });
-    expect(peonPrep.status).toBe(200);
+    expect(careerPrep.status).toBe(200);
 
-    const newHolderFriendsMcp = await connectMcpOverHttp("friends", oldPhone);
-    const friendsPrep = await mcpToolOverHttp("friends", newHolderFriendsMcp.accessToken, "prepare_signup", {
+    const newHolderFriendshipMcp = await connectMcpOverHttp("friendship", oldPhone);
+    const friendshipPrep = await mcpToolOverHttp("friendship", newHolderFriendshipMcp.accessToken, "prepare_signup", {
       firstName: "Maya",
       homeCity: "sf",
     });
-    expect(friendsPrep.status).toBe(200);
-    const friendsPrepContent = ((friendsPrep.body?.result as Record<string, unknown> | undefined)?.structuredContent ??
+    expect(friendshipPrep.status).toBe(200);
+    const friendshipPrepContent = ((friendshipPrep.body?.result as Record<string, unknown> | undefined)?.structuredContent ??
       {}) as Record<string, unknown>;
-    const finishUrl = String(friendsPrepContent.finish_signup_url ?? "");
+    const finishUrl = String(friendshipPrepContent.finish_signup_url ?? "");
     expect(finishUrl).toContain("/oauth/finish-signup?t=");
 
-    // 4. oldOwner leaves peon (POST /api/me/delete { scope: "app" }) and then erases their entire account ({ scope: "all" }).
-    const leavePeon = await apiJson("peon", "POST", "/api/me/delete", { scope: "app" }, movedPeonCookie);
-    expect(leavePeon.status).toBe(200);
+    // 4. oldOwner leaves career (POST /api/me/delete { scope: "app" }) and then erases their entire account ({ scope: "all" }).
+    const leaveCareer = await apiJson("career", "POST", "/api/me/delete", { scope: "app" }, movedCareerCookie);
+    expect(leaveCareer.status).toBe(200);
     expect(
-      await sql`select fields from oauth.signup_drafts where phone_key = ${oldPhoneKey} and app_id = 'peon'`,
+      await sql`select fields from oauth.signup_drafts where phone_key = ${oldPhoneKey} and app_id = 'career'`,
     ).toHaveLength(1);
 
-    const eraseOldOwner = await apiJson("friends", "POST", "/api/me/delete", { scope: "all" }, movedFriendsCookie);
+    const eraseOldOwner = await apiJson("friendship", "POST", "/api/me/delete", { scope: "all" }, movedFriendshipCookie);
     expect(eraseOldOwner.status).toBe(200);
     expect(
-      await sql`select fields from oauth.signup_drafts where phone_key = ${oldPhoneKey} and app_id = 'peon'`,
+      await sql`select fields from oauth.signup_drafts where phone_key = ${oldPhoneKey} and app_id = 'career'`,
     ).toHaveLength(1);
     expect(
-      await sql`select fields from oauth.signup_drafts where phone_key = ${oldPhoneKey} and app_id = 'friends'`,
+      await sql`select fields from oauth.signup_drafts where phone_key = ${oldPhoneKey} and app_id = 'friendship'`,
     ).toHaveLength(1);
 
     // 5. newPhoneHolder opens their finish_signup_url over HTTP and still gets their prefilled firstName="Maya".
-    const newHolderSiteCookie = await signInSiteOnly("friends", oldPhone);
+    const newHolderSiteCookie = await signInSiteOnly("friendship", oldPhone);
     const finishPath = new URL(finishUrl).pathname + new URL(finishUrl).search;
-    const finishPage = await http("friends", finishPath, { cookie: newHolderSiteCookie });
+    const finishPage = await http("friendship", finishPath, { cookie: newHolderSiteCookie });
     expect(finishPage.status).toBe(200);
     const finishHtml = await finishPage.text();
     expect(finishHtml).toMatch(/name="firstName"[^>]*value="Maya"/);
@@ -465,33 +465,33 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
     ] as const) {
       if (label === "pg") {
         await store.putClient({
-          id: `cli_fp_friends_${label}`,
+          id: `cli_fp_friendship_${label}`,
           secretHash: null,
           name: "FP Friends",
           redirectUris: ["https://client.example/callback"],
           authMethod: "none",
-          app: "friends",
+          app: "friendship",
           surface: "full",
           kind: "dcr",
           createdAt: now,
         });
         await store.putClient({
-          id: `cli_fp_peon_${label}`,
+          id: `cli_fp_career_${label}`,
           secretHash: null,
-          name: "FP Peon",
+          name: "FP Career",
           redirectUris: ["https://client.example/callback"],
           authMethod: "none",
-          app: "peon",
+          app: "career",
           surface: "full",
           kind: "dcr",
           createdAt: now,
         });
       }
 
-      const gFriends: Grant = {
-        id: `grant_fp_friends_${label}`,
-        clientId: `cli_fp_friends_${label}`,
-        app: "friends",
+      const gFriendship: Grant = {
+        id: `grant_fp_friendship_${label}`,
+        clientId: `cli_fp_friendship_${label}`,
+        app: "friendship",
         phoneKey,
         personId: null,
         scopes: ["membership:read", "profile:write"],
@@ -500,51 +500,51 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
         expiresAt: now + 3_600_000,
         revokedAt: null,
       };
-      const gPeon: Grant = {
-        ...gFriends,
-        id: `grant_fp_peon_${label}`,
-        clientId: `cli_fp_peon_${label}`,
-        app: "peon",
+      const gCareer: Grant = {
+        ...gFriendship,
+        id: `grant_fp_career_${label}`,
+        clientId: `cli_fp_career_${label}`,
+        app: "career",
         resource: "http://localhost:5103/mcp",
       };
-      await store.putGrant(gFriends);
-      await store.putGrant(gPeon);
+      await store.putGrant(gFriendship);
+      await store.putGrant(gCareer);
 
-      const stepUpFriends: AuthRequest = {
-        id: `req_stepup_friends_${label}`,
+      const stepUpFriendship: AuthRequest = {
+        id: `req_stepup_friendship_${label}`,
         browserHash: "",
-        clientId: gFriends.clientId,
-        app: "friends",
+        clientId: gFriendship.clientId,
+        app: "friendship",
         redirectUri: FINISH_SIGNUP_REDIRECT_URI,
         state: null,
-        codeChallenge: gFriends.id,
+        codeChallenge: gFriendship.id,
         scopes: ["membership:read", "profile:write"],
-        resource: gFriends.resource,
+        resource: gFriendship.resource,
         e164: null,
         personId: null,
         step: "phone",
         createdAt: now,
         expiresAt: now + 600_000,
       };
-      const stepUpPeon: AuthRequest = {
-        ...stepUpFriends,
-        id: `req_stepup_peon_${label}`,
-        clientId: gPeon.clientId,
-        app: "peon",
-        codeChallenge: gPeon.id,
-        resource: gPeon.resource,
+      const stepUpCareer: AuthRequest = {
+        ...stepUpFriendship,
+        id: `req_stepup_career_${label}`,
+        clientId: gCareer.clientId,
+        app: "career",
+        codeChallenge: gCareer.id,
+        resource: gCareer.resource,
       };
-      await store.putAuthRequest(stepUpFriends);
-      await store.putAuthRequest(stepUpPeon);
+      await store.putAuthRequest(stepUpFriendship);
+      await store.putAuthRequest(stepUpCareer);
 
-      // Per-app forgetPhone removes only friends' grant and friends' finish-signup step-up request.
-      expect(await store.forgetPhone(phoneKey, phone, "friends")).toBe(1);
-      expect(await store.getAuthRequest(stepUpFriends.id)).toBeUndefined();
-      expect(await store.getAuthRequest(stepUpPeon.id)).toBeDefined();
+      // Per-app forgetPhone removes only friendship' grant and friendship' finish-signup step-up request.
+      expect(await store.forgetPhone(phoneKey, phone, "friendship")).toBe(1);
+      expect(await store.getAuthRequest(stepUpFriendship.id)).toBeUndefined();
+      expect(await store.getAuthRequest(stepUpCareer.id)).toBeDefined();
 
-      // Full forgetPhone removes remaining peon grant and its finish-signup step-up request.
+      // Full forgetPhone removes remaining career grant and its finish-signup step-up request.
       expect(await store.forgetPhone(phoneKey, phone)).toBe(1);
-      expect(await store.getAuthRequest(stepUpPeon.id)).toBeUndefined();
+      expect(await store.getAuthRequest(stepUpCareer.id)).toBeUndefined();
     }
 
     // MemoryOAuthStore.forgetPerson also preserves another phone owner's signup draft on a previously used phoneKey.
@@ -553,7 +553,7 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
     await mem.putGrant({
       id: "grant_old_owner_revoked",
       clientId: "cli_mem_1",
-      app: "friends",
+      app: "friendship",
       phoneKey: sharedKey,
       personId: "person_old_owner",
       scopes: ["membership:read", "profile:write"],
@@ -565,7 +565,7 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
     await mem.putGrant({
       id: "grant_new_owner_live",
       clientId: "cli_mem_2",
-      app: "friends",
+      app: "friendship",
       phoneKey: sharedKey,
       personId: null,
       scopes: ["membership:read", "profile:write"],
@@ -578,7 +578,7 @@ describe.skipIf(!pgAvailable)("Account erasure and app-leave MCP connector isola
       await mem.putSignupDraft(
         {
           grantId: "grant_new_owner_live",
-          app: "friends",
+          app: "friendship",
           phoneKey: sharedKey,
           fields: { firstName: "Zoe", homeCity: "nyc" },
           expiresAt: now + 600_000,

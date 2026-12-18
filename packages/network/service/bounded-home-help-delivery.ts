@@ -1,5 +1,5 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { AppId } from "../../platform/src/apps.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { AppId } from "@thenetwork/platform/apps";
 import type { BoundedHomeHelpConsent, HomeHelpConsentKey } from "../src/bounded-home-help-consent.ts";
 import { boundedHomeHelpConsentCard } from "./bounded-home-help-consent-command.ts";
 import { BlooioAdapter } from "./channel.ts";

@@ -1,7 +1,7 @@
 // Hard filters (Section 33.5). Hard constraints are never traded for score (33.1): a candidate
 // failing any of these is dropped before scoring, and the reason is counted in the run funnel.
 import type { Category, Member, MemberId } from "@thenetwork/core";
-import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isBusinessDomain, isDatingDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
+import { ADULT_AGE as CORE_ADULT_AGE, ageSideOf, canBeMatched, DAY, evaluateTagHardFilters, HOUR, isCareerDomain, isLoveDomain, isFriendshipDomain, latestDayKeyOf, plainVariants, type AgeSide } from "@thenetwork/core";
 import { candidateBackfillAllowed, initial, step, type CheckPhase } from "../../core/src/generated/candidateScreening.ts";
 import {
   groupAgeAllowed, rosterHasMinor, teenFriendCandidate, teenFriendFormat, teenFriendRole, teenIntroShape, teenRosterSizeAllowed, viaAllowedForRoster,
@@ -60,7 +60,7 @@ export function involvedMembers(c: Pick<Candidate, "participants" | "alternates"
 }
 
 const packAppOf = (w: World): string =>
-  isDatingDomain(w.pack.id) ? "slop" : isBusinessDomain(w.pack.id) ? "peon" : isFriendshipDomain(w.pack.id) ? "friends" : w.pack.id;
+  isLoveDomain(w.pack.id) ? "love" : isCareerDomain(w.pack.id) ? "career" : isFriendshipDomain(w.pack.id) ? "friendship" : w.pack.id;
 
 const friendshipLaneOf = (w: World, category: Category, lane: MatchLane | undefined): boolean => {
   const app = packAppOf(w);
@@ -145,19 +145,23 @@ export function romanceMutual(w: World, a: MemberId, b: MemberId): boolean {
   return admits(A, B) && admits(B, A);
 }
 
+const reliabilityCount = (v: number | undefined): number => (Number.isFinite(v) ? Math.max(0, v!) : 0);
+const reliabilityRoundedCount = (v: number | undefined): number => Math.round(reliabilityCount(v));
+
 export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
   const rel = w.reliability[id];
   if (!rel) return "RelOk";
-  const legacyNoShowStrikes = rel.noShows <= 0 ? 0
-    : firstNoShowStrikes + Math.max(0, rel.noShows - 1) * repeatNoShowStrikes;
+  const noShows = reliabilityCount(rel.noShows);
+  const legacyNoShowStrikes = noShows <= 0 ? 0
+    : firstNoShowStrikes + Math.max(0, noShows - 1) * repeatNoShowStrikes;
   const computedStrikes = legacyNoShowStrikes
-    + Math.max(0, Math.round(rel.lateCancels4h ?? 0)) * lateCancel4hStrikes
-    + Math.max(0, Math.round(rel.lateCancels24h ?? 0)) * lateCancel24hStrikes
-    + Math.max(0, Math.round(rel.rescheduleChurn ?? 0)) * rescheduleChurnStrikes
-    + Math.max(0, Math.round(rel.lateArrivals ?? 0)) * rescheduleChurnStrikes
-    + Math.max(0, Math.round(rel.ghostAfterYes ?? 0)) * lateCancel4hStrikes;
-  const rawStrikes = Math.max(rel.strikes !== undefined ? Math.max(0, Math.round(rel.strikes)) : 0, computedStrikes);
-  const effective = reliabilityEffectiveStrikes(rawStrikes, Math.max(0, Math.round(rel.completedSinceLastNoShow)));
+    + reliabilityRoundedCount(rel.lateCancels4h) * lateCancel4hStrikes
+    + reliabilityRoundedCount(rel.lateCancels24h) * lateCancel24hStrikes
+    + reliabilityRoundedCount(rel.rescheduleChurn) * rescheduleChurnStrikes
+    + reliabilityRoundedCount(rel.lateArrivals) * rescheduleChurnStrikes
+    + reliabilityRoundedCount(rel.ghostAfterYes) * lateCancel4hStrikes;
+  const rawStrikes = Math.max(reliabilityRoundedCount(rel.strikes), computedStrikes);
+  const effective = reliabilityEffectiveStrikes(rawStrikes, reliabilityRoundedCount(rel.completedSinceLastNoShow));
   return reliabilityTier(effective, rel.provisionalNoShow === true);
 }
 
@@ -168,14 +172,14 @@ export function memberReliabilityTier(w: World, id: MemberId): ReliabilityTier {
 export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   const rel = w.reliability[id];
   if (!rel) return 1;
-  const noShows = Math.max(0, rel.noShows ?? 0);
-  const ghostAfterYes = Math.max(0, rel.ghostAfterYes ?? 0);
-  const lateCancels4h = Math.max(0, rel.lateCancels4h ?? 0);
-  const lateCancels24h = Math.max(0, rel.lateCancels24h ?? 0);
-  const lateArrivals = Math.max(0, rel.lateArrivals ?? 0);
-  const rescheduleChurn = Math.max(0, rel.rescheduleChurn ?? 0);
+  const noShows = reliabilityCount(rel.noShows);
+  const ghostAfterYes = reliabilityCount(rel.ghostAfterYes);
+  const lateCancels4h = reliabilityCount(rel.lateCancels4h);
+  const lateCancels24h = reliabilityCount(rel.lateCancels24h);
+  const lateArrivals = reliabilityCount(rel.lateArrivals);
+  const rescheduleChurn = reliabilityCount(rel.rescheduleChurn);
   const provisional = rel.provisionalNoShow === true ? 1 : 0;
-  const hasExplicitStrikes = (rel.strikes ?? 0) > 0;
+  const hasExplicitStrikes = reliabilityCount(rel.strikes) > 0;
   if (
     noShows === 0 && ghostAfterYes === 0 && lateCancels4h === 0 && lateCancels24h === 0
     && lateArrivals === 0 && rescheduleChurn === 0 && provisional === 0 && !hasExplicitStrikes
@@ -184,7 +188,7 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
   }
   // completed90d is stored as 0 and never incremented; the clean streak
   // is the recovery evidence that actually moves.
-  const completed = Math.max(0, rel.completed90d ?? 0, rel.completedSinceLastNoShow ?? 0);
+  const completed = Math.max(reliabilityCount(rel.completed90d), reliabilityCount(rel.completedSinceLastNoShow));
   const weightedAdverse =
     1.5 * (noShows + provisional)
     + 0.6 * (ghostAfterYes + lateCancels4h)
@@ -194,7 +198,7 @@ export function memberReliabilityMultiplier(w: World, id: MemberId): number {
     + (rescheduleChurn + lateArrivals) * rescheduleChurnStrikes + ghostAfterYes * lateCancel4hStrikes;
   const countedStrikes = countedBase
     + (provisional ? (countedBase > 0 ? repeatNoShowStrikes : firstNoShowStrikes) : 0);
-  const excessStrikes = Math.max(0, (rel.strikes ?? 0) - countedStrikes);
+  const excessStrikes = Math.max(0, reliabilityCount(rel.strikes) - countedStrikes);
   const impliedNoShows = excessStrikes <= firstNoShowStrikes
     ? excessStrikes / firstNoShowStrikes
     : 1 + (excessStrikes - firstNoShowStrikes) / repeatNoShowStrikes;
@@ -239,7 +243,7 @@ export function memberVampireTierOf(w: World, id: MemberId): VampireTier {
 
 const LEAGUE_LANE_MAP: Readonly<Record<MatchLane, LeagueLane>> = {
   Friend: "LeagueFriend",
-  Date: "LeagueDate",
+  Love: "LeagueLove",
   Hire: "LeagueHire",
   Gig: "LeagueGig",
   Cofounder: "LeagueCofounder",
@@ -272,7 +276,7 @@ export function memberLeagueProfileOf(
     return {
       profile: {
         economic: 50, socialCapital: 50, domainRung: clamp100(standing ?? 50),
-        aesthetic: lane === "Date" ? clamp100(standing ?? 50) : 0,
+        aesthetic: lane === "Love" ? clamp100(standing ?? 50) : 0,
         discretion: 85, extractionRisk: 0, publicity: 15,
         verifiedEvidence: false, trajectory: 50, crossCapitalOpen: false, sharedGuild: false,
       },
@@ -285,8 +289,8 @@ export function memberLeagueProfileOf(
   const socialCapital = clamp100(((hv.capital.social.vouchQuality.value + hv.capital.social.brokerage.value + hv.capital.symbolic.peerPrestige.value) / 3) * 100);
   const rungs = Object.values(hv.capital.domainRungs).map(r => r.value * 10);
   const domainRung = rungs.length > 0 ? clamp100(Math.max(...rungs)) : clamp100(standing ?? 50);
-  const aesthetic = lane === "Date"
-    ? (hv.capital.aestheticSlopOnly ? clamp100(hv.capital.aestheticSlopOnly.overall.value * 100) : clamp100(standing ?? 50))
+  const aesthetic = lane === "Love"
+    ? (hv.capital.aestheticLoveOnly ? clamp100(hv.capital.aestheticLoveOnly.overall.value * 100) : clamp100(standing ?? 50))
     : 0;
   const discretion = clamp100(hv.behavioral.discretionVouchScore * 100);
   const baseExtraction = clamp100(hv.behavioral.extractionRiskScore * 100);
@@ -417,7 +421,7 @@ export function pairReason(
 const CHILD_NOUN = "(?:kids?|child(?:ren)?|minors?|teens?|teenagers?|toddlers?|bab(?:y|ies)|sons?|daughters?|little ones?)";
 const CHILD_AGE = "(?:1[0-7]|[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
   + "\\s*-?\\s*(?:y[./]?\\s*o\\.?|y(?:rs?)?[\\s.-]?olds?|years?[\\s.-]?olds?)"
-  + "(?!\\.?\\s+(?:startup|company|business|building|house|car|dog|cat|wine|whisky|whiskey)\\b)";
+  + "(?!\\.?\\s+(?:startup|company|career|building|house|car|dog|cat|wine|whisky|whiskey)\\b)";
 const CHILD = "(?:" + CHILD_NOUN + "|" + CHILD_AGE + ")(?![a-z0-9])";
 const CHILD_COUNT = "(?:(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\s+)?";
 const CHILD_PICKUP = "(?:my|our|your|their|his|her|the)\\s+" + CHILD_COUNT
@@ -442,7 +446,7 @@ export const SAFETY_RISK_PATTERNS: readonly string[] = [
   "\\bbaby[\\s-]?sit", "(?<!(dog|pet|cat|plant|house|bird)[\\s-]?)\\bsitters?\\b",
   "\\b(school|daycare|day care|preschool|kindergarten)[\\s-]?(pick[\\s-]?ups?|drop[\\s-]?offs?|run)\\b",
   "\\bfrom (school|daycare|day care|preschool|kindergarten)\\b",
-  // Money asks and transactional dating.
+  // Money asks and transactional love.
   "\\b(spot|front|venmo|zelle|cash ?app|paypal|wire|send|loan|lend|give)\\s+(me|us)\\b(\\W+\\w+){0,2}?\\W*(\\$\\s?\\d|\\d+\\s?(k|bucks|dollars|usd)\\b|money|cash|rent|funds?)",
   "\\b\\d+\\s?(bucks|dollars)\\b(\\W+\\w+){0,3}?\\W+(till|until|by) (friday|payday|next week|the \\d+)",
   "\\b(sugar (daddy|daddies|mommy|mommies|mama|baby|babies)|pay ?pig|findom|allowance arrangement)\\b",
@@ -688,7 +692,7 @@ function presenceReason(w: World, c: Candidate): FilterReason | null {
   const ov = w.overlap(c.participants, Math.max(start, w.now), end, c.preferredCity);
   if (!ov) {
     if (c.lane === "Cofounder" && c.participants.length === 2) {
-      const app = isBusinessDomain(w.pack.id) ? "peon" : "ntwrk";
+      const app = isCareerDomain(w.pack.id) ? "career" : "ntwrk";
       if (cofounderRemoteOk(w, c.participants[0]!, app) && cofounderRemoteOk(w, c.participants[1]!, app)) {
         c.city = c.preferredCity ?? w.get(c.participants[0]!)?.m.homeCity;
         c.window = { start: Math.max(start, w.now), end };

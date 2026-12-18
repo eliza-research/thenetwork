@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { MINUTE, SimClock } from "@thenetwork/core";
+import { MINUTE, publicAppId, SimClock } from "@thenetwork/core";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
 import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { BlooioAdapter } from "../service/channel.ts";
 import { NetworkService } from "../service/service.ts";
 import { Mini, type Spec } from "./mini.ts";
@@ -23,8 +23,8 @@ test.skipIf(!pgAvailable).each([
   const sql = new SQL(url);
   const clock = new SimClock(START_MS - 80 * MINUTE);
   const turnSecret = "synthetic-arrival-delay-signing-key";
-  const app = APPS.friends;
-  const appRuntime = "friends:nyc";
+  const app = APPS.friendship;
+  const appRuntime = "friendship:nyc";
   const people = [
     { name: "Ari", e164: "+12125550981" },
     { name: "Bren", e164: "+12125550982" },
@@ -71,7 +71,7 @@ test.skipIf(!pgAvailable).each([
     clock.set(START_MS - 15 * MINUTE);
     const input: TurnRequest = {
       messageId: "fixture-arrival-delay-then-late", channel: "blooio", transport: "imessage",
-      app: app.id, receivedAt: clock.now(), from: people[0]!.e164, to: null, text,
+      app: publicAppId(app.id), receivedAt: clock.now(), from: people[0]!.e164, to: null, text,
     };
     const body = JSON.stringify(input);
     const headers = await svcSign(turnSecret, { method: "POST", path: TURN_PATH, id: input.messageId, body, nowS: Math.floor(clock.now() / 1000) });
