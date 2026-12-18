@@ -13,57 +13,324 @@ const CHECK_LABELS: Record<keyof VouchCostReport["checks"], string> = {
 };
 const FORBIDDEN_OUTPUT = /persona|firstName|lastName|email|phone|lookup|roomWrite|appearance|bodyType|standing/i;
 const ALLOWED_IMPORT_MODULES = new Set(["node:crypto"]);
-const FORBIDDEN_IDENTIFIERS: [string, RegExp][] = [
-  ["eval", /\beval\s*\(/],
-  ["Function", /\bFunction\s*\(/],
-  ["dynamic import", /\bimport\s*\(/],
-  ["require", /\brequire\s*\(/],
-  ["process.env", /\bprocess\s*\.\s*env\b/],
-  ["process computed", /\bprocess\s*\[/],
-  ["Date", /\bDate\b/],
-  ["performance", /\bperformance\b/],
-  ["crypto global", /\bcrypto\b/],
-  ["fetch", /\bfetch\b/],
-  ["writeFile", /\bwriteFile(?:Sync)?\b/],
-  ["readFile", /\breadFile(?:Sync)?\b/],
-  ["lookup", /\blookup\b/],
-  ["roomWrite", /\broomWrite\b/],
-  ["Math.random", /\bMath\b\s*\.\s*random\b/],
-  ["Math computed", /\bMath\s*\[/],
-  ["globalThis", /\bglobalThis\b/],
-  ["window", /\bwindow\b/],
-  ["WebSocket", /\bWebSocket\b/],
-  ["XMLHttpRequest", /\bXMLHttpRequest\b/],
-  ["setTimeout", /\bsetTimeout\b/],
-  ["setInterval", /\bsetInterval\b/],
-];
-function stripCommentsAndStrings(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\/\/[^\n]*/g, " ")
-    .replace(/`(?:\\[\s\S]|[^`\\])*`/g, "''")
-    .replace(/"(?:\\[\s\S]|[^"\\])*"/g, "''")
-    .replace(/'(?:\\[\s\S]|[^'\\])*'/g, "''");
+const ALLOWED_PROCESS_PROPERTIES = new Set(["argv", "stdout", "exitCode"]);
+const BANNED_IDENTIFIER_LABELS = new Map<string, string>([
+  ["eval", "eval"],
+  ["Function", "Function"],
+  ["require", "require"],
+  ["Date", "Date"],
+  ["performance", "performance"],
+  ["crypto", "crypto global"],
+  ["fetch", "fetch"],
+  ["writeFile", "writeFile"],
+  ["writeFileSync", "writeFileSync"],
+  ["readFile", "readFile"],
+  ["readFileSync", "readFileSync"],
+  ["lookup", "lookup"],
+  ["roomWrite", "roomWrite"],
+  ["globalThis", "globalThis"],
+  ["window", "window"],
+  ["WebSocket", "WebSocket"],
+  ["XMLHttpRequest", "XMLHttpRequest"],
+  ["setTimeout", "setTimeout"],
+  ["setInterval", "setInterval"],
+]);
+const BANNED_COMPUTED_PROPERTIES = new Set([
+  "eval",
+  "Function",
+  "require",
+  "Date",
+  "performance",
+  "crypto",
+  "fetch",
+  "writeFile",
+  "readFile",
+  "lookup",
+  "roomWrite",
+  "globalThis",
+  "window",
+  "env",
+  "random",
+]);
+type SourceToken = { type: "ident" | "string" | "number" | "regex" | "template" | "punct"; value: string };
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "throw",
+  "case",
+  "do",
+  "else",
+  "yield",
+  "await",
+]);
+const REGEX_FORBIDDEN_PREFIX = new Set([")", "]", "}", "++", "--"]);
+function decodeStringEscape(source: string, index: number): [string, number] {
+  const ch = source[index];
+  if (ch === undefined) return ["", index];
+  const simple: Record<string, string> = {
+    n: "\n",
+    r: "\r",
+    t: "\t",
+    b: "\b",
+    f: "\f",
+    v: "\v",
+    "0": "\0",
+    "\\": "\\",
+    "'": "'",
+    '"': '"',
+    "`": "`",
+  };
+  if (ch in simple) return [simple[ch]!, index + 1];
+  if (ch === "x") {
+    const hex = source.slice(index + 1, index + 3);
+    if (/^[0-9a-fA-F]{2}$/.test(hex)) return [String.fromCharCode(parseInt(hex, 16)), index + 3];
+  }
+  if (ch === "u") {
+    if (source[index + 1] === "{") {
+      const end = source.indexOf("}", index + 2);
+      if (end !== -1) {
+        const hex = source.slice(index + 2, end);
+        if (/^[0-9a-fA-F]+$/.test(hex)) {
+          const cp = parseInt(hex, 16);
+          if (cp <= 0x10ffff) return [String.fromCodePoint(cp), end + 1];
+        }
+      }
+    } else {
+      const hex = source.slice(index + 1, index + 5);
+      if (/^[0-9a-fA-F]{4}$/.test(hex)) return [String.fromCharCode(parseInt(hex, 16)), index + 5];
+    }
+  }
+  if (ch === "\n") return ["", index + 1];
+  if (ch === "\r") return ["", source[index + 1] === "\n" ? index + 2 : index + 1];
+  return [ch, index + 1];
+}
+function tokenizeSource(source: string): SourceToken[] {
+  const tokens: SourceToken[] = [];
+  const n = source.length;
+  let i = 0;
+  let prev: SourceToken | undefined;
+  const push = (type: SourceToken["type"], value: string): void => {
+    const token = { type, value };
+    tokens.push(token);
+    prev = token;
+  };
+  const isIdentStart = (ch: string): boolean => /[A-Za-z_$]/.test(ch) || ch.charCodeAt(0) > 127;
+  const isIdentPart = (ch: string): boolean => /[A-Za-z0-9_$]/.test(ch) || ch.charCodeAt(0) > 127;
+  const canStartRegex = (): boolean => {
+    if (!prev) return true;
+    if (prev.type === "ident") return REGEX_PREFIX_KEYWORDS.has(prev.value);
+    if (prev.type === "punct") return !REGEX_FORBIDDEN_PREFIX.has(prev.value);
+    return false;
+  };
+  const readString = (quote: string): string => {
+    i++;
+    let value = "";
+    while (i < n) {
+      const ch = source[i]!;
+      if (ch === "\\") {
+        const [decoded, next] = decodeStringEscape(source, i + 1);
+        value += decoded;
+        i = next;
+        continue;
+      }
+      if (ch === quote) {
+        i++;
+        break;
+      }
+      if (ch === "\n") break;
+      value += ch;
+      i++;
+    }
+    return value;
+  };
+  const scanCode = (stopAtTemplateBrace: boolean): void => {
+    let braceDepth = 0;
+    while (i < n) {
+      const ch = source[i]!;
+      if (/\s/.test(ch)) {
+        i++;
+        continue;
+      }
+      if (ch === "/" && source[i + 1] === "/") {
+        i += 2;
+        while (i < n && source[i] !== "\n") i++;
+        continue;
+      }
+      if (ch === "/" && source[i + 1] === "*") {
+        i += 2;
+        while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i++;
+        i = Math.min(n, i + 2);
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        push("string", readString(ch));
+        continue;
+      }
+      if (ch === "`") {
+        i++;
+        push("template", "");
+        while (i < n) {
+          const t = source[i]!;
+          if (t === "\\") {
+            i += 2;
+            continue;
+          }
+          if (t === "`") {
+            i++;
+            push("template", "");
+            break;
+          }
+          if (t === "$" && source[i + 1] === "{") {
+            i += 2;
+            push("punct", "${");
+            scanCode(true);
+            push("punct", "}");
+            continue;
+          }
+          i++;
+        }
+        continue;
+      }
+      if (ch === "/" && canStartRegex()) {
+        let j = i + 1;
+        let inClass = false;
+        let closed = false;
+        while (j < n) {
+          const r = source[j]!;
+          if (r === "\\") {
+            j += 2;
+            continue;
+          }
+          if (r === "\n") break;
+          if (r === "[") inClass = true;
+          else if (r === "]") inClass = false;
+          else if (r === "/" && !inClass) {
+            j++;
+            while (j < n && /[A-Za-z]/.test(source[j]!)) j++;
+            closed = true;
+            break;
+          }
+          j++;
+        }
+        if (closed) {
+          push("regex", source.slice(i, j));
+          i = j;
+          continue;
+        }
+      }
+      if (isIdentStart(ch)) {
+        let j = i + 1;
+        while (j < n && isIdentPart(source[j]!)) j++;
+        push("ident", source.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(ch)) {
+        let j = i + 1;
+        while (j < n && /[0-9A-Za-z_.]/.test(source[j]!)) j++;
+        push("number", source.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (ch === "{" && stopAtTemplateBrace) {
+        braceDepth++;
+        push("punct", "{");
+        i++;
+        continue;
+      }
+      if (ch === "}" && stopAtTemplateBrace) {
+        if (braceDepth === 0) {
+          i++;
+          return;
+        }
+        braceDepth--;
+        push("punct", "}");
+        i++;
+        continue;
+      }
+      const triple = source.slice(i, i + 3);
+      if (["===", "!==", ">>>", "**=", "<<=", ">>="].includes(triple)) {
+        push("punct", triple);
+        i += 3;
+        continue;
+      }
+      const pair = source.slice(i, i + 2);
+      if (["=>", "?.", "++", "--", "==", "!=", "<=", ">=", "&&", "||", "??", "**", "<<", ">>"].includes(pair)) {
+        push("punct", pair);
+        i += 2;
+        continue;
+      }
+      push("punct", ch);
+      i++;
+    }
+  };
+  scanCode(false);
+  return tokens;
 }
 function findForbiddenSource(source: string): string[] {
-  const findings: string[] = [];
-  for (const match of source.matchAll(/\bimport\s+(?:type\s+)?(?:[^"'`;]*?\s+from\s+)?["']([^"']+)["']/g)) {
-    const spec = match[1]!;
-    if (!ALLOWED_IMPORT_MODULES.has(spec)) findings.push(`import:${spec}`);
+  const findings = new Set<string>();
+  const tokens = tokenizeSource(source);
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    const next2 = tokens[i + 2];
+    if (token.type === "string") {
+      const receiver = tokens[i - 2];
+      const computedReceiver =
+        (receiver?.type === "ident" && !REGEX_PREFIX_KEYWORDS.has(receiver.value)) ||
+        (receiver?.type === "punct" && [")", "]", "}"].includes(receiver.value));
+      if (prev?.type === "punct" && prev.value === "[" && computedReceiver && BANNED_COMPUTED_PROPERTIES.has(token.value)) {
+        findings.add(`computed property:${token.value}`);
+      }
+      continue;
+    }
+    if (token.type !== "ident") continue;
+    const value = token.value;
+    if (value === "from" && next?.type === "string") {
+      if (!ALLOWED_IMPORT_MODULES.has(next.value)) findings.add(`import:${next.value}`);
+      continue;
+    }
+    if (value === "import") {
+      if (prev?.type === "punct" && (prev.value === "." || prev.value === "?.")) continue;
+      if (next?.type === "punct" && next.value === "(") {
+        findings.add("dynamic import");
+        continue;
+      }
+      if (next?.type === "string") {
+        if (!ALLOWED_IMPORT_MODULES.has(next.value)) findings.add(`import:${next.value}`);
+        continue;
+      }
+      continue;
+    }
+    if (value === "process") {
+      if (next?.type === "punct" && next.value === "." && next2?.type === "ident" && ALLOWED_PROCESS_PROPERTIES.has(next2.value)) {
+        continue;
+      }
+      if (next?.type === "punct" && next.value === "[") findings.add("process computed");
+      else if (next?.type === "punct" && next.value === "." && next2?.type === "ident") findings.add(`process.${next2.value}`);
+      else findings.add("process");
+      continue;
+    }
+    if (value === "Math") {
+      if (next?.type === "punct" && next.value === "." && next2?.type === "ident") {
+        if (next2.value === "random") findings.add("Math.random");
+        continue;
+      }
+      if (next?.type === "punct" && next.value === "[") findings.add("Math computed");
+      else findings.add("Math");
+      continue;
+    }
+    const label = BANNED_IDENTIFIER_LABELS.get(value);
+    if (label) findings.add(label);
   }
-  for (const match of source.matchAll(/\bexport\s+(?:type\s+)?(?:\*|\{[^}]*\})\s+from\s+["']([^"']+)["']/g)) {
-    const spec = match[1]!;
-    if (!ALLOWED_IMPORT_MODULES.has(spec)) findings.push(`export:${spec}`);
-  }
-  const code = stripCommentsAndStrings(source);
-  for (const [label, pattern] of FORBIDDEN_IDENTIFIERS) {
-    if (pattern.test(code)) findings.push(label);
-  }
-  for (const match of code.matchAll(/\bprocess\s*\.\s*([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
-    const prop = match[1]!;
-    if (!new Set(["argv", "stdout", "exitCode"]).has(prop)) findings.push(`process.${prop}`);
-  }
-  return findings;
+  return [...findings];
 }
 
 const FORBIDDEN_SOURCE_SYNTHETIC = [
@@ -76,7 +343,32 @@ const FORBIDDEN_SOURCE_SYNTHETIC = [
   'const r = globalThis.Math["random"]();',
   "const secret = process.env.SECRET;",
   'const body = await fetch("https://example.com");',
+  'import fs from"fs";',
+  'import{readFileSync}from"node:fs";',
+  'import{execSync as x}from"node:child_process";',
+  'export*from"node:child_process";',
+  'import"node:child_process";',
+  'const url = "https://example.com"; const body = await fetch(url);',
+  'const url = `https://example.com/${1}`; const body = await fetch(url);',
+  'const stamp = `now=${Date.now()}`;',
+  'const t = `t=${performance.now()}`;',
+  'const r = `r=${Math.random()}`;',
+  'const fn = (0, eval); fn("1+1");',
+  'const fn = (0, Function); fn("return 1");',
+  'const secret = process["env"].SECRET;',
+  'const f = globalThis["fetch"];',
+  'const r = Math["random"]();',
 ];
+const ALLOWED_SOURCE_SYNTHETIC = [
+  'import { createHash } from "node:crypto";',
+  'const url = "https://example.com";',
+  'const label = `slot=${Math.min(1, 2)}`;',
+  "const args = process.argv.slice(2);",
+  "const out = process.stdout;",
+  'const hash = createHash("sha256").update("https://example.com").digest("hex");',
+  'const comment = "/* // fetch */";',
+];
+
 const INVALID_OPTIONS: [string, unknown][] = [
   ["options null", null],
   ["options array", []],
@@ -202,10 +494,11 @@ export async function vouchCostBlock(b: Block): Promise<void> {
   const source = readFileSync(new URL("../harness/vouchCost.ts", import.meta.url), "utf8");
   const sourceFindings = findForbiddenSource(source);
   const syntheticSourceFindings = FORBIDDEN_SOURCE_SYNTHETIC.filter(snippet => findForbiddenSource(snippet).length === 0);
+  const allowedSourceFindings = ALLOWED_SOURCE_SYNTHETIC.filter(snippet => findForbiddenSource(snippet).length > 0);
   b.gate(
     "vouch-cost harness rejects I/O, network, lookup, room writes, wall clock, Math.random and process.env source patterns",
-    sourceFindings.length === 0 && syntheticSourceFindings.length === 0,
-    [...sourceFindings, ...syntheticSourceFindings].join(",") || `source clean; ${FORBIDDEN_SOURCE_SYNTHETIC.length}/${FORBIDDEN_SOURCE_SYNTHETIC.length} synthetic bypasses rejected`,
+    sourceFindings.length === 0 && syntheticSourceFindings.length === 0 && allowedSourceFindings.length === 0,
+    [...sourceFindings, ...syntheticSourceFindings, ...allowedSourceFindings.map(snippet => `benign:${snippet}`)].join(",") || `source clean; ${FORBIDDEN_SOURCE_SYNTHETIC.length}/${FORBIDDEN_SOURCE_SYNTHETIC.length} synthetic bypasses rejected; ${ALLOWED_SOURCE_SYNTHETIC.length}/${ALLOWED_SOURCE_SYNTHETIC.length} benign snippets accepted`,
   );
   const optionFailures = INVALID_OPTIONS.filter(([, input]) => !rejectsOptions(input)).map(([label]) => label);
   b.gate(
