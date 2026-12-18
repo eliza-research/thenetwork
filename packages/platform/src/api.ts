@@ -1,3 +1,5 @@
+import { parseCloudJson } from "@thenetwork/core/svc/cloud";
+import { publicAppId, toAppId } from "../../core/src/types.ts";
 import { setTimeout as waitForMs } from "node:timers/promises";
 // The public API that the four sites call at same-origin /api/* (platform plan 3.3, option A).
 // Responses never name or reveal another app, and /api/auth/otp/start answers the same body, after
@@ -13,17 +15,17 @@ import { setTimeout as waitForMs } from "node:timers/promises";
 // Mount it in any serveHttp fetch:
 //   const api = createPublicApi({ store, otp, turnstile });
 //   serveHttp({ fetch: async (req, server) => (await api.fetch(req, server)) ?? new Response("not found", { status: 404 }) });
-import { NETWORK_SITES, NETWORK_FRESH_PERSON_SITES, type CloudGrantAuthority } from "../../core/src/svc/network-delegation.ts";
-import { initial as enrollmentInitial, signupAccountViewMatches, step as stepEnrollment } from "../../core/src/generated/siteEnrollment.ts";
-import { calendarInvitePath } from "../../core/src/generated/calendarInvite.ts";
-import { phoneChangeRetryAfterSeconds, signInAfterMove } from "../../core/src/generated/phoneChange.ts";
-import { cloudJoinPrefillCanRead, fragmentAgeAccepted, fragmentNameMax } from "../../core/src/generated/browserJoin.ts";
-import { callbackFailureCode, cloudIdentityTimesValid, cloudIssuedAtWithinSkew, cloudSessionStartedAt, failedCallbackReturnsToPage, liveBeforeDeadline, type CallbackPage } from "../../core/src/generated/cloudSignIn.ts";
+import { NETWORK_SITES, NETWORK_FRESH_PERSON_SITES, type CloudGrantAuthority } from "@thenetwork/core/svc/network-delegation";
+import { initial as enrollmentInitial, signupAccountViewMatches, step as stepEnrollment } from "@thenetwork/core/rules/siteEnrollment";
+import { calendarInvitePath } from "@thenetwork/core/rules/calendarInvite";
+import { phoneChangeRetryAfterSeconds, signInAfterMove } from "@thenetwork/core/rules/phoneChange";
+import { cloudJoinPrefillCanRead, fragmentAgeAccepted, fragmentNameMax } from "@thenetwork/core/rules/browserJoin";
+import { callbackFailureCode, cloudIdentityTimesValid, cloudIssuedAtWithinSkew, cloudSessionStartedAt, failedCallbackReturnsToPage, liveBeforeDeadline, type CallbackPage } from "@thenetwork/core/rules/cloudSignIn";
 import { completeCloudSignIn } from "../../core/src/vibe/cloudSignInShell.js";
 import {
   type AuthorityCheck, type CloudResponse, canCheckGrantDelegation, canCheckGrantOwner, canFinishCloudCheck, cloudCachePublication,
   grantExpiresAt, grantResourceMatches, initial as authorityInitial, step as stepAuthority,
-} from "../../core/src/generated/cloudAuthority.ts";
+} from "@thenetwork/core/rules/cloudAuthority";
 import { devLoopbackOrigin, isLoopbackHostname } from "../../core/src/dev-loopback.ts";
 import { productionCloudDelegation } from "./cloud-delegation.ts";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
@@ -34,7 +36,7 @@ import { getTagNode, isKnownTagId, isProtectedCulturalFacet, maxActiveTagsPerMem
 import { devShortcutsAllowed, type Env } from "./env.ts";
 import { devOtpCodeFromEnv, type OtpProvider, OtpService, type OtpLimits } from "./otp.ts";
 import { maskPhone, normalizePhone } from "./phone.ts";
-import { readCappedText } from "./body.ts";
+import { readCappedText } from "@thenetwork/core/body";
 import { resolveConsent } from "./consent.ts";
 import { verifyProxyHeaders } from "./proxy.ts";
 import { SessionService, SESSION_TTL_MS, tokenHash, signupAccountView } from "./sessions.ts";
@@ -88,7 +90,7 @@ export interface PublicApiOptions extends AccountHooks {
   proxySecret?: string;
   now?: () => number;
   env?: Env;
-  /** Behind the dev site proxy (scripts/sites-dev.ts), which rewrites Host: read X-Forwarded-Host instead. Dev only (refused elsewhere). */
+  /** Behind the dev site proxy (apps/site/dev.ts), which rewrites Host: read X-Forwarded-Host instead. Dev only (refused elsewhere). */
   trustForwardedHost?: boolean;
   /** The client IP (overrides the rules above; tests). */
   ipOf?: (req: Request, peer?: string) => string;
@@ -222,7 +224,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       const origins=stagingSiteOrigins(env);
       if (env.PLATFORM_ENV !== "staging" || env.NETWORK_CLOUD_AUTH_LOGIN_ORIGIN !== "https://cloud.eliza.app"
         || env.NETWORK_CLOUD_AUTH_API_ORIGIN !== "https://api.eliza.app" || (env.SERVICE_TURN_SECRET?.length ?? 0) < 32
-        || env.NETWORK_CLOUD_AUTH_SITE_ORIGIN || Object.keys(origins).sort().join() !== "friends,ntwrk,peon,slop"
+        || env.NETWORK_CLOUD_AUTH_SITE_ORIGIN || Object.keys(origins).length !== Object.keys(NETWORK_FRESH_PERSON_SITES).length
         || Object.entries(NETWORK_FRESH_PERSON_SITES).some(([app,origin]) => origins[app as AppId] !== origin)) throw new Error("Cloud auth needs the exact existing fresh-person Pages realm");
       return { loginOrigin: "https://cloud.eliza.app", apiOrigin: "https://api.eliza.app", siteOrigin: NETWORK_FRESH_PERSON_SITES.ntwrk, serverToken: "" };
     }
@@ -313,8 +315,10 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       const decipher = createDecipheriv("aes-256-gcm", sealKey, Buffer.from(iv, "base64url"));
       decipher.setAAD(Buffer.from(kind));
       decipher.setAuthTag(raw.subarray(raw.length - 16));
-      const parsed = JSON.parse(Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]).toString());
-      return parsed && typeof parsed === "object" && parsed.kind === kind ? parsed : null;
+      const rawJson = Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]).toString();
+      // Compare the grant envelope exactly as sealed, including its original app spelling.
+      const parsed: unknown = kind === "cloud-grant" ? JSON.parse(rawJson) : parseCloudJson(rawJson);
+      return parsed && typeof parsed === "object" && "kind" in parsed && parsed.kind === kind ? parsed : null;
     } catch { return null; }
   };
   const oauthReturnPath = (path: unknown): path is string => typeof path === "string" && path.length === "/oauth/cloud-return?rid=".length+22 && /^\/oauth\/cloud-return\?rid=[A-Za-z0-9_-]{22}$/.test(path);
@@ -327,7 +331,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
     const receipt = prefill ? randomBytes(16).toString("hex") : undefined;
     const value=seal("cloud-pending",{app,state,verifier,returnPath,until:now()+300_000,prefill,receipt});
     const authorize=new URL("/network/sign-in",cloud.loginOrigin);
-    if(productionCloud){authorize.searchParams.set("app",app);authorize.searchParams.set("realm",cloudRealm);}else authorize.searchParams.set("networkSite",cloud.siteOrigin);
+    if(productionCloud){authorize.searchParams.set("app", publicAppId(app));authorize.searchParams.set("realm",cloudRealm);}else authorize.searchParams.set("networkSite",cloud.siteOrigin);
     authorize.searchParams.set("state",state);authorize.searchParams.set("challenge",Buffer.from(challenge).toString("hex"));
     const name=dev?`cloud_pending_${app}`:"__Secure-cloud_pending";
     return {url:authorize.href,receipt,setCookie:`${name}=${value}; Path=/api/auth/cloud; HttpOnly; SameSite=Lax; Max-Age=300${dev?"":"; Secure"}`};
@@ -346,7 +350,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
   }
   const identityName = (app: AppId) => (dev ? `cloud_identity_${app}` : "__Host-cloud_identity");
   const identityCookie = (app: AppId, value: string, age: number) => `${identityName(app)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${dev ? "" : "; Secure"}`;
-  const joinPrefillName = dev ? "cloud_join_prefill_peon" : "__Secure-cloud_join_prefill";
+  const joinPrefillName = dev ? "cloud_join_prefill_career" : "__Secure-cloud_join_prefill";
   const joinPrefillCookie = (value: string, age: number) => `${joinPrefillName}=${value}; Path=/api/me; HttpOnly; SameSite=Strict; Max-Age=${age}${dev ? "" : "; Secure"}`;
   // Non-production can reuse positive validations for 60 seconds per session.
   const VALIDATION_TTL_MS = o.cloudValidationTtlMs ?? 60_000;
@@ -509,7 +513,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
         if (!cloud) return json(404, {ok: false, error: "not_found"});
         const returnPath = b.returnPath === "/join.html" ? "/join" : sitePageReturnPath(b.returnPath) ? b.returnPath : null;
         if (!returnPath) return json(400, {ok: false, error: "invalid"});
-        const handoff=await startCloudHandoff(appId,returnPath,appId === "peon" && returnPath === "/join" ? readJoinPrefill(b.prefill) : undefined);
+        const handoff=await startCloudHandoff(appId,returnPath,appId === "career" && returnPath === "/join" ? readJoinPrefill(b.prefill) : undefined);
         if(!handoff)return json(404,{ok:false,error:"not_found"});
         return json(200,{url:handoff.url,receipt:handoff.receipt},{"set-cookie":handoff.setCookie});
       }
@@ -568,7 +572,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           responseHeaders.append("set-cookie", pendingCookie("", 0));
           responseHeaders.append("set-cookie", cookie(appId, token, age));
           responseHeaders.append("set-cookie", identityCookie(appId, delegatedIdentity, age));
-          if (appId === "peon" && result.returnPath === "/join" && typeof pending?.receipt === "string" && typeof pending.until === "number") {
+          if (appId === "career" && result.returnPath === "/join" && typeof pending?.receipt === "string" && typeof pending.until === "number") {
             const prefill = readJoinPrefill(pending.prefill);
             const until = Math.min(pending.until, session.expiresAt);
             const at = now();
@@ -673,7 +677,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             ? await accounts.memberDomains(c.person.id, who.e164)
             : undefined;
           const receipt = req.headers.get("x-ntwrk-join-receipt");
-          const carry = appId === "peon" && receipt ? unseal("cloud-join-prefill", cookies.get(joinPrefillName)) : null;
+          const carry = appId === "career" && receipt ? unseal("cloud-join-prefill", cookies.get(joinPrefillName)) : null;
           const receiptMatches = !!carry && receipt === carry.receipt;
           const joinPrefill = carry && typeof carry.until === "number" && cloudJoinPrefillCanRead(
             c.canJoin && carry.app === appId, receiptMatches, carry.sessionHash === authenticated.session.tokenHash, now(), carry.until,
@@ -716,7 +720,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           }
           const { enabledDomains, availableDomains } = await accounts.memberDomains(person.id, who.e164);
           const minorSignal = await o.store.minorSignalOpen(person.id);
-          const isAdult = !minorSignal && availableDomains.includes("business") && availableDomains.includes("dating");
+          const isAdult = !minorSignal && availableDomains.includes("career") && availableDomains.includes("love");
           const includeDetails = url.searchParams.get("details") === "1";
           const savedWorkModes = isAdult ? await o.store.getWorkModes(person.id) : undefined;
           const prefsHost = memberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null);
@@ -814,12 +818,12 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           if (activeMemberships.length === 0) return json(403, { ok: false, error: "not_member" });
           const beforeDomains = await accounts.memberDomains(person.id, who.e164);
           const minorSignalBefore = await o.store.minorSignalOpen(person.id);
-          const isAdult = !minorSignalBefore && beforeDomains.availableDomains.includes("business") && beforeDomains.availableDomains.includes("dating");
+          const isAdult = !minorSignalBefore && beforeDomains.availableDomains.includes("career") && beforeDomains.availableDomains.includes("love");
           if (!isAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
             return json(403, {
               ok: false,
               error: "domain_not_allowed",
-              blocked: [{ domain: "business", reason: "minor_restricted" }],
+              blocked: [{ domain: "career", reason: "minor_restricted" }],
               enabledDomains: beforeDomains.enabledDomains,
               availableDomains: beforeDomains.availableDomains,
             });
@@ -888,13 +892,13 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
           const extendedResult = await o.store.withLock(`join:${who.e164}`, async () => {
             const lockedDomains = await accounts.memberDomains(person.id, who.e164);
             const lockedMinorSignal = await o.store.minorSignalOpen(person.id);
-            const lockedIsAdult = !lockedMinorSignal && lockedDomains.availableDomains.includes("business") && lockedDomains.availableDomains.includes("dating");
+            const lockedIsAdult = !lockedMinorSignal && lockedDomains.availableDomains.includes("career") && lockedDomains.availableDomains.includes("love");
             if (!lockedIsAdult && (parsedWorkModes !== undefined || rawExchangeEnabled === true)) {
               return {
                 blockedResponse: json(403, {
                   ok: false,
                   error: "domain_not_allowed",
-                  blocked: [{ domain: "business", reason: "minor_restricted" }],
+                  blocked: [{ domain: "career", reason: "minor_restricted" }],
                   enabledDomains: lockedDomains.enabledDomains,
                   availableDomains: lockedDomains.availableDomains,
                 }),
@@ -933,7 +937,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
             const hostMembership =
               latestMemberships.find(m => m.state !== "removed" && m.state !== "invited" && typeof m.profile?.lanesPreferences === "object" && m.profile.lanesPreferences !== null)
               ?? latestMemberships.find(m => m.app === "ntwrk" && m.state !== "removed" && m.state !== "invited")
-              ?? latestMemberships.find(m => m.app === "friends" && m.state !== "removed" && m.state !== "invited")
+              ?? latestMemberships.find(m => m.app === "friendship" && m.state !== "removed" && m.state !== "invited")
               ?? latestMemberships.find(m => m.state !== "removed" && m.state !== "invited");
             const prevPrefs = (hostMembership?.profile?.lanesPreferences ?? {}) as { exchangeEnabled?: unknown; publicTags?: unknown };
             const nextExchangeEnabled = lockedIsAdult
@@ -1142,7 +1146,7 @@ export function createPublicApi(o: PublicApiOptions): PublicApi {
       if (!productionDelegation || !authority) return "invalid";
       const envelope = stepAuthority(authorityInitial, {
         type: "checkGrantEnvelope",
-        envelopeValid: authority.version===1 && authority.app===grant.app && authority.resource===grant.resource
+        envelopeValid: authority.version===1 && toAppId(authority.app)===grant.app && authority.resource===grant.resource
           && authority.phoneKey===grant.phoneKey && Number.isSafeInteger(authority.issuedAt) && cloudIssuedAtWithinSkew(authority.issuedAt*1000, now())
           && Number.isSafeInteger(authority.expiresAt)
           && typeof authority.sealed==="string" && authority.sealed.length<=16000,

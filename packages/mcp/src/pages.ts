@@ -2,18 +2,13 @@
 import { createHash } from "node:crypto";
 import { createElement as h, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { type AuthPage, type Reply, alwaysFieldErrorStaysOnItsPage, initial, isPhoneFieldReply, showReply } from "../../core/src/generated/authorizationPages.ts";
-import type { AppKey } from "../../core/src/generated/brandIdentity.ts";
-import { type RemoveReply, canChooseRemoval, canConfirmRemoval, chooseRemoval, confirmRemoval, initial as consentsInitial, load } from "../../core/src/generated/connectedAssistants.ts";
-import { brandIdFor } from "../../ui/src/brand/landing.ts";
-import { AuthCodeView, type CodeFieldError } from "../../ui/src/components/AuthCodeView.tsx";
-import { type AuthMessage, AuthMessageView } from "../../ui/src/components/AuthMessageView.tsx";
-import { AuthPhoneView, type PhoneFieldError } from "../../ui/src/components/AuthPhoneView.tsx";
-import { AuthShell } from "../../ui/src/components/AuthShell.tsx";
-import { AuthSignupView, type AuthSignupViewProps } from "../../ui/src/components/AuthSignupView.tsx";
-import { ConnectedAssistantsView } from "../../ui/src/components/ConnectedAssistantsView.tsx";
-import { ConsentView } from "../../ui/src/components/ConsentView.tsx";
-import { Link } from "../../ui/src/components/Link.tsx";
+import { type AuthPage, type Reply, alwaysFieldErrorStaysOnItsPage, initial, isPhoneFieldReply, showReply } from "@thenetwork/core/rules/authorizationPages";
+import type { AppKey } from "@thenetwork/core/rules/brandIdentity";
+import { type RemoveReply, canChooseRemoval, canConfirmRemoval, chooseRemoval, confirmRemoval, initial as consentsInitial, load } from "@thenetwork/core/rules/connectedAssistants";
+import {
+  AuthCodeView, type AuthMessage, AuthMessageView, AuthPhoneView, AuthShell, AuthSignupView, type AuthSignupViewProps,
+  brandIdFor, type CodeFieldError, ConnectedAssistantsView, ConsentView, Link, type PhoneFieldError,
+} from "@thenetwork/ui/auth";
 import { devLoopbackUrl, isLoopbackHostname, isSimulationLoopbackAllowed, type DevLoopbackEnv } from "../../core/src/dev-loopback.ts";
 import { connectorApp, type McpApp } from "./apps.ts";
 import { connectorCss, styleSource } from "./pages/styles.ts";
@@ -57,7 +52,7 @@ export function resolveMcpTurnstileScript(env: DevLoopbackEnv = process.env): { 
 }
 
 /**
- * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (dating, business)
+ * Progressive-enhancement script for AuthSignupView: disables adult-only lanes (love, career)
  * when the entered birthday indicates age 13-17 (UTC-12), while leaving < 13 submittable to the server.
  */
 export const SIGNUP_LANE_AGE_SCRIPT =

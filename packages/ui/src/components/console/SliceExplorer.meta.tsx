@@ -26,19 +26,19 @@ export const meta: ComponentMeta<SliceExplorerProps> = {
     labels: ["D1", "D2", "D3", "D4", "D5"],
     series: [
       { id: "ntwrk", label: "ntwrk", values: [12, 18, 22, 27, 35] },
-      { id: "friends", label: "friends", values: [8, 11, 14, 19, 24] },
+      { id: "friendship", label: "friendship", values: [8, 11, 14, 19, 24] },
     ],
     rows: [
       { day: "D1", app: "ntwrk", intros_sent: 12 },
-      { day: "D2", app: "friends", intros_sent: 11 },
+      { day: "D2", app: "friendship", intros_sent: 11 },
     ],
     onExport: fn(),
     enableSql: true,
     onRunSql: fn(),
     sqlColumns: ["day", "lane", "events"],
     sqlRows: [
-      { day: "2026-11-26", lane: "friends", events: 42 },
-      { day: "2026-11-27", lane: "friends", events: 58 },
+      { day: "2026-11-26", lane: "friendship", events: 42 },
+      { day: "2026-11-27", lane: "friendship", events: 58 },
     ],
   },
   examples: {

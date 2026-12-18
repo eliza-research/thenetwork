@@ -1,13 +1,13 @@
 // OAuthStore on Postgres (the oauth schema, db/oauth.sql). migrate() applies the schema; it only
 // creates what is missing, so it is safe to run at every start.
-import { fileAt } from "../../core/src/runtime/files.ts";
+import { fileAt } from "@thenetwork/core/runtime/files";
 import { join } from "node:path";
-import { SQL } from "../../core/src/runtime/postgres.ts";
-import { removalFormMayRevoke } from "../../core/src/generated/connectedAssistants.ts";
-import { signupPrefillAllowed, useSignupPrefill as markSignupPrefillUsed } from "../../core/src/generated/authorizationPages.ts";
-import { decideProfileClaim, type ProfileClaim } from "../../core/src/generated/mcpProfileSubmission.ts";
-import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "../../core/src/generated/mcpSignupDraft.ts";
-import { parseState as parseHandoff } from "../../core/src/generated/agentPhoneHandoff.ts";
+import { SQL } from "@thenetwork/core/runtime/postgres";
+import { removalFormMayRevoke } from "@thenetwork/core/rules/connectedAssistants";
+import { signupPrefillAllowed, useSignupPrefill as markSignupPrefillUsed } from "@thenetwork/core/rules/authorizationPages";
+import { decideProfileClaim, type ProfileClaim } from "@thenetwork/core/rules/mcpProfileSubmission";
+import { signupDraftCanPrepare, signupDraftExpired, signupDraftGrantAllowed, signupDraftUnique } from "@thenetwork/core/rules/mcpSignupDraft";
+import { parseState as parseHandoff } from "@thenetwork/core/rules/agentPhoneHandoff";
 import type { McpAppId } from "./apps.ts";
 import { CLIENT_UNUSED_MS, FINISH_SIGNUP_REDIRECT_URI, GRANT_KEEP_MS, checkCodeExchange, checkRefreshRotation, samePendingAuthPage, type AssistantGrantCandidate, type AuditRow, type AuthCode, type AuthRequest, type AuthRequestPage, type CodeExchange, type ConsentGrantWrites, type Grant, BrowserGrantRemoval, type OAuthClient, type OAuthStore, type ProfileSubmissionGrant, type RefreshRotation, type SignupDraft, type SignupDraftFields, type SignupPrefillAsk, type Token } from "./store.ts";
 

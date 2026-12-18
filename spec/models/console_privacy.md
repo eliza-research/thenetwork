@@ -42,7 +42,7 @@ Production chooses its view class with [Observatory staff permissions](../staffP
 //   declined, weekly and community (ObsMember in types.ts, written by sources/real.ts), which countsMember keeps.
 //
 // BOUNDS
-//   One caller, one member, one opportunity, one person. Four apps (slop is private). Reasons of
+//   One caller, one member, one opportunity, one person. Four apps (love is private). Reasons of
 //   length 0..7. Each run is at most max-steps events.
 //
 // RUN (from the repository root; quint 0.33.1)
@@ -133,10 +133,10 @@ module console_privacy {
   pure def crossAppShown(crossApp: bool, real: bool): bool = crossApp and real
 
   // ---------------------------------------------------------------- shell (shape.ts, people.ts, apps.tsx)
-  pure val APPS = List("ntwrk", "slop", "peon", "friends")
-  // PRIVATE_APPS in apps.ts is {"slop"} today. The model also lets friends be private, so that a
+  pure val APPS = List("ntwrk", "love", "career", "friendship")
+  // PRIVATE_APPS in apps.ts is {"love"} today. The model also lets friendship be private, so that a
   // person can hold two private memberships (the one-line rule of holdLines then has force).
-  pure val PRIVATE_CHOICES = Set(Set("slop"), Set("slop", "friends"))
+  pure val PRIVATE_CHOICES = Set(Set("love"), Set("love", "friendship"))
   pure val MEMBER_KEYS = Set("id", "name", "age", "minor", "ageUnknown", "trust", "occupation", "controlled", "area", "counters",
                              "declined", "weekly", "calendar", "community")
   // Fields that tell the member's age band. declined: declined at join (under 13); community "declined" says
@@ -257,7 +257,7 @@ module console_privacy {
 
   // apps.tsx AppPanel: the Open button is on only with a reason of PERSON_REASON_MIN characters.
   action openPanel = {
-    nondet app = Set("ntwrk", "slop", "peon", "friends").oneOf()
+    nondet app = Set("ntwrk", "love", "career", "friendship").oneOf()
     nondet len = 0.to(7).oneOf()
     all {
       reasonOk(len),
@@ -291,7 +291,7 @@ module console_privacy {
   val oracleOnlyWhenShown: bool =
     oracleSent.oracle implies (oracleSent.lens or oppResolved(oracleSent.state) or oracleSent.unsafe)
 
-  // Rule: PRD 40.3 (dating stays private); people.ts summary; types.ts PersonSummary.privateApps.
+  // Rule: PRD 40.3 (love stays private); people.ts summary; types.ts PersonSummary.privateApps.
   // Code: people.ts summary returns no membership row for a private app.
   // A private app never shows in the summary's memberships.
   val privateNotListed: bool = shownApps.indices().forall(i => not(isPrivateApp(privateApps, shownApps[i])))
@@ -346,15 +346,15 @@ module console_privacy {
   run holdLinesTest = {
     val rs = [
       { app: "ntwrk", hidden: false, hold: true, restricted: true, recycled: false },
-      { app: "slop", hidden: true, hold: true, restricted: true, recycled: true },
-      { app: "slop", hidden: true, hold: false, restricted: true, recycled: false },
-      { app: "peon", hidden: false, hold: false, restricted: false, recycled: true },
+      { app: "love", hidden: true, hold: true, restricted: true, recycled: true },
+      { app: "love", hidden: true, hold: false, restricted: true, recycled: false },
+      { app: "career", hidden: false, hold: false, restricted: false, recycled: true },
     ]
     assert(holdLines(rs) == [
       { row: 0, app: "ntwrk", level: "hold" },
       { row: 0, app: "ntwrk", level: "restricted" },
       { row: -1, app: "*", level: "restricted" },
-      { row: 3, app: "peon", level: "recycled_number" },
+      { row: 3, app: "career", level: "recycled_number" },
     ])
   }
 
@@ -368,7 +368,7 @@ module console_privacy {
 
   // namesApp hides the private app on hold and block lines; the cross-app button needs both conditions.
   run namesAppTest = assert(and {
-    not(namesApp(ANY_APP)), namesApp("peon"), namesApp(blockOrigin("slop", false)), not(namesApp(blockOrigin("slop", true))),
+    not(namesApp(ANY_APP)), namesApp("career"), namesApp(blockOrigin("love", false)), not(namesApp(blockOrigin("love", true))),
     crossAppShown(true, true), not(crossAppShown(true, false)), not(crossAppShown(false, true)),
   })
 

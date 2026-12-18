@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { CITY_TZ, cityTimezone, isVenueOpenAt, MINUTE, localParts } from "@thenetwork/core";
 import { plans } from "@thenetwork/engine";
-import { monthlyGatheringReview, monthlyGatheringStaffAllowed, monthlyGatheringWindowAllowed, type GatheringPhase } from "../../core/src/generated/monthlyGathering.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import { allowed, rolesFor } from "../../../apps/observatory/src/staff.ts";
-import type { StaffUser } from "../../../apps/observatory/src/types.ts";
-import type { AppId } from "../../platform/src/apps.ts";
-import { readCappedText } from "../../platform/src/body.ts";
+import { monthlyGatheringReview, monthlyGatheringStaffAllowed, monthlyGatheringWindowAllowed, type GatheringPhase } from "@thenetwork/core/rules/monthlyGathering";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import { allowed, rolesFor } from "@thenetwork/platform/staff";
+import type { StaffUser } from "@thenetwork/platform/staff-types";
+import type { AppId } from "@thenetwork/platform/apps";
+import { readCappedText } from "@thenetwork/core/body";
 import { PLAN_VENUES } from "../src/plans.ts";
 import { listActiveVenues } from "./meetup-store.ts";
 import { readPublicEvents } from "./public-events.ts";

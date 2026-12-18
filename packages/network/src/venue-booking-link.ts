@@ -1,6 +1,6 @@
 import { LAUNCH_CITIES, seedVenuesForCity, type CityId, type VenueRecord } from "@thenetwork/core";
-import { cofounderDeliveryIdPrefix } from "../../core/src/generated/cofounderDispatch.ts";
-import { venueBookingLinkAllowed, venueBookingLinkMayDeliver } from "../../core/src/generated/venueBookingLink.ts";
+import { cofounderDeliveryIdPrefix } from "@thenetwork/core/rules/cofounderDispatch";
+import { venueBookingLinkAllowed, venueBookingLinkMayDeliver } from "@thenetwork/core/rules/venueBookingLink";
 import { VENUES } from "./geo.ts";
 
 interface VenueBooking {

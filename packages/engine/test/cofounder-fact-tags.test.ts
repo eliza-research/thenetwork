@@ -32,7 +32,7 @@ describe("cofounderFactTags role seeks", () => {
       "cofounder_role:product_design",
       "cofounder_role:gtm_ops",
     ]);
-    expect(cofounderFactTags(facts("BusinessCofounder", "MustHave")).seeks).toEqual([
+    expect(cofounderFactTags(facts("CareerCofounder", "MustHave")).seeks).toEqual([
       "cofounder_role:technical",
       "cofounder_role:product_design",
     ]);

@@ -1,7 +1,7 @@
-import { gatheringRsvpWindow } from "../../core/src/generated/monthlyGatheringRsvp.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
+import { gatheringRsvpWindow } from "@thenetwork/core/rules/monthlyGatheringRsvp";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
 import { currentGatheringMember, rankGatheringInvitees, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
 import type { NetworkRuntime } from "./runtime.ts";
 

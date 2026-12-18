@@ -64,7 +64,7 @@ export interface ExternalRecProvider {
 }
 
 export interface ExternalRecQueryOptions {
-  readonly appId: "ntwrk" | "slop" | "peon" | "friends";
+  readonly appId: "ntwrk" | "love" | "career" | "friendship";
   readonly city: City;
   readonly domain: ExternalRecDomain;
   readonly kind: ExternalRecKind;

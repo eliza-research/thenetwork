@@ -1,8 +1,8 @@
-import type { SQL } from "../../core/src/runtime/postgres.ts";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   turnWatchComplianceAfterMs, turnWatchOverdue, turnWatchPossibleCompliance, turnWatchReplyAfterMs, turnWatchUnconfirmed, turnWatchWindowMs,
   type TurnWatchCondition, type TurnWatchReceipt,
-} from "../../core/src/generated/opsAlertDispatch.ts";
+} from "@thenetwork/core/rules/opsAlertDispatch";
 import { signedTurnAwaitingResolution } from "./inbox.ts";
 
 interface TurnWatchCount {

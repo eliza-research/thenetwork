@@ -1,11 +1,11 @@
 import { attention } from "@thenetwork/engine";
-import type { QueueRow, RecipientCheck } from "../../blooio/src/outbound-queue.ts";
+import type { QueueRow, RecipientCheck } from "@thenetwork/blooio/queue";
 import {
   gatheringInvitationMayAdmit, gatheringInvitationRecipientCurrent, gatheringInvitationReviewCurrent, monthlyGatheringInvitePrefix,
-} from "../../core/src/generated/monthlyGatheringDelivery.ts";
-import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Accounts } from "../../platform/src/accounts.ts";
-import type { AppInfo } from "../../platform/src/apps.ts";
+} from "@thenetwork/core/rules/monthlyGatheringDelivery";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
+import type { Accounts } from "@thenetwork/platform/accounts";
+import type { AppInfo } from "@thenetwork/platform/apps";
 import { gatheringEventPreference, storedGatheringInviteRecipientCurrent, type NetworkState } from "../src/network.ts";
 import { BlooioAdapter } from "./channel.ts";
 import { currentGatheringMember, gatheringRsvpReference, type GatheringRsvpKey } from "./monthly-gathering-rsvp.ts";
