@@ -47,6 +47,7 @@ describe("people request reading", () => {
       "I want to meet new people",
       "looking for someone to hang out with",
       "looking to meet new friends",
+      "I could use new friends",
     ]) {
       expect(classify(sample).kind, sample).toBe("people_request");
     }
