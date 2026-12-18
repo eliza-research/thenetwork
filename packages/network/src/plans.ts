@@ -22,10 +22,11 @@ const TAG_ACTIVITIES: Record<string, string[]> = {
   arts: ["sketch_session"], museums: ["sketch_session", "museum_visit"], film: ["film_screening"], dogs: ["dog_park"],
   market: ["coffee_crawl", "night_market"], food: ["coffee_crawl"], professional: ["tech_meetup"],
   outdoors: ["park_yoga", "park_cleanup"], gardens: ["community_garden"],
-  games: ["library_games", "rec_center_games"], coffee: ["coffee_crawl"], picnic: ["park_picnic"],
+  games: ["library_games", "rec_center_games", "board_game_cafe"], coffee: ["coffee_crawl"], picnic: ["park_picnic"],
 };
 const ACTIVITY_KIND: Record<string, GeoVenue["kind"]> = {
   museum_visit: "museum", library_games: "library", rec_center_games: "rec_center", park_picnic: "park",
+  board_game_cafe: "cafe_district",
 };
 /** Local opening hours by kind of place: [open, close) on weekdays and at weekends. */
 const HOURS: Record<GeoVenue["kind"], { weekday: [number, number]; weekend: [number, number] }> = {
