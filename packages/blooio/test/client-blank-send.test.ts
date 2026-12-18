@@ -7,7 +7,7 @@ describe("BlooioClient blank send payload", () => {
     const client = new BlooioClient({ apiKey: "test-key", fetch: async () => { calls++; return new Response("{}", { status: 201 }); } });
     for (const req of [
       { to: "+12125550101", text: "   ", idempotencyKey: "blank-1" },
-      { to: "+12125550101", mediaUrls: [""], idempotencyKey: "blank-2" },
+      { to: "+12125550101", text: "", mediaUrls: [""], idempotencyKey: "blank-2" },
       { to: "+12125550101", text: " \n", mediaUrls: ["  "], idempotencyKey: "blank-3" },
     ]) {
       const err = await client.send(req).catch((e: unknown) => e);
