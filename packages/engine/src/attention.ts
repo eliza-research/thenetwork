@@ -549,13 +549,16 @@ export function composeMessage(inp: ComposeInput): ComposeResult {
   }
   if (!options.length || options.every(o => !o.xs.length)) return { ...no(atCap && !eligible.length ? "cap" : eligible.length ? "no_urgent_item" : "nothing_eligible"), price };
   options.sort((a, b) => (b.utility - a.utility) || (b.xs.length - a.xs.length));
-  const best = options[0]!;
+  const bar = cfg.qualityBar[m.state];
+  const clearsBar = (o: ReturnType<typeof evaluate>) => Math.max(-Infinity, ...o.xs.map(x => x.it.enjoy)) >= bar;
+  // The quality bar gates each candidate message, not just the utility winner: a below-bar
+  // ships-alone message must not veto a digest that clears the bar (and vice versa).
+  const best = options.find(clearsBar) ?? options[0]!;
   const out = {
     ...res, price, items: best.xs.map(x => x.it), values: best.xs.map(x => x.v), value: best.value, cost: best.cost, utility: best.utility,
   };
   for (const x of eligible) if (!best.xs.includes(x)) out.skipped.push({ itemId: x.it.id, reason: "not_packed" });
-  const bar = cfg.qualityBar[m.state];
-  if (Math.max(...best.xs.map(x => x.it.enjoy)) < bar) return { ...out, items: [], values: [], reason: "below_quality_bar" };
+  if (!clearsBar(best)) return { ...out, items: [], values: [], reason: "below_quality_bar" };
   if (!(best.utility > 0)) return { ...out, items: [], values: [], reason: "below_send_value" };
   return { ...out, send: true, reason: "ok", kind: inp.mode === "break_in" ? "break_in" : "digest", countsAgainstCap: countsAgainstCap(best.xs.map(x => x.it), cfg) };
 }
