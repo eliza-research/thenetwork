@@ -5,8 +5,8 @@ import { parseArgs } from "./city-seed.ts";
 
 function run(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", "tsx", "scripts/city-seed.ts", ...args], {
-      cwd: join(import.meta.dirname, ".."),
+    const child = spawn(process.execPath, ["--import", "tsx", "packages/network/db/city-seed.ts", ...args], {
+      cwd: join(import.meta.dirname, "../../.."),
       env: { PATH: process.env.PATH, PLATFORM_ENV: "dev" },
       stdio: ["ignore", "pipe", "pipe"],
     });
