@@ -440,6 +440,32 @@ test("a trip cancellation text removes the saved trip", async () => {
   expect(await tripsOf(otherId)).toEqual([{ city: "chicago" }]);
 }, 60_000);
 
+// spec/travelPresence.md, "Story: Tell the Network my travel dates": a cancellation written as got cancelled or I've cancelled
+test("a got cancelled or I've cancelled text removes the saved trip", async () => {
+  const phone = "+12125550219", app = APPS.friendship;
+  await service.accounts.invite(app, phone);
+  const person = (await service.accounts.personFor(phone))!;
+  const joined = await service.accounts.join(app, { e164: phone, personId: person.id }, {
+    firstName: "Mira", age: 30, homeCity: "nyc", consent: { sms: true, wording: app.consent.text },
+  });
+  if (!joined.ok) throw new Error(joined.error);
+  const day = (offset: number) => new Date(clock.now() + offset * DAY).toISOString().slice(0, 10);
+  const trips = () => sql`select city from network.presence where app_id=${app.id}
+    and member_id=${joined.membership.memberId} and type='temporary' order by city`;
+  const say = (id: string, text: string) => post(turn(id, phone, text, "friendship"));
+  expect((await (await say("travel-got-save-chicago", `I will be in Chicago from ${day(20)} until ${day(22)}.`)).json()).replies[0]).toContain("Saved in friends.help");
+  expect((await (await say("travel-got-save-miami", `I will be in Miami from ${day(30)} until ${day(32)}.`)).json()).replies[0]).toContain("Saved in friends.help");
+  const got = await say("travel-got-cancelled", "My trip to Chicago got cancelled.");
+  expect(got.status).toBe(200);
+  const gotReply = (await got.json()).replies[0];
+  expect(gotReply).toContain("Removed");
+  expect(gotReply).toContain(day(20));
+  expect(await trips()).toEqual([{ city: "miami" }]);
+  const have = await say("travel-ive-cancelled", "I've cancelled my Miami trip");
+  expect((await have.json()).replies[0]).toContain("Removed");
+  expect(await trips()).toEqual([]);
+}, 60_000);
+
 // spec/product/stories.md F20, "Text controls change permission before later sends"
 test("a quiet hours text updates the saved quiet hours", async () => {
   const phone = "+12125550199", app = APPS.friendship;
