@@ -6,7 +6,7 @@ import { slotOverlapScore } from "../../engine/src/scoring.ts";
 import { World } from "../../engine/src/world.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { APPS } from "../../platform/src/apps.ts";
-import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
+import { dropDb, migratedDb, pgAvailable } from "../../db/test/pg.ts";
 import { NetworkService } from "../service/service.ts";
 import { loadSnapshot } from "../service/snapshot.ts";
 
