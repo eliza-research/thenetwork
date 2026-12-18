@@ -18,7 +18,10 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const wholeSeconds = (value: string | null): number | undefined => {
   const text = value?.trim() ?? "";
-  return /^\d{1,9}$/.test(text) ? Number(text) : undefined;
+  if (/^\d{1,9}$/.test(text)) return Number(text);
+  // Retry-After may also be an HTTP-date (RFC 9110): the wait is until that date.
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 };
 
 /**
