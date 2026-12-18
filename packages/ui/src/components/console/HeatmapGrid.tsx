@@ -40,6 +40,8 @@ const cellTone = (ratio: number): string => {
   return "bg-chart-1";
 };
 
+const cleanValue = (value: number | undefined): number => (value !== undefined && Number.isFinite(value) ? value : 0);
+
 const padHour = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 
 /** 7x24 Day-by-Hour activity heatmap with metric switcher and live hover/focus cell inspector. */
@@ -74,7 +76,7 @@ export function HeatmapGrid({
   for (let d = 0; d < dayLabels.length; d++) {
     const row = metric.values[d] ?? [];
     for (let h = 0; h < 24; h++) {
-      const val = row[h] ?? 0;
+      const val = cleanValue(row[h]);
       if (val > maxVal) {
         maxVal = val;
         peak = { day: d, hour: h, value: val };
@@ -91,7 +93,7 @@ export function HeatmapGrid({
     ? {
         day: inspected.day,
         hour: inspected.hour,
-        value: metric.values[inspected.day]?.[inspected.hour] ?? 0,
+        value: cleanValue(metric.values[inspected.day]?.[inspected.hour]),
       }
     : peak;
 
@@ -135,7 +137,7 @@ export function HeatmapGrid({
                 {day}
               </span>
               {hours.map((hourIndex) => {
-                const value = row[hourIndex] ?? 0;
+                const value = cleanValue(row[hourIndex]);
                 const ratio = maxVal > 0 ? value / maxVal : 0;
                 const isActive = inspected?.day === dayIndex && inspected?.hour === hourIndex;
                 return (
