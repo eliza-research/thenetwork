@@ -429,6 +429,17 @@ for (const s of stores) describe.skipIf(s.skip)(`public API (${s.name} store)`, 
     expect(await c.api.accounts.optedIn("friendship", phone)).toBe(true);
   });
 
+  test("export consent includes a global STOP, so it never reports opted in after the member stopped", async () => {
+    const c = make(store), phone = newPhone();
+    const cookie = await login(c, "friends", phone);
+    await join(c, "friends", cookie, 31);
+    await store.addConsent({ e164: phone, app: null, state: "opted_out", source: "keyword:stop", namedApp: "friends", at: c.clock.t + 1_000 });
+    expect(await c.api.accounts.optedIn("friends", phone)).toBe(false);
+    const ex = await call(c, "friends", "GET", "/api/me/export", undefined, cookie);
+    expect(ex.status).toBe(200);
+    expect(ex.body.consent.map((e: any) => [e.scope, e.state])).toEqual([["app", "opted_in"], ["global", "opted_out"]]);
+  });
+
   test("delete all: every membership forgotten, phone and sessions gone, a tombstone and the suppression hash stay", async () => {
     const c = make(store), phone = newPhone();
     const cookie = await login(c, "friendship", phone);
