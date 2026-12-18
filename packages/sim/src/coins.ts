@@ -6,7 +6,9 @@ export function h01(...parts: (string | number)[]): number {
   return (h >>> 0) / 4294967296;
 }
 
-export const signature = (ids: readonly string[]): string => [...ids].sort().join(",");
+// Encode each id before joining: a comma inside one id must not forge the
+// signature of a different set (["a,b", "c"] vs ["a", "b,c"]). Plain ids are unchanged.
+export const signature = (ids: readonly string[]): string => [...ids].sort().map(encodeURIComponent).join(",");
 
 export class Coins {
   private readonly byInstance = new Map<string, string>();
