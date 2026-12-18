@@ -1,10 +1,10 @@
 name: Install pinned Quint Rust evaluator
-description: Install and verify the evaluator required by the vendored Quint version
+description: Install and verify the evaluator required by the pinned Quint version
 runs:
   using: composite
   steps:
     - id: meta
-      working-directory: tools/vibestack
+      working-directory: .vibestack
       shell: bash
       run: |
         version="$(node -p 'require("@informalsystems/quint/dist/src/rust/binaryManager.js").QUINT_EVALUATOR_VERSION')"

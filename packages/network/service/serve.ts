@@ -1,7 +1,7 @@
 import type { MemberId } from "@thenetwork/core";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 // The service's two HTTP servers, its tick loop, and the MCP server mounted on it. Shared by main.ts,
-// the shared backend (deploy/backend/server.ts) and scripts/platform-dev.ts (local dev).
+// the shared backend (apps/backend/server.ts) and apps/backend/dev.ts (local dev).
 import { createMcpHandler, devHostMap, defaultApps, defaultHostMap, isMcpAppId, type McpApp, type McpAppId, type McpHandler, MemoryOAuthStore, PgOAuthStore, platformHooks } from "../../mcp/src/index.ts";
 import { devShortcutsAllowed, type Env } from "../../platform/src/env.ts";
 import { turnstileFromEnv } from "../../platform/src/turnstile.ts";

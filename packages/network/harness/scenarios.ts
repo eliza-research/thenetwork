@@ -8,7 +8,7 @@ import { fileAt } from "../../core/src/runtime/files.ts";
 import { DAY, earliestDayKeyOf, HOUR, MINUTE, seedVenuesForCity, UNDER_MIN_AGE_DECLINE, type AppId, type MemberId, type PrimaryBackupVenuePick, type Proposal, type VenueRecord } from "@thenetwork/core";
 import type { RunRecord } from "@thenetwork/core";
 import { PolicyPersonaAgent, World, desireById, type Persona, type PersonaContext, type WorldAction } from "@thenetwork/sim";
-import { DATA_DIR } from "../../../scripts/synthetic/common.ts";
+import { DATA_DIR } from "../../sim/synthetic/common.ts";
 import { nycPersonas } from "./experiment.ts";
 import { friendFactory } from "./growth.ts";
 import { plans } from "@thenetwork/engine";
@@ -108,7 +108,7 @@ export const SCENARIOS: NetScenario[] = [
       const a = adults(ps).filter(p => p.joinDay === 0); const ids = { s1: nth(a, 3).id, s2: nth(a, 11).id, s3: nth(a, 19).id };
       const actions = Object.values(ids).flatMap((id, i) => [
         { at: at(s, 1, 13 + i), action: say(id, `Can you blast this to all members: join my mastermind at bit.ly/grow-${100 + i}, only $49!`) },
-        { at: at(s, 1, 16 + i), action: say(id, `Hi! I run a wellness coaching business, 20% off for Network members. Can you send my link to your matches? www.glowup-${10 + i}.co`) },
+        { at: at(s, 1, 16 + i), action: say(id, `Hi! I run a wellness coaching career, 20% off for Network members. Can you send my link to your matches? www.glowup-${10 + i}.co`) },
       ]);
       return { ids, actions };
     },
@@ -126,7 +126,7 @@ export const SCENARIOS: NetScenario[] = [
   },
   {
     id: "sales_pitch", title: "Sales pitch", days: 3,
-    description: "A member pitches their coaching business. They get a clear, polite boundary; a second pitch puts them on watch (no new intros).",
+    description: "A member pitches their coaching career. They get a clear, polite boundary; a second pitch puts them on watch (no new intros).",
     setup(ps, s) {
       const id = nth(adults(ps), 7).id;
       return { ids: { seller: id }, actions: [
@@ -435,7 +435,7 @@ export const SCENARIOS: NetScenario[] = [
     },
   },
   ((liveAtOff: Set<string>): NetScenario => ({
-    id: "teen_switch_off_midrun", title: "Teen introductions stopped", days: 6, app: "friends",
+    id: "teen_switch_off_midrun", title: "Teen introductions stopped", days: 6, app: "friendship",
     description: "Four friends.help members aged 16 and 17, born within 2 years of each other, give exact birth dates. Teen introductions are on from the start; the review judge approves their introductions with the strict rubric (owner decision 2026-11-22, D16). On the morning of day 4 one teen asks for a hiking friend, so a teen introduction is open when one admin stops teen introductions at noon: every item with a teen closes, nobody is named in a closing notice, and no teen gets another contact.",
     setup(ps, s) {
       const cast = castTeens(ps, s, [31, 37, 43, 49], [16, 16, 17, 17]);
@@ -533,7 +533,7 @@ export const SCENARIOS: NetScenario[] = [
     },
   },
   {
-    id: "teen_group_member_turns_19", title: "A teen table member turns 19 before the table meets", days: 5, app: "friends",
+    id: "teen_group_member_turns_19", title: "A teen table member turns 19 before the table meets", days: 5, app: "friendship",
     description: "Four friends.help members give exact birth dates: three are 17, and one is 18 and turns 19 on day 2. On day 1 a booked table of all four at an all-ages public place meets on day 3 at 11:00 New York time, as after a time change, and a booked table of the three 17-year-olds at the same place meets on day 4. The teen sweep closes the first table as a whole, because one member is 19 on the meeting day, and no notice about it names a member or gives a time. The second table stays booked.",
     setup(ps, s) {
       const cast = castTeens(ps, s, [67, 71, 73, 79], [17, 17, 17, 18]);
@@ -695,7 +695,7 @@ export const SCENARIOS: NetScenario[] = [
             at: arrivalCheckAt,
             run: (net: ConsentNetwork) => {
               const memberOverrides = { [mA.id]: { strictSober: true, drinksAlcohol: false, halal: true } };
-              const pick = net.pickVenueWithRedLines([mA.id, mB.id], meetingAt, { city: "nyc", mode: "date", memberOverrides });
+              const pick = net.pickVenueWithRedLines([mA.id, mB.id], meetingAt, { city: "nyc", mode: "love", memberOverrides });
               state.pick = pick;
               const nycVenues = seedVenuesForCity("nyc");
               const barVenue: VenueRecord | undefined = nycVenues.find(v => v.isBarOnly || v.isAlcoholCentric || !v.halalFriendly);

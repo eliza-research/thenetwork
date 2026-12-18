@@ -12,12 +12,12 @@ import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
 import { staffDecideInvitationReview, staffInvitationReviewQueue } from "../service/invitation-review.ts";
 
 describe.skipIf(!pgAvailable)("member invitation review in PostgreSQL", () => {
-  const app = "friends";
-  const inviter = "friends_inviter";
-  const secondMember = "friends_second";
+  const app = "friendship";
+  const inviter = "friendship_inviter";
+  const secondMember = "friendship_second";
   const at = Date.UTC(2026, 10, 16);
   const reviewer = staffUser("reviewer@example.test", [{ role: "reviewer", app }], "sso");
-  const outsideReviewer = staffUser("outside@example.test", [{ role: "reviewer", app: "slop" }], "sso");
+  const outsideReviewer = staffUser("outside@example.test", [{ role: "reviewer", app: "love" }], "sso");
   let url: string;
   let sql: SQL;
 
@@ -52,11 +52,11 @@ describe.skipIf(!pgAvailable)("member invitation review in PostgreSQL", () => {
     await scoped(app, tx => holdMemberInvitation(tx, app, held));
     expect(await scoped(app, tx => memberInvitationReviewStatus(tx, app, held.id, inviter, at))).toBe("pending");
     expect(await scoped(app, tx => memberInvitationReviewStatus(tx, app, held.id, secondMember, at))).toBeUndefined();
-    expect(await scoped("slop", tx => memberInvitationReviewStatus(tx, "slop", held.id, inviter, at))).toBeUndefined();
+    expect(await scoped("love", tx => memberInvitationReviewStatus(tx, "love", held.id, inviter, at))).toBeUndefined();
     expect(await scoped(app, tx => staffInvitationReviewQueue(tx, app, outsideReviewer, at))).toBeUndefined();
-    expect(await scoped("slop", tx => staffInvitationReviewQueue(tx, "slop", outsideReviewer, at))).toEqual([]);
+    expect(await scoped("love", tx => staffInvitationReviewQueue(tx, "love", outsideReviewer, at))).toEqual([]);
     expect(await scoped(app, tx => staffInvitationReviewQueue(tx, app, reviewer, at))).toEqual([{ ...held, expiresAt: at + memberInviteWindowMs }]);
-    expect(await scoped("slop", tx => staffDecideInvitationReview(tx, "slop", held.id, "approve", outsideReviewer, at))).toBe("unavailable");
+    expect(await scoped("love", tx => staffDecideInvitationReview(tx, "love", held.id, "approve", outsideReviewer, at))).toBe("unavailable");
     expect(await scoped(app, tx => staffDecideInvitationReview(tx, app, held.id, "approve", reviewer, at))).toBe("decided");
     expect(await scoped(app, tx => memberInvitationReviewStatus(tx, app, held.id, inviter, at))).toBe("approved");
 
@@ -90,7 +90,7 @@ describe.skipIf(!pgAvailable)("member invitation review in PostgreSQL", () => {
     expect(count?.rows).toBe(0);
     const audit = await sql`select actor, app_id, ok, detail from network.staff_audit where target_id=${held.id} order by id`;
     expect([...audit]).toEqual([
-      { actor: outsideReviewer.id, app_id: "slop", ok: false, detail: { decision: "approve" } },
+      { actor: outsideReviewer.id, app_id: "love", ok: false, detail: { decision: "approve" } },
       { actor: reviewer.id, app_id: app, ok: true, detail: { decision: "approve" } },
     ]);
   });

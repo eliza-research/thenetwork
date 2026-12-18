@@ -1,5 +1,5 @@
 // The deployed console's settings check (docs/deploy.md 2.6). Import-free, so the ops sim block can run it
-// outside the Workers runtime (scripts/sim/ops.ts).
+// outside the Workers runtime (packages/sim/blocks/ops.ts).
 
 export interface ConsoleDeployEnv { OBSERVATORY_RUNTIME_CONFIG: string; PLATFORM_ENV: string; BUILD_ID: string }
 
@@ -8,7 +8,7 @@ const REFUSED = ["OBSERVATORY_TOKEN", "OBSERVATORY_TOKENS", "OBSERVATORY_REVEAL_
 /** Database logins the console reads through (docs/deploy.md 2.6). */
 const DATABASES = [
   "NETWORK_DATABASE_URL", "OBSERVATORY_PLATFORM_DATABASE_URL", "OBSERVATORY_AUDIT_DATABASE_URL",
-  "OBSERVATORY_DATABASE_URL_NTWRK", "OBSERVATORY_DATABASE_URL_SLOP", "OBSERVATORY_DATABASE_URL_PEON", "OBSERVATORY_DATABASE_URL_FRIENDS",
+  "OBSERVATORY_DATABASE_URL_NTWRK", "OBSERVATORY_DATABASE_URL_LOVE", "OBSERVATORY_DATABASE_URL_CAREER", "OBSERVATORY_DATABASE_URL_FRIENDSHIP",
 ];
 
 /** Validates the runtime settings and returns the container environment, or throws. */

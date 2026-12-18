@@ -17,9 +17,9 @@ import { DryRunAdapter } from "../service/channel.ts";
 import { NetworkService, WEBHOOK_PATH } from "../service/service.ts";
 import { createServiceMcp } from "../service/serve.ts";
 import { START } from "./mini.ts";
-import { backup } from "../../../deploy/backup/backup.ts";
-import { restore } from "../../../deploy/backup/restore.ts";
-import { backupCli, fakeBucket } from "../../../deploy/backup/test-fixture.ts";
+import { backup } from "../../../apps/backup/backup.ts";
+import { restore } from "../../../apps/backup/restore.ts";
+import { backupCli, fakeBucket } from "../../../apps/backup/test-fixture.ts";
 
 const T = 300_000;
 const RESTORED = `restore_privacy_${process.pid}`;
@@ -31,7 +31,7 @@ const ADMIN_URL = urlOf("postgres");
 async function admin(q: string) { const sql = new SQL({ url: ADMIN_URL, max: 1 }); try { await sql.unsafe("set lock_timeout = '5s'"); await sql.unsafe(q); } finally { await sql.close(); } }
 
 const SECRET = "whsec_privacy";
-const NETS = [{ id: "ntwrk:nyc" }, { id: "slop:nyc" }, { id: "peon:nyc" }, { id: "friends:nyc" }];
+const NETS = [{ id: "ntwrk:nyc" }, { id: "love:nyc" }, { id: "career:nyc" }, { id: "friendship:nyc" }];
 const REASON = "help@ntwrk.party request 2026-11-17";
 let phoneSeq = 10;
 const newPhone = () => `+121255502${String(++phoneSeq).padStart(2, "0")}`;
@@ -48,7 +48,7 @@ function service(clock: SimClock, url = TEST_PG_URL) {
   const otp = new FakeOtp();
   const s = new NetworkService({
     url, clock, instance: "privacy", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS,
-    tokens: "admin:adm-tok,safety:saf-tok,admin@slop:slop-admin-tok", webhookSecret: SECRET,
+    tokens: "admin:adm-tok,safety:saf-tok,admin@love:love-admin-tok", webhookSecret: SECRET,
     network: { seed: 1 }, publicApi: { otp, minStartMs: 0, minVerifyMs: 0 }, photoStorage: null,
     adapter: () => new DryRunAdapter(() => {}),
   });
@@ -107,18 +107,18 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     const clock = new SimClock(START);
     const { s, otp } = service(clock);
     const phone = newPhone(), other = newPhone();
-    await joinByText(s, clock, phone, "slop", "Ari");
-    await joinByText(s, clock, other, "slop", "Bea");
+    await joinByText(s, clock, phone, "love", "Ari");
+    await joinByText(s, clock, other, "love", "Bea");
     const person = (await s.accounts.personFor(phone))!, otherPerson = (await s.accounts.personFor(other))!;
-    const ask = { phone, operation: "erase", app: "slop", reason: REASON };
+    const ask = { phone, operation: "erase", app: "love", reason: REASON };
 
     expect((await staff(s, "saf-tok", "/privacy/requests", ask)).status).toBe(403);
-    expect((await staff(s, "slop-admin-tok", "/privacy/requests", ask)).status).toBe(403);
+    expect((await staff(s, "love-admin-tok", "/privacy/requests", ask)).status).toBe(403);
     expect((await staff(s, "adm-tok", "/privacy/requests", { ...ask, reason: "x" })).status).toBe(400);
     expect((await staff(s, "adm-tok", "/privacy/requests", { ...ask, scope: "app" })).body).toEqual({ ok: false, error: "erase_covers_every_app" });
 
     const started = await staff(s, "adm-tok", "/privacy/requests", ask);
-    expect(started.body).toMatchObject({ ok: true, personId: person.id, phone: maskPhone(phone), codeSent: true, memberships: [{ app: "slop" }] });
+    expect(started.body).toMatchObject({ ok: true, personId: person.id, phone: maskPhone(phone), codeSent: true, memberships: [{ app: "love" }] });
     const code = otp.codes.get(phone)!;
     const confirm = (b: Record<string, unknown>) => staff(s, "adm-tok", `/privacy/requests/${started.body.requestId}/confirm`, { reason: REASON, ...b });
 
@@ -132,7 +132,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(await s.accounts.personFor(phone)).toBeUndefined();
     expect(await s.people.isSuppressed(s.accounts.phoneHash(phone))).toBe(true);
     expect(await liveMembers(sql, person.id)).toEqual([]);
-    expect(await liveMembers(sql, otherPerson.id)).toEqual([{ app_id: "slop", account_status: "active" }]);
+    expect(await liveMembers(sql, otherPerson.id)).toEqual([{ app_id: "love", account_status: "active" }]);
     expect(await confirm({ phone, personId: person.id, code })).toEqual({ status: 200, body: { ok: true, outcome: "erased", already: true } });
 
     const audit = (await s.audit.list({ actions: ["privacy_request", "privacy_confirm"], limit: 50 })).reverse()
@@ -141,19 +141,19 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     expect(audit).toContain("privacy_confirm:result");
 
     clock.advance(MINUTE);
-    const exportStart = await staff(s, "adm-tok", "/privacy/requests", { phone: other, operation: "export", app: "slop", scope: "app", reason: REASON });
+    const exportStart = await staff(s, "adm-tok", "/privacy/requests", { phone: other, operation: "export", app: "love", scope: "app", reason: REASON });
     expect(exportStart.body).toMatchObject({ ok: true, personId: otherPerson.id });
     const exported = await staff(s, "adm-tok", `/privacy/requests/${exportStart.body.requestId}/confirm`, { phone: other, personId: otherPerson.id, code: otp.codes.get(other), reason: REASON });
     expect(exported.body).toMatchObject({ ok: true, outcome: "exported", personId: otherPerson.id });
-    expect(Object.keys(exported.body.exports!)).toEqual(["slop"]);
-    expect(exported.body.exports!.slop).toMatchObject({ app: "slop", phone: other, membership: { state: "active", firstName: "Bea" } });
-    expect(exported.body.exports!.slop!.network).toMatchObject({ member: { name: "Bea" } });
+    expect(Object.keys(exported.body.exports!)).toEqual(["love"]);
+    expect(exported.body.exports!.love).toMatchObject({ app: "love", phone: other, membership: { state: "active", firstName: "Bea" } });
+    expect(exported.body.exports!.love!.network).toMatchObject({ member: { name: "Bea" } });
 
     await sql`insert into platform.bans (id, scope, person_id, phone_hash, reason, banned_by, at)
       values ('ban_other_person', 'person', ${otherPerson.id}::uuid, null, 'confirmed by staff', 'staff:adm', ${new Date(clock.now())})`;
     expect(await s.accounts.banned(other)).toBe(true);
     clock.advance(MINUTE);
-    const bannedStart = await staff(s, "adm-tok", "/privacy/requests", { phone: other, operation: "export", app: "slop", scope: "app", reason: REASON });
+    const bannedStart = await staff(s, "adm-tok", "/privacy/requests", { phone: other, operation: "export", app: "love", scope: "app", reason: REASON });
     expect(bannedStart.body).toMatchObject({ ok: true, personId: otherPerson.id, codeSent: true });
     const bannedExported = await staff(s, "adm-tok", `/privacy/requests/${bannedStart.body.requestId}/confirm`, { phone: other, personId: otherPerson.id, code: otp.codes.get(other), reason: REASON });
     expect(bannedExported.body).toMatchObject({ ok: true, outcome: "exported", personId: otherPerson.id });
@@ -164,26 +164,26 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     const clock = new SimClock(START);
     const { s } = service(clock);
     const erasing = newPhone(), stopping = newPhone(), leaving = newPhone(), banning = newPhone(), rejoining = newPhone(), late = newPhone();
-    for (const [phone, name] of [[erasing, "Cy"], [stopping, "Di"], [leaving, "Ed"], [banning, "Flo"], [rejoining, "Ida"]] as const) await joinByText(s, clock, phone, "slop", name);
-    await joinByText(s, clock, leaving, "friends", "Ed");
+    for (const [phone, name] of [[erasing, "Cy"], [stopping, "Di"], [leaving, "Ed"], [banning, "Flo"], [rejoining, "Ida"]] as const) await joinByText(s, clock, phone, "love", name);
+    await joinByText(s, clock, leaving, "friendship", "Ed");
     const erased = (await s.accounts.personFor(erasing))!, left = (await s.accounts.personFor(leaving))!, banned = (await s.accounts.personFor(banning))!;
     const stopped = (await s.accounts.personFor(stopping))!, rejoined = (await s.accounts.personFor(rejoining))!;
     await sql`insert into oauth.clients (id, redirect_uris, auth_method, app_id, surface, kind, created_at)
-      values ('client_privacy', '{https://client.example/callback}', 'none', 'slop', 'full', 'dcr', ${new Date(clock.now())})`;
+      values ('client_privacy', '{https://client.example/callback}', 'none', 'love', 'full', 'dcr', ${new Date(clock.now())})`;
     await sql`insert into oauth.grants (id, client_id, app_id, phone_key, person_id, scopes, resource, created_at, expires_at)
-      values ('grant_privacy', 'client_privacy', 'slop', ${s.accounts.phoneHash(erasing)}, ${erased.id}, '{membership:read}', 'https://slop.date/mcp',
+      values ('grant_privacy', 'client_privacy', 'love', ${s.accounts.phoneHash(erasing)}, ${erased.id}, '{membership:read}', 'https://slop.date/mcp',
         ${new Date(clock.now())}, ${new Date(clock.now() + 30 * 24 * 60 * MINUTE)})`;
-    const [stopMember] = await sql`select id from network.members where app_id = 'slop' and person_id = ${stopped.id}::uuid` as { id: string }[];
+    const [stopMember] = await sql`select id from network.members where app_id = 'love' and person_id = ${stopped.id}::uuid` as { id: string }[];
 
-    await sql`insert into platform.pending_texts (phone_hash, kind, app_id, name, at) values (${s.accounts.phoneHash(banning)}, 'share', 'friends', 'Flo', ${new Date(clock.now())})`;
+    await sql`insert into platform.pending_texts (phone_hash, kind, app_id, name, at) values (${s.accounts.phoneHash(banning)}, 'share', 'friendship', 'Flo', ${new Date(clock.now())})`;
     for (const [id, status] of [["restore_text_sent", "pending"], ["restore_text_gone", "pending"], ["restore_text_waiting", "pending"],
       ["restore_text_parked", "parked_leak_review"], ["restore_text_released", "parked_leak_review"], ["restore_text_doubt", "send_unknown"]] as const) {
       await sql`insert into platform.outbound (id, app_id, member_id, line, to_address, kind, body, fingerprint, time_zone, status, next_attempt_at, created_at, updated_at)
-        values (${id}, 'slop', null, '+12125550190', ${newPhone()}, 'transactional', 'restore fixture', ${`fixture-${id}`}, 'UTC', ${status},
+        values (${id}, 'love', null, '+12125550190', ${newPhone()}, 'transactional', 'restore fixture', ${`fixture-${id}`}, 'UTC', ${status},
           ${new Date(clock.now() + 60 * MINUTE)}, ${new Date(clock.now())}, ${new Date(clock.now())})`;
     }
-    expect(await liveMembers(sql, erased.id)).toEqual([{ app_id: "slop", account_status: "active" }]);
-    expect(await s.accounts.optedIn("slop", stopping)).toBe(true);
+    expect(await liveMembers(sql, erased.id)).toEqual([{ app_id: "love", account_status: "active" }]);
+    expect(await s.accounts.optedIn("love", stopping)).toBe(true);
     expect(await s.accounts.banned(banning)).toBe(false);
 
     const bucket = await fakeBucket("ntwrk-backups-replay");
@@ -219,17 +219,17 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
 
       expect(await s.accounts.deleteAll({ e164: erasing, personId: erased.id })).toBe(true);
       expect(await s.accounts.deleteAll({ e164: rejoining, personId: rejoined.id })).toBe(true);
-      await joinByText(s, clock, rejoining, "friends", "Ida");
+      await joinByText(s, clock, rejoining, "friendship", "Ida");
       expect(await s.accounts.personFor(rejoining)).toMatchObject({ id: rejoined.id });
-      await joinByText(s, clock, late, "slop", "Jo");
+      await joinByText(s, clock, late, "love", "Jo");
       const latePerson = (await s.accounts.personFor(late))!;
       await sql`insert into platform.bans (id, scope, person_id, phone_hash, reason, banned_by, at)
         values ('ban_late_person', 'person', ${latePerson.id}::uuid, null, 'confirmed by staff', 'staff:adm', ${new Date(clock.now())})`;
       await text(s, clock, stopping, "STOP");
-      expect(await s.accounts.optedIn("slop", stopping)).toBe(false);
-      expect(await s.accounts.leave(s.apps.friends, { e164: leaving, personId: left.id })).toBe(true);
-      const [bannedMember] = await sql`select id from network.members where app_id = 'slop' and person_id = ${banned.id}::uuid` as { id: string }[];
-      expect((await staff(s, "saf-tok", "/apps/slop/safety/ban", { memberId: bannedMember!.id, by: "person", note: "confirmed by staff" })).body).toEqual({ ok: true });
+      expect(await s.accounts.optedIn("love", stopping)).toBe(false);
+      expect(await s.accounts.leave(s.apps.friendship, { e164: leaving, personId: left.id })).toBe(true);
+      const [bannedMember] = await sql`select id from network.members where app_id = 'love' and person_id = ${banned.id}::uuid` as { id: string }[];
+      expect((await staff(s, "saf-tok", "/apps/love/safety/ban", { memberId: bannedMember!.id, by: "person", note: "confirmed by staff" })).body).toEqual({ ok: true });
       await s.close();
 
       const env = { ...storage, RESTORE_DATABASE_URL: ADMIN_URL, RESTORE_SOURCE_DATABASE_URL: TEST_PG_URL };
@@ -273,7 +273,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     const restoredSql = new SQL({ url: urlOf(RESTORED), max: 1 });
     let mcp: Awaited<ReturnType<typeof createServiceMcp>>;
     try {
-      expect(await back.accounts.optedIn("slop", stopping)).toBe(false);
+      expect(await back.accounts.optedIn("love", stopping)).toBe(false);
       expect(await back.people.isSuppressed(back.accounts.phoneHash(erasing))).toBe(true);
       expect(await back.accounts.banned(banning)).toBe(true);
       expect(await back.accounts.banned(late)).toBe(true);
@@ -297,32 +297,32 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
         order by case kind when 'erase' then 0 when 'leave' then 1 when 'stop' then 2 else 3 end, app_id`).toEqual([
         { kind: "erase", app_id: null, outcome: "applied", done: true, claimed_until: null },
         { kind: "erase", app_id: null, outcome: "applied", done: true, claimed_until: null },
-        { kind: "leave", app_id: "friends", outcome: "applied", done: true, claimed_until: null },
-        { kind: "stop", app_id: "friends", outcome: "already", done: true, claimed_until: null },
-        { kind: "stop", app_id: "slop", outcome: "applied", done: true, claimed_until: null },
+        { kind: "leave", app_id: "friendship", outcome: "applied", done: true, claimed_until: null },
+        { kind: "stop", app_id: "friendship", outcome: "already", done: true, claimed_until: null },
+        { kind: "stop", app_id: "love", outcome: "applied", done: true, claimed_until: null },
         { kind: "ban", app_id: null, outcome: "applied", done: true, claimed_until: null },
       ]);
-      expect(await restoredSql`select opted_out from network.members where app_id = 'slop' and id = ${stopMember!.id}`).toEqual([{ opted_out: true }]);
-      expect(await back.people.getMembership(stopped.id, "slop")).toMatchObject({ state: "paused" });
-      const slop = back.runtimeFor("slop")!;
-      expect(await slop.readState(n => n.eligible(stopMember!.id as never))).toBe(false);
+      expect(await restoredSql`select opted_out from network.members where app_id = 'love' and id = ${stopMember!.id}`).toEqual([{ opted_out: true }]);
+      expect(await back.people.getMembership(stopped.id, "love")).toMatchObject({ state: "paused" });
+      const love = back.runtimeFor("love")!;
+      expect(await love.readState(n => n.eligible(stopMember!.id as never))).toBe(false);
       expect(await back.accounts.personFor(erasing)).toBeUndefined();
       expect(await liveMembers(restoredSql, erased.id)).toEqual([]);
       expect(await back.accounts.personFor(rejoining)).toBeUndefined();
       expect(await liveMembers(restoredSql, rejoined.id)).toEqual([]);
-      expect(await back.people.getMembership(rejoined.id, "slop")).toBeUndefined();
-      expect(await back.accounts.optedIn("slop", rejoining)).toBe(false);
-      expect(await liveMembers(restoredSql, left.id)).toEqual([{ app_id: "slop", account_status: "active" }]);
-      expect(await back.people.getMembership(left.id, "friends")).toMatchObject({ state: "removed" });
-      expect(await liveMembers(restoredSql, banned.id)).toEqual([{ app_id: "slop", account_status: "restricted" }]);
-      expect(await back.accounts.optedIn("slop", stopping)).toBe(false);
+      expect(await back.people.getMembership(rejoined.id, "love")).toBeUndefined();
+      expect(await back.accounts.optedIn("love", rejoining)).toBe(false);
+      expect(await liveMembers(restoredSql, left.id)).toEqual([{ app_id: "love", account_status: "active" }]);
+      expect(await back.people.getMembership(left.id, "friendship")).toMatchObject({ state: "removed" });
+      expect(await liveMembers(restoredSql, banned.id)).toEqual([{ app_id: "love", account_status: "restricted" }]);
+      expect(await back.accounts.optedIn("love", stopping)).toBe(false);
       expect((await staff(back, "adm-tok", "/privacy/replay", { reason: REASON })).body).toEqual({ ok: true, items: [] });
       const audit = (await back.audit.list({ actions: ["privacy_replay"], limit: 10 })).reverse().map(e => [e.actor, (e.detail as { phase: string }).phase]);
       expect(audit.slice(0, 2)).toEqual([["system:restore-replay", "requested"], ["system:restore-replay", "result"]]);
 
       const held = newPhone(), claimed = newPhone();
-      await joinByText(back, clock, held, "slop", "Gus");
-      await joinByText(back, clock, claimed, "slop", "Hal");
+      await joinByText(back, clock, held, "love", "Gus");
+      await joinByText(back, clock, claimed, "love", "Hal");
       const heldPerson = (await back.accounts.personFor(held))!, claimedPerson = (await back.accounts.personFor(claimed))!;
       await restoredSql`update platform.phone_identities set hold = 'recycled_number' where e164 = ${held}`;
       await restoredSql`insert into platform.privacy_replay (kind, person_id, queued_at) values ('erase', ${heldPerson.id}::uuid, ${new Date(clock.now())})`;
@@ -346,28 +346,28 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     const { s: source } = service(clock);
     const erasing = newPhone();
     const stopping = newPhone();
-    await joinByText(source, clock, erasing, "slop", "Rey");
-    await joinByText(source, clock, erasing, "friends", "Rey");
-    await joinByText(source, clock, stopping, "slop", "Ren");
+    await joinByText(source, clock, erasing, "love", "Rey");
+    await joinByText(source, clock, erasing, "friendship", "Rey");
+    await joinByText(source, clock, stopping, "love", "Ren");
     const erased = (await source.accounts.personFor(erasing))!;
     const stopped = (await source.accounts.personFor(stopping))!;
-    const related = (await source.people.getMembership(erased.id, "friends"))!;
-    const unrelated = (await source.people.getMembership(stopped.id, "slop"))!;
+    const related = (await source.people.getMembership(erased.id, "friendship"))!;
+    const unrelated = (await source.people.getMembership(stopped.id, "love"))!;
     expect(await liveMembers(sql, erased.id)).toHaveLength(2);
 
     const at = new Date(clock.now());
     await sql`insert into oauth.clients (id, redirect_uris, auth_method, app_id, surface, kind, created_at)
-      values ('client_failed_replay', '{https://client.example/callback}', 'none', 'peon', 'full', 'dcr', ${at})`;
+      values ('client_failed_replay', '{https://client.example/callback}', 'none', 'career', 'full', 'dcr', ${at})`;
     await sql`insert into oauth.grants (id, client_id, app_id, phone_key, person_id, scopes, resource, created_at, expires_at)
-      values ('grant_failed_replay', 'client_failed_replay', 'peon', ${source.accounts.phoneHash(erasing)},
+      values ('grant_failed_replay', 'client_failed_replay', 'career', ${source.accounts.phoneHash(erasing)},
         ${erased.id}::uuid, '{membership:read}', 'https://peon.biz/mcp', ${at}, ${new Date(clock.now() + 60 * MINUTE)})`;
     await source.people.suppress(source.accounts.phoneHash(erasing), "deleted", at.getTime());
-    await source.accounts.recordConsent({ e164: erasing, app: "friends", state: "opted_out", source: "restore", at: at.getTime() }, erased.id);
-    await source.accounts.recordConsent({ e164: stopping, app: "slop", state: "opted_out", source: "restore", at: at.getTime() }, stopped.id);
+    await source.accounts.recordConsent({ e164: erasing, app: "friendship", state: "opted_out", source: "restore", at: at.getTime() }, erased.id);
+    await source.accounts.recordConsent({ e164: stopping, app: "love", state: "opted_out", source: "restore", at: at.getTime() }, stopped.id);
     await sql`insert into platform.privacy_replay (kind, person_id, app_id, member_id, queued_at) values
       ('erase', ${erased.id}::uuid, null, null, ${at}),
-      ('stop', ${erased.id}::uuid, 'friends', ${related.memberId}, ${at}),
-      ('stop', ${stopped.id}::uuid, 'slop', ${unrelated.memberId}, ${at})`;
+      ('stop', ${erased.id}::uuid, 'friendship', ${related.memberId}, ${at}),
+      ('stop', ${stopped.id}::uuid, 'love', ${unrelated.memberId}, ${at})`;
     await source.close();
 
     const { s: restored } = service(clock);
@@ -393,20 +393,20 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       );
       expect(await liveMembers(sql, erased.id)).toEqual([]);
       expect(await restored.accounts.personFor(erasing)).toMatchObject({ id: erased.id });
-      expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
+      expect(await remainingGrants()).toEqual([{ app_id: "career" }]);
       expect(await restored.people.isSuppressed(restored.accounts.phoneHash(erasing))).toBe(true);
-      expect(await restored.accounts.optedIn("slop", stopping)).toBe(false);
+      expect(await restored.accounts.optedIn("love", stopping)).toBe(false);
       expect({
         startup,
         rows: await replayRows(),
-        related: (await restored.people.getMembership(erased.id, "friends"))?.state,
-        unrelated: (await restored.people.getMembership(stopped.id, "slop"))?.state,
+        related: (await restored.people.getMembership(erased.id, "friendship"))?.state,
+        unrelated: (await restored.people.getMembership(stopped.id, "love"))?.state,
       }).toEqual({
         startup: "refusing to start: privacy replay has unresolved operation failures or claims",
         rows: [
           { kind: "erase", app_id: null, outcome: "refused:operation_failed", claimed: false, done: false },
-          { kind: "stop", app_id: "friends", outcome: null, claimed: false, done: false },
-          { kind: "stop", app_id: "slop", outcome: "applied", claimed: false, done: true },
+          { kind: "stop", app_id: "friendship", outcome: null, claimed: false, done: false },
+          { kind: "stop", app_id: "love", outcome: "applied", claimed: false, done: true },
         ],
         related: "active",
         unrelated: "paused",
@@ -418,7 +418,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
 
       await sql`update platform.phone_identities set hold = 'recycled_number' where e164 = ${erasing}`;
       await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or claims");
-      expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
+      expect(await remainingGrants()).toEqual([{ app_id: "career" }]);
       expect((await replayRows())[0]).toMatchObject({ outcome: "refused:operation_failed", claimed: false, done: false });
       await sql`update platform.phone_identities set hold = null where e164 = ${erasing}`;
 
@@ -437,9 +437,9 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       try {
         await Promise.race([entered, inFlight.then(() => { throw new Error("Replay finished without claiming the erasure"); })]);
         await expect(restored.start()).rejects.toThrow("privacy replay has unresolved operation failures or claims");
-        expect(await remainingGrants()).toEqual([{ app_id: "peon" }]);
+        expect(await remainingGrants()).toEqual([{ app_id: "career" }]);
         expect((await replay()).body).toEqual({ ok: true, items: [] });
-        expect((await restored.people.getMembership(erased.id, "friends"))?.state).toBe("active");
+        expect((await restored.people.getMembership(erased.id, "friendship"))?.state).toBe("active");
         clock.advance(10 * MINUTE);
         expect((await replay()).body).toEqual({
           ok: true, items: [{ kind: "erase", outcome: "applied", done: true }, { kind: "stop", outcome: "already", done: true }],
@@ -455,8 +455,8 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       expect(await sql`select person_id::text from platform.erasure_ledger where person_id = ${erased.id}::uuid`).toEqual([{ person_id: erased.id }]);
       expect(await replayRows()).toEqual([
         { kind: "erase", app_id: null, outcome: "applied", claimed: false, done: true },
-        { kind: "stop", app_id: "friends", outcome: "already", claimed: false, done: true },
-        { kind: "stop", app_id: "slop", outcome: "applied", claimed: false, done: true },
+        { kind: "stop", app_id: "friendship", outcome: "already", claimed: false, done: true },
+        { kind: "stop", app_id: "love", outcome: "applied", claimed: false, done: true },
       ]);
       expect((await replay()).body).toEqual({ ok: true, items: [] });
 
@@ -476,8 +476,8 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     const clock = new SimClock(START);
     const { s: source } = service(clock);
     const claimedPhone = newPhone(), independentPhone = newPhone();
-    await joinByText(source, clock, claimedPhone, "slop", "Kai");
-    await joinByText(source, clock, independentPhone, "slop", "Gia");
+    await joinByText(source, clock, claimedPhone, "love", "Kai");
+    await joinByText(source, clock, independentPhone, "love", "Gia");
     const claimed = (await source.accounts.personFor(claimedPhone))!;
     const independent = (await source.accounts.personFor(independentPhone))!;
     const at = new Date(clock.now()), lease = new Date(clock.now() + MINUTE);
@@ -513,12 +513,12 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
     const clock = new SimClock(START);
     const { s } = service(clock);
     const erasing = newPhone();
-    await joinByText(s, clock, erasing, "slop", "Kai");
+    await joinByText(s, clock, erasing, "love", "Kai");
     const erased = (await s.accounts.personFor(erasing))!;
     await sql`insert into oauth.clients (id, redirect_uris, auth_method, app_id, surface, kind, created_at)
-      values ('client_boot', '{https://client.example/callback}', 'none', 'slop', 'full', 'dcr', ${new Date(clock.now())})`;
+      values ('client_boot', '{https://client.example/callback}', 'none', 'love', 'full', 'dcr', ${new Date(clock.now())})`;
     await sql`insert into oauth.grants (id, client_id, app_id, phone_key, person_id, scopes, resource, created_at, expires_at)
-      values ('grant_boot', 'client_boot', 'slop', ${s.accounts.phoneHash(erasing)}, ${erased.id}, '{membership:read}', 'https://slop.date/mcp',
+      values ('grant_boot', 'client_boot', 'love', ${s.accounts.phoneHash(erasing)}, ${erased.id}, '{membership:read}', 'https://slop.date/mcp',
         ${new Date(clock.now())}, ${new Date(clock.now() + 30 * 24 * 60 * MINUTE)})`;
     const dir = await mkdtemp(join(tmpdir(), "privacy-boot-"));
     try {
@@ -558,7 +558,7 @@ describe.skipIf(!pgAvailable)("support export and erasure, and the privacy repla
       SURPLUS_API_KEY: "synthetic-surplus-key", SURPLUS_BASE_URL: "http://127.0.0.1:9/v1", OPENAI_BASE_URL: "http://127.0.0.1:9/v1",
       PHOTO_STORAGE: "r2", R2_ENDPOINT: "http://127.0.0.1:9", R2_BUCKET: "fixture", R2_ACCESS_KEY_ID: "fixture", R2_SECRET_ACCESS_KEY: "fixture",
     };
-    const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../deploy/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = spawnProcess([process.execPath, "--import", "tsx", `${import.meta.dirname}/../../../apps/backend/server.ts`], { env, stdout: "pipe", stderr: "pipe" });
     let output = "";
     const decoder = new TextDecoder();
     const out = proc.stdout!.pipeTo(new WritableStream<Uint8Array>({

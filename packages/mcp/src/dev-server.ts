@@ -11,7 +11,7 @@ import { platformHooks } from "./hooks.ts";
 
 if (!devShortcutsAllowed()) throw new Error("dev-server.ts runs only with PLATFORM_ENV=dev");
 const { values: a } = parseArgs({ options: { port: { type: "string", default: "4849" }, app: { type: "string", default: "ntwrk" } } });
-if (!isMcpAppId(a.app)) throw new Error("--app must be ntwrk, slop, peon or friends");
+if (!isMcpAppId(a.app)) throw new Error("--app must be ntwrk, love, career or friends");
 const app: McpAppId = a.app;
 const port = Number(a.port);
 const local = `http://127.0.0.1:${port}`;

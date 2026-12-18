@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import=tsx
 import { RealClock } from "@thenetwork/core";
 import { SQL } from "../../core/src/runtime/postgres.ts";
-import { serviceLoginProblem } from "../../../deploy/backend/backend.ts";
+import { serviceLoginProblem } from "../../../apps/backend/backend.ts";
 import { BlooioClient } from "../../blooio/src/blooio/client.ts";
 import { BlooioAdapter as ProviderAdapter } from "../../blooio/src/adapters/blooio-adapter.ts";
 import { resolveSenderLine } from "../../blooio/src/line.ts";
@@ -44,7 +44,7 @@ async function main() {
     const sql = new SQL({ url, max: 1 });
     try {
       const why = await serviceLoginProblem(q => sql.unsafe(q));
-      if (why) throw new Error(`refusing to start: ${why}. Use a network_service login for NETWORK_DATABASE_URL (docs/deploy.md).`);
+      if (why) throw new Error(`refusing to start: ${why}. Use a network_service login for NETWORK_DATABASE_URL.`);
     } finally { await sql.close(); }
   }
   const clock = new RealClock();

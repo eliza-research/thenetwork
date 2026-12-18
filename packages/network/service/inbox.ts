@@ -28,9 +28,9 @@ import {
 } from "../../core/src/generated/signedInbox.ts";
 import { webhookAnswer, webhookArrival, webhookAttemptLimit, webhookScanLimit } from "../../core/src/generated/webhookInbox.ts";
 import { drainWebhookSender } from "../../core/src/vibe/webhookInboxShell.js";
-import type { NetworkAppId, TurnRequest, TurnResponse } from "../../core/src/svc/contract.ts";
+import type { TurnRequest, TurnResponse } from "../../core/src/svc/cloud.ts";
 import type { SQL } from "../../core/src/runtime/postgres.ts";
-import type { Clock } from "@thenetwork/core";
+import type { AppId, Clock } from "@thenetwork/core";
 import { normalizeAddress } from "../../blooio/src/phone.ts";
 import type { InboundMessage } from "../../blooio/src/types.ts";
 import { detectKeyword, leaveTarget } from "../../platform/src/consent.ts";
@@ -59,9 +59,9 @@ export interface InboxOptions {
 export interface InboundTurn {
   id: string;
   from: string;
-  app?: NetworkAppId;
+  app?: AppId;
   memberId?: string;
-  consent?: {state: "opted_in" | "opted_out"; scope: "all" | "app"; app: NetworkAppId | null; at: number};
+  consent?: {state: "opted_in" | "opted_out"; scope: "all" | "app"; app: AppId | null; at: number};
   /** The fixed confirmation of a consent change this turn recorded (STOP, leave): sent even if a later step of the turn fails. */
   confirmation?: {id: string; body: string};
   /** This unit attempted to store its own complete reply. The row determines whether it committed. */
@@ -70,7 +70,7 @@ export interface InboundTurn {
   firstContactNotice?: { phoneHash: string; replyId: string };
 }
 export interface CollectedReply {id: string; body: string; kind: "reply" | "compliance"}
-export type AtomicReplyReason = "member_invitation" | "member_invitation_review" | "member_invitation_delivery" | "bounded_home_help" | "profile_fact_edit" | "cofounder_intent" | "participation_controls" | "calendar_invite" | "gathering_rsvp" | "gathering_followup" | "inbox_updates" | "travel_presence" | "peon_candidate_search";
+export type AtomicReplyReason = "member_invitation" | "member_invitation_review" | "member_invitation_delivery" | "bounded_home_help" | "profile_fact_edit" | "cofounder_intent" | "participation_controls" | "calendar_invite" | "gathering_rsvp" | "gathering_followup" | "inbox_updates" | "travel_presence" | "career_candidate_search";
 
 interface WebhookEnvelope {
   ev: InboundMessage;

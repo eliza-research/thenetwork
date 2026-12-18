@@ -22,6 +22,7 @@ import {
   step,
 } from "../../../core/src/generated/browserJoin.ts";
 import { ageOnDate, birthdateAccepted, type CalendarDate, calendarDateOfDay, signupClockDay } from "../../../core/src/generated/authorizationPages.ts";
+import { publicAppId } from "../../../core/src/types.ts";
 import type { AppKey } from "../../../core/src/generated/brandIdentity.ts";
 import type { ApiError } from "../api/client.ts";
 import { type JoinAttribution, joinApp, maskPhone, readApp, readAuthLookup, readSession, type SessionAnswer, startCloud, startCode, toE164, verifyCode } from "../api/join.ts";
@@ -75,7 +76,8 @@ export interface JoinController {
 
 type JoinData = Omit<JoinController, `on${string}` | "siteKey" | "today">;
 
-const cloudReceiptKey = "peon-cloud-join-receipt";
+const cloudReceiptKey = "career-cloud-join-receipt";
+const priorCloudReceiptKey = `${publicAppId("career")}-cloud-join-receipt`;
 const attributionStorageKey = "tn_attr_v1";
 const attributionKeys: readonly (keyof JoinAttribution)[] = [
   "utmSource",
@@ -118,8 +120,10 @@ function clearJoinAttribution(): void {
 
 function takeCloudReceipt(): string | undefined {
   try {
-    const receipt = window.sessionStorage.getItem(cloudReceiptKey);
+    // A sign-in started before the site update may still return with a receipt.
+    const receipt = window.sessionStorage.getItem(cloudReceiptKey) ?? window.sessionStorage.getItem(priorCloudReceiptKey);
     window.sessionStorage.removeItem(cloudReceiptKey);
+    window.sessionStorage.removeItem(priorCloudReceiptKey);
     if (receipt && /^[0-9a-f]{32}$/.test(receipt)) return receipt;
   } catch { /* Private browser storage can be unavailable. */ }
 }
@@ -166,7 +170,7 @@ const calendarDateOf = (text: string): CalendarDate => {
 };
 
 /** Runs the browser join flow: each API answer becomes one event of the generated machine, and nothing here decides what the machine decides. */
-export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now, today: serverToday }: JoinOptions): JoinController {
+export function useJoin({ app = "Career", siteKey, pageMinAge, pageInviteOnly = false, returnPath = "/join", now = Date.now, today: serverToday }: JoinOptions): JoinController {
   const defaultDomains = defaultLanesForApp(app);
   const blankValues: ProfileValues = { firstName: "", birthdate: "", domains: defaultDomains, consent: false };
   const start: JoinData = {
@@ -217,7 +221,7 @@ export function useJoin({ app = "Peon", siteKey, pageMinAge, pageInviteOnly = fa
     const readAccount = (session: SessionAnswer) => {
       signupView.current = session.signupView;
       const pending = invitation.current;
-      if (pending && session.result === "MayJoin" && browserInvitationMayBind(session.peon === true, session.signupView !== undefined)) {
+      if (pending && session.result === "MayJoin" && browserInvitationMayBind(session.career === true, session.signupView !== undefined)) {
         pending.signupView ??= session.signupView;
       }
       return viewOf(session);

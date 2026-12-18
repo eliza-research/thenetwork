@@ -7,43 +7,43 @@ import { cn, focusRing } from "../lib/cn.ts";
 
 const APP_TO_MEMBER_BRAND: Record<AppKey, MemberDomainBrand> = {
   Ntwrk: "NtwrkBrand",
-  Slop: "SlopBrand",
-  Peon: "PeonBrand",
-  Friends: "FriendsBrand",
+  Love: "LoveBrand",
+  Career: "CareerBrand",
+  Friendship: "FriendshipBrand",
 };
 
 const MEMBER_DOMAIN_TO_ID: Record<MemberDomain, DomainId> = {
-  Dating: "dating",
+  Love: "love",
   Friendship: "friendship",
-  Business: "business",
+  Career: "career",
 };
 
 const ID_TO_MEMBER_DOMAIN: Record<DomainId, MemberDomain> = {
-  dating: "Dating",
+  love: "Love",
   friendship: "Friendship",
-  business: "Business",
+  career: "Career",
 };
 
 const LANE_COPY: Readonly<Record<DomainId, { label: string; description: string }>> = {
-  business: { label: "Work", description: "Jobs, gigs, and cofounders" },
+  career: { label: "Work", description: "Jobs, gigs, and cofounders" },
   friendship: { label: "Friends", description: "Small groups and 1-on-1 friends" },
-  dating: { label: "Dating", description: "1-on-1 dates" },
+  love: { label: "Dating", description: "1-on-1 dates" },
 };
 
 const LANE_ORDER_BY_APP: Readonly<Record<AppKey, readonly DomainId[]>> = {
-  Peon: ["business", "friendship", "dating"],
-  Slop: ["dating", "friendship", "business"],
-  Friends: ["friendship", "dating", "business"],
-  Ntwrk: ["friendship", "dating", "business"],
+  Career: ["career", "friendship", "love"],
+  Love: ["love", "friendship", "career"],
+  Friendship: ["friendship", "love", "career"],
+  Ntwrk: ["friendship", "love", "career"],
 };
 
 export const MINOR_LANE_NOTE = "Under 18: friendship introductions only (ages 13–18, within 2 years of your birthday).";
 
 /** Returns the generic display label for the primary lane of an app, or undefined for The Network hub. */
 export function primaryLaneLabel(app: AppKey): string | undefined {
-  if (app === "Peon") return LANE_COPY.business.label;
-  if (app === "Slop") return LANE_COPY.dating.label;
-  if (app === "Friends") return LANE_COPY.friendship.label;
+  if (app === "Career") return LANE_COPY.career.label;
+  if (app === "Love") return LANE_COPY.love.label;
+  if (app === "Friendship") return LANE_COPY.friendship.label;
   return undefined;
 }
 
@@ -72,9 +72,9 @@ export type LanePickerProps = Omit<ComponentProps<"fieldset">, "children" | "onC
   legend?: string;
   /** Controlled selected lanes; when `onChange` is omitted, used as initial defaultChecked values. */
   selected?: readonly DomainId[];
-  /** Lanes offered on this surface (defaults to all three; omits `dating` on non-slop OpenAI surfaces). */
+  /** Lanes offered on this surface (defaults to all three; omits `love` on non-love OpenAI surfaces). */
   availableLanes?: readonly DomainId[];
-  /** Lanes the member is not allowed to enable (for example, `dating` and `business` for members under 18). */
+  /** Lanes the member is not allowed to enable (for example, `love` and `career` for members under 18). */
   disabledLanes?: readonly DomainId[];
   /** True when the entered birthday indicates age 13 to 17 (disables Dating and Work and shows the minor note). */
   minorOnly?: boolean;

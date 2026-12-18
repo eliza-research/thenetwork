@@ -81,7 +81,7 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
     expect(teenGates.teen_place_contact).toBe(0);
     expect(snapA.scorecard.safety.teenRuleViolations).toBe(0);
 
-    // /lanes expansion succeeds for verified adult and blocks non-friends lanes for minors
+    // /lanes expansion succeeds for verified adult and blocks non-friendship lanes for minors
     const adult = simA.world.personaList().find((p) => p.hidden.trueAge >= 18);
     expect(adult).toBeDefined();
     const expRes = simA.expandMemberLane(adult!.id, "exchange");
@@ -99,7 +99,7 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
     const qEveRes = computeTemporalActivityFactor(quietEveningUtc, "nyc", "sms");
     const qMornRes = computeTemporalActivityFactor(quietMorningUtc, "nyc", "sms");
     const aMornRes = computeTemporalActivityFactor(awakeMorningUtc, "nyc", "sms");
-    const pRes = computeTemporalActivityFactor(peakThuUtc, "nyc", "dating");
+    const pRes = computeTemporalActivityFactor(peakThuUtc, "nyc", "love");
     expect(qRes.isQuietHours).toBe(true);
     expect(qRes.activityMultiplier).toBe(0);
     expect(qEveRes.isQuietHours).toBe(true);
@@ -141,8 +141,8 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
     expect(revealPreferencesOverTurns(hidden, 4).revealedDealbreakers).toEqual(["strict_sober", "pet_allergy"]);
 
     // Asymmetric supply skews
-    const datingSkew = buildSkewedCohortProfile({ seed: 5, city: "nyc", count: 100, preset: "dating_75m_25f" });
-    expect(datingSkew.menCount).toBeGreaterThan(datingSkew.womenCount * 2);
+    const loveSkew = buildSkewedCohortProfile({ seed: 5, city: "nyc", count: 100, preset: "love_75m_25f" });
+    expect(loveSkew.menCount).toBeGreaterThan(loveSkew.womenCount * 2);
     const workSkew = buildSkewedCohortProfile({ seed: 5, city: "sf", count: 90, preset: "work_8_seekers_1_hiring" });
     expect(workSkew.seekersCount).toBeGreaterThan(workSkew.hiringCount * 3);
 
@@ -153,13 +153,13 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
       memberAge: 16,
       triggerEvent: "irl_intro",
       enjoymentOrRating: 0.9,
-      currentLanes: ["friends"],
-      desireLanes: ["dating", "exchange"],
+      currentLanes: ["friendship"],
+      desireLanes: ["love", "exchange"],
       priorReferralsCount: 0,
     });
     expect(minorOut.shouldReferFriend).toBe(false);
     expect(minorOut.expandedLane).toBeNull();
-    expect(minorOut.blockedReason).toBe("minor_friends_lane_only");
+    expect(minorOut.blockedReason).toBe("minor_friendship_lane_only");
   });
 
   it("computeTemporalActivityFactor reads the weekday in the Sun=0 contract of its return type", () => {
@@ -173,11 +173,11 @@ describe("Wave 2A: Cold-Start Fixes, UnifiedWorld Teen Guards, and Realism Modul
     expect(satNoon.isWeekend).toBe(true);
     expect(satNoon.activityMultiplier).toBe(0.35);
     // Sunday 2026-12-06 19:00 EST = 2026-12-07 00:00 UTC; Monday 2026-12-07 19:00 EST = 2026-12-08 00:00 UTC.
-    const sunEve = computeTemporalActivityFactor(Date.UTC(2026, 11, 7, 0, 0, 0), "nyc", "dating");
+    const sunEve = computeTemporalActivityFactor(Date.UTC(2026, 11, 7, 0, 0, 0), "nyc", "love");
     expect(sunEve.localWeekday).toBe(0);
     expect(sunEve.isWeekend).toBe(true);
     expect(sunEve.activityMultiplier).toBe(1.55);
-    const monEve = computeTemporalActivityFactor(Date.UTC(2026, 11, 8, 0, 0, 0), "nyc", "dating");
+    const monEve = computeTemporalActivityFactor(Date.UTC(2026, 11, 8, 0, 0, 0), "nyc", "love");
     expect(monEve.localWeekday).toBe(1);
     expect(monEve.isWeekend).toBe(false);
     expect(monEve.activityMultiplier).toBe(1.25);

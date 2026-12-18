@@ -10,7 +10,6 @@ import type {
 } from "../../../packages/core/src/analytics/types.ts";
 import { ladderView, maxProactiveHundredths, metricsSectionShown, proactiveWarns } from "../../../packages/core/src/generated/consolePanels.ts";
 import { BiasMonitor, Growth, Scorecard } from "./admin.tsx";
-import { CorporationWorkspace } from "./corporation.tsx";
 import { CostPanel, panelStaffOf } from "./ops.tsx";
 import {
   DAY, originLabel, originOf, store, useStore,
@@ -19,7 +18,7 @@ import {
 } from "./store.ts";
 import { downloadTextFile, dur, humanize, num, pct, stamp } from "./ui.tsx";
 
-type AnalyticsSubTab = "overview" | "cohorts" | "heatmap" | "trajectories" | "explorer" | "emulators" | "corporation";
+type AnalyticsSubTab = "overview" | "cohorts" | "heatmap" | "trajectories" | "explorer" | "emulators";
 
 function useThrottledVersion(version: number, delayMs = 1500): number {
   const [settled, setSettled] = useState(version);
@@ -146,10 +145,9 @@ export function AnalyticsWorkspace() {
   const s = useStore();
   const [sub, setSub] = useState<AnalyticsSubTab>("overview");
   const hasEmulators = Boolean(s.env?.mockBaseUrl) && s.canSim();
-  const hasCorporation = s.can("analyst", "safety");
   if (!s.stats) return null;
   const activeSub: AnalyticsSubTab =
-    (sub === "emulators" && !hasEmulators) || (sub === "corporation" && !hasCorporation) ? "overview" : sub;
+    sub === "emulators" && !hasEmulators ? "overview" : sub;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -163,7 +161,6 @@ export function AnalyticsWorkspace() {
             { value: "heatmap", label: "Demand & Heatmap" },
             { value: "trajectories", label: "Trajectories" },
             { value: "explorer", label: "Explorer" },
-            ...(hasCorporation ? [{ value: "corporation", label: "Corporation" }] : []),
             ...(hasEmulators ? [{ value: "emulators", label: "Emulators & Citizens" }] : []),
           ]}
         />
@@ -173,7 +170,6 @@ export function AnalyticsWorkspace() {
       {activeSub === "heatmap" && <DemandHeatmapView />}
       {activeSub === "trajectories" && <TrajectoriesView />}
       {activeSub === "explorer" && <ExplorerView />}
-      {activeSub === "corporation" && <CorporationWorkspace />}
       {activeSub === "emulators" && <MockTrafficPanel />}
     </div>
   );
@@ -781,7 +777,7 @@ const STATE_SLICE_OPTIONS = [
   "wda",
   "gmail_web",
   "jobs",
-  "dating",
+  "love",
   "exchange",
   "rentahuman",
   "webhooks_sink",

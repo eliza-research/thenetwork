@@ -62,7 +62,7 @@ const errorText = (page: JoinPage, failure: JoinController["failure"]): string |
  * @model spec/browserJoin.md
  */
 export function JoinView({
-  app = "Peon",
+  app = "Career",
   page,
   values,
   phone,

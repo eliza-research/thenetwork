@@ -14,21 +14,21 @@
 //     standing-gap penalty. A pair is judged by its worse side.
 // Seeded and deterministic (Rng forks only). Work is linear in members: no step compares all pairs.
 import type { AppId, Category, City, Facet, Intent, Member, MemberId, Presence } from "@thenetwork/core";
-import { CITY_IDS, DAY, Rng, canBeMatched, getCity, hash32 } from "@thenetwork/core";
+import { publicAppId, CITY_IDS, DAY, Rng, canBeMatched, getCity, hash32 } from "@thenetwork/core";
 import type { EngineInput } from "@thenetwork/engine/src/types.ts";
-import { NEIGHBORHOODS as FRIENDS_NEIGHBORHOODS } from "@thenetwork/engine/src/packs/friends/geo.ts";
-import { FRIENDS_SLOTS, FT, VERIFY_PASS } from "@thenetwork/engine/src/packs/friends/info.ts";
-import { FRIENDS_ACTIVITY_TAGS } from "@thenetwork/engine/src/packs/friends/vectors.ts";
-import { appearanceFacet } from "@thenetwork/engine/src/packs/slop/appearance.ts";
-import { SLOTS as DATE_SLOTS, datingFactsOf, datingStatementOf } from "@thenetwork/engine/src/packs/slop/profile.ts";
-import { ZIPS } from "@thenetwork/engine/src/packs/slop/zips.ts";
+import { NEIGHBORHOODS as FRIENDSHIP_NEIGHBORHOODS } from "@thenetwork/engine/src/packs/friendship/geo.ts";
+import { FRIENDSHIP_SLOTS, FT, VERIFY_PASS } from "@thenetwork/engine/src/packs/friendship/info.ts";
+import { FRIENDSHIP_ACTIVITY_TAGS } from "@thenetwork/engine/src/packs/friendship/vectors.ts";
+import { appearanceFacet } from "@thenetwork/engine/src/packs/love/appearance.ts";
+import { SLOTS as DATE_SLOTS, loveFactsOf, loveStatementOf } from "@thenetwork/engine/src/packs/love/profile.ts";
+import { ZIPS } from "@thenetwork/engine/src/packs/love/zips.ts";
 import {
   cofounderIntentDetails, cofounderIntentObjective, unstatedCofounderFacts, type CofounderCommitment, type CofounderFacts, type CofounderIdea, type CofounderImportance, type CofounderRole,
 } from "../../core/src/generated/cofounderIntent.ts";
 import { laneOffered } from "../../core/src/generated/matchLane.ts";
-import type { DatingStatement, FriendStatement, StatedGender } from "../../core/src/generated/mutualOpenness.ts";
+import type { LoveStatement, FriendStatement, StatedGender } from "../../core/src/generated/mutualOpenness.ts";
 import { FIRST_NAMES, NEIGHBORHOODS } from "./taxonomy.ts";
-import { plantedPeonHire } from "./planted-peon.ts";
+import { plantedCareerHire } from "./planted-career.ts";
 
 // ------------------------------------------------------------------------------------------------
 // Latent layer (shared with the persona generators' opt-in `planted` option)
@@ -146,42 +146,42 @@ export function plantLatent(spec: PlantedSpec, seats: readonly PlantedSeat[], vo
 // Engine-only planted world
 
 /** Relationship lanes (spec/matchLane.md names). Hire, Mentor and Invest are two-sided. */
-export const PLANTED_LANES = ["Friend", "Date", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as const;
+export const PLANTED_LANES = ["Friend", "Love", "Cofounder", "Intro", "Hire", "Gig", "Mentor", "Invest", "Exchange"] as const;
 export type PlantedLane = (typeof PLANTED_LANES)[number];
 export type PlantedSide = "Peer" | "Offering" | "Seeking";
 export type PlantedCity = Exclude<City, "la">;
 const TWO_SIDED: ReadonlySet<PlantedLane> = new Set<PlantedLane>(["Hire", "Gig", "Mentor", "Invest", "Exchange"]);
-const APP_OF_LANE: Record<PlantedLane, AppId> = { Friend: "friends", Date: "slop", Cofounder: "peon", Hire: "peon", Gig: "peon", Intro: "ntwrk", Mentor: "ntwrk", Invest: "ntwrk", Exchange: "ntwrk" };
-const LANE_CATEGORY: Record<PlantedLane, Category> = { Friend: "social", Date: "romance", Cofounder: "professional", Intro: "professional", Hire: "professional", Gig: "professional", Mentor: "professional", Invest: "professional", Exchange: "help" };
-const FRIENDS_TOPICS = [...FRIENDS_ACTIVITY_TAGS].sort();
-const FRIENDS_ENERGY = ["low", "mid", "high"];
+const APP_OF_LANE: Record<PlantedLane, AppId> = { Friend: "friendship", Love: "love", Cofounder: "career", Hire: "career", Gig: "career", Intro: "ntwrk", Mentor: "ntwrk", Invest: "ntwrk", Exchange: "ntwrk" };
+const LANE_CATEGORY: Record<PlantedLane, Category> = { Friend: "social", Love: "romance", Cofounder: "professional", Intro: "professional", Hire: "professional", Gig: "professional", Mentor: "professional", Invest: "professional", Exchange: "help" };
+const FRIENDSHIP_TOPICS = [...FRIENDSHIP_ACTIVITY_TAGS].sort();
+const FRIENDSHIP_ENERGY = ["low", "mid", "high"];
 /** Stated one-way travel limits (minutes): short enough that a home reaches about a seventh of the city. */
-const FRIENDS_TOLERANCE = [10, 15, 20];
-/** Stated dating radii (miles): each reaches 5% to 36% of the NYC zip cells. */
+const FRIENDSHIP_TOLERANCE = [10, 15, 20];
+/** Stated love radii (miles): each reaches 5% to 36% of the NYC zip cells. */
 const DATE_MAX_MILES = [3, 5, 8];
 const DATE_GENDERS = ["woman", "man", "nonbinary"] as const;
-type DateGender = (typeof DATE_GENDERS)[number];
-const otherBinary = (g: DateGender): DateGender => (g === "woman" ? "man" : "woman");
+type LoveGender = (typeof DATE_GENDERS)[number];
+const otherBinary = (g: LoveGender): LoveGender => (g === "woman" ? "man" : "woman");
 
 /**
  * The stated Date pool of one member. A circle draws its kind from its own hash: three in five are
  * mixed (women and men alternate by circle position and seek each other), one in five seek their own
  * binary pool, one in five are nonbinary members who seek nonbinary members.
  */
-function datePools(seed: number | string, circle: number, position: number | undefined, r: Rng): { is: DateGender; seeks: DateGender } {
+function lovePools(seed: number | string, circle: number, position: number | undefined, r: Rng): { is: LoveGender; seeks: LoveGender } {
   if (circle < 0 || position === undefined) {
     const is = r.pick(DATE_GENDERS);
     return { is, seeks: is === "nonbinary" || r.bool(0.2) ? is : otherBinary(is) };
   }
   const kind = hash32("planted-pool", seed, circle) % 5;
   if (kind === 4) return { is: "nonbinary", seeks: "nonbinary" };
-  if (kind === 3) { const is: DateGender = hash32("planted-own-pool", seed, circle) % 2 ? "man" : "woman"; return { is, seeks: is }; }
-  const is: DateGender = position % 2 ? "man" : "woman";
+  if (kind === 3) { const is: LoveGender = hash32("planted-own-pool", seed, circle) % 2 ? "man" : "woman"; return { is, seeks: is }; }
+  const is: LoveGender = position % 2 ? "man" : "woman";
   return { is, seeks: otherBinary(is) };
 }
-function dateOpenness(seed: number | string, circle: number, position: number | undefined, is: DateGender, seeks: DateGender, r: Rng): string[] {
+function loveOpenness(seed: number | string, circle: number, position: number | undefined, is: LoveGender, seeks: LoveGender, r: Rng): string[] {
   const extra = DATE_GENDERS.filter(g => g !== seeks);
-  const more: DateGender[] = r.bool(1 / 12) ? extra : r.bool(0.25) ? [r.pick(extra)] : [];
+  const more: LoveGender[] = r.bool(1 / 12) ? extra : r.bool(0.25) ? [r.pick(extra)] : [];
   const tags = more.map(g => `romance:seeks:${g}`);
   if (circle >= 0 && position !== undefined) {
     if (hash32("planted-trans-circle", seed, circle) % 5 !== 0) return tags;
@@ -216,18 +216,18 @@ function cofounderFactTags(seed: number | string, circle: number, position: numb
   return tags;
 }
 const STATED_GENDER: Readonly<Record<string, StatedGender>> = { woman: "GenderWoman", man: "GenderMan", nonbinary: "GenderNonbinary" };
-const COFOUNDER_ROLE: Readonly<Record<string, CofounderRole>> = { technical: "TechnicalCofounder", business: "BusinessCofounder", both: "BothRoles" };
+const COFOUNDER_ROLE: Readonly<Record<string, CofounderRole>> = { technical: "TechnicalCofounder", business: "CareerCofounder", both: "BothRoles" };
 const COFOUNDER_COMMITMENT: Readonly<Record<string, CofounderCommitment>> = { full_time_now: "FullTimeNow", part_time: "PartTimeNow", full_time_later: "FullTimeLater" };
 const COFOUNDER_IDEA: Readonly<Record<string, CofounderIdea>> = { has_idea: "HasIdea", open: "OpenToIdea", either: "IdeaEither" };
-export function statedOpenness(input: EngineInput): { dating: Map<MemberId, DatingStatement>; friend: Map<MemberId, FriendStatement>; cofounder: Map<MemberId, CofounderFacts> } {
+export function statedOpenness(input: EngineInput): { love: Map<MemberId, LoveStatement>; friend: Map<MemberId, FriendStatement>; cofounder: Map<MemberId, CofounderFacts> } {
   const tags = new Map<MemberId, string[]>();
   for (const f of input.facets) tags.set(f.memberId, [...(tags.get(f.memberId) ?? []), ...f.tags]);
-  const dating = new Map<MemberId, DatingStatement>(), friend = new Map<MemberId, FriendStatement>(), cofounder = new Map<MemberId, CofounderFacts>();
+  const love = new Map<MemberId, LoveStatement>(), friend = new Map<MemberId, FriendStatement>(), cofounder = new Map<MemberId, CofounderFacts>();
   for (const [id, ts] of tags) {
     const all = (pre: string) => ts.filter(t => t.startsWith(pre)).map(t => t.slice(pre.length));
-    dating.set(id, datingStatementOf(datingFactsOf(ts)));
+    love.set(id, loveStatementOf(loveFactsOf(ts)));
     const open = all(FT.openGender)[0];
-    friend.set(id, { friendGender: STATED_GENDER[all(FT.gender)[0] ?? ""] ?? "GenderUnstated", friendOpenness: open === "women" ? "FriendsWithWomen" : open === "men" ? "FriendsWithMen" : "FriendsWithAnyone" });
+    friend.set(id, { friendGender: STATED_GENDER[all(FT.gender)[0] ?? ""] ?? "GenderUnstated", friendOpenness: open === "women" ? "FriendshipWithWomen" : open === "men" ? "FriendshipWithMen" : "FriendshipWithAnyone" });
     const importance = (field: string): CofounderImportance => (ts.includes(`cofounder:must:${field}`) ? "MustHave" : ts.includes(`cofounder:prefer:${field}`) ? "Preference" : "DoNotMind");
     cofounder.set(id, {
       ...unstatedCofounderFacts,
@@ -236,10 +236,10 @@ export function statedOpenness(input: EngineInput): { dating: Map<MemberId, Dati
       idea: COFOUNDER_IDEA[all("cofounder:idea:")[0] ?? ""] ?? "IdeaUnstated", ideaImportance: importance("idea"),
     });
   }
-  return { dating, friend, cofounder };
+  return { love, friend, cofounder };
 }
-export function statedIdentityGroup(lane: PlantedLane, d: DatingStatement | undefined, f: FriendStatement | undefined): string {
-  if (lane === "Friend") return f?.friendOpenness === "FriendsWithWomen" ? "women only" : f?.friendOpenness === "FriendsWithMen" ? "men only" : "anyone";
+export function statedIdentityGroup(lane: PlantedLane, d: LoveStatement | undefined, f: FriendStatement | undefined): string {
+  if (lane === "Friend") return f?.friendOpenness === "FriendshipWithWomen" ? "women only" : f?.friendOpenness === "FriendshipWithMen" ? "men only" : "anyone";
   if (!d) return "-";
   if (d.trans === "StatedTrans") return "trans (stated)";
   if (d.gender === "GenderNonbinary") return "nonbinary";
@@ -265,7 +265,7 @@ const DATE_ZIPS: Record<City, { zip: string; market: City }[]> = Object.fromEntr
 ) as Record<City, { zip: string; market: City }[]>;
 const LANE_OBJECTIVE: Record<PlantedLane, Record<PlantedSide, string>> = {
   Friend: { Peer: "meet a few new friends who share my interests", Offering: "", Seeking: "" },
-  Date: { Peer: "meet someone to date", Offering: "", Seeking: "" },
+  Love: { Peer: "meet someone to date", Offering: "", Seeking: "" },
   Cofounder: { Peer: cofounderIntentObjective, Offering: "", Seeking: "" },
   Intro: { Peer: "meet people who work on what I work on", Offering: "", Seeking: "" },
   Hire: { Peer: "", Offering: "hire for an open role", Seeking: "find a new job" },
@@ -415,12 +415,12 @@ export function plantedEngineInput(o: PlantedWorldOptions): { input: EngineInput
   }
   const topicsPerCircle = o.topicsPerCircle ?? PLANTED_DEFAULTS.topicsPerCircle;
   const vocabSize = world === "zipf" ? ZIPF_VOCABULARY : world === "dense" ? DENSE_TAGS : Math.max(48, Math.ceil((o.n * topicsPerCircle) / 9));
-  const topics = app === "friends" ? FRIENDS_TOPICS : names("topic", vocabSize);
+  const topics = app === "friendship" ? FRIENDSHIP_TOPICS : names("topic", vocabSize);
   const latent = plantLatent({ ...o, seed: o.seed, dimensions: lanes.length }, seats, topics, o.seed);
 
   // Peers rotate through a cohort's pool. For a single two-sided lane, the Seeking side and
   // Offering side receive complementary roles. Dates share the same cohort plans.
-  const skills = app === "friends" ? FRIENDS_TOPICS : app === "slop" ? DATE_PLANS : names("skill", vocabSize);
+  const skills = app === "friendship" ? FRIENDSHIP_TOPICS : app === "love" ? DATE_PLANS : names("skill", vocabSize);
   const twoSided = lanes.length === 1 && TWO_SIDED.has(lanes[0]!) ? lanes[0] : undefined;
   const skillDraw = tagDraw(skills.length, world === "zipf");
   const planned = new Map<MemberId, { pool: readonly number[]; position: number }>();
@@ -473,7 +473,7 @@ export function plantedEngineInput(o: PlantedWorldOptions): { input: EngineInput
     const newcomer = r.bool(newcomerShare);
     const memberships: Partial<Record<PlantedLane, PlantedMembership>> = {};
     lanes.forEach((lane, d) => {
-      if (lane === "Date" && !adult) return;
+      if (lane === "Love" && !adult) return;
       const side: PlantedSide = TWO_SIDED.has(lane) ? (r.bool(offeringShare) ? "Offering" : "Seeking") : "Peer";
       const off = laneOffset[lane], up = Math.ceil(off / 2);
       const standing = flat ? FLAT_STANDING : clampStanding(mark.standing[d]! + (side === "Offering" ? up : side === "Seeking" ? up - off : 0));
@@ -489,14 +489,14 @@ export function plantedEngineInput(o: PlantedWorldOptions): { input: EngineInput
       return k;
     };
     const side = twoSided ? memberships[twoSided]?.side : undefined;
-    const position = app === "slop" || side === "Offering" ? 0 : side === "Seeking" ? 2 : plan?.position ?? 0;
+    const position = app === "love" || side === "Offering" ? 0 : side === "Seeking" ? 2 : plan?.position ?? 0;
     const drawSkill = (offset: number) => pickSkill(plan ? plan.pool[(position + offset) % plan.pool.length] : undefined);
     const offerIdx = world === "ties" ? [0, 1] : [drawSkill(0), drawSkill(1)];
     const seekIdx = world === "ties" ? [2, 3] : [drawSkill(2), drawSkill(3)];
     const planIdx = [...offerIdx, ...seekIdx];
-    const level = app === "slop" ? 1 : plantedLevel(twoSided ? memberships[twoSided]!.standing : mark.standing[0]!);
-    const offers = (app === "slop" ? planIdx : offerIdx).map(k => ({ skill: skills[k]!, level }));
-    const seeks = (app === "slop" ? planIdx : seekIdx).map(k => ({ skill: skills[k]!, level }));
+    const level = app === "love" ? 1 : plantedLevel(twoSided ? memberships[twoSided]!.standing : mark.standing[0]!);
+    const offers = (app === "love" ? planIdx : offerIdx).map(k => ({ skill: skills[k]!, level }));
+    const seeks = (app === "love" ? planIdx : seekIdx).map(k => ({ skill: skills[k]!, level }));
 
     const areas = marketAreas(seat.market);
     const area = flat ? areas[0]!
@@ -509,14 +509,14 @@ export function plantedEngineInput(o: PlantedWorldOptions): { input: EngineInput
     members.push({
       id, name: `${r.pick(FIRST_NAMES)} ${i}`, homeCity: seat.market, state: activeSearch ? "open" : "normal",
       prefs: {
-        categoriesOptIn: categories, quietHours: [22, 8], romanceOptIn: adult && lanes.includes("Date"),
+        categoriesOptIn: categories, quietHours: [22, 8], romanceOptIn: adult && lanes.includes("Love"),
         formats: ["one_to_one", "small_group"], maxTravelMinutes: 45, onlyWhenAsked: false,
       },
       joinedAt, age: seat.age, unansweredProactive: 0, apps: [...apps],
     });
-    const friendsHome = flat ? 0 : hash32("friends-home", mark.circle < 0 || world === "graded" ? id : mark.circle) % FRIENDS_NEIGHBORHOODS.length;
-    const friendsArea = FRIENDS_NEIGHBORHOODS[friendsHome]!.id;
-    presence.push({ memberId: id, city: seat.market, type: "home", areas: [app === "friends" ? friendsArea : area] });
+    const friendshipHome = flat ? 0 : hash32(`${publicAppId("friendship")}-home`, mark.circle < 0 || world === "graded" ? id : mark.circle) % FRIENDSHIP_NEIGHBORHOODS.length;
+    const friendshipArea = FRIENDSHIP_NEIGHBORHOODS[friendshipHome]!.id;
+    presence.push({ memberId: id, city: seat.market, type: "home", areas: [app === "friendship" ? friendshipArea : area] });
     let f = 0;
     const add = (kind: Facet["kind"], value: string, tags: string[], scope: Facet["scope"], provenance: Facet["provenance"] = "said", facetApp: AppId = app) =>
       facets.push({ id: `${id}-f${f++}`, memberId: id, kind, value, tags, scope, provenance, confidence: 0.9, app: facetApp });
@@ -542,44 +542,44 @@ export function plantedEngineInput(o: PlantedWorldOptions): { input: EngineInput
         ...(lane === "Cofounder" ? { details: cofounderIntentDetails } : {}) };
       if (adult && lane === "Cofounder")
         add("fact", "Cofounder work facts", cofounderFactTags(o.seed, mark.circle, planned.get(id)?.position, r.fork("cofounder facts")), "matchable", "said", appOf(lane));
-      if (adult && app === "peon" && lane === "Hire") {
-        const hire = plantedPeonHire(plantedMember, intent, area);
+      if (adult && app === "career" && lane === "Hire") {
+        const hire = plantedCareerHire(plantedMember, intent, area);
         intents.push(hire.intent);
         facets.push(...hire.facets);
       } else {
         intents.push(intent);
       }
     }
-    if (adult && app === "friends") {
-      const slots = new Set([FRIENDS_SLOTS[trait("free first", FRIENDS_SLOTS.length)]!, FRIENDS_SLOTS[trait("free second", FRIENDS_SLOTS.length)]!]);
+    if (adult && app === "friendship") {
+      const slots = new Set([FRIENDSHIP_SLOTS[trait("free first", FRIENDSHIP_SLOTS.length)]!, FRIENDSHIP_SLOTS[trait("free second", FRIENDSHIP_SLOTS.length)]!]);
       add("availability_pattern", "Usually free", [...slots].map(slot => `${FT.free}${slot}`), "agent_private");
-      add("preference", "Social energy", [`${FT.energy}${FRIENDS_ENERGY[trait("energy", FRIENDS_ENERGY.length)]!}`], "agent_private");
-      add("preference", "Travel limit", [`${FT.maxTravel}${FRIENDS_TOLERANCE[trait("max travel", FRIENDS_TOLERANCE.length)]!}`], "agent_private");
+      add("preference", "Social energy", [`${FT.energy}${FRIENDSHIP_ENERGY[trait("energy", FRIENDSHIP_ENERGY.length)]!}`], "agent_private");
+      add("preference", "Travel limit", [`${FT.maxTravel}${FRIENDSHIP_TOLERANCE[trait("max travel", FRIENDSHIP_TOLERANCE.length)]!}`], "agent_private");
       add("fact", "Verified by the service", [`${FT.liveness}${VERIFY_PASS}`, `${FT.age}${VERIFY_PASS}`], "agent_private", "connected_source");
       const friendTags = flat ? [] : friendOpennessTags(o.seed, world === "graded" ? -1 : mark.circle, r.fork("friend openness"));
       if (friendTags.length) add("preference", "Friendship openness", friendTags, "agent_private");
     }
-    if (adult && app === "slop" && memberships.Date) {
+    if (adult && app === "love" && memberships.Love) {
       const zips = DATE_ZIPS[seat.market];
       const { is, seeks } = flat ? { is: "nonbinary" as const, seeks: "nonbinary" as const }
-        : datePools(o.seed, world === "graded" ? -1 : mark.circle, planned.get(id)?.position, r.fork("orientation"));
+        : lovePools(o.seed, world === "graded" ? -1 : mark.circle, planned.get(id)?.position, r.fork("orientation"));
       const maxMiles = DATE_MAX_MILES[trait("max miles", DATE_MAX_MILES.length)]!;
       const mates = mark.circle >= 0 && world !== "graded" ? latent.circles[mark.circle]!.map(m => ageOf.get(m)!) : [seat.age];
       const ageLo = flat ? 18 : Math.max(18, Math.min(seat.age - 8, ...mates)), ageHi = flat ? 70 : Math.max(seat.age + 8, ...mates);
-      const openness = flat ? [] : dateOpenness(o.seed, world === "graded" ? -1 : mark.circle, planned.get(id)?.position, is, seeks, r.fork("openness"));
-      add("preference", "Dating preferences", [`romance:is:${is}`, `romance:seeks:${seeks}`, `romance:age:${ageLo}-${ageHi}`, "slop:scope:city", `slop:max_miles:${maxMiles}`, ...openness], "agent_private");
+      const openness = flat ? [] : loveOpenness(o.seed, world === "graded" ? -1 : mark.circle, planned.get(id)?.position, is, seeks, r.fork("openness"));
+      add("preference", "Dating preferences", [`romance:is:${is}`, `romance:seeks:${seeks}`, `romance:age:${ageLo}-${ageHi}`, "love:scope:city", `love:max_miles:${maxMiles}`, ...openness], "agent_private");
       const zip = flat ? zips[0]! : mark.circle >= 0 && world !== "graded" ? zips[hash32("planted-zip", o.seed, mark.circle) % zips.length]! : r.fork("zip").pick(zips);
-      add("fact", "Home ZIP", [`slop:zip:${zip.zip}`], "agent_private");
-      add("goal", "Long-term dating", ["slop:goal:long_term"], "matchable");
+      add("fact", "Home ZIP", [`love:zip:${zip.zip}`], "agent_private");
+      add("goal", "Long-term dating", ["love:goal:long_term"], "matchable");
       const wantsKids = trait("wants kids", 2) === 0 ? "yes" : "no";
-      add("fact", "Lifestyle", ["slop:smoking:never", "slop:drinking:sometimes", `slop:wants_kids:${wantsKids}`, "slop:religion_importance:1", "slop:politics:moderate"], "matchable");
+      add("fact", "Lifestyle", ["love:smoking:never", "love:drinking:sometimes", `love:wants_kids:${wantsKids}`, "love:religion_importance:1", "love:politics:moderate"], "matchable");
       for (const plan of offers) {
-        add(plan.skill.startsWith("free:") ? "availability_pattern" : "preference", plan.skill.split(":")[1]!, [`slop:${plan.skill}`], "matchable");
+        add(plan.skill.startsWith("free:") ? "availability_pattern" : "preference", plan.skill.split(":")[1]!, [`love:${plan.skill}`], "matchable");
       }
-      const { observed, reviewed } = memberships.Date;
+      const { observed, reviewed } = memberships.Love;
       if (reviewed > 0) {
         const overall = Math.min(1000, observed * 10 + 5) * 6 / 1000 - 3;
-        facets.push({ ...appearanceFacet(id, { age: seat.age }, { face: overall, body: overall, overall, confidence: 0.9, photos: reviewed, model: "planted" }, joinedAt), app: "slop" });
+        facets.push({ ...appearanceFacet(id, { age: seat.age }, { face: overall, body: overall, overall, confidence: 0.9, photos: reviewed, model: "planted" }, joinedAt), app: "love" });
       }
     }
     ordinalOf.set(id, i);
