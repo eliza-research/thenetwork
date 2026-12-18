@@ -458,10 +458,6 @@ export type InboundOutcome =
   | "open" | "handled" | "duplicate" | "unknown_sender" | "ignored" | "ignored_group" | "status" | "reaction" | "safety"
   | "invite_only" | "join_asked" | "joined" | "under_age" | "stopped" | "left" | "no_network" | "held" | "standing_intents" | "travel_presence" | "solo_events" | "exchange" | "external_fallback" | "member_tags" | "phone_change_link" | "photo_delete" | "photo_add" | AtomicReplyReason;
 
-const SIGNED_COMMAND_REPLIES: ReadonlySet<InboundOutcome> = new Set<InboundOutcome>([
-  "participation_controls", "travel_presence", "solo_events", "profile_fact_edit", "calendar_invite", "standing_intents", "member_tags", "exchange", "gathering_rsvp", "inbox_updates", "career_candidate_search", "bounded_home_help", "member_invitation_delivery", "phone_change_link", "photo_delete", "photo_add",
-]);
-
 interface SharedReportChoiceOwner { app: AppId; personId: string; memberId: MemberId; choice: PendingReportChoice }
 type SharedReportReply = SharedReportChoiceOwner | "ambiguous";
 interface Route { app: AppId; shared: boolean; reportReply?: SharedReportReply }
@@ -6744,18 +6740,14 @@ export class NetworkService implements RuntimeHost {
           .catch(() => this.log(`[gathering] followup engagement waits (${rt.id})`));
         await this.lineAdapter()?.engaged?.(input.from);
       }
-      if (SIGNED_COMMAND_REPLIES.has(outcome) && collected.length > 0 && accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId) {
-        const memberId = turn.memberId;
-        await rt.unitOfWork(net => net.signedMemberHeard(memberId))
-          .catch(() => this.log(`[participation] settings engagement waits (${rt.id})`));
-        await this.lineAdapter()?.engaged?.(input.from);
+      // spec/outreachPolicy.md: a current message from the member's thread counts once. The Network counts
+      // what it reads (turn.heard); a member command answered before the Network is counted here.
+      const memberTurn = accountEligible && rt && turn.memberId && binding?.membership.memberId === turn.memberId ? {rt, memberId: turn.memberId} : undefined;
+      if (memberTurn && !turn.heard && outcome !== "joined" && outcome !== "gathering_followup" && collected.some(r => r.kind === "reply")) {
+        await memberTurn.rt.unitOfWork(net => net.signedMemberHeard(memberTurn.memberId))
+          .catch(() => this.log(`[inbound] member reply count waits (${memberTurn.rt.id})`));
       }
-      // DELETE PHOTOS works on every line, even when no Love runtime can answer.
-      // The inbound still resets the line once, without recording a collected reply.
-      const silentPhotoDelete = outcome === "photo_delete" && collected.length === 0;
-      if ((!SIGNED_COMMAND_REPLIES.has(outcome) || silentPhotoDelete) && outcome !== "gathering_followup" && accountEligible && binding && binding.membership.memberId === turn.memberId) {
-        await this.lineAdapter()?.engaged?.(input.from);
-      }
+      if (memberTurn && outcome !== "gathering_followup") await this.lineAdapter()?.engaged?.(input.from);
       if (outcome === "open" && !collected.length && turn.app && turn.memberId) {
         const member = binding?.membership.memberId === turn.memberId;
         const context = member ? await rt!.sharedContext(turn.memberId) : null;
