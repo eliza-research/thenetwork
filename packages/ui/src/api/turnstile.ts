@@ -81,6 +81,17 @@ export function turnstileSiteKey(doc: Document = document): string {
 export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks: TurnstileCallbacks): () => void {
   let removed = false;
   let widget: { api: TurnstileApi; id: string } | undefined;
+  const key = siteKey.trim();
+  if (!key) {
+    // No key, no widget: fail the check instead of loading the script to
+    // render a widget that can never pass.
+    queueMicrotask(() => {
+      if (!removed) callbacks.onFailed();
+    });
+    return () => {
+      removed = true;
+    };
+  }
   void load(turnstileScriptSrc(element.ownerDocument)).then((api) => {
     if (removed) return;
     if (!api) {
@@ -89,7 +100,7 @@ export function mountTurnstile(element: HTMLElement, siteKey: string, callbacks:
     }
     try {
       const id = api.render(element, {
-        sitekey: siteKey,
+        sitekey: key,
         action: "otp_start",
         callback: callbacks.onPassed,
         "expired-callback": callbacks.onExpired,
