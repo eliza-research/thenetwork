@@ -9,35 +9,35 @@ import { resolveMcpTurnstileScript, SIGNUP_LANE_AGE_SCRIPT } from "../src/pages.
 import { CLIENT_UNUSED_MS, GRANT_KEEP_MS, MemoryOAuthStore, type Grant } from "../src/store.ts";
 import { addMember, browserFlow, call, CHALLENGE, connect, origin, PHONE_A, PHONE_B, register, rpc, setup, tokenRequest, VERIFIER, type Env } from "./harness.ts";
 
-const SLOP = "slop.date", PEON = "peon.biz", NTWRK = "ntwrk.party";
+const LOVE = "slop.date", CAREER = "peon.biz", NTWRK = "ntwrk.party";
 
 describe("metadata", () => {
   test("each site is its own issuer and resource; S256 only; iss in responses", async () => {
     const env = setup();
-    const as = await (await env.fetch(new Request(`${origin(PEON)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
+    const as = await (await env.fetch(new Request(`${origin(CAREER)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
     expect(as.issuer).toBe("https://peon.biz");
     expect(as.code_challenge_methods_supported).toEqual(["S256"]);
     expect(as.authorization_response_iss_parameter_supported).toBe(true);
     expect(as.scopes_supported).toEqual(["apps:read", "membership:read", "profile:write", "profile:read"]);
     expect(as.registration_endpoint).toBe("https://peon.biz/oauth/register");
-    const prm = await (await env.fetch(new Request(`${origin(PEON)}/.well-known/oauth-protected-resource/mcp`))).json() as Record<string, any>;
+    const prm = await (await env.fetch(new Request(`${origin(CAREER)}/.well-known/oauth-protected-resource/mcp`))).json() as Record<string, any>;
     expect(prm).toMatchObject({ resource: "https://peon.biz/mcp", authorization_servers: ["https://peon.biz"], bearer_methods_supported: ["header"] });
     expect(prm.scopes_supported).not.toContain("offline_access");
     const openai = await (await env.fetch(new Request(`${origin(NTWRK)}/.well-known/oauth-protected-resource/mcp/openai`))).json() as Record<string, any>;
     expect(openai.resource).toBe("https://ntwrk.party/mcp/openai");
-    expect((await env.fetch(new Request(`${origin(SLOP)}/.well-known/oauth-protected-resource/mcp/openai`))).status).toBe(404);
+    expect((await env.fetch(new Request(`${origin(LOVE)}/.well-known/oauth-protected-resource/mcp/openai`))).status).toBe(404);
     expect((await env.fetch(new Request("https://evil.example/.well-known/oauth-authorization-server"))).status).toBe(404);
-    expect(await env.handler.fetch(new Request(`${origin(SLOP)}/api/app`))).toBeUndefined();
+    expect(await env.handler.fetch(new Request(`${origin(LOVE)}/api/app`))).toBeUndefined();
   });
 });
 
 describe("authorization code with PKCE", () => {
   test.each(["https", "HTTPS"])("pending browser cookies on %s stay secure and host-only", async scheme => {
-    const env = setup({ issuer: app => app.domain === PEON ? `${scheme}://${PEON}` : origin(app.domain) });
-    const reg = await register(env, PEON);
+    const env = setup({ issuer: app => app.domain === CAREER ? `${scheme}://${CAREER}` : origin(app.domain) });
+    const reg = await register(env, CAREER);
     const query = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id,
       redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256" });
-    const page = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${query}`));
+    const page = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${query}`));
     expect(page.status).toBe(200);
     const cookie = page.headers.getSetCookie().find(header => header.startsWith("__Host-mcp_auth="));
     if (!cookie) throw new Error("Missing HTTPS pending request cookie");
@@ -46,8 +46,8 @@ describe("authorization code with PKCE", () => {
     expect(cookie).not.toContain("Domain=");
     const rid = /name="rid" value="([^"]+)"/.exec(await page.text())?.[1];
     expect(rid).toBeTruthy();
-    const cancel = (browser: string) => env.fetch(new Request(`${origin(PEON)}/oauth/authorize/cancel`, {
-      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: browser, origin: origin(PEON) },
+    const cancel = (browser: string) => env.fetch(new Request(`${origin(CAREER)}/oauth/authorize/cancel`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: browser, origin: origin(CAREER) },
       body: new URLSearchParams({ rid: rid! }),
     }));
     const browser = cookie.split(";", 1)[0]!;
@@ -57,8 +57,8 @@ describe("authorization code with PKCE", () => {
 
   test("full flow: sign in on the page, approve, exchange, check_status", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
-    const { flow, token, tokenRes, client } = await connect(env, SLOP, PHONE_A);
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { flow, token, tokenRes, client } = await connect(env, LOVE, PHONE_A);
     expect(flow.status).toBe(303);
     const loc = new URL(flow.location!);
     expect(loc.origin + loc.pathname).toBe("https://client.example/callback");
@@ -71,12 +71,12 @@ describe("authorization code with PKCE", () => {
     // The phone never leaves the server: not in the redirect, not in the token response.
     expect(flow.location!).not.toContain("555");
     expect(JSON.stringify(token)).not.toContain("555");
-    const r = await call(env, `${origin(SLOP)}/mcp`, "check_status", {}, { token: token.access_token });
+    const r = await call(env, `${origin(LOVE)}/mcp`, "check_status", {}, { token: token.access_token });
     expect(r.res.status).toBe(200);
-    expect(r.body!.result.structuredContent).toMatchObject({ app: "slop", status: "active" });
+    expect(r.body!.result.structuredContent).toMatchObject({ app: "love", status: "active" });
     expect(JSON.stringify(r.body)).not.toMatch(/555|\bages?\b|lowest|person_|member_/);
     // The site session was started too (the person is signed in on slop.date).
-    expect(flow.siteCookie).toContain("sid_slop=");
+    expect(flow.siteCookie).toContain("sid_love=");
     // Tokens are stored as hashes only.
     expect(JSON.stringify([...(env.store as any).tokens.keys()])).not.toContain(token.access_token);
     const kinds = (await env.store.auditRows()).map(a => a.kind);
@@ -87,31 +87,31 @@ describe("authorization code with PKCE", () => {
 
   test("a wrong code_verifier is refused, and a second use of the code revokes what the first issued", async () => {
     const env = setup();
-    const reg = await register(env, PEON);
-    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const reg = await register(env, CAREER);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     const code = new URL(flow.location!).searchParams.get("code")!;
     const base = { grant_type: "authorization_code", code, redirect_uri: "https://client.example/callback", client_id: reg.body.client_id };
-    const wrong = await tokenRequest(env, PEON, { ...base, code_verifier: "w".repeat(43) });
+    const wrong = await tokenRequest(env, CAREER, { ...base, code_verifier: "w".repeat(43) });
     expect(wrong.res.status).toBe(400);
     expect(wrong.body.error).toBe("invalid_grant");
 
-    const flow2 = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const flow2 = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     const code2 = new URL(flow2.location!).searchParams.get("code")!;
-    const ok = await tokenRequest(env, PEON, { ...base, code: code2, code_verifier: VERIFIER });
+    const ok = await tokenRequest(env, CAREER, { ...base, code: code2, code_verifier: VERIFIER });
     expect(ok.res.status).toBe(200);
-    const replay = await tokenRequest(env, PEON, { ...base, code: code2, code_verifier: VERIFIER });
+    const replay = await tokenRequest(env, CAREER, { ...base, code: code2, code_verifier: VERIFIER });
     expect(replay.body.error).toBe("invalid_grant");
-    const after = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: ok.body.access_token });
+    const after = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: ok.body.access_token });
     expect(after.res.status).toBe(401);
     expect((await env.store.auditRows()).map(a => a.kind)).toContain("code_replay");
   });
 
   test("PKCE is required and only S256; a bad request is an error page on this site, never a redirect", async () => {
     const env = setup();
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     for (const extra of [{ code_challenge_method: "plain", code_challenge: CHALLENGE }, { code_challenge_method: "S256", code_challenge: "short" }]) {
       const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback", state: "s", ...extra });
-      const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+      const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
       expect(res.status).toBe(400);
       expect(res.headers.get("location")).toBeNull();
       expect(await res.text()).toContain("PKCE");
@@ -131,22 +131,22 @@ describe("authorization code with PKCE", () => {
 
   test("the code expires after 5 minutes", async () => {
     const env = setup();
-    const reg = await register(env, PEON);
-    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const reg = await register(env, CAREER);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     env.clock.t += 5 * 60_000 + 1;
-    const r = await tokenRequest(env, PEON, { grant_type: "authorization_code", code: new URL(flow.location!).searchParams.get("code")!, redirect_uri: "https://client.example/callback", client_id: reg.body.client_id, code_verifier: VERIFIER });
+    const r = await tokenRequest(env, CAREER, { grant_type: "authorization_code", code: new URL(flow.location!).searchParams.get("code")!, redirect_uri: "https://client.example/callback", client_id: reg.body.client_id, code_verifier: VERIFIER });
     expect(r.body.error).toBe("invalid_grant");
   });
 
   test("a wrong texted code does not sign in; denial redirects access_denied", async () => {
     const env = setup();
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256", state: "x" });
-    const start = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const start = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     const html = await start.text();
     const rid = /name="rid" value="([^"]+)"/.exec(html)![1]!;
     const cookie = /(mcp_auth=[^;]+|__Host-mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie")!)![1]!;
-    const post = (path: string, form: Record<string, string>, c = cookie) => env.fetch(new Request(`${origin(PEON)}${path}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: c }, body: new URLSearchParams({ rid, ...form }).toString() }));
+    const post = (path: string, form: Record<string, string>, c = cookie) => env.fetch(new Request(`${origin(CAREER)}${path}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: c }, body: new URLSearchParams({ rid, ...form }).toString() }));
     // Without the browser cookie (another browser, login CSRF): refused.
     expect(await (await post("/oauth/authorize/phone", { phone: PHONE_A }, "")).text()).toContain("expired");
     expect((await post("/oauth/authorize/phone", { phone: PHONE_A })).status).toBe(200);
@@ -170,25 +170,25 @@ describe("redirect URI rules", () => {
 
   test("registration refuses a bad URI; authorize never redirects to an unregistered URI", async () => {
     const env = setup();
-    const bad = await register(env, PEON, { redirect_uris: ["http://client.example/cb"] });
+    const bad = await register(env, CAREER, { redirect_uris: ["http://client.example/cb"] });
     expect(bad.res.status).toBe(400);
     expect(bad.body.error).toBe("invalid_redirect_uri");
-    const reg = await register(env, PEON, { redirect_uris: ["https://client.example/callback", "https://client.example/other"] });
+    const reg = await register(env, CAREER, { redirect_uris: ["https://client.example/callback", "https://client.example/other"] });
     expect(reg.res.status).toBe(201);
     const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://evil.example/steal", code_challenge: CHALLENGE, code_challenge_method: "S256" });
-    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     expect(res.status).toBe(400);
     expect(res.headers.get("location")).toBeNull();
     // Two registered URIs and none named: no guess.
     const q2 = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, code_challenge: CHALLENGE, code_challenge_method: "S256" });
-    expect((await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q2}`))).headers.get("location")).toBeNull();
+    expect((await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q2}`))).headers.get("location")).toBeNull();
   });
 
   test("a client registered on one site is unknown on another", async () => {
     const env = setup();
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256" });
-    const res = await env.fetch(new Request(`${origin(SLOP)}/oauth/authorize?${q}`));
+    const res = await env.fetch(new Request(`${origin(LOVE)}/oauth/authorize?${q}`));
     expect(res.status).toBe(400);
     expect(await res.text()).toContain("not registered on this site");
   });
@@ -197,76 +197,76 @@ describe("redirect URI rules", () => {
 describe("token expiry and refresh rotation", () => {
   test("access tokens expire; refresh rotates; a reused refresh token ends the grant", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const { client, token } = await connect(env, PEON, PHONE_A);
-    const url = `${origin(PEON)}/mcp`;
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const { client, token } = await connect(env, CAREER, PHONE_A);
+    const url = `${origin(CAREER)}/mcp`;
     env.clock.t += 15 * 60_000 + 1;
     const expired = await call(env, url, "check_status", {}, { token: token.access_token });
     expect(expired.res.status).toBe(401);
     expect(expired.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
 
-    const r1 = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id });
+    const r1 = await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id });
     expect(r1.res.status).toBe(200);
     expect(r1.body.refresh_token).not.toBe(token.refresh_token);
     expect((await call(env, url, "check_status", {}, { token: r1.body.access_token })).body!.result.structuredContent.status).toBe("active");
 
-    const replay = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id });
+    const replay = await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id });
     expect(replay.body.error).toBe("invalid_grant");
     // The whole grant ended: the newest tokens are dead too.
     expect((await call(env, url, "check_status", {}, { token: r1.body.access_token })).res.status).toBe(401);
-    expect((await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: r1.body.refresh_token, client_id: client.client_id })).body.error).toBe("invalid_grant");
+    expect((await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: r1.body.refresh_token, client_id: client.client_id })).body.error).toBe("invalid_grant");
     expect((await env.store.auditRows()).map(a => a.kind)).toEqual(expect.arrayContaining(["token_refreshed", "refresh_replay"]));
   });
 
   test("another client cannot use the refresh token; revocation ends the grant", async () => {
     const env = setup();
-    const a = await connect(env, PEON, PHONE_A);
-    const other = await register(env, PEON);
-    expect((await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: a.token.refresh_token, client_id: other.body.client_id })).body.error).toBe("invalid_grant");
-    const rev = await env.fetch(new Request(`${origin(PEON)}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: a.token.refresh_token, client_id: a.client.client_id }).toString() }));
+    const a = await connect(env, CAREER, PHONE_A);
+    const other = await register(env, CAREER);
+    expect((await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: a.token.refresh_token, client_id: other.body.client_id })).body.error).toBe("invalid_grant");
+    const rev = await env.fetch(new Request(`${origin(CAREER)}/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: a.token.refresh_token, client_id: a.client.client_id }).toString() }));
     expect(rev.status).toBe(200);
-    expect((await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: a.token.access_token })).res.status).toBe(401);
+    expect((await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: a.token.access_token })).res.status).toBe(401);
     expect((await env.store.auditRows()).map(x => x.kind)).toContain("token_revoked");
   });
 
   test("a confidential client must authenticate with its registered method", async () => {
     const env = setup();
-    const reg = await register(env, PEON, { token_endpoint_auth_method: "client_secret_basic" });
+    const reg = await register(env, CAREER, { token_endpoint_auth_method: "client_secret_basic" });
     expect(reg.body.client_secret).toMatch(/^ntws_/);
-    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     const form = { grant_type: "authorization_code", code: new URL(flow.location!).searchParams.get("code")!, redirect_uri: "https://client.example/callback", code_verifier: VERIFIER };
-    const post = await tokenRequest(env, PEON, { ...form, client_id: reg.body.client_id, client_secret: reg.body.client_secret });
+    const post = await tokenRequest(env, CAREER, { ...form, client_id: reg.body.client_id, client_secret: reg.body.client_secret });
     expect(post.res.status).toBe(401);
     const basic = `Basic ${Buffer.from(`${reg.body.client_id}:${reg.body.client_secret}`).toString("base64")}`;
-    const wrong = await tokenRequest(env, PEON, form, { authorization: `Basic ${Buffer.from(`${reg.body.client_id}:nope`).toString("base64")}` });
+    const wrong = await tokenRequest(env, CAREER, form, { authorization: `Basic ${Buffer.from(`${reg.body.client_id}:nope`).toString("base64")}` });
     expect(wrong.res.status).toBe(401);
     // The code was spent by the attempts above only if the client authenticated; it was not.
-    const ok = await tokenRequest(env, PEON, form, { authorization: basic });
+    const ok = await tokenRequest(env, CAREER, form, { authorization: basic });
     expect(ok.res.status).toBe(200);
   });
 
   test("Authorization scheme names are case-insensitive for Bearer and Basic", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const { token } = await connect(env, PEON, PHONE_A);
-    const url = `${origin(PEON)}/mcp`;
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const { token } = await connect(env, CAREER, PHONE_A);
+    const url = `${origin(CAREER)}/mcp`;
     const lower = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `bearer ${token.access_token}` } });
     expect(lower.res.status).toBe(200);
-    expect(lower.body!.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
+    expect(lower.body!.result.structuredContent).toMatchObject({ app: "career", status: "active" });
     const upper = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `BEARER ${token.access_token}` } });
     expect(upper.res.status).toBe(200);
     const wrongScheme = await rpc(env, url, "tools/call", { name: "check_status", arguments: {} }, { headers: { authorization: `Token ${token.access_token}` } });
     expect(wrongScheme.res.status).toBe(401);
     expect(wrongScheme.res.headers.get("www-authenticate")).toContain('error="invalid_token"');
 
-    const reg = await register(env, PEON, { token_endpoint_auth_method: "client_secret_basic" });
-    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const reg = await register(env, CAREER, { token_endpoint_auth_method: "client_secret_basic" });
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     const form = { grant_type: "authorization_code", code: new URL(flow.location!).searchParams.get("code")!, redirect_uri: "https://client.example/callback", code_verifier: VERIFIER };
     const credentials = Buffer.from(`${reg.body.client_id}:${reg.body.client_secret}`).toString("base64");
-    const wrongBasicScheme = await tokenRequest(env, PEON, form, { authorization: `Digest ${credentials}` });
+    const wrongBasicScheme = await tokenRequest(env, CAREER, form, { authorization: `Digest ${credentials}` });
     expect(wrongBasicScheme.res.status).toBe(401);
     expect(wrongBasicScheme.body.error).toBe("invalid_client");
-    const lowerBasic = await tokenRequest(env, PEON, form, { authorization: `basic ${credentials}` });
+    const lowerBasic = await tokenRequest(env, CAREER, form, { authorization: `basic ${credentials}` });
     expect(lowerBasic.res.status).toBe(200);
     expect(lowerBasic.body.access_token).toMatch(/^ntwa_/);
   });
@@ -275,9 +275,9 @@ describe("token expiry and refresh rotation", () => {
 describe("scopes", () => {
   test("a membership-only grant cannot read or write profile, standing intent or photo tools", async () => {
     const env = setup({ updates: async () => [] });
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
-    const { token } = await connect(env, SLOP, PHONE_A, { scope: "membership:read" });
-    const url = `${origin(SLOP)}/mcp`;
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { token } = await connect(env, LOVE, PHONE_A, { scope: "membership:read" });
+    const url = `${origin(LOVE)}/mcp`;
     const listed = (await rpc(env, url, "tools/list")).body!.result.tools as { name: string }[];
     const publicOrMembership = ["app_info", "start_signup", "check_status", "get_context", "get_updates"];
     const restricted = {
@@ -287,13 +287,13 @@ describe("scopes", () => {
     };
     expect(listed.map(t => t.name).sort()).toEqual([...publicOrMembership, ...Object.values(restricted).flat()].sort());
     for (const name of publicOrMembership) {
-      const reply = await call(env, url, name, { app: "slop" }, { token: token.access_token });
+      const reply = await call(env, url, name, { app: "love" }, { token: token.access_token });
       expect(reply.res.status, name).toBe(200);
       expect(reply.body?.result.isError, name).toBe(false);
     }
     for (const [scope, tools] of Object.entries(restricted)) {
       for (const name of tools) {
-        const reply = await call(env, url, name, { app: "slop" }, { token: token.access_token });
+        const reply = await call(env, url, name, { app: "love" }, { token: token.access_token });
         expect(reply.res.status, name).toBe(403);
         expect(reply.res.headers.get("www-authenticate"), name).toContain(`scope="${scope}"`);
       }
@@ -302,51 +302,51 @@ describe("scopes", () => {
 
   test("apps:read only: check_status answers 403 insufficient_scope; refresh cannot widen", async () => {
     const env = setup();
-    const { client, token } = await connect(env, PEON, PHONE_A, { scope: "apps:read" });
+    const { client, token } = await connect(env, CAREER, PHONE_A, { scope: "apps:read" });
     expect(token.scope).toBe("apps:read");
-    const r = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: token.access_token });
+    const r = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: token.access_token });
     expect(r.res.status).toBe(403);
     const h = r.res.headers.get("www-authenticate")!;
     expect(h).toContain('error="insufficient_scope"');
     expect(h).toContain('scope="membership:read"');
     expect(h).toContain('resource_metadata="https://peon.biz/.well-known/oauth-protected-resource/mcp"');
-    const wider = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id, scope: "apps:read membership:read" });
+    const wider = await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id, scope: "apps:read membership:read" });
     expect(wider.body.error).toBe("invalid_scope");
     // app_info needs no scope.
-    expect((await call(env, `${origin(PEON)}/mcp`, "app_info", { app: "peon" }, { token: token.access_token })).body!.result.isError).toBe(false);
+    expect((await call(env, `${origin(CAREER)}/mcp`, "app_info", { app: "career" }, { token: token.access_token })).body!.result.isError).toBe(false);
   });
 
   test("an empty scope on refresh keeps the granted scopes, like an omitted scope", async () => {
     const env = setup();
-    const narrow = await connect(env, PEON, PHONE_A, { scope: "apps:read" });
-    const keptNarrow = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: narrow.token.refresh_token, client_id: narrow.client.client_id, scope: "" });
+    const narrow = await connect(env, CAREER, PHONE_A, { scope: "apps:read" });
+    const keptNarrow = await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: narrow.token.refresh_token, client_id: narrow.client.client_id, scope: "" });
     expect([keptNarrow.res.status, keptNarrow.body.scope]).toEqual([200, "apps:read"]);
-    const wide = await connect(env, PEON, PHONE_B, { scope: "apps:read membership:read profile:write profile:read" });
+    const wide = await connect(env, CAREER, PHONE_B, { scope: "apps:read membership:read profile:write profile:read" });
     expect(wide.token.scope).toBe("apps:read membership:read profile:write profile:read");
-    const keptWide = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: wide.token.refresh_token, client_id: wide.client.client_id, scope: " " });
+    const keptWide = await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: wide.token.refresh_token, client_id: wide.client.client_id, scope: " " });
     expect([keptWide.res.status, keptWide.body.scope]).toEqual([200, "apps:read membership:read profile:write profile:read"]);
   });
 
   test("an unknown scope is refused at authorize", async () => {
     const env = setup();
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256", scope: "membership:read messages:read" });
-    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     expect([res.status, res.headers.get("location")]).toEqual([400, null]);
     expect(await res.text()).toContain("scope");
   });
 
   test("a request that names only a scope the site does not offer is refused with invalid_scope and never gets a grant with no scope", async () => {
     const env = setup();
-    const registered = await register(env, PEON, { scope: "photos:use" });
+    const registered = await register(env, CAREER, { scope: "photos:use" });
     expect([registered.res.status, registered.body.error]).toEqual([400, "invalid_client_metadata"]);
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256", scope: "photos:use" });
-    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     expect([res.status, res.headers.get("location")]).toEqual([400, null]);
     expect(await res.text()).toContain("scope");
-    const { client, token } = await connect(env, PEON, PHONE_A);
-    const narrowed = await tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id, scope: "photos:use" });
+    const { client, token } = await connect(env, CAREER, PHONE_A);
+    const narrowed = await tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: token.refresh_token, client_id: client.client_id, scope: "photos:use" });
     expect(narrowed.body.error).toBe("invalid_scope");
   });
 });
@@ -367,8 +367,8 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
   test("the photo tools are listed only on the slop.date app endpoints of the full surface", async () => {
     const env = setup();
     const names = async (url: string) => ((await rpc(env, url, "tools/list")).body!.result.tools as { name: string }[]).map(t => t.name);
-    for (const url of [`${origin(SLOP)}/mcp`, `${origin(NTWRK)}/mcp/slop`]) expect(await names(url)).toEqual(expect.arrayContaining(["my_photos", "photo_request"]));
-    for (const url of [`${origin(NTWRK)}/mcp`, `${origin(NTWRK)}/mcp/openai`, `${origin(PEON)}/mcp`, `${origin("friends.help")}/mcp`]) {
+    for (const url of [`${origin(LOVE)}/mcp`, `${origin(NTWRK)}/mcp/slop`]) expect(await names(url)).toEqual(expect.arrayContaining(["my_photos", "photo_request"]));
+    for (const url of [`${origin(NTWRK)}/mcp`, `${origin(NTWRK)}/mcp/openai`, `${origin(CAREER)}/mcp`, `${origin("friends.help")}/mcp`]) {
       const listed = await names(url);
       expect(listed).toContain("check_status");
       expect(listed.filter(n => n === "my_photos" || n === "photo_request")).toEqual([]);
@@ -377,28 +377,28 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
 
   test("only slop.date offers photos:use: the other sites leave it out of their metadata and drop it from a request", async () => {
     const env = setup();
-    const slopAs = await (await env.fetch(new Request(`${origin(SLOP)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
-    expect(slopAs.scopes_supported).toEqual(["apps:read", "membership:read", "profile:write", "profile:read", "photos:use"]);
-    const slopPrm = await (await env.fetch(new Request(`${origin(SLOP)}/.well-known/oauth-protected-resource/mcp`))).json() as Record<string, any>;
-    expect(slopPrm.scopes_supported).toContain("photos:use");
-    for (const site of [PEON, NTWRK, "friends.help"]) {
+    const loveAs = await (await env.fetch(new Request(`${origin(LOVE)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
+    expect(loveAs.scopes_supported).toEqual(["apps:read", "membership:read", "profile:write", "profile:read", "photos:use"]);
+    const lovePrm = await (await env.fetch(new Request(`${origin(LOVE)}/.well-known/oauth-protected-resource/mcp`))).json() as Record<string, any>;
+    expect(lovePrm.scopes_supported).toContain("photos:use");
+    for (const site of [CAREER, NTWRK, "friends.help"]) {
       const as = await (await env.fetch(new Request(`${origin(site)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
       expect(as.scopes_supported).toEqual(["apps:read", "membership:read", "profile:write", "profile:read"]);
       const prm = await (await env.fetch(new Request(`${origin(site)}/.well-known/oauth-protected-resource/mcp`))).json() as Record<string, any>;
       expect(prm.scopes_supported).not.toContain("photos:use");
     }
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const { token } = await connect(env, PEON, PHONE_A, { scope: PHOTOS });
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const { token } = await connect(env, CAREER, PHONE_A, { scope: PHOTOS });
     expect(token.scope).toBe("apps:read membership:read profile:write");
   });
 
   test("a default grant does not hold photos:use, so my_photos answers 403 with the photos scope and the platform is never asked", async () => {
     const calls: string[] = [];
     const env = setup({ photoHoldings: holdings(calls) });
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
-    const { token } = await connect(env, SLOP, PHONE_A);
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { token } = await connect(env, LOVE, PHONE_A);
     expect(token.scope).toBe("apps:read membership:read profile:write");
-    const r = await call(env, `${origin(SLOP)}/mcp`, "my_photos", {}, { token: token.access_token });
+    const r = await call(env, `${origin(LOVE)}/mcp`, "my_photos", {}, { token: token.access_token });
     expect(r.res.status).toBe(403);
     const h = r.res.headers.get("www-authenticate")!;
     expect(h).toContain('error="insufficient_scope"');
@@ -409,14 +409,14 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
   test("my_photos returns numbers, names, days and first names only, never an id, a link or a hash", async () => {
     const calls: string[] = [];
     const env = setup({ photoHoldings: holdings(calls) });
-    const personId = await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
-    const { token } = await connect(env, SLOP, PHONE_A, { scope: PHOTOS });
+    const personId = await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { token } = await connect(env, LOVE, PHONE_A, { scope: PHOTOS });
     expect(token.scope).toBe(PHOTOS);
-    const r = await call(env, `${origin(SLOP)}/mcp`, "my_photos", {}, { token: token.access_token });
+    const r = await call(env, `${origin(LOVE)}/mcp`, "my_photos", {}, { token: token.access_token });
     expect(r.res.status).toBe(200);
     expect(r.body!.result.isError).toBe(false);
     expect(r.body!.result.structuredContent).toEqual({
-      app: "slop",
+      app: "love",
       text: expect.not.stringContaining("http"),
       photos: [
         { number: 1, name: "beach", addedOn: "2026-11-02", sharedWith: [{ firstName: "Maya", state: "ready" }] },
@@ -430,10 +430,10 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
   test("a slop.date member under 18 gets no photo list, and the platform is never asked", async () => {
     const calls: string[] = [];
     const env = setup({ photoHoldings: holdings(calls) });
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }], 16);
-    const { token } = await connect(env, SLOP, PHONE_A, { scope: PHOTOS });
-    const r = await call(env, `${origin(SLOP)}/mcp`, "my_photos", {}, { token: token.access_token });
-    expect(r.body!.result.structuredContent).toEqual({ app: "slop", text: "Photos are not available for this person here.", photos: [] });
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }], 16);
+    const { token } = await connect(env, LOVE, PHONE_A, { scope: PHOTOS });
+    const r = await call(env, `${origin(LOVE)}/mcp`, "my_photos", {}, { token: token.access_token });
+    expect(r.body!.result.structuredContent).toEqual({ app: "love", text: "Photos are not available for this person here.", photos: [] });
     expect(calls).toEqual([]);
   });
 
@@ -445,12 +445,12 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
         return { status: "texted", text: "Send Maya photo 1 \"beach\" (Mon 2 Nov)? See it: https://slop.date/photos/check#t Reply YES to send it." };
       },
     });
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
-    const { token } = await connect(env, SLOP, PHONE_A, { scope: PHOTOS });
-    const r = await call(env, `${origin(SLOP)}/mcp`, "photo_request", { words: "send Maya the beach one" }, { token: token.access_token });
-    expect(r.body!.result.structuredContent).toEqual({ app: "slop", status: "texted", text: "I texted the person the photo to check. They reply YES to that text to send it." });
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { token } = await connect(env, LOVE, PHONE_A, { scope: PHOTOS });
+    const r = await call(env, `${origin(LOVE)}/mcp`, "photo_request", { words: "send Maya the beach one" }, { token: token.access_token });
+    expect(r.body!.result.structuredContent).toEqual({ app: "love", status: "texted", text: "I texted the person the photo to check. They reply YES to that text to send it." });
     expect(asked).toEqual(["send Maya the beach one"]);
-    const withId = await call(env, `${origin(SLOP)}/mcp`, "photo_request", { words: "send Maya photo 1", photo_id: "photo-1" }, { token: token.access_token });
+    const withId = await call(env, `${origin(LOVE)}/mcp`, "photo_request", { words: "send Maya photo 1", photo_id: "photo-1" }, { token: token.access_token });
     expect(withId.body!.result.isError).toBe(true);
     expect(asked).toEqual(["send Maya the beach one"]);
   });
@@ -463,13 +463,13 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
         return { status: "texted", text: "" };
       },
     });
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }]);
-    const { token } = await connect(env, SLOP, PHONE_A, { scope: PHOTOS });
-    const listed = await call(env, `${origin(SLOP)}/mcp`, "photo_request", { words: "send her photos 1 3 4 5" }, { token: token.access_token });
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }]);
+    const { token } = await connect(env, LOVE, PHONE_A, { scope: PHOTOS });
+    const listed = await call(env, `${origin(LOVE)}/mcp`, "photo_request", { words: "send her photos 1 3 4 5" }, { token: token.access_token });
     expect(listed.body!.result.isError).toBe(false);
-    expect(listed.body!.result.structuredContent).toMatchObject({ app: "slop", status: "texted" });
+    expect(listed.body!.result.structuredContent).toMatchObject({ app: "love", status: "texted" });
     for (const words of ["send her photo 5 5 5 1 2 3 4", "send her photos 1 2 3 4 5 6 7 8 9", "send her photos 1 2 3 4 then 555 0199"]) {
-      const phone = await call(env, `${origin(SLOP)}/mcp`, "photo_request", { words }, { token: token.access_token });
+      const phone = await call(env, `${origin(LOVE)}/mcp`, "photo_request", { words }, { token: token.access_token });
       expect(phone.body!.result.isError).toBe(true);
     }
     expect(asked).toEqual(["send her photos 1 3 4 5"]);
@@ -477,56 +477,56 @@ describe("slop.date photo tools (owner decision 2026-11-22)", () => {
 });
 
 describe("check_status isolation across apps", () => {
-  test("a peon grant sees peon only, never slop; a token from one site is refused on another", async () => {
+  test("a career grant sees career only, never love; a token from one site is refused on another", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "slop", state: "active" }, { app: "peon", state: "paused" }]);
-    const peon = await connect(env, PEON, PHONE_A);
-    const url = `${origin(PEON)}/mcp`;
-    const r = await call(env, url, "check_status", {}, { token: peon.token.access_token });
-    expect(r.body!.result.structuredContent).toMatchObject({ app: "peon", status: "stopped" });
-    expect(r.text).not.toMatch(/slop/i);
-    const asked = await call(env, url, "check_status", { app: "slop" }, { token: peon.token.access_token });
+    await addMember(env, PHONE_A, [{ app: "love", state: "active" }, { app: "career", state: "paused" }]);
+    const career = await connect(env, CAREER, PHONE_A);
+    const url = `${origin(CAREER)}/mcp`;
+    const r = await call(env, url, "check_status", {}, { token: career.token.access_token });
+    expect(r.body!.result.structuredContent).toMatchObject({ app: "career", status: "stopped" });
+    expect(r.text).not.toMatch(/love/i);
+    const asked = await call(env, url, "check_status", { app: "love" }, { token: career.token.access_token });
     expect(asked.body!.result.isError).toBe(true);
     expect(asked.text).not.toMatch(/active/);
-    // RFC 8707: the peon token is not valid at slop.date.
-    expect((await call(env, `${origin(SLOP)}/mcp`, "check_status", {}, { token: peon.token.access_token })).res.status).toBe(401);
+    // RFC 8707: the career token is not valid at slop.date.
+    expect((await call(env, `${origin(LOVE)}/mcp`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
     // Nor at the other surface of the same site.
-    expect((await call(env, `${origin(NTWRK)}/mcp/openai`, "check_status", {}, { token: peon.token.access_token })).res.status).toBe(401);
+    expect((await call(env, `${origin(NTWRK)}/mcp/openai`, "check_status", {}, { token: career.token.access_token })).res.status).toBe(401);
   });
 
-  test("a person in slop only is not_joined on peon (nothing tells that they use slop)", async () => {
+  test("a person in love only is not_joined on career (nothing tells that they use love)", async () => {
     const env = setup();
-    await addMember(env, PHONE_B, [{ app: "slop", state: "active" }]);
-    const peon = await connect(env, PEON, PHONE_B);
-    const r = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: peon.token.access_token });
+    await addMember(env, PHONE_B, [{ app: "love", state: "active" }]);
+    const career = await connect(env, CAREER, PHONE_B);
+    const r = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: career.token.access_token });
     expect(r.body!.result.structuredContent.status).toBe("not_joined");
     const none = setup();
-    const peon2 = await connect(none, PEON, PHONE_B);
-    const r2 = await call(none, `${origin(PEON)}/mcp`, "check_status", {}, { token: peon2.token.access_token });
+    const career2 = await connect(none, CAREER, PHONE_B);
+    const r2 = await call(none, `${origin(CAREER)}/mcp`, "check_status", {}, { token: career2.token.access_token });
     const normalize = (x: unknown) => JSON.stringify(x).replace(/\/oauth\/finish-signup\?t=[A-Za-z0-9_-]{22}/g, "/oauth/finish-signup?t=<token>");
     expect(normalize(r2.body!.result.structuredContent)).toBe(normalize(r.body!.result.structuredContent));
   });
 
   test("a number that changed owner kills the old grant", async () => {
     const env = setup();
-    const oldId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const c = await connect(env, PEON, PHONE_A);
+    const oldId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const c = await connect(env, CAREER, PHONE_A);
     // Staff decided new_owner: the old person is gone and the number starts clean with a new person.
     await (env.people as PeopleStore).setPhoneHold(PHONE_A, "recycled_number", env.clock.t);
     expect(await env.accounts.clearHold(PHONE_A, "new_owner")).toBe(true);
-    const newId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    const newId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     // The new owner is a new person: the old owner's tombstone is never revived for them.
     expect(newId).not.toBe(oldId);
-    const r = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: c.token.access_token });
+    const r = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c.token.access_token });
     expect(r.res.status).toBe(401);
   });
 
   test("a held number (may have a new owner) cannot sign in", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
     await (env.people as PeopleStore).setPhoneHold(PHONE_A, "recycled_number", env.clock.t);
-    const reg = await register(env, PEON);
-    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const reg = await register(env, CAREER);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     expect(flow.location).toBeNull();
     expect(flow.html).toContain("We need to check this number");
   });
@@ -535,12 +535,12 @@ describe("check_status isolation across apps", () => {
 describe("banned numbers", () => {
   test("a banned number gets no code and cannot sign in or hold a grant (the page answers as for any number)", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "restricted" }]);
+    await addMember(env, PHONE_A, [{ app: "career", state: "restricted" }]);
     const personId = (await env.accounts.personFor(PHONE_A))!.id;
     await (env.people as PeopleStore).ban({ id: "ban_1", scope: "person", personId, phoneHash: null, reason: "staff", reportId: null, bannedBy: "staff:1", at: env.clock.t });
     const sends = env.provider.sent.length;
-    const reg = await register(env, PEON);
-    const flow = await browserFlow(env, PEON, reg.body.client_id, PHONE_A);
+    const reg = await register(env, CAREER);
+    const flow = await browserFlow(env, CAREER, reg.body.client_id, PHONE_A);
     // Before the fix: a code was sent, sign-in worked, and the grant read "on_hold".
     expect(env.provider.sent.length).toBe(sends);
     expect(flow.location).toBeNull();
@@ -550,9 +550,9 @@ describe("banned numbers", () => {
     const pages = async (phone: string) => {
       const env = setup();
       await env.people.ban({ id: "ban_ae2", scope: "phone", personId: null, phoneHash: env.accounts.phoneHash(PHONE_A), reason: "staff", reportId: null, bannedBy: "staff:1", at: env.clock.t });
-      const reg = await register(env, PEON);
+      const reg = await register(env, CAREER);
       const limited: boolean[] = [];
-      for (let i = 0; i < 4; i++) limited.push((await browserFlow(env, PEON, reg.body.client_id, phone)).html.includes("Too many codes were asked for"));
+      for (let i = 0; i < 4; i++) limited.push((await browserFlow(env, CAREER, reg.body.client_id, phone)).html.includes("Too many codes were asked for"));
       return { limited, sent: env.provider.sent.filter(s => s.e164 === phone).length };
     };
     const banned = await pages(PHONE_A), plain = await pages(PHONE_B);
@@ -566,11 +566,11 @@ describe("the person's consent records", () => {
   // spec/connectedAssistants.md, "A confirmed removal shows its result"
   test("lists the current person's grants and requires the exact browser confirmation to remove one", async () => {
     const env = setup();
-    const personId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const c = await connect(env, PEON, PHONE_A);
-    const site = /sid_peon=[^;]+/.exec(c.flow.siteCookie!)![0];
-    const page = (path = "", cookie = site) => env.fetch(new Request(`${origin(PEON)}/oauth/consents${path}`, { headers: { cookie } }));
-    const [grant] = await env.store.grantsFor(env.accounts.phoneHash(PHONE_A), "peon", env.clock.t);
+    const personId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const c = await connect(env, CAREER, PHONE_A);
+    const site = /sid_career=[^;]+/.exec(c.flow.siteCookie!)![0];
+    const page = (path = "", cookie = site) => env.fetch(new Request(`${origin(CAREER)}/oauth/consents${path}`, { headers: { cookie } }));
+    const [grant] = await env.store.grantsFor(env.accounts.phoneHash(PHONE_A), "career", env.clock.t);
     expect(grant?.personId).toBe(personId);
     const former = { ...grant!, id: "earlier-owner-grant", personId: "earlier-owner" };
     await env.store.putGrant(former);
@@ -586,7 +586,7 @@ describe("the person's consent records", () => {
       expect(confirm).toContain("Keep access");
       return /name="confirmation" value="([^"]+)"/.exec(confirm)![1]!;
     };
-    const post = (id: string, confirmation?: string, o = origin(PEON), cookie = site) => env.fetch(new Request(`${origin(PEON)}/oauth/consents/revoke`, {
+    const post = (id: string, confirmation?: string, o = origin(CAREER), cookie = site) => env.fetch(new Request(`${origin(CAREER)}/oauth/consents/revoke`, {
       method: "POST", headers: { cookie, origin: o, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant: id, ...(confirmation ? { confirmation } : {}) }),
     }));
@@ -595,8 +595,8 @@ describe("the person's consent records", () => {
     const proof = await getProof();
     expect((await post(chosen, proof, "https://evil.example")).status).toBe(403);
     expect(await (await post(former.id, proof)).text()).not.toContain("Access removed.");
-    const anotherSession = await env.sessions.create("peon", PHONE_A, personId);
-    expect(await (await post(chosen, proof, origin(PEON), `sid_peon=${anotherSession.token}`)).text()).not.toContain("Access removed.");
+    const anotherSession = await env.sessions.create("career", PHONE_A, personId);
+    expect(await (await post(chosen, proof, origin(CAREER), `sid_career=${anotherSession.token}`)).text()).not.toContain("Access removed.");
     env.clock.t += 5 * 60_000;
     expect(await (await post(chosen, proof)).text()).not.toContain("Access removed.");
     expect(await env.store.getGrant(chosen)).toMatchObject({ revokedAt: null });
@@ -605,25 +605,25 @@ describe("the person's consent records", () => {
     expect(await (await post(chosen, current)).text()).not.toContain("Access removed.");
     expect(await env.store.getGrant(former.id)).toMatchObject({ revokedAt: null });
     expect((await env.store.auditRows()).filter(row => row.kind === "consent_revoked").map(row => row.grantId)).toEqual([chosen]);
-    expect((await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: c.token.access_token })).res.status).toBe(401);
+    expect((await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c.token.access_token })).res.status).toBe(401);
     expect((await page("", "")).status).toBe(401);
   });
 
   test("a removal confirmation ends when its grant expires before five minutes", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const c = await connect(env, PEON, PHONE_A);
-    const cookie = /sid_peon=[^;]+/.exec(c.flow.siteCookie!)![0];
-    const [live] = await env.store.grantsFor(env.accounts.phoneHash(PHONE_A), "peon", env.clock.t);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const c = await connect(env, CAREER, PHONE_A);
+    const cookie = /sid_career=[^;]+/.exec(c.flow.siteCookie!)![0];
+    const [live] = await env.store.grantsFor(env.accounts.phoneHash(PHONE_A), "career", env.clock.t);
     const expiresAt = env.clock.t + 60_000;
     const grant = { ...live!, id: "short-lived-consent", expiresAt };
     await env.store.putGrant(grant);
-    const response = await env.fetch(new Request(`${origin(PEON)}/oauth/consents?remove=${grant.id}`, { headers: { cookie } }));
+    const response = await env.fetch(new Request(`${origin(CAREER)}/oauth/consents?remove=${grant.id}`, { headers: { cookie } }));
     const confirmation = /name="confirmation" value="([^"]+)"/.exec(await response.text())?.[1];
     expect(confirmation?.split(".")[0]).toBe(String(expiresAt));
     env.clock.t = expiresAt;
-    const expired = await env.fetch(new Request(`${origin(PEON)}/oauth/consents/revoke`, {
-      method: "POST", headers: { cookie, origin: origin(PEON), "content-type": "application/x-www-form-urlencoded" },
+    const expired = await env.fetch(new Request(`${origin(CAREER)}/oauth/consents/revoke`, {
+      method: "POST", headers: { cookie, origin: origin(CAREER), "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant: grant.id, confirmation: confirmation! }),
     }));
     expect((await expired.text()).includes("Access removed.")).toBe(false);
@@ -633,29 +633,29 @@ describe("the person's consent records", () => {
 
   test("a signed-in site session skips the code step; revokeAllFor ends every grant of a phone", async () => {
     const env = setup();
-    const c = await connect(env, PEON, PHONE_A);
-    const site = /sid_peon=[^;]+/.exec(c.flow.siteCookie!)![0];
+    const c = await connect(env, CAREER, PHONE_A);
+    const site = /sid_career=[^;]+/.exec(c.flow.siteCookie!)![0];
     const sends = env.provider.sent.length;
-    const again = await connect(env, PEON, PHONE_A, { cookie: site });
+    const again = await connect(env, CAREER, PHONE_A, { cookie: site });
     expect(env.provider.sent.length).toBe(sends);
     expect(await env.handler.revokeAllFor(PHONE_A)).toBe(2);
-    for (const t of [c.token, again.token]) expect((await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: t.access_token })).res.status).toBe(401);
+    for (const t of [c.token, again.token]) expect((await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: t.access_token })).res.status).toBe(401);
   });
 
   test("leaving an app deletes the grants that keep the phone next to it; sweep deletes old grants and unused clients", async () => {
     const env = setup();
     const store = env.store as MemoryOAuthStore;
-    await connect(env, PEON, PHONE_A);
-    await connect(env, PEON, PHONE_B);
-    const unused = await register(env, PEON);
+    await connect(env, CAREER, PHONE_A);
+    await connect(env, CAREER, PHONE_B);
+    const unused = await register(env, CAREER);
     // Before the fix: revoked grants kept the phone (and the app) forever.
-    expect(await env.handler.revokeAllFor(PHONE_A, "peon", { forget: true })).toBe(1);
+    expect(await env.handler.revokeAllFor(PHONE_A, "career", { forget: true })).toBe(1);
     expect([...store.grants.values()].map(g => g.phoneKey)).toEqual([env.accounts.phoneHash(PHONE_B)]);
     // No grant keeps the number itself: only the platform's keyed hash (audit: oauth phone).
     expect(JSON.stringify([...store.grants.values()])).not.toContain(PHONE_B.slice(2));
     expect([...store.requests.values()].some(r => r.e164 === PHONE_A)).toBe(false);
     // A revoked grant is deleted after GRANT_KEEP_MS; a client that never got a grant after CLIENT_UNUSED_MS.
-    await env.handler.revokeAllFor(PHONE_B, "peon");
+    await env.handler.revokeAllFor(PHONE_B, "career");
     await store.sweep(env.clock.t + CLIENT_UNUSED_MS);
     expect(store.clients.has(unused.body.client_id)).toBe(false);
     expect(store.grants.size).toBe(1);
@@ -668,27 +668,27 @@ describe("the person's consent records", () => {
 describe("abuse limits", () => {
   test("registration and MCP calls are rate-limited per IP; OTP limits are the platform's", async () => {
     const env = setup({ limits: { registerPerIpHour: 2, mcpPerIpMinute: 3 } });
-    expect((await register(env, PEON)).res.status).toBe(201);
-    expect((await register(env, PEON)).res.status).toBe(201);
-    expect((await register(env, PEON)).res.status).toBe(429);
-    for (let i = 0; i < 3; i++) expect((await rpc(env, `${origin(PEON)}/mcp`, "tools/list")).res.status).toBe(200);
-    expect((await rpc(env, `${origin(PEON)}/mcp`, "tools/list")).res.status).toBe(429);
+    expect((await register(env, CAREER)).res.status).toBe(201);
+    expect((await register(env, CAREER)).res.status).toBe(201);
+    expect((await register(env, CAREER)).res.status).toBe(429);
+    for (let i = 0; i < 3; i++) expect((await rpc(env, `${origin(CAREER)}/mcp`, "tools/list")).res.status).toBe(200);
+    expect((await rpc(env, `${origin(CAREER)}/mcp`, "tools/list")).res.status).toBe(429);
   });
 
   test("spec/connectorTools.md, \"Request limits count each person's grant, and the client address has only a coarse ceiling\": people behind one assistant address keep their own MCP and token budgets", async () => {
     const env = setup({ limits: { mcpPerIpMinute: 2, mcpPerGrantMinute: 3, tokenPerGrantMinute: 2 } });
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    await addMember(env, PHONE_B, [{ app: "peon", state: "active" }]);
-    const a = await connect(env, PEON, PHONE_A);
-    const b = await connect(env, PEON, PHONE_B);
-    const status = (token: string) => call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token });
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    await addMember(env, PHONE_B, [{ app: "career", state: "active" }]);
+    const a = await connect(env, CAREER, PHONE_A);
+    const b = await connect(env, CAREER, PHONE_B);
+    const status = (token: string) => call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token });
     for (let i = 0; i < 3; i++) expect((await status(a.token.access_token)).res.status).toBe(200);
     expect((await status(a.token.access_token)).res.status).toBe(429);
-    for (let i = 0; i < 3; i++) expect((await status(b.token.access_token)).body!.result.structuredContent).toMatchObject({ app: "peon", status: "active" });
-    for (let i = 0; i < 2; i++) expect((await rpc(env, `${origin(PEON)}/mcp`, "tools/list")).res.status).toBe(200);
-    expect((await rpc(env, `${origin(PEON)}/mcp`, "tools/list")).res.status).toBe(429);
+    for (let i = 0; i < 3; i++) expect((await status(b.token.access_token)).body!.result.structuredContent).toMatchObject({ app: "career", status: "active" });
+    for (let i = 0; i < 2; i++) expect((await rpc(env, `${origin(CAREER)}/mcp`, "tools/list")).res.status).toBe(200);
+    expect((await rpc(env, `${origin(CAREER)}/mcp`, "tools/list")).res.status).toBe(429);
     const refresh = (c: typeof a, refreshToken: string) =>
-      tokenRequest(env, PEON, { grant_type: "refresh_token", refresh_token: refreshToken, client_id: c.client.client_id });
+      tokenRequest(env, CAREER, { grant_type: "refresh_token", refresh_token: refreshToken, client_id: c.client.client_id });
     env.clock.t = Math.ceil(env.clock.t / 60_000) * 60_000;
     let aRefresh = a.token.refresh_token;
     for (let i = 0; i < 2; i++) {
@@ -703,26 +703,26 @@ describe("abuse limits", () => {
   test("assistant client registrations from one address have their own hourly limit", async () => {
     const env = setup({ limits: { registerPerIpHour: 1, registerAssistantPerIpHour: 3 } });
     const claude = { redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] };
-    for (let i = 0; i < 3; i++) expect((await register(env, PEON, claude)).res.status).toBe(201);
-    expect((await register(env, PEON, claude)).res.status).toBe(429);
-    expect((await register(env, PEON)).res.status).toBe(201);
-    expect((await register(env, PEON)).res.status).toBe(429);
+    for (let i = 0; i < 3; i++) expect((await register(env, CAREER, claude)).res.status).toBe(201);
+    expect((await register(env, CAREER, claude)).res.status).toBe(429);
+    expect((await register(env, CAREER)).res.status).toBe(201);
+    expect((await register(env, CAREER)).res.status).toBe(429);
     const mixed = setup({ limits: { registerPerIpHour: 1, registerAssistantPerIpHour: 3 } });
     const both = { redirect_uris: ["https://claude.ai/api/mcp/auth_callback", "https://attacker.example/cb"] };
-    expect((await register(mixed, PEON, both)).res.status).toBe(201);
-    expect((await register(mixed, PEON, both)).res.status).toBe(429);
+    expect((await register(mixed, CAREER, both)).res.status).toBe(201);
+    expect((await register(mixed, CAREER, both)).res.status).toBe(429);
   });
 
   test("the code page says the same for any number (no enumeration)", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const reg = await register(env, PEON);
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const reg = await register(env, CAREER);
     const page = async (phone: string) => {
       const q = new URLSearchParams({ response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256" });
-      const start = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+      const start = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
       const rid = /name="rid" value="([^"]+)"/.exec(await start.text())![1]!;
       const cookie = /(mcp_auth=[^;]+|__Host-mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie")!)![1]!;
-      const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize/phone`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: new URLSearchParams({ rid, phone }).toString() }));
+      const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize/phone`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie }, body: new URLSearchParams({ rid, phone }).toString() }));
       return (await res.text()).replaceAll(rid, "RID").replace(/Sent to ••• \d{4}/, "Sent to ••• XXXX");
     };
     expect(await page(PHONE_A)).toBe(await page(PHONE_B));
@@ -759,13 +759,13 @@ describe("Client ID Metadata Documents", () => {
   test("an https client_id is fetched (fake fetch), checked, and works without registration", async () => {
     const seen: string[] = [];
     const env = setup({ cimdFetch: fakeFetch(doc, seen) });
-    const meta = await (await env.fetch(new Request(`${origin(PEON)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
+    const meta = await (await env.fetch(new Request(`${origin(CAREER)}/.well-known/oauth-authorization-server`))).json() as Record<string, any>;
     expect(meta.client_id_metadata_document_supported).toBe(true);
-    const flow = await browserFlow(env, PEON, CID, PHONE_A);
+    const flow = await browserFlow(env, CAREER, CID, PHONE_A);
     expect(flow.status).toBe(303);
     expect((await env.store.getClient(CID))?.name).toBe("Doc Client");
     const code = new URL(flow.location!).searchParams.get("code")!;
-    const t = await tokenRequest(env, PEON, { grant_type: "authorization_code", code, redirect_uri: "https://client.example/callback", client_id: CID, code_verifier: VERIFIER });
+    const t = await tokenRequest(env, CAREER, { grant_type: "authorization_code", code, redirect_uri: "https://client.example/callback", client_id: CID, code_verifier: VERIFIER });
     expect(t.res.status).toBe(200);
     expect(seen).toEqual([CID]);
   });
@@ -778,18 +778,18 @@ describe("Client ID Metadata Documents", () => {
       ["https://client.example/", { ...doc, client_id: "https://client.example/" }],
     ] as const) {
       const env = setup({ cimdFetch: fakeFetch(body) });
-      const flow = await browserFlow(env, PEON, cid, PHONE_A);
+      const flow = await browserFlow(env, CAREER, cid, PHONE_A);
       expect(flow.location).toBeNull();
       expect(flow.html).toContain("not registered on this site");
     }
     const off = setup();
-    expect((await browserFlow(off, PEON, CID, PHONE_A)).location).toBeNull();
+    expect((await browserFlow(off, CAREER, CID, PHONE_A)).location).toBeNull();
   });
 
   test("rejects password-only userinfo before fetch and caps streamed CIMD response bodies", async () => {
     const seen: string[] = [];
     const envPw = setup({ cimdFetch: fakeFetch(doc, seen) });
-    const pwFlow = await browserFlow(envPw, PEON, "https://:secret@client.example/oauth/client.json", PHONE_A);
+    const pwFlow = await browserFlow(envPw, CAREER, "https://:secret@client.example/oauth/client.json", PHONE_A);
     expect(pwFlow.location).toBeNull();
     expect(seen).toHaveLength(0);
 
@@ -808,7 +808,7 @@ describe("Client ID Metadata Documents", () => {
       return new Response(stream, { headers: { "content-length": "20480" } });
     }) as unknown as typeof fetch;
     const envCap = setup({ cimdFetch: oversizedFetch });
-    const capFlow = await browserFlow(envCap, PEON, CID, PHONE_A);
+    const capFlow = await browserFlow(envCap, CAREER, CID, PHONE_A);
     expect(capFlow.location).toBeNull();
     expect(chunksRead).toBe(0);
   });
@@ -817,15 +817,15 @@ describe("Client ID Metadata Documents", () => {
 describe("a grant made before the number had a person (audit: null-person grant)", () => {
   test("does not follow a person created later; that person connects again", async () => {
     const env = setup();
-    const c = await connect(env, PEON, PHONE_A);
-    const before = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: c.token.access_token });
+    const c = await connect(env, CAREER, PHONE_A);
+    const before = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c.token.access_token });
     expect(before.body!.result.structuredContent.status).toBe("not_joined");
     // Before the fix the same token then read the new person's status ("active").
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const after = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: c.token.access_token });
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const after = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c.token.access_token });
     expect(after.res.status).toBe(401);
-    const again = await connect(env, PEON, PHONE_A);
-    const fresh = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: again.token.access_token });
+    const again = await connect(env, CAREER, PHONE_A);
+    const fresh = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: again.token.access_token });
     expect(fresh.body!.result.structuredContent.status).toBe("active");
   });
 });
@@ -835,9 +835,9 @@ describe("explicit client approval boundary", () => {
   const BASE = origin(DOMAIN);
   const SCOPES = "membership:read profile:write";
   async function member(env: Env, phone = PHONE_A) {
-    const personId = await addMember(env, phone, [{ app: "peon", state: "active" }]);
-    const { token } = await env.sessions.create("peon", phone, personId);
-    return { personId, cookie: `sid_peon=${token}` };
+    const personId = await addMember(env, phone, [{ app: "career", state: "active" }]);
+    const { token } = await env.sessions.create("career", phone, personId);
+    return { personId, cookie: `sid_career=${token}` };
   }
   async function begin(env: Env, clientId: string, site = "", scope = SCOPES) {
     const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: "https://client.example/callback", code_challenge: CHALLENGE, code_challenge_method: "S256", scope, state: "connection-state" });
@@ -857,7 +857,7 @@ describe("explicit client approval boundary", () => {
     expect(store.rows.filter(r => r.kind === "consent_granted" || r.kind === "code_issued")).toHaveLength(0);
   }
   async function priorApproval(env: Env, clientId: string, personId: string, scopes: Grant["scopes"]) {
-    const grant: Grant = { id: "grant_existing_approval", clientId, app: "peon", phoneKey: env.accounts.phoneHash(PHONE_A), personId, scopes, resource: `${BASE}/mcp`, createdAt: env.clock.t, expiresAt: env.clock.t + 86_400_000, revokedAt: null };
+    const grant: Grant = { id: "grant_existing_approval", clientId, app: "career", phoneKey: env.accounts.phoneHash(PHONE_A), personId, scopes, resource: `${BASE}/mcp`, createdAt: env.clock.t, expiresAt: env.clock.t + 86_400_000, revokedAt: null };
     await env.store.putGrant(grant);
     return grant;
   }
@@ -872,7 +872,7 @@ describe("explicit client approval boundary", () => {
       return available ? env.sessions.authenticate(app, siteToken) : "unavailable";
     } });
     const who = await member(env);
-    siteToken = who.cookie.slice("sid_peon=".length);
+    siteToken = who.cookie.slice("sid_career=".length);
     const client = await register(env, DOMAIN);
     const started = await begin(env, client.body.client_id, who.cookie);
     expect(started.response.status).toBe(503);
@@ -881,7 +881,7 @@ describe("explicit client approval boundary", () => {
     const [, path, rid] = retry;
     const fetchRetry = (cookie: string, base = BASE, route = path) => env.fetch(new Request(base + route, { headers: { cookie } }));
     expect((await fetchRetry(who.cookie)).status).toBe(400);
-    expect((await fetchRetry(started.cookie, origin(SLOP))).status).toBe(400);
+    expect((await fetchRetry(started.cookie, origin(LOVE))).status).toBe(400);
     transportFailure = true;
     const stillUnavailable = await fetchRetry(started.cookie);
     expect(stillUnavailable.status).toBe(503);
@@ -924,7 +924,7 @@ describe("explicit client approval boundary", () => {
       return env.sessions.authenticate(app, siteToken);
     } });
     const who = await member(env);
-    siteToken = who.cookie.slice("sid_peon=".length);
+    siteToken = who.cookie.slice("sid_career=".length);
     const client = await register(env, DOMAIN);
     const started = await begin(env, client.body.client_id, who.cookie);
     const retry = /href="(\/oauth\/retry\?rid=([A-Za-z0-9_-]+))"/.exec(started.html);
@@ -1059,7 +1059,7 @@ describe("explicit client approval boundary", () => {
   test("denying a fresh request preserves the already approved access and refresh tokens", async () => {
     const env = setup(); await member(env);
     const connection = await connect(env, DOMAIN, PHONE_A, { scope: "membership:read" });
-    const site = /sid_peon=[^;]+/.exec(connection.flow.siteCookie!)![0];
+    const site = /sid_career=[^;]+/.exec(connection.flow.siteCookie!)![0];
     const old = [...(env.store as MemoryOAuthStore).grants.values()].find(g => g.clientId === connection.client.client_id)!;
     expect(old).toBeDefined();
     const request = await begin(env, connection.client.client_id, site);
@@ -1105,10 +1105,10 @@ describe("explicit client approval boundary", () => {
 describe("QSM regression fixes", () => {
   test("SD-390: sweep keeps a client that got a grant after the grant is purged, while unused clients are swept", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const { client } = await connect(env, PEON, PHONE_A);
-    const unused = await register(env, PEON);
-    await env.handler.revokeAllFor(PHONE_A, "peon");
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const { client } = await connect(env, CAREER, PHONE_A);
+    const unused = await register(env, CAREER);
+    await env.handler.revokeAllFor(PHONE_A, "career");
     await env.store.sweep(env.clock.t + GRANT_KEEP_MS + 1);
     const mem = env.store as MemoryOAuthStore;
     expect(mem.grants.size).toBe(0);
@@ -1118,26 +1118,26 @@ describe("QSM regression fixes", () => {
       response_type: "code", client_id: client.client_id, redirect_uri: "https://client.example/callback",
       code_challenge: CHALLENGE, code_challenge_method: "S256", state: "reauth",
     });
-    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain("not registered");
   });
 
   test("SD-394: owner change during bearer or tool execution revokes grant and writes consent_revoked audit", async () => {
     const env1 = setup();
-    await addMember(env1, PHONE_A, [{ app: "peon", state: "active" }]);
-    const c1 = await connect(env1, PEON, PHONE_A);
+    await addMember(env1, PHONE_A, [{ app: "career", state: "active" }]);
+    const c1 = await connect(env1, CAREER, PHONE_A);
     await (env1.people as PeopleStore).setPhoneHold(PHONE_A, "recycled_number", env1.clock.t);
     expect(await env1.accounts.clearHold(PHONE_A, "new_owner")).toBe(true);
-    expect((await call(env1, `${origin(PEON)}/mcp`, "check_status", {}, { token: c1.token.access_token })).res.status).toBe(401);
+    expect((await call(env1, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c1.token.access_token })).res.status).toBe(401);
     const mem1 = env1.store as MemoryOAuthStore;
     const g1 = [...mem1.grants.values()][0]!;
     expect(g1.revokedAt).not.toBeNull();
     expect(mem1.rows.filter(r => r.kind === "consent_revoked" && r.grantId === g1.id)).toHaveLength(1);
 
     const env2 = setup();
-    await addMember(env2, PHONE_A, [{ app: "peon", state: "active" }]);
-    const c2 = await connect(env2, PEON, PHONE_A);
+    await addMember(env2, PHONE_A, [{ app: "career", state: "active" }]);
+    const c2 = await connect(env2, CAREER, PHONE_A);
     const origHit = env2.store.hit.bind(env2.store);
     let flipped = false;
     env2.store.hit = async (bucket, windowMs, at) => {
@@ -1149,7 +1149,7 @@ describe("QSM regression fixes", () => {
       }
       return n;
     };
-    expect((await call(env2, `${origin(PEON)}/mcp`, "check_status", {}, { token: c2.token.access_token })).res.status).toBe(401);
+    expect((await call(env2, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c2.token.access_token })).res.status).toBe(401);
     const mem2 = env2.store as MemoryOAuthStore;
     const g2 = [...mem2.grants.values()][0]!;
     expect(g2.revokedAt).not.toBeNull();
@@ -1159,17 +1159,17 @@ describe("QSM regression fixes", () => {
   test("SD-393: auth request expires in 10 minutes and handler.sweep() cleans it every minute without OAuth traffic", async () => {
     expect(TTL.requestMs).toBe(10 * 60_000);
     const env = setup();
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({
       response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback",
       code_challenge: CHALLENGE, code_challenge_method: "S256", state: "s",
     });
-    const start = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const start = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     const rid = /name="rid" value="([^"]+)"/.exec(await start.clone().text())![1]!;
     const cookie = /((?:__Host-)?mcp_auth=[^;]+)/.exec(start.headers.get("set-cookie") ?? "")![1]!;
     env.clock.t += 31_000;
-    await env.fetch(new Request(`${origin(PEON)}/oauth/authorize/phone`, {
-      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: origin(PEON) },
+    await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize/phone`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie, origin: origin(CAREER) },
       body: new URLSearchParams({ rid, phone: PHONE_A }).toString(),
     }));
     expect((await env.store.getAuthRequest(rid))?.e164).toBe(PHONE_A);
@@ -1189,49 +1189,49 @@ describe("QSM regression fixes", () => {
       memberHeld: async () => held,
       submitProfile: async () => { submitted++; return "accepted"; },
     });
-    const personId = await addMember(env, PHONE_A, [{ app: "peon", state: "active" }, { app: "slop", state: "active" }]);
-    await env.accounts.recordConsent({ e164: PHONE_A, app: "peon", state: "opted_in", source: "keyword:start", at: env.clock.t });
+    const personId = await addMember(env, PHONE_A, [{ app: "career", state: "active" }, { app: "love", state: "active" }]);
+    await env.accounts.recordConsent({ e164: PHONE_A, app: "career", state: "opted_in", source: "keyword:start", at: env.clock.t });
     await env.people.putMembership({
-      app: "peon", personId, memberId: `peon_${personId}`, state: "active", review: null,
+      app: "career", personId, memberId: `career_${personId}`, state: "active", review: null,
       firstName: "Rae", profile: { about: "Likes climbing" }, joinedAt: env.clock.t, leftAt: null,
     });
-    const c = await connect(env, PEON, PHONE_A, { scope: "apps:read membership:read profile:write profile:read" });
-    const status = await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: c.token.access_token });
+    const c = await connect(env, CAREER, PHONE_A, { scope: "apps:read membership:read profile:write profile:read" });
+    const status = await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c.token.access_token });
     expect(status.body!.result.structuredContent.status).toBe("on_hold");
-    const submit = await call(env, `${origin(PEON)}/mcp`, "submit_profile", { about: "Updated bio text for test." }, { token: c.token.access_token });
+    const submit = await call(env, `${origin(CAREER)}/mcp`, "submit_profile", { about: "Updated bio text for test." }, { token: c.token.access_token });
     expect(submit.body!.result.structuredContent).toMatchObject({ submitted: false, status: "on_hold" });
     expect(submitted).toBe(0);
-    const read = await call(env, `${origin(PEON)}/mcp`, "read_profile", {}, { token: c.token.access_token });
+    const read = await call(env, `${origin(CAREER)}/mcp`, "read_profile", {}, { token: c.token.access_token });
     expect(read.body!.result.structuredContent.profile).toBeNull();
     const directHooks = platformHooks({ store: env.people, otp: env.otp, accounts: env.accounts, app: id => APPS[id], memberHeld: async () => held });
-    expect(await directHooks.status(personId, "slop", env.accounts.phoneHash(PHONE_A))).toBe("on_hold");
+    expect(await directHooks.status(personId, "love", env.accounts.phoneHash(PHONE_A))).toBe("on_hold");
 
     held = false;
-    expect((await call(env, `${origin(PEON)}/mcp`, "check_status", {}, { token: c.token.access_token })).body!.result.structuredContent.status).toBe("active");
-    expect((await call(env, `${origin(PEON)}/mcp`, "read_profile", {}, { token: c.token.access_token })).body!.result.structuredContent.profile).toMatchObject({ about: "Likes climbing" });
-    expect(await directHooks.status(personId, "slop", env.accounts.phoneHash(PHONE_A))).toBe("active");
+    expect((await call(env, `${origin(CAREER)}/mcp`, "check_status", {}, { token: c.token.access_token })).body!.result.structuredContent.status).toBe("active");
+    expect((await call(env, `${origin(CAREER)}/mcp`, "read_profile", {}, { token: c.token.access_token })).body!.result.structuredContent.profile).toMatchObject({ about: "Likes climbing" });
+    expect(await directHooks.status(personId, "love", env.accounts.phoneHash(PHONE_A))).toBe("active");
   });
 
   test("malformed Basic auth returns 401 and a second authorize tab leaves the first tab working", async () => {
     const env = setup();
-    await addMember(env, PHONE_A, [{ app: "peon", state: "active" }]);
-    const basic = await env.fetch(new Request(`${origin(PEON)}/oauth/token`, {
+    await addMember(env, PHONE_A, [{ app: "career", state: "active" }]);
+    const basic = await env.fetch(new Request(`${origin(CAREER)}/oauth/token`, {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", authorization: `Basic ${btoa("%E0:x")}` },
       body: "grant_type=authorization_code",
     }));
     expect(basic.status).toBe(401);
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({
       response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback",
       code_challenge: CHALLENGE, code_challenge_method: "S256", state: "s",
     });
-    const first = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`));
+    const first = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`));
     const cookie = /((?:__Host-)?mcp_auth=[^;]+)/.exec(first.headers.get("set-cookie") ?? "")![1]!;
     const rid = /name="rid" value="([^"]+)"/.exec(await first.text())![1]!;
-    const second = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`, { headers: { cookie } }));
+    const second = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`, { headers: { cookie } }));
     const jar = /((?:__Host-)?mcp_auth=[^;]+)/.exec(second.headers.get("set-cookie") ?? "")![1]!;
-    const step = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize/phone`, {
-      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: jar, origin: origin(PEON) },
+    const step = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize/phone`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", cookie: jar, origin: origin(CAREER) },
       body: new URLSearchParams({ rid, phone: PHONE_A }).toString(),
     }));
     expect(await step.text()).not.toContain("expired");
@@ -1241,17 +1241,17 @@ describe("QSM regression fixes", () => {
   test("malformed percent-encoded session cookie does not throw URIError or return 500", async () => {
     const env = setup();
     const directHooks = platformHooks({ store: env.people, otp: env.otp, accounts: env.accounts, sessions: env.sessions, app: id => APPS[id] });
-    const malformedReq = new Request(`${origin(PEON)}/oauth/authorize`, {
+    const malformedReq = new Request(`${origin(CAREER)}/oauth/authorize`, {
       headers: { cookie: "__Host-sid=%E0%A4%A" },
     });
-    await expect(directHooks.session!("peon", malformedReq)).resolves.toBeUndefined();
+    await expect(directHooks.session!("career", malformedReq)).resolves.toBeUndefined();
 
-    const reg = await register(env, PEON);
+    const reg = await register(env, CAREER);
     const q = new URLSearchParams({
       response_type: "code", client_id: reg.body.client_id, redirect_uri: "https://client.example/callback",
       code_challenge: CHALLENGE, code_challenge_method: "S256", state: "malformed-cookie",
     });
-    const res = await env.fetch(new Request(`${origin(PEON)}/oauth/authorize?${q}`, {
+    const res = await env.fetch(new Request(`${origin(CAREER)}/oauth/authorize?${q}`, {
       headers: { cookie: "__Host-sid=%E0%A4%A" },
     }));
     expect(res.status).toBe(200);
@@ -1334,12 +1334,12 @@ describe("QSM regression fixes", () => {
       };
     };
     const friendship = makeCheckbox("friendship");
-    const dating = makeCheckbox("dating");
-    const business = makeCheckbox("business");
+    const love = makeCheckbox("love");
+    const career = makeCheckbox("career");
     const note = { hidden: true };
     const adultTags: Record<string, { hidden: boolean }> = {
-      dating: { hidden: true },
-      business: { hidden: true },
+      love: { hidden: true },
+      career: { hidden: true },
     };
     const fakeDocument = {
       querySelector(sel: string) {
@@ -1350,7 +1350,7 @@ describe("QSM regression fixes", () => {
         return null;
       },
       querySelectorAll(sel: string) {
-        if (sel === "input[data-lane-checkbox]") return [friendship, dating, business];
+        if (sel === "input[data-lane-checkbox]") return [friendship, love, career];
         return [];
       },
     };
@@ -1361,28 +1361,28 @@ describe("QSM regression fixes", () => {
 
       birthInput.value = "2008-05-10";
       birthInput.dispatch("input");
-      expect(dating.disabled).toBe(true);
-      expect(dating.checked).toBe(false);
-      expect(business.disabled).toBe(true);
-      expect(business.checked).toBe(false);
+      expect(love.disabled).toBe(true);
+      expect(love.checked).toBe(false);
+      expect(career.disabled).toBe(true);
+      expect(career.checked).toBe(false);
       expect(friendship.disabled).toBe(false);
       expect(note.hidden).toBe(false);
-      expect(adultTags.dating!.hidden).toBe(false);
-      expect(adultTags.business!.hidden).toBe(false);
+      expect(adultTags.love!.hidden).toBe(false);
+      expect(adultTags.career!.hidden).toBe(false);
 
       nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 12, 0, 0));
       birthInput.dispatch("change");
-      expect(dating.disabled).toBe(false);
-      expect(business.disabled).toBe(false);
+      expect(love.disabled).toBe(false);
+      expect(career.disabled).toBe(false);
       expect(note.hidden).toBe(true);
-      expect(adultTags.dating!.hidden).toBe(true);
-      expect(adultTags.business!.hidden).toBe(true);
+      expect(adultTags.love!.hidden).toBe(true);
+      expect(adultTags.career!.hidden).toBe(true);
 
       nowSpy.mockReturnValue(Date.UTC(2026, 4, 10, 6, 0, 0));
       birthInput.value = "2014-05-10";
       birthInput.dispatch("input");
-      expect(dating.disabled).toBe(false);
-      expect(business.disabled).toBe(false);
+      expect(love.disabled).toBe(false);
+      expect(career.disabled).toBe(false);
       expect(note.hidden).toBe(true);
     } finally {
       nowSpy.mockRestore();

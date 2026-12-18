@@ -13,14 +13,15 @@
 //    with neither after OUTCOME_WINDOW_MS is "ignored" (`sweep`).
 
 import { createHash, randomInt } from "node:crypto";
+import type { SQL } from "@thenetwork/core/runtime/postgres";
 import {
   appAllowsInboxItem, canRecordInboxSeen, inboxTokenMayRecordRedemption, initial as acknowledgementInitial, mayRedeemInboxToken, step as stepAcknowledgement,
-} from "../../core/src/generated/notificationAcknowledgement.ts";
-import { assistantDigestCanLink, digestUsesProactiveSlot, inboxDueAt, primaryDigestAssistantIndex, weeklyDigest } from "../../core/src/generated/notificationDelivery.ts";
-import { inboxItemAllowedForRecipient, inboxItemExpired, queuedDigestClaimAllowed } from "../../core/src/generated/notificationDispatch.ts";
-import { controlQuietHoursValid } from "../../core/src/generated/participationControls.ts";
+} from "@thenetwork/core/rules/notificationAcknowledgement";
+import { assistantDigestCanLink, digestUsesProactiveSlot, inboxDueAt, primaryDigestAssistantIndex, weeklyDigest } from "@thenetwork/core/rules/notificationDelivery";
+import { inboxItemAllowedForRecipient, inboxItemExpired, queuedDigestClaimAllowed } from "@thenetwork/core/rules/notificationDispatch";
+import { controlQuietHoursValid } from "@thenetwork/core/rules/participationControls";
 import { dispatchInboxDigest, queuedInboxDigestCurrent } from "../../core/src/vibe/notificationDigestShell.js";
-import { isQuietAt, type QuietWindow } from "../../blooio/src/quiet-hours.ts";
+import { isQuietAt, type QuietWindow } from "@thenetwork/blooio/quiet-hours";
 import { composeText, composeThreadText } from "./compose.ts";
 import { assistantLink, buttonPageLink, updatePrompt } from "./links.ts";
 import { TOKEN_PATTERN } from "./reference.ts";
@@ -46,7 +47,7 @@ export interface RecipientDirectory {
 
 type AssistantUpdatesLookup = (personId: string, app: string) => Promise<readonly Surface[]>;
 
-/** The Notifier's sink: packages/blooio OutboundQueue through queueSink, or the service's unit of work. */
+/** The service commits the delivery with its outbox row. The conformance driver observes each step separately. */
 export type OutboundSink = {
   commit(plan: SendPlan, record: DeliveryRecord, weeklyCap: number): Promise<boolean>;
 } | {
@@ -129,9 +130,9 @@ export class Notifier {
   }
 
   /** Producers (engine, plans, reminders) add items here. Deduped on (person, app, event, subject). */
-  add(input: InboxItemInput, now: number) {
+  add(input: InboxItemInput, now: number, tx?: SQL) {
     requireSummary(input);
-    return this.store.addItem(input, now);
+    return this.store.addItem(input, now, tx);
   }
 
   /**

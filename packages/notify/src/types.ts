@@ -27,7 +27,7 @@ export type Urgency = "urgent" | "normal" | "requested";
 
 export interface InboxItemInput {
   personId: string;
-  /** App id, for example "ntwrk", "slop", "peon", "friends". */
+  /** App id, for example "ntwrk", "love", "career", "friendship". */
   app: string;
   /** What happened, for example "intro_proposed", "plan_confirmed", "question". */
   eventType: string;

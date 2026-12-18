@@ -12,7 +12,7 @@ import { START } from "./mini.ts";
 
 const T = 300_000;
 const SECRET = "whsec_shared", APP_SECRET = "whsec_app";
-const NETS = [{ id: "ntwrk:nyc" }, { id: "friends:nyc" }, { id: "slop:nyc", matchingEnabled: false }, { id: "peon:nyc", matchingEnabled: false }];
+const NETS = [{ id: "ntwrk:nyc" }, { id: "friendship:nyc" }, { id: "love:nyc", matchingEnabled: false }, { id: "career:nyc", matchingEnabled: false }];
 
 let url: string;
 let sql: SQL;
@@ -25,7 +25,7 @@ function service(clock: SimClock) {
   const directs: { app: string; to: string; body: string }[] = [];
   const s = new NetworkService({
     url, clock, instance: "text-join-age", log: () => {}, env: { PLATFORM_ENV: "dev" }, networks: NETS,
-    tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friends: APP_SECRET, slop: APP_SECRET },
+    tokens: "admin:adm-tok,reviewer:rev-tok", webhookSecret: SECRET, webhookSecrets: { friendship: APP_SECRET, love: APP_SECRET },
     network: { seed: 1 },
     adapter: (_net, rt) => {
       const a = new DryRunAdapter(() => {});
@@ -75,12 +75,12 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
     const p = newPhone();
-    expect(await text(s, clock, p, "15", { app: "slop" })).toBe("join_asked");
-    expect(directs.at(-1)!.body).toBe(copyFor(brandOf(APPS.slop)).joinNeedName);
+    expect(await text(s, clock, p, "15", { app: "love" })).toBe("join_asked");
+    expect(directs.at(-1)!.body).toBe(copyFor(brandOf(APPS.love)).joinNeedName);
     clock.advance(DAY + HOUR);
-    expect(await text(s, clock, p, "Sam 25", { app: "slop" })).toBe("joined");
+    expect(await text(s, clock, p, "Sam 25", { app: "love" })).toBe("joined");
     expect(await personLowest(p)).toBe(15);
-    expect(await memberAge("slop", p)).toBe(15);
+    expect(await memberAge("love", p)).toBe(15);
   }, T);
 
   test("JA-2 spec/textEnrollment.md, \"Confirm age before creating a member\": an allowed age sent with an unsupported home is recorded before the home question", async () => {
@@ -88,17 +88,17 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     const clock = new SimClock(START);
     const { s, directs } = service(clock);
     const p = newPhone();
-    expect(await text(s, clock, p, "Sam 15, I live in Boston", { app: "friends" })).toBe("join_asked");
+    expect(await text(s, clock, p, "Sam 15, I live in Boston", { app: "friendship" })).toBe("join_asked");
     expect(directs.at(-1)!.body).toMatch(/home city/);
-    expect(await text(s, clock, p, "Sam 25, I live in New York", { app: "friends" })).toBe("joined");
+    expect(await text(s, clock, p, "Sam 25, I live in New York", { app: "friendship" })).toBe("joined");
     expect(await personLowest(p)).toBe(15);
-    expect(await memberAge("friends", p)).toBe(15);
+    expect(await memberAge("friendship", p)).toBe(15);
     for (const first of ["Sam 15, Boston", "Sam, 15, Boston"]) {
       const q = newPhone();
-      expect(await text(s, clock, q, first, { app: "friends" })).toBe("join_asked");
+      expect(await text(s, clock, q, first, { app: "friendship" })).toBe("join_asked");
       expect(directs.at(-1)!.body).toMatch(/home city/);
-      expect(await text(s, clock, q, "Sam 25, New York", { app: "friends" })).toBe("joined");
-      expect([first, await personLowest(q), await memberAge("friends", q)]).toEqual([first, 15, 15]);
+      expect(await text(s, clock, q, "Sam 25, New York", { app: "friendship" })).toBe("joined");
+      expect([first, await personLowest(q), await memberAge("friendship", q)]).toEqual([first, 15, 15]);
     }
   }, T);
 
@@ -112,9 +112,9 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     expect(await text(s, clock, p, "Sam 15", { line: NLINE })).toBe("invite_only");
     expect(directs.at(-1)!.body).toBe(APPS.ntwrk.brand.inviteOnly);
     expect(await pendingJoins()).toBe(0);
-    expect(await text(s, clock, p, "Sam 25", { app: "friends" })).toBe("joined");
+    expect(await text(s, clock, p, "Sam 25", { app: "friendship" })).toBe("joined");
     expect(await personLowest(p)).toBe(15);
-    expect(await memberAge("friends", p)).toBe(15);
+    expect(await memberAge("friendship", p)).toBe(15);
   }, T);
 
   test("JA-7 spec/textEnrollment.md, \"Confirm age before creating a member\": a number whose recorded age is under 13 and that sends no age gets the kind decline and nothing is stored", async () => {
@@ -126,10 +126,10 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     expect(await text(s, clock, p, "hi")).toBe("under_age");
     expect(await text(s, clock, p, "hello?")).toBe("under_age");
     expect(directs.filter(d => d.to === p).map(d => d.body)).toEqual([APPS.ntwrk.brand.underAge]);
-    expect(await text(s, clock, p, "Sam", { app: "friends" })).toBe("under_age");
-    expect(directs.at(-1)!.body).toBe(APPS.friends.brand.underAge);
-    expect(await text(s, clock, p, "Lu 11", { app: "friends" })).toBe("under_age");
-    expect(directs.filter(d => d.to === p && d.app === "friends")).toHaveLength(2);
+    expect(await text(s, clock, p, "Sam", { app: "friendship" })).toBe("under_age");
+    expect(directs.at(-1)!.body).toBe(APPS.friendship.brand.underAge);
+    expect(await text(s, clock, p, "Lu 11", { app: "friendship" })).toBe("under_age");
+    expect(directs.filter(d => d.to === p && d.app === "friendship")).toHaveLength(2);
     clock.advance(DAY);
     expect(await text(s, clock, p, "hi again")).toBe("under_age");
     expect(directs.filter(d => d.to === p && d.app === "ntwrk")).toHaveLength(2);
@@ -142,15 +142,15 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     const clock = new SimClock(START);
     const a = service(clock);
     const p = newPhone();
-    expect(await text(a.s, clock, p, "Lee 25", { app: "friends" })).toBe("joined");
-    const first = (await membershipId("friends", p))!;
+    expect(await text(a.s, clock, p, "Lee 25", { app: "friendship" })).toBe("joined");
+    const first = (await membershipId("friendship", p))!;
     expect(first).toBeTruthy();
     await a.s.close();
-    await sql`delete from network.members where app_id = 'friends' and id = ${first}`;
+    await sql`delete from network.members where app_id = 'friendship' and id = ${first}`;
     const b = service(clock);
-    expect(await text(b.s, clock, p, "Lee 25", { app: "friends" })).toBe("joined");
-    expect(await membershipId("friends", p)).toBe(first);
-    expect(await sql`select id from network.members where app_id = 'friends' and id = ${first}`).toHaveLength(1);
+    expect(await text(b.s, clock, p, "Lee 25", { app: "friendship" })).toBe("joined");
+    expect(await membershipId("friendship", p)).toBe(first);
+    expect(await sql`select id from network.members where app_id = 'friendship' and id = ${first}`).toHaveLength(1);
   }, T);
 
   test("SHA66 spec/lineRouting.md, \"Every app leave gets one honest reply\": a leave from someone who is not in that app gets one reply that says so, records an opt-out of that app only", async () => {
@@ -161,23 +161,23 @@ describe.skipIf(!pgAvailable)("text join and age through the inbound path (Postg
     expect(await text(s, clock, stranger, "leave slop.date")).toBe("handled");
     const toStranger = directs.filter(d => d.to === stranger);
     expect(toStranger).toHaveLength(1);
-    expect(toStranger[0]!.body).toBe(copyFor(brandOf(APPS.slop)).notInApp);
-    expect(await sql`select app_id, state, source from platform.consent_events where e164 = ${stranger}`).toEqual([{ app_id: "slop", state: "opted_out", source: "leave" }]);
+    expect(toStranger[0]!.body).toBe(copyFor(brandOf(APPS.love)).notInApp);
+    expect(await sql`select app_id, state, source from platform.consent_events where e164 = ${stranger}`).toEqual([{ app_id: "love", state: "opted_out", source: "leave" }]);
     const member = newPhone();
-    expect(await text(s, clock, member, "Lee 25", { app: "friends" })).toBe("joined");
+    expect(await text(s, clock, member, "Lee 25", { app: "friendship" })).toBe("joined");
     const before = directs.length;
-    expect(await text(s, clock, member, "leave slop")).toBe("handled");
-    expect(directs.slice(before).map(d => d.body)).toEqual([copyFor(brandOf(APPS.slop)).notInApp]);
-    expect(copyFor(brandOf(APPS.slop)).notInApp).not.toMatch(/friends/i);
-    expect(await membershipId("friends", member)).toBeTruthy();
-    expect((await sql`select state from platform.consent_events where e164 = ${member} and app_id = 'slop' order by at desc, id desc limit 1`)[0]?.state).toBe("opted_out");
-    expect((await sql`select state from platform.consent_events where e164 = ${member} and app_id = 'friends' order by at desc, id desc limit 1`)[0]?.state).toBe("opted_in");
+    expect(await text(s, clock, member, "leave love")).toBe("handled");
+    expect(directs.slice(before).map(d => d.body)).toEqual([copyFor(brandOf(APPS.love)).notInApp]);
+    expect(copyFor(brandOf(APPS.love)).notInApp).not.toMatch(/friendship/i);
+    expect(await membershipId("friendship", member)).toBeTruthy();
+    expect((await sql`select state from platform.consent_events where e164 = ${member} and app_id = 'love' order by at desc, id desc limit 1`)[0]?.state).toBe("opted_out");
+    expect((await sql`select state from platform.consent_events where e164 = ${member} and app_id = 'friendship' order by at desc, id desc limit 1`)[0]?.state).toBe("opted_in");
     await sql`insert into platform.memberships (app_id, person_id, member_id, state)
-      select 'peon', ph.person_id, ${`peon_invited_${phoneSeq}`}, 'invited' from platform.phone_identities ph where ph.e164 = ${member}`;
+      select 'career', ph.person_id, ${`career_invited_${phoneSeq}`}, 'invited' from platform.phone_identities ph where ph.e164 = ${member}`;
     const beforeInvited = directs.length;
-    expect(await text(s, clock, member, "leave peon")).toBe("handled");
-    expect(directs.slice(beforeInvited).map(d => d.body)).toEqual([copyFor(brandOf(APPS.peon)).notInApp]);
-    expect((await sql`select state from platform.consent_events where e164 = ${member} and app_id = 'peon' order by at desc, id desc limit 1`)[0]?.state).toBe("opted_out");
+    expect(await text(s, clock, member, "leave career")).toBe("handled");
+    expect(directs.slice(beforeInvited).map(d => d.body)).toEqual([copyFor(brandOf(APPS.career)).notInApp]);
+    expect((await sql`select state from platform.consent_events where e164 = ${member} and app_id = 'career' order by at desc, id desc limit 1`)[0]?.state).toBe("opted_out");
     expect(await text(s, clock, member, "leave friends.help")).toBe("left");
   }, T);
 });

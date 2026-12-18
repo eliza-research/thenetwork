@@ -1,6 +1,6 @@
 // spec/sitePages.md, "The terms page has a text messaging section that a link can open"
 import type { ReactNode } from "react";
-import type { OptInWay, SmsTermsItem } from "../../../../core/src/generated/sitePages.ts";
+import type { OptInWay, SmsTermsItem } from "@thenetwork/core/rules/sitePages";
 
 /** One titled section of a legal page. */
 export interface LegalSection {

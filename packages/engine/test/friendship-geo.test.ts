@@ -4,7 +4,7 @@ import { resolveConfig } from "../src/config.ts";
 import { localEmbed } from "../src/embed.ts";
 import { segmentReaches } from "../src/match/pair.ts";
 import { chooseVenueForCity, hood, hoodForCity, transitMinutes, transitMinutesInCity } from "../src/packs/friendship/geo.ts";
-import { friendsPack } from "../src/packs/friendship/index.ts";
+import { friendshipPack } from "../src/packs/friendship/index.ts";
 import type { Venue } from "../src/packs/network/activities.ts";
 import { baseMember, emptyInput, facet } from "../src/testkit.ts";
 import { World } from "../src/world.ts";
@@ -48,7 +48,7 @@ describe("hoodForCity NYC borough", () => {
       input.facets.push(facet(id, 0, "fact", "verified", ["verify:age:pass", "verify:liveness:pass"]));
       input.presence.push({ memberId: id, city: "nyc", type: "home", areas: [area] });
     }
-    const world = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendsPack);
+    const world = new World(input, resolveConfig({ cities: ["nyc"] }), localEmbed, friendshipPack);
     const sam = world.match.profileIn("sam", "Friend")!;
     const lee = world.match.profileIn("lee", "Friend")!;
     expect(sam.segment).toBeDefined();

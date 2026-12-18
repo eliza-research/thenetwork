@@ -201,7 +201,7 @@ describe.skipIf(!pgAvailable)("real mode: admin-console data from Postgres", () 
       expect(await as(tx => tx`select state from network.network_state`)).toMatchObject({ e: expect.stringContaining("permission denied") });
       // The console view of every app is closed to it (audit platform-7): only The Network's own view.
       expect(await as(tx => tx`select * from network.network_state_console`)).toMatchObject({ e: expect.stringContaining("permission denied") });
-      expect(await as(tx => tx`select * from network.network_state_console_slop`)).toMatchObject({ e: expect.stringContaining("permission denied") });
+      expect(await as(tx => tx`select * from network.network_state_console_love`)).toMatchObject({ e: expect.stringContaining("permission denied") });
       const row = await as(tx => tx`select * from network.network_state_console_ntwrk`) as { v: any[] };
       expect(row.v).toHaveLength(1);
       const v = row.v[0];

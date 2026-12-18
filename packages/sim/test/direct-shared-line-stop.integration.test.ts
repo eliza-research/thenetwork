@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { parseOptOut, SimClock } from "@thenetwork/core";
-import { APPS } from "../../platform/src/apps.ts";
-import { detectKeyword, keywordEvent, leaveTarget, resolveConsent } from "../../platform/src/consent.ts";
+import { APPS } from "@thenetwork/platform/apps";
+import { detectKeyword, keywordEvent, leaveTarget, resolveConsent } from "@thenetwork/platform/consent";
 import { SimChannel } from "../src/channel.ts";
 
 // spec/carrierConsent.md, "Direct repeated and permanent refusals stop the shared line"
@@ -20,7 +20,7 @@ test.each([
   { text: '“I told you to stop”', stops: false },
   { text: '"I never want to hear from you again"', stops: false },
   { text: "I did not say I said stop", stops: false },
-  { text: "I told you to stop slop", stops: false },
+  { text: "I told you to stop love", stops: false },
   { text: "I told you to stop until Monday", stops: false },
   { text: "She was laughing when I told you to stop dancing", stops: false },
   { text: "I said stop?", stops: false },
@@ -29,7 +29,7 @@ test.each([
   { text: "I don't want to hear from you again about jobs", stops: false },
   { text: "My ex said I never want to hear from you again", stops: false },
   { text: "I never want to hear from you again?", stops: false },
-  { text: "Stop slop", stops: false, leave: "slop" },
+  { text: "Stop love", stops: false, leave: "love" },
 ])("the shared line honors the scope of $text", ({ text, stops, leave }) => {
   const phone = "+12125550111";
   const now = Date.UTC(2026, 10, 22, 17);
@@ -37,7 +37,7 @@ test.each([
   expect(leaveTarget(text)).toBe(leave);
   const keyword = detectKeyword(text);
   expect(keyword).toBe(stops ? "stop" : undefined);
-  const global = keyword ? keywordEvent(keyword, phone, APPS.friends, now).event : undefined;
+  const global = keyword ? keywordEvent(keyword, phone, APPS.friendship, now).event : undefined;
   expect(global?.app === null).toBe(stops);
   for (const app of apps) {
     const appEvent = keywordEvent("start", phone, app, now - 1).event;

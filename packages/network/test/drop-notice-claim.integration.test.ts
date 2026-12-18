@@ -13,8 +13,8 @@ test.skipIf(!pgAvailable).each(["current", "recipient dropped", "group closed"] 
   "a queued still-on drop notice rechecks the seat and the group (%s)", async scenario => {
     const url = await migratedDb("drop_notice_claim");
     const clock = new SimClock(Date.UTC(2026, 10, 16, 19));
-    const app = APPS.friends;
-    const appRuntime = "friends:nyc";
+    const app = APPS.friendship;
+    const appRuntime = "friendship:nyc";
     const people = [
       { name: "Ari", e164: "+12125550991" },
       { name: "Bren", e164: "+12125550992" },

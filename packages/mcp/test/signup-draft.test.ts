@@ -40,37 +40,37 @@ describe.skipIf(!pgAvailable)("spec/mcpSignupDraft.md, \"A draft is written only
     const c = await connect(e, "friends.help", PHONE_A);
     const token = c.token.access_token as string;
     const saved = await call(e, "https://friends.help/mcp", "prepare_signup", { firstName: "Ari", homeCity: "sf" }, { token });
-    expect(saved.body!.result.structuredContent).toMatchObject({ prepared: true, app: "friends", next_step: expect.stringContaining("Finish signup") });
+    expect(saved.body!.result.structuredContent).toMatchObject({ prepared: true, app: "friendship", next_step: expect.stringContaining("Finish signup") });
     expect(saved.text).not.toContain(PHONE_A);
     expect((await call(e, "https://friends.help/mcp", "prepare_signup", { firstName: "Other" }, { token })).body!.result.isError).toBe(true);
-    for (const extra of [{ age: 29 }, { phone: PHONE_A }, { app: "slop" }])
+    for (const extra of [{ age: 29 }, { phone: PHONE_A }, { app: "love" }])
       expect((await call(e, "https://friends.help/mcp", "prepare_signup", { firstName: "Ari", ...extra }, { token })).body!.result.isError).toBe(true);
 
     const keyA = e.accounts.phoneHash(PHONE_A), keyB = e.accounts.phoneHash(PHONE_B), at = e.clock.t;
-    expect(await drafts(keyA, "friends")).toEqual([{ firstName: "Ari", homeCity: "sf" }]);
-    expect(await drafts(keyB, "friends")).toEqual([]);
+    expect(await drafts(keyA, "friendship")).toEqual([{ firstName: "Ari", homeCity: "sf" }]);
+    expect(await drafts(keyB, "friendship")).toEqual([]);
     expect(await drafts(keyA, "ntwrk")).toEqual([]);
 
-    const grant = (await store.grantsFor(keyA, "friends", at))[0]!;
+    const grant = (await store.grantsFor(keyA, "friendship", at))[0]!;
     expect(await store.revokeGrant(grant.id, at)).toBe(true);
-    expect(await drafts(keyA, "friends")).toEqual([{ firstName: "Ari", homeCity: "sf" }]);
+    expect(await drafts(keyA, "friendship")).toEqual([{ firstName: "Ari", homeCity: "sf" }]);
     await store.sweep(at + 10 * 60_000);
-    expect(await drafts(keyA, "friends")).toEqual([]);
+    expect(await drafts(keyA, "friendship")).toEqual([]);
   });
 
   test("a member cannot save a draft; a person under the app's join age cannot either; erasure deletes a saved draft", async () => {
     const e = setup({ store });
-    await addMember(e, PHONE_B, [{ app: "friends", state: "active" }]);
+    await addMember(e, PHONE_B, [{ app: "friendship", state: "active" }]);
     const member = await connect(e, "friends.help", PHONE_B);
     expect((await call(e, "https://friends.help/mcp", "prepare_signup", { firstName: "Bo" }, { token: member.token.access_token })).body!.result.isError).toBe(true);
-    expect(await drafts(e.accounts.phoneHash(PHONE_B), "friends")).toEqual([]);
+    expect(await drafts(e.accounts.phoneHash(PHONE_B), "friendship")).toEqual([]);
 
     const child = "+12125550177";
     await e.people.recordAgeReading(null, e.accounts.phoneHash(child), { kind: "age", age: 12 }, e.clock.t);
     const young = await connect(e, "friends.help", child);
     const refused = await call(e, "https://friends.help/mcp", "prepare_signup", { firstName: "Mo" }, { token: young.token.access_token });
     expect(refused.body!.result.isError).toBe(true);
-    expect(await drafts(e.accounts.phoneHash(child), "friends")).toEqual([]);
+    expect(await drafts(e.accounts.phoneHash(child), "friendship")).toEqual([]);
 
     const invitedPhone = "+12125550178";
     const invited = await addMember(e, invitedPhone, [{ app: "ntwrk", state: "invited" }]);
@@ -97,7 +97,7 @@ describe.skipIf(!pgAvailable)("spec/mcpSignupDraft.md, \"A draft is written only
     let draftsAfterWrite: unknown[] | undefined;
     const countAfterWrite = vi.spyOn(store, "putSignupDraft").mockImplementationOnce(async (d, at) => {
       const saved = await write(d, at);
-      draftsAfterWrite = await drafts(key, "friends");
+      draftsAfterWrite = await drafts(key, "friendship");
       return saved;
     });
     try {
@@ -106,7 +106,7 @@ describe.skipIf(!pgAvailable)("spec/mcpSignupDraft.md, \"A draft is written only
       expect(firstCheck).toBeDefined();
       expect(effectiveAgeAt(firstCheck!, e.clock.t)).toBeUndefined();
       expect(draftsAfterWrite).toEqual([{ firstName: "Ari", homeCity: "sf" }]);
-      expect(await drafts(key, "friends")).toEqual([]);
+      expect(await drafts(key, "friendship")).toEqual([]);
     } finally {
       recordAgeAfterFirstCheck.mockRestore();
       countAfterWrite.mockRestore();

@@ -25,7 +25,7 @@ beforeAll(async () => {
   service = new NetworkService({
     url, clock, photoStorage: null, instance: "join-domains-integration",
     env: { PLATFORM_ENV: "dev", PLATFORM_HASH_KEY: "synthetic-join-domains-hash-key", SERVICE_TURN_SECRET: secret },
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "slop:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "love:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
     network: { seed: 1 },
     adapter: () => new DryRunAdapter(() => {}),
     log: () => {},
@@ -71,7 +71,7 @@ test("a Network member keeps Friendship after joining slop by text", async () =>
 
   expect(await say("keep-join-slop", phone, "join slop")).toMatch(/To join slop/);
   expect(await say("keep-slop-name", phone, "Noa, 31")).toMatch(/^Hi Noa/);
-  expect(await apps(phone)).toEqual(["ntwrk:active", "slop:active"]);
-  expect((await service.memberDomains(person.id, phone)).enabledDomains).toEqual(["dating", "friendship"]);
-  expect(await say("keep-list-after", phone, "domains")).toMatch(/^Active domains: Dating, Friendship\./);
+  expect(await apps(phone)).toEqual(["love:active", "ntwrk:active"]);
+  expect((await service.memberDomains(person.id, phone)).enabledDomains).toEqual(["love", "friendship"]);
+  expect(await say("keep-list-after", phone, "domains")).toMatch(/^Active domains: Love, Friendship\./);
 }, 60_000);

@@ -79,7 +79,7 @@ test.skipIf(!pgAvailable)("a booking receipt is current only for the exact recip
     });
     await expect(sql.begin(async tx => {
       await tx`set local role network_observatory_ntwrk`;
-      return tx`select * from network.booking_receipts_friends`;
+      return tx`select * from network.booking_receipts_friendship`;
     })).rejects.toMatchObject({ code: "42501" });
   } finally {
     await real.dispose();

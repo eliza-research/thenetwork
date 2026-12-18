@@ -16,8 +16,8 @@ test.skipIf(!pgAvailable)("staff grouping review follows current private RSVPs a
   const secret = "synthetic-gathering-grouping-turn-signature-key";
   const service = new NetworkService({ url, clock, log: () => {}, photoStorage: null, notify: false,
     env: { PLATFORM_ENV: "dev", SERVICE_TURN_SECRET: secret },
-    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friends:friends-admin", consoleToken: "ntwrk-admin",
-    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friends:nyc", matchingEnabled: false }],
+    tokens: "admin@ntwrk:ntwrk-admin,reviewer@ntwrk:ntwrk-reviewer,admin@friendship:friendship-admin", consoleToken: "ntwrk-admin",
+    networks: [{ id: "ntwrk:nyc", matchingEnabled: false }, { id: "friendship:nyc", matchingEnabled: false }],
   });
   const base = "/apps/ntwrk/gatherings";
   const staff = (path: string, payload?: object, token = "ntwrk-admin") => service.fetch(new Request(`http://localhost${path}`, {
@@ -63,7 +63,7 @@ test.skipIf(!pgAvailable)("staff grouping review follows current private RSVPs a
       expect(reply.replies).toHaveLength(index === 6 ? 0 : 1);
     }
     expect((await staff(read, undefined, "ntwrk-reviewer")).status).toBe(403);
-    expect((await staff(read, undefined, "friends-admin")).status).toBe(403);
+    expect((await staff(read, undefined, "friendship-admin")).status).toBe(403);
     expect((await staff(`${grouping}?revision=2`)).status).toBe(404);
     const preview = async () => await (await staff(read)).json() as { ok: boolean; id: string; revision: number; fingerprint: string; approved: boolean; groups: string[][] };
     const current = await preview();

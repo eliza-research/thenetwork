@@ -1,7 +1,7 @@
 // spec/authorizationPages.md, "Every page shows the brand mark and the legal links"
 import type { ComponentProps } from "react";
-import type { PageChrome } from "../../../core/src/generated/authorizationPages.ts";
-import { type AppKey, brandFor } from "../../../core/src/generated/brandIdentity.ts";
+import type { PageChrome } from "@thenetwork/core/rules/authorizationPages";
+import { type AppKey, brandFor } from "@thenetwork/core/rules/brandIdentity";
 import { brandIdFor } from "../brand/landing.ts";
 import { cn } from "../lib/cn.ts";
 import { SiteFooter } from "./SiteFooter.tsx";

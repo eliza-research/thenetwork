@@ -111,7 +111,7 @@ export interface TopOneVenueSuggestionOptions {
   partner?: string;
   why?: string;
   pivot?: number;
-  mode?: "date" | "group" | "solo" | "professional";
+  mode?: "love" | "group" | "solo" | "professional";
   maxPivots?: number;
   exhausted?: boolean;
 }
@@ -137,7 +137,7 @@ export function formatTopOneVenueSuggestion(
 
   let text: string;
   if (pivot <= 0) {
-    if (partner && (mode === undefined || mode === "date" || mode === "professional")) {
+    if (partner && (mode === undefined || mode === "love" || mode === "professional")) {
       text = `You're both in: meet ${partner} ${w} at ${v} in ${a}${why}. Works for you, or want to swap the spot or vibe?`;
     } else if (mode === "group") {
       text = `I picked ${v} in ${a} for ${w}${why}. Works for you, or want to swap the spot?`;
