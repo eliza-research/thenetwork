@@ -49,9 +49,20 @@ export class Trust {
   /** Delete everything held about a member (an under-13 decline keeps nothing), including the reports they made. */
   forget(id: MemberId) {
     this.recs.delete(id);
-    for (const r of this.recs.values()) {
+    for (const [targetId, r] of this.recs) {
       r.reportsFrom.delete(id); r.blockedStrangers?.delete(id);
-      for (const e of r.events) if (e.by === id) delete e.by;
+      const kept = r.events.filter(e => !(e.kind === "report_received" && e.by === id));
+      for (const e of kept) if (e.by === id) delete e.by;
+      if (kept.length === r.events.length) continue;
+      // The forgotten member's reports are deleted, so their points cannot keep the
+      // target on watch/hold. Recompute from the remaining recorded events (decay
+      // already recorded stays recorded) and relevel from that score.
+      r.events = kept;
+      r.score = Math.max(0, kept.reduce((sum, e) => sum + e.points, 0));
+      const prev = r.level;
+      r.level = STORED_LEVEL[levelForScore(r.score, false)];
+      if (r.level !== "hold") r.heldAt = undefined;
+      if (r.level !== prev) this.onChange?.(targetId, prev, r.level, "forget");
     }
   }
 
