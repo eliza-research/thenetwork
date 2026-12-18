@@ -247,3 +247,23 @@ describe("careerCapacity seat ledger, acceptance timestamps, remaining openings,
     expect(projected.vampireByMember?.[seat]).toEqual(vampire);
   });
 });
+
+describe("slateCap with non-finite profile counts", () => {
+  test("a NaN openings or fill-by date does not make the slate cap NaN", () => {
+    const now = Date.UTC(2026, 10, 16, 12);
+    const input: EngineInput = emptyInput(now);
+    input.members.push(baseMember("hm-nan", { state: "open" }), baseMember("cand-nan", { state: "open" }));
+    input.intents.push(
+      { id: "post-nan", memberId: "hm-nan", category: "professional", objective: "Hire SWE", details: JOB_INTENT, status: "active", createdAt: now - 2 * DAY, horizonDays: 60 },
+    );
+    input.facets.push(
+      { id: "hm-nan:0", memberId: "hm-nan", kind: "fact", value: "3 openings", tags: [`${T.posting}post-nan`, `${T.openings}3`, `${T.family}software_engineer`, `${T.seniority}2`, `${T.mode}remote`], scope: "shareable", confidence: 1, provenance: "said" },
+      { id: "hm-nan:1", memberId: "hm-nan", kind: "fact", value: "Acme verified", tags: [`${T.company}acme`, T.verified], scope: "shareable", confidence: 1, provenance: "said" },
+    );
+    const w = new World(careerSeats(input), resolveConfig({ seed: 1 }), localEmbed, careerPack);
+    const job = jobs(w).find(j => j.id === seatIdOf("post-nan"))!;
+    const cap = slateCap(w, { ...job, openings: NaN, fillBy: NaN }, () => NaN);
+    expect(Number.isFinite(cap)).toBe(true);
+    expect(cap).toBeGreaterThanOrEqual(0);
+  });
+});
