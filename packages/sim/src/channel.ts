@@ -71,7 +71,10 @@ export class SimChannel {
       from: "network", to, memberId: to, body, status, idempotencyKey: opts.idempotencyKey, meta: opts.meta,
     };
     this.record(m);
-    if (opts.idempotencyKey) this.sentKeys.set(opts.idempotencyKey, m);
+    // Only a delivered message burns the key: a send suppressed by STOP or lost to a
+    // seeded failure never reached the member, so a retry with the same key (after
+    // START, or after the failure) must be a real send, not a "duplicate" of nothing.
+    if (opts.idempotencyKey && status === "delivered") this.sentKeys.set(opts.idempotencyKey, m);
     if (status === "delivered") for (const cb of this.memberListeners) cb(m);
     return m;
   }
