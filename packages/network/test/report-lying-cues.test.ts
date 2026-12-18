@@ -46,6 +46,7 @@ describe("lying report cues", () => {
       "he lied about his height",
       "she was a catfish",
       "he is married with kids",
+      "he never deceived me before, but he lied about his age",
     ];
     for (const text of lying) expect(reportKindOf(text), text).toBe("lying");
   });
@@ -57,7 +58,12 @@ describe("lying report cues", () => {
       "he is single and said so upfront",
       "she told me she was divorced last year",
       "he never deceived me",
+      "he never once deceived me",
       "she wasn't dishonest at all",
+      "she is not in any way dishonest",
+      "he wasn't deceitful",
+      "she never misled me",
+      "there was no deception",
       "he showed me recent photos of himself",
       "we had a good time and he was kind",
       "she said she works as a doctor and she does",
