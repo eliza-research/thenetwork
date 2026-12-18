@@ -56,6 +56,7 @@ beforeAll(async () => {
   url = await testDb();
   db = new SQL({ url, max: 2 });
   await start();
+  expect((await staff("/matching", { on: true })).status).toBe(200);
 }, 120_000);
 
 afterAll(async () => {
@@ -104,7 +105,6 @@ const pairOf = (items: ReviewItem[], candidate: string, employer: string) =>
 
 test.skipIf(!pgAvailable)("a posting confirmed on the line reaches an introduction only after review and both yeses", async () => {
   const employerPhone = "+12125550191", candidatePhone = "+12125550192", minorPhone = "+12125550193", unknownAgePhone = "+12125550194";
-  expect((await staff("/matching", { on: true })).status).toBe(200);
   const employer = (await join(employerPhone, "My name is Sam. I am 36 years old.")).id!;
   await postOnLine(employerPhone, "data analyst");
   await verify(employer, "Acme");
@@ -200,7 +200,7 @@ test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed durin
   expect(await decide(item(candidateStop))).toEqual({ ok: true });
   await runtime().deliver();
   expect((await turn(candidateStop!.candidatePhone, "STOP")).body).toMatchObject({ consent: { state: "opted_out", scope: "all" } });
-  expect((await turn(candidateStop!.candidatePhone, "Yes")).body.replies).toEqual(["You're unsubscribed from career, so I can't reply. Reply START to resume."]);
+  expect((await turn(candidateStop!.candidatePhone, "Yes")).body.replies).toEqual(["You're unsubscribed from peon, so I can't reply. Reply START to resume."]);
   await runtime().deliver();
   expect(await messagesOf(item(candidateStop).oppId)).toEqual([expect.objectContaining({ to: candidateStop!.candidate, type: "probe", status: "sent" })]);
   expect(await stateOf(item(candidateStop).oppId)).toBe("SKIPPED");
@@ -210,7 +210,7 @@ test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed durin
   await turn(employerStop!.candidatePhone, "Yes");
   await runtime().deliver();
   expect((await turn(employerStop!.employerPhone, "STOP")).body).toMatchObject({ consent: { state: "opted_out", scope: "all" } });
-  expect((await turn(employerStop!.employerPhone, "Yes")).body.replies).toEqual(["You're unsubscribed from career, so I can't reply. Reply START to resume."]);
+  expect((await turn(employerStop!.employerPhone, "Yes")).body.replies).toEqual(["You're unsubscribed from peon, so I can't reply. Reply START to resume."]);
   await runtime().deliver();
   const after = await messagesOf(item(employerStop).oppId);
   expect(after.map(m => [m.to, m.type])).toEqual(expect.arrayContaining([[employerStop!.employer, "probe"], [employerStop!.candidate, "probe"], [employerStop!.candidate, "cancellation"]]));
@@ -240,7 +240,6 @@ test.skipIf(!pgAvailable)("an unverified employer, a ban, a posting closed durin
 }, 300_000);
 
 test.skipIf(!pgAvailable)("a Career member whose age the platform does not know is never proposed for a fitting verified posting", async () => {
-  expect((await staff("/matching", { on: true })).status).toBe(200);
   const role = "data analyst";
   const employerPhone = "+12125550220", adultPhone = "+12125550221", unknownPhone = "+12125550222";
   const employer = (await join(employerPhone, "My name is Emg. I am 41 years old.")).id!;
@@ -272,7 +271,6 @@ test.skipIf(!pgAvailable)("a Career member whose age the platform does not know 
 }, 300_000);
 
 test.skipIf(!pgAvailable)("a candidate who said yes hears that the posting closed before the manager answered", async () => {
-  expect((await staff("/matching", { on: true })).status).toBe(200);
   const role = "sales rep", employerPhone = "+12125550230", candidatePhone = "+12125550231";
   const employer = (await join(employerPhone, "My name is Emi. I am 41 years old.")).id!;
   await postOnLine(employerPhone, role);

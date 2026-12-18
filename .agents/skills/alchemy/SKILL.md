@@ -16,7 +16,7 @@ Vibestack uses **Alchemy v2** (`alchemy@2.0.0-beta.85` + `@alchemy.run/cloudflar
 - **Allow `workerd` build scripts** in `pnpm-workspace.yaml` (`onlyBuiltDependencies: [workerd]`, the setting the pinned pnpm 10 reads).
 - **Ignore local state directories**: keep `.alchemy/` and `.wrangler/` out of Git, ESLint, Stylelint, and Turborepo task inputs (`vibestack init` and `vibestack upgrade` add them automatically).
 - **Never commit secrets or pass them through cached Turbo tasks.** Put `CLOUDFLARE_*` and `ALCHEMY_*` only in `passThroughEnv` on `cache: false` deploy tasks.
-- **Isolate Alchemy TypeScript projects from ESLint `projectService`.** Never include `deploy/` or `alchemy.run.ts` (which import `@alchemy.run/cloudflare` -> `@distilled.cloud/cloudflare`) in an app's main `tsconfig.json`; keep them in a dedicated `deploy/tsconfig.json` checked by `typecheck` (`tsc --noEmit -p deploy/tsconfig.json`) and in ESLint's `untyped` list (`vibestackConfig` adds `"**/alchemy.run.ts"` and `"**/deploy/**"` by default) so `pnpm lint:js` stays fast and never OOMs.
+- **Isolate Alchemy TypeScript projects from ESLint `projectService`.** Never include `apps/site/deploy/` or `packages/deploy/alchemy.run.ts` (which import `@alchemy.run/cloudflare` -> `@distilled.cloud/cloudflare`) in an app's main `tsconfig.json`; keep them in a dedicated `packages/deploy/tsconfig.alchemy.json` checked by `typecheck` (`tsc --noEmit -p packages/deploy/tsconfig.alchemy.json`) and in ESLint's `untyped` list (`vibestackConfig` adds `"**/alchemy.run.ts"` and `"**/deploy/**"` by default) so `pnpm lint:js` stays fast and never OOMs.
 
 ## Toolchain alignment
 

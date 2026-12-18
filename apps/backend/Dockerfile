@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.20@sha256:26147acbda4f14c5add9946e2fd2ed543fc402884fd75146bd342a7f6271dc1d
-# The shared backend (docs/deploy.md). Build from the repository root:
+# The shared backend (README.md#deployment). Build from the repository root:
 #   docker build -f apps/backend/Dockerfile -t network-backend .
 # One image serves both services: the backend (default command) and the optional
 # staff console (apps/observatory/deploy/worker.ts sets its entrypoint, real mode only).
