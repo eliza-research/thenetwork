@@ -1,6 +1,6 @@
 // Tangled standalone Quint state machines keep the safety, reachability and trace checks from the
 // source branch. See spec/models/README.md for the Markdown source and command options.
-import { spawnProcess } from "../core/src/runtime/process.ts";
+import { spawnProcess } from "@thenetwork/core/runtime/process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";

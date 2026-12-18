@@ -14,7 +14,7 @@ const GLOBAL_RUNTIME_FILES = [
   "eliza.lock.json",
   "packages/scripts/setup-vibestack.ts",
   "packages/sim/run.ts",
-  "packages/scripts/ci-hash.ts",
+  "packages/sim/block-hash.ts",
 ] as const;
 
 const database = ["packages/db", "packages/network/db", "packages/mcp/db", "packages/notify/db"];
