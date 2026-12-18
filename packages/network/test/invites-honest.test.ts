@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being there through pregnancy, birth and a new baby as depth in every phrasing", () => {
+  const pregnancy = [
+    "she was the first person I told I was pregnant", "I was the first person she told she was pregnant",
+    "she was there when I found out I was pregnant", "she came with me to tell my parents I was pregnant",
+    "I came with her to tell her parents she was pregnant", "she came with me to my first scan",
+    "I went with her to her first scan", "she came to every scan with me",
+    "she drove me to my antenatal appointments", "I drove her to her antenatal appointments",
+    "she came with me to my midwife appointments", "she came to antenatal classes with me",
+    "she stayed with me when I was on bed rest during my pregnancy", "she did my shopping when I was heavily pregnant",
+    "she helped me set up the nursery for my baby", "he put together the cot for my baby",
+    "she threw me a baby shower", "she organised my baby shower",
+    "she packed my hospital bag with me before the birth", "she was my birth partner",
+    "I was her birth partner", "she held my hand through labour",
+    "he stayed with me through labour", "I held her hand through labour",
+    "she timed my contractions", "she massaged my back during labour",
+    "she drove me to hospital when I went into labour", "she was in the delivery room with me",
+    "she waited outside the delivery room while I gave birth", "she was there when my baby was born",
+    "I was there when her baby was born", "she was there when my daughter was born",
+    "he was there when my son was born", "she flew home when I went into labour",
+    "she took time off work when my baby was born", "she looked after my toddler while I was in labour",
+    "she picked my kids up from school when I was in labour", "she stayed overnight after my baby was born",
+    "she moved in for the first month after my baby was born", "she brought meals over after my baby was born",
+    "he cooked for us in the first weeks after our baby was born", "she did the night feeds so I could sleep",
+    "she stayed over to help with the night feeds", "she held my baby so I could sleep",
+    "she looked after my newborn while I slept", "she sat with me while I breastfed at 3am",
+    "she checked on me every day after I gave birth", "he called me every day after my baby was born",
+    "she cleaned my house after my baby was born", "she made sure I ate after I gave birth",
+    "she helped me through my postpartum depression", "she stayed with me when I had postnatal depression",
+    "she sat with me after my miscarriage", "she held me after my miscarriage",
+    "she drove me to hospital when I was miscarrying", "she came with me to my fertility clinic appointments",
+    "she sat with me through my IVF treatment", "she gave me my fertility injections",
+    "I came with her to her IVF appointments", "she was there through my whole pregnancy",
+  ];
+  const noPregnancy = [
+    "she didn't call when my baby was born", "he never visited after my baby was born",
+    "she wasn't there when I gave birth", "he disappeared after I got pregnant",
+    "she never asked about my pregnancy", "she refused to help after my baby was born",
+    "she told me I was ruining my life by having a baby", "he never held my baby",
+    "she didn't come to my baby shower", "she never checked on me after my miscarriage",
+    "he said my miscarriage was for the best", "she blamed me for my miscarriage",
+    "she stopped calling after I got pregnant", "he never mentioned my baby again",
+    "she refused to visit me in hospital after the birth", "she left when my labour started",
+    "he wouldn't drive me to hospital when I was in labour", "she said my postpartum depression was all in my head",
+    "she complained about my baby crying", "he never asked how I was after I gave birth",
+  ];
+  const noDepth = [
+    "she is pregnant", "he has a baby",
+    "she works as a midwife", "he is an obstetrician",
+    "she went to her sister's baby shower", "she held a baby at the park",
+    "she bought baby clothes", "my baby cried all night",
+    "she breastfed her baby", "she went into labour last year",
+    "her baby was born last year", "she had a miscarriage",
+    "she is doing IVF", "she works at a fertility clinic",
+    "she painted a nursery for her sister", "she drove her sister to hospital",
+    "she cooked dinner last night", "she visited a hospital",
+    "she took time off work for a holiday", "she flew home for Christmas",
+    "we are friends", "she is my neighbour",
+    "we work together", "she has a toddler",
+    "she bought a cot",
+  ];
+  for (const phrase of pregnancy) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of noPregnancy) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});

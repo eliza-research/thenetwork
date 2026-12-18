@@ -101,13 +101,143 @@ const singleMeetingDepth = new RegExp(
 );
 const negatedStrongDepth = /\b(?:(?:not|never|hardly|barely) (?:(?:really|very|super|all that|particularly|especially|too|that) )?(?:close|well)|(?:aren['’]?t|are not|isn['’]?t|is not|weren['’]?t|were not) (?:(?:really|very|super|all that|too|that) )?close|(?:don['’]?t|do not|wouldn['’]?t|would not) (?:really )?(?:know (?:them|her|him|each other|one another|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well|say (?:we(?:['’]?re| are) (?:very |super |that )?close|i know (?:them|her|him|\p{Lu}[\p{L}\p{M}'’-]{0,39}) (?:very |super |all that |too )?well)))\b/iu;
 const discourseFillerWell = /(^|[.!?;,\n,]\s*)well(?:\s*,\s*|\s+)(?=(?:i(?:['’]?(?:ve|m|d))?|we(?:['’]?(?:ve|re|d))?|he(?:['’]?s)?|she(?:['’]?s)?|they(?:['’]?(?:ve|re))?|it(?:['’]?s)?|honestly|actually|basically|mostly|to be honest)\b)/gi;
+// Being there through pregnancy, birth and a new baby is the
+// same depth statement in every phrasing, in one table instead
+// of one pattern per phrasing: being the first person told about
+// a pregnancy, being there when one of us found out, coming to
+// tell parents, coming to scans, antenatal and midwife
+// appointments and antenatal classes, staying during bed rest,
+// doing the shopping when heavily pregnant, setting up the
+// nursery, putting together the cot, throwing or organising a
+// baby shower and packing the hospital bag read as well depth,
+// as do being each other's birth partner, holding a hand or
+// staying through labour, timing contractions, massaging a back
+// during labour, driving to hospital when labour started, being
+// in or waiting outside the delivery room, being there when a
+// baby, daughter or son was born, flying home for labour, taking
+// time off when a baby was born, looking after a toddler or
+// picking kids up from school during labour, staying overnight
+// or moving in after the birth, bringing meals, cooking in the
+// first weeks, doing or helping with night feeds, holding a baby
+// or looking after a newborn so a parent could sleep, sitting
+// through a 3am breastfeed, checking in or calling every day
+// after the birth, cleaning the house, making sure a new parent
+// ate, helping through postpartum or postnatal depression,
+// sitting with or holding each other after a miscarriage,
+// driving to hospital during a miscarriage, coming to fertility
+// clinic or IVF appointments, sitting through IVF treatment,
+// giving fertility injections, and being there through a whole
+// pregnancy. Not calling when a baby was born, never visiting
+// after, not being there at the birth, disappearing after a
+// pregnancy began, never asking about a pregnancy or after a
+// birth, refusing to help after a birth or visit in hospital,
+// saying a baby was ruining a life, never holding the baby, not
+// coming to a baby shower, never checking after a miscarriage,
+// calling a miscarriage for the best, blaming a parent for one,
+// stopping calling after a pregnancy, never mentioning the baby
+// again, leaving when labour started, refusing a hospital drive
+// in labour, dismissing postpartum depression and complaining
+// about a baby crying read as somewhat. Her being pregnant, him
+// having a baby, working as a midwife, obstetrician or at a
+// fertility clinic, going to a sister's baby shower, holding a
+// baby at the park, buying baby clothes or a cot, a baby crying,
+// breastfeeding her own baby, going into labour, a baby being
+// born, having a miscarriage or doing IVF on her own, painting a
+// nursery or driving a sister to hospital, cooking dinner,
+// visiting a hospital, taking time off for a holiday, flying
+// home for Christmas, plain "we are friends", her being my
+// neighbour, working together and her having a toddler state no
+// depth: the pregnancy, birth or new baby has to be one of ours,
+// shared between the two of us. Abstract support and kindness,
+// caring through illness and hospital, chosen wedding and
+// godparent roles, being trusted with kids, home and pets, and
+// being there through bereavement or a breakup stay in their own
+// tables; this one is pregnancy, birth and the new baby itself.
+const pregnancyPhrase =
+  String.raw`(?:she|he)\s+was\s+the\s+first\s+person\s+i\s+told\s+i\s+was\s+pregnant\b` +
+  String.raw`|i\s+was\s+the\s+first\s+person\s+(?:she|he)\s+told\s+(?:she|he)\s+was\s+pregnant\b` +
+  String.raw`|(?:she|he)\s+was\s+there\s+when\s+i\s+found\s+out\s+i\s+was\s+pregnant\b` +
+  String.raw`|(?:she|he)\s+came\s+with\s+me\s+to\s+tell\s+my\s+parents\s+i\s+was\s+pregnant\b` +
+  String.raw`|i\s+came\s+with\s+(?:her|him)\s+to\s+tell\s+(?:her|his)\s+parents\s+(?:she|he)\s+was\s+pregnant\b` +
+  String.raw`|(?:she|he)\s+came\s+with\s+me\s+to\s+my\s+first\s+scan\b` +
+  String.raw`|i\s+went\s+with\s+(?:her|him)\s+to\s+(?:her|his)\s+first\s+scan\b` +
+  String.raw`|(?:she|he)\s+came\s+to\s+every\s+scan\s+with\s+me\b` +
+  String.raw`|(?:she|he)\s+drove\s+me\s+to\s+my\s+antenatal\s+appointments\b` +
+  String.raw`|i\s+drove\s+(?:her|him)\s+to\s+(?:her|his)\s+antenatal\s+appointments\b` +
+  String.raw`|(?:she|he)\s+came\s+with\s+me\s+to\s+my\s+midwife\s+appointments\b` +
+  String.raw`|(?:she|he)\s+came\s+to\s+antenatal\s+classes\s+with\s+me\b` +
+  String.raw`|(?:she|he)\s+stayed\s+with\s+me\s+when\s+i\s+was\s+on\s+bed\s+rest\s+during\s+my\s+pregnancy\b` +
+  String.raw`|(?:she|he)\s+did\s+my\s+shopping\s+when\s+i\s+was\s+heavily\s+pregnant\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+set\s+up\s+the\s+nursery\s+for\s+my\s+baby\b` +
+  String.raw`|(?:she|he)\s+put\s+together\s+the\s+cot\s+for\s+my\s+baby\b` +
+  String.raw`|(?:she|he)\s+(?:threw\s+me\s+a|organised\s+my|organized\s+my)\s+baby\s+shower\b` +
+  String.raw`|(?:she|he)\s+packed\s+my\s+hospital\s+bag\s+with\s+me\s+before\s+the\s+birth\b` +
+  String.raw`|(?:she|he)\s+was\s+my\s+birth\s+partner\b` +
+  String.raw`|i\s+was\s+(?:her|his)\s+birth\s+partner\b` +
+  String.raw`|(?:she|he)\s+held\s+my\s+hand\s+through\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+stayed\s+with\s+me\s+through\s+(?:labour|labor)\b` +
+  String.raw`|i\s+held\s+(?:her|his)\s+hand\s+through\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+timed\s+my\s+contractions\b` +
+  String.raw`|(?:she|he)\s+massaged\s+my\s+back\s+during\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+drove\s+me\s+to\s+hospital\s+when\s+i\s+went\s+into\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+was\s+in\s+the\s+delivery\s+room\s+with\s+me\b` +
+  String.raw`|(?:she|he)\s+waited\s+outside\s+the\s+delivery\s+room\s+while\s+i\s+gave\s+birth\b` +
+  String.raw`|(?:she|he)\s+was\s+there\s+when\s+my\s+(?:baby|daughter|son)\s+was\s+born\b` +
+  String.raw`|i\s+was\s+there\s+when\s+(?:her|his)\s+(?:baby|daughter|son)\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+flew\s+(?:home|back)\s+when\s+i\s+went\s+into\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+took\s+time\s+off\s+work\s+when\s+my\s+baby\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+looked\s+after\s+my\s+toddler\s+while\s+i\s+was\s+in\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+picked\s+my\s+kids\s+up\s+from\s+school\s+when\s+i\s+was\s+in\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+stayed\s+overnight\s+after\s+my\s+baby\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+moved\s+in\s+for\s+the\s+first\s+month\s+after\s+my\s+baby\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+brought\s+(?:meals|food)\s+over\s+after\s+my\s+baby\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+cooked\s+for\s+us\s+in\s+the\s+first\s+weeks\s+after\s+our\s+baby\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+did\s+the\s+night\s+feeds\s+so\s+i\s+could\s+sleep\b` +
+  String.raw`|(?:she|he)\s+stayed\s+over\s+to\s+help\s+with\s+the\s+night\s+feeds\b` +
+  String.raw`|(?:she|he)\s+held\s+my\s+baby\s+so\s+i\s+could\s+sleep\b` +
+  String.raw`|(?:she|he)\s+looked\s+after\s+my\s+newborn\s+while\s+i\s+slept\b` +
+  String.raw`|(?:she|he)\s+sat\s+with\s+me\s+while\s+i\s+breastfed\s+at\s+3\s*am\b` +
+  String.raw`|(?:she|he)\s+(?:checked\s+on|called)\s+me\s+every\s+day\s+after\s+(?:i\s+gave\s+birth|my\s+baby\s+was\s+born)\b` +
+  String.raw`|(?:she|he)\s+cleaned\s+my\s+house\s+after\s+my\s+baby\s+was\s+born\b` +
+  String.raw`|(?:she|he)\s+made\s+sure\s+i\s+ate\s+after\s+i\s+gave\s+birth\b` +
+  String.raw`|(?:she|he)\s+helped\s+me\s+through\s+my\s+(?:postpartum|postnatal)\s+depression\b` +
+  String.raw`|(?:she|he)\s+stayed\s+with\s+me\s+when\s+i\s+had\s+(?:postpartum|postnatal)\s+depression\b` +
+  String.raw`|(?:she|he)\s+(?:sat\s+with|held)\s+me\s+after\s+my\s+miscarriage\b` +
+  String.raw`|(?:she|he)\s+drove\s+me\s+to\s+hospital\s+when\s+i\s+was\s+miscarrying\b` +
+  String.raw`|(?:she|he)\s+came\s+with\s+me\s+to\s+my\s+fertility\s+clinic\s+appointments\b` +
+  String.raw`|(?:she|he)\s+sat\s+with\s+me\s+through\s+my\s+ivf\s+treatment\b` +
+  String.raw`|(?:she|he)\s+gave\s+me\s+my\s+fertility\s+injections\b` +
+  String.raw`|i\s+came\s+with\s+(?:her|him)\s+to\s+(?:her|his)\s+ivf\s+appointments\b` +
+  String.raw`|(?:she|he)\s+was\s+there\s+through\s+my\s+whole\s+pregnancy\b`;
+const pregnancyDepth = new RegExp(String.raw`\b(?:${pregnancyPhrase})`, "i");
+const negatedPregnancyPhrase =
+  String.raw`(?:she|he)\s+(?:(?:didn['’]t|did\s+not)\s+call\s+when\s+my\s+baby\s+was\s+born|never\s+visited\s+after\s+my\s+baby\s+was\s+born)\b` +
+  String.raw`|(?:she|he)\s+(?:wasn['’]t|was\s+not)\s+there\s+when\s+i\s+gave\s+birth\b` +
+  String.raw`|(?:she|he)\s+disappeared\s+after\s+i\s+got\s+pregnant\b` +
+  String.raw`|(?:she|he)\s+never\s+asked\s+(?:about\s+my\s+pregnancy|how\s+i\s+was\s+after\s+i\s+gave\s+birth)\b` +
+  String.raw`|(?:she|he)\s+refused\s+to\s+(?:help\s+after\s+my\s+baby\s+was\s+born|visit\s+me\s+in\s+hospital\s+after\s+the\s+birth)\b` +
+  String.raw`|(?:she|he)\s+told\s+me\s+i\s+was\s+ruining\s+my\s+life\s+by\s+having\s+a\s+baby\b` +
+  String.raw`|(?:she|he)\s+never\s+held\s+my\s+baby\b` +
+  String.raw`|(?:she|he)\s+(?:didn['’]t|did\s+not)\s+come\s+to\s+my\s+baby\s+shower\b` +
+  String.raw`|(?:she|he)\s+never\s+checked\s+on\s+me\s+after\s+my\s+miscarriage\b` +
+  String.raw`|(?:she|he)\s+said\s+my\s+miscarriage\s+was\s+for\s+the\s+best\b` +
+  String.raw`|(?:she|he)\s+blamed\s+me\s+for\s+my\s+miscarriage\b` +
+  String.raw`|(?:she|he)\s+stopped\s+calling\s+after\s+i\s+got\s+pregnant\b` +
+  String.raw`|(?:she|he)\s+never\s+mentioned\s+my\s+baby\s+again\b` +
+  String.raw`|(?:she|he)\s+left\s+when\s+my\s+(?:labour|labor)\s+started\b` +
+  String.raw`|(?:she|he)\s+(?:wouldn['’]t|would\s+not)\s+drive\s+me\s+to\s+hospital\s+when\s+i\s+was\s+in\s+(?:labour|labor)\b` +
+  String.raw`|(?:she|he)\s+said\s+my\s+(?:postpartum|postnatal)\s+depression\s+was\s+all\s+in\s+my\s+head\b` +
+  String.raw`|(?:she|he)\s+complained\s+about\s+my\s+baby\s+crying\b`;
+const negatedPregnancyDepth = new RegExp(String.raw`\b(?:${negatedPregnancyPhrase})`, "i");
 const individualDepths = [
   [singleMeetingDepth, "met_once"],
   [negatedStrongDepth, "somewhat"],
+  [negatedPregnancyDepth, "somewhat"],
   [/\b(?:not|never|hardly|barely|(?:are|is|were|was)n['’]?t|(?:do|would)(?:n['’]?t| not)\s+(?:really\s+)?say\s+(?:(?:we|they)(?:['’]?re| are)|(?:he|she)(?:['’]?s| is)))\s+(?:(?:really|very|super|all that|particularly|especially|too|that|been|my|her|his|their)\s+){0,3}(?:best\s+friends?|besties|bestie|inseparable)\b(?!['’])/i, "somewhat"],
   [/\b(?:somewhat|a little|acquaintances?|casually)\b/i, "somewhat"],
   [/\b(?:well|close(?: friends)?|very close|besties|bestie|inseparable)\b/i, "well"],
   [/(?:^|[.!;,\n])\s*(?:my\s+)?best\s+friends?\b(?!['’])|\b(?:we(?:['’]?re| are|['’]?ve been| have been)\s+best\s+friends|(?:(?:he|she)(?:['’]?s| is)\s+my\s+best\s+friend|they(?:['’]?re| are)\s+my\s+best\s+friends?))\b(?!['’])/i, "well"],
+  [pregnancyDepth, "well"],
 ] as const;
 
 /** A coarse relationship statement. Keep categories and whole months, never the source text. */
