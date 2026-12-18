@@ -142,7 +142,7 @@ export class TsIncidentRunbook {
     }
 
     const nowMs = this.clock.now();
-    const id = this.seq + 1;
+    const id = ++this.seq;
     const triggerTeenStop = input.triggerTeenStop === true;
 
     const evidenceDigestSha256 = createHash("sha256")
@@ -180,7 +180,6 @@ export class TsIncidentRunbook {
   }
 
   commitNcmecEscalation(record: NcmecEscalationRecord): NcmecEscalationRecord {
-    this.seq += 1;
     if (record.teenStopTriggered) this.teenStopActive = true;
     this.ncmecReports.push(record);
     return record;
