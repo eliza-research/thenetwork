@@ -102,8 +102,8 @@ export const MISSIONS: MissionDef[] = [
 export function evaluateMissions(opps: Iterable<ObsOpportunity>, ctx: MissionContext, prev: Mission[] = []): Mission[] {
   const player = [...opps].filter(o => o.source === "player");
   return MISSIONS.map(m => {
-    const before = prev.find(x => x.id === m.id);
-    if (before?.done) return before; // missions stay done
+    const before = prev.find(x => x.id === m.id && x.done);
+    if (before) return before;
     const r = m.check(player, ctx);
     return { id: m.id, title: m.title, description: m.description, done: r.done, progress: r.progress, doneAt: r.done ? ctx.now : undefined };
   });
