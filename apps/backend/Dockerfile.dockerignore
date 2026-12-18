@@ -21,7 +21,7 @@ packages/mcp/src/pages/generated
 **/test/
 apps/backend/dev.ts
 packages/sim/**
-packages/mock-services/**
+packages/test/**
 packages/scripts/**
 !packages/scripts/setup-vibestack.ts
 packages/deploy/**

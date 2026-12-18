@@ -42,7 +42,7 @@ import {
 } from "../src/trajectory/index.ts";
 import { DEV_PG_PORT, devPgUp } from "../../db/dev-pg.ts";
 import { migrate, migrations } from "../../db/migrate.ts";
-import { pgAvailable } from "../../platform/test/pg.ts";
+import { pgAvailable } from "../../db/test/pg.ts";
 
 const MASTER_KEY = "test-master-trajectory-key-at-least-32-bytes-long!!";
 

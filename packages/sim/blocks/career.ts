@@ -197,6 +197,18 @@ export async function careerBlock(b: Block, o: { quick: boolean }): Promise<void
   b.gate("cofounder_sealed_invariance: Cofounder proposals do not move when sealed attributes change", cofInv.invariant, `proposals=${cofInv.proposals}`);
 
   // Conformance on two kinds of career world: the engine's hiring world, and the simulated snapshot (minors 13-17, canaries).
+  await b.run("Career spreads constrained applicants across 21 eligible openings within weekly limits", async () => {
+    const world = careerTestWorld({ seed: 3, candidates: 50, jobs: 56 });
+    const { proposals } = await runEngine(world, CAREER_ENGINE_CONFIG, { pack: careerPack });
+    const seats = new Set<string>(), counts = new Map<string, number>();
+    for (const proposal of proposals) for (const id of proposal.participants) {
+      if (proposal.roles[id] === "provider") seats.add(id);
+      if (proposal.roles[id] === "seeker") counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    expect(seats.size >= 21).toBe(true);
+    expect([...counts.values()].every(n => n <= 3)).toBe(true);
+  });
+
   await conformance(b, careerPack, { world: seed => careerTestWorld({ seed, candidates: 90, jobs: 20, minorShare: 0.15 }), cfg: CAREER_ENGINE_CONFIG, seeds: o.quick ? [1, 2] : [1, 2, 3, 4], label: "hiring world" });
   await conformance(b, careerPack, {
     seeds: [1, 2], cfg: CAREER_ENGINE_CONFIG, label: "simulated snapshot",

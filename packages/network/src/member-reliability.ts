@@ -1,6 +1,6 @@
 import type { MemberId, ReliabilityEvidence } from "@thenetwork/core";
 import {
-  firstNoShowStrikes, lateCancel4hStrikes, lateCancel24hStrikes, relCleanAttendancesPerDecay,
+  firstNoShowStrikes, lateCancel4hStrikes, lateCancel24hStrikes,
   reliabilityEffectiveStrikes, reliabilityTier, repeatNoShowStrikes, rescheduleChurnStrikes,
 } from "@thenetwork/core/rules/qualityAndLeague";
 
@@ -126,8 +126,7 @@ export function recordReliabilityChange(before: ReliabilityEvidence, kind: Relia
     }
     case "clean_attendance": {
       const clean = before.completedSinceLastNoShow + 1;
-      return { ...before, strikes, completedSinceLastNoShow: clean,
-        provisionalNoShow: clean < relCleanAttendancesPerDecay && !!before.provisionalNoShow };
+      return { ...before, strikes, completedSinceLastNoShow: clean };
     }
     case "late_cancel_4h":
       return { ...before, strikes: strikes + lateCancel4hStrikes, completedSinceLastNoShow: 0,

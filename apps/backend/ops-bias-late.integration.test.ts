@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SQL } from "../../packages/core/src/runtime/postgres.ts";
 import { cloneTestDb, DEV_PG_PORT } from "../../packages/db/dev-pg.ts";
-import { pgAvailable } from "../../apps/observatory/test/pg.ts";
+import { pgAvailable } from "../../packages/db/test/pg.ts";
 import type { Notice } from "./ops.ts";
 import { createOps, opsConfigFromEnv, PgAlertStore, runtimeProbe } from "./ops.ts";
 

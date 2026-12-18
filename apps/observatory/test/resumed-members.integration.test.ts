@@ -5,7 +5,7 @@ import { DAY, HOUR } from "@thenetwork/core";
 import { rowsFromGame, writeRows } from "../db/writer.ts";
 import { GameSource } from "../src/sources/game.ts";
 import { RealSource } from "../src/sources/real.ts";
-import { dropTestDb, pgAvailable, testDb } from "./pg.ts";
+import { dropTestDb, pgAvailable, testDb } from "../../../packages/db/test/pg.ts";
 
 test.runIf(pgAvailable)("resumed members retain their participation state in both Observatory views", async () => {
   // spec/observatoryMemberConsent.md, "Story: F35 — Inspect a member's experience as staff"
