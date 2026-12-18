@@ -277,7 +277,7 @@ export class World {
       if (BLOCKING_EDGES.has(e.type)) this.blocked.add(k);
       // Minors policy: a minor is never a warm tie, a two-hop intermediary (`via`), or a source of
       // degree / "friendliness" for anyone. Their edges stay out of the warm graph entirely.
-      if (pack.ontology.warmEdges.has(e.type) && !this.minors.has(e.from) && !this.minors.has(e.to)) {
+      if (pack.ontology.warmEdges.has(e.type) && !this.minors.has(e.from) && !this.minors.has(e.to) && Number.isFinite(e.strength)) {
         for (const [a, b] of [[e.from, e.to], [e.to, e.from]] as const) {
           if (!this.positive.has(a)) this.positive.set(a, new Map());
           const cur = this.positive.get(a)!.get(b) ?? 0;

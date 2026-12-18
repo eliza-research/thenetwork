@@ -94,6 +94,46 @@ describe("computeAdamicAdar held/paused targets", () => {
   });       
 });         
 
+
+import { resolveConfig } from "../src/config.ts";
+import { localEmbed } from "../src/embed.ts";
+import { baseMember, emptyInput } from "../src/testkit.ts";
+import { World } from "../src/world.ts";
+
+describe("non-finite warm edge strengths", () => {
+  const solo = (id: string): AdultGraphMemberInput => ({ id, age: 30, city: `city-${id}`, desireTags: [`tag-${id}`] });
+
+  test("buildAdultCsrGraph drops a NaN strength instead of storing a NaN weight", () => {
+    const positive = new Map([
+      ["a", new Map([["b", Number.NaN]])],
+      ["b", new Map([["a", Number.NaN], ["c", 0.5]])],
+      ["c", new Map([["b", 0.5]])],
+    ]);
+    const g = buildAdultCsrGraph([solo("a"), solo("b"), solo("c")], positive, new Set(), new Set());
+    expect(edgeWeight(g, "a", "b")).toBeUndefined();
+    expect(edgeWeight(g, "b", "c")).toBeCloseTo(0.5, 5);
+    expect(Number.isFinite(g.totalEdgeWeight)).toBe(true);
+    expect(g.totalEdgeWeight).toBeCloseTo(0.5, 5);
+    for (const d of g.degrees) expect(Number.isFinite(d)).toBe(true);
+    const partition = detectLeidenCommunities(g);
+    expect(Number.isFinite(partition.modularity)).toBe(true);
+  });
+
+  test("a NaN-strength warm edge neither creates nor overwrites a warm tie in World", () => {
+    const input = emptyInput();
+    input.members = [baseMember("a"), baseMember("b"), baseMember("c"), baseMember("d")];
+    const edge = (from: string, to: string, strength: number) => ({
+      from, to, type: "knows" as const, strength, explicit: true, createdAt: input.now,
+    });
+    input.edges = [edge("a", "b", 0.8), edge("a", "b", Number.NaN), edge("c", "d", Number.NaN)];
+    const w = new World(input, resolveConfig({ seed: 1 }), localEmbed);
+    expect(w.positive.get("a")?.get("b")).toBe(0.8);
+    expect(w.isWarm("a", "b")).toBe(true);
+    expect(w.positive.get("c")?.has("d") ?? false).toBe(false);
+    expect(w.isWarm("c", "d")).toBe(false);
+    expect(Number.isFinite(w.adultGraph.totalEdgeWeight)).toBe(true);
+  });
+});
 describe("non-positive and non-finite strengths", () => {
   const two = [
     { id: "a", age: 30, city: "nyc", desireTags: ["hiking"] },
