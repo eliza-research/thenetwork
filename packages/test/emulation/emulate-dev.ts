@@ -95,11 +95,36 @@ export interface EmulateDevCliConfig {
   readonly help: boolean;
 }
 
+const EMULATE_DEV_BOOLEAN_FLAGS = new Set([
+  "--smoke",
+  "--no-sites",
+  "--no-observatory",
+  "--no-world",
+  "--verbose",
+  "--help",
+]);
+
+function normalizeEmulateDevBooleanArgs(args: readonly string[]): string[] {
+  const normalized: string[] = [];
+  for (const arg of args) {
+    const match = /^(--[a-z-]+)=(true|false)$/.exec(arg);
+    if (match && EMULATE_DEV_BOOLEAN_FLAGS.has(match[1]!)) {
+      const kept = normalized.filter((entry) => entry !== match[1]);
+      normalized.length = 0;
+      normalized.push(...kept);
+      if (match[2] === "true") normalized.push(match[1]!);
+    } else {
+      normalized.push(arg);
+    }
+  }
+  return normalized;
+}
+
 export function parseEmulateDevCliArgs(
   rawArgs: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): EmulateDevCliConfig {
-  const cliArgs = rawArgs[0] === "--" ? [...rawArgs.slice(1)] : [...rawArgs];
+  const cliArgs = normalizeEmulateDevBooleanArgs(rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs);
   const { values } = parseArgs({
     args: cliArgs,
     options: {
