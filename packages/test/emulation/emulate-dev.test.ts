@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { TwinExternalLeakError } from "@vibestack/thenetwork";
@@ -5,6 +6,7 @@ import { pgAvailable } from "../../db/test/pg.ts";
 import { parseEmulateDevCliArgs } from "./emulate-dev.ts";
 import {
   assertLocalDevPostgresUrl,
+  bindEmulateApiServers,
   bootEmulateStack,
   EMULATE_DEFAULT_PORTS,
   EMULATE_DEFAULT_TICK_MS,
@@ -64,6 +66,34 @@ describe("emulate:dev loopback Postgres guard & unified port defaults", () => {
     expect(() => assertLocalDevPostgresUrl("http://127.0.0.1:54341/network", customEnv)).toThrow(/postgres:\/\//i);
     expect(() => assertLocalDevPostgresUrl("postgres://dev@127.0.0.1:54341/bad-db!", customEnv)).toThrow(/Invalid database name/i);
     expect(() => resolveAllowedDevPgPort({ OBSERVATORY_PG_PORT: "99999" })).toThrow(/Invalid OBSERVATORY_PG_PORT/i);
+  });
+
+test("closes the public server when the staff port is already occupied", async () => {
+    const blocker = createServer();
+    await new Promise<void>((resolveListen) => blocker.listen(0, "127.0.0.1", resolveListen));
+    const staffPort = (blocker.address() as { port: number }).port;
+    const probe = createServer();
+    await new Promise<void>((resolveListen) => probe.listen(0, "127.0.0.1", resolveListen));
+    const apiPort = (probe.address() as { port: number }).port;
+    await new Promise<void>((resolveClose) => probe.close(() => resolveClose()));
+    try {
+      await expect(
+        bindEmulateApiServers({
+          apiPort,
+          staffPort,
+          publicFetch: async () => new Response("ok"),
+          staffFetch: async () => new Response("ok"),
+        }),
+      ).rejects.toThrow(/EADDRINUSE|address already in use/i);
+      const rebind = createServer();
+      await new Promise<void>((resolveListen, rejectListen) => {
+        rebind.once("error", rejectListen);
+        rebind.listen(apiPort, "127.0.0.1", resolveListen);
+      });
+      await new Promise<void>((resolveClose) => rebind.close(() => resolveClose()));
+    } finally {
+      await new Promise<void>((resolveClose) => blocker.close(() => resolveClose()));
+    }
   });
 
   test("unifies CLI defaults with EMULATE_DEFAULT_PORTS and parses --no-world, --tick-ms, --time-scale", () => {
