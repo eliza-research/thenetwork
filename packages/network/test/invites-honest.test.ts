@@ -672,3 +672,74 @@ test("directInviteVouch reads a qualified sibling as family", () => {
   expect(directInviteVouch("Don't invite my older sister Ana.")).toBeUndefined();
   expect(directInviteVouch("My older sister Ana would love this.")).toBeUndefined();
 });
+
+test("inviteVouchEvidence reads being there through a breakup or divorce as depth in every phrasing", () => {
+  const breakup = [
+    "she sat with me the night my boyfriend dumped me", "he sat with me the night my girlfriend dumped me",
+    "I sat with her the night her boyfriend dumped her", "I sat with him the night his girlfriend dumped him",
+    "she stayed with me after my husband left me", "he stayed with me after my wife left me",
+    "I stayed with her after her husband left her", "she was there when my marriage ended",
+    "I was there when her marriage ended", "she helped me pack up my ex's things",
+    "he helped me pack up my ex's stuff", "I helped her pack up her ex's things",
+    "she helped me move out after my divorce", "I helped him move out after his divorce",
+    "she changed the locks after my ex moved out", "he changed the locks after my ex moved out",
+    "she stayed over the first night after my breakup", "I stayed over the first night after her breakup",
+    "she listened to me cry about my ex", "he held me while I cried over my ex",
+    "I held her while she cried over her ex", "she stopped me texting my ex that night",
+    "he talked me out of calling my ex", "I stopped her texting her ex that night",
+    "she deleted my ex's number from my phone", "she came over with ice cream after my breakup",
+    "he brought wine over after my divorce", "I came over with ice cream after her breakup",
+    "she checked on me every day after my breakup", "he called me every night after my divorce",
+    "I checked on her every day after her breakup", "she took me out dancing after my breakup",
+    "he took me out for dinner after my divorce", "she sat with me while I told my husband I wanted a divorce",
+    "I sat with him while he told his wife he wanted a divorce", "she came with me to tell my parents about my divorce",
+    "she helped me clear out the flat after my ex left", "he helped me sort through my ex's things",
+    "she drove me to collect my things from my ex's flat", "I drove her to collect her things from her ex's flat",
+    "she waited outside while I collected my things from my ex", "she helped me find a new flat after my divorce",
+    "he helped me find somewhere to live after my breakup", "she let me stay on her sofa after my breakup",
+    "I let her stay on my sofa after her breakup", "she stayed on the phone with me the night my ex left",
+    "he stayed on the phone with me after my breakup", "she took time off work to be with me after my divorce",
+    "she flew home when my marriage ended", "I flew home when her marriage ended",
+    "she came to court with me for my divorce hearing", "I went to court with her for her divorce hearing",
+    "she sat with me through my divorce hearing", "she brought meals over after my ex left",
+    "he cooked for me after my breakup", "she made sure I ate after my breakup",
+    "she dragged me out of bed after my breakup", "we burned my ex's photos together",
+    "she helped me burn my ex's letters", "she threw me a divorce party",
+  ];
+  const noBreakup = [
+    "she didn't call when my boyfriend dumped me", "he never called after my divorce",
+    "she wasn't there after my breakup", "he disappeared after my divorce",
+    "she took my ex's side in the divorce", "he sided with my ex after we split up",
+    "she told me to get over my ex", "he told me to move on after my breakup",
+    "she said I told you so after my breakup", "she never asked how I was after my divorce",
+    "he never checked on me after my breakup", "she invited my ex to her party after we split up",
+    "she blamed me for my divorce", "he said my ex was better off without me",
+    "she wouldn't help me move out after my divorce", "he refused to help me pack up my ex's things",
+    "she never sat with me after my breakup", "he was nowhere to be found after my marriage ended",
+    "she stopped calling after my divorce", "he never mentioned my divorce again",
+  ];
+  const noDepth = [
+    "she broke up with her boyfriend last year", "he is divorced",
+    "she works as a divorce lawyer", "he is a marriage counsellor",
+    "she dumped her boyfriend", "my ex texted me yesterday",
+    "he helped his sister move out", "she packed up her things",
+    "he changed the locks on his flat", "she ate ice cream last night",
+    "he brought wine to dinner", "she checked on her neighbour",
+    "she went dancing last week", "he cooked dinner last night",
+    "she stayed on the phone with her sister", "she flew home for Christmas",
+    "he took time off work for a holiday", "she went to court for jury duty",
+    "he celebrated his promotion", "she threw a party",
+    "we are friends", "she is my neighbour",
+    "we work together", "she talks about her ex a lot",
+    "he collected his things from storage",
+  ];
+  for (const phrase of breakup) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "well" });
+  }
+  for (const phrase of noBreakup) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toEqual({ durationMonths: 60, depth: "somewhat" });
+  }
+  for (const phrase of noDepth) {
+    expect(inviteVouchEvidence(`known her 5 years, ${phrase}`)).toBeUndefined();
+  }
+});
