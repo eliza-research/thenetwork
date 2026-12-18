@@ -195,7 +195,9 @@ export function createdReadings(floor: AgeFloorRecord | undefined, lowest: numbe
 
 export function floorAfterErasure(s: AgeStanding, at: number): AgeFloorRecord | undefined {
   const age = effectiveAgeAt(s, at);
-  if (age === undefined || !validAge(age) || age <= 0) return undefined;
+  // Age 0 is in the valid human range and the age-floor store accepts it, so
+  // erasure must preserve it like any other known lowest age.
+  if (age === undefined || !validAge(age)) return undefined;
   const integer = lowestAge(age, livePerson(s.person)?.lowestAge ?? undefined, s.floor?.age) ?? age;
   return { age: integer, at: floorAt(s.floor, integer, at), readings: mergeInto(floorReadings(s.floor), typedReading(age, earliestDayKeyOf(at))), firstExact: false };
 }
