@@ -95,6 +95,16 @@ export interface EmulateDevCliConfig {
   readonly help: boolean;
 }
 
+function parseEmulateCliPort(raw: string | undefined, label: string, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+    throw new Error(`Invalid ${label} value: ${raw} (expected a port from 0 to 65535)`);
+  }
+  return parsed;
+}
+
 export function parseEmulateDevCliArgs(
   rawArgs: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
@@ -139,10 +149,10 @@ export function parseEmulateDevCliArgs(
   return {
     smoke: Boolean(values.smoke),
     seed: Number.isFinite(seedRaw) && seedRaw > 0 ? seedRaw : 1,
-    mockPort: parseEmulatePort(values["mock-port"], EMULATE_DEFAULT_PORTS.mock),
-    apiPort: parseEmulatePort(values["api-port"], EMULATE_DEFAULT_PORTS.api),
-    staffPort: parseEmulatePort(values["staff-port"], EMULATE_DEFAULT_PORTS.staff),
-    observatoryPort: parseEmulatePort(values["observatory-port"], EMULATE_DEFAULT_PORTS.observatory),
+    mockPort: parseEmulateCliPort(values["mock-port"], "--mock-port", EMULATE_DEFAULT_PORTS.mock),
+    apiPort: parseEmulateCliPort(values["api-port"], "--api-port", EMULATE_DEFAULT_PORTS.api),
+    staffPort: parseEmulateCliPort(values["staff-port"], "--staff-port", EMULATE_DEFAULT_PORTS.staff),
+    observatoryPort: parseEmulateCliPort(values["observatory-port"], "--observatory-port", EMULATE_DEFAULT_PORTS.observatory),
     noSites: Boolean(values["no-sites"]),
     noObservatory: Boolean(values["no-observatory"]),
     noWorld: Boolean(values["no-world"]),
