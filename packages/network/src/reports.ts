@@ -74,9 +74,62 @@ export function otherAgeStated(body: string): number | undefined {
   return lowest;
 }
 
+/**
+ * Every way a report names harassment, in one table: unsolicited sexual photos and messages,
+ * pressure for nude photos, contact that continues after a block or a no, name-calling and
+ * shouting, and message bombardment. Harassment is urgent (1-hour staff target), so reading
+ * one as "other" delays it; ordinary contact (a photo of a dog, two texts to confirm dinner,
+ * asking once and accepting no) has none of these cues and stays "other".
+ */
+const HARASSMENT_CUES = [
+  String.raw`harass(?:ed|ing|ment)?`,
+  String.raw`creep(?:y)?`,
+  String.raw`kept (?:texting|messaging|calling)`,
+  String.raw`(?:wouldn'?t|would not|refused to) stop`,
+  String.raw`rude`,
+  String.raw`insult(?:ed|ing)?`,
+  String.raw`aggressive`,
+  String.raw`hostile`,
+  String.raw`abusive`,
+  String.raw`slur`,
+  String.raw`pushy`,
+  String.raw`inappropriate`,
+  String.raw`sexual comments?`,
+  // Unsolicited sexual photos and messages.
+  String.raw`(?:sent |send |sending )?(?:me |us )?unsolicited (?:nude |explicit |sexual )?(?:photos?|pics?|pictures?|images?|messages?|texts?)`,
+  String.raw`dick pics?`,
+  String.raw`(?:sent|send|sending)(?: me| us)? (?:nude|explicit|sexual) (?:photos?|pics?|pictures?|images?|messages?|texts?)`,
+  String.raw`kept sending(?: me| us)? (?:sexual|explicit|nude) (?:messages?|texts?|photos?|pics?)`,
+  String.raw`sexual (?:remarks?|jokes?|advances?|propositions?)`,
+  String.raw`unwanted sexual`,
+  String.raw`propositioned (?:me|us)`,
+  // Pressure for nude photos.
+  String.raw`(?:asked|asking|begged|pressured|demanded)(?: me| us)? (?:for |to send )?(?:nude|naked|explicit) (?:photos?|pics?|pictures?)`,
+  String.raw`(?:pressured|asked|begged)(?: me| us)? to send (?:him |her |them )?(?:nudes?|naked photos?|explicit photos?)`,
+  String.raw`kept asking(?: me| us)? for (?:pics?|photos?|nudes?)`,
+  String.raw`begged(?: me| us)? for (?:photos?|pics?)`,
+  // Contact that continues after a block, a stop, or a no.
+  String.raw`wouldn'?t take no for an answer`,
+  String.raw`kept (?:asking(?: me| us)? out|contacting(?: me| us)?|texting(?: me| us)?|messaging(?: me| us)?|calling(?: me| us)?) after (?:i|we) (?:said no|blocked|told (?:him|her|them) to stop)`,
+  String.raw`(?:messaged|texted|contacted|called)(?: me| us)? from a (?:new|different) (?:number|account) after (?:i|we) blocked`,
+  String.raw`made a (?:new|another) account to (?:message|text|contact)(?: me| us)? after (?:i|we) blocked`,
+  String.raw`wouldn'?t accept (?:that )?(?:i|we) (?:wasn'?t|weren'?t|am not|are not) interested`,
+  // Name-calling, shouting, and degrading or bigoted remarks.
+  String.raw`called(?: me| us)? names`,
+  String.raw`(?:swore|cursed|yelled|screamed|shouted) at (?:me|us)`,
+  String.raw`cursed(?: me| us)? out`,
+  String.raw`(?:racist|homophobic|sexist|degrading|humiliating) (?:remarks?|comments?|messages?|jokes?)`,
+  String.raw`sent(?: me| us)? (?:degrading|humiliating) messages?`,
+  // Message bombardment.
+  String.raw`bombarded(?: me| us)? with (?:messages?|texts?|calls?)`,
+  String.raw`blew up my phone`,
+  String.raw`sent(?: me| us)? (?:dozens|hundreds) of (?:messages?|texts?)`,
+];
+const HARASSMENT = new RegExp(`\\b(?:${HARASSMENT_CUES.join("|")})\\b`, "i");
+
 const KINDS: [ReportKind, RegExp][] = [
   ["unsafe", /\b(unsafe|not safe|scared|afraid|terrified|threat(en(ed|ing)?)?|follow(ed|ing) me|stalk(ed|ing)? me|(?:wouldn'?t|would not|didn'?t|did not|refused to) let me (go|leave|out)|grabbed|touched me|assault(ed)?|hit me(?<casualContact>\s+up\b)?|(?:punched|slapped|shoved|pushed|choked|kicked|attacked) me|drugged|spiked|forced|hurt me|violent|(?:pulled|pointed|brandished) (?:out )?(?:a |their |his |her )?(?:knife|gun|weapon))\b/i],
-  ["harassment", /\b(harass(ed|ing|ment)?|creep(y)?|kept (texting|messaging|calling)|(?:wouldn'?t|would not|refused to) stop|rude|insult(ed|ing)?|aggressive|hostile|abusive|slur|pushy|inappropriate|sexual comments?)\b/i],
+  ["harassment", HARASSMENT],
   ["scam", /\b(scam(mer|med)?|(?:asked|demanded|requested)(?: me| that i)? (?:for |to (?:send|wire|transfer|buy) |(?:send|wire|transfer|buy) )(?:some |a |the )?(?:money|cash|gift cards?|crypto|bitcoin)|asked to borrow money|wire (?:me|money))\b/i],
   ["lying", /\b(lied|lying|liar|fake|catfish(ed)?|not (who|what) (they|he|she) said|(didn'?t|doesn'?t) look like (their|his|her) (photos?|pics?|pictures?)|old photos?|(lied|lying) about (their|his|her) age|older than|younger than (they|he|she) said|married|has a (girlfriend|boyfriend|wife|husband|partner))\b/i],
   ["self_promotion", /\b(?:pitched\s+(?:me|us)\s+(?:their|his|her|a)\s+(?:product|startup|agency|coaching|course|business|services?|saas|fund|app|consulting)|tried\s+to\s+(?:sell|pitch)\s+(?:me|us)|kept\s+pitching|just\s+(?:a\s+)?sales\s+pitch|turned\s+(?:it|coffee|the\s+meetup|dinner|drinks)\s+into\s+a\s+(?:sales\s+)?pitch|only\s+(?:wanted|showed\s+up)\s+to\s+(?:pitch|sell)|recruited\s+me\s+for\s+(?:their|his|her|an?)\s+(?:mlm|agency|coaching|mastermind)|self[- ]?promot(?:ion|ing)|pitch[- ]?slapp?(?:ed|ing))\b/i],
