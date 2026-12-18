@@ -387,7 +387,7 @@ export function parsePassVerdict(x: unknown, allowInsufficient: boolean): PassVe
   return undefined;
 }
 
-// ---- v3 additions (2026-10-07, docs/results/2026-10-07-judge-v2.md) ---------------------------
+// ---- v3 additions (2026-10-07, archived 2026-10-07 judge v2 report) ---------------------------
 
 type FacetProvenance = { source?: string; observedAt?: number; inferred?: boolean; confirmedByMember?: boolean; provenance: string; validFrom?: number; confidence: number };
 
@@ -448,4 +448,3 @@ export function boundaryRelevance(boundaries: string[], cfg: { category: string;
   }
   return [...out].sort();
 }
-

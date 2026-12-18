@@ -15,9 +15,9 @@ test.skipIf(!pgAvailable)("a named reviewer reads the probe and reveal copy of t
   const url = await testDb();
   const sql = new SQL(url);
   const clock = new SimClock(Date.UTC(2026, 10, 19, 17));
-  const serviceToken = "fixture-probe-review-service-token", reviewer = "fixture-probe-friends-reviewer",
-    analyst = "fixture-probe-friends-analyst", otherApp = "fixture-probe-ntwrk-reviewer";
-  const networkId = "friends:nyc";
+  const serviceToken = "fixture-probe-review-service-token", reviewer = "fixture-probe-friendship-reviewer",
+    analyst = "fixture-probe-friendship-analyst", otherApp = "fixture-probe-ntwrk-reviewer";
+  const networkId = "friendship:nyc";
   const network = new NetworkService({ url, clock, photoStorage: null, notify: false, log: () => {},
     env: { PLATFORM_ENV: "dev" }, networks: [{ id: networkId }, { id: "ntwrk:nyc", matchingEnabled: false }],
     devMatching: [networkId], network: { plans: false, growth: false, maxNewPerDay: 0 }, reviewJudge: holdEveryItem.judge,
@@ -29,7 +29,7 @@ test.skipIf(!pgAvailable)("a named reviewer reads the probe and reveal copy of t
   let consoleServer: Awaited<ReturnType<typeof createServer>> | undefined;
   try {
     await network.start();
-    const app = APPS.friends;
+    const app = APPS.friendship;
     const rt = network.runtimes.get(networkId)!;
     const staff = { id: "fixture-staff", roles: ["safety" as const], grants: [{ role: "safety" as const, app: app.id }], via: "sso" as const };
     const names = ["Ari", "Blair", "Charlie", "Drew", "Elliot"];
@@ -69,14 +69,14 @@ test.skipIf(!pgAvailable)("a named reviewer reads the probe and reveal copy of t
       return network.fetch(req);
     } });
     consoleServer = await createServer({ hostname: "127.0.0.1", port: 0, mode: "real", realOnly: true, platformEnv: "dev",
-      tokens: `reviewer@friends:${reviewer},analyst@friends:${analyst},reviewer@ntwrk:${otherApp}`, minTokenLength: 10,
+      tokens: `reviewer@friendship:${reviewer},analyst@friendship:${analyst},reviewer@ntwrk:${otherApp}`, minTokenLength: 10,
       staffRolesUrl: false, peopleUrl: false, real: { url, service: { url: server.url.href, token: serviceToken } },
       audit: { kind: "file", async write(entry) { audit.push(entry); }, async list() { return audit; }, async close() {} },
     });
     const request = (path: string, token: string | null) => fetch(new URL(path, consoleServer!.url), {
       headers: { "x-observatory-mode": "real", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     });
-    const preview = (revision: number, token: string | null = reviewer, appId = "friends") =>
+    const preview = (revision: number, token: string | null = reviewer, appId = "friendship") =>
       request(`/api/review/${encodeURIComponent(id)}/probes?app=${appId}&revision=${revision}`, token);
     expect((await preview(0, null)).status).toBe(401);
     expect((await preview(0, analyst)).status).toBe(403);
@@ -87,7 +87,7 @@ test.skipIf(!pgAvailable)("a named reviewer reads the probe and reveal copy of t
     const exact = await preview(0);
     expect(exact.status).toBe(200);
     const body = await exact.json() as { ok: boolean; preview: StaffProbePreview };
-    expect(body).toMatchObject({ ok: true, preview: { app: "friends", opportunityId: id, revision: 0, deadline: item!.deadline } });
+    expect(body).toMatchObject({ ok: true, preview: { app: "friendship", opportunityId: id, revision: 0, deadline: item!.deadline } });
     expect(body.preview.probes.map(p => p.memberId).sort()).toEqual([...invited].sort());
     for (const probe of [...body.preview.probes, ...body.preview.replacements.flatMap(r => r.probes)]) {
       expect(typeof probe.text === "string" && probe.text.length > 0).toBe(true);
@@ -97,15 +97,15 @@ test.skipIf(!pgAvailable)("a named reviewer reads the probe and reveal copy of t
     expect(body.preview.replacements.every(r => alternates.includes(r.alternate) && invited.includes(r.replaces))).toBe(true);
     expect(reads).toEqual([{ actor, logged: 1 }]);
     expect(audit.filter(row => row.action === "read_review_probes")).toEqual([
-      expect.objectContaining({ actor, app: "friends", targetType: "opportunity", targetId: id, ok: true, detail: { revision: 0 } }),
+      expect.objectContaining({ actor, app: "friendship", targetType: "opportunity", targetId: id, ok: true, detail: { revision: 0 } }),
     ]);
     expect(await sql`select actor, app_id, target_id, detail from network.staff_audit where action = 'read_review_probes'`).toEqual([
-      { actor, app_id: "friends", target_id: id, detail: { revision: 0 } },
+      { actor, app_id: "friendship", target_id: id, detail: { revision: 0 } },
     ]);
 
     expect((await preview(1)).status).toBe(404);
     expect((await preview(0, otherApp, "ntwrk")).status).toBe(404);
-    expect(await sql`select id from network.messages where app_id = 'friends' and opportunity_id = ${id}`).toEqual([]);
+    expect(await sql`select id from network.messages where app_id = 'friendship' and opportunity_id = ${id}`).toEqual([]);
   } finally {
     await consoleServer?.stop();
     await server?.stop(true);

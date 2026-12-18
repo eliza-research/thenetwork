@@ -15,7 +15,7 @@ async function replyToWarmEmail(name: string, replyText: string) {
   const url = await migratedDb(`work_email_reply_${name}`);
   const sql = new SQL(url);
   const clock = new SimClock(START);
-  const app = APPS.peon;
+  const app = APPS.career;
   const networkId = `${app.id}:nyc`;
   const people = [
     { name: "Sam", e164: "+12125550971", email: "sam@example.com" },

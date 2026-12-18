@@ -6,7 +6,7 @@ When local in-network dating density is sparse for an opted-in adult member, a c
 
 ### Safety rules and reachability
 
-Check strict 18+ adult-only enforcement (minors never enter external dating or matchmaker sourcing), single-persona consistency locks, recorded review approval ([automated review](../automatedReview.md): review judge or named staff for held items), persona disclosure with zero URLs or brand spam, consent and suppression enforcement, bounded prospect cache TTL and immediate purge with suppression tombstones, explicit `intro_future_optin` plus 30-day cooldown before reuse, immediate kill-switch suspension on ban or shadowban signals without burner evasion while preserving booked off-app SMS setups, exclusion of banned or held members and prospects, post-meetup positive-feedback quality-gated invites, and the `peon` cross-app firewall. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
+Check strict 18+ adult-only enforcement (minors never enter external dating or matchmaker sourcing), single-persona consistency locks, recorded review approval ([automated review](../automatedReview.md): review judge or named staff for held items), persona disclosure with zero URLs or brand spam, consent and suppression enforcement, bounded prospect cache TTL and immediate purge with suppression tombstones, explicit `intro_future_optin` plus 30-day cooldown before reuse, immediate kill-switch suspension on ban or shadowban signals without burner evasion while preserving booked off-app SMS setups, exclusion of banned or held members and prospects, post-meetup positive-feedback quality-gated invites, and the `career` cross-app firewall. The model defines the checks in `safety`, the reachable states in `witness_*`, and the replay traces in `run` definitions.
 
 The [external matchmaker spec](../externalMatchmaker.md) generates pure persona routing, density trigger, outreach, reconsideration, retention/purge, invite, and cross-app firewall decisions.
 
@@ -21,7 +21,7 @@ See [model index](README.md) for scope and commands.
 // persona bio disclosure & zero-link/spam guard, off-app SMS consent gate, prospect cache TTL
 // & immediate purge with suppression tombstone, no cold reuse without explicit intro_future_optin
 // + 30d cooldown, ban/shadowban kill-switch & no-evasion failover preserving booked off-app setups,
-// post-date quality-gated Network invite, and peon cross-app score/prospect firewall
+// post-date quality-gated Network invite, and career cross-app score/prospect firewall
 // (docs/design/2026-11-26-meetup-setup-and-external-matchmaking.md;
 // spec/externalMatchmaker.md, spec/automatedReview.md, spec/friendIntroAge.md).
 //
@@ -32,7 +32,7 @@ module external_matchmaker {
   // ------------------------------------------------------------------------------------------ constants
   pure val PERSONAS = Set("female", "male")
   pure val PROSPECTS = Set("p1", "p2", "p3")
-  pure val APPS = Set("slop", "peon", "friends", "ntwrk")
+  pure val APPS = Set("love", "career", "friendship", "ntwrk")
   pure val DAILY_OUTBOUND_CAP = 4
   pure val UNCONTACTED_TTL_DAYS = 14
   pure val STANDARD_TTL_DAYS = 30
@@ -162,7 +162,7 @@ module external_matchmaker {
   var inviteLog: Set[InviteEv]
   var readLog: Set[ReadEv]
   var evasionBlockedCount: int
-  var peonBlockedReads: int
+  var careerBlockedReads: int
   var failoverBookedPreserved: bool
   var purgeCount: int
 
@@ -249,7 +249,7 @@ module external_matchmaker {
     inviteLog' = Set(),
     readLog' = Set(),
     evasionBlockedCount' = 0,
-    peonBlockedReads' = 0,
+    careerBlockedReads' = 0,
     failoverBookedPreserved' = false,
     purgeCount' = 0,
   }
@@ -274,7 +274,7 @@ module external_matchmaker {
     briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
     safeFollowupWindow' = safeFollowupWindow, outreachLog' = outreachLog, reuseLog' = reuseLog,
     inviteLog' = inviteLog, readLog' = readLog, evasionBlockedCount' = evasionBlockedCount,
-    peonBlockedReads' = peonBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
+    careerBlockedReads' = careerBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
     purgeCount' = purgeCount,
   }
 
@@ -293,7 +293,7 @@ module external_matchmaker {
     memberExternalScoutOptIn' = memberExternalScoutOptIn, sourcingTriggered' = sourcingTriggered,
     safeFollowupWindow' = safeFollowupWindow, outreachLog' = outreachLog, reuseLog' = reuseLog,
     inviteLog' = inviteLog, readLog' = readLog, evasionBlockedCount' = evasionBlockedCount,
-    peonBlockedReads' = peonBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
+    careerBlockedReads' = careerBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
     purgeCount' = purgeCount,
   }
 
@@ -377,7 +377,7 @@ module external_matchmaker {
       sourcingTriggered' = sourcingTriggered, briefReviewApprover' = briefReviewApprover,
       briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow, reuseLog' = reuseLog, inviteLog' = inviteLog,
-      readLog' = readLog, evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      readLog' = readLog, evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -403,7 +403,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow,
       outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-      evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -468,7 +468,7 @@ module external_matchmaker {
       sourcingTriggered' = sourcingTriggered, briefReviewApprover' = briefReviewApprover,
       briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow, reuseLog' = reuseLog, inviteLog' = inviteLog,
-      readLog' = readLog, evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      readLog' = readLog, evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -498,7 +498,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow,
       outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-      evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -560,7 +560,7 @@ module external_matchmaker {
       sourcingTriggered' = sourcingTriggered, briefReviewApprover' = briefReviewApprover,
       briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow, outreachLog' = outreachLog, inviteLog' = inviteLog,
-      readLog' = readLog, evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      readLog' = readLog, evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -601,7 +601,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow,
       outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-      evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved,
     }
   }
@@ -649,7 +649,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow,
       outreachLog' = outreachLog, reuseLog' = reuseLog, readLog' = readLog,
-      evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -681,7 +681,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow,
       outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-      evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved,
     }
   }
@@ -701,7 +701,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow, outreachLog' = outreachLog, reuseLog' = reuseLog,
       inviteLog' = inviteLog, readLog' = readLog, evasionBlockedCount' = evasionBlockedCount,
-      peonBlockedReads' = peonBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
+      careerBlockedReads' = careerBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
       purgeCount' = purgeCount,
     }
   }
@@ -731,7 +731,7 @@ module external_matchmaker {
       briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow, outreachLog' = outreachLog, reuseLog' = reuseLog,
       inviteLog' = inviteLog, readLog' = readLog, evasionBlockedCount' = evasionBlockedCount,
-      peonBlockedReads' = peonBlockedReads, purgeCount' = purgeCount,
+      careerBlockedReads' = careerBlockedReads, purgeCount' = purgeCount,
     }
   }
 
@@ -747,19 +747,19 @@ module external_matchmaker {
     briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
     safeFollowupWindow' = safeFollowupWindow,
     outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-    peonBlockedReads' = peonBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
+    careerBlockedReads' = careerBlockedReads, failoverBookedPreserved' = failoverBookedPreserved,
     purgeCount' = purgeCount,
   }
 
   action attemptAppReadExternalProspect(app: str, p: str): bool = all {
     APPS.contains(app),
     PROSPECTS.contains(p),
-    if (app == "slop") all {
+    if (app == "love") all {
       readLog' = readLog.union(Set({ app: app, prospect: p })),
-      peonBlockedReads' = peonBlockedReads,
+      careerBlockedReads' = careerBlockedReads,
     } else all {
       readLog' = readLog,
-      peonBlockedReads' = if (app == "peon") peonBlockedReads + 1 else peonBlockedReads,
+      careerBlockedReads' = if (app == "career") careerBlockedReads + 1 else careerBlockedReads,
     },
     nowDays' = nowDays, personas' = personas, prospects' = prospects,
     memberAge' = memberAge, eligibleLocalPairs' = eligibleLocalPairs, topScoreScaled' = topScoreScaled,
@@ -810,7 +810,7 @@ module external_matchmaker {
       briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
       safeFollowupWindow' = safeFollowupWindow,
       outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-      evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+      evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
       failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
     }
   }
@@ -826,7 +826,7 @@ module external_matchmaker {
     briefReviewApprover' = briefReviewApprover, briefReviewApproved' = briefReviewApproved,
     safeFollowupWindow' = safeFollowupWindow,
     outreachLog' = outreachLog, reuseLog' = reuseLog, inviteLog' = inviteLog, readLog' = readLog,
-    evasionBlockedCount' = evasionBlockedCount, peonBlockedReads' = peonBlockedReads,
+    evasionBlockedCount' = evasionBlockedCount, careerBlockedReads' = careerBlockedReads,
     failoverBookedPreserved' = failoverBookedPreserved, purgeCount' = purgeCount,
   }
 
@@ -971,7 +971,7 @@ module external_matchmaker {
     PROSPECTS.forall(p => prospects.get(p).inviteAttempts <= 1)
 
   val crossAppScoreFirewall =
-    readLog.forall(e => e.app == "slop")
+    readLog.forall(e => e.app == "love")
 
   val safety = and {
     externalProspectAdultOnly,
@@ -1001,7 +1001,7 @@ module external_matchmaker {
     purgeCount > 0 and PROSPECTS.exists(p => prospects.get(p).suppressed and not(prospects.get(p).cachedPiiPresent))
   )
 
-  val witness_peonFirewallBlocked = not(peonBlockedReads > 0)
+  val witness_careerFirewallBlocked = not(careerBlockedReads > 0)
 
   // ------------------------------------------------------------------------------------------ run tests
   run happyExternalMatchmakerAndInviteTest =
@@ -1116,11 +1116,11 @@ module external_matchmaker {
       .then(sendNetworkInviteToProspect("p1"))
       .fail()
 
-  run peonCrossAppFirewallTest =
+  run careerCrossAppFirewallTest =
     init
-      .then(attemptAppReadExternalProspect("peon", "p1"))
-      .then(attemptAppReadExternalProspect("slop", "p1"))
-      .expect(peonBlockedReads == 1 and readLog.size() == 1 and crossAppScoreFirewall and safety)
+      .then(attemptAppReadExternalProspect("career", "p1"))
+      .then(attemptAppReadExternalProspect("love", "p1"))
+      .expect(careerBlockedReads == 1 and readLog.size() == 1 and crossAppScoreFirewall and safety)
 
   run degradedPersonaHalvesCapTest =
     init

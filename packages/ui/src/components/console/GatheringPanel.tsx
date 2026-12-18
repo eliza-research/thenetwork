@@ -1,7 +1,7 @@
 // spec/monthlyGathering.md, "The gathering panel offers the draft form and one confirmation at a time"
 import { type ComponentProps, type FormEvent, useId, useState } from "react";
-import type { PanelView } from "../../../../core/src/generated/consoleWorkspace.ts";
-import { type GatheringPhase, gatheringConfirmShown, gatheringMaxCapacity, gatheringMinCapacity, monthlyGatheringReviewOffered } from "../../../../core/src/generated/monthlyGathering.ts";
+import type { PanelView } from "@thenetwork/core/rules/consoleWorkspace";
+import { type GatheringPhase, gatheringConfirmShown, gatheringMaxCapacity, gatheringMinCapacity, monthlyGatheringReviewOffered } from "@thenetwork/core/rules/monthlyGathering";
 import { Alert } from "../Alert.tsx";
 import { Button } from "../Button.tsx";
 import { Disclosure } from "../Disclosure.tsx";

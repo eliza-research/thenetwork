@@ -5,7 +5,7 @@ import { MINUTE, type MemberId } from "@thenetwork/core";
 import { decide, type AgentReply, type PersonaAgent, type PersonaContext, type SimMessage } from "@thenetwork/sim";
 // The Network's own reader (refusal first): the simulator's parseYesNo read "absolutely not" as yes.
 import { bookedTextDeclines, explicitBookingCancellation, parseYesNo, sentencesOf } from "@thenetwork/network";
-import { playerBookingConfirmationAllowed } from "../../../packages/core/src/generated/opportunityLifecycle.ts";
+import { playerBookingConfirmationAllowed } from "@thenetwork/core/rules/opportunityLifecycle";
 import type { PlayerPrompt } from "./types.ts";
 
 interface Pending { prompt: PlayerPrompt; ctx: PersonaContext; msg: SimMessage; resolve: (r: AgentReply) => void }

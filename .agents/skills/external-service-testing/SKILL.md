@@ -15,12 +15,12 @@ Real local services (in-process DBs, local `workerd`, local servers, queues, fil
 Run the built-in codebase auditor first:
 
 ```bash
-pnpm exec vibestack emulate audit --json
+pnpm run spec:emulate audit --json
 ```
 
-(In scaffolded apps with `packages/cli`, `pnpm cli emulate audit --json` runs the same audit.)
+See the [provider guide](../../../packages/mock-services/README.md) for the shared emulators.
 
-The auditor scans `src/` for outbound `https://` and `wss://` URLs, `*_API_KEY` / `*_BASE_URL` environment bindings, and known external SDK imports (`openai`, `@anthropic-ai/sdk`, `stripe`, `@slack/web-api`, `cartesia`, Google Maps, and similar), then cross-references them against `emulators/manifest.json` to flag uncovered services.
+The auditor scans `src/` for outbound `https://` and `wss://` URLs, `*_API_KEY` / `*_BASE_URL` environment bindings, and known external SDK imports (`openai`, `@anthropic-ai/sdk`, `stripe`, `@slack/web-api`, `cartesia`, Google Maps, and similar), then cross-references them against `packages/mock-services/emulators/manifest.json` to flag uncovered services.
 
 Resolve every uncovered external service before running story QA ([qa-testing skill](../qa-testing/SKILL.md)).
 
@@ -63,20 +63,20 @@ Pick the lightest tier that models the real wire protocol and stateful behavior:
 
 Never block offline development on live credentials, and never pretend an unverified emulator matches production.
 
-1. **Draft from official documentation:** Read the provider's official API docs, OpenAPI specification, or SDK schemas first ([principle-boundary-discipline](../principle-boundary-discipline/SKILL.md)). Implement a complete stateful emulator and register it in `emulators/manifest.json` with:
+1. **Draft from official documentation:** Read the provider's official API docs, OpenAPI specification, or SDK schemas first ([principle-boundary-discipline](../principle-boundary-discipline/SKILL.md)). Implement a complete stateful emulator and register it in `packages/mock-services/emulators/manifest.json` with:
    - `service`, `kind` (`"http" | "ws" | "llm" | "voice" | "image" | "maps" | "custom"`), `provider` (`"emulate-builtin" | "vibestack-custom" | "local-model" | "canned-fixture"`), `baseUrlEnv`, `docsUrl`, `files`, `status: "unverified"`, `contractHash`, and optional `verifiedEndpoints`, `capturesDir`, and `notes`.
-2. **Surface verification status loudly:** Offline tests work immediately with `status: "unverified"`, and `pnpm exec vibestack emulate status` (or `--json`) warns explicitly about every `unverified` or `stale` emulator. Pass `--strict-verified` only when gating a release or local verification pass on 100% verified contracts.
+2. **Surface verification status loudly:** Offline tests work immediately with `status: "unverified"`, and `pnpm run spec:emulate status` (or `--json`) warns explicitly about every `unverified` or `stale` emulator. Pass `--strict-verified` only when gating a release or local verification pass on 100% verified contracts.
 3. **Capture real HTTP exchanges locally (never in CI PRs):** Whenever sandbox or dev credentials are available on your machine, record real exchanges:
    ```bash
-   pnpm exec vibestack emulate capture --service <name> --url <url> [--method GET] [--header K:V] [--body JSON] [--out <file>] [--json]
+   pnpm run spec:emulate capture --service <name> --url <url> [--method GET] [--header K:V] [--body JSON] [--out <file>] [--json]
    ```
    `captureExchange` enforces mandatory secret redaction (`redactHeaders`, `redactUrl`, `redactPayload`, `assertNoSecrets`) **before anything is written to disk**: it scrubs auth headers, cookies, secret query params, sensitive JSON keys (`secret`, `token`, `key`, `password`, `credential`, `auth`), JWTs, and provider key prefixes (`sk_*`, `ghp_*`, `xox*`, `AIza*`), and throws if any unredacted secret matches.
 4. **Verify canonicalized shape parity:** Run the captured exchange against your local emulator:
    ```bash
-   pnpm exec vibestack emulate verify --service <name> --capture <file> --emulator-url <url> [--json]
+   pnpm run spec:emulate verify --service <name> --capture <file> --emulator-url <url> [--json]
    ```
    `verifyEmulatorParity` / `diffShapes` strips volatile fields (UUIDs, ISO dates, timestamps, request IDs, nonces, signatures) and compares HTTP status, `content-type`, required JSON keys, value types, nullability, array item shapes, and error envelopes.
-5. **Fix drift and stamp `verified`:** Fix every status, header, envelope, or field-type mismatch in the emulator until `verify` passes. Passing `verify` stamps `status: "verified"`, `contractHash`, and `verifiedAt` in `emulators/manifest.json`.
+5. **Fix drift and stamp `verified`:** Fix every status, header, envelope, or field-type mismatch in the emulator until `verify` passes. Passing `verify` stamps `status: "verified"`, `contractHash`, and `verifiedAt` in `packages/mock-services/emulators/manifest.json`.
 6. **Automatic staleness on edit:** `computeContractHash` hashes every file listed in `files`. Editing an emulator or fixture changes its hash and automatically flips its resolved status in `resolveManifestStatus` / `emulate status` to `"stale"` until re-verified.
 
 ## 5. Wire into shell, tests, `workerd`, and CI
@@ -90,7 +90,7 @@ Never block offline development on live credentials, and never pretend an unveri
 
 Summarize concisely when done:
 
-1. **Services audited:** external services found by `pnpm exec vibestack emulate audit --json` and any uncovered integrations closed.
+1. **Services audited:** external services found by `pnpm run spec:emulate audit --json` and any uncovered integrations closed.
 2. **Emulators added or updated:** tier chosen (`vibestack/emulate` vs `vercel-labs/emulate`), files touched, and `baseUrlEnv` bindings wired.
-3. **Verification status:** exact `pnpm exec vibestack emulate status --json` summary, explicitly flagging every `unverified` or `stale` emulator (and noting any live captures verified).
+3. **Verification status:** exact `pnpm run spec:emulate status --json` summary, explicitly flagging every `unverified` or `stale` emulator (and noting any live captures verified).
 4. **Offline checks:** test, deploy-test, and `pnpm check` results with no live external credentials.

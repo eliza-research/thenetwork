@@ -7,7 +7,7 @@ import {
   type Category, type City, type VenuePriceTier, type VenueRecord,
 } from "@thenetwork/core";
 import { km, type Borough, type LatLng } from "@thenetwork/core/src/geo.ts";
-import { teenActivityOffered, teenFriendMinAge } from "../../core/src/generated/friendIntroAge.ts";
+import { teenActivityOffered, teenFriendMinAge } from "@thenetwork/core/rules/friendIntroAge";
 export { km, type Borough, type LatLng };
 
 export interface Neighborhood extends LatLng { name: string; borough: Borough }
@@ -241,7 +241,7 @@ export function meetingSpot(
     const known = areasIn.filter((a): a is string => !!a && !!findNeighborhood(city, a));
     const fallbackArea = getCity(city)?.neighborhoods[0]?.name ?? "Central";
     const areas = known.length ? known : [fallbackArea];
-    const midpoint = chooseFairMidpoint(city, areas, "date");
+    const midpoint = chooseFairMidpoint(city, areas, "love");
     let best: { venue: Venue; minutes: Record<string, number>; worst: number; cost: number } | undefined;
     for (const v of pool) {
       const mins = areas.map(a => estimateTravelMinutes(city, a, v.neighborhood));

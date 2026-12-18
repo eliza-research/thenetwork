@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
+import { publicAppId, ALL_SEED_VENUES, DAY, HOUR, MINUTE, SimClock } from "@thenetwork/core";
 import { serveHttp } from "../../core/src/runtime/http.ts";
 import { SQL } from "../../core/src/runtime/postgres.ts";
 import { TURN_PATH, type TurnRequest } from "../../core/src/svc/contract.ts";
@@ -8,7 +8,7 @@ import { svcSign } from "../../core/src/svc/svc-auth.ts";
 import { simulatedServiceJudge } from "../../engine/src/reviewJudge.ts";
 import { APPS } from "../../platform/src/apps.ts";
 import { dropDb, migratedDb, pgAvailable } from "../../platform/test/pg.ts";
-import { seedCity } from "../../../scripts/city-seed.ts";
+import { seedCity } from "../db/city-seed.ts";
 import { NetworkService, WORK_EMAIL_WEBHOOK_PATH } from "../service/service.ts";
 import { parseWorkEmailBounceWebhook, videoMeetingTransportFromEnv, workEmailTransportFromEnv } from "../service/work-comms.ts";
 import { memberReliabilityMultiplier, recordReliabilityChange } from "../src/member-reliability.ts";
@@ -248,7 +248,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
   test("ScheduledVideo supports reschedule, calendarEventFor, and updating video URL", async () => {
     let createdCount = 0;
     const w = new Mini([], {
-      app: "peon",
+      app: "career",
       city: "nyc",
       engine: { cities: ["nyc"] },
     });
@@ -349,7 +349,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(dailyTransport).toBeDefined();
     const createdRoom = await dailyTransport!.create({
       oppId: "opp-daily-1",
-      app: "peon",
+      app: "career",
       candidateId: "m1" as never,
       managerId: "m2" as never,
       startAt: WED_14_NYC + HOUR,
@@ -371,7 +371,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(emailTransport).toBeDefined();
     await emailTransport!.send({
       oppId: "opp-em-1",
-      app: "peon",
+      app: "career",
       candidateId: "m1" as never,
       managerId: "m2" as never,
       candidateEmail: "cand@example.com",
@@ -414,7 +414,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     // LeakGuard blocks canary tokens in subject before HTTP fetch is ever called.
     const blocked = await emailTransport.send({
       oppId: "opp-leak",
-      app: "peon",
+      app: "career",
       candidateId: "cand",
       managerId: "mgr",
       candidateEmail: "cand@example.com",
@@ -427,7 +427,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
 
     const okEmail = await emailTransport.send({
       oppId: "opp-ok",
-      app: "peon",
+      app: "career",
       candidateId: "cand",
       managerId: "mgr",
       candidateEmail: "cand@example.com",
@@ -441,7 +441,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     expect(seen[0]!.body.cc).toEqual(["mgr@example.com"]);
     expect(seen[0]!.body.tags).toEqual([
       { name: "opportunity_id", value: "opp-ok" },
-      { name: "app", value: "peon" },
+      { name: "app", value: "career" },
     ]);
 
     const dailyTransport = videoMeetingTransportFromEnv({
@@ -452,7 +452,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
     }, clock, mockFetch)!;
     const blockedVideo = await dailyTransport.create({
       oppId: "opp-vid-leak",
-      app: "peon",
+      app: "career",
       candidateId: "cand",
       managerId: "mgr",
       startAt: clock.now() + 2 * HOUR,
@@ -462,7 +462,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
 
     const createdRoom = await dailyTransport.create({
       oppId: "opp-vid-ok",
-      app: "peon",
+      app: "career",
       candidateId: "cand",
       managerId: "mgr",
       startAt: clock.now() + 2 * HOUR,
@@ -475,7 +475,7 @@ describe("Coordination P0/P1/P2 pure network regressions", () => {
   });
 
   test("approvedBookingLinks returns both workVideoLink and calendarLink for ScheduledVideo reveals", () => {
-    const net = new ConsentNetwork({ app: "peon", city: "nyc", probes: false, workIntroEmailOf: () => undefined });
+    const net = new ConsentNetwork({ app: "career", city: "nyc", probes: false, workIntroEmailOf: () => undefined });
     const now = WED_14_NYC;
     const slot = now + 24 * HOUR;
     const videoUrl = "https://ntwrk.daily.co/room-abc123";
@@ -532,7 +532,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         SERVICE_TURN_SECRET: TURN_SECRET,
         NETWORK_EXTERNAL_FALLBACK: "1",
       },
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       notify: false,
       log: () => {},
@@ -540,13 +540,13 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     await svc.start();
     try {
       const phone = "+12125550191";
-      const joined = await svc.accounts.join(APPS.friends, { e164: phone, personId: null }, {
-        firstName: "Nora", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      const joined = await svc.accounts.join(APPS.friendship, { e164: phone, personId: null }, {
+        firstName: "Nora", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       expect(joined.ok).toBe(true);
       const reqPayload: TurnRequest = {
         messageId: "turn-fallback-replay-1",
-        app: "friends",
+        app: publicAppId("friendship"),
         from: phone,
         to: null,
         channel: "blooio",
@@ -600,21 +600,21 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       url: dbUrl,
       clock,
       env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "slop:nyc" }, { id: "friends:nyc" }],
+      networks: [{ id: "love:nyc" }, { id: "friendship:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       log: () => {},
     });
     await svc.start();
     try {
-      const requester = await svc.accounts.join(APPS.slop, { e164: "+12125550192", personId: null }, {
-        firstName: "Maya", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.slop.consent.text },
+      const requester = await svc.accounts.join(APPS.love, { e164: "+12125550192", personId: null }, {
+        firstName: "Maya", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.love.consent.text },
       });
       expect(requester.ok).toBe(true);
       if (!requester.ok) return;
       const prospectPhone = "+12125550193";
       const prospectPhoneHash = svc.accounts.phoneHash(prospectPhone);
 
-      const upserted = await svc.meetup.upsertExternalProspect("slop", {
+      const upserted = await svc.meetup.upsertExternalProspect("love", {
         id: "ep-conv-1",
         city: "nyc",
         sourcePlatform: "bumble",
@@ -629,13 +629,13 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       });
       expect(upserted).toEqual({ ok: true, id: "ep-conv-1" });
 
-      const eligible = await svc.meetup.listEligibleExternalProspects("nyc", "slop", clock.now());
+      const eligible = await svc.meetup.listEligibleExternalProspects("nyc", "love", clock.now());
       const found = eligible.find(p => p.id === "ep-conv-1");
       expect(found?.recontactCount).toBe(1);
 
-      expect(await svc.meetup.upsertSourcingTicket("slop", {
+      expect(await svc.meetup.upsertSourcingTicket("love", {
         id: "tkt-conv-1",
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: requester.membership.memberId,
         prospectId: "ep-conv-1",
@@ -645,9 +645,9 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         nowMs: clock.now(),
       })).toEqual({ ok: true, id: "tkt-conv-1" });
 
-      expect(await svc.meetup.upsertSourcingTicket("slop", {
+      expect(await svc.meetup.upsertSourcingTicket("love", {
         id: "tkt-conv-1",
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: requester.membership.memberId,
         prospectId: "ep-conv-1",
@@ -657,9 +657,9 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         nowMs: clock.now(),
       })).toEqual({ ok: false, reason: "invalid_transition" });
 
-      expect(await svc.meetup.upsertSourcingTicket("slop", {
+      expect(await svc.meetup.upsertSourcingTicket("love", {
         id: "tkt-conv-1",
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: requester.membership.memberId,
         prospectId: "ep-conv-1",
@@ -669,8 +669,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         nowMs: clock.now(),
       })).toEqual({ ok: true, id: "tkt-conv-1" });
 
-      const joinedProspect = await svc.accounts.join(APPS.slop, { e164: prospectPhone, personId: null }, {
-        firstName: "Liam", age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.slop.consent.text },
+      const joinedProspect = await svc.accounts.join(APPS.love, { e164: prospectPhone, personId: null }, {
+        firstName: "Liam", age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.love.consent.text },
       });
       expect(joinedProspect.ok).toBe(true);
       if (!joinedProspect.ok) return;
@@ -687,7 +687,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
 
       const invitedPhone = "+12125550223";
       const invitedPhoneHash = svc.accounts.phoneHash(invitedPhone);
-      const upsertedInvited = await svc.meetup.upsertExternalProspect("slop", {
+      const upsertedInvited = await svc.meetup.upsertExternalProspect("love", {
         id: "ep-conv-invited-1",
         city: "nyc",
         sourcePlatform: "hinge",
@@ -701,9 +701,9 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         recontactCount: 0,
       });
       expect(upsertedInvited.ok).toBe(true);
-      await svc.meetup.upsertSourcingTicket("slop", {
+      await svc.meetup.upsertSourcingTicket("love", {
         id: "tkt-conv-invited-1",
-        appId: "slop",
+        appId: "love",
         city: "nyc",
         memberId: requester.membership.memberId,
         prospectId: "ep-conv-invited-1",
@@ -712,8 +712,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         state: "member_sparse",
         nowMs: clock.now(),
       });
-      const ntwrkOnly = await svc.accounts.join(APPS.friends, { e164: invitedPhone, personId: null }, {
-        firstName: "Noel", age: 32, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      const ntwrkOnly = await svc.accounts.join(APPS.friendship, { e164: invitedPhone, personId: null }, {
+        firstName: "Noel", age: 32, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       expect(ntwrkOnly.ok).toBe(true);
       if (!ntwrkOnly.ok) return;
@@ -765,19 +765,19 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         VIDEO_MEETING_API_URL: `${base}/video`,
         VIDEO_MEETING_API_KEY: "video-secret",
       },
-      networks: [{ id: "peon:nyc" }],
+      networks: [{ id: "career:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       notify: false,
       log: () => {},
     });
     await svc.start();
     try {
-      const rt = svc.runtimeFor("peon")!;
-      const cand = await svc.accounts.join(APPS.peon, { e164: "+12125550194", personId: null }, {
-        firstName: "Sam", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const rt = svc.runtimeFor("career")!;
+      const cand = await svc.accounts.join(APPS.career, { e164: "+12125550194", personId: null }, {
+        firstName: "Sam", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
-      const mgr = await svc.accounts.join(APPS.peon, { e164: "+12125550195", personId: null }, {
-        firstName: "Alex", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const mgr = await svc.accounts.join(APPS.career, { e164: "+12125550195", personId: null }, {
+        firstName: "Alex", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
       expect(cand.ok && mgr.ok).toBe(true);
       if (!cand.ok || !mgr.ok) return;
@@ -785,7 +785,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const mgrId = mgr.membership.memberId;
       await rt.scoped(async tx => {
         await tx`insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
-          values ('peon', ${candId}, 'email', 'sam@example.com', true), ('peon', ${mgrId}, 'email', 'alex@example.com', true)
+          values ('career', ${candId}, 'email', 'sam@example.com', true), ('career', ${mgrId}, 'email', 'alex@example.com', true)
           on conflict do nothing`;
       });
       await rt.identities();
@@ -868,11 +868,11 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const afterBounce = await rt.readState(n => n.opps.get("opp-work-email-async")?.workIntro);
       expect(afterBounce?.emailBounced).toBe(true);
 
-      const cand2 = await svc.accounts.join(APPS.peon, { e164: "+12125550199", personId: null }, {
-        firstName: "Taylor", age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const cand2 = await svc.accounts.join(APPS.career, { e164: "+12125550199", personId: null }, {
+        firstName: "Taylor", age: 31, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
-      const mgr2 = await svc.accounts.join(APPS.peon, { e164: "+12125550198", personId: null }, {
-        firstName: "Jordan", age: 34, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const mgr2 = await svc.accounts.join(APPS.career, { e164: "+12125550198", personId: null }, {
+        firstName: "Jordan", age: 34, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
       expect(cand2.ok && mgr2.ok).toBe(true);
       if (!cand2.ok || !mgr2.ok) return;
@@ -933,7 +933,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     }
   }, T);
 
-  test("WarmEmail tags a dotted peon opp id in Resend's tag charset and maps its bounce back", async () => {
+  test("WarmEmail tags a dotted career opp id in Resend's tag charset and maps its bounce back", async () => {
     const emailCalls: Array<Record<string, unknown>> = [];
     const stub = await serveHttp({
       port: 0,
@@ -958,19 +958,19 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         WORK_EMAIL_API_KEY: "work-email-secret",
         WORK_EMAIL_WEBHOOK_SECRET: `whsec_${webhookKeyBytes.toString("base64")}`,
       },
-      networks: [{ id: "peon:nyc" }],
+      networks: [{ id: "career:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       notify: false,
       log: () => {},
     });
     await svc.start();
     try {
-      const rt = svc.runtimeFor("peon")!;
-      const cand = await svc.accounts.join(APPS.peon, { e164: "+12125550231", personId: null }, {
-        firstName: "Robin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const rt = svc.runtimeFor("career")!;
+      const cand = await svc.accounts.join(APPS.career, { e164: "+12125550231", personId: null }, {
+        firstName: "Robin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
-      const mgr = await svc.accounts.join(APPS.peon, { e164: "+12125550232", personId: null }, {
-        firstName: "Casey", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const mgr = await svc.accounts.join(APPS.career, { e164: "+12125550232", personId: null }, {
+        firstName: "Casey", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
       expect(cand.ok && mgr.ok).toBe(true);
       if (!cand.ok || !mgr.ok) return;
@@ -978,11 +978,11 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const mgrId = mgr.membership.memberId;
       await rt.scoped(async tx => {
         await tx`insert into network.channel_identities (app_id, member_id, channel, address, is_primary)
-          values ('peon', ${candId}, 'email', 'robin@example.com', true), ('peon', ${mgrId}, 'email', 'casey@example.com', true)
+          values ('career', ${candId}, 'email', 'robin@example.com', true), ('career', ${mgrId}, 'email', 'casey@example.com', true)
           on conflict do nothing`;
       });
       await rt.identities();
-      const oppId = "peon.nw-7-1";
+      const oppId = "career.nw-7-1";
       await rt.unitOfWork(n => {
         const net = n as unknown as {
           members: Map<string, { stage: string; verified?: boolean }>;
@@ -1026,7 +1026,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
 
       expect(emailCalls).toHaveLength(1);
       const tag = (emailCalls[0]?.tags as Array<{ name: string; value: string }>).find(t => t.name === "opportunity_id")!;
-      expect(tag.value).toBe("peon_nw-7-1");
+      expect(tag.value).toBe("career_nw-7-1");
       const afterEmail = await rt.readState(n => n.opps.get(oppId)?.workIntro);
       expect(afterEmail?.channel).toBe("WarmEmail");
 
@@ -1053,17 +1053,17 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       url: dbUrl,
       clock,
       env: { PLATFORM_ENV: "dev" },
-      networks: [{ id: "friends:nyc" }],
+      networks: [{ id: "friendship:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       log: () => {},
     });
     await svc.start();
     try {
-      const m1 = await svc.accounts.join(APPS.friends, { e164: "+12125550196", personId: null }, {
-        firstName: "Eva", age: 28, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      const m1 = await svc.accounts.join(APPS.friendship, { e164: "+12125550196", personId: null }, {
+        firstName: "Eva", age: 28, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
       });
-      const m2 = await svc.accounts.join(APPS.friends, { e164: "+12125550197", personId: null }, {
-        firstName: "Dan", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friends.consent.text },
+      const m2 = await svc.accounts.join(APPS.friendship, { e164: "+12125550197", personId: null }, {
+        firstName: "Dan", age: 29, homeCity: "nyc", consent: { sms: true, wording: APPS.friendship.consent.text },
       });
       expect(m1.ok && m2.ok).toBe(true);
       if (!m1.ok || !m2.ok) return;
@@ -1073,7 +1073,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       await svc.meetup.upsertExternalEvent({
         id: "ev-failover-1",
         city: "nyc",
-        appId: "friends",
+        appId: "friendship",
         source: "host_native",
         platform: "luma",
         title: "East Village Coffee Meetup",
@@ -1088,9 +1088,9 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         reviewApproved: true,
         status: "draft",
       });
-      const pub = await svc.meetup.publishExternalEvent("friends", "ev-failover-1", clock.now());
+      const pub = await svc.meetup.publishExternalEvent("friendship", "ev-failover-1", clock.now());
       expect(pub.ok).toBe(true);
-      await svc.meetup.upsertMeetupArrival("friends", {
+      await svc.meetup.upsertMeetupArrival("friendship", {
         opportunityId: "ev-failover-1",
         memberId: m2.membership.memberId,
         state: "en_route",
@@ -1102,12 +1102,12 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
                ('rsvp-fo-2', 'ev-failover-1', 'luma', 'g-fo-2', 'G2', 28, 'approved')
       `;
 
-      const promoted = await svc.handleExternalEventAnchorDrop("friends", m1.membership.memberId);
+      const promoted = await svc.handleExternalEventAnchorDrop("friendship", m1.membership.memberId);
       expect(promoted).toHaveLength(1);
       expect(promoted[0]?.action).toBe("promoted_co_anchor");
       expect(promoted[0]?.newAnchorMemberId).toBe(m2.membership.memberId);
 
-      const cancelled = await svc.handleExternalEventAnchorDrop("friends", m2.membership.memberId);
+      const cancelled = await svc.handleExternalEventAnchorDrop("friendship", m2.membership.memberId);
       expect(cancelled).toHaveLength(1);
       expect(cancelled[0]?.action).toBe("cancelled_no_anchor");
       const [hold] = await sql<{ status: string }[]>`
@@ -1129,16 +1129,16 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         PLATFORM_ENV: "dev",
         NETWORK_EXTERNAL_FALLBACK: "1",
       },
-      networks: [{ id: "slop:sf" }],
+      networks: [{ id: "love:sf" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       notify: false,
       log: () => {},
     });
     await svc.start();
     try {
-      const rt = svc.runtimeFor("slop")!;
-      const joined = await svc.accounts.join(APPS.slop, { e164: "+12125550211", personId: null }, {
-        firstName: "Claire", age: 29, homeCity: "sf", neighborhood: "Hayes Valley", consent: { sms: true, wording: APPS.slop.consent.text },
+      const rt = svc.runtimeFor("love")!;
+      const joined = await svc.accounts.join(APPS.love, { e164: "+12125550211", personId: null }, {
+        firstName: "Claire", age: 29, homeCity: "sf", neighborhood: "Hayes Valley", consent: { sms: true, wording: APPS.love.consent.text },
       });
       expect(joined.ok).toBe(true);
       if (!joined.ok) return;
@@ -1148,8 +1148,8 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         await tx`
           insert into network.facets (id, app_id, member_id, kind, value, tags, status, privacy_scope, source, provenance)
           values
-            ('fac-optin', 'slop', ${memberId}, 'preference', 'open to external matchmaker scouting', array['external_scout_opt_in', 'slop:gender:woman', 'slop:seeks:man', 'interest:jazz'], 'confirmed', 'matchable', 'member', 'said'),
-            ('fac-priv', 'slop', ${memberId}, 'preference', 'secret-diary-phrase-xyz', array['private_note'], 'confirmed', 'agent_private', 'member', 'said')
+            ('fac-optin', 'love', ${memberId}, 'preference', 'open to external matchmaker scouting', array['external_scout_opt_in', 'love:gender:woman', 'love:seeks:man', 'interest:jazz'], 'confirmed', 'matchable', 'member', 'said'),
+            ('fac-priv', 'love', ${memberId}, 'preference', 'secret-diary-phrase-xyz', array['private_note'], 'confirmed', 'agent_private', 'member', 'said')
           on conflict do nothing
         `;
       });
@@ -1164,7 +1164,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         }
       });
 
-      const prospectUpsert = await svc.meetup.upsertExternalProspect("slop", {
+      const prospectUpsert = await svc.meetup.upsertExternalProspect("love", {
         id: "ep-cold-1",
         city: "sf",
         sourcePlatform: "hinge",
@@ -1189,7 +1189,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
       const [ticket] = await sql<{ prospect_id: string | null; assigned_persona_id: string; state: string }[]>`
         select prospect_id, assigned_persona_id, state
         from platform.external_sourcing_tickets
-        where id = ${`sourcing:slop:sf:${memberId}`}
+        where id = ${`sourcing:love:sf:${memberId}`}
       `;
       expect(ticket).toEqual({
         prospect_id: "ep-cold-1",
@@ -1231,7 +1231,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         VIDEO_MEETING_API_URL: `${base}/video`,
         VIDEO_MEETING_API_KEY: "video-secret",
       },
-      networks: [{ id: "peon:nyc" }],
+      networks: [{ id: "career:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       notify: false,
       log: () => {},
@@ -1239,12 +1239,12 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     const svc1 = makeSvc();
     await svc1.start();
     try {
-      const rt1 = svc1.runtimeFor("peon")!;
-      const c = await svc1.accounts.join(APPS.peon, { e164: "+12125550215", personId: null }, {
-        firstName: "Rin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const rt1 = svc1.runtimeFor("career")!;
+      const c = await svc1.accounts.join(APPS.career, { e164: "+12125550215", personId: null }, {
+        firstName: "Rin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
-      const m = await svc1.accounts.join(APPS.peon, { e164: "+12125550216", personId: null }, {
-        firstName: "Sol", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const m = await svc1.accounts.join(APPS.career, { e164: "+12125550216", personId: null }, {
+        firstName: "Sol", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
       expect(c.ok && m.ok).toBe(true);
       if (!c.ok || !m.ok) return;
@@ -1295,7 +1295,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     const svc2 = makeSvc();
     await svc2.start();
     try {
-      const rt2 = svc2.runtimeFor("peon")!;
+      const rt2 = svc2.runtimeFor("career")!;
       await rt2.readState(() => {});
       await rt2.flushPendingWorkIntros();
       expect(updateCalls.some(c => c.method === "PATCH" && c.path === "/video/meetings/vid_orig")).toBe(true);
@@ -1344,7 +1344,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         VIDEO_MEETING_API_URL: `${base}/rooms`,
         VIDEO_MEETING_API_KEY: "daily_test_key",
       },
-      networks: [{ id: "peon:nyc" }],
+      networks: [{ id: "career:nyc" }],
       reviewJudge: simulatedServiceJudge({ exceptions: true }),
       notify: false,
       log: () => {},
@@ -1352,12 +1352,12 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     const svc1 = makeSvc();
     await svc1.start();
     try {
-      const rt1 = svc1.runtimeFor("peon")!;
-      const c = await svc1.accounts.join(APPS.peon, { e164: "+12125550217", personId: null }, {
-        firstName: "Rin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const rt1 = svc1.runtimeFor("career")!;
+      const c = await svc1.accounts.join(APPS.career, { e164: "+12125550217", personId: null }, {
+        firstName: "Rin", age: 30, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
-      const m = await svc1.accounts.join(APPS.peon, { e164: "+12125550218", personId: null }, {
-        firstName: "Sol", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.peon.consent.text },
+      const m = await svc1.accounts.join(APPS.career, { e164: "+12125550218", personId: null }, {
+        firstName: "Sol", age: 35, homeCity: "nyc", consent: { sms: true, wording: APPS.career.consent.text },
       });
       expect(c.ok && m.ok).toBe(true);
       if (!c.ok || !m.ok) return;
@@ -1407,7 +1407,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
     const svc2 = makeSvc();
     await svc2.start();
     try {
-      const rt2 = svc2.runtimeFor("peon")!;
+      const rt2 = svc2.runtimeFor("career")!;
       await rt2.readState(() => {});
       await rt2.flushPendingWorkIntros();
       expect(calls.some(c => c.method === "POST" && c.path === "/rooms")).toBe(true);
@@ -1434,7 +1434,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         WORK_EMAIL_WEBHOOK_SECRET: whsec,
         WORK_EMAIL_API_KEY: "outbound-api-key-only",
       },
-      networks: [{ id: "peon:nyc" }],
+      networks: [{ id: "career:nyc" }],
     });
     const svcNoSecret = new NetworkService({
       url: dbUrl,
@@ -1444,7 +1444,7 @@ describe.skipIf(!pgAvailable)("Coordination P0/P1/P2 Postgres & HTTP integration
         WORK_EMAIL_API_KEY: "outbound-api-key-only",
         RESEND_API_KEY: "re_outbound_only",
       },
-      networks: [{ id: "peon:nyc" }],
+      networks: [{ id: "career:nyc" }],
     });
     try {
       await svc.start();

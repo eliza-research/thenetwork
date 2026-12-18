@@ -6,7 +6,7 @@ import { APPS } from "../src/apps.ts";
 import { createPublicApi } from "../src/api.ts";
 import { Accounts, parseAttribution } from "../src/accounts.ts";
 import { PgPeopleStore } from "../src/pg-store.ts";
-import { replayPrivacy } from "../../../deploy/backup/privacy-replay.ts";
+import { replayPrivacy } from "../../../apps/backup/privacy-replay.ts";
 import { createLegacyContacts, dropDb, migratedDb, pgAvailable } from "./pg.ts";
 
 const pgUrls: string[] = [];
@@ -21,7 +21,7 @@ describe("parseAttribution cutover fields", () => {
       utmCampaign: "nyc_live",
       qrBatch: "COAST-001",
       mcCode: "MC-NYC-1",
-      desireLane: "dating",
+      desireLane: "love",
       entrySurface: "web",
       landingPath: "/join",
     });
@@ -31,7 +31,7 @@ describe("parseAttribution cutover fields", () => {
       qrBatch: "COAST-001",
       qrCode: "COAST-001",
       mcCode: "MC-NYC-1",
-      desireLane: "dating",
+      desireLane: "love",
       entrySurface: "web",
       landingPath: "/join",
     });
@@ -87,7 +87,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
           body: JSON.stringify({
             firstName: "ShredMe",
             birthdate: "1995-04-04",
-            consent: { sms: true, wording: APPS.friends.consent.text },
+            consent: { sms: true, wording: APPS.friendship.consent.text },
           }),
         }),
       ))!;
@@ -96,7 +96,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       const person = await api.accounts.personFor(phone);
       expect(person).toBeDefined();
       const personId = person!.id;
-      const membership = await store.getMembership(personId, "friends");
+      const membership = await store.getMembership(personId, "friendship");
       expect(membership).toBeDefined();
 
       const traceId = `tr_${randomUUID()}`;
@@ -105,9 +105,9 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       await sql`insert into analytics.trajectory_manifests
           (trace_id, app_id, city, kind, entity_type, entity_id, person_id, status, model, span_count, input_tokens, output_tokens, cost_micros, duration_ms, flags, storage_driver, object_key, byte_offset, byte_length, started_at)
         values
-          (${traceId}, 'friends', 'nyc', 'llm', 'member', ${membership!.memberId}, ${personId}::uuid, 'ok', 'gpt-6-luna', 1, 100, 50, 250, 400, '{}', 'local', 'friends/2026-11-29/chunk.ndjson.zst', 0, 512, now())`;
+          (${traceId}, 'friendship', 'nyc', 'llm', 'member', ${membership!.memberId}, ${personId}::uuid, 'ok', 'gpt-6-luna', 1, 100, 50, 250, 400, '{}', 'local', 'friendship/2026-11-29/chunk.ndjson.zst', 0, 512, now())`;
       await sql`insert into platform.signup_attribution (app_id, member_id, person_id, is_adult_verified, utm_source, utm_campaign, entry_surface)
-        values ('friends', ${membership!.memberId}, ${personId}::uuid, true, 'ig', 'nyc_live', 'web')`;
+        values ('friendship', ${membership!.memberId}, ${personId}::uuid, true, 'ig', 'nyc_live', 'web')`;
 
       const delRes = (await api.fetch(
         new Request("http://localhost:5104/api/me/delete", {
@@ -126,7 +126,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       expect(manifest).toEqual({ trace_id: traceId, person_id: null });
 
       const [attr] = await sql<{ member_id: string; person_id: string | null }[]>`
-        select member_id, person_id::text from platform.signup_attribution where app_id = 'friends' and member_id = ${membership!.memberId}`;
+        select member_id, person_id::text from platform.signup_attribution where app_id = 'friendship' and member_id = ${membership!.memberId}`;
       expect(attr).toEqual({ member_id: membership!.memberId, person_id: null });
     } finally {
       await sql.close();
@@ -177,7 +177,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
         body: JSON.stringify({
           firstName: "EraseFive",
           birthdate: "1993-06-15",
-          consent: { sms: true, wording: APPS.friends.consent.text },
+          consent: { sms: true, wording: APPS.friendship.consent.text },
         }),
       })))!;
       expect(joinRes.status).toBe(200);
@@ -186,14 +186,14 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       expect(person).toBeDefined();
       const personId = person!.id;
       const phoneHash = api.accounts.phoneHash(phone);
-      const membership = await store.getMembership(personId, "friends");
+      const membership = await store.getMembership(personId, "friendship");
       expect(membership).toBeDefined();
       const memberId = membership!.memberId;
 
       // Seed backing network.members + venue + all 5 tables
       await sql`
         insert into network.members (app_id, id, person_id, name, home_city, account_status, age)
-        values ('friends', ${memberId}, ${personId}::uuid, 'EraseFive', 'nyc', 'active', 33)
+        values ('friendship', ${memberId}, ${personId}::uuid, 'EraseFive', 'nyc', 'active', 33)
         on conflict (app_id, id) do nothing
       `;
       const now = Date.now();
@@ -211,12 +211,12 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
         insert into platform.calendar_invites
           (app_id, token_hash, member_id, phone_hash, network_id, opportunity_id, meeting_at, schedule_revision, issued_at, expires_at)
         values
-          ('friends', ${tokenHash}, ${memberId}, ${phoneHash}, 'friends:nyc', 'opp-cal-erase', ${startAt}, 0, ${new Date(now)}, ${new Date(now + 900_000)})
+          ('friendship', ${tokenHash}, ${memberId}, ${phoneHash}, 'friendship:nyc', 'opp-cal-erase', ${startAt}, 0, ${new Date(now)}, ${new Date(now + 900_000)})
       `;
 
-      // 2. platform.external_prospects + 3. platform.external_sourcing_tickets (under slop RLS)
+      // 2. platform.external_prospects + 3. platform.external_sourcing_tickets (under love RLS)
       await sql.begin(async tx => {
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         await tx`
           insert into platform.external_prospects
             (id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash, first_name, stated_age, gender, consent_state, expires_at, converted_member_id)
@@ -227,7 +227,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
           insert into platform.external_sourcing_tickets
             (id, city, app_id, member_id, prospect_id, assigned_persona_id, state)
           values
-            ('tkt-erase-1', 'nyc', 'slop', ${memberId}, 'pros-erase-1', 'nyc-f', 'scouting')
+            ('tkt-erase-1', 'nyc', 'love', ${memberId}, 'pros-erase-1', 'nyc-f', 'scouting')
         `;
       });
 
@@ -236,23 +236,23 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
         insert into platform.external_events
           (id, city, app_id, source, platform, title, venue_id, is_public, start_at, end_at, anchor_member_id, confirmed_network_anchors, confirmed_network_total, approved_external_cap, external_crowd_disclosed, review_approved, status)
         values
-          ('ev-erase-anchor-1', 'nyc', 'friends', 'host_native', 'luma', 'Anchor Erasure Event', 'v-erase-1', true, ${startAt}, ${endAt}, ${memberId}, 1, 1, 5, true, true, 'published')
+          ('ev-erase-anchor-1', 'nyc', 'friendship', 'host_native', 'luma', 'Anchor Erasure Event', 'v-erase-1', true, ${startAt}, ${endAt}, ${memberId}, 1, 1, 5, true, true, 'published')
       `;
 
       // 5. network.work_intros + network.opportunities + network.participations
       await sql.begin(async tx => {
-        await tx`select set_config('app.app_id', 'friends', true)`;
+        await tx`select set_config('app.app_id', 'friendship', true)`;
         await tx`
           insert into network.opportunities (app_id, id, kind, category, city, objective, state, meeting_at)
-          values ('friends', 'opp-wi-erase-1', 'intro', 'professional', 'nyc', 'Erasure work intro test', 'SCHEDULED', ${startAt})
+          values ('friendship', 'opp-wi-erase-1', 'intro', 'professional', 'nyc', 'Erasure work intro test', 'SCHEDULED', ${startAt})
         `;
         await tx`
           insert into network.participations (app_id, opportunity_id, member_id, role, status)
-          values ('friends', 'opp-wi-erase-1', ${memberId}, 'participant', 'confirmed')
+          values ('friendship', 'opp-wi-erase-1', ${memberId}, 'participant', 'confirmed')
         `;
         await tx`
           insert into network.work_intros (opportunity_id, app_id, channel, meet_url, stage)
-          values ('opp-wi-erase-1', 'friends', 'scheduled_video', 'https://meet.ntwrk.party/room/erase', 'introduced')
+          values ('opp-wi-erase-1', 'friendship', 'scheduled_video', 'https://meet.ntwrk.party/room/erase', 'introduced')
         `;
       });
 
@@ -266,24 +266,24 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       // Verify ALL 5 tables are cleanly wiped/scrubbed
       expect(await sql`select * from platform.calendar_invites where member_id = ${memberId} or phone_hash = ${phoneHash}`).toHaveLength(0);
 
-      const slopChecks = await sql.begin(async tx => {
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+      const loveChecks = await sql.begin(async tx => {
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         return {
           prospects: await tx`select * from platform.external_prospects where id = 'pros-erase-1'`,
           tickets: await tx`select * from platform.external_sourcing_tickets where id = 'tkt-erase-1'`,
           suppressions: await tx`select reason, permanent from platform.external_prospect_suppressions where dedupe_hash = 'dedupe-erase-1'`,
         };
       });
-      expect(slopChecks.prospects).toHaveLength(0);
-      expect(slopChecks.tickets).toHaveLength(0);
-      expect(slopChecks.suppressions).toEqual([{ reason: "deletion_requested", permanent: true }]);
+      expect(loveChecks.prospects).toHaveLength(0);
+      expect(loveChecks.tickets).toHaveLength(0);
+      expect(loveChecks.suppressions).toEqual([{ reason: "deletion_requested", permanent: true }]);
 
       const [ev] = await sql<{ anchor_member_id: string | null; confirmed_network_anchors: number; status: string }[]>`
         select anchor_member_id, confirmed_network_anchors, status from platform.external_events where id = 'ev-erase-anchor-1'`;
       expect(ev).toEqual({ anchor_member_id: null, confirmed_network_anchors: 0, status: "cancelled_no_anchor" });
 
       const wi = await sql.begin(async tx => {
-        await tx`select set_config('app.app_id', 'friends', true)`;
+        await tx`select set_config('app.app_id', 'friendship', true)`;
         return tx`select * from network.work_intros where opportunity_id = 'opp-wi-erase-1'`;
       });
       expect(wi).toHaveLength(0);
@@ -310,9 +310,9 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       await targetSql`insert into analytics.trajectory_manifests
           (trace_id, app_id, city, kind, entity_type, entity_id, person_id, status, model, span_count, input_tokens, output_tokens, cost_micros, duration_ms, flags, storage_driver, object_key, byte_offset, byte_length, started_at)
         values
-          (${traceId}, 'friends', 'nyc', 'llm', 'member', ${memberId}, ${personId}::uuid, 'ok', 'gpt-6-luna', 1, 80, 40, 200, 300, '{}', 'local', 'friends/2026-11-29/chunk.ndjson.zst', 0, 256, now())`;
+          (${traceId}, 'friendship', 'nyc', 'llm', 'member', ${memberId}, ${personId}::uuid, 'ok', 'gpt-6-luna', 1, 80, 40, 200, 300, '{}', 'local', 'friendship/2026-11-29/chunk.ndjson.zst', 0, 256, now())`;
       await targetSql`insert into platform.signup_attribution (app_id, member_id, person_id, is_adult_verified, utm_source, utm_campaign, entry_surface)
-        values ('friends', ${memberId}, ${personId}::uuid, true, 'qr', 'restore_check', 'web')`;
+        values ('friendship', ${memberId}, ${personId}::uuid, true, 'qr', 'restore_check', 'web')`;
 
       await sourceSql`insert into platform.people (id, phone_hash, deleted_at) values (${personId}::uuid, null, now())`;
       await sourceSql`insert into platform.erasure_ledger (person_id, erased_at) values (${personId}::uuid, now())`;
@@ -328,7 +328,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       expect(manifest).toEqual({ trace_id: traceId, person_id: null });
 
       const [attr] = await targetSql<{ member_id: string; person_id: string | null }[]>`
-        select member_id, person_id::text from platform.signup_attribution where app_id = 'friends' and member_id = ${memberId}`;
+        select member_id, person_id::text from platform.signup_attribution where app_id = 'friendship' and member_id = ${memberId}`;
       expect(attr).toEqual({ member_id: memberId, person_id: null });
     } finally {
       await sourceSql.close();
@@ -350,7 +350,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       await store.createPerson({ id: personId, e164, method: "otp_sms", at, lowestAge: 28, phoneHash: hash });
       await store.setPhoneHold(e164, "recycled_number", at);
       await store.putMembership({
-        app: "peon",
+        app: "career",
         personId,
         memberId,
         state: "active",
@@ -366,27 +366,27 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
         values (${personId}, ${hash}, 3, ${at})`;
 
       await sql`insert into network.members (app_id, id, name, home_city, age, person_id)
-        values ('peon', ${memberId}, 'Recycled', 'nyc', 28, ${personId}::uuid), ('peon', 'm_peer_wi', 'Peer', 'nyc', 30, null)`;
+        values ('career', ${memberId}, 'Recycled', 'nyc', 28, ${personId}::uuid), ('career', 'm_peer_wi', 'Peer', 'nyc', 30, null)`;
       await sql`insert into network.opportunities (app_id, id, kind, category, city, objective, state, meeting_at)
-        values ('peon', 'opp_wi_rls_1', 'intro', 'professional', 'nyc', 'Hire intro', 'SCHEDULED', ${new Date(at)})`;
+        values ('career', 'opp_wi_rls_1', 'intro', 'professional', 'nyc', 'Hire intro', 'SCHEDULED', ${new Date(at)})`;
       await sql`insert into network.participations (app_id, opportunity_id, member_id, role, status)
-        values ('peon', 'opp_wi_rls_1', ${memberId}, 'participant', 'confirmed'), ('peon', 'opp_wi_rls_1', 'm_peer_wi', 'participant', 'confirmed')`;
+        values ('career', 'opp_wi_rls_1', ${memberId}, 'participant', 'confirmed'), ('career', 'opp_wi_rls_1', 'm_peer_wi', 'participant', 'confirmed')`;
       await sql`insert into network.work_intros (app_id, opportunity_id, channel, stage, updated_at)
-        values ('peon', 'opp_wi_rls_1', 'warm_email', 'introduced', ${new Date(at)})`;
+        values ('career', 'opp_wi_rls_1', 'warm_email', 'introduced', ${new Date(at)})`;
 
       const deletedAsService = await sql.begin(async tx => {
         await tx`set local role network_service`;
-        await tx`select set_config('app.app_id', 'friends', true)`;
+        await tx`select set_config('app.app_id', 'friendship', true)`;
         const svcStore = new PgPeopleStore(tx as unknown as SQL);
         const ok = await svcStore.deleteAll(personId, e164, hash, at + 1000, true);
         const [restored] = await tx<{ app_id: string | null }[]>`select current_setting('app.app_id', true) as app_id`;
         return { ok, restored: restored?.app_id };
       });
-      expect(deletedAsService).toEqual({ ok: true, restored: "friends" });
+      expect(deletedAsService).toEqual({ ok: true, restored: "friendship" });
 
       expect(await sql`select id from platform.person_boundary_signals where subject_phone_hash = ${hash} or subject_person_id = ${personId}`).toEqual([]);
       expect(await sql`select person_id from platform.member_reliability where phone_hash = ${hash} or person_id = ${personId}`).toEqual([]);
-      expect(await sql`select opportunity_id from network.work_intros where app_id = 'peon' and opportunity_id = 'opp_wi_rls_1'`).toEqual([]);
+      expect(await sql`select opportunity_id from network.work_intros where app_id = 'career' and opportunity_id = 'opp_wi_rls_1'`).toEqual([]);
 
       const rlsFlags = await sql<{ fqname: string; enabled: boolean; forced: boolean }[]>`
         select n.nspname || '.' || c.relname as fqname,
@@ -440,7 +440,7 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       // 1. A fully-lifted global staff hold (released across all apps) must not block hasActiveSafetyHoldOrQuarantine
       //    or write a false erasure_hold_carryover quarantine on deleteAll.
       await sql`insert into platform.staff_safety_holds (person_id, app_id, decision_id, held_at, released_apps)
-        values (${personId}::uuid, null, ${randomUUID()}::uuid, ${new Date(at)}, array['ntwrk','slop','peon','friends']::text[])`;
+        values (${personId}::uuid, null, ${randomUUID()}::uuid, ${new Date(at)}, array['ntwrk','love','career','friendship']::text[])`;
       expect(await accounts.hasActiveSafetyHoldOrQuarantine(personId)).toBe(false);
       // Verify platform_service role can execute the updated column-level select too.
       const heldAsPlatformSvc = await sql.begin(async tx => {
@@ -454,19 +454,19 @@ describe.skipIf(!pgAvailable)("GDPR DEK crypto-shredding on deleteAll and replay
       //    must be scrubbed when deleteAll runs purge_bound_external_prospects.
       const dedupeHash = "d".repeat(64);
       await sql.begin(async tx => {
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         await tx`insert into platform.external_prospects
           (id, city, source_platform, assigned_persona_id, dedupe_hash, phone_hash, first_name, stated_age, gender, consent_state, expires_at)
           values ('pros-0124-1', 'nyc', 'hinge', 'nyc-f', ${dedupeHash}, ${phoneHash}, 'TestProspect', 29, 'woman', 'intro_single_only', ${new Date(at + 86_400_000)})`;
         await tx`insert into platform.external_sourcing_tickets
           (id, city, app_id, member_id, prospect_id, prospect_dedupe_hash, assigned_persona_id, state)
-          values ('tkt-0124-other-member', 'nyc', 'slop', 'other-member-42', 'pros-0124-1', ${dedupeHash}, 'nyc-f', 'member_probed')`;
+          values ('tkt-0124-other-member', 'nyc', 'love', 'other-member-42', 'pros-0124-1', ${dedupeHash}, 'nyc-f', 'member_probed')`;
       });
 
       expect(await accounts.deleteAll({ e164, personId })).toBe(true);
 
       const survivingTickets = await sql.begin(async tx => {
-        await tx`select set_config('app.current_app', 'slop', true), set_config('app.app_id', 'slop', true)`;
+        await tx`select set_config('app.current_app', 'love', true), set_config('app.app_id', 'love', true)`;
         return tx`select id from platform.external_sourcing_tickets where id = 'tkt-0124-other-member'`;
       });
       expect(survivingTickets).toEqual([]);

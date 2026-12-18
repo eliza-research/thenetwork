@@ -1,5 +1,5 @@
 // spec/authorizationPages.md, "The phone page sends a code or tells why it did not"
-import { checkFor, chromeFor, type FieldError, offersFor } from "../../../core/src/generated/authorizationPages.ts";
+import { checkFor, chromeFor, type FieldError, offersFor } from "@thenetwork/core/rules/authorizationPages";
 import type { AuthShellProps } from "./AuthShell.tsx";
 import { AuthShell } from "./AuthShell.tsx";
 import { Button } from "./Button.tsx";

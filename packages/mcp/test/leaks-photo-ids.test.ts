@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { INTERNAL_ID, outputLeaks, passesOutputGate } from "../src/leaks.ts";
+import { INTERNAL_ID, outputLeaks, passesOutputGate } from "@thenetwork/core/model-output";
 
 // Photo and photo-relay record ids (packages/platform/src/photos.ts, photo-relay.ts) are
 // internal identifiers like the member/plan/grant ids the output gate already withholds:
