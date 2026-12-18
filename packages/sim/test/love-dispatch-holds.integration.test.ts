@@ -13,7 +13,7 @@ test("Love dispatch stops later probes after a native flow places either member 
     const selected = new Map<string, LoveProposal>();
     const r = runLoveWorld({ seed: 7, perCity: 120, weeks: 8, ...worldOptions(relay === undefined ? {} : { relay, review: 3 }), matcher(w) {
       const native = BASELINES.greedy(w), answer = w.behavior.answerProbe.bind(w.behavior);
-      w.behavior.answerProbe = (id, key, ctx, options) => {
+      w.behavior.answerProbe = (id, key, ctx, options, alternatives) => {
         const p = selected.get(key);
         if (!p) throw new Error("Unknown native proposal");
         probes++;
@@ -22,7 +22,7 @@ test("Love dispatch stops later probes after a native flow places either member 
           expect(ctx.sharedFactMatch).toBe(false);
         }
         if (w.state.safetyHolds.some(h => h.from <= w.state.now && (h.to === undefined || h.to > w.state.now) && (h.memberId === p.first || h.memberId === p.partner))) heldProbes++;
-        return answer(id, key, ctx, options);
+        return answer(id, key, ctx, options, alternatives);
       };
       return { ...native, propose(ctx) {
         const proposals = native.propose(ctx);
@@ -76,6 +76,7 @@ test("Love never reveals a booking at a time either person declined", () => {
   const r = runLoveWorld({ seed: 7, perCity: 150, weeks: 4, matcher(w) {
     const answer = w.behavior.answerProbe.bind(w.behavior);
     w.behavior.answerProbe = (id, key, ctx, options) => {
+      // Exercise a plain refusal without a volunteered counteroffer.
       const reply = answer(id, key, ctx, options);
       if (reply.yes) picks.set(key, [...(picks.get(key) ?? []), reply.picks]);
       return reply;
@@ -97,5 +98,26 @@ test("Love never reveals a booking at a time either person declined", () => {
     expect(second).toContain(f.slot);
     if (first!.length) expect(first).toContain(f.slot);
     expect(f.slot).toBe(Math.min(...second!));
+  }
+});
+
+test("a separate yes and counteroffer need a fresh acceptance from the other person before reveal", () => {
+  const runs = [3, 7].map(seed => runLoveWorld({ seed, perCity: 150, weeks: 4, matcher: BASELINES.random }));
+  const counters = runs.flatMap(result => result.flows.filter(flow => flow.counter?.length));
+  expect(counters.some(f => f.retryOptions?.length)).toBe(true);
+  expect(counters.some(f => !f.revealed && f.stage === "no_common_time")).toBe(true);
+  expect(counters.some(f => f.revealed)).toBe(true);
+  for (const result of runs) for (const f of result.flows) {
+    if (!f.counter) continue;
+    expect(f.firstYes && f.partnerYes).toBe(true);
+    for (const slot of f.counter) {
+      expect(f.options).not.toContain(slot);
+      expect(f.retryOptions ?? []).not.toContain(slot);
+    }
+    if (!f.revealed) continue;
+    expect(f.counter).toContain(f.slot);
+    for (const id of [f.first, f.partner]) {
+      expect(result.world.oracle.free(id, f.week, f.slot!)).toBe(true);
+    }
   }
 });

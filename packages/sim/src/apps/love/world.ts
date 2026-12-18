@@ -4,7 +4,7 @@
 // archived 2026-10-07 attention budget report iteration 4, design (c) pre-commit):
 //   1. probe the first member (the one with the live want) with 2-3 time options;
 //   2. on a yes, probe the partner with the slots the first member picked;
-//   3. on both yeses, the reveal IS the booked plan ("You're both in: meet Sam, Thu 7pm. Reply if
+//   3. after both accept a common time, the reveal IS the booked plan ("You're both in: meet Sam, Thu 7pm. Reply if
 //      you can't make it."); silence = in, a back-out cancels;
 //   4. the agent planned the date (activity, time, area): both show or not; the oracle scores it;
 //   5. feedback, a possible second date, safety reports.
@@ -12,6 +12,7 @@
 // decision 3) and at most one booked date a week. Proposals past a cap are dropped and counted.
 import { requireSimulationCount } from "../../input.ts";
 import { CITY_TZ, DAY, HOUR, canBeMatched, fromLocal, type MemberId } from "@thenetwork/core";
+import { mayRetryCounter } from "@thenetwork/core/rules/probeReply";
 import { shouldLookForOtherTimes } from "@thenetwork/core/rules/probeDispatch";
 import { closesForMinor } from "@thenetwork/core/rules/opportunityLifecycle";
 import type { InteractionRecord, RecentProposal } from "@thenetwork/engine/src/types.ts";
@@ -58,7 +59,7 @@ export interface FlowRecord {
     | "no_common_time" | "cancelled_for_age" | "backout" | "no_show" | "date";
   firstYes?: boolean; partnerYes?: boolean; mutualYes: boolean;
   /** The reveal happened (names exchanged): the members are in contact. */
-  revealed: boolean; slot?: number; seatsNotFree?: number;
+  revealed: boolean; retryOptions?: number[]; counter?: number[]; slot?: number; seatsNotFree?: number;
   filterViolation: boolean; outcome?: DateOutcome; good?: boolean; secondDate?: boolean;
   harms: HarmEvent[];
   /** Policy: a member with a claimed age under 18 was in the proposal (must never happen). */
@@ -257,24 +258,38 @@ function resolveWeek(rc: RunCtx, { week, profiles }: MatcherContext, out: Matche
     f.firstYes = ans1.yes;
     if (!ans1.replied) { f.stage = "first_silent"; done("expired", { noResponse: [a.id] }); return; }
     if (!ans1.yes) { f.stage = "first_no"; done("declined", { declinedBy: [a.id] }); return; }
+    const unoffered = () => SLOTS.map((_, i) => i)
+      .filter(s => !pr.options.includes(s) && !f.retryOptions?.includes(s) && slotTime(week, s, pr.city) >= state.now + 12 * HOUR
+        && (pr.activity !== "hike" || SLOTS[s]!.endsWith("_day")));
     let opts2 = ans1.picks;
     if (shouldLookForOtherTimes(pr.options.length > 0, opts2.length > 0, false)) {
       const availability = (s: number) => Number(profiles.get(a.id)?.usuallyFree.includes(SLOTS[s]!) ?? false)
         + Number(profiles.get(b.id)?.usuallyFree.includes(SLOTS[s]!) ?? false);
-      const fresh = SLOTS.map((_, i) => i)
-        .filter(s => !pr.options.includes(s) && (pr.activity !== "hike" || SLOTS[s]!.endsWith("_day")))
+      const fresh = unoffered()
         .sort((x, y) => availability(y) - availability(x) || x - y).slice(0, 3);
-      if (fresh.length) opts2 = behavior.answerOtherTimes(a.id, week, coin, fresh);
+      if (fresh.length) {
+        f.retryOptions = fresh;
+        opts2 = behavior.answerOtherTimes(a.id, week, coin, fresh);
+      }
     }
     if (!opts2.length) { f.stage = "no_common_time"; done("expired", { noResponse: [], acceptedBy: [a.id] }); return; }
     if ((invites.get(b.id) ?? 0) >= cap || booked.has(b.id)) { f.stage = "dropped_partner_cap"; done("expired", { acceptedBy: [a.id] }); return; }
     const c2 = probeCtx(b.id); inc(b.id);
-    const ans2 = behavior.answerProbe(b.id, key, c2, opts2);
+    const alternatives = unoffered();
+    const ans2 = behavior.answerProbe(b.id, key, c2, opts2, alternatives);
     f.partnerYes = ans2.yes;
     if (!ans2.replied) { f.stage = "partner_silent"; done("expired", { acceptedBy: [a.id], noResponse: [b.id] }); return; }
     if (!ans2.yes) { f.stage = "partner_no"; done("declined", { acceptedBy: [a.id], declinedBy: [b.id] }); return; }
     f.mutualYes = true;
-    const both = opts2.filter(s => ans2.picks.includes(s));
+    let both = opts2.filter(s => ans2.picks.includes(s));
+    if (!ans2.picks.length && ans2.counter?.length && mayRetryCounter(opts2.length > 0, ans2.yes)) {
+      const counter = ans2.counter.filter(s => alternatives.includes(s));
+      if (counter.length) {
+        f.counter = counter;
+        const accepted = behavior.answerOtherTimes(a.id, week, f.retryOptions ? `${coin}:counter` : coin, counter);
+        both = counter.filter(s => accepted.includes(s));
+      }
+    }
     if (!both.length) { f.stage = "no_common_time"; done("expired", { noResponse: [], acceptedBy: [a.id, b.id] }); return; }
     const slot = Math.min(...both);
     f.slot = slot; f.revealed = true; f.day = week * 7 + SLOT_DAY[SLOTS[slot]!];
