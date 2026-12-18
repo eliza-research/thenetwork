@@ -144,6 +144,18 @@ it("loads packages/test/emulation/emulators/manifest.json with zero stale/missin
   }
 });
 
+it("refuses an external-service audit with empty or missing scan directories", () => {
+  expect(() => auditThenetworkExternalServices(REPO_ROOT, { scanDirs: [] })).toThrow(
+    /scanDirs must not be empty/,
+  );
+  expect(() =>
+    auditThenetworkExternalServices(REPO_ROOT, { scanDirs: ["packages/does-not-exist/src"] }),
+  ).toThrow(/does-not-exist/);
+  expect(() => auditThenetworkExternalServices(REPO_ROOT, { scanDirs: [""] })).toThrow(
+    /scanDir does not exist/,
+  );
+});
+
 describe("vibestack/emulate control plane, namespace isolation, bug fixes, and parity contracts", () => {
   let mock: MockServicesServer;
   let standalone: TwinFleet;
