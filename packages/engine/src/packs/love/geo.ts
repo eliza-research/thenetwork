@@ -58,9 +58,10 @@ export function makeRadiusGeo(o: LovePackOptions): GeoModel {
     },
     /** Same coarse cell (activation cost). */
     sharesArea(w: World, ids: MemberId[], market: City | undefined): boolean {
-      if (!market || ids.length < 2) return false;
+      const uniqueIds = [...new Set(ids)];
+      if (!market || uniqueIds.length < 2) return false;
       const P = prof(w);
-      const cells = ids.map(id => { const p = P.get(id); return p ? cellIn(p, market)?.id : undefined; });
+      const cells = uniqueIds.map(id => { const p = P.get(id); return p ? cellIn(p, market)?.id : undefined; });
       return !!cells[0] && cells.every(c => c === cells[0]);
     },
     /** Mutual radius (symmetric): some market both date in, inside both limits. */
