@@ -7,10 +7,12 @@ import type { DiffNum, EngineRunSummary, RunDiff } from "./types.ts";
 function diffRecord(a: Record<string, number | number[]>, b: Record<string, number | number[]>): Record<string, DiffNum> {
   const out: Record<string, DiffNum> = {};
   for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-    const x = a[k], y = b[k];
+    const x = Object.hasOwn(a, k) ? a[k] : undefined, y = Object.hasOwn(b, k) ? b[k] : undefined;
     if (Array.isArray(x) || Array.isArray(y)) continue; // the Lorenz curve: not a number
     const av = x ?? 0, bv = y ?? 0;
-    out[k] = { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 };
+    const entry = { a: av, b: bv, delta: Math.round((bv - av) * 1e6) / 1e6 };
+    if (k === "__proto__") Object.defineProperty(out, k, { value: entry, enumerable: true, writable: true, configurable: true });
+    else out[k] = entry;
   }
   return out;
 }
