@@ -28,6 +28,12 @@ update platform.cities set launch_status = 'active' where id = 'nyc' and launch_
 update platform.cities set launch_status = 'waitlist' where id in ('sf', 'la', 'chicago', 'miami') and launch_status = 'planned';
 
 -- ---------------------------------------------------------------- 2. platform.venues all_ages/age_min & source hardening
+-- A venues table created from the 0099 shape has neither column (0101 adds the
+-- rest of the 0098 columns, but it runs after this file), so ensure both exist
+-- with the safe default before altering the default or adding the policy check.
+alter table platform.venues add column if not exists all_ages boolean not null default false;
+alter table platform.venues add column if not exists is_alcohol_centric boolean not null default false;
+
 alter table platform.venues
   alter column all_ages set default false;
 
