@@ -260,10 +260,21 @@ function isFreeListing(text: string): boolean {
   return FREE_RE.test(text) || (FREE_PERK_RE.test(text) && !/\$\s*\d/.test(text) && !/\b(?:sell(?:ing)?|for\s+sale)\b/i.test(text));
 }
 
+const SHARE_PRICE_BEFORE_RE = /(?:your|their|my)\s+(?:share|half|portion)(?:\s+of\s+(?:the\s+)?rent)?\s*(?:is|:|=)?\s*$|\bshare\s*(?:is|:|=)\s*$|\bper[-\s]?(?:person|roommate)\s*(?:is|:|=)?\s*$|\beach(?:\s+person)?\s+pays\s*$|\bsplit\s*(?:is|:|=)\s*$/i;
+const SHARE_PRICE_AFTER_RE = /^\s*(?:\/\s*(?:mo|month)\b\s*)?(?:each\b|per\s+(?:person|roommate)\b|\/\s*(?:person|roommate)\b|a\s+person\b)/i;
+
 function parsePriceCents(text: string): number | null {
   if (isFreeListing(text) && !PRICE_RE.test(text)) return 0;
-  const match = PRICE_RE.exec(text);
-  if (!match) return null;
+  const matches = [...text.matchAll(new RegExp(PRICE_RE.source, "gi"))];
+  if (!matches.length) return null;
+  // A rent-split listing often states the whole rent first and the
+  // per-person share second ("$2,800 total, your share is $1,400").
+  // The listing price is what one member pays, so an explicitly
+  // marked share wins over the first (total) amount.
+  const match = matches.find(m =>
+    SHARE_PRICE_BEFORE_RE.test(text.slice(Math.max(0, m.index - 48), m.index))
+    || SHARE_PRICE_AFTER_RE.test(text.slice(m.index + m[0].length, m.index + m[0].length + 24)),
+  ) ?? matches[0]!;
   const raw = Number(match[1]!.replaceAll(",", ""));
   if (!Number.isFinite(raw) || raw < 0) return null;
   return Math.round(raw * (match[2] ? 100_000 : 100));
